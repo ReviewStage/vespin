@@ -41,10 +41,10 @@ import {
   type TurnTerminalStatus,
   type TypedAskMetadata,
   UNKNOWN_ACTION_STATUS,
-  type UnparsedWireValue,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
+  type CanonicalPartField,
   COMPACTED_PART,
   CONNECTION_LOST_PART,
   type ConnectionLostNotice,
@@ -139,6 +139,7 @@ import {
   type ManagerChatOutcome,
   writeManagerChatMessage,
 } from "./manager-chat-messages.js";
+import { partsOf } from "./message-parts.js";
 import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { unstartedTurn } from "./turn-standing.js";
@@ -159,6 +160,7 @@ import {
   requeueUntaken,
   startTurn,
   stopTurn,
+  type TurnHold,
 } from "./turn-state.js";
 
 function unknownOutcome(reason: string) {
@@ -389,7 +391,6 @@ interface VoiceLineWrite {
   readonly sender: LineSender;
   readonly fromMs?: number | undefined;
   readonly toMs?: number | undefined;
-  readonly eventId?: string | undefined;
 }
 
 type VoiceLineWritten = Result.Result<
@@ -426,6 +427,7 @@ type AwaitingLineWritten = Result.Result<
     readonly id: string;
     readonly effect: StoreWriteEffect;
     readonly txid?: string;
+    readonly keptRefused?: true;
   }>,
   typeof NO_CONVERSATION | typeof CONVERSATION_BUSY | MessageRefused | ChatRefused
 >;
@@ -445,11 +447,18 @@ const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
 export interface LineRefused {
   readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
+  readonly unwatched?: true;
 }
 
 export const LINE_WAITS_ON_DEVICE = "waits-on-device";
 
-export type LineDispatched = boolean | LineRefused | typeof LINE_WAITS_ON_DEVICE;
+export const LINE_GATHERS = "gathers";
+
+export type LineDispatched =
+  | boolean
+  | LineRefused
+  | typeof LINE_WAITS_ON_DEVICE
+  | typeof LINE_GATHERS;
 
 type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
@@ -507,7 +516,7 @@ export interface StoreWriter {
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdTurn(
     target: ConversationTarget,
-    hold: { readonly turnId: string; readonly until: Date },
+    hold: TurnHold,
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdQueuedTurns(
     target: ConversationTarget,
@@ -689,7 +698,7 @@ const findMessageByClientId = findRowOption({
       db
         .select({
           id: messages.id,
-          parts: messages.parts,
+          parts: partsOf(messages),
           metadata: messages.metadata,
           finishedAt: messages.finishedAt,
         })
@@ -852,7 +861,7 @@ const findCallLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           role: messages.role,
-          parts: messages.parts,
+          parts: partsOf(messages),
           metadata: messages.metadata,
         })
         .from(messages)
@@ -956,12 +965,17 @@ const reviseJournal = SqlSchema.void({
   },
 });
 
-function pendingToolPart(name: string, callId: string, input: UnparsedWireValue): ToolPart {
+function pendingToolPart(
+  event: Extract<RunEvent, { kind: typeof RUN_EVENT.TOOL_CALL_STARTED }>,
+): ToolPart & CanonicalPartField {
+  const { name, callId, input, canonical } = event;
+
   return {
     type: toolPartType(name),
     toolCallId: callId,
     state: TOOL_PART_STATE.INPUT_AVAILABLE,
     input,
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -974,13 +988,19 @@ const UNANSWERED_REASON = {
 
 type UnansweredReason = (typeof UNANSWERED_REASON)[keyof typeof UNANSWERED_REASON];
 
-function unansweredToolPart(part: StoredToolPart, reason: UnansweredReason): ToolPart {
+function unansweredToolPart(
+  part: StoredToolPart & CanonicalPartField,
+  reason: UnansweredReason,
+): ToolPart & CanonicalPartField {
+  const { canonical } = part;
+
   return {
     type: part.type,
     toolCallId: part.toolCallId,
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: part.input,
     output: unknownOutcome(reason),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -1432,10 +1452,7 @@ const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    pendingToolPart(event.name, event.callId, event.input),
-  ]);
+  return yield* amendJournal(context, event.turnId, row, [...row.parts, pendingToolPart(event)]);
 });
 
 const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1460,6 +1477,7 @@ const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   const settled = settledToolPart(
     event.input === undefined ? found.part : { ...found.part, input: event.input },
     event.settlement,
+    event.canonical,
   );
 
   if (isSettledToolPartState(found.part.state)) {
@@ -1796,7 +1814,7 @@ const findAwaitingLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           withdrawn: sql<boolean>`${messages.withdrawnAt} is not null`,
           awaitsTurnId: messages.awaitsTurnId,
         })
@@ -2071,7 +2089,6 @@ function callLineMetadata(
       line_key: line.key,
     }),
     ...(fromMs === undefined || toMs === undefined ? undefined : { from_ms: fromMs, to_ms: toMs }),
-    ...(line.eventId === undefined ? undefined : { event_id: line.eventId }),
   };
 }
 
@@ -2303,16 +2320,16 @@ const markLineWithdrawn = SqlSchema.void({
 });
 
 function refusalKept(
-  dispatched: LineDispatched,
+  dispatched: Exclude<LineDispatched, typeof LINE_GATHERS>,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
-): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
+): { readonly turnId: string; readonly line: LineRefused } | undefined {
   if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
     return undefined;
   }
 
   if (claimed.adopted !== undefined || claimed.queuedTurnId === undefined) return undefined;
 
-  return { turnId: claimed.queuedTurnId, refused: dispatched.refused };
+  return { turnId: claimed.queuedTurnId, line: dispatched };
 }
 
 function recordedLine(
@@ -2393,7 +2410,7 @@ const findOpeningLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2421,7 +2438,7 @@ const findSentLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2463,7 +2480,7 @@ const findTurnWaitingLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2499,7 +2516,7 @@ const findUnsentTurnLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2562,7 +2579,7 @@ const findLostLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2635,7 +2652,7 @@ const findCutOffLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -3063,7 +3080,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
   function refusedTurnEnded(
     target: ConversationTarget,
     turnId: string,
-    refused: LineRefused["refused"],
+    { refused, unwatched }: LineRefused,
   ): Write<boolean> {
     return Effect.gen(function* () {
       const ended = yield* locked<StoreWriteResult>(
@@ -3085,7 +3102,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
                 const at = context.settled.findIndex((each) => each.turnId === turnId);
                 const settled = context.settled[at];
 
-                if (settled !== undefined)
+                if (settled !== undefined && unwatched !== true)
                   context.settled[at] = { ...settled, handOverRefused: true };
               }),
           ),
@@ -3145,9 +3162,8 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
-      const answer = Result.succeed(
-        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
-      );
+      const stored = { id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid };
+      const answer = Result.succeed(Option.some(stored));
 
       if (written.waitsOnDevice) {
         yield* recordedLine(target, written, true);
@@ -3172,17 +3188,25 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         return waits ? answer : Result.succeed(Option.none());
       }
 
+      if (dispatched === LINE_GATHERS) {
+        yield* recordedLine(target, written, true);
+
+        return answer;
+      }
+
       const refusal = refusalKept(dispatched, written);
 
       const kept =
         refusal !== undefined &&
-        (yield* refusedTurnEnded(target, refusal.turnId, refusal.refused).pipe(
+        (yield* refusedTurnEnded(target, refusal.turnId, refusal.line).pipe(
           Effect.tapCause(() =>
             Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
           ),
         ));
 
       yield* recordedLine(target, written, dispatched === true || kept);
+
+      if (kept) return Result.succeed(Option.some({ ...stored, keptRefused: true as const }));
 
       if (dispatched !== true) return Result.succeed(Option.none());
 
@@ -3316,7 +3340,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         Effect.map(
           heldPausing(
             context,
-            TURN_PAUSE.PLAN_LIMIT,
+            hold.onCap === true ? TURN_PAUSE.USAGE_CAP : TURN_PAUSE.PLAN_LIMIT,
             Effect.map(holdTurn(context.target, hold), (held) => (held ? [hold.turnId] : [])),
           ),
           (held) => Result.succeed(held.length > 0),

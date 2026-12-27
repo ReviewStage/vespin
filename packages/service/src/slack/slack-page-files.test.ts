@@ -196,6 +196,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -292,12 +293,17 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
         const answer = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
-          unparsedWire({ text: `The plan: [@Q3 plan](${link})`, channel: SLACK_THREAD.channelId }),
+          unparsedWire({
+            text: `The plan: [@Q3 plan](${link})`,
+            channel: SLACK_THREAD.channelId,
+            thread: "new",
+          }),
           () => Promise.reject(new Error("the sandbox was opened")),
         ).pipe(
           Effect.provide(Layer.succeed(SlackBot, slackBotOver(api, transfer))),

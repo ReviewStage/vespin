@@ -5,7 +5,6 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import type { TestTenant } from "@repo/database/testing";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, Viewer } from "@repo/wire";
-import { eq } from "drizzle-orm";
 import { Cause, type Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -115,20 +114,19 @@ export const openAgentToolCaller: OpenCaller = Effect.gen(function* () {
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
   const db = yield* Database;
 
+  const standing = yield* Effect.orDie(
+    db
+      .select({ userId: agentTable.userId, conversationId: agentTable.conversationId })
+      .from(agentTable),
+  );
+
   return ({ userId }: TestTenant, [, name]: readonly [string, string], input: UnparsedWireValue) =>
     Effect.gen(function* () {
       if (!isServedTool(name)) return yield* Effect.die(`no agent tool is named ${name}`);
 
-      const agents = yield* Effect.orDie(
-        db
-          .select({ conversationId: agentTable.conversationId })
-          .from(agentTable)
-          .where(eq(agentTable.userId, userId)),
-      );
-
       const answers: Answered[] = [];
 
-      for (const { conversationId } of agents) {
+      for (const { conversationId } of standing.filter((agent) => agent.userId === userId)) {
         const admitted = {
           caller: userId,
           target: { userId, conversationId },

@@ -92,6 +92,7 @@ import {
   readVisibleAgentWorkspace,
   recordAgentNativeSession,
   recordAgentRunnerToken,
+  recordConversationRuntime,
   recordNativeHanded,
   taskNamesOf,
   updateAgentBranch,
@@ -110,12 +111,7 @@ import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repos
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
-import {
-  deleteVoiceCall,
-  insertVoiceCall,
-  listStandingVoiceCalls,
-  readVoiceCall,
-} from "../voice-calls.js";
+import { endVoiceCall, insertVoiceCall, listStandingVoiceCalls } from "../voice-calls.js";
 import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
@@ -733,7 +729,7 @@ it.layer(getTestDB())(
         );
 
         it.effect(
-          "an account outside the agent's workspace reads none of its routing and writes neither its session nor its bearer",
+          "an account outside the agent's workspace reads none of its routing and writes neither its session, its bearer, its runtime, nor its payer",
           () =>
             Effect.gen(function* () {
               const starter = yield* openAccount;
@@ -754,11 +750,18 @@ it.layer(getTestDB())(
               const read = yield* readAgentRouting(outsider, agent.id);
               const wroteSession = yield* recordAgentNativeSession(outsider, agent.id, "thread-2");
               const wroteToken = yield* recordAgentRunnerToken(outsider, agent.id, "digest-2");
+
+              const wroteRuntime = yield* recordConversationRuntime(
+                outsider,
+                agent.id,
+                CONVERSATION_RUNTIME.CLAUDE_CODE,
+              );
+
               const theirs = { userId: outsider, conversationId: agent.conversationId };
               yield* recordNativeHanded(theirs, { task: "task-key" });
 
               assert.ok(Option.isNone(read));
-              assert.deepEqual([wroteSession, wroteToken], [false, false]);
+              assert.deepEqual([wroteSession, wroteToken, wroteRuntime], [false, false, false]);
               assert.equal(yield* readNativeHanded(theirs), null);
               assert.deepEqual(yield* readNativeHanded(own), { spoken: true });
               assert.deepEqual(Option.getOrThrow(yield* readAgentRouting(starter, agent.id)), {
@@ -1739,21 +1742,17 @@ it.layer(getTestDB())(
           const { callerId, call } = yield* openCall;
           const other = yield* openAccount;
 
-          assert.equal(Option.isNone(yield* readVoiceCall(other, call.id)), true);
-          assert.equal(yield* deleteVoiceCall(yield* memberDb(other), call.id), false);
+          assert.deepEqual(yield* listStandingVoiceCalls(other, call.agentId), []);
+          assert.equal(yield* endVoiceCall(other, call.id), false);
+          assert.equal((yield* listStandingVoiceCalls(callerId, call.agentId)).length, 1);
 
-          const read = Option.getOrThrow(yield* readVoiceCall(callerId, call.id));
-          assert.equal(read.agentId, call.agentId);
-          assert.equal(read.leaseEpoch, 1);
-          assert.equal(read.toldSeq, null);
-
-          assert.equal(yield* deleteVoiceCall(yield* memberDb(callerId), call.id), true);
-          assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
+          assert.equal(yield* endVoiceCall(callerId, call.id), true);
+          assert.deepEqual(yield* listStandingVoiceCalls(callerId, call.agentId), []);
         }),
       );
 
       it.effect(
-        "a teammate reads the calls standing on the agent, and no one outside its workspace",
+        "a teammate reads the calls standing on the agent until the function holding them is over, and no one outside its workspace",
         () =>
           Effect.gen(function* () {
             const { callerId, call, workspaceId } = yield* openCall;
@@ -1767,8 +1766,41 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* listStandingVoiceCalls(outsider, call.agentId), []);
 
-            yield* deleteVoiceCall(yield* memberDb(callerId), call.id);
+            yield* TestClock.setTime(LEASE_UNTIL.getTime());
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
+          }),
+      );
+
+      it.effect(
+        "ending a call clears its blank agent away once an abandoned call's time is over, not before",
+        () =>
+          Effect.gen(function* () {
+            const { callerId, call } = yield* openCall;
+            const db = yield* Database;
+            const member = yield* memberDb(callerId);
+
+            const ofAgent = eq(agentTable.id, call.agentId);
+            yield* db.update(agentTable).set({ descriptionSnapshot: null }).where(ofAgent);
+
+            const endedAt = (now: Date) =>
+              Effect.gen(function* () {
+                yield* TestClock.setTime(now.getTime());
+
+                const later = yield* insertVoiceCall(member, {
+                  liveSessionId: `live-${randomUUID()}`,
+                  agentId: call.agentId,
+                  voice: "marin",
+                  startedAt: now,
+                  leaseUntil: new Date(now.getTime() + 60_000),
+                });
+
+                yield* endVoiceCall(callerId, later.id);
+
+                return yield* db.select({ id: agentTable.id }).from(agentTable).where(ofAgent);
+              });
+
+            assert.deepEqual(yield* endedAt(STARTED_AT), [{ id: call.agentId }]);
+            assert.deepEqual(yield* endedAt(LEASE_UNTIL), []);
           }),
       );
     });

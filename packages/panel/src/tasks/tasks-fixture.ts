@@ -45,6 +45,7 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import { customMcpActAnswer } from "@repo/host/fixture-custom-mcp";
 import { FIXTURE_IDS, FIXTURE_TASK_NAME, fixtureStageUnanswered } from "@repo/host/fixture-stage";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { agentColumnTab, agentSidePanel } from "./agent-fixture.js";
@@ -62,7 +63,6 @@ import {
   openTasksView,
 } from "./open-tasks-fixture.js";
 import {
-  customMcpActAnswer,
   FIXTURE_PERSON,
   settingsActAnswer,
   settingsAppState,

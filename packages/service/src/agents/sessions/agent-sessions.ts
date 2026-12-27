@@ -1,4 +1,5 @@
 import type { BootFailure } from "@repo/features/agent-boot";
+import { modelProviderSchema } from "@repo/features/models-wire";
 import type { UserContent } from "ai";
 import { type Effect, Schema as EffectSchema } from "effect";
 
@@ -46,6 +47,7 @@ const SessionFailedSchema = EffectSchema.Struct({
   planResetsAt: EffectSchema.optionalKey(EffectSchema.Number),
   planCapped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   keyRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(KEY_REFUSAL))),
+  provider: EffectSchema.optionalKey(modelProviderSchema),
   runtimeRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(RUNTIME_REFUSAL))),
 });
 
@@ -101,6 +103,7 @@ export interface SessionMessage {
   readonly message: string | UserContent;
   readonly timeZone?: string;
   readonly lineId?: string;
+  readonly turnId?: string;
 }
 
 export const MACHINE_UP = {

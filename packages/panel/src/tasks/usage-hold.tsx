@@ -1,7 +1,6 @@
-import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { noticeHarnessOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
+import type { Harness } from "@repo/agent-runner/protocol";
+import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import type { UsageHold } from "@repo/features/agent-status";
-import { AGENT_PAYER, type AgentPayer, type AgentSummary } from "@repo/features/agent-wire";
 import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planStopped, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
@@ -24,19 +23,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { useResetCreditOffer } from "../reset-credit.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
-import { usePayerPlan } from "./agent-payer.js";
-
-export function usagePayingHarness(
-  payer: AgentPayer | undefined,
-  agent: Pick<AgentSummary, "runtime" | "model">,
-): Harness | undefined {
-  const paying =
-    payer === undefined || payer === AGENT_PAYER.API_KEY
-      ? undefined
-      : Object.values(RUNNER_HARNESS).find((harness) => planPayerOfHarness(harness) === payer);
-
-  return paying ?? noticeHarnessOf(agent.runtime, agent.model);
-}
+import { usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 
 export function UsageHoldMark({ hold }: { readonly hold: UsageHold }): React.JSX.Element {
   const now = useMinute();
@@ -58,7 +45,7 @@ function useHoldingPlan(
 ): SubscriptionKeySummary | undefined {
   const payer = harness === undefined ? undefined : planPayerOfHarness(harness);
 
-  return usePayerPlan(payer, subscriptionId, subscriptionId === undefined, undefined);
+  return usePayerPlan(payer, subscriptionId, subscriptionId === undefined, undefined)?.plan;
 }
 
 export function UsageHoldDock({
@@ -80,6 +67,7 @@ export function UsageHoldDock({
   const provider = harness === undefined ? undefined : HARNESS_SPEC[harness].provider;
   const agent = harness === undefined ? undefined : usageLimitAgentOf(harness);
   const plan = useHoldingPlan(harness, subscriptionId);
+  usePlanUsageReread(hold.resetsAt);
   const capPercent = plan !== undefined && planStopped(plan, now) ? plan.stopAtPercent : undefined;
 
   const reset = useResetCreditOffer(

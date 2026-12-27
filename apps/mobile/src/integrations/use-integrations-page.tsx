@@ -16,30 +16,24 @@ import {
   INTEGRATION_ROW_WORDS,
 } from "@repo/features/integration-settings-words";
 import { SIGN_IN, SIGN_IN_ACTION } from "@repo/features/integration-sign-in";
-import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PURPOSE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationAccountLabel,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  askForName,
-  type ConnectionLine,
-  GLYPH,
-  type MemberRowAct,
-  TRY_AGAIN_WORDS,
-} from "@repo/ui-native";
+import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
+import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
+import { heldRows } from "./integration-lines.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "./use-integration-statuses.js";
 import { type IntegrationToolReads, useIntegrationTools } from "./use-integration-tools.js";
 
@@ -55,17 +49,6 @@ function grantWords(label: string): string {
 
 function renameTitle(provider: IntegrationProvider): string {
   return `${INTEGRATION_ROW_WORDS.RENAME} ${INTEGRATION_NAME[provider]} account`;
-}
-
-function cutLabel(typed: string): string {
-  let kept = "";
-
-  for (const character of typed) {
-    if (kept.length + character.length > INTEGRATION_LABEL_MAX) break;
-    kept += character;
-  }
-
-  return kept.trim();
 }
 
 function bySignIn(provider: IntegrationProvider): boolean {
@@ -111,27 +94,6 @@ export function connectWrite(
       ...(inPlace === undefined ? undefined : { inPlace }),
     },
   );
-}
-
-export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
-  const purpose = INTEGRATION_PURPOSE[row.provider];
-
-  const standing: ConnectionLine | undefined =
-    row.problem !== undefined
-      ? { text: row.problem, problem: true }
-      : row.note !== undefined
-        ? { text: row.note }
-        : row.kind === SERVER_ROW.RECONNECT
-          ? { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED], problem: true }
-          : row.kind === SERVER_ROW.CONNECT && purpose !== undefined
-            ? { text: purpose }
-            : undefined;
-
-  return [
-    ...(standing === undefined ? [] : [standing]),
-    ...(row.said === undefined ? [] : [{ text: row.said }]),
-    ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
-  ];
 }
 
 function useIntegrationActs(
@@ -221,7 +183,7 @@ function useIntegrationActs(
       act: INTEGRATION_ROW_WORDS.RENAME,
       name: integrationAccountLabel(account),
       onName: (typed) => {
-        const label = cutLabel(typed);
+        const label = cutLabel(typed, INTEGRATION_LABEL_MAX);
         said(row.connection, undefined);
         void write(
           () =>
@@ -297,9 +259,6 @@ function useIntegrationActs(
       ...(row.accounts > 1 && account !== undefined
         ? [{ label: INTEGRATION_ROW_WORDS.RENAME, onPress: () => askRename(row, account) }]
         : []),
-      ...(statuses.canAdd(row.provider)
-        ? [{ label: INTEGRATION_ROW_WORDS.ADD_ACCOUNT, onPress: () => connect(row, true) }]
-        : []),
       ...(row.kind === SERVER_ROW.SWITCH
         ? [{ label: INTEGRATION_ROW_WORDS.RECONNECT, onPress: () => connect(row) }]
         : []),
@@ -312,6 +271,27 @@ function useIntegrationActs(
     ];
   };
 
+  const addOf = (
+    rows: readonly ServerRow[],
+  ): { label: string; disabled: boolean; onPress: () => void } | undefined => {
+    const first = rows[0];
+
+    if (
+      first === undefined ||
+      bySignIn(first.provider) ||
+      heldRows(rows, statuses).length === 0 ||
+      !statuses.canAdd(first.provider)
+    ) {
+      return undefined;
+    }
+
+    return {
+      label: INTEGRATION_ROW_WORDS.ADD_ACCOUNT,
+      disabled: busy.has(first.connection),
+      onPress: () => connect({ ...first, name: INTEGRATION_NAME[first.provider] }, true),
+    };
+  };
+
   const retry = () => {
     const { workspaceId } = statuses;
 
@@ -322,17 +302,7 @@ function useIntegrationActs(
     );
   };
 
-  return { refusals, busy, actOf, menuOf, disconnect, retry };
-}
-
-export function opensPage(row: ServerRow, statuses: IntegrationStatuses): boolean {
-  const status = statuses.statusOf(row.connection);
-
-  return (
-    !bySignIn(row.provider) &&
-    row.kind !== SERVER_ROW.SIGNING_IN &&
-    (status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED)
-  );
+  return { refusals, busy, actOf, menuOf, addOf, disconnect, retry };
 }
 
 export function disconnectAsked(asked: ServerRow | undefined) {

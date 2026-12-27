@@ -1,5 +1,5 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
-import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { Harness } from "@repo/agent-runner/protocol";
 import { type AgentRepositoryEntry, besideOwn } from "@repo/database/models/agent-repositories";
 import { type Agent, agentBriefOf, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
@@ -13,6 +13,7 @@ import {
 } from "@repo/features/agent-wire";
 import { deviceAgentRepositoryPath } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
@@ -75,7 +76,7 @@ function replyLine(standing: AgentStanding): string {
     return "The developer reads your last message before you stop as your reply, so put everything essential in it.";
   }
 
-  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there, once you finish or are blocked, never to acknowledge or to say you are waiting; a member who writes to you here reads your last message before you stop as your reply.`;
 }
 
 function connectedLines(connections: readonly string[]): readonly string[] {
@@ -149,7 +150,7 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
   ];
 }
 
-const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
+const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one sooner, or it never lands, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, with no token in the command: your machine's network holds the credential. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
 
 function macRepositoriesLine(folder: string): string {
   return `Your workspace's repositories are at \`${folder}/<owner>/<name>\`, both in lowercase, each a git worktree like your checkout. Any not there yet are being made in the background, each landing whole. One that never lands could not be made, most often because this machine's own GitHub sign-in does not reach it: say that, never that the workspace has no repositories.`;
@@ -352,7 +353,7 @@ function publishLines(
   const base = branchPerRepository
     ? ` with \`base\` naming ${NAMED_BRANCH}, and \`draft: false\``
     : startBranch === null
-      ? " with `base` naming the default branch, which `gh api repos/{owner}/{repo} --jq .default_branch` answers, and `draft: false`"
+      ? ` with \`base\` naming the default branch, which \`${memberToken ? "git ls-remote --symref origin HEAD" : "gh api repos/{owner}/{repo} --jq .default_branch"}\` answers, and \`draft: false\``
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
   return [
@@ -362,7 +363,7 @@ function publishLines(
     `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
-      ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
+      ? "You reach this repository on the developer's own GitHub token, which never enters your machine: `git` fetches and pushes as usual, and `gh` does not reach it. Nothing on your pull request reaches you, so ask the developer for its reviews and checks."
       : githubLine(wakesOff),
     ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
   ];
@@ -405,9 +406,8 @@ function namingLines(
 
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
-    "Name a pull request by that link every time you name one, to people and agents: never `#42` or `PR #42`, plain or in backticks.",
     `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
-    "Name a task by that link every time you name one: never its key, such as `ACME-42`, plain or in backticks.",
+    "Name a pull request or a task by its link every time, to people and agents: never `#42`, `PR #42`, or a task's key, such as `ACME-42`, plain or in backticks.",
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
   ];
@@ -450,7 +450,7 @@ interface CoderInstructionsInput {
   readonly authorship?: CommitAuthorship | undefined;
   readonly startBranch?: string | null;
   readonly memberToken?: boolean;
-  readonly harness?: Harness;
+  readonly harness: Harness;
   readonly machine?: CoderMachine;
   readonly extras?: readonly PlacedRepository[];
   readonly across?: string | null | undefined;
@@ -469,7 +469,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     authorship,
     startBranch = null,
     memberToken = false,
-    harness = RUNNER_HARNESS.CLAUDE_CODE,
+    harness,
     machine = SANDBOX_MACHINE,
     extras = [],
     across,
@@ -485,7 +485,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
-  const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
+  const shell = HARNESS_SPEC[harness].shell;
   const at = machine.local ? "at the head of" : "on";
   const branch = startBranch === null ? "" : ` ${at} \`${startBranch}\``;
 
@@ -526,7 +526,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     chats ? chatLine(asks) : replyLine(standing),
     ...(posts && !chats
       ? [
-          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead.`,
+          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead. Withdraw an ask you no longer need with \`${INBOX_TOOLS.WITHDRAW.name}\`.`,
           ...(own.startedByAgent
             ? [
                 `Another agent started you: post your own threads, and send it each one's mention with \`${AGENT_TOOL.MESSAGE_AGENT}\`, so it posts none of its own on the same thing.`,
@@ -542,6 +542,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     ...(chats
       ? []
       : [
+          `Search workspace memory with \`${AGENT_TOOL.SEARCH_MEMORY}\` once the task comes into focus and when a new area comes up, and keep a settled fact or convention later agents need with \`${AGENT_TOOL.SAVE_MEMORY}\`.`,
           `Save screenshots under \`${machine.sharedFiles}/\` and show them with \`${AGENT_TOOL.SHOW_MEDIA}\`.`,
         ]),
     ...(ownTask === undefined
@@ -631,6 +632,7 @@ export function managerInstructions(
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
+    `Never message an agent only to acknowledge or to say you are waiting: it wakes it for nothing. React with \`${AGENT_TOOL.REACT_TO_AGENT}\`, or end your turn.`,
     ...(asks
       ? [
           `If one of your agents says something is for a person to decide, ask them with an \`ask\` on your \`${AGENT_TOOL.SEND_TO_USER}\` message instead of deciding it yourself.`,
@@ -640,8 +642,8 @@ export function managerInstructions(
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
-    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
-    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""}`,
+    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a second message in the same thread once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
+    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""} On every one but \`${MANAGER_CHAT_INTENT.QUIET}\`, name in \`to\` the member it is for, by their mention: whoever asked, or, where no member did, the one it matters to.`,
     place.privateSide === true
       ? "You may keep and search your private Manager's memory and make automations aimed at yourself."
       : `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,

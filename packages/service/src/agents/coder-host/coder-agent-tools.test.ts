@@ -22,6 +22,8 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
+import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
@@ -110,6 +112,7 @@ import {
   DESCRIPTION_ACTOR,
   TASK_BOUNDS,
   TASK_PRIORITY,
+  TASK_RELATION_KIND,
   TASK_STATUS,
 } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -206,6 +209,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { TASK_BLOCK_REFUSAL } from "../task-block-changes.js";
+import { runChangeTaskRelation } from "../task-relation-tools.js";
 import { NO_SECTION_DELETED, TASK_SECTION_TOOL_REFUSAL } from "../task-section-tools.js";
 import {
   CREATE_TASK_REFUSAL,
@@ -1102,7 +1106,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make",
   );
 
@@ -1128,7 +1132,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   const fromSlackGuest = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Slack guest request", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Slack guest request", status: TASK_STATUS.TODO },
     "make-slack-guest",
   );
 
@@ -1389,7 +1393,6 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
       AGENT_TOOL.CREATE_TASK,
       {
         name,
-        repository: RELAY_FULL_NAME,
         status: TASK_STATUS.TODO,
         ...(fromMessage === undefined ? undefined : { fromMessage }),
       },
@@ -1403,7 +1406,7 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
 
   const unnamedTask = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make-Seat limits-unnamed",
   );
 
@@ -1500,7 +1503,7 @@ test("a Manager acting on its own records its initiative only for the task it ma
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "made",
   );
 
@@ -1584,7 +1587,7 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make",
   );
 
@@ -1603,7 +1606,7 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
 
   const workerMade = await coder(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Invite copy", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Invite copy", status: TASK_STATUS.TODO },
     "make-worker",
   );
 
@@ -1674,7 +1677,7 @@ test("a Chief of Staff acting on its own relays its initiative, so the task a te
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make",
   );
 
@@ -2309,7 +2312,7 @@ async function tasksNamed(userId: string, workspaceId: string, name: string): Pr
     .map((each) => each.id);
 }
 
-test("create_task makes a task in the caller's workspace for the member the agent acts for, on no repository even where a call still names one, refusing one that names no status, with the brief and description given and no agent on it, once under the call's key; start_agent then starts on it by its id, in no repository of its own, from the branch named of the repository named", async () => {
+test("create_task makes a task in the caller's workspace for the member the agent acts for, refusing one that names the retired plan or repository or no status, with the brief and description given and no agent on it, once under the call's key; start_agent then starts on it by its id, in no repository of its own, from the branch named of the repository named", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const bob = agents.teammates.userId;
   const caller = await agentOn(bob, tasks.invitations);
@@ -2324,7 +2327,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     AGENT_TOOL.CREATE_TASK,
     {
       name: ` ${name} `,
-      repository: RELAY_FULL_NAME,
       status: TASK_STATUS.TODO,
       brief: "Invites should lapse after a week.",
       description,
@@ -2378,11 +2380,19 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.equal(retired.status, ACTION_RESULT_STATUS.REJECTED);
   assert.equal(retired.reason, CREATE_TASK_REFUSAL.RENAMED_DESCRIPTION);
 
+  const placed = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seats", status: TASK_STATUS.TODO, repository: RELAY_FULL_NAME },
+    "call-placed",
+  );
+
+  assert.match(String(placed.reason), /`create_task` takes no `repository`; it takes `name`/u);
+  assert.deepEqual(await tasksNamed(bob, workspaceId, "Seats"), []);
+
   const crlf = await call(
     AGENT_TOOL.CREATE_TASK,
     {
       name: "Seats",
-      repository: null,
       status: TASK_STATUS.TODO,
       description: "\r\n# Seats\r\n\r\n## Goal\r\n\r\nBill by seat.",
     },
@@ -2402,7 +2412,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     AGENT_TOOL.CREATE_TASK,
     {
       name: "Limits",
-      repository: null,
       status: TASK_STATUS.TODO,
       description: "#define MAX 10\n\n## Goal\n\nUpdate limits.",
     },
@@ -2418,7 +2427,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
     "#define MAX 10\n\n## Goal\n\nUpdate limits.",
   );
 
-  const sameAsked = { name, repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO };
+  const sameAsked = { name, status: TASK_STATUS.TODO };
 
   const again = await Promise.all([
     call(AGENT_TOOL.CREATE_TASK, sameAsked, "call-new"),
@@ -2427,7 +2436,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
 
   assert.deepEqual(again, [made, made]);
 
-  const raced = { name: "Raced", repository: null, status: TASK_STATUS.TODO };
+  const raced = { name: "Raced", status: TASK_STATUS.TODO };
 
   const racing = await Promise.all([
     call(AGENT_TOOL.CREATE_TASK, raced, "call-race"),
@@ -2593,7 +2602,6 @@ test("an agent whose starter has left the workspace makes no task in it", async 
 
   const refused = await call(AGENT_TOOL.CREATE_TASK, {
     name: "Left behind",
-    repository: null,
     status: TASK_STATUS.TODO,
   });
 
@@ -2993,7 +3001,21 @@ test("a Chief of Staff and a teammate's public Manager message each other, while
 
   expect(answered.status, JSON.stringify(answered)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
   expect(answered).not.toHaveProperty("note");
-  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(managerId)}`)).toBe(true);
+
+  const [gathered] = await database.run(
+    Database.use((db) =>
+      db
+        .select({ parts: messages.parts })
+        .from(messages)
+        .where(eq(messages.conversationId, chief.conversationId))
+        .orderBy(desc(messages.seq))
+        .limit(1),
+    ),
+  );
+
+  const [reported] = gathered?.parts ?? [];
+  assert.ok(reported?.type === "text");
+  expect(reported.text.endsWith(`${NOTE}\n\n${agentMessageReplyLine(managerId)}`)).toBe(true);
 
   const oneWay = await asChief(
     AGENT_TOOL.MESSAGE_AGENT,
@@ -3404,6 +3426,9 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
     AGENT_TOOL.SEND_TO_USER,
     {
       text: `The form now reads well.\n\n![The form](${isRecord(picture) ? String(picture.id) : ""})`,
+      thread: "new",
+      intent: "result",
+      to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
     },
     "call-chat-send",
     sandbox,
@@ -3905,31 +3930,29 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
+const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
+  const rename = (from: string, to: string) =>
+    database.run(Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))));
+
+  await rename(table, `${table}_away`);
+
+  try {
+    return await asking();
+  } finally {
+    await rename(`${table}_away`, table);
+  }
+};
+
 test("create_task and read_task refuse in the task's own words when the store fails, and create_task asks for a changed call when its id is taken", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const { caller, otherWorkspaces } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
-  const asked = { name: "Unsaved", repository: null, status: TASK_STATUS.TODO };
+  const asked = { name: "Unsaved", status: TASK_STATUS.TODO };
 
   const notSaved = {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: "Not run: the task could not be saved just now. The call may be made again.",
-  };
-
-  const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
-    const rename = (from: string, to: string) =>
-      database.run(
-        Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))),
-      );
-
-    await rename(table, `${table}_away`);
-
-    try {
-      return await asking();
-    } finally {
-      await rename(`${table}_away`, table);
-    }
   };
 
   expect(
@@ -3964,6 +3987,80 @@ test("create_task and read_task refuse in the task's own words when the store fa
       "the same id; change the name or description and call again.",
   });
   expect(await tasksNamed(caller.userId, workspaceId, "Unsaved")).toEqual([]);
+});
+
+test("list_tasks, update_task, change_task_relation, create_section, and delete_section refuse in their own words when the store fails", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const { caller } = agents;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), caller, agentSessions.services);
+
+  const refused = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+
+  const taskNotSaved = refused(
+    "Not run: the task could not be saved just now. The call may be made again.",
+  );
+
+  const sectionsNotWritten = refused(
+    "Not run: the sections could not be written just now. The call may be made again.",
+  );
+
+  const changeRelation = () =>
+    database.run(
+      Effect.gen(function* () {
+        const agentSessionsAs = yield* sessionsRouter;
+
+        return yield* runChangeTaskRelation(
+          {
+            caller: {
+              kind: AGENT_CALLER.MEMBER,
+              userId: caller.userId,
+              workspaceId,
+              clientId: "test-client",
+            },
+            agentSessions: agentSessionsAs(caller.userId),
+            agentSessionsAs,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: randomUUID(),
+          },
+          unparsedWire({
+            taskId: tasks.billing,
+            otherTaskId: tasks.invitations,
+            from: TASK_RELATION_KIND.BLOCKS,
+            to: TASK_RELATION_KIND.BLOCKED_BY,
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(agentSessions.services, modelCatalogOf(CATALOG), memorySandbox().layer),
+        ),
+      ),
+    );
+
+  expect(await withoutTable("task_follower", () => call(AGENT_TOOL.LIST_TASKS, {}))).toEqual(
+    refused("Not listed: the tasks could not be read just now. The call may be made again."),
+  );
+  expect(
+    await withoutTable("task_section", () =>
+      call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.billing, sectionId: null }),
+    ),
+  ).toEqual(taskNotSaved);
+  expect(
+    await withoutTable("inbox_item", () =>
+      call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.billing, status: TASK_STATUS.DONE }),
+    ),
+  ).toEqual(taskNotSaved);
+  expect(await withoutTable("task_block", changeRelation)).toEqual(
+    refused("Not run: the relation could not be saved just now. The call may be made again."),
+  );
+  expect(
+    await withoutTable("task_section", () => call(AGENT_TOOL.CREATE_SECTION, { title: "Growth" })),
+  ).toEqual(sectionsNotWritten);
+  expect(
+    await withoutTable("task_section", () =>
+      call(AGENT_TOOL.DELETE_SECTION, { sectionId: randomUUID() }),
+    ),
+  ).toEqual(sectionsNotWritten);
 });
 
 test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {
@@ -4119,7 +4216,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
       AGENT_TOOL.CREATE_TASK,
       {
         name: "Refund export",
-        repository: null,
         status: TASK_STATUS.TODO,
         assignee: `[@Bob](${personLink(teammates.userId)})`,
       },
@@ -4213,7 +4309,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
       AGENT_TOOL.CREATE_TASK,
       {
         name: "Elsewhere's",
-        repository: null,
         status: TASK_STATUS.TODO,
         assignee: personLink(otherWorkspaces.userId),
       },
@@ -4796,7 +4891,7 @@ function recalledWords(answer: WireRecord): readonly unknown[] {
   return answer.memories.map((memory) => (isRecord(memory) ? memory.text : memory));
 }
 
-test("a coding agent remembers for its workspace, as its starter's words: a teammate's agent there recalls it, an agent of another workspace recalls nothing, and a workspace or account the call names is ignored", async () => {
+test("a coding agent remembers for its workspace, as its starter's words: a teammate's agent there recalls it, an agent of another workspace recalls nothing, and a call naming a workspace or account is refused", async () => {
   const { workspaceId, elsewhere, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
@@ -4806,6 +4901,11 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
     text: fact,
     replaces: NEW_MEMORY.NEW,
+  });
+
+  const placed = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
+    text: "Kept elsewhere.",
+    replaces: NEW_MEMORY.NEW,
     workspaceId: elsewhere,
     userId: agents.strangers.userId,
   });
@@ -4814,6 +4914,7 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
   const asOtherWorkspace = await peerCaller(host, agents.otherWorkspaces, agentSessions.services);
 
   assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED);
+  assert.match(String(placed.reason), /takes no `workspaceId`, `userId`; it takes `text`/u);
   assert.deepEqual(
     recalledWords(await asTeammate(AGENT_TOOL.SEARCH_MEMORY, { query: "hosted routes" })),
     [fact],
@@ -4908,9 +5009,16 @@ test("list_memories answers only the memories of the agent's own workspace kept 
 
   const listed = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
     since: weekAgo(),
+  });
+
+  const reaching = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
+    since: weekAgo(),
     workspaceId: elsewhere,
   });
 
+  assert.equal(reaching.status, ACTION_RESULT_STATUS.REJECTED);
+  assert.match(String(reaching.reason), /`list_memories` takes no `workspaceId`/u);
+  assert.equal(reaching.memories, undefined);
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED);
   assert.ok(isWireArray(listed.memories));
   assert.deepEqual(
@@ -5017,6 +5125,64 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
 
   const listed = listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents");
   assert.ok(!listed.includes(hidden.agent.id) && !listed.includes(sibling.agent.id));
+});
+
+test("an agent on App access writes no other task worked on a member's own GitHub token, even one its starter can open, and still writes its own and one on the App", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const { userId: alice, taskId: ownTask } = agents.caller;
+  const theirs = await openTokenTask(agents.teammates.userId, workspaceId, "acme/private");
+  const starters = await openTokenTask(alice, workspaceId, "acme/side");
+  const sealed = { keyVersion: 1, sealedDataKey: "sealed-key", sealedToken: "sealed-token" };
+
+  const facts = {
+    hint: "ghp_…oken",
+    githubUserId: "1",
+    githubLogin: "octo-member",
+    expiresAt: null,
+  };
+
+  const now = new Date("2026-12-01T00:00:00Z");
+  const read = [{ repository: "acme/private", readable: true }];
+  await database.run(
+    Effect.flatMap(memberDb(alice), (db) =>
+      Effect.andThen(
+        saveGitHubToken(db, sealed, facts, now),
+        recordRepositoryReads(db, sealed.sealedToken, read, now),
+      ),
+    ),
+  );
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.update(task).set({ githubAccess: GITHUB_ACCESS.TOKEN }).where(eq(task.id, ownTask)),
+    ),
+  );
+
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const update = (taskId: string) =>
+    call(AGENT_TOOL.UPDATE_TASK, { taskId, priority: TASK_PRIORITY.HIGH });
+
+  const priorityOf = async (taskId: string) =>
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, taskId))),
+    ).task.priority;
+
+  const unseen = await update(randomUUID());
+  expect(unseen).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: UPDATE_TASK_REFUSAL.NO_TASK,
+  });
+
+  for (const { taskId } of [theirs, starters]) {
+    expect(await update(taskId)).toEqual(unseen);
+    expect(await priorityOf(taskId)).toBe(TASK_PRIORITY.NONE);
+  }
+
+  for (const taskId of [tasks.billing, ownTask]) {
+    expect((await update(taskId)).status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+    expect(await priorityOf(taskId)).toBe(TASK_PRIORITY.HIGH);
+  }
 });
 
 test("a Chief of Staff, whose transcript its owner alone reads, lists and reads an agent its owner started on their own GitHub token, which a shared Manager and a teammate's Chief of Staff never name", async () => {
@@ -5324,11 +5490,7 @@ test("what an agent on a private task makes stays under its private Manager, and
     input: Readonly<Record<string, WireBoundaryInput>>,
     callId = randomUUID(),
   ) =>
-    call(
-      AGENT_TOOL.CREATE_TASK,
-      { name: "Data room", status: TASK_STATUS.TODO, repository: RELAY_FULL_NAME, ...input },
-      callId,
-    );
+    call(AGENT_TOOL.CREATE_TASK, { name: "Data room", status: TASK_STATUS.TODO, ...input }, callId);
 
   const made = await make(insider, {});
   const madeId = isRecord(made.task) ? String(made.task.id) : assert.fail(JSON.stringify(made));

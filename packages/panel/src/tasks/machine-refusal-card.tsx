@@ -41,8 +41,8 @@ import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { SetupCard } from "../setup-card.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { OnMachine } from "./on-machine.js";
 import { TranscriptAgent } from "./transcript-agent.js";
-import { OnMachine } from "./transcript-blocks.js";
 import { useKnownNames } from "./use-known-names.js";
 import { MachineGlyph } from "./workspace-machines.js";
 
@@ -337,7 +337,7 @@ function MacConnectCard({
           refused ? (
             <Button
               size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
+              variant={BUTTON_VARIANT.INK}
               {...(pressing(mac)
                 ? { busy: true, busyLabel: MACHINE_REFUSAL_WORDS.USING }
                 : undefined)}
@@ -368,11 +368,11 @@ function MacConnectCard({
       actions={
         <>
           {onMac ? (
-            <MacDownloadLink size={BUTTON_SIZE.COMPACT} />
+            <MacDownloadLink size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.INK} />
           ) : (
             <Button
               size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
+              variant={BUTTON_VARIANT.INK}
               icon={<GLYPH.LINK />}
               onClick={() => copyLink(DESKTOP_DOWNLOAD_URL, LINK_COPY.COPIED)}
             >

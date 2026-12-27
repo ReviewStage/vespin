@@ -22,6 +22,7 @@ import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { user } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
@@ -37,6 +38,7 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -52,7 +54,9 @@ import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
+import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -84,6 +88,7 @@ import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
 import { switchedAgent } from "./switch.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_SENT, TurnQueue } from "./turn-delivery.js";
+import { WAITED_TURN_DUE_CHECK } from "./waited-turn-due-check.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -94,6 +99,11 @@ const GEMINI = "google/gemini-4-neon";
 
 const PROMPT = "Fix the invitations.";
 const NEXT = "Start with the emails.";
+
+const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
+  Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
+  Effect.forever,
+);
 
 const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
 
@@ -760,6 +770,134 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         for (const text of notices) {
           assert.ok(second.texts.join("\n").includes(text) || handed.includes(text), text);
         }
+      }),
+  );
+
+  it.effect(
+    "a switch, while a turn waits out a usage limit, to a ChatGPT plan at its own limit waits for that plan's reset with the next message, no payer left from the old harness, and goes on in Codex then",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({ keys: [], model: CLAUDE });
+        yield* claudePlan(userId, agent.organizationId);
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(3));
+        const spentUntil = now + Duration.toMillis(Duration.hours(2));
+
+        const { sealed, hint } = sealCodexDeviceCredentials(rigKeyRing(), userId, {
+          accessToken: "access-fixture",
+          refreshToken: "refresh-fixture",
+          idToken: "id-token-fixture",
+          accountId: "chatgpt-subject",
+          chatgptAccountId: "chatgpt-workspace",
+          accessExpiresAt: new Date(resetsAt),
+        });
+
+        const spent = yield* saveProviderKey({
+          userId,
+          workspaceId: agent.organizationId,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          sealed,
+          hint,
+          fastAccess: null,
+          now: new Date(now),
+          accessExpiresAt: new Date(resetsAt),
+        });
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              limitResetsAt: new Date(spentUntil),
+            })
+            .where(eq(accountProviderKey.id, spent)),
+        );
+
+        const harnesses = yield* harnessesOf(userId);
+        const post = yield* eventsRoute(harnesses.sessions);
+        const sent = yield* writtenLine(agent, PROMPT);
+        const opened = yield* harnesses.claude.open(sent);
+        assert.ok("sessionId" in opened, JSON.stringify(opened));
+        yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const [first] = yield* harnesses.launches;
+        assert.ok(first !== undefined);
+        const limited = numbered(first.firstSequence, claudeLimited(sent.lineId, resetsAt));
+        harnesses.sequence.next = first.firstSequence + limited.length;
+        assert.equal(yield* post(first, limited), 200);
+
+        const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+          read.get(agent.conversationId),
+        );
+
+        assert.equal((yield* latest)?.status, TURN_STATUS.PAUSED);
+
+        const kept = keptAfterResponse();
+        yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+          model: GPT,
+          effort: "high",
+        }).pipe(
+          Effect.provide(Layer.merge(harnesses.reached, kept.layer)),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+        yield* Effect.repeat(kept.run, { times: 3 });
+
+        const moved = yield* latest;
+
+        assert.deepEqual(
+          [moved?.status, moved?.waitsUntil?.getTime(), harnesses.api.commands.length],
+          [TURN_STATUS.PAUSED, spentUntil, 1],
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        yield* Effect.flatMap(routedSessions(userId), (sessions) =>
+          Effect.flatMap(agentNow(agent), (switched) =>
+            steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, switched, {
+              text: NEXT,
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+            }),
+          ),
+        ).pipe(Effect.provide(harnesses.reached));
+
+        const held = yield* latest;
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [
+            held?.status,
+            held?.waitsUntil?.getTime(),
+            routing.runtime,
+            routing.payer,
+            routing.subscriptionId,
+          ],
+          [TURN_STATUS.PAUSED, spentUntil, CONVERSATION_RUNTIME.CODEX, null, null],
+        );
+        assert.equal(held?.id, moved?.id);
+
+        yield* TestClock.adjust(Duration.hours(2));
+        const due = keptAfterResponse();
+        yield* WAITED_TURN_DUE_CHECK.handle(held?.id ?? "", spentUntil).pipe(
+          Effect.provide(Layer.merge(harnesses.reached, due.layer)),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+        yield* Effect.raceFirst(due.run, clockMoving);
+        const [, resumedOn, ...later] = harnesses.api.commands;
+        assert.ok(resumedOn !== undefined);
+        assert.deepEqual(later, []);
+        const second = yield* sandboxLaunch(userId, resumedOn);
+
+        const handed = (yield* runnerLinesPast(userId, agent.id, {
+          launch: second.firstSequence,
+          after: 0,
+          limit: 50,
+        }))
+          .map((line) => line.text)
+          .join("\n");
+
+        assert.deepEqual([handed.includes(PROMPT), handed.includes(NEXT)], [true, true]);
+        assert.equal((yield* latest)?.status, TURN_STATUS.RUNNING);
       }),
   );
 

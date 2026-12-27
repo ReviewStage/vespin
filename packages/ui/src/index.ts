@@ -106,7 +106,9 @@ export * from "./components/comment/comment-quote.js";
 
 export * from "./components/comment/media-comment-surface.js";
 
-export * from "./components/comment/media-comment-thumb.js";
+export { MediaCommentThumb } from "./components/comment/media-comment-thumb.js";
+
+export * from "./components/comment-thread/comment-thread.js";
 
 export * from "./components/composer-frame/composer-body.js";
 
@@ -128,6 +130,8 @@ export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
 
+export * from "./components/count-tiles/count-tiles.js";
+
 export * from "./components/date-picker/date-picker.js";
 
 export * from "./components/date-range-picker/date-range-picker.js";
@@ -147,10 +151,6 @@ export * from "./components/docked-tray/docked-tray.js";
 export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
-
-export * from "./components/drawer-swipe/drawer-scrim.js";
-
-export * from "./components/drawer-swipe/use-drawer-swipe.js";
 
 export * from "./components/drop-line/drop-line.js";
 
@@ -258,8 +258,6 @@ export * from "./components/menu-section/menu-section.js";
 
 export * from "./components/message/message.js";
 
-export * from "./components/message/message-failed-mark.js";
-
 export * from "./components/message/message-head.js";
 
 export * from "./components/message/message-line.js";
@@ -349,6 +347,8 @@ export * from "./components/progress-ring/progress-ring.js";
 export * from "./components/prose/prose.js";
 
 export * from "./components/provider-button/provider-button.js";
+
+export * from "./components/qr-code/qr-code.js";
 
 export * from "./components/quiet-words/quiet-words.js";
 

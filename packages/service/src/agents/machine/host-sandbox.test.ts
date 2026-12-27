@@ -70,8 +70,13 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import {
   answeredUntilDone,
@@ -81,6 +86,7 @@ import {
   macSeenNow,
   requestOf,
 } from "../../testing/host-mac-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { removeAccountHost } from "../hosts-procedures.js";
 import { copyCredentialsWritten } from "../repository-copies.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
@@ -773,6 +779,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         const heldAt = yield* Clock.currentTimeMillis;
         const holder = randomUUID();
         yield* claimAgentRunnerLease(agentId, holder, new Date(heldAt), new Date(heldAt + 60_000));
+        yield* macSeenNow(deviceId);
 
         const whileHeld = yield* idleCheck
           .handle(ask.label, heldAt)
@@ -805,6 +812,45 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         Effect.provide(noNetwork),
       );
     },
+  );
+
+  it.effect("leaves an idle VM alone until its Mac can stop it, then puts it away", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId } = yield* openHostAgent(true);
+      const idleCheck = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.HOST_VM_IDLE];
+
+      const onRegistry = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.provideService(effect, SandboxRegistry, sandboxRegistryOver(api));
+
+      const checked = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const answer = yield* onRegistry(idleCheck.handle(ask.label, now));
+        const overdue = yield* onRegistry(idleCheck.overdue(now, 0, 1_000));
+
+        return [answer, overdue.some(({ id }) => id === ask.label)];
+      });
+
+      const stands = (vmsUnavailable: typeof DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED | null) =>
+        Database.use((db) =>
+          db.update(device).set({ vmsUnavailable }).where(eq(device.id, deviceId)),
+        );
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      const whileAway = yield* checked;
+
+      yield* macSeenNow(deviceId);
+      yield* stands(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED);
+      const whileRefusing = yield* checked;
+
+      yield* stands(null);
+      const now = yield* Clock.currentTimeMillis;
+      const swept = yield* answeredUntilDone(onRegistry(stopIdleHostSandboxes(now)), answering);
+
+      assert.deepEqual(whileAway, [DUE_CHECK_SETTLED, false]);
+      assert.deepEqual(whileRefusing, [DUE_CHECK_SETTLED, false]);
+      assert.deepEqual([swept, mac.vms.get(ask.label)], [1, SANDBOX_VM_STATE.STOPPED]);
+    }).pipe(Effect.provide(noNetwork)),
   );
 
   it.effect("keeps a VM up when the sweep comes right after its wake or a slow create", () =>
@@ -1409,10 +1455,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           );
 
         yield* through(
-          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredentials(
-            place,
-            Effect.succeed([github]),
-          ),
+          sandboxMachine(() => assert.fail("no checkout runs"), context)
+            .writeGitHubCredentials(place, Effect.succeed([github]))
+            .pipe(Effect.provideService(HostedEnvironment, noHostedEnvironment)),
         );
         yield* through(copyCredentialsWritten(api, place, "run-1", [clone]));
 

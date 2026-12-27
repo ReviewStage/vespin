@@ -12,6 +12,7 @@ import { inboxMessage, SHOWN_AUTHOR_USER_ID, SLACK_AUTHOR_NAME } from "../schema
 import { messages, standingLine } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
+import { textOf } from "./message-parts.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const LinkedMessageSchema = Schema.Struct({
@@ -123,7 +124,7 @@ const findLinkedAgentLine = SqlSchema.findOneOption({
         .select({
           senderAgentId: messages.senderAgentId,
           senderName: messages.senderName,
-          text: sql<string>`coalesce((select string_agg(part ->> 'text', E'\n') from jsonb_array_elements(${messages.parts}) as part where part ->> 'type' = 'text'), '')`,
+          text: textOf(messages),
           placedAt: messages.placedAt,
         })
         .from(messages)

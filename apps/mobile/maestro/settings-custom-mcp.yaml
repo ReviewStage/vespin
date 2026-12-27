@@ -1,0 +1,60 @@
+appId: dev.vespin.ios
+tags: [integrations]
+---
+- runFlow: subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "team-wiki"
+- waitForAnimationToEnd
+- assertVisible: "Custom MCP servers"
+- assertVisible: "docs-search"
+- assertVisible: "release-notes"
+- assertVisible: "staging-tools"
+- takeScreenshot: settings-custom-mcp
+- tapOn: "docs-search"
+- waitForAnimationToEnd
+- assertVisible: "Header name"
+- assertVisible: "Header value"
+- assertVisible: "Remove"
+- takeScreenshot: settings-custom-mcp-edit
+- tapOn: "Remove"
+- assertVisible: "Remove docs-search?"
+- waitForAnimationToEnd
+- takeScreenshot: settings-custom-mcp-remove
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Remove docs-search?"
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "staging-tools"
+- waitForAnimationToEnd
+- assertVisible: "Waiting for you to sign in"
+- takeScreenshot: settings-custom-mcp-sign-in
+- tapOn: "Sign in"
+- waitForAnimationToEnd
+- assertNotVisible: "Waiting for you to sign in"
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Add custom MCP server"
+- waitForAnimationToEnd
+- inputText: "team-wiki"
+- tapOn:
+    id: "custom-mcp-url-field"
+- inputText: "https://mcp.example.com/new"
+- waitForAnimationToEnd
+- takeScreenshot: settings-custom-mcp-add
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "You already have a server with this name."
+- takeScreenshot: settings-custom-mcp-refused
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- assertVisible: "Discard changes?"
+- tapOn: "Discard changes"
+- waitForAnimationToEnd
+- assertVisible: "Custom MCP servers"
+- assertNotVisible: "Save Password?"

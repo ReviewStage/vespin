@@ -2,7 +2,6 @@ import { AdminPlace } from "../admin/admin-place.js";
 import { AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
 import { ADMIN_PAGE, type AdminView } from "../admin/routing.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import type { ShellRoom } from "../shell-room.js";
 import { adminFrame } from "./admin-frame.js";
 
 function adminViewKey(view: AdminView): string {
@@ -16,7 +15,7 @@ function adminViewKey(view: AdminView): string {
 }
 
 export interface DesktopAdminProps {
-  readonly room: ShellRoom;
+  readonly phoneBack: React.JSX.Element | null;
   readonly view: AdminView;
   readonly shown: boolean;
   readonly onOpen: (view: AdminView) => void;
@@ -24,14 +23,14 @@ export interface DesktopAdminProps {
 }
 
 export function DesktopAdmin({
-  room,
+  phoneBack,
   view,
   shown,
   onOpen,
   onBack,
 }: DesktopAdminProps): React.JSX.Element {
   return (
-    <AdminPlaceFrameProvider value={adminFrame(room, view, onOpen, onBack)}>
+    <AdminPlaceFrameProvider value={adminFrame(phoneBack, view, onOpen, onBack)}>
       <PageFind page={FIND_PAGE.ADMIN} at={adminViewKey(view)} active={shown}>
         <AdminPlace view={view} onOpen={onOpen} />
       </PageFind>

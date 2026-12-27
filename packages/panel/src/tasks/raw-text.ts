@@ -1,4 +1,5 @@
 import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-picture-places";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
@@ -34,17 +35,13 @@ const SOURCE_WORDS = {
     "Rebuilt now, may differ from what was sent. The time and the message are rebuilt; notes about the task, memories, and changed rules that the turn may have opened with are not.",
 } as const satisfies Record<SentTurnSource, string>;
 
-const INSTRUCTIONS_WORDS = {
-  [SENT_TURN_HARNESS.CLAUDE_CODE]:
-    "Rebuilt now, may differ from what was sent. Appended to Claude Code's own system prompt, which isn't shown.",
-  [SENT_TURN_HARNESS.CODEX]:
-    "Rebuilt now, may differ from what was sent. Given to Codex as its developer instructions.",
-  [SENT_TURN_HARNESS.CURSOR]:
-    "Rebuilt now, may differ from what was sent. Put before the session's first message, inside <coder_instructions>.",
-  [SENT_TURN_HARNESS.GEMINI]:
-    "Rebuilt now, may differ from what was sent. Put before the session's first message, inside <coder_instructions>.",
-  [SENT_TURN_HARNESS.UNKNOWN]: "Rebuilt now, may differ from what was sent.",
-} as const satisfies Record<SentTurnHarness, string>;
+const INSTRUCTIONS_REBUILT = "Rebuilt now, may differ from what was sent.";
+
+function instructionsWords(harness: SentTurnHarness): string {
+  return harness === SENT_TURN_HARNESS.UNKNOWN
+    ? INSTRUCTIONS_REBUILT
+    : `${INSTRUCTIONS_REBUILT} ${HARNESS_SPEC[harness].instructionsGo}`;
+}
 
 const INSTRUCTIONS_LEFT_OUT =
   "Leaves out the commit author and the connected apps, which are read at launch.";
@@ -117,7 +114,7 @@ export function sentView(turn: SentTurn): SentView {
       turn.instructions === ""
         ? undefined
         : { title: RAW_TEXT_WORDS.INSTRUCTIONS, text: turn.instructions },
-    instructionsNote: `${INSTRUCTIONS_WORDS[turn.harness]} ${INSTRUCTIONS_LEFT_OUT}`,
+    instructionsNote: `${instructionsWords(turn.harness)} ${INSTRUCTIONS_LEFT_OUT}`,
   };
 }
 

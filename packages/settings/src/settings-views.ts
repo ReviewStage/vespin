@@ -82,6 +82,11 @@ export const TOUCH_GIT_FIELDS = [
   APP_SETTING_SCHEMA.commitAuthor.field,
 ] as const satisfies readonly AppSettingField[];
 
+export const TOUCH_PREFERENCE_FIELDS = [
+  APP_SETTING_SCHEMA.theme.field,
+  APP_SETTING_SCHEMA.pullRequestOpen.field,
+] as const satisfies readonly AppSettingField[];
+
 const FOLDED_PAGE = {
   APPEARANCE: "appearance",
   CLI: "cli",
@@ -193,10 +198,22 @@ export const SETTINGS_PAGE_GROUPS: readonly {
   pages: SETTINGS_PAGE_LIST.filter((page) => GROUP_OF_PAGE[page] === group),
 }));
 
+export const FEEDBACK_ROW = "feedback";
+
+export type DeviceSettingsRow = SettingsView | typeof FEEDBACK_ROW;
+
+const DEVICE_ROWS_AFTER: Partial<Record<SettingsView, readonly DeviceSettingsRow[]>> = {
+  [SETTINGS_VIEW.ABOUT]: [FEEDBACK_ROW],
+};
+
+function deviceRows(pages: readonly SettingsView[]): readonly DeviceSettingsRow[] {
+  return pages.flatMap((page) => [page, ...(DEVICE_ROWS_AFTER[page] ?? [])]);
+}
+
 export interface FoundSettingsGroup {
   readonly group: SettingsPageGroup;
   readonly heading: string | undefined;
-  readonly pages: readonly SettingsView[];
+  readonly rows: readonly DeviceSettingsRow[];
 }
 
 function deviceGroupHeading(
@@ -214,21 +231,21 @@ export function foundDeviceSettingsGroups({
   tokens,
   workspaceName,
 }: {
-  readonly stands: (view: SettingsView) => boolean;
-  readonly words: (view: SettingsView) => readonly string[];
+  readonly stands: (row: DeviceSettingsRow) => boolean;
+  readonly words: (row: DeviceSettingsRow) => readonly string[];
   readonly tokens: readonly string[];
   readonly workspaceName: string | undefined;
 }): readonly FoundSettingsGroup[] {
   return SETTINGS_PAGE_GROUPS.flatMap(({ group, pages }) => {
     const heading = deviceGroupHeading(group, workspaceName);
 
-    const found = pages.filter(
-      (view) =>
-        stands(view) &&
-        matchesTokens([...words(view), ...(heading === undefined ? [] : [heading])], tokens),
+    const found = deviceRows(pages).filter(
+      (row) =>
+        stands(row) &&
+        matchesTokens([...words(row), ...(heading === undefined ? [] : [heading])], tokens),
     );
 
-    return found.length === 0 ? [] : [{ group, heading, pages: found }];
+    return found.length === 0 ? [] : [{ group, heading, rows: found }];
   });
 }
 
@@ -256,6 +273,11 @@ export interface SettingsLink {
   readonly machineId?: string;
   readonly listed?: true;
 }
+
+export const GITHUB_TOKEN_LINK: SettingsLink = {
+  page: SETTINGS_VIEW.GIT,
+  section: SETTINGS_SECTION.GITHUB_TOKEN,
+};
 
 const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,

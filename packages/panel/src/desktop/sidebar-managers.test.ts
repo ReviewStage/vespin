@@ -5,6 +5,7 @@ import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
 } from "@repo/features/account-preferences-live";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -12,6 +13,7 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -19,7 +21,7 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
+import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
@@ -104,6 +106,8 @@ const CODERS = [
   coderOf(SUPPORT, "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e", "Answer the ticket"),
 ];
 
+const CHIEFS_CODER = coderOf(CHIEF, "2f3a4b5c-6d7e-4f8a-9b9c-0d1e2f3a4b5c", "Sort the backlog");
+
 const LISTED: ListedTasksView = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -111,6 +115,13 @@ const LISTED: ListedTasksView = {
   workspaces: [ACME],
   tasks: [],
   taskAgents: [RELEASE, SUPPORT, ...CODERS],
+};
+
+const IDEAS = {
+  id: "0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a",
+  workspaceId: ACME.id,
+  title: "Ideas",
+  createdAt: 1,
 };
 
 const OPENED_MANAGERS = "app.sidebarOpenedManagers";
@@ -284,28 +295,68 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   expect(dialogNames()).toContain("New Manager");
 });
 
-test("a New Manager row stands last under the Chief of Staff's tree, open or folded, and opens the new-Manager dialog", async () => {
-  const chief = await drawSidebar(
-    { ...LISTED, taskAgents: [CHIEF, RELEASE, SUPPORT, ...CODERS] },
+function groupNamed(label: string): HTMLElement {
+  const group = document.querySelector<HTMLElement>(`nav[aria-label="${label}"]`);
+
+  if (group === null) throw new Error(`No ${label} group is drawn.`);
+
+  return group;
+}
+
+function rowsOf(label: string): readonly string[] {
+  const titles = [CHIEF, RELEASE, SUPPORT, ...CODERS, CHIEFS_CODER].map((agent) => agent.title);
+
+  return [...groupNamed(label).querySelectorAll<HTMLElement>("li")].map((row) => {
+    const title = titles.find((each) => each != null && row.textContent?.includes(each));
+
+    return `${row.getAttribute("aria-level") ?? "1"} ${title ?? row.textContent}`;
+  });
+}
+
+const WITH_CHIEF: ListedTasksView = {
+  ...LISTED,
+  taskAgents: [CHIEF, RELEASE, SUPPORT, ...CODERS, CHIEFS_CODER],
+};
+
+test("the Chief of Staff holds only its own agents, and the other Managers stand in the Managers group right below with theirs", async () => {
+  const chief = await drawSidebar(WITH_CHIEF, `/${ACME.slug}`, "Chief of Staff");
+  const managers = groupNamed("Managers");
+
+  await click(foldOf(chief, "Agents of Chief of Staff"));
+  await click(foldOf(managers, FOLD_OF.RELEASE));
+  await click(foldOf(managers, FOLD_OF.SUPPORT));
+
+  expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff", "2 Sort the backlog"]);
+  expect([...rowsOf("Managers")].sort()).toEqual([
+    "1 Release manager",
+    "1 Support manager",
+    "2 Answer the ticket",
+    "2 Cut the tag",
+  ]);
+  expect(chief.nextElementSibling).toBe(managers);
+  expect(buttonsOf(chief)).not.toContain("New Manager");
+  expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
+});
+
+test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {
+  await drawSidebar(
+    {
+      ...WITH_CHIEF,
+      taskAgentPins: [{ agentId: RELEASE.id, taskId: null, pinnedAt: 1 }],
+      taskSections: {
+        sections: [IDEAS],
+        entries: [],
+        agentEntries: [{ agentId: SUPPORT.id, sectionId: IDEAS.id, addedAt: 1 }],
+      },
+    },
     `/${ACME.slug}`,
-    "Chief of Staff",
+    "Managers",
   );
 
-  const fold = foldOf(chief, "Agents of Chief of Staff");
-
-  expect(fold.getAttribute("aria-expanded")).toBe("true");
-  expect(chief.textContent).toContain(SUPPORT.title);
-  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
-
-  await click(fold);
-  expect(fold.getAttribute("aria-expanded")).toBe("false");
-  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
-
-  const row = [...chief.querySelectorAll<HTMLElement>("button")].at(-1);
-
-  if (row === undefined) throw new Error("No New Manager row.");
-  await click(row);
-  expect(dialogNames()).toContain("New Manager");
+  expect(rowsOf("Pinned")).toEqual(["1 Release manager"]);
+  expect(groupNamed("Sections").textContent).toContain(SUPPORT.title);
+  expect(rowsOf("Managers")).toEqual([]);
+  expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff"]);
 });
 
 test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create", async () => {
@@ -392,13 +443,6 @@ test("once a Manager exists, the Managers group keeps its head with New Manager 
   );
 });
 
-const IDEAS = {
-  id: "0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a",
-  workspaceId: ACME.id,
-  title: "Ideas",
-  createdAt: 1,
-};
-
 const DROP_HINT = "Drag agents here";
 
 function press(target: HTMLElement, type: string, clientY: number): void {
@@ -440,4 +484,179 @@ test("an empty section draws only its header at rest, and its drop hint while an
   press(row, "pointerup", 40);
   await settleWindow();
   expect(sections.textContent).not.toContain(DROP_HINT);
+});
+
+const PHONE_BACK = /^(?:Home|Back)$/u;
+
+function phoneBack(): HTMLElement {
+  const back = [...document.querySelectorAll<HTMLElement>("main:not([inert]) header button")].find(
+    (each) => PHONE_BACK.test(each.getAttribute("aria-label") ?? each.textContent.trim()),
+  );
+
+  if (back === undefined) throw new Error("No Back is drawn.");
+
+  return back;
+}
+
+test("a phone opens on Home with no tab bar, its Tasks tile opens the task list, and Back returns to Home", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const tile = document.querySelector<HTMLElement>(
+    'ul[aria-label="Home"] button[aria-label^="Tasks"]',
+  );
+
+  if (tile === null) throw new Error("No Tasks tile.");
+  expect(chiefs.closest("[inert]")).toBeNull();
+  expect(document.querySelector('nav[aria-label="Places"]')).toBeNull();
+
+  await click(tile);
+
+  await vi.waitFor(() =>
+    expect(document.querySelector("main:not([inert]) h1")?.textContent).toBe("Tasks"),
+  );
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(true);
+
+  await click(phoneBack());
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(false);
+});
+
+test.each(["inbox", "drafts", "automations", "tasks", "search", `agent/${RELEASE.id}`])(
+  "a phone that lands on %s goes Back to Home",
+  async (place) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 844),
+    );
+    await drawSidebar(LISTED, `/${ACME.slug}/${place}`);
+    await vi.waitFor(() => phoneBack());
+
+    await click(phoneBack());
+
+    await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  },
+);
+
+test("a phone's Home draws a tile for each place with its count, and a tile opens its place", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const task = {
+    id: "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+    workspaceId: ACME.id,
+    name: "Ship it",
+    repository: null,
+    status: TASK_STATUS.IN_PROGRESS,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  await drawSidebar(
+    {
+      ...LISTED,
+      tasks: [
+        task,
+        { ...task, id: "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e", status: TASK_STATUS.DONE },
+      ],
+    },
+    `/${ACME.slug}`,
+  );
+
+  const tiles = [...document.querySelectorAll<HTMLElement>('ul[aria-label="Home"] button')];
+
+  expect(tiles.map((tile) => tile.getAttribute("aria-label")?.split(",")[0])).toEqual([
+    "Catch up",
+    "Drafts & sent",
+    "Automations",
+    "Tasks",
+  ]);
+  expect(tiles[1]?.getAttribute("aria-label")).toBe("Drafts & sent, 0");
+  expect(tiles[3]?.getAttribute("aria-label")).toBe("Tasks, 1");
+
+  if (tiles[1] === undefined) throw new Error("No Drafts & sent tile.");
+  await click(tiles[1]);
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/drafts`));
+});
+
+test("a phone's Catch up tile holds its count back until the task list is read", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const INBOX_READ = {
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
+    [LIVE_READ.MANAGER_THREADS]: { [READER.id]: { rows: { threads: [] } } },
+  };
+
+  const catchUp = () =>
+    document.querySelector('ul[aria-label="Home"] button')?.getAttribute("aria-label");
+
+  await drawSidebar(LISTED, `/${ACME.slug}`, "Managers", INBOX_READ);
+  await vi.waitFor(() => expect(catchUp()).toBe("Catch up, 0"));
+  await letAppWindowGo();
+
+  await drawSidebar(
+    { ...LISTED, listStatus: TASKS_READ.READING },
+    `/${ACME.slug}`,
+    "Managers",
+    INBOX_READ,
+  );
+  expect(catchUp()).toBe("Catch up");
+});
+
+test("a wide window draws no Home tiles", async () => {
+  await drawSidebar();
+
+  expect(document.querySelector('ul[aria-label="Home"]')).toBeNull();
+});
+
+test("a phone's Home bar switches workspaces, searches, and opens Settings, which holds the profile, feedback and help", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const bar = chiefs.closest(".desktop-sidebar")?.querySelector("header");
+  const buttons = [...(bar?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const [workspace, , face] = buttons;
+
+  expect(buttons.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Workspace: Acme",
+    "Search",
+    "Settings",
+  ]);
+
+  if (workspace === undefined || face === undefined) throw new Error("No Home bar.");
+  await click(workspace);
+
+  const offered = [...document.querySelectorAll('[role="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["New workspace"]);
+
+  await click(face);
+
+  await vi.waitFor(() => {
+    const rows = [
+      ...document.querySelectorAll('nav[aria-label="Settings pages"]:not([hidden]) button'),
+    ].map((each) => each.textContent?.trim());
+
+    expect(rows.slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]);
+  });
 });

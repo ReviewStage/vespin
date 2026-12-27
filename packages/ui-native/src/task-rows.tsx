@@ -26,6 +26,7 @@ import {
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
+import type { UsageHold } from "@repo/features/agent-status";
 import type { PullRequestState } from "@repo/features/agent-wire";
 import {
   VERSION_CHANGE_HEARD,
@@ -39,6 +40,7 @@ import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -48,6 +50,7 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
 import {
@@ -89,6 +92,7 @@ import {
   RowTime,
   rowPlacement,
   StatusRing,
+  TaskRowLookContext,
   useNestColumn,
   useOnHomeColumn,
 } from "./list-row.js";
@@ -99,10 +103,11 @@ import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowGroupedContext } from "./row-open.js";
+import { RowGroupedContext, RowSystemLookContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
@@ -120,6 +125,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { UsageHoldMark } from "./usage-hold-mark.js";
 import { ViaMark } from "./via-mark.js";
 
 const WORDS_SKELETON = {
@@ -307,13 +313,13 @@ export function TaskHead(props: TaskHeadProps) {
   );
 }
 
-export const AGENT_ROW_STATE = {
+const AGENT_ROW_STATE = {
   WORKING: "working",
   FAILED: "failed",
   REST: "rest",
 } as const;
 
-export type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
+type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
 
 type AgentRowProps = {
   readonly id: string;
@@ -321,6 +327,7 @@ type AgentRowProps = {
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | undefined;
   readonly state: AgentRowState;
+  readonly usageHold?: UsageHold | undefined;
   readonly runsOn?: string | undefined;
   readonly runsOnGlyph?: Glyph | undefined;
   readonly task?: string | undefined;
@@ -356,7 +363,7 @@ function startedFold(name: string): FoldWords {
 }
 
 function agentHeard(props: AgentRowProps) {
-  const { name, state, runsOn, task, started, pullRequest, fold, unread } = props;
+  const { name, state, usageHold, runsOn, task, started, pullRequest, fold, unread } = props;
 
   return {
     label: name,
@@ -364,6 +371,7 @@ function agentHeard(props: AgentRowProps) {
       unread === true && AGENT_UNREAD,
       state === AGENT_ROW_STATE.WORKING && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
       state === AGENT_ROW_STATE.FAILED && GLYPH_STATE_WORDS[GLYPH_STATE.FAILED],
+      usageHold !== undefined && usageHoldWords(undefined, usageHold, Date.now()),
       runsOn,
       task,
       (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
@@ -446,14 +454,20 @@ function AgentStateWords({
 }
 
 export function AgentRow(props: AgentRowProps) {
-  const { id, name, harness, state, runsOn, pullRequest, task, fold, started } = props;
+  const { id, name, harness, state, usageHold, runsOn, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
   const grouped = useContext(RowGroupedContext);
   const resting = state === AGENT_ROW_STATE.REST;
   const startedWorking = started?.working ?? 0;
   const startedFailed = started?.failed ?? 0;
-  const told = !resting || pullRequest !== undefined || startedWorking + startedFailed > 0;
+
+  const told =
+    !resting ||
+    usageHold !== undefined ||
+    pullRequest !== undefined ||
+    startedWorking + startedFailed > 0;
+
   const stacked = useAccessibilitySize();
   const home = useOnHomeColumn();
   const look = home ? ROW_HEAD_LOOK.AGENTS : ROW_HEAD_LOOK.LIST;
@@ -529,6 +543,7 @@ export function AgentRow(props: AgentRowProps) {
               }
             />
           )}
+          {usageHold === undefined ? null : <UsageHoldMark hold={usageHold} />}
           {startedWorking === 0 ? null : (
             <AgentStateWords
               working
@@ -745,7 +760,9 @@ export function LinkRow({
   const grouped = useContext(RowGroupedContext);
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const ink = linkInk(colors, tone);
-  const home = useOnHomeColumn() && given === undefined;
+  const inTree = useContext(TaskRowLookContext) === ROW_HEAD_LOOK.AGENTS && given === undefined;
+  const system = useContext(RowSystemLookContext) && inTree;
+  const home = inTree && !grouped;
   const rowLook = given ?? (home ? LINK_ROW_LOOK.HOME : LINK_ROW_LOOK.LIST);
   const look = home ? ROW_HEAD_LOOK.AGENTS : LINK_HEAD_LOOK[rowLook];
 
@@ -756,6 +773,8 @@ export function LinkRow({
     column: grouped ? LEAD_COLUMN.RAIL : look.column,
     vertical: grouped ? ROW_INSET.CARD_VERTICAL : look.vertical,
     grouped,
+    system,
+    sidebarVertical: look.sidebarVertical,
     rule: look.rule,
   });
 
@@ -1003,12 +1022,10 @@ type PlaceRowProps = {
   readonly symbol: Glyph;
   readonly label: string;
   readonly count?: number | undefined;
-  readonly face?: Face | undefined;
 };
 
-export function PlaceRow({ id, symbol, label, count, face }: PlaceRowProps) {
+export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
-  const faceSize = useScaledSize(MARK_SIZE.LEAD);
   const counted = count !== undefined && count > 0;
 
   return (
@@ -1023,11 +1040,7 @@ export function PlaceRow({ id, symbol, label, count, face }: PlaceRowProps) {
           unread={false}
           faded={false}
           lead={
-            face === undefined ? (
-              <LeadGlyph symbol={symbol} ink={colors.TEXT_MUTED} textStyle={TYPE_ROLE.ROW_TITLE} />
-            ) : (
-              <Avatar name={face.name} picture={face.picture} size={faceSize} />
-            )
+            <LeadGlyph symbol={symbol} ink={colors.TEXT_MUTED} textStyle={TYPE_ROLE.ROW_TITLE} />
           }
           title={label}
           ink={colors.TEXT_BODY}
@@ -1199,6 +1212,8 @@ type WordsRowProps = {
 };
 
 export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
+
   return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
 }
 

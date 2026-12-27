@@ -19,7 +19,7 @@ import {
   type PartCutField,
 } from "@repo/features/agent-wire";
 import { INTEGRATION_REMOTE_TOOL } from "@repo/features/integration-wire";
-import { isRecord, isWireString, type WireValue } from "@repo/wire";
+import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 import { toolPartName } from "@repo/wire/ui-messages";
 import type { ToolSet } from "ai";
 import { Effect, Option } from "effect";
@@ -52,6 +52,7 @@ export const CUT_TOOLS: ReadonlySet<string> = new Set([
   CURSOR_TOOL.WEB_FETCH,
   GEMINI_TOOL.COMMAND,
   GEMINI_TOOL.READ,
+  GEMINI_TOOL.TOOL,
   CONNECTION_TOOL.SEARCH,
   CONNECTION_TOOL.EXECUTE,
   ...Object.values(INTEGRATION_REMOTE_TOOL),
@@ -82,6 +83,13 @@ function heavyFieldOf(part: WireValue): HeavyField | undefined {
   };
 }
 
+function withoutCanonicalOutput(part: WireRecord): WireRecord {
+  if (!isRecord(part.canonical)) return part;
+  const { output: _whole, ...canonical } = part.canonical;
+
+  return { ...part, canonical };
+}
+
 function cutPart(
   part: WireValue,
   index: number,
@@ -96,7 +104,7 @@ function cutPart(
   const { [heavy.field]: _whole, ...rest } = part;
 
   return {
-    part: rest,
+    part: withoutCanonicalOutput(rest),
     cut: {
       index,
       field: heavy.field,

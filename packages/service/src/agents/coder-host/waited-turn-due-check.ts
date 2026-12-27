@@ -27,7 +27,16 @@ const resumedAtReset = (turnId: string) =>
 
     const released = yield* releaseWaitedTurn(turnId, new Date(now), relaunches);
 
-    if (Option.isNone(released)) return DUE_CHECK_SETTLED;
+    if (Option.isNone(released)) {
+      yield* Effect.logWarning(
+        relaunches
+          ? "a due waiting turn was not released: it stopped waiting first"
+          : "a due waiting turn was not released: no runner sessions are provided here",
+      ).pipe(Effect.annotateLogs({ turnId }));
+
+      return DUE_CHECK_SETTLED;
+    }
+
     yield* handWaitedTurnsOn([released.value]);
 
     return DUE_CHECK_ACTED;

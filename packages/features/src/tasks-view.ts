@@ -87,7 +87,6 @@ import {
   workspaceAppRepositoriesRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
-  workspaceExperimentSetRequestSchema,
   workspaceGithubRequestSchema,
   workspaceLeaveRequestSchema,
   workspaceMemberRemovalSchema,
@@ -785,10 +784,6 @@ export const tasksWorkspaceCreateParamsSchema = workspaceCreateRequestSchema;
 export const tasksWorkspaceRenameParamsSchema = workspaceRenameRequestSchema;
 
 export type TasksWorkspaceRenameParams = typeof tasksWorkspaceRenameParamsSchema.Type;
-
-export const tasksWorkspaceExperimentSetParamsSchema = workspaceExperimentSetRequestSchema;
-
-export type TasksWorkspaceExperimentSetParams = typeof tasksWorkspaceExperimentSetParamsSchema.Type;
 
 export const tasksWorkspacePullRequestFooterSetParamsSchema =
   workspacePullRequestFooterSetRequestSchema;

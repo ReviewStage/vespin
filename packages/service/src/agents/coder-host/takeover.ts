@@ -530,8 +530,10 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       ? 0
       : measured.step.systemPromptTokens + measured.step.toolDefinitionTokens;
 
-  const instructions =
-    estimated === 0 ? REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS : fromEveEstimate(estimated);
+  const instructions = Math.max(
+    REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
+    fromEveEstimate(estimated),
+  );
 
   const bound = measuredBoundBytes(
     measured === undefined

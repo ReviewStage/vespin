@@ -39,6 +39,7 @@ export interface SlackInstallationToLink {
   readonly organizationId: string;
   readonly teamId: string;
   readonly teamName: string;
+  readonly teamUrl: string;
   readonly userId: string;
 }
 
@@ -106,6 +107,7 @@ const upsertInstallation = SqlSchema.findOne({
     organizationId: Schema.String,
     teamId: Schema.String,
     teamName: Schema.String,
+    teamUrl: Schema.String,
     userId: Schema.String,
     now: Schema.Date,
   }),
@@ -118,6 +120,7 @@ const upsertInstallation = SqlSchema.findOne({
           organizationId: row.organizationId,
           teamId: row.teamId,
           teamName: row.teamName,
+          teamUrl: row.teamUrl,
           linkedByUserId: row.userId,
           createdAt: row.now,
           updatedAt: row.now,
@@ -126,6 +129,7 @@ const upsertInstallation = SqlSchema.findOne({
           target: slackInstallation.organizationId,
           set: {
             teamName: sql`excluded.team_name`,
+            teamUrl: sql`excluded.team_url`,
             linkedByUserId: sql`excluded.linked_by_user_id`,
             createdAt: sql`excluded.created_at`,
             updatedAt: sql`excluded.updated_at`,

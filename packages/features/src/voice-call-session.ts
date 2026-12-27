@@ -14,7 +14,16 @@ const LIVE_EVENT = {
   INSTRUCTIONS_APPEND: "session.instructions.append",
 } as const;
 
-type LiveClientEvent = (typeof LIVE_EVENT)["MUTE" | "UNMUTE" | "CLOSE"];
+type LiveControl = (typeof LIVE_EVENT)["MUTE" | "UNMUTE" | "CLOSE"];
+
+type LiveClientEvent =
+  | { readonly type: LiveControl }
+  | {
+      readonly type: typeof LIVE_EVENT.INSTRUCTIONS_APPEND;
+      readonly event_id: string;
+      readonly delegation_id: null;
+      readonly content: string;
+    };
 
 export const VOICE_CALL_FAILURE = {
   MICROPHONE_DENIED: "microphone-denied",
@@ -43,7 +52,7 @@ export interface VoiceCallInto {
 }
 
 export interface VoiceCallPeerEvents {
-  readonly onMessage: (text: string) => void;
+  readonly onEvent: (type: string) => void;
   readonly onChannelOpen: () => void;
   readonly onChannelClosed: () => void;
   readonly onFailed: () => void;
@@ -53,7 +62,7 @@ export interface VoiceCallPeer<Screen = never> {
   readonly offer: () => Promise<string>;
   readonly answer: (sdp: string) => Promise<void>;
   readonly channelOpen: () => boolean;
-  readonly send: (text: string) => void;
+  readonly send: (event: LiveClientEvent) => void;
   readonly closeChannel: () => void;
   readonly silenceMicrophone: (muted: boolean) => void;
   readonly silenceSpeaker: (muted: boolean) => void;
@@ -112,7 +121,7 @@ const readServerEvent = readEither(EffectSchema.Struct({ type: EffectSchema.Stri
   excess: EXCESS_KEYS.DROP,
 });
 
-function liveEventType(text: string): string | undefined {
+export function liveEventType(text: string): string | undefined {
   try {
     return Result.getOrUndefined(readServerEvent(unparsedWire(JSON.parse(text))))?.type;
   } catch {
@@ -120,17 +129,13 @@ function liveEventType(text: string): string | undefined {
   }
 }
 
-function liveClientEvent(type: LiveClientEvent): string {
-  return JSON.stringify({ type });
-}
-
-function liveInstruction(instruction: LiveInstruction): string {
-  return JSON.stringify({
+function liveInstruction(instruction: LiveInstruction): LiveClientEvent {
+  return {
     type: LIVE_EVENT.INSTRUCTIONS_APPEND,
     event_id: instruction.eventId,
     delegation_id: null,
     content: instruction.content,
-  });
+  };
 }
 
 function releasedOnce<Screen>(peer: VoiceCallPeer<Screen>): VoiceCallPeer<Screen> {
@@ -177,8 +182,8 @@ export function voiceCallSession<Screen = never>(
     seams.onChange(next);
   };
 
-  const tell = (held: VoiceCallPeer<Screen>, type: LiveClientEvent) => {
-    if (held.channelOpen()) held.send(liveClientEvent(type));
+  const tell = (held: VoiceCallPeer<Screen>, type: LiveControl) => {
+    if (held.channelOpen()) held.send({ type });
   };
 
   const peerNow = () => attempt?.made;
@@ -214,9 +219,7 @@ export function voiceCallSession<Screen = never>(
   };
 
   const eventsOf = (held: Attempt<Screen>): VoiceCallPeerEvents => ({
-    onMessage: (text) => {
-      const type = liveEventType(text);
-
+    onEvent: (type) => {
       if (type === LIVE_EVENT.CLOSED) {
         releaseAbandoned(held);
 
@@ -261,7 +264,7 @@ export function voiceCallSession<Screen = never>(
     made.silenceMicrophone(call?.microphoneMuted === true);
     made.silenceSpeaker(call?.speakerMuted === true);
 
-    return { made, sdp: await made.offer() };
+    return { made };
   };
 
   const open = async (held: Attempt<Screen>, landing: Promise<VoiceCallInto | undefined>) => {
@@ -283,7 +286,10 @@ export function voiceCallSession<Screen = never>(
     if (got === undefined) return;
 
     if ("refused" in got) return fail(held.asked, got.refused, got.cause);
-    const { made, sdp } = got;
+    const { made } = got;
+
+    if (generation !== held.asked) return made.release();
+    const sdp = await made.offer();
 
     if (generation !== held.asked) return made.release();
     const answer = await seams.open({ agentId: into.agentId, sdp, starter: into.starter });

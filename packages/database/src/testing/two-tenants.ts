@@ -247,6 +247,7 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       organizationId: workspaceId,
       teamId: `${mark}-team`,
       teamName: mark,
+      teamUrl: "https://team.slack.com/",
       userId,
     });
     yield* db.insert(invitation).values({
@@ -704,9 +705,9 @@ const storedWords = Effect.gen(function* () {
 
   for (const { name } of tables) {
     const said = yield* sql<{ readonly word: string }>`
-      select distinct part #>> '{}' as word
-      from ${sql(name)} as stored, jsonb_path_query(to_jsonb(stored), 'strict $.**') as part
-      where jsonb_typeof(part) = 'string'
+      select distinct walked.leaf #>> '{}' as word
+      from ${sql(name)} as stored, jsonb_path_query(to_jsonb(stored), 'strict $.**') as walked(leaf)
+      where jsonb_typeof(walked.leaf) = 'string'
     `;
 
     for (const { word } of said) {

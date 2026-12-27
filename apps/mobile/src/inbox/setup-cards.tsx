@@ -17,6 +17,7 @@ import {
   SETUP_STANDING,
   type SetupAsked,
   type SetupCardView,
+  setupActPrimary,
   setupAskCard,
   setupItemAsked,
   setupManagerFace,
@@ -120,9 +121,7 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   const router = useRouter();
   const statuses = useIntegrationStatuses(provider !== undefined);
 
-  const settingsOf = useSetupSettings(
-    (connected) => newestConnected(statuses, connected)?.connection,
-  );
+  const settingsOf = useSetupSettings();
 
   const account = newestConnected(statuses, provider);
 
@@ -184,6 +183,7 @@ function DrawnSetupCard({
       ? undefined
       : {
           label: view.actLabel,
+          primary: setupActPrimary(view),
           quiet: view.quiet,
           disabled: pending === true,
           onPress: onAct,

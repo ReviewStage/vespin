@@ -9,7 +9,6 @@ import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js"
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
-import { InlineHost } from "./inline-host.js";
 import {
   INTEGRATION_MARK_ASSET,
   INTEGRATION_MARK_TEMPLATE,
@@ -26,7 +25,8 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import { TILE_ROUNDING } from "./mark-look.js";
-import { MachineMark, useFacesShowWork, WorkingMark } from "./marks.js";
+import { useFacesShowWork } from "./marks.js";
+import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
@@ -146,7 +146,7 @@ function PictureOverLetters({
 
 const LETTER_SCALE = 0.5;
 
-function MarkImage({
+export function MarkImage({
   asset,
   template = false,
   size,
@@ -279,11 +279,7 @@ export function ChipMarkView({
       );
     case CHIP_MARK.AUTOMATION:
       if (mark.working && showsWork) {
-        return (
-          <InlineHost style={{ width: size, height: size }}>
-            <WorkingMark side={size} />
-          </InlineHost>
-        );
+        return <NativeWorkingMark side={size} />;
       }
 
       return mark.firing.kind === FIRING_MARK.PROVIDER ? (
@@ -299,11 +295,7 @@ export function ChipMarkView({
     case CHIP_MARK.FILE:
       return <MarkImage asset={mark.asset} size={size} colors={colors} />;
     case CHIP_MARK.MACHINE:
-      return (
-        <InlineHost style={{ width: size, height: size }}>
-          <MachineMark glyph={mark.glyph} tone={mark.tone} size={size} />
-        </InlineHost>
-      );
+      return <NativeMachineMark glyph={mark.glyph} tone={mark.tone} size={size} />;
     case CHIP_MARK.BRAND:
       return <MarkImage asset={BRAND_MARK_ASSET} size={size} colors={colors} />;
     case CHIP_MARK.APP_ICON:

@@ -11,7 +11,6 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
-  accessibilityAddTraits,
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
@@ -34,17 +33,14 @@ import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
 import { cornerDot } from "./interactions.js";
 import { TILE_DOT_SCALE } from "./mark-look.js";
-import type { MenuPhotoFile } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LAYOUT_SIZE, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const SIDEBAR_TILE = LEAD_COLUMN.SIDEBAR;
-
-const NAME_MAX_WIDTH = LAYOUT_SIZE.NAME_MAX_WIDTH;
 
 const NAME_LINES = { STANDARD: 1, ACCESSIBILITY: 2 } as const;
 
@@ -59,16 +55,6 @@ export type SwitcherLook = (typeof SWITCHER_LOOK)[keyof typeof SWITCHER_LOOK];
 
 const SWITCHER_ID = "workspace-switcher";
 
-export type SwitcherAccount = {
-  readonly name: string;
-  readonly signedInAs?: string | undefined;
-  readonly picture?: string | undefined;
-  readonly menuPhoto?: MenuPhotoFile | undefined;
-  readonly onPress: () => void;
-};
-
-export const SWITCHER_SETTINGS = "Settings";
-
 export type SwitcherAction = {
   readonly label: string;
   readonly symbol: Glyph;
@@ -79,7 +65,6 @@ type WorkspaceSwitcherProps = {
   readonly workspaces: readonly SwitcherWorkspace[];
   readonly chosen: SwitcherWorkspace;
   readonly onChoose: (id: string) => void;
-  readonly account?: SwitcherAccount | undefined;
   readonly actions: readonly SwitcherAction[];
   readonly look?: SwitcherLook | undefined;
   readonly tileSize?: number | undefined;
@@ -157,7 +142,6 @@ function SwitcherFace({
   const tile = useScaledSize(SIDEBAR_TILE.mark);
   const column = useScaledSize(SIDEBAR_TILE.width);
   const chevron = useScaledSize(CHEVRON_SIZE);
-  const nameWidth = useScaledSize(NAME_MAX_WIDTH);
   const stacked = useAccessibilitySize();
 
   if (look === SWITCHER_LOOK.TILE) {
@@ -178,7 +162,6 @@ function SwitcherFace({
             font({ textStyle: TYPE_ROLE.SIDEBAR_TITLE, weight: "semibold" }),
             foregroundStyle(colors.TEXT),
             lineLimit(stacked ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
-            frame({ maxWidth: nameWidth, alignment: "leading" }),
           ]}
         >
           {chosen.name}
@@ -190,6 +173,7 @@ function SwitcherFace({
         color={colors.TEXT_BODY}
         modifiers={[accessibilityHidden()]}
       />
+      <Spacer />
     </HStack>
   );
 }
@@ -201,7 +185,6 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
     workspaces,
     chosen,
     onChoose,
-    account,
     actions,
     look = SWITCHER_LOOK.NAMED,
     tileSize = MARK_SIZE.BAR_FACE,
@@ -245,20 +228,6 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
           ))}
         </Section>
       )}
-      {account === undefined ? null : (
-        <Section {...(account.signedInAs === undefined ? {} : { title: account.signedInAs })}>
-          <SwiftUIButton
-            {...menuActContent(
-              SWITCHER_SETTINGS,
-              GLYPH.SETTINGS,
-              undefined,
-              undefined,
-              account.menuPhoto,
-            )}
-            onPress={account.onPress}
-          />
-        </Section>
-      )}
     </Menu>
   );
 });
@@ -271,42 +240,18 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher(props: Workspac
   );
 });
 
-export const BarLeadTitle = memo(function BarLeadTitle({ title }: { readonly title: string }) {
-  const colors = useColors();
-
-  return (
-    <Host matchContents>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.BAR_TITLE, weight: "bold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {title}
-      </Text>
-    </Host>
-  );
-});
-
 export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow(
   props: WorkspaceSwitcherProps,
 ) {
   return (
     <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
-      <Spacer />
     </HStack>
   );
 });
 
 export function newWorkspaceAction(onPress: () => void): SwitcherAction {
   return { label: WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE, symbol: GLYPH.ADD, onPress };
-}
-
-export function workspaceSettingsAction(onPress: () => void): SwitcherAction {
-  return { label: WORKSPACE_SWITCHER_WORDS.WORKSPACE_SETTINGS, symbol: GLYPH.SETTINGS, onPress };
 }
 
 export function adminAction(onPress: () => void): SwitcherAction {

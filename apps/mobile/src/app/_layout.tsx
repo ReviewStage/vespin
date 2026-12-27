@@ -14,8 +14,10 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
+import { AppTheme } from "../app-theme.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
+import { FocusRemoval } from "../focus-removal.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
@@ -48,6 +50,7 @@ import { useChipNames } from "../tasks/chip-names.js";
 import { useAppLinkStandings } from "../tasks/link-standings.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
+import { UnderOfflineStrip } from "../under-offline-strip.js";
 import { VoiceCallProvider } from "../voice-call.js";
 
 export { RootBoundary as ErrorBoundary } from "../screen-boundary.js";
@@ -212,12 +215,16 @@ function RootLayout() {
 
   return (
     <ThemeProvider value={theme}>
+      <FocusRemoval />
       <HostProvider>
+        <AppTheme />
         <LinkStandingsProvider useStandings={useAppLinkStandings}>
           <InboxGroupsProvider>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
-                <KeptScreens />
+                <UnderOfflineStrip>
+                  <KeptScreens />
+                </UnderOfflineStrip>
               </VoiceCallProvider>
             </ServiceReachedByPhone>
           </InboxGroupsProvider>

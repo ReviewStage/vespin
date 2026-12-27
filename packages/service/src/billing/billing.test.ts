@@ -5,10 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
-import {
-  recordMetronomeCustomer,
-  recordStripeCustomer,
-} from "@repo/database/models/workspace-billing";
+import { recordStripeCustomer } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
 import {
@@ -19,6 +16,9 @@ import {
   openAgentConversation,
   openAgentOnOwnTask,
   openedPullRequest,
+  openPrivateManager,
+  openPrivateTask,
+  openTaskAgent,
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
@@ -83,8 +83,6 @@ function stripe() {
 function environment(live: boolean): Layer.Layer<BillingEnvironment> {
   const values: BillingEnvironmentValues = {
     live,
-    metronome: undefined,
-    metronomeWebhookSecret: undefined,
     stripeSecretKey: Redacted.make("stripe-test-key"),
     stripeWebhookSecret: undefined,
     exemptWorkspaceId: undefined,
@@ -158,7 +156,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         });
 
         const customer = `cus_${randomUUID()}`;
-        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
         yield* recordStripeCustomer(acme, customer);
 
         assert.equal(
@@ -187,7 +184,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
       const outsider = yield* openAccount;
       const acme = yield* openWorkspace(owner);
       yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-      yield* recordMetronomeCustomer(acme, `customer-${acme}`);
       yield* recordStripeCustomer(acme, `cus_${randomUUID()}`);
       const fake = stripe();
       const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
@@ -895,6 +891,83 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [member],
         );
         assert.deepEqual(startedOn(reaching.calendar), [["2026-12-01", 1]]);
+      }),
+  );
+
+  it.effect(
+    "names a private Manager's agent to its members alone, and counts its usage for every admin",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const [owner, admin] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, admin, WORKSPACE_ROLE.ADMIN);
+        const manager = yield* openPrivateManager(owner, acme);
+        const { id: taskId } = yield* openPrivateTask(owner, acme, manager.id, "Private work");
+        const agentId = yield* openTaskAgent(owner, acme, taskId);
+        const title = "Private agent";
+        const at = new Date("2026-11-10T00:00:00Z");
+        const db = yield* Database;
+
+        const [agent] = yield* db
+          .update(agentTable)
+          .set({ title })
+          .where(eq(agentTable.id, agentId))
+          .returning({ conversationId: agentTable.conversationId });
+
+        assert.ok(agent);
+
+        yield* db.insert(turns).values({
+          userId: owner,
+          conversationId: agent.conversationId,
+          origin: TURN_ORIGIN.TYPED,
+          status: TURN_STATUS.SETTLED,
+          model: "anthropic/priced",
+          usage: {
+            inputTokens: 1_000,
+            outputTokens: 100,
+            cachedInputTokens: 0,
+            reasoningTokens: 0,
+          },
+          queuedAt: at,
+          startedAt: at,
+          settledAt: at,
+        });
+
+        const charge = sessionCharge(acme, owner, 1_000_000);
+        yield* recordSandboxOwner({
+          sandboxName: charge.figures.sandboxName,
+          organizationId: acme,
+          agentId,
+          userId: owner,
+          createdAt: charge.occurredAt,
+        });
+        yield* recordUsageCharges([charge]);
+
+        const readBy = Effect.fnUntraced(function* (userId: string) {
+          const reader = yield* memberDb(userId);
+
+          return {
+            tokens: yield* billingTokens(reader, acme, { month: "2026-11" }).pipe(
+              Effect.provide(modelCatalogOf([])),
+            ),
+            breakdown: yield* billingBreakdown(reader, acme, "2026-11"),
+          };
+        });
+
+        const { tokens, breakdown } = yield* readBy(owner);
+        expect(tokens.agents).toMatchObject([{ agentId, title, inputTokens: 1_000 }]);
+        expect(breakdown.agents).toMatchObject([
+          { agentId, title, taskId, amountMicroUsd: 1_000_000 },
+        ]);
+
+        expect(yield* readBy(admin)).toEqual({
+          tokens: { ...tokens, agents: tokens.agents.map((row) => ({ ...row, title: null })) },
+          breakdown: {
+            ...breakdown,
+            agents: breakdown.agents.map((row) => ({ ...row, title: null, taskId: null })),
+          },
+        });
       }),
   );
 });

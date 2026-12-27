@@ -392,7 +392,7 @@ test("lists a Manager's pinned threads in the order they were pinned, a quiet on
 });
 
 test.each([
-  { said: "an ask", root: undefined, replies: [{ intent: ASK }], lane: "needs you" },
+  { said: "an ask with no open item", root: undefined, replies: [{ intent: ASK }], lane: "new" },
   {
     said: "an answer",
     root: undefined,
@@ -413,10 +413,10 @@ test.each([
     lane: "new",
   },
   {
-    said: "a result, then an ask",
+    said: "a result, then an ask with no open item",
     root: undefined,
     replies: [{ intent: RESULT }, { intent: ASK }],
-    lane: "needs you",
+    lane: "new",
   },
   { said: "a quiet note", root: undefined, replies: [{ intent: QUIET }], lane: "earlier" },
   {
@@ -470,7 +470,7 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
   });
 });
 
-test("a Manager thread's unread ask stands in Needs you while open, and once its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+test("a Manager thread's unread ask stands in Needs you while open on the reader, never while it waits on someone else, and once it is answered, resolved, or its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
   const asking = intentThread(undefined, [{ intent: ASK }]);
   const [reply] = asking.replies;
 
@@ -479,8 +479,19 @@ test("a Manager thread's unread ask stands in Needs you while open, and once its
   const thread = { ...asking, unread: false, replies: [{ ...reply, id: key }] };
   const { item } = taskThread([ASK_MESSAGE]);
 
-  const laneWith = (settled: Pick<InboxItem, "status" | "closedReason">) => {
-    const asked = { ...item, ...settled, key, agentId: thread.agentId, unread: false };
+  const reader = { userId: READER, name: "Reader" };
+
+  const laneWith = (
+    standing: Pick<InboxItem, "status" | "closedBy" | "closedReason" | "waitsOn">,
+  ) => {
+    const asked = {
+      ...item,
+      waitsOn: reader,
+      ...standing,
+      key,
+      agentId: thread.agentId,
+      unread: false,
+    };
 
     const entries = inboxFeedEntries({
       groups: [{ holder: undefined, items: [asked] }],
@@ -498,6 +509,11 @@ test("a Manager thread's unread ask stands in Needs you while open, and once its
   };
 
   expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
+  expect(
+    laneWith({ status: INBOX_STATUS.OPEN, waitsOn: { userId: "someone-else", name: "Else" } }),
+  ).toBe("earlier");
+  expect(laneWith({ status: INBOX_STATUS.ANSWERED })).toBe("earlier");
+  expect(laneWith({ status: INBOX_STATUS.CLOSED, closedBy: reader })).toBe("earlier");
   expect(
     laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
   ).toBe("earlier");

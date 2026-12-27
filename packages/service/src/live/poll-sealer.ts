@@ -44,7 +44,7 @@ function sealedSql(statement: LiveStatement): string {
 
 const PRESENT_COLUMN = "_live_present";
 
-function rowsSql(statement: LiveStatement): string {
+export function rowsSql(statement: LiveStatement): string {
   return `select case when row_number() over () = 1 then ${SNAPSHOT} end as "${SNAPSHOT_COLUMN}", live_rows.* from (select 1) as live_seal left join (select true as "${PRESENT_COLUMN}", live_statement.* from ${subqueryOf(statement)} as live_statement) as live_rows on true`;
 }
 

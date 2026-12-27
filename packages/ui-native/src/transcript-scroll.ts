@@ -9,23 +9,28 @@ import {
   type ScrollEvent,
 } from "./transcript-scroll-model.js";
 
-export const REVEAL_TOP = 160;
-
 export function useTranscriptScroll<Item>({
   list,
   keys,
   opensAtEnd,
+  revealTop,
   reduceMotion,
 }: {
   readonly list: RefObject<FlashListRef<Item> | null>;
   readonly keys: readonly string[];
   readonly opensAtEnd: boolean;
+  readonly revealTop: number;
   readonly reduceMotion: boolean;
 }) {
   const intent = useRef(openedIntent(opensAtEnd));
   const [followsEnd, setFollowsEnd] = useState(opensAtEnd);
   const scrolledTo = useRef(0);
   const keysNow = useRef(keys);
+  const revealTopNow = useRef(revealTop);
+
+  useEffect(() => {
+    revealTopNow.current = revealTop;
+  }, [revealTop]);
 
   const intend = useCallback((event: ScrollEvent) => {
     intent.current = nextIntent(intent.current, event);
@@ -81,7 +86,7 @@ export function useTranscriptScroll<Item>({
 
         return;
       case SCROLL_INTENT.REVEAL:
-        keepRowAt(now.key, REVEAL_TOP);
+        keepRowAt(now.key, revealTopNow.current);
 
         return;
       case SCROLL_INTENT.DRAGGED:
@@ -105,7 +110,7 @@ export function useTranscriptScroll<Item>({
       )
         return false;
 
-      return top - REVEAL_TOP >= newest.y + first + newest.height + foot - windowHeight;
+      return top - revealTopNow.current >= newest.y + first + newest.height + foot - windowHeight;
     },
     [list, rowTop],
   );
@@ -118,6 +123,23 @@ export function useTranscriptScroll<Item>({
         intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: 0 });
     },
     [intend, restsAtEnd],
+  );
+
+  const revealRow = useCallback(
+    (index: number, foot: number) => {
+      const key = keysNow.current[index];
+      const top = key === undefined ? undefined : rowTop(key);
+
+      if (key === undefined || top === undefined) return;
+      const animated = !reduceMotion;
+      const scrollToIndexStopsShort = restsAtEnd(key, 0);
+
+      if (restsAtEnd(key, foot)) void list.current?.scrollToEnd({ animated });
+      else if (scrollToIndexStopsShort)
+        list.current?.scrollToOffset({ offset: top - revealTopNow.current, animated });
+      else void list.current?.scrollToIndex({ index, viewOffset: -revealTopNow.current, animated });
+    },
+    [list, rowTop, restsAtEnd, reduceMotion],
   );
 
   const holdRow = useCallback(
@@ -147,7 +169,7 @@ export function useTranscriptScroll<Item>({
     holdRow,
     keepPlace,
     settleReveal,
-    restsAtEnd,
+    revealRow,
     rowTop,
     toLatest,
   };

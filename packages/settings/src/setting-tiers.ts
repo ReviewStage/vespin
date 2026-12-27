@@ -7,16 +7,9 @@ import {
 import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel } from "@repo/features/model-label";
 import { sandboxSizeWords } from "@repo/features/sandbox-size";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
 import { HOST_CAPABILITY } from "./capabilities.js";
-import {
-  EXPERIMENT_SCOPE,
-  type Experiment,
-  type ExperimentEntry,
-  LISTED_EXPERIMENTS,
-  NO_EXPERIMENTS,
-} from "./experiments.js";
+import { NO_EXPERIMENTS } from "./experiments.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
 import {
   ACCOUNT_PREFERENCE_FIELDS,
@@ -34,7 +27,6 @@ import {
 import {
   ANCHORED_SETTING,
   type AnchoredSetting,
-  EXPERIMENT_ANCHOR,
   type ManagingRole,
   SETTINGS_SEARCH_ROW,
 } from "./settings-anchors.js";
@@ -70,7 +62,6 @@ export interface TieredSetting {
   readonly role?: ManagingRole;
   readonly options?: readonly SettingOption[];
   readonly handOff?: string;
-  readonly experiment?: Experiment;
 }
 
 export type SettingValue = string | number | boolean;
@@ -136,20 +127,6 @@ function anchoredSetting([key, row]: readonly [string, AnchoredSetting]): Tiered
   };
 }
 
-function experimentSetting(entry: ExperimentEntry): TieredSetting {
-  const anchor = EXPERIMENT_ANCHOR[entry.key];
-
-  return {
-    key: anchor,
-    label: entry.name,
-    tier: SETTING_TIER.ASK,
-    reach: SETTING_REACH.ROW,
-    place: { link: { page: SETTINGS_PAGE.EXPERIMENTAL }, anchor },
-    ...(entry.scope === EXPERIMENT_SCOPE.WORKSPACE ? { role: WORKSPACE_ROLE.ADMIN } : undefined),
-    experiment: entry.key,
-  };
-}
-
 function integrationSetting(provider: IntegrationProvider): TieredSetting {
   return {
     key: provider,
@@ -163,7 +140,6 @@ function integrationSetting(provider: IntegrationProvider): TieredSetting {
 export const TIERED_SETTINGS: readonly TieredSetting[] = [
   ...APP_SETTING_FIELDS.flatMap(schemaSetting),
   ...Object.entries<AnchoredSetting>(ANCHORED_SETTING).map(anchoredSetting),
-  ...LISTED_EXPERIMENTS.map(experimentSetting),
   ...INTEGRATION_PROVIDER_LIST.map(integrationSetting),
 ];
 

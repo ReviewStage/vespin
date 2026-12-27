@@ -4,6 +4,7 @@ import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
   SANDBOX_PROVIDER,
+  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_UNFINISHED,
@@ -435,20 +436,18 @@ const findJoinable = SqlSchema.findOneOption({
     ),
 });
 
-const findOpen = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String }),
+const findStanding = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    statuses: Schema.Array(Schema.Literals(TURN_UNFINISHED)),
+  }),
   Result: IdSchema,
-  execute: ({ conversationId }) =>
+  execute: ({ conversationId, statuses }) =>
     Database.use((db) =>
       db
         .select({ id: turns.id })
         .from(turns)
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            inArray(turns.status, [...TURN_UNFINISHED]),
-          ),
-        )
+        .where(and(eq(turns.conversationId, conversationId), inArray(turns.status, [...statuses])))
         .limit(1),
     ),
 });
@@ -647,6 +646,7 @@ const holdRunning = SqlSchema.findAll({
     turnId: Schema.String,
     conversationId: Schema.String,
     until: Schema.Date,
+    onCap: Schema.Boolean,
   }),
   Result: IdSchema,
   execute: (row) =>
@@ -656,7 +656,7 @@ const holdRunning = SqlSchema.findAll({
         .set({
           status: TURN_STATUS.PAUSED,
           waitsUntil: row.until,
-          waitsOnCap: false,
+          waitsOnCap: row.onCap,
           capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
@@ -1403,7 +1403,11 @@ export function progressTurns(
 }
 
 export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
-  return Effect.map(findOpen({ conversationId }), Option.isSome);
+  return Effect.map(findStanding({ conversationId, statuses: TURN_UNFINISHED }), Option.isSome);
+}
+
+export function hasTurnAtWork(conversationId: string): TurnStateEffect<boolean> {
+  return Effect.map(findStanding({ conversationId, statuses: TURN_OPEN }), Option.isSome);
 }
 
 export function workspaceTurnQueued(organizationId: string, at: Date): TurnStateEffect<boolean> {
@@ -1490,11 +1494,19 @@ export function pausedTurnIds(conversationId: string): TurnStateEffect<readonly 
   return Effect.map(findPausedTurns(conversationId), (rows) => rows.map((row) => row.id));
 }
 
-export function holdTurn(
-  target: TurnTarget,
-  hold: { readonly turnId: string; readonly until: Date },
-): TurnStateEffect<boolean> {
-  return holdRunning({ ...hold, conversationId: target.conversationId }).pipe(
+export interface TurnHold {
+  readonly turnId: string;
+  readonly until: Date;
+  readonly onCap?: boolean | undefined;
+}
+
+export function holdTurn(target: TurnTarget, hold: TurnHold): TurnStateEffect<boolean> {
+  return holdRunning({
+    turnId: hold.turnId,
+    until: hold.until,
+    onCap: hold.onCap === true,
+    conversationId: target.conversationId,
+  }).pipe(
     Effect.flatMap((held) => waitsArmed(held, hold.until)),
     Effect.map((held) => held.length > 0),
   );

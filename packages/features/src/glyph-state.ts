@@ -1,5 +1,5 @@
-import { agentAtWork } from "./agent-status.js";
-import { AGENT_STATUS, type AgentStatus } from "./agent-wire.js";
+import { agentAtWork, usageHoldOf } from "./agent-status.js";
+import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "./agent-wire.js";
 
 export const GLYPH_STATE = {
   WORKING: "working",
@@ -25,6 +25,10 @@ export function agentGlyphState(status: AgentStatus): GlyphState {
   if (agentAtWork(status)) return GLYPH_STATE.WORKING;
 
   return status === AGENT_STATUS.FAILED ? GLYPH_STATE.FAILED : GLYPH_STATE.REST;
+}
+
+export function shownGlyphState(agent: Pick<AgentSummary, "status" | "turn">): GlyphState {
+  return usageHoldOf(agent.turn) === undefined ? agentGlyphState(agent.status) : GLYPH_STATE.REST;
 }
 
 export function agentStateWords(status: AgentStatus): string | undefined {

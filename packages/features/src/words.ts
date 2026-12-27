@@ -29,6 +29,7 @@ export const TERM = {
   MACHINE: { one: "machine", many: "machines" },
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
+  MESSAGE: { one: "message", many: "messages" },
   STEP: { one: "step", many: "steps" },
   PICK: { one: "pick", many: "picks" },
   OPTION: { one: "option", many: "options" },
@@ -38,6 +39,11 @@ export const TERM = {
   TURN: { one: "turn", many: "turns" },
   UPDATE: { one: "update", many: "updates" },
 } as const satisfies Record<string, Noun>;
+
+export const MOVE_WORDS = {
+  UP: "Move up",
+  DOWN: "Move down",
+} as const;
 
 export const VERB = {
   SIGN_OUT: "Sign out",

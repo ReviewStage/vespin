@@ -24,6 +24,7 @@ import { noFocusedOrSkippedTestRule } from "./rules/no-focused-or-skipped-test.t
 import { noFollowOutsideHostReadRule } from "./rules/no-follow-outside-host-read.ts";
 import { noHandWrittenArrowKeysRule } from "./rules/no-hand-written-arrow-keys.ts";
 import { noHandWrittenLiveRegionRule } from "./rules/no-hand-written-live-region.ts";
+import { noHarnessNameRule } from "./rules/no-harness-name.ts";
 import { noLucideOutsideDoorRule } from "./rules/no-lucide-outside-door.ts";
 import { noNodeTestRule } from "./rules/no-node-test.ts";
 import { noObjectKeysCastRule } from "./rules/no-object-keys-cast.ts";
@@ -84,6 +85,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-follow-outside-host-read": noFollowOutsideHostReadRule,
     "no-hand-written-arrow-keys": noHandWrittenArrowKeysRule,
     "no-hand-written-live-region": noHandWrittenLiveRegionRule,
+    "no-harness-name": noHarnessNameRule,
     "no-lucide-outside-door": noLucideOutsideDoorRule,
     "no-node-test": noNodeTestRule,
     "no-object-keys-cast": noObjectKeysCastRule,

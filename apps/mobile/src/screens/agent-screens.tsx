@@ -15,8 +15,9 @@ import {
   messageRefusalWords,
   type RefusedAgent,
 } from "@repo/features/agent-refusal-words";
+import { usageLimitAgentOf, usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
-import { agentAtWork, offersStop } from "@repo/features/agent-status";
+import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -41,7 +42,6 @@ import {
   IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
@@ -70,6 +70,7 @@ import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
+import { fullestLimitWords } from "@repo/features/plan-usage-model";
 import {
   MERGE_ACTION,
   MERGE_WORDS,
@@ -84,6 +85,7 @@ import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
@@ -94,10 +96,10 @@ import {
   ARCHIVED_SEND_LABEL,
   agentTitleMark,
   askForName,
-  BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
   type BarMenu,
   type BarMenuAction,
+  type BarMenuGroup,
   BUTTON_LOOK,
   CallCardRow,
   CHOICE_MARK,
@@ -131,7 +133,6 @@ import {
   OriginTrailStrip,
   openCuts,
   PictureOriginProvider,
-  PlaceholderScope,
   PULL_REQUEST_LOOK,
   rowsNear,
   runActionLead,
@@ -156,6 +157,7 @@ import {
   transcriptItems,
   transcriptOriginOf,
   type UndeliveredLine,
+  type UsageHoldReading,
   useAnnounced,
   useChipMarkOf,
   useColors,
@@ -196,7 +198,11 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
-import { useHandAgent } from "../agents/handed-agent.js";
+import {
+  managerBarGroups,
+  useOpenManagerSettings,
+  useOpenManagerUsage,
+} from "../agents/manager-menu.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { undeliveredLine } from "../agents/undelivered-line.js";
@@ -231,6 +237,7 @@ import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { type OfferedRunAction, RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
+import { useAgentUsage } from "../agents/use-agent-usage.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
@@ -249,7 +256,6 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
-import { recordSurfaceOpen } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -260,7 +266,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import {
   type PullRequestKey,
   usePullRequestsRead,
@@ -270,12 +276,12 @@ import { useAfterPushTransition } from "../push-stood.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
+import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
-import { useSurfaceOpenSpan } from "../surface-open-span.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -293,9 +299,7 @@ import { ManagerPinsList } from "./manager-pins-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
-const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
-
-const NO_SURFACES = [] as const;
+const CONVERSATION_SURFACES = [SURFACE_KIND.CHAT, SURFACE_KIND.TRANSCRIPT] as const;
 
 const MEDIA_REACH = 5;
 
@@ -319,6 +323,12 @@ const TRANSCRIPT_OPEN = {
   sync: SYNC_FAMILY.TRANSCRIPTS.switch,
 } as const;
 
+const CHAT_OPEN = {
+  family: SURFACE_FAMILY.MESSAGES,
+  kind: SURFACE_KIND.CHAT,
+  sync: SYNC_FAMILY.MESSAGES.switch,
+} as const;
+
 const UNLISTED_AGENT = "Agent";
 
 const TRANSCRIPT_WORDS = {
@@ -339,12 +349,10 @@ const MENU_WORDS = {
   RENAME: "Rename",
   PIN: "Pin",
   UNPIN: "Unpin",
-  STOP: "Stop",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
-  SETTINGS: "Settings…",
 } as const;
 
 const COPY_TRANSCRIPT_WORDS = {
@@ -742,20 +750,6 @@ type AgentConversationPageProps = {
   readonly onLeaveRoot?: (() => void) | undefined;
 };
 
-function FocusedPlaceholderScope({
-  surfaces,
-  children,
-}: {
-  readonly surfaces: typeof TRANSCRIPT_SURFACES;
-  readonly children: ReactNode;
-}) {
-  const focused = useIsFocused();
-
-  return (
-    <PlaceholderScope surfaces={focused ? surfaces : NO_SURFACES}>{children}</PlaceholderScope>
-  );
-}
-
 export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
@@ -795,7 +789,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <FocusedPlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+    <FocusedPlaceholderScope surfaces={CONVERSATION_SURFACES}>
       <AgentConversation
         id={id}
         {...opening}
@@ -840,6 +834,7 @@ const AgentConversation = memo(function AgentConversation({
   useSurfaceOpen(shown === undefined ? undefined : surface, id);
 
   const openLink = useOpenLink(shown?.workspaceId);
+  const openPullRequestOf = useOpenPullRequest();
   const pullRequests = useAgentPullRequests(id);
 
   const workspaceId = shown?.workspaceId;
@@ -893,26 +888,6 @@ const AgentConversation = memo(function AgentConversation({
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const transcript = held?.rows;
-
-  const timesTranscript = shown !== undefined && shown.kind !== AGENT_KIND.MANAGER;
-
-  const surfaceOpenDrawn = useSurfaceOpenSpan(
-    id,
-    {
-      heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
-      heldNewest: transcript?.word?.caughtUp === true,
-    },
-    timesTranscript ? TRANSCRIPT_OPEN : undefined,
-    timesTranscript
-      ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
-      : undefined,
-    recordSurfaceOpen,
-  );
-
-  const transcriptDrawn = useCallback(() => {
-    splashGo();
-    surfaceOpenDrawn();
-  }, [splashGo, surfaceOpenDrawn]);
 
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
   const messages = transcript?.messages;
@@ -985,6 +960,33 @@ const AgentConversation = memo(function AgentConversation({
   const chatWindow = useChatWindow(id, heldPage, chatOlder, [message]);
   const chatPage = chatWindow.chat;
 
+  const drawsNewest = chat
+    ? chatHeld.standing === HELD_STANDING.LIVE
+    : transcript?.word?.caughtUp === true;
+
+  const surfaceOpenDrawn = useScreenOpenSpan({
+    of: id,
+    held: {
+      heldSome: chat
+        ? standingHolds(chatHeld.standing)
+        : (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
+      heldNewest: drawsNewest,
+    },
+    timed: shown === undefined ? undefined : chat ? CHAT_OPEN : TRANSCRIPT_OPEN,
+    draw:
+      shown === undefined
+        ? undefined
+        : {
+            newest: drawsNewest,
+            rows: (chat ? chatPage?.messages.length : transcript?.messages.length) ?? 0,
+          },
+  });
+
+  const transcriptDrawn = useCallback(() => {
+    splashGo();
+    surfaceOpenDrawn();
+  }, [splashGo, surfaceOpenDrawn]);
+
   const readyShown = chat
     ? standingHolds(chatHeld.standing)
     : shown !== undefined && transcript !== undefined;
@@ -1034,6 +1036,21 @@ const AgentConversation = memo(function AgentConversation({
 
   const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
+  const turn = shown?.turn;
+  const payer = transcript?.word?.payer;
+
+  const payingHarness = shown === undefined ? undefined : usagePayingHarness(payer, shown);
+
+  const usageHold = useMemo((): UsageHoldReading | undefined => {
+    const hold = usageHoldOf(turn);
+
+    return hold === undefined
+      ? undefined
+      : {
+          hold,
+          agent: payingHarness === undefined ? undefined : usageLimitAgentOf(payingHarness),
+        };
+  }, [turn, payingHarness]);
 
   const chatView = useMemo(
     () =>
@@ -1073,6 +1090,7 @@ const AgentConversation = memo(function AgentConversation({
       chatView !== undefined && chatPage !== undefined
         ? managerChatItems(chatView, messages ?? [], {
             writing,
+            usageHold,
             readerId,
             toggles,
             now: Date.now(),
@@ -1103,6 +1121,7 @@ const AgentConversation = memo(function AgentConversation({
       chatPage,
       messages,
       writing,
+      usageHold,
       readerId,
       toggles,
       pullRequests,
@@ -1150,6 +1169,7 @@ const AgentConversation = memo(function AgentConversation({
         ? undefined
         : transcriptItems(withSending(messages ?? [], sending ?? [], heldFiles), {
             writing,
+            usageHold,
             persistent:
               shown?.effort === PERSISTENT_EFFORT.EFFORT
                 ? { startedAt: shown.runStartedAt }
@@ -1179,6 +1199,7 @@ const AgentConversation = memo(function AgentConversation({
       messages,
       sending,
       writing,
+      usageHold,
       shown?.effort,
       shown?.runStartedAt,
       readerId,
@@ -1376,7 +1397,12 @@ const AgentConversation = memo(function AgentConversation({
       : { kind: SEARCH_FOUND_KIND.AGENTS, id, workspaceId: shown.workspaceId },
   );
 
-  const statusWords = status === undefined ? undefined : agentStateWords(status);
+  const statusWords =
+    usageHold !== undefined
+      ? usageHoldWords(usageHold.agent, usageHold.hold, Date.now())
+      : status === undefined
+        ? undefined
+        : agentStateWords(status);
 
   useAnnounced(statusWords);
 
@@ -1427,12 +1453,9 @@ const AgentConversation = memo(function AgentConversation({
 
   const overviewShown = shown !== undefined && chat && views === undefined;
 
-  const handAgent = useHandAgent();
-
-  const openSettings = () => {
-    if (shown !== undefined) handAgent(shown);
-    router.push({ pathname: "/manager-settings", params: { agent: id } });
-  };
+  const openSettings = useOpenManagerSettings();
+  const openUsage = useOpenManagerUsage();
+  const usage = useAgentUsage(id, chat ? agent : undefined);
 
   const openOverview = overviewShown
     ? () =>
@@ -1609,18 +1632,8 @@ const AgentConversation = memo(function AgentConversation({
     readChatGap,
   ]);
 
-  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
-    const key = keyOf(url);
-
-    if (key === undefined) {
-      openInSafari(url);
-
-      return;
-    }
-
-    if (from !== undefined) notePick(from);
-    router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
-  };
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
+    openPullRequestOf({ url, workspaceId, agentId: id, from });
 
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
@@ -1893,157 +1906,154 @@ const AgentConversation = memo(function AgentConversation({
 
   const managerStoppable = chat && standing !== undefined && offersStop(standing);
 
-  const titleMenu =
-    copyable ||
-    agent !== undefined ||
-    box.openModels !== undefined ||
-    box.submenus.length > 0 ||
-    managerStoppable
-      ? menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, [
-          ...(chat && agent !== undefined
-            ? [
-                {
-                  layout: BAR_MENU_GROUP_LAYOUT.ROW,
-                  items: [
-                    {
-                      label: MENU_WORDS.SETTINGS,
-                      symbol: GLYPH.SETTINGS,
-                      onPress: openSettings,
-                    },
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ],
-                },
-              ]
-            : []),
+  const copyLinkItems =
+    copyable && address !== undefined
+      ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
+      : [];
+
+  const copyTranscriptItems =
+    copyable && copiable
+      ? [
           {
-            items: [
-              ...(agent === undefined || chat
-                ? []
-                : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
-              ...(box.openModels === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.MODEL,
-                      ...(box.modelHarness === undefined
-                        ? { symbol: GLYPH.MODELS }
-                        : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
-                      detail: box.modelLabel,
-                      onPress: box.openModels,
-                    },
-                  ]),
-              ...box.submenus,
+            label: COPY_TRANSCRIPT_WORDS.COPY,
+            symbol: GLYPH.COPY,
+            choices: [],
+            actions: [
+              {
+                label: COPY_TRANSCRIPT_WORDS.CONCISE,
+                onPress: () => copyTranscript(TRANSCRIPT_COPY.CONCISE),
+              },
+              {
+                label: COPY_TRANSCRIPT_WORDS.FULL,
+                onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
+              },
             ],
           },
+        ]
+      : [];
+
+  const runItems =
+    agent !== undefined && runGroups.length > 0
+      ? [
           {
-            items: [
-              ...(agent === undefined || chat
-                ? []
-                : [
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ]),
-              ...(copyable && address !== undefined
-                ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
-                : []),
-              ...(copyable && copiable
-                ? [
-                    {
-                      label: COPY_TRANSCRIPT_WORDS.COPY,
-                      symbol: GLYPH.COPY,
-                      choices: [],
-                      actions: [
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.CONCISE,
-                          onPress: () => copyTranscript(TRANSCRIPT_COPY.CONCISE),
-                        },
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.FULL,
-                          onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
-                        },
-                      ],
-                    },
-                  ]
-                : []),
+            label: RUN_ACTION_WORDS.SUBMENU,
+            symbol: GLYPH.RUN,
+            choices: [],
+            actions: runGroups.flatMap(({ label, actions: offered }) =>
+              label === undefined ? offered.map(runMenuAction) : [],
+            ),
+            groups: runGroups.flatMap(({ label, actions: offered }) =>
+              label === undefined ? [] : [{ title: label, items: offered.map(runMenuAction) }],
+            ),
+          },
+        ]
+      : [];
+
+  const askDelete = () => void actions.deleteQuestion(title).then(setDeleting);
+
+  const managerGroups = (): readonly BarMenuGroup[] => {
+    if (agent === undefined) return [{ items: copyLinkItems }];
+
+    return managerBarGroups({
+      agent,
+      archived,
+      pinned: actions.pinned,
+      stopping: actions.stopping,
+      onSettings: () => openSettings(agent),
+      onPin: actions.pin,
+      usage:
+        usage === undefined
+          ? undefined
+          : {
+              detail: usage.plan === undefined ? undefined : fullestLimitWords(usage.plan),
+              onOpen: () => openUsage(agent),
+            },
+      onCopyLink: address === undefined ? undefined : actions.copyLink,
+      onStop: managerStoppable ? actions.stop : undefined,
+      onArchive: askArchive,
+      onUnarchive: () => void actions.unarchive(),
+      onDelete: askDelete,
+    });
+  };
+
+  const agentGroups = (): readonly BarMenuGroup[] => [
+    {
+      items: [
+        ...(agent === undefined
+          ? []
+          : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
+        ...(box.openModels === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.MODEL,
+                ...(box.modelHarness === undefined
+                  ? { symbol: GLYPH.MODELS }
+                  : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
+                detail: box.modelLabel,
+                onPress: box.openModels,
+              },
+            ]),
+        ...box.submenus,
+      ],
+    },
+    {
+      items: [
+        ...(agent === undefined
+          ? []
+          : [
+              {
+                label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                onPress: actions.pin,
+              },
+            ]),
+        ...copyLinkItems,
+        ...copyTranscriptItems,
+      ],
+    },
+    {
+      items: [
+        ...runItems,
+        ...(endLine.continueLabel === undefined
+          ? []
+          : [{ label: endLine.continueLabel, symbol: GLYPH.CONTINUE, onPress: continueAgent }]),
+      ],
+    },
+    {
+      items:
+        agent === undefined
+          ? []
+          : [
+              archived
+                ? {
+                    label: MENU_WORDS.UNARCHIVE,
+                    symbol: GLYPH.UNARCHIVE,
+                    onPress: actions.unarchive,
+                  }
+                : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
             ],
-          },
-          {
-            items: [
-              ...(agent !== undefined && runGroups.length > 0
-                ? [
-                    {
-                      label: RUN_ACTION_WORDS.SUBMENU,
-                      symbol: GLYPH.RUN,
-                      choices: [],
-                      actions: runGroups.flatMap(({ label, actions: offered }) =>
-                        label === undefined ? offered.map(runMenuAction) : [],
-                      ),
-                      groups: runGroups.flatMap(({ label, actions: offered }) =>
-                        label === undefined
-                          ? []
-                          : [{ title: label, items: offered.map(runMenuAction) }],
-                      ),
-                    },
-                  ]
-                : []),
-              ...(endLine.continueLabel === undefined
-                ? []
-                : [
-                    {
-                      label: endLine.continueLabel,
-                      symbol: GLYPH.CONTINUE,
-                      onPress: continueAgent,
-                    },
-                  ]),
+    },
+    {
+      items:
+        agent === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.DELETE,
+                symbol: GLYPH.DELETE,
+                destructive: true,
+                onPress: askDelete,
+              },
             ],
-          },
-          {
-            items: [
-              ...(managerStoppable
-                ? [
-                    {
-                      label: MENU_WORDS.STOP,
-                      symbol: GLYPH.STOP,
-                      disabled: actions.stopping,
-                      onPress: actions.stop,
-                    },
-                  ]
-                : []),
-              ...(agent === undefined
-                ? []
-                : [
-                    archived
-                      ? {
-                          label: MENU_WORDS.UNARCHIVE,
-                          symbol: GLYPH.UNARCHIVE,
-                          onPress: actions.unarchive,
-                        }
-                      : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
-                  ]),
-            ],
-          },
-          {
-            items:
-              agent === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.DELETE,
-                      symbol: GLYPH.DELETE,
-                      destructive: true,
-                      onPress: () => void actions.deleteQuestion(title).then(setDeleting),
-                    },
-                  ],
-          },
-        ])
-      : undefined;
+    },
+  ];
+
+  const titleMenu = menuOfGroups(
+    title || MENU_WORDS.MORE,
+    GLYPH.MORE,
+    chat ? managerGroups() : agentGroups(),
+  );
 
   const drawerGroups = [
     {
@@ -2094,8 +2104,10 @@ const AgentConversation = memo(function AgentConversation({
                 onPress: box.ports.onOpen,
               },
             ]),
+        ...(chat ? [...runItems, ...box.submenus] : []),
       ],
     },
+    { items: chat ? copyTranscriptItems : [] },
     {
       title: MENU_WORDS.PULL_REQUESTS,
       items: pullRequests.map((pullRequest) => ({
@@ -2127,7 +2139,10 @@ const AgentConversation = memo(function AgentConversation({
   const titleFace: StackTitleFace = {
     face: shown?.face,
     harness: agent === undefined ? undefined : providerOf(agent.model),
-    working: status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING,
+    working:
+      status !== undefined &&
+      usageHold === undefined &&
+      agentGlyphState(status) === GLYPH_STATE.WORKING,
     isPrivate: shown?.isPrivate,
   };
 

@@ -11,7 +11,7 @@ import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-mo
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
+import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_VIEW,
   type ManagerView,
@@ -82,6 +82,7 @@ import { useInboxMailThread } from "../inbox-route.js";
 import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useShortcutTarget } from "../shortcut-target.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import {
   useAgentPending,
@@ -95,9 +96,8 @@ import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
-import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ThreadDoneKey } from "../tasks/inbox-feed.js";
-import { asksWithRead, type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
+import { ManagerAsksProvider, useManagerAsks } from "../tasks/manager-chat-ask.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -128,7 +128,7 @@ import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectDeveloperMode, selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
+import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
@@ -299,7 +299,6 @@ function OwnAgentHead({
   agent,
   label,
   away,
-  phoneStart,
   instructions,
 }: {
   tasks: TasksControl;
@@ -307,12 +306,10 @@ function OwnAgentHead({
   agent: ListedAgent;
   label: string;
   away: TaskHeadBack | undefined;
-  phoneStart: React.ReactNode;
   instructions: RefObject<(() => void) | undefined>;
 }): React.JSX.Element {
   const { shown } = tasks;
   const titleMenu = useMenu(shown);
-  const ownChief = isOwnChiefOfStaff(agent, tasks.me);
 
   const actions = useAgentActions(agent, agents, {
     label,
@@ -401,8 +398,6 @@ function OwnAgentHead({
     />
   );
 
-  const call = <ListedAgentCallButton agent={agent} control={agents} />;
-
   const settings =
     onSettings === undefined ? null : (
       <Tooltip label={SETTINGS} fixedCopy>
@@ -427,7 +422,7 @@ function OwnAgentHead({
           tag={tag}
           actions={
             <>
-              {call}
+              <ListedAgentCallButton agent={agent} control={agents} />
               {settings}
               {more}
             </>
@@ -436,18 +431,13 @@ function OwnAgentHead({
       ) : (
         <PhoneHead
           place={PHONE_PLACE}
-          start={ownChief ? phoneStart : <PhoneBack back={away} />}
+          start={<PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleReplayMasked
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
           titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
-          end={
-            <>
-              {call}
-              {more}
-            </>
-          }
+          end={more}
           corners={TOOLBAR_CORNERS.FIT}
         />
       )}
@@ -499,14 +489,12 @@ function OwnAgentPage({
   away,
   staged,
   held,
-  phoneStart,
 }: {
   tasks: TasksControl;
   agent: ListedAgent;
   away: TaskHeadBack | undefined;
   staged: boolean;
   held: ManagerPageHeld;
-  phoneStart: React.ReactNode;
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
@@ -599,7 +587,6 @@ function OwnAgentPage({
   const { inbox, threads } = useOwnAgentThreads(tasks, agents, agent.id, openThreadHere);
 
   const holder = useOwnAgentHolder(agent, agents);
-  const { open: openItems, settled: settledItems } = inbox.board;
 
   const inboxStanding = useManagerInboxStanding({
     on: manager,
@@ -618,36 +605,13 @@ function OwnAgentPage({
     if (view !== heldView || !viewKept) held.view.setState(() => view);
   }, [view, heldView, viewKept, held]);
 
-  const resolveAsk = useInboxResolver();
-
-  const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
-  const documentAsks = useAppStateSlice(selectAsks);
-
-  const asks: ManagerAsks = useMemo(
-    () => ({
-      byMessage: asksWithRead(
-        chatAsksByMessage([...openItems, ...settledItems], agent.id),
-        documentAsks,
-        inbox.sentOn,
-      ),
-      inbox,
-      agents,
-      readerId: tasks.me,
-      workspaceId: agent.workspaceId,
-      onResolve: resolveAsk,
-    }),
-    [
-      documentAsks,
-      openItems,
-      settledItems,
-      agent.id,
-      inbox,
-      agents,
-      tasks.me,
-      agent.workspaceId,
-      resolveAsk,
-    ],
-  );
+  const asks = useManagerAsks({
+    managerId: agent.id,
+    workspaceId: agent.workspaceId,
+    inbox,
+    agents,
+    readerId: tasks.me,
+  });
 
   const views = useTabViews();
   const label = agentName(agent, agents.models);
@@ -832,6 +796,7 @@ function OwnAgentPage({
     return () => root.removeEventListener("focusin", claim);
   }, []);
   const alone = split.alone;
+  const phone = usePhoneRoom();
   useEffect(() => {
     const root = area.current;
 
@@ -844,7 +809,8 @@ function OwnAgentPage({
 
     const pane = root?.querySelector(".manager-thread-pane");
 
-    if (!alone || !tasks.shown || pane === null || pane === undefined || !lost()) return undefined;
+    if (phone || !alone || !tasks.shown || pane === null || pane === undefined || !lost())
+      return undefined;
 
     return focusSeek({
       find: () => pane.querySelector<HTMLElement>(".composer-editor"),
@@ -852,7 +818,7 @@ function OwnAgentPage({
         if (lost()) editor.focus();
       },
     });
-  }, [alone, besideThread, tasks.shown]);
+  }, [phone, alone, besideThread, tasks.shown]);
   useAppCommand(
     APP_COMMAND.CLOSE_THREAD,
     split.open && tasks.shown && !sideFocused ? closeThread : undefined,
@@ -983,7 +949,6 @@ function OwnAgentPage({
                   agent={agent}
                   label={label}
                   away={away}
-                  phoneStart={phoneStart}
                   instructions={instructions}
                 />
                 {split.crowded ? viewTabs : null}
@@ -1130,14 +1095,12 @@ export const AgentRoutePage = memo(function AgentRoutePage({
   held,
   away,
   staged = false,
-  phoneStart = null,
 }: {
   agentId: string;
   tasks: TasksControl;
   held: ManagerPagesHeld;
   away?: TaskHeadBack | undefined;
   staged?: boolean | undefined;
-  phoneStart?: React.ReactNode;
 }): React.JSX.Element {
   const found = useAgentFound(tasks, agentId);
   const taskId = "taskId" in found ? found.taskId : undefined;
@@ -1173,7 +1136,6 @@ export const AgentRoutePage = memo(function AgentRoutePage({
         away={away}
         staged={staged}
         held={held.of(agentId)}
-        phoneStart={phoneStart}
       />
     );
 

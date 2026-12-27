@@ -11,7 +11,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
-import { APP_SETTING_SCHEMA, type Experiment, type HostCapability } from "@repo/settings";
+import { APP_SETTING_SCHEMA, type HostCapability } from "@repo/settings";
 import {
   agentKeyLink,
   SETTINGS_VIEW,
@@ -73,6 +73,7 @@ import {
 import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
+import { useEarlyAccessFeatures } from "./feature-flags.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
@@ -85,11 +86,15 @@ import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
 import { useOfflineRefusedToast } from "./offline-refused-toast.js";
-import { OpenConnectionRequestProvider, OpenFeedbackProvider } from "./open-feedback.js";
+import {
+  type FeedbackFeature,
+  OpenConnectionRequestProvider,
+  OpenFeedbackProvider,
+} from "./open-feedback.js";
 import { OpenSettingsProvider } from "./open-settings.js";
 import { OpenAiKeyProvider } from "./openai-key.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
-import { forgetPictures } from "./picture-query.js";
+import { forgetHeldUploads } from "./picture-query.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
@@ -214,6 +219,7 @@ function SettingsPalette({
 }): React.JSX.Element {
   const settings = useSettingsPanel(doors);
   const links = useFollowedLinks();
+  const { data: features } = useEarlyAccessFeatures();
 
   const billing = useBillingShown(
     settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
@@ -224,7 +230,10 @@ function SettingsPalette({
       {...palette}
       links={links}
       settings={{
-        rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, billing }),
+        rows:
+          settings === undefined
+            ? undefined
+            : settingsRowsInput({ ...settings, billing, features }),
         capabilities: settings?.capabilities ?? NO_CAPABILITIES,
         onViewChange: doors.onViewChange,
       }}
@@ -326,11 +335,11 @@ interface DrawnTaskInput {
   accountKey: ReturnType<typeof windowAccountOf>;
   settingsRoute: RefObject<SettingsRoute | undefined>;
   feedbackKind: FeedbackKind | undefined;
-  feedbackAbout: Experiment | undefined;
+  feedbackAbout: FeedbackFeature | undefined;
   feedbackWorkspace: FeedbackWorkspace | undefined;
   setFeedbackKind: ComponentProps<typeof FeedbackDialog>["onKind"];
   closeFeedback: () => void;
-  openFeedbackAbout: (about: Experiment) => void;
+  openFeedbackAbout: (about: FeedbackFeature) => void;
   openConnectionRequest: (workspace: FeedbackWorkspace | undefined) => void;
   placeLeave: PlaceLeave;
   goSettings: (link: SettingsLink, landed?: () => void) => void;
@@ -840,7 +849,7 @@ function AppWindow(): React.JSX.Element {
   const accountKey = windowAccountOf(account);
   const queryClient = useQueryClient();
   useEffect(() => {
-    void forgetPictures(queryClient);
+    forgetHeldUploads();
     void forgetAccountReads(queryClient);
     forgetUndo();
     forgetScreenSnapshots();
@@ -862,12 +871,12 @@ function AppWindow(): React.JSX.Element {
   useDescriptionWordsOwner();
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
-  const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
+  const [feedbackAbout, setFeedbackAbout] = useState<FeedbackFeature>();
   const [feedbackWorkspace, setFeedbackWorkspace] = useState<FeedbackWorkspace>();
 
   const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
 
-  const openFeedbackAbout = useCallback((about: Experiment) => {
+  const openFeedbackAbout = useCallback((about: FeedbackFeature) => {
     setFeedbackAbout(about);
     setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
   }, []);

@@ -106,8 +106,9 @@ import { runningRuns } from "./automation-runs-tab.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
-import { PhoneAccount } from "./phone-account.js";
-import { PhoneHead } from "./phone-head.js";
+import { PhoneAccount, PhoneWorkspace } from "./phone-account.js";
+import { PhoneHead, PhoneSearchButton } from "./phone-head.js";
+import { PhoneHomeTiles } from "./phone-home-tiles.js";
 import { usePlacePreload } from "./place-preload.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
@@ -124,7 +125,6 @@ import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
-  chiefLineage,
   MANAGERS_DROP_ZONE,
   OtherAgents,
   SidebarManagers,
@@ -475,13 +475,13 @@ function walkedAgents(
       folds.pinnedFolded,
     ),
     ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
+    ...drawn(managers, folds.managersFolded),
     ...lists.sections.flatMap((section) =>
       drawn(
         section.managers.map(({ agent }) => agent),
         folds.sectionFolded(section.section.id),
       ),
     ),
-    ...(lists.chief === undefined ? drawn(managers, folds.managersFolded) : []),
     ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
   ].filter((agent) => !isPendingManager(agent));
 }
@@ -693,7 +693,7 @@ function SidebarColumn({
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
-    tasks.signedIn && !phone,
+    tasks.signedIn,
     tasks.agentsCarried,
   ).agent;
 
@@ -737,12 +737,7 @@ function SidebarColumn({
 
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
 
-  const groups = useMemo(
-    () => chiefLineage(lists.groups, chief, managerTops.sorted, folds),
-    [lists.groups, chief, managerTops.sorted, folds],
-  );
-
-  const { pinned: pinnedAgents, sections: sectionsDrawn, other } = lists;
+  const { pinned: pinnedAgents, sections: sectionsDrawn, other, groups } = lists;
 
   const walked = useMemo(
     () =>
@@ -942,18 +937,20 @@ function SidebarColumn({
       {phone ? (
         <PhoneHead
           place="sidebar"
-          start={
+          start={tasks.signedIn ? <PhoneWorkspace tasks={tasks} /> : null}
+          end={
             tasks.signedIn ? (
-              <PhoneAccount
-                tasks={tasks}
-                account={account}
-                onSettings={demo ? undefined : chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
-                onSignOut={onSignOut}
-              />
+              <>
+                <PhoneSearchButton />
+                {demo ? null : (
+                  <PhoneAccount
+                    account={account}
+                    onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
+                  />
+                )}
+              </>
             ) : null
           }
-          title="Agents"
-          end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
         <WorkspaceSwitcher
@@ -967,7 +964,7 @@ function SidebarColumn({
         <ProductIdentity />
       )}
 
-      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
+      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset shell-narrow:-ms-column-inset">
         <ScrollArea ref={scroller}>
           <SidebarAgentContexts groups={groups}>
             <LazyMotion features={domMax}>
@@ -976,9 +973,12 @@ function SidebarColumn({
                   <div
                     {...roving}
                     ref={bodyRef}
-                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset shell-narrow:ps-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                   >
                     {places}
+                    {phone && !sidebar.collapsed && tasks.signedIn ? (
+                      <PhoneHomeTiles tasks={tasks} doors={placeDoors} />
+                    ) : null}
                     {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
                       <HeldPinned
                         pinned={pinned}
@@ -994,32 +994,27 @@ function SidebarColumn({
                     <HeldChiefOfStaff
                       chief={chief}
                       tasks={tasks}
-                      tops={managerTops}
                       drops={drops}
                       inSight={overlay.inSight}
                       runs={runsPlace}
-                      newSection={newSection}
-                      onOpen={onOpenManager}
                     />
                     {listUnread}
+                    <HeldManagers
+                      tasks={tasks}
+                      tops={managerTops}
+                      drops={drops}
+                      folds={folds}
+                      inSight={overlay.inSight}
+                      runs={runsPlace}
+                      newSection={newSection}
+                      foldered={lists.sections.length > 0}
+                      onOpen={onOpenManager}
+                    />
                     <HeldSections
                       sections={lists.sections}
                       workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
                       context={sectionsContext}
                     />
-                    {chief === undefined ? (
-                      <HeldManagers
-                        tasks={tasks}
-                        tops={managerTops}
-                        drops={drops}
-                        folds={folds}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                        newSection={newSection}
-                        foldered={lists.sections.length > 0}
-                        onOpen={onOpenManager}
-                      />
-                    ) : null}
                     <HeldOtherAgents
                       agents={lists.other}
                       tasks={tasks}

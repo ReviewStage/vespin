@@ -36,6 +36,7 @@ import {
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
+import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -76,6 +77,7 @@ import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
@@ -390,12 +392,12 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-const FACE_DISC_LEAST = MARK_SIZE.FACE_DISC_LEAST;
-
-const FACE_DISC_SCALE = 0.5;
-const FACE_DISC_MARK_SCALE = 2 / 3;
-
-const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
+export const FACE_DISC = {
+  LEAST: MARK_SIZE.FACE_DISC_LEAST,
+  SCALE: 0.5,
+  MARK_SCALE: 2 / 3,
+  OUT: SPACE_OFF_GRID.S0_5,
+} as const;
 
 const FacesShowWorkContext = createContext(true);
 
@@ -422,7 +424,7 @@ export const ManagerFace = memo(function ManagerFace({
   const working = asked && showsWork;
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
   const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
@@ -473,11 +475,11 @@ export const ManagerFace = memo(function ManagerFace({
         <ZStack
           modifiers={[
             frame({ width: disc, height: disc }),
-            offset({ x: FACE_DISC_OUT, y: FACE_DISC_OUT }),
+            offset({ x: FACE_DISC.OUT, y: FACE_DISC.OUT }),
           ]}
         >
           <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-          <WorkingMark side={disc * FACE_DISC_MARK_SCALE} />
+          <WorkingMark side={disc * FACE_DISC.MARK_SCALE} />
         </ZStack>
       ) : null}
     </ZStack>
@@ -496,6 +498,40 @@ export function HarnessMark({
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
+      modifiers={[
+        resizable(),
+        frame({ width: size, height: size }),
+        foregroundStyle(colors.TEXT),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+export function ConnectAppMark({
+  agent,
+  size,
+}: {
+  readonly agent: ConnectAgent;
+  readonly size: number;
+}) {
+  const colors = useColors();
+  const mark = APP_MARK[agent];
+
+  if (mark.kind === VIA_MARK.GLYPH) {
+    return (
+      <Image
+        {...glyphImage(mark.glyph)}
+        size={size}
+        color={colors.TEXT}
+        modifiers={[accessibilityHidden()]}
+      />
+    );
+  }
+
+  return (
+    <Image
+      assetName={mark.asset}
       modifiers={[
         resizable(),
         frame({ width: size, height: size }),

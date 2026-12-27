@@ -1,9 +1,7 @@
-import { Button, HStack, Image, Menu } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import { accessibilityLabel, buttonStyle, frame } from "@expo/ui/swift-ui/modifiers";
 import type { DraftCopy } from "@repo/features/draft-text";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { dayAndTimeText } from "@repo/features/time-format";
+import { SymbolView } from "expo-symbols";
 import {
   createContext,
   type ReactElement,
@@ -17,10 +15,9 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
 import { ContextMenu } from "./context-menu.js";
-import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { actContent } from "./glyph-label.js";
+import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { heldMenuFrame } from "./held-menu-model.js";
-import { InlineHost } from "./inline-host.js";
 import {
   KEEP_ACT,
   KEEP_SYMBOL,
@@ -31,14 +28,16 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
+import { MenuButton } from "./menu-button.js";
 import { NativeText as Text } from "./native-text.js";
-import { OwnPresses } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
 import { filledGroups, type LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
+import { type UndeliveredLine, undeliveredMenu } from "./undelivered-menu-model.js";
 
 const REGULAR_WEIGHT = 400;
 const BOLD_TEXT_WEIGHT = 500;
@@ -48,6 +47,8 @@ const COPY_MESSAGE = "Copy message";
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },
   unseen: { opacity: 0 },
+  acts: { flexDirection: "row" },
+  act: { width: PRESS_SIZE, height: PRESS_SIZE, alignItems: "center", justifyContent: "center" },
 });
 
 export interface HeldAct {
@@ -437,13 +438,46 @@ function useMessageActs(
   ];
 }
 
+const NO_ACTS: readonly HeldAct[] = [];
+
+const MessageActsDoor = createContext<readonly HeldAct[]>(NO_ACTS);
+
+export function useMessageActsHere(): readonly HeldAct[] {
+  return useContext(MessageActsDoor);
+}
+
+interface MessageMenuContent {
+  readonly acts: readonly HeldAct[];
+  readonly groups: readonly LongPressGroup[];
+  readonly title: string | undefined;
+}
+
+function messageMenuContent(
+  acts: readonly HeldAct[],
+  groups: readonly LongPressGroup[],
+  at: number | undefined,
+  undelivered: UndeliveredLine | undefined,
+): MessageMenuContent {
+  const title = at === undefined ? undefined : dayAndTimeText(at);
+
+  if (undelivered === undefined) return { acts, groups, title };
+
+  return {
+    acts: NO_ACTS,
+    groups: [...undeliveredMenu(undelivered, acts).map((group) => group.map(heldItem)), ...groups],
+    title: undelivered.why === "" ? title : undelivered.why,
+  };
+}
+
 export function MessageMenu({
   words,
   at,
   link,
   more = [],
-  groups,
+  groups = [],
   width,
+  undelivered,
+  foot,
   children,
 }: {
   readonly words: string;
@@ -452,29 +486,31 @@ export function MessageMenu({
   readonly more?: readonly HeldAct[] | undefined;
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly width?: number | undefined;
+  readonly undelivered?: UndeliveredLine | undefined;
+  readonly foot?: ReactNode | undefined;
   readonly children: ReactElement;
 }) {
   const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
   const ground = useMessageGround();
 
-  if (selecting)
-    return (
-      <Selecting words={words} onDone={() => setSelecting(false)}>
-        {children}
-      </Selecting>
-    );
-
   return (
-    <HeldMenu
-      acts={acts}
-      groups={groups}
-      title={at === undefined ? undefined : dayAndTimeText(at)}
-      width={width}
-      ground={ground}
-    >
-      {children}
-    </HeldMenu>
+    <MessageActsDoor value={acts}>
+      {selecting ? (
+        <Selecting words={words} onDone={() => setSelecting(false)}>
+          {children}
+        </Selecting>
+      ) : (
+        <HeldMenu
+          {...messageMenuContent(acts, groups, at, undelivered)}
+          width={width}
+          ground={ground}
+        >
+          {children}
+        </HeldMenu>
+      )}
+      {foot}
+    </MessageActsDoor>
   );
 }
 
@@ -520,52 +556,34 @@ export function TurnActs({
   ];
 
   return (
-    <InlineHost matchContents>
-      <HStack spacing={0}>
-        {acts.map((act) => (
-          <Button
-            key={act.label}
-            onPress={act.onPress}
-            modifiers={[buttonStyle("borderless"), accessibilityLabel(act.label)]}
-          >
-            <Image
-              {...glyphImage(act.symbol)}
-              size={size}
-              color={colors.TEXT_MUTED}
-              modifiers={[
-                frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
-                SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-              ]}
+    <View style={styles.acts}>
+      {acts.map((act) => (
+        <Press
+          key={act.label}
+          onPress={act.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={act.label}
+          style={styles.act}
+        >
+          <SymbolView
+            name={glyphSymbol(act.symbol)}
+            size={glyphBox(act.symbol, size)}
+            tintColor={colors.TEXT_MUTED}
+          />
+        </Press>
+      ))}
+      {more.length === 0 ? null : (
+        <MenuButton label={MESSAGE_ACT_WORDS.MORE} groups={[more.map(heldItem)]}>
+          <View style={styles.act}>
+            <SymbolView
+              name={glyphSymbol(GLYPH.MORE)}
+              size={glyphBox(GLYPH.MORE, size)}
+              tintColor={colors.TEXT_MUTED}
             />
-          </Button>
-        ))}
-        {more.length === 0 ? null : (
-          <Menu
-            label={
-              <Image
-                {...glyphImage(GLYPH.MORE)}
-                size={size}
-                color={colors.TEXT_MUTED}
-                modifiers={[
-                  frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
-                  SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-                ]}
-              />
-            }
-            modifiers={[accessibilityLabel(MESSAGE_ACT_WORDS.MORE)]}
-          >
-            {more.map((act) => (
-              <Button
-                key={act.label}
-                {...actContent(act.label, act.symbol)}
-                onPress={act.onPress}
-                {...(act.destructive === true ? { role: "destructive" as const } : {})}
-              />
-            ))}
-          </Menu>
-        )}
-      </HStack>
-    </InlineHost>
+          </View>
+        </MenuButton>
+      )}
+    </View>
   );
 }
 
@@ -594,7 +612,7 @@ export function useMessageGround(): readonly string[] {
   return [ground, ...washes];
 }
 
-function heldItem(act: HeldAct): RowAction {
+export function heldItem(act: HeldAct): RowAction {
   return {
     label: act.label,
     symbol: act.symbol,
@@ -684,17 +702,21 @@ export function CardMenu({
   link,
   width,
   surface,
+  undelivered,
   children,
 }: {
   readonly words: string;
   readonly link?: string | undefined;
   readonly width?: number | undefined;
   readonly surface: string;
+  readonly undelivered?: UndeliveredLine | undefined;
   readonly children: ReactElement;
 }) {
+  const acts = useMessageActs(words, link, [], undefined);
+
   return (
     <HeldMenu
-      acts={useMessageActs(words, link, [], undefined)}
+      {...messageMenuContent(acts, [], undefined, undelivered)}
       width={width}
       ground={[surface]}
       reaches={false}
@@ -702,6 +724,20 @@ export function CardMenu({
       {children}
     </HeldMenu>
   );
+}
+
+export function CardMessageActs({
+  words,
+  link,
+  children,
+}: {
+  readonly words: string;
+  readonly link?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const acts = useMessageActs(words, link, [], undefined);
+
+  return <MessageActsDoor value={acts}>{children}</MessageActsDoor>;
 }
 
 export function CopyWordsMenu({
@@ -737,6 +773,7 @@ export function MessageSwiftMenu({
   link,
   more = [],
   groups = [],
+  undelivered,
   children,
 }: {
   readonly words: string;
@@ -744,29 +781,25 @@ export function MessageSwiftMenu({
   readonly link?: string | undefined;
   readonly more?: readonly HeldAct[] | undefined;
   readonly groups?: readonly LongPressGroup[] | undefined;
+  readonly undelivered?: UndeliveredLine | undefined;
   readonly children: ReactElement;
 }) {
   const [selecting, setSelecting] = useState(false);
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
   const ground = useMessageGround();
 
-  if (selecting) {
-    return (
-      <Selecting words={words} onDone={() => setSelecting(false)}>
-        {children}
-      </Selecting>
-    );
-  }
-
   return (
-    <HeldSwiftMenu
-      acts={acts}
-      groups={groups}
-      title={at === undefined ? undefined : dayAndTimeText(at)}
-      ground={ground}
-    >
-      {children}
-    </HeldSwiftMenu>
+    <MessageActsDoor value={acts}>
+      {selecting ? (
+        <Selecting words={words} onDone={() => setSelecting(false)}>
+          {children}
+        </Selecting>
+      ) : (
+        <HeldSwiftMenu {...messageMenuContent(acts, groups, at, undelivered)} ground={ground}>
+          {children}
+        </HeldSwiftMenu>
+      )}
+    </MessageActsDoor>
   );
 }
 

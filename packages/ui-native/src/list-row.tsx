@@ -47,6 +47,7 @@ import {
   tint,
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
+import type { UsageHold } from "@repo/features/agent-status";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
@@ -57,6 +58,7 @@ import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-a
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactElement, type ReactNode, useContext } from "react";
@@ -89,7 +91,7 @@ import {
   rowTime,
   sparedMarks,
 } from "./interactions.js";
-import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+import { KIND_BADGE, KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
   AgentTile,
@@ -169,6 +171,7 @@ import {
 import type { StatusTone } from "./tokens/status-tone.js";
 import { SYSTEM_COLOR, type SystemColor, useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { UsageHoldMark } from "./usage-hold-mark.js";
 
 export {
   type LongPressGroup,
@@ -405,6 +408,7 @@ type TaskRowProps = RowActs &
     readonly assignee?: Face | undefined;
     readonly unassigned?: boolean | undefined;
     readonly at?: number | undefined;
+    readonly usageHold?: UsageHold | undefined;
     readonly taskKey?: string | undefined;
     readonly fold?: RowFold | undefined;
     readonly agentsFold?: RowFold | undefined;
@@ -738,6 +742,8 @@ function asking(content: ReactElement, question: RowQuestion | undefined): React
   return question === undefined ? content : <RowAsking question={question}>{content}</RowAsking>;
 }
 
+const NO_ACTS: LongPressGroup = [];
+
 export function RowFrame({
   id,
   row,
@@ -756,6 +762,8 @@ export function RowFrame({
   rule,
   sidebarVertical,
   testId,
+  menuOpens = true,
+  heardActs = NO_ACTS,
 }: RowActs & {
   readonly id: string;
   readonly row: ReactElement;
@@ -766,6 +774,8 @@ export function RowFrame({
   readonly column?: LeadColumn | undefined;
   readonly rule?: boolean | undefined;
   readonly sidebarVertical?: number | undefined;
+  readonly menuOpens?: boolean | undefined;
+  readonly heardActs?: LongPressGroup | undefined;
 }) {
   const colors = useColors();
   const inset = useRowInset();
@@ -786,7 +796,7 @@ export function RowFrame({
   const groups: readonly LongPressGroup[] = given ?? [swiped];
 
   const opening: readonly RowAction[] =
-    preview === undefined || open === undefined
+    !menuOpens || preview === undefined || open === undefined
       ? []
       : [
           {
@@ -820,6 +830,16 @@ export function RowFrame({
       });
 
   const pressMenu = (path: readonly number[]) => menuPressAt(drawn, path)?.();
+
+  const heardGroups: readonly LongPressGroup[] = [heardActs, ...drawn];
+
+  const hearsMore = !plain && heardActs.length > 0;
+
+  const heardTree = !hearsMore ? tree : JSON.stringify({ groups: menuTree(heardGroups, inks) });
+
+  const pressHeard = !hearsMore
+    ? pressMenu
+    : (path: readonly number[]) => menuPressAt(heardGroups, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
@@ -870,7 +890,7 @@ export function RowFrame({
           accessibilityLabel(heard.label),
           accessibilityValue(heardValue(heard.value)),
           ...(open === undefined ? [] : [accessibilityAddTraits(["isButton"])]),
-          rowHeard(tree, pressMenu),
+          rowHeard(heardTree, pressHeard),
         ]),
     ...(link === undefined ? [] : [dragLink(link)]),
     ...(sidebarSelected && open !== undefined && !choosing
@@ -1562,6 +1582,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     assignee,
     unassigned = false,
     at,
+    usageHold,
   } = props;
 
   return {
@@ -1572,6 +1593,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
       unread && UNREAD_WORDS,
       status === undefined ? undefined : TASK_STATUS_WORDS[status],
       agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
+      usageHold !== undefined && usageHoldWords(undefined, usageHold, moment),
       blocked && BLOCKED_WORDS,
       subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
       ...taskRowAgentsHeard(agents, pullRequest),
@@ -1793,7 +1815,9 @@ export function TaskRow(props: TaskRowProps) {
   const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
-  const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
+  const manager = props.agent?.kind === KIND_BADGE.MANAGER;
+  const agentFolds = foldActions(agentsFold, AGENTS_FOLD);
+  const folds = [...foldActions(fold, SUB_TASK_FOLD), ...(manager ? [] : agentFolds)];
 
   const subTasksCaret =
     fold === undefined ? undefined : (
@@ -1915,7 +1939,11 @@ export function TaskRow(props: TaskRowProps) {
                 />
               )}
               {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-              {timed ? <RowTime at={props.at} /> : null}
+              {props.usageHold !== undefined ? (
+                <UsageHoldMark hold={props.usageHold} />
+              ) : timed ? (
+                <RowTime at={props.at} />
+              ) : null}
               {taskKey === undefined ? null : (
                 <Text
                   modifiers={[
@@ -1964,6 +1992,8 @@ export function TaskRow(props: TaskRowProps) {
       rule={grouped ? true : look.rule}
       sidebarVertical={look.sidebarVertical}
       menu={[folds, ...(props.menu ?? [])]}
+      menuOpens={!manager}
+      heardActs={manager ? agentFolds : undefined}
       heard={props.heard ?? taskHeard(props, minute)}
     />
   );

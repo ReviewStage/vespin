@@ -6,16 +6,91 @@ tags: [settings]
     element: "Your machines"
 - tapOn: "Your machines"
 - waitForAnimationToEnd
+- assertVisible: "Commands run on.*"
 - assertVisible: "Dean's MacBook Pro"
 - assertVisible: "build-box"
+- assertVisible: "MacBook Air"
 - takeScreenshot: settings-machines
-- longPressOn: "build-box"
+- tapOn:
+    text: "Dean's MacBook Pro"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: settings-machines-default-menu
+- tapOn:
+    text: "MacBook Air"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Commands run on, MacBook Air"
+- takeScreenshot: settings-machines-default-picked
+- tapOn:
+    text: "Dean's MacBook Pro"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Run agents here when picked"
+- takeScreenshot: settings-machine-permissions
+- tapOn: "Ask every time"
+- waitForAnimationToEnd
+- takeScreenshot: settings-machine-commands-menu
+- tapOn: "Always allow"
+- waitForAnimationToEnd
+- assertVisible: "Terminal commands, Always allow"
+- tapOn:
+    id: "machine-allowed-apps"
+- waitForAnimationToEnd
+- assertVisible: "Google Chrome"
+- takeScreenshot: settings-machine-allowed-apps
+- tapOn:
+    text: "More"
+    index: 0
+- waitForAnimationToEnd
 - tapOn: "Remove"
+- waitForAnimationToEnd
+- assertNotVisible: "Google Chrome"
+- runFlow: subflows/back.yaml
+- tapOn:
+    id: "machine-computer-use"
+    point: "84%, 50%"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "machine-allowed-apps"
+- takeScreenshot: settings-machine-computer-use-off
+- runFlow: subflows/back.yaml
+- tapOn: "build-box"
+- waitForAnimationToEnd
+- assertVisible: "Status, Offline"
+- takeScreenshot: settings-machine
+- tapOn: "Remove this machine"
 - assertVisible: "Remove build-box?"
 - waitForAnimationToEnd
-- takeScreenshot: settings-machines-remove
+- takeScreenshot: settings-machine-remove
 - runFlow:
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Remove build-box?"
-- assertVisible: "build-box"
+- assertVisible: "Remove this machine"
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Add a machine"
+- waitForAnimationToEnd
+- assertVisible: "curl -fsSL https://vespin.dev/install.sh | sh"
+- assertVisible: "Copy command"
+- assertVisible: "Share command"
+- assertVisible: "Waiting for a machine to connect"
+- takeScreenshot: settings-machine-add
+- tapOn:
+    id: "machine-add-code"
+- inputText: "bcdf-ghjk"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Connect Dean's Mac mini?"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: settings-machine-add-approve
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Commands run on.*"
+    timeout: 5000
+- assertVisible: "Dean's Mac mini"
+- waitForAnimationToEnd
+- takeScreenshot: settings-machine-added

@@ -29,6 +29,8 @@ import { messageReactionsOf } from "@repo/features/message-reactions";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { isAgentGone } from "@repo/features/shown-agent-read";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { AppManagerChat } from "@repo/host/app-state";
 import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -127,6 +129,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { LANDING_PARAM } from "../stack-router.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -295,6 +298,14 @@ function ManagerThreadComposerArea({
 
   return <InboxItemBox listed={ask.listed} readerId={ask.readerId} askInThread={askInThread} />;
 }
+
+const THREAD_OPEN = {
+  family: SURFACE_FAMILY.MESSAGES,
+  kind: SURFACE_KIND.THREAD,
+  sync: SYNC_FAMILY.MESSAGES.switch,
+} as const;
+
+export const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
 
 export function ManagerThread({
   id,
@@ -613,6 +624,16 @@ export function ManagerThread({
 
   const rows = useKept(items ?? NO_ROWS, shareAppState);
 
+  const threadOpenDrawn = useScreenOpenSpan({
+    of: named,
+    held: { heldSome: drawnRead !== undefined, heldNewest: threadLive },
+    timed: THREAD_OPEN,
+    draw: {
+      newest: threadLive,
+      rows: drawnRead === undefined ? 0 : (threadMessagesOf(drawnRead)?.length ?? 0),
+    },
+  });
+
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
 
   const [reveal, setReveal] = useState<
@@ -839,6 +860,7 @@ export function ManagerThread({
               <AgentTranscript
                 items={rows}
                 bar={barRoom}
+                onDrawn={threadOpenDrawn}
                 head={null}
                 empty={empty}
                 reveal={reveal}
@@ -926,7 +948,16 @@ export function ManagerThreadScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <ManagerThread id={id} root={root} message={message} ask={ask} landing={landing} subtitled />
+      <FocusedPlaceholderScope surfaces={THREAD_SURFACES}>
+        <ManagerThread
+          id={id}
+          root={root}
+          message={message}
+          ask={ask}
+          landing={landing}
+          subtitled
+        />
+      </FocusedPlaceholderScope>
       {opened === undefined ? null : <OpenedInboxItem itemId={opened} />}
     </>
   );

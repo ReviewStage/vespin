@@ -29,11 +29,8 @@ import { Effect, Match, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import {
-  createTaskAsked,
-  type TaskCreateAsked,
-  type TaskCreateRelationRefused,
-} from "../tasks/task-create-relation.js";
+import { startWork } from "../intake/start-work.js";
+import type { TaskCreateAsked, TaskCreateRelationRefused } from "../tasks/task-create-relation.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -52,6 +49,7 @@ import {
   TASK_PRIORITY_WORDS,
   taskStandingOf,
   textChunkFrom,
+  workViewerOf,
 } from "./agent-tools.js";
 import { answerableTaskIds, privateToAnother, taskWriteRefusal, viewerOf } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
@@ -96,16 +94,11 @@ export function readTaskOtherPrefixRefusal(miss: { prefix: string; key: string }
 }
 
 const READ_TASK_INPUT = Schema.Struct({
-  taskId: describeWire(
-    TASK_REF_INPUT,
-    `The task to read, by the id ${AGENT_TOOL.LIST_TASKS} answered or by its key, such as ` +
-      "ACME-42, whose prefix must be its workspace's.",
-  ),
+  taskId: describeWire(TASK_REF_INPUT, `The task, by ${TASK_REF_WORDS}.`),
   offset: Schema.optionalKey(
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      "How many of the description's characters to pass over: the nextOffset an earlier read " +
-        "answered, to read on from there; leave it out for the start.",
+      "The description's nextOffset an earlier read answered, for the rest of it.",
     ),
   ),
 });
@@ -115,15 +108,10 @@ const readTaskAsked = Schema.decodeUnknownResult(READ_TASK_INPUT);
 export const READ_TASK_TOOL = {
   name: AGENT_TOOL.READ_TASK,
   description:
-    "Read one task of your workspace by its id or its key, a teammate's included: its " +
-    "key, name, status, priority, assignee, the Manager it is under (null for none), " +
-    "repository, who started it (startedBy, and startedByUserId to " +
-    "link them by), whether it is the task you work on, the brief the developer started it with, " +
-    "the tasks it is blocked by and the tasks it blocks, its followers, " +
-    `and its description as last saved, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read, cut after a ` +
-    "line where one ends within them. Where the description's nextOffset is not null, more is " +
-    "left: call again with offset: nextOffset for the rest. Read one " +
-    "before you start an agent on it, or to learn what another task is about.",
+    "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, " +
+    "Manager, repository, starter, brief, blocks, followers, and " +
+    `its description, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read. Read one before you start an agent on it, ` +
+    `or to learn what another task is about; ${AGENT_TOOL.LOOK_AT_PICTURE} shows its pictures.`,
   inputSchema: READ_TASK_INPUT,
 } as const;
 
@@ -625,9 +613,9 @@ export function runCreateTask(
 
       const fromMessage = fromMessageOfCause(cause.success);
 
-      const made = yield* createTaskAsked(
-        yield* memberDb(userId),
-        {
+      const made = yield* startWork(workViewerOf(call.caller), {
+        source: SERVER_TASK_SOURCE.AGENT,
+        task: {
           id,
           organizationId: workspace.value,
           name,
@@ -644,8 +632,7 @@ export function runCreateTask(
           relations,
           cause: cause.success,
         },
-        SERVER_TASK_SOURCE.AGENT,
-      ).pipe(
+      }).pipe(
         Effect.map((created) => created.task.task),
         Effect.catch(madeRefusal(parentTaskId !== undefined)),
       );

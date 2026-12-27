@@ -29,21 +29,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
-import {
-  type AccountExperiment,
-  type AccountExperimentChoices,
-  accountExperimentChoices,
-  type ExperimentChoices,
-  experimentOn,
-  experimentSwitchOn,
-  type HostCapability,
-  NO_EXPERIMENTS,
-  NO_WORKSPACE_EXPERIMENTS,
-  type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-  workspaceExperimentChoicesFrom,
-} from "@repo/settings";
-import { type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
+import { type HostCapability, PULL_REQUEST_OPEN } from "@repo/settings";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
@@ -83,6 +69,7 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { threadMissesReplies } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -265,6 +252,9 @@ export const selectListedThreads = (accountId: string) => (state: AppStateSnapsh
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
 
+export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.GITHUB_TOKEN][accountId];
+
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
   SERVICE_OFFLINE: "service-offline",
@@ -307,6 +297,10 @@ export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspa
 export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView | undefined =>
   state.settings === undefined ? undefined : appSettingsView(state.settings);
 
+export const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
+  selectSignedIn(state) !== undefined &&
+  selectAppSettingsView(state)?.pullRequestOpen === PULL_REQUEST_OPEN.GITHUB;
+
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);
 
@@ -315,14 +309,6 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
-
-const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
-  state.settings?.experiments ?? NO_EXPERIMENTS;
-
-const selectExperimentChoices = memoizedSelect(
-  (state: AppState) => [selectStoredExperimentChoices(state)],
-  (choices: ExperimentChoices): AccountExperimentChoices => accountExperimentChoices(choices),
-);
 
 export const selectAdminAccess = (state: AppStateSnapshot): boolean => state.access.admin === true;
 
@@ -408,19 +394,6 @@ export function selectItemMarks(itemIds: readonly string[]): (state: AppState) =
 export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
-
-export const selectExperiment = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectExperimentSwitch = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentSwitchOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
-  shownInboxViews(selectExperimentChoices(state));
 
 export const selectCapability = keyedSelect(
   (capability: HostCapability) => (state: AppStateSnapshot) =>
@@ -996,40 +969,6 @@ export function inboxFeedHolds(state: AppStateSnapshot, itemId: string | undefin
   );
 }
 
-interface ChoosingWorkspace {
-  readonly id: string;
-  readonly experiments?: readonly { readonly experiment: string; readonly on: boolean }[];
-}
-
-export function workspaceExperimentChoices(
-  workspaces: readonly ChoosingWorkspace[],
-  workspaceId: string | undefined,
-): WorkspaceExperimentChoices {
-  if (workspaceId === undefined) return NO_WORKSPACE_EXPERIMENTS;
-  const workspace = workspaces.find((each) => each.id === workspaceId);
-
-  return workspace === undefined
-    ? NO_WORKSPACE_EXPERIMENTS
-    : workspaceExperimentChoicesFrom(workspace.experiments);
-}
-
-function workspaceExperimentOnIn(
-  state: AppStateSnapshot | undefined,
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): boolean {
-  const workspaces = state?.tasks.workspaces ?? [];
-
-  return experimentOn(workspaceExperimentChoices(workspaces, workspaceId), experiment);
-}
-
-export function selectWorkspaceExperiment(
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(
@@ -1104,9 +1043,11 @@ function messageSliceRows(
   const rootRow = root === undefined ? undefined : own.find((row) => row.chatId === root);
   const shown = said.slice(0, limit);
   const oldest = shown.at(-1);
-  const held = said.filter((row) => row.seq !== UNSEQUENCED).length;
 
-  const more = root === undefined ? held > MESSAGES_PAGE : (rootRow?.thread?.count ?? 0) > held;
+  const more =
+    root === undefined
+      ? said.filter((row) => row.seq !== UNSEQUENCED).length > MESSAGES_PAGE
+      : threadMissesReplies(own, root);
 
   const hasOlder = said.length > limit || more;
 

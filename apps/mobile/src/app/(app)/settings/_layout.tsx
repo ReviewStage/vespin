@@ -1,6 +1,8 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
+import { ADD_MACHINE_WORDS, MACHINE_SETTINGS_WORDS } from "@repo/features/machines-settings-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
+import { WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   SheetFitContext,
@@ -126,32 +128,49 @@ export default function SettingsLayout() {
             name="account"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ACCOUNT] }}
           />
+          <Stack.Screen
+            name="preferences"
+            options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.PREFERENCES] }}
+          />
           <Stack.Screen name="git" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.GIT] }} />
           <Stack.Screen
             name="workspace"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}
           />
+          <Stack.Screen name="workspace-url" options={{ title: WORKSPACE_URL_WORDS.LABEL }} />
           <Stack.Screen
             name="billing"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.BILLING] }}
           />
           <Stack.Screen name="member" />
           <Stack.Screen name="invitation" />
+          <Stack.Screen name="workspace-service" />
           <Stack.Screen name="github" options={{ title: GITHUB_WORDS.NAME }} />
+          <Stack.Screen name="github-account" />
+          <Stack.Screen name="github-repositories" options={{ title: GITHUB_WORDS.REPOSITORIES }} />
           <Stack.Screen name="notifications" options={{ title: PUSH_NOTIFICATIONS_TITLE }} />
           <Stack.Screen
             name="agents"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
           />
+          <Stack.Screen name="provider" />
+          <Stack.Screen name="voice" />
           <Stack.Screen
             name="connected-accounts"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.CONNECTED_ACCOUNTS] }}
           />
           <Stack.Screen name="integration" />
+          <Stack.Screen name="custom-mcp-server" />
           <Stack.Screen
             name="machines"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS] }}
           />
+          <Stack.Screen name="machine" />
+          <Stack.Screen
+            name="machine-apps"
+            options={{ title: MACHINE_SETTINGS_WORDS.ALLOWED_APPS }}
+          />
+          <Stack.Screen name="machine-add" options={{ title: ADD_MACHINE_WORDS.TITLE }} />
           <Stack.Screen name="machine-connect" options={{ title: HOST_CONNECT_WORDS.TITLE }} />
           <Stack.Screen
             name="skills"
@@ -161,10 +180,13 @@ export default function SettingsLayout() {
           <Stack.Screen name="skill-edit" />
           <Stack.Screen name="mcp" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MCP] }} />
           <Stack.Screen name="mcp-app" />
+          <Stack.Screen name="mcp-connect" />
           <Stack.Screen
             name="cloud-environment"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT] }}
           />
+          <Stack.Screen name="script" />
+          <Stack.Screen name="variable" />
           <Stack.Screen
             name="memory"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY] }}

@@ -68,10 +68,7 @@ const WorkspaceExperimentSchema = Schema.Literals(WORKSPACE_EXPERIMENT_LIST);
 const findOn = SqlSchema.findOneOption({
   Request: Schema.Struct({
     organizationId: Schema.String,
-    experiment: Schema.Literals([
-      ...WORKSPACE_EXPERIMENT_LIST,
-      ...Object.values(GRADUATED_WORKSPACE_EXPERIMENT),
-    ]),
+    experiment: Schema.Literals(Object.values(GRADUATED_WORKSPACE_EXPERIMENT)),
   }),
   Result: Schema.Struct({ on: Schema.Boolean, changedAt: Schema.Date }),
   execute: ({ organizationId, experiment }) =>
@@ -124,16 +121,6 @@ export function graduatedOnSince(
 ): Effect.Effect<Option.Option<Date>, StoreFailure, DatabaseServices> {
   return Effect.map(findOn({ organizationId, experiment }), (row) =>
     Option.isSome(row) && row.value.on ? Option.some(row.value.changedAt) : Option.none(),
-  );
-}
-
-export function workspaceExperimentOn(
-  organizationId: string,
-  experiment: WorkspaceExperiment,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(
-    findOn({ organizationId, experiment }),
-    Option.exists((row) => row.on),
   );
 }
 

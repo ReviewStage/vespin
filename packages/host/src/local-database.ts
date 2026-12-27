@@ -4,7 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { keptRowSchemas } from "./kept-lists.js";
+import { KEPT_LIST, keptRowSchemas } from "./kept-lists.js";
 import type { Parking } from "./kept-parking.js";
 import {
   type KeptWords,
@@ -99,10 +99,16 @@ DELETE FROM held;
 DELETE FROM cursor;
 `;
 
-const LISTS_READ_AGAIN_WHOLE = `
-DELETE FROM held WHERE NOT EXISTS (SELECT 1 FROM row WHERE row.kind = held.kind AND row.key = held.key);
-UPDATE cursor SET cursor = NULL;
-`;
+const KIND_HASH_PREFIX = `${META_KEY.SCHEMA_HASH}:`;
+
+const ROWS_OF_OTHER_KINDS =
+  "SELECT kind, key, row FROM row WHERE kind NOT IN (SELECT value FROM json_each(?))";
+
+const HELD_WITHOUT_ROW_GONE =
+  "DELETE FROM held WHERE kind NOT IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM row WHERE row.kind = held.kind AND row.key = held.key)";
+
+const OTHER_READS_READ_AGAIN_WHOLE =
+  "UPDATE cursor SET cursor = NULL WHERE read NOT IN (SELECT value FROM json_each(?))";
 
 const HELD_READ_SIZED = heldReadTable("held_read_sized");
 
@@ -140,6 +146,10 @@ const unsizedHeldReadSchema = Schema.Struct({
 });
 
 const decodeUnsizedHeldReads = Schema.decodeUnknownSync(Schema.Array(unsizedHeldReadSchema));
+
+const decodeStoredHashes = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
+);
 
 const decodeStoredRows = Schema.decodeUnknownSync(Schema.Array(storedRowSchema));
 
@@ -267,16 +277,34 @@ export function keptRowsBroken(storedGeneration: string | undefined): boolean {
 
 export const KEPT_ROWS_GENERATION_VALUE = String(KEPT_ROWS_BREAKING_GENERATION);
 
-export const keptRowsHash: Effect.Effect<string> = Effect.map(
-  Effect.promise(() =>
-    crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify(Schema.toJsonSchemaDocument(keptRowSchemas))),
+const schemaHashed = (schema: Schema.Top): Effect.Effect<string> =>
+  Effect.map(
+    Effect.promise(() =>
+      crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(JSON.stringify(Schema.toJsonSchemaDocument(schema))),
+      ),
     ),
+    (digest) =>
+      [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+  );
+
+export const keptRowsHash: Effect.Effect<string> = schemaHashed(keptRowSchemas);
+
+interface KeptHashes {
+  readonly whole: string;
+  readonly kinds: ReadonlyMap<string, string>;
+}
+
+const keptHashes: Effect.Effect<KeptHashes> = Effect.all({
+  whole: keptRowsHash,
+  kinds: Effect.map(
+    Effect.forEach(Object.entries(keptRowSchemas.fields), ([kind, schema]) =>
+      Effect.map(schemaHashed(schema), (hash) => [kind, hash] as const),
+    ),
+    (hashed) => new Map(hashed),
   ),
-  (digest) =>
-    [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
-);
+});
 
 const accountFolder = Effect.fn("host/localDatabaseFolder")(function* (
   stateRoot: string,
@@ -328,28 +356,63 @@ function metaValue(connection: LocalDatabaseConnection, key: string): string | u
   return Predicate.isString(value) ? value : undefined;
 }
 
-function keptRowsUpgraded(connection: LocalDatabaseConnection): void {
+function kindHashesStored(connection: LocalDatabaseConnection): ReadonlyMap<string, string> {
+  return new Map(
+    decodeStoredHashes(connection.prepare("SELECT key, value FROM meta").all()).flatMap(
+      ({ key, value }) =>
+        key.startsWith(KIND_HASH_PREFIX) ? [[key.slice(KIND_HASH_PREFIX.length), value]] : [],
+    ),
+  );
+}
+
+function kindHashesTrusted(
+  connection: LocalDatabaseConnection,
+  hashes: KeptHashes,
+): ReadonlyMap<string, string> {
+  const leftByOlderBuild = metaValue(connection, META_KEY.SCHEMA_HASH);
+
+  if (leftByOlderBuild === undefined) return kindHashesStored(connection);
+
+  return leftByOlderBuild === hashes.whole ? hashes.kinds : new Map();
+}
+
+function keptRowsUpgraded(connection: LocalDatabaseConnection, unchanged: readonly string[]): void {
+  const kinds = JSON.stringify(unchanged);
+
+  const reads = JSON.stringify(
+    Object.values(KEPT_LIST).flatMap(({ name, kind }) => (unchanged.includes(kind) ? [name] : [])),
+  );
+
   const gone = connection.prepare("DELETE FROM row WHERE kind = ? AND key = ?");
 
   for (const { kind, key, row } of decodeStoredRows(
-    connection.prepare("SELECT kind, key, row FROM row").all(),
+    connection.prepare(ROWS_OF_OTHER_KINDS).all(kinds),
   )) {
     if (!keptRowStands(kind, row)) gone.run(kind, key);
   }
 
-  connection.exec(LISTS_READ_AGAIN_WHOLE);
+  connection.prepare(HELD_WITHOUT_ROW_GONE).run(kinds);
+  connection.prepare(OTHER_READS_READ_AGAIN_WHOLE).run(reads);
 }
 
-function keptRowsReconciled(connection: LocalDatabaseConnection, hash: string): void {
-  const meta = connection.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
-
+function keptRowsReconciled(connection: LocalDatabaseConnection, hashes: KeptHashes): void {
   if (keptRowsBroken(metaValue(connection, META_KEY.ROWS_GENERATION))) {
     connection.exec(CLEAR_CACHED_LISTS);
-  } else if (metaValue(connection, META_KEY.SCHEMA_HASH) !== hash) {
-    keptRowsUpgraded(connection);
+  } else {
+    const stored = kindHashesTrusted(connection, hashes);
+    const every = new Set([...stored.keys(), ...hashes.kinds.keys()]);
+    const unchanged = [...every].filter((kind) => stored.get(kind) === hashes.kinds.get(kind));
+
+    if (unchanged.length < every.size) keptRowsUpgraded(connection, unchanged);
   }
 
-  meta.run(META_KEY.SCHEMA_HASH, hash);
+  connection
+    .prepare("DELETE FROM meta WHERE key = ? OR substr(key, 1, ?) = ?")
+    .run(META_KEY.SCHEMA_HASH, KIND_HASH_PREFIX.length, KIND_HASH_PREFIX);
+
+  const meta = connection.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
+
+  for (const [kind, hash] of hashes.kinds) meta.run(`${KIND_HASH_PREFIX}${kind}`, hash);
   meta.run(META_KEY.ROWS_GENERATION, KEPT_ROWS_GENERATION_VALUE);
 }
 
@@ -365,7 +428,7 @@ export function inTransaction(connection: LocalDatabaseConnection, step: () => v
   }
 }
 
-function prepared(connection: LocalDatabaseConnection, hash: string): void {
+function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void {
   connection.exec("PRAGMA journal_mode = WAL;");
   connection.exec("PRAGMA synchronous = NORMAL;");
   connection.exec("PRAGMA temp_store = MEMORY;");
@@ -374,7 +437,7 @@ function prepared(connection: LocalDatabaseConnection, hash: string): void {
     connection.exec(CREATE_TABLES);
     connection.exec("DELETE FROM held_read WHERE size = 0;");
     outboxKeptAtAdded(connection);
-    keptRowsReconciled(connection, hash);
+    keptRowsReconciled(connection, hashes);
   });
 }
 
@@ -391,7 +454,7 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
   const file = path.join(folder, DATABASE_FILE);
-  const hash = yield* keptRowsHash;
+  const hashes = yield* keptHashes;
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
   yield* Effect.gen(function* () {
@@ -409,7 +472,7 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
         const connection = driver.open(file);
 
         try {
-          prepared(connection, hash);
+          prepared(connection, hashes);
         } catch (cause) {
           connection.close();
           throw cause;

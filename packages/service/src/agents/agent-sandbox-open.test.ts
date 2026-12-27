@@ -71,6 +71,7 @@ import {
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 import { DRIVE_TO_DISK, ownDriveOf } from "./drive-era.js";
 import { githubCredentialSetup } from "./github-credential.js";
+import { listedState } from "./machine/sandbox-state.js";
 import { homeOf } from "./sandbox-home.js";
 
 const PRODUCTION = memorySandbox().service;
@@ -225,6 +226,8 @@ const HOME_FILES = {
     "agent/.config/gh/hosts.yml": "github.com:\n    oauth_token: ghs_gh_fixture",
     "agent/.gemini/antigravity-cli/antigravity-oauth-token": "agy-token-fixture",
     "agent/.gemini/antigravity-cli/cache/acp-auth-state.json": "{}",
+    "agent/.gemini/antigravity-cli/mcp_oauth_tokens.json": "{}",
+    "agent/.config/antigravity/plugin-secrets.json": "{}",
   },
   DEFAULT: {
     "default/.agent/port-proxy/bearer": "proxy-bearer-fixture",
@@ -1155,6 +1158,26 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect.each([SANDBOX_STATUS.STARTING, SANDBOX_STATUS.STOPPING])(
+    "a command in a paused sandbox read as %s waits for its resume",
+    (status) =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true });
+        sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+
+        const running = yield* recordedSandboxRunning(sandboxes.service, sessionId, {
+          ...standing,
+          status,
+          state: listedState({ status }),
+        }).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
+
+        assert.equal(running?.name, name);
+      }),
+  );
+
   it.effect(
     "an open that finishes a put-away keeps the snapshot it recorded when its own open then fails",
     () =>
@@ -1412,7 +1435,8 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const stillTaking: SandboxService = {
           ...sandboxes.service,
-          snapshotProgress: () => Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING }),
+          snapshotProgress: () =>
+            Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING, snapshotId: undefined }),
         };
 
         const forking = yield* Effect.forkChild(forkedOn(stillTaking));
@@ -1434,7 +1458,8 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const stillTaking: SandboxService = {
           ...sandboxes.service,
-          snapshotProgress: () => Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING }),
+          snapshotProgress: () =>
+            Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING, snapshotId: undefined }),
         };
 
         const forking = yield* Effect.forkChild(
@@ -1614,6 +1639,66 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect.each([
+    { name: "its own agent's /tmp unpacked", fork: false, fails: false, ran: "temp-unpacked" },
+    { name: "a fork's copy of it deleted", fork: true, fails: false, ran: "temp-dropped" },
+    { name: "nothing, where its unpack fails", fork: false, fails: true, ran: "temp-unpacked" },
+    { name: "nothing, where a fork's delete fails", fork: true, fails: true, ran: "temp-dropped" },
+  ])("on a provider that saves unused sandboxes, opens with $name", ({ fork, fails, ran }) =>
+    Effect.gen(function* () {
+      const { sessionId, agentId, name } = yield* openRecordedSandbox;
+
+      const sandboxes = memorySandbox(
+        {
+          run: ({ ask }) =>
+            Promise.resolve(
+              ask.args.includes(ran) && fails ? { exitCode: 2, stdout: "", stderr: "" } : undefined,
+            ),
+        },
+        { pausedSavedAfter: Duration.days(1) },
+      );
+
+      sandboxes.stand({ name });
+      yield* putAway(sandboxes, sessionId, name);
+      const saved = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
+      assert.ok(saved !== undefined);
+
+      const forked = Effect.gen(function* () {
+        const { sessionId: forkSession, agentId: forkAgent } = yield* forkedFrom(agentId, saved);
+
+        return yield* openAgentSandbox({
+          sessionId: forkSession,
+          agentId: forkAgent,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+          snapshot: { snapshotId: saved },
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+      });
+
+      const opened = yield* Effect.exit(
+        fork ? Effect.asVoid(forked) : Effect.asVoid(reopened(sandboxes, sessionId)),
+      );
+
+      const settling = sandboxes.state.commands.flatMap(({ ask }) =>
+        ask.args.filter((arg) => arg.startsWith("temp-")),
+      );
+
+      assert.deepEqual(
+        {
+          opened: Exit.isSuccess(opened),
+          settling: [...new Set(settling)],
+          standing: sandboxes.state.sandboxes.size,
+          kept: !sandboxes.state.goneSnapshots.has(saved),
+        },
+        { opened: !fails, settling: [ran], standing: fails ? 0 : 1, kept: true },
+      );
+    }),
+  );
+
   it.effect(
     "whose own drive is moved onto its disk links a bare .luke as .agent, as a launch would, and deletes the drive only once the snapshot after the move is recorded",
     (t) =>
@@ -1742,7 +1827,6 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
         const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
           Effect.provideService(UsageQueues, {
             check: () => Effect.die(new Error("usage check not published")),
-            send: () => Effect.void,
           }),
         );
 

@@ -247,6 +247,8 @@ export type StartAsk = StartPlace & {
   readonly forTeammate?: boolean | undefined;
 };
 
+export type AgentAsk = Omit<StartAsk, "taskId" | "workspaceId" | "landed">;
+
 export type KeptFiles = (
   target: ConversationTarget,
 ) => Effect.Effect<readonly HandedFile[], HostedRefusal, DatabaseServices>;
@@ -1521,20 +1523,16 @@ export const requestedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
     : undefined;
 });
 
-export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agentSessions: Effect.Effect<
-    AgentSessions,
-    HostedRefusal,
-    HttpClient.HttpClient | DatabaseServices
-  >,
+export const requestedAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  where: StartWhere,
   request: AgentStartRequest,
-  summaryModel?: SummaryModelOf,
-  landed?: StoredTask,
-  startedFor?: Agent,
-  repository?: string,
-): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
+  beside: {
+    readonly summaryModel?: SummaryModelOf | undefined;
+    readonly startedFor?: Agent | undefined;
+    readonly repository?: string | undefined;
+  } = {},
+): Effect.fn.Return<AgentAsk, HostedRefusal> {
+  const { summaryModel, startedFor, repository } = beside;
   const asked = request.note === "" ? undefined : request.note;
   const note = startedFor === undefined ? asked : managersAgentNote(startedFor, asked);
   const choice = yield* requestedChoice(request);
@@ -1545,8 +1543,7 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? (target) => handedFilesOf(userId, target, files)
     : undefined;
 
-  const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
-    ...whereOf(where),
+  return {
     id: request.id,
     idempotencyKey: request.idempotencyKey,
     choice,
@@ -1570,11 +1567,34 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     title: request.title,
     permissionMode: request.permissionMode,
     summaryModel,
-    landed,
     startedFor,
-  }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
+  };
+});
+
+export const requestedStart = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  started: Effect.Effect<StartedAgent, HostedRefusal | ModelChoiceRefused, StartServices>,
+): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
+  const { agent, created, txid } = yield* started.pipe(
+    Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)),
+  );
 
   const summary = yield* summaryOf(yield* memberDb(userId), agent);
 
   return { agent: summary, created, ...(txid === undefined ? undefined : { txid }) };
 });
+
+export const startRequestedAgent = (
+  agentSessions: Effect.Effect<
+    AgentSessions,
+    HostedRefusal,
+    HttpClient.HttpClient | DatabaseServices
+  >,
+  userId: string,
+  where: StartWhere,
+  request: AgentStartRequest,
+  summaryModel?: SummaryModelOf,
+): Effect.Effect<RequestedStart, HostedRefusal, StartServices> =>
+  Effect.flatMap(requestedAsk(userId, request, { summaryModel }), (ask) =>
+    requestedStart(userId, startAgent(agentSessions, userId, { ...ask, ...whereOf(where) })),
+  );

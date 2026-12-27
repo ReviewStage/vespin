@@ -2,8 +2,9 @@ import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
+import type { CommentaryAppendEvent, ThinkingAppendEvent } from "openai/resources/live/live";
 import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
-import { bytesOf } from "./voice-instructions.js";
+import { fittedTo } from "./voice-tokens.js";
 
 const LIVE_SERVER_EVENT = {
   INPUT_TRANSCRIPT_DELTA: LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
@@ -18,9 +19,15 @@ const LIVE_CLIENT_EVENT = {
   COMMENTARY_APPEND: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
 } as const;
 
-const LIVE_APPEND_MAX_BYTES = 500;
+const LIVE_APPEND_MAX_TOKENS = 500;
 
-const REPLY_MAX_APPENDS = 4;
+const ACKNOWLEDGED = "";
+
+const NOTHING_HEARD =
+  "Nothing was transcribed for this request yet, so it was not passed to the agent.";
+
+const REFUSED =
+  "This request could not be handed to the agent, so nothing is being done about it. Tell the developer, and ask them to say it again.";
 
 const HANDOFF_LABEL = {
   DEVELOPER: "The developer said:",
@@ -37,6 +44,7 @@ export const AGENT_TURN = {
   PROGRESS: "progress",
   REPLY: "reply",
   ENDED: "ended",
+  REFUSED: "refused",
 } as const;
 
 export type AgentTurnEvent =
@@ -46,7 +54,8 @@ export type AgentTurnEvent =
     }
   | { readonly kind: typeof AGENT_TURN.PROGRESS; readonly step: string }
   | { readonly kind: typeof AGENT_TURN.REPLY; readonly text: string }
-  | { readonly kind: typeof AGENT_TURN.ENDED };
+  | { readonly kind: typeof AGENT_TURN.ENDED }
+  | { readonly kind: typeof AGENT_TURN.REFUSED; readonly delegationId: string };
 
 export type VoiceInput =
   | { readonly from: typeof VOICE_INPUT.LIVE; readonly body: WireValue }
@@ -59,11 +68,7 @@ export const VOICE_OUTPUT = {
   TELL: "tell",
 } as const;
 
-interface LiveAppend {
-  readonly type: (typeof LIVE_CLIENT_EVENT)[keyof typeof LIVE_CLIENT_EVENT];
-  readonly delegation_id: string | null;
-  readonly content: string;
-}
+type LiveAppend = ThinkingAppendEvent | CommentaryAppendEvent;
 
 export type VoiceOutput =
   | {
@@ -73,7 +78,6 @@ export type VoiceOutput =
       readonly text: string;
       readonly fromMs: number | undefined;
       readonly toMs: number | undefined;
-      readonly eventId: string;
     }
   | {
       readonly kind: typeof VOICE_OUTPUT.SEND | typeof VOICE_OUTPUT.QUEUE;
@@ -83,22 +87,9 @@ export type VoiceOutput =
     }
   | { readonly kind: typeof VOICE_OUTPUT.TELL; readonly event: LiveAppend };
 
-export interface StoredVoiceLine {
-  readonly speaker: VoiceSpeaker;
-  readonly id: string;
-  readonly text: string;
-  readonly fromMs: number | undefined;
-  readonly toMs: number | undefined;
-  readonly eventId: string | undefined;
-  readonly delegated: boolean;
-}
-
 export interface VoiceCallStart {
   readonly agentWorking: boolean;
-  readonly answering: string | null;
   readonly lineId: (eventId: string) => string;
-  readonly lines: readonly StoredVoiceLine[];
-  readonly delegations: ReadonlySet<string>;
 }
 
 const fragmentSpan = {
@@ -138,12 +129,6 @@ interface Line {
   readonly recorded: string;
   readonly startMs: number | undefined;
   readonly endMs: number | undefined;
-  readonly eventId: string;
-}
-
-interface Resume {
-  readonly eventId: string;
-  readonly endMs: number | undefined;
 }
 
 type EachSpeaker = { readonly [speaker in VoiceSpeaker]: boolean };
@@ -159,8 +144,6 @@ const OTHER_SPEAKER = {
 
 interface VoiceState {
   readonly lineId: (eventId: string) => string;
-  readonly resuming: { readonly [speaker in VoiceSpeaker]: Resume | undefined };
-  readonly handedOn: ReadonlySet<string>;
   readonly heard: readonly Line[];
   readonly voiced: Line | undefined;
   readonly described: readonly Line[];
@@ -175,71 +158,15 @@ type ReadInput =
   | { readonly from: typeof VOICE_INPUT.LIVE; readonly event: LiveServerEvent }
   | Exclude<VoiceInput, { readonly from: typeof VOICE_INPUT.LIVE }>;
 
-const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
-
-const WORDS = new Intl.Segmenter("en", { granularity: "word" });
-
-const ELLIPSIS = "…";
-
-function prefixWithin(pieces: Iterable<string>, maxBytes: number): string {
-  let kept = "";
-
-  for (const piece of pieces) {
-    if (bytesOf(kept + piece) > maxBytes) break;
-    kept += piece;
-  }
-
-  return kept;
-}
-
-function segmentsOf(segmenter: Intl.Segmenter, text: string): Iterable<string> {
-  return Array.from(segmenter.segment(text), ({ segment }) => segment);
-}
-
-function cutWithin(sentence: string, maxBytes: number): string {
-  const room = maxBytes - bytesOf(ELLIPSIS);
-  const words = prefixWithin(segmentsOf(WORDS, sentence.trim()), room);
-  const cut = words === "" ? prefixWithin(sentence.trim(), room) : words;
-
-  return `${cut.trimEnd()}${ELLIPSIS}`;
-}
-
-function piecesWithin(text: string, maxBytes: number, maxPieces: number): readonly string[] {
-  const pieces: string[] = [];
-  let piece = "";
-
-  for (const sentence of segmentsOf(SENTENCES, text.trim())) {
-    if (bytesOf(piece + sentence) <= maxBytes) {
-      piece += sentence;
-      continue;
-    }
-
-    if (piece !== "") pieces.push(piece.trimEnd());
-    piece = sentence;
-
-    if (bytesOf(sentence) > maxBytes) {
-      pieces.push(cutWithin(sentence, maxBytes));
-      piece = "";
-    }
-
-    if (pieces.length >= maxPieces) break;
-  }
-
-  if (piece.trim() !== "") pieces.push(piece.trimEnd());
-
-  return pieces.slice(0, maxPieces);
-}
-
-function tell(
-  type: LiveAppend["type"],
-  delegationId: string | null,
-  content: string,
-  maxAppends = 1,
-): readonly VoiceOutput[] {
-  return piecesWithin(content, LIVE_APPEND_MAX_BYTES, maxAppends).map((piece) => ({
+function tell(type: LiveAppend["type"], delegationId: string | null, content: string): VoiceOutput {
+  return {
     kind: VOICE_OUTPUT.TELL,
-    event: { type, delegation_id: delegationId, content: piece },
-  }));
+    event: {
+      type,
+      delegation_id: delegationId,
+      content: fittedTo(content, LIVE_APPEND_MAX_TOKENS),
+    },
+  };
 }
 
 type Step = readonly [VoiceState, readonly VoiceOutput[]];
@@ -279,7 +206,6 @@ function recorded(line: Line): readonly [Line, readonly VoiceOutput[]] {
         text,
         fromMs: line.startMs,
         toMs: line.endMs,
-        eventId: line.eventId,
       },
     ],
   ];
@@ -301,18 +227,8 @@ function withLine(state: VoiceState, line: Line, opened: boolean): VoiceState {
   return { ...state, heard: opened ? [...state.heard, line] : [...state.heard.slice(0, -1), line] };
 }
 
-function stood(state: VoiceState): Step {
-  return [state, []];
-}
-
 function openLine(state: VoiceState, speaker: VoiceSpeaker): Line | undefined {
   return state.open[speaker] ? growingLine(state, speaker) : undefined;
-}
-
-function replayed(resume: Resume, eventId: string, endMs: number | undefined): boolean {
-  if (eventId === resume.eventId) return true;
-
-  return endMs !== undefined && resume.endMs !== undefined && endMs <= resume.endMs;
 }
 
 function laterEnd(standing: number | undefined, given: number | undefined): number | undefined {
@@ -324,21 +240,6 @@ function laterEnd(standing: number | undefined, given: number | undefined): numb
 function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
   const speaker = SPEAKER_OF_DELTA[delta.type];
   const endMs = delta.end_ms ?? delta.start_ms;
-  const resume = state.resuming[speaker];
-
-  if (resume !== undefined) {
-    const passedBy = replayed(resume, delta.event_id, endMs);
-
-    const resuming = {
-      ...state.resuming,
-      [speaker]: passedBy && delta.event_id !== resume.eventId ? resume : undefined,
-    };
-
-    if (passedBy) return [{ ...state, resuming }, []];
-
-    return heardFragment({ ...state, resuming }, delta);
-  }
-
   const own = growingLine(state, speaker);
   const other = openLine(state, OTHER_SPEAKER[speaker]);
 
@@ -359,7 +260,6 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
       text: own.text + delta.delta,
       startMs: own.startMs ?? delta.start_ms,
       endMs: laterEnd(own.endMs, endMs),
-      eventId: delta.event_id,
     });
 
     return [withLine(state, kept, false), outputs];
@@ -372,7 +272,6 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
     recorded: "",
     startMs: delta.start_ms,
     endMs,
-    eventId: delta.event_id,
   });
 
   const open = turned ? NO_SPEAKER : state.open;
@@ -390,15 +289,12 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
 }
 
 function handoffText(said: string, described: string): string {
-  if (described === "") return said;
-  const voice = `${HANDOFF_LABEL.VOICE} ${described}`;
-
-  return said === "" ? voice : `${HANDOFF_LABEL.DEVELOPER} ${said}\n\n${voice}`;
+  return described === ""
+    ? said
+    : `${HANDOFF_LABEL.DEVELOPER} ${said}\n\n${HANDOFF_LABEL.VOICE} ${described}`;
 }
 
 function delegated(state: VoiceState, delegationId: string): Step {
-  if (state.handedOn.has(delegationId)) return stood(state);
-
   const closed = {
     ...state,
     open: NO_SPEAKER,
@@ -407,36 +303,32 @@ function delegated(state: VoiceState, delegationId: string): Step {
 
   const lines = closed.heard.filter((line) => line.recorded !== "");
   const said = lines.map((line) => line.recorded).join(" ");
+
+  const acknowledged = (content: string) =>
+    tell(LIVE_CLIENT_EVENT.THINKING_APPEND, delegationId, content);
+
+  if (said === "") return [closed, [acknowledged(NOTHING_HEARD)]];
+
   const described = closed.described.map((line) => line.recorded).join(" ");
-  const text = handoffText(said, described.trim());
 
-  if (text === "") {
-    return [
-      closed,
-      tell(
-        LIVE_CLIENT_EVENT.THINKING_APPEND,
-        delegationId,
-        "Nothing was transcribed for this request yet, so it was not passed to the agent.",
-      ),
-    ];
-  }
+  const message = {
+    text: handoffText(said, described.trim()),
+    delegationId,
+    lines: lines.map((line) => line.id),
+  };
 
-  const message = { text, delegationId, lines: lines.map((line) => line.id) };
   const taken = { ...closed, heard: [], described: [] };
 
   if (state.working) {
     return [
       taken,
-      [
-        { kind: VOICE_OUTPUT.QUEUE, ...message },
-        ...tell(LIVE_CLIENT_EVENT.THINKING_APPEND, delegationId, workingLine(state.step)),
-      ],
+      [acknowledged(workingLine(state.step)), { kind: VOICE_OUTPUT.QUEUE, ...message }],
     ];
   }
 
   return [
     { ...taken, working: true, answering: delegationId },
-    [{ kind: VOICE_OUTPUT.SEND, ...message }],
+    [acknowledged(ACKNOWLEDGED), { kind: VOICE_OUTPUT.SEND, ...message }],
   ];
 }
 
@@ -461,12 +353,16 @@ function followedAgent(state: VoiceState, event: AgentTurnEvent): Step {
     case AGENT_TURN.PROGRESS:
       return [{ ...state, step: event.step }, []];
     case AGENT_TURN.REPLY:
-      return [
-        state,
-        tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, state.answering, event.text, REPLY_MAX_APPENDS),
-      ];
+      return [state, [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, state.answering, event.text)]];
     case AGENT_TURN.ENDED:
       return [{ ...state, working: false, answering: null, step: null }, []];
+    case AGENT_TURN.REFUSED:
+      return [
+        state.answering === event.delegationId
+          ? { ...state, working: false, answering: null, step: null }
+          : state,
+        [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId, REFUSED)],
+      ];
   }
 }
 
@@ -486,55 +382,16 @@ function stepped(state: VoiceState, input: ReadInput): Step {
   }
 }
 
-function storedLine(line: StoredVoiceLine, eventId: string): Line {
-  return {
-    speaker: line.speaker,
-    id: line.id,
-    text: line.text,
-    recorded: line.text,
-    startMs: line.fromMs,
-    endMs: line.toMs,
-    eventId,
-  };
-}
-
-function resumeOf(lines: readonly StoredVoiceLine[], speaker: VoiceSpeaker): Resume | undefined {
-  const newest = lines.findLast((line) => line.speaker === speaker);
-
-  return newest?.eventId === undefined
-    ? undefined
-    : { eventId: newest.eventId, endMs: newest.toMs };
-}
-
 function startedVoiceLoop(start: VoiceCallStart): VoiceState {
-  const named = start.lines.flatMap((line) =>
-    line.eventId === undefined ? [] : [storedLine(line, line.eventId)],
-  );
-
-  const newest = start.lines.at(-1);
-  const voiced = named.findLast((line) => line.speaker === VOICE_SPEAKER.VOICE);
-
   return {
     lineId: start.lineId,
-    resuming: {
-      [VOICE_SPEAKER.CALLER]: resumeOf(start.lines, VOICE_SPEAKER.CALLER),
-      [VOICE_SPEAKER.VOICE]: resumeOf(start.lines, VOICE_SPEAKER.VOICE),
-    },
-    handedOn: start.delegations,
-    heard: named.filter(
-      (line) =>
-        line.speaker === VOICE_SPEAKER.CALLER &&
-        start.lines.some((stored) => stored.id === line.id && !stored.delegated),
-    ),
-    voiced,
+    heard: [],
+    voiced: undefined,
     described: [],
-    open:
-      newest === undefined || newest.delegated
-        ? NO_SPEAKER
-        : { ...NO_SPEAKER, [newest.speaker]: true },
+    open: NO_SPEAKER,
     sealed: NO_SPEAKER,
     working: start.agentWorking,
-    answering: start.answering,
+    answering: null,
     step: null,
   };
 }

@@ -93,7 +93,6 @@ export type AgentRowLook = (typeof AGENT_ROW_LOOK)[keyof typeof AGENT_ROW_LOOK];
 
 export const AGENT_ROW_CELLS = [
   TASK_ROW_CELL.STATUS,
-  TASK_ROW_CELL.REPOSITORY,
   TASK_ROW_CELL.WAITING,
   TASK_ROW_CELL.SUB_TASKS,
   TASK_ROW_CELL.PULL_REQUESTS,
@@ -149,7 +148,6 @@ export function AgentListRow({
   depth,
   nest,
   fold,
-  work,
   started,
   failureShownBelow = false,
   look = AGENT_ROW_LOOK.LIST,
@@ -174,7 +172,6 @@ export function AgentListRow({
   depth?: number | undefined;
   nest?: ListRowNest | undefined;
   fold?: ListRowFold | undefined;
-  work?: readonly MenuEntry[] | undefined;
   started?: StartedAgentsStanding | undefined;
   failureShownBelow?: boolean | undefined;
   look?: AgentRowLook | undefined;
@@ -355,7 +352,6 @@ export function AgentListRow({
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
               section: sectionEntry(agent, pinned, { dialogs: sections, name }),
-              work,
             }),
             rowPlace,
           ),

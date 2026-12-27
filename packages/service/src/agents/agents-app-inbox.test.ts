@@ -129,14 +129,8 @@ import {
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import {
-  APP_SETTING_SCHEMA,
-  EXPERIMENT,
-  SETTING_TIER,
-  SOUND_WHEN,
-  WORKING_STYLE,
-} from "@repo/settings";
-import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { APP_SETTING_SCHEMA, SETTING_TIER, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { THREAD_LINE_EVENT, TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
@@ -1524,7 +1518,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { lines } = yield* transcript();
         const answer = lines.find((line) => line?.includes("Thread answer on")) ?? "";
         const reply = lines.find((line) => line?.includes("Thread message on")) ?? "";
-        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread_ts ${key}):`;
+        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread ${key}):`;
 
         assert.ok(answer.includes(noted), answer);
         assert.ok(reply.includes(noted), reply);
@@ -1805,6 +1799,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -2310,18 +2305,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       taken: false,
     },
     {
-      outcome: "their Change turns their own experiment on",
-      key: EXPERIMENT_ANCHOR[EXPERIMENT.SUGGESTED_REPLIES],
-      to: true,
-      taken: false,
-    },
-    {
-      outcome: "their Change turns the workspace's experiment on",
-      key: EXPERIMENT_ANCHOR[EXPERIMENT.QUIET_TASK_NUDGES],
-      to: true,
-      taken: false,
-    },
-    {
       outcome: "their Change sets the default effort new agents start on",
       key: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
       to: "low",
@@ -2380,6 +2363,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           : { pressed: true, value: row.to, open: false, heard: true },
       );
     }),
+  );
+
+  it.effect(
+    "a turn with several causes still posts a setting's card, which names none to pick",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, settings } = yield* managerOpened;
+
+        const turnId = yield* openRunningTurn(
+          { userId: owner, conversationId: manager.conversationId },
+          [],
+        );
+
+        yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId });
+        yield* takeChatLine(manager, { member: owner, chatId: "b2b2b2b2", turnId });
+
+        const set = yield* settings({
+          action: "set",
+          key: "agentPermissionMode",
+          value: AGENT_PERMISSION_MODE.AUTO,
+        });
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        expect(set.status, JSON.stringify(set)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(cards.length).toBe(1);
+      }),
   );
 
   it.effect("machine commands read each of the member's own machines at its mode now", () =>
@@ -2715,6 +2728,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           organizationId: manager.organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -3072,16 +3086,19 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer(yield* memberDb(owner), {
-        id: randomUUID(),
-        name: "Docs",
-        url: "https://mcp.example.com/sse?key=held-in-the-address",
-        auth: CUSTOM_MCP_AUTH.NONE,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: undefined,
-        tools: [],
-        at: new Date(0),
-      });
+      yield* addCustomMcpServer(
+        { organizationId: manager.organizationId, userId: owner },
+        {
+          id: randomUUID(),
+          name: "Docs",
+          url: "https://mcp.example.com/sse?key=held-in-the-address",
+          auth: CUSTOM_MCP_AUTH.NONE,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: undefined,
+          tools: [],
+          at: new Date(0),
+        },
+      );
 
       const listed = JSON.stringify(
         yield* run(

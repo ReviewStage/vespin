@@ -121,9 +121,10 @@ const logUnreadableKeyRing = Effect.fnUntraced(function* (keys: Redacted.Redacte
   }
 });
 
-const secret = (name: string) => Config.map(Config.option(Config.Redacted(name)), presentSecret);
+export const secret = (name: string) =>
+  Config.map(Config.option(Config.Redacted(name)), presentSecret);
 
-const plain = (name: string) => Config.map(Config.option(Config.String(name)), present);
+export const plain = (name: string) => Config.map(Config.option(Config.String(name)), present);
 
 export const hostedEnvironment = Layer.effect(
   HostedEnvironment,

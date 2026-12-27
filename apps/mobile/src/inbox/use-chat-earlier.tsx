@@ -4,6 +4,7 @@ import { INBOX_EARLIER_WORDS, inboxMemberName } from "@repo/features/inbox-list-
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { chatAnswerShown } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { threadOlderBefore } from "@repo/features/manager-chat-thread-read";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { countWords } from "@repo/features/words";
 import { writeViaOf } from "@repo/features/write-via";
@@ -77,7 +78,7 @@ export function useChatEarlier(
   );
 
   const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
-  const before = read?.gaps?.[0]?.above ?? read?.before;
+  const before = threadOlderBefore(read);
 
   const loadOlder = useCallback(() => {
     if (chatThread === undefined || before === undefined || olderBusy) return;
@@ -116,6 +117,8 @@ export function useChatEarlier(
       const userId = message.authorUserId ?? undefined;
       const onOpen = writerOpen(agentId, { agent: byAgent, userId });
 
+      const answered = chatAnswerShown({ message });
+
       const files =
         message.attachments.length - pictures.pictures.length - (pictures.wordPictures?.size ?? 0);
 
@@ -140,8 +143,9 @@ export function useChatEarlier(
         ...chatPictures(pictures, refOf, retry),
         pictureScope: scope,
         stamp:
-          chatAnswerShown({ message })?.stamp ??
+          answered?.stamp ??
           (files > 0 ? { words: countWords(files, FILE_NOUN), ahead: false } : undefined),
+        values: answered?.values,
       };
     }),
     older: thread.gap

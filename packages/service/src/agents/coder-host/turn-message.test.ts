@@ -206,25 +206,30 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const sent = (caller: Agent, input: Record<string, string | boolean>) =>
           runSendToUser(
             callOf(caller),
-            unparsedWire({ text: "All green, nightly too.", ...input }),
+            unparsedWire({
+              text: "All green, nightly too.",
+              intent: "answer",
+              to: `[@Owner](https://vespin.dev/acme/person/${caller.userId})`,
+              ...input,
+            }),
             noSandbox,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });
-        assert.equal(reply.thread_ts, "p1");
+        const reply = yield* sent(agent, { thread: "p1", reply_broadcast: true });
+        assert.equal(reply.thread, "p1");
         assert.ok(Predicate.isString(reply.message_id), JSON.stringify(reply));
 
-        const again = yield* sent(agent, { thread_ts: reply.message_id });
-        assert.equal(again.thread_ts, "p1");
+        const again = yield* sent(agent, { thread: reply.message_id });
+        assert.equal(again.thread, "p1");
 
-        const unknown = yield* sent(agent, { thread_ts: "nope" });
+        const unknown = yield* sent(agent, { thread: "nope" });
         assert.equal(unknown.status, ACTION_RESULT_STATUS.REJECTED);
         assert.match(String(unknown.reason), /No message in your chat has the id nope/u);
 
         const idsOf = (answer: WireRecord) =>
           isWireArray(answer.messages)
             ? answer.messages.map((message) =>
-                isRecord(message) ? [message.message_id, message.thread_ts ?? null] : [],
+                isRecord(message) ? [message.message_id, message.thread ?? null] : [],
               )
             : [];
 
@@ -332,7 +337,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const strangers = yield* runReadChatMessages(callOf(other.agent), unparsedWire({}));
         assert.deepEqual(strangers.messages, []);
 
-        const intruding = yield* sent(other.agent, { thread_ts: "p1" });
+        const intruding = yield* sent(other.agent, { thread: "p1" });
         assert.equal(intruding.status, ACTION_RESULT_STATUS.REJECTED);
 
         const searched = yield* runSearchChat(

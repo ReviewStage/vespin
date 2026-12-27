@@ -22,10 +22,6 @@ it.effect("signs an agent in by its auth method before it opens a session", () =
         bearer: Redacted.make("bearer-for-tests"),
         sink: {
           emit: (message) => Effect.sync(() => void emitted.push(message)),
-          drain: Effect.void,
-          drainStopped: Effect.void,
-          undelivered: Effect.never,
-          withhold: () => Effect.void,
         },
         cutOff: Effect.never,
         trace: {

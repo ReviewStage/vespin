@@ -23,6 +23,7 @@
     "./held-read": "./src/held-read.js",
     "./fixture-stage": "./src/fixture-stage.js",
     "./fixture-inbox": "./src/fixture-inbox.js",
+    "./fixture-custom-mcp": "./src/fixture-custom-mcp.js",
     "./bridge": "./src/bridge.js",
     "./dropped-files": "./src/dropped-files.js",
     "./dropped-file-read": "./src/dropped-file-read.js",

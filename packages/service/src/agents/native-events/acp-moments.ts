@@ -89,6 +89,7 @@ export interface AcpDialect {
   readonly tools: Readonly<
     Record<"COMMAND" | "READ" | "EDIT" | "DELETE" | "MOVE" | "PLAN" | "TOOL", string>
   >;
+  readonly keepsName: (name: string) => boolean;
   readonly mcpCall: (call: AcpToolCall) => AcpStoredCall | undefined;
   readonly commandLine: (call: AcpToolCall) => string | undefined;
   readonly commandOutput: (
@@ -128,6 +129,7 @@ function storedCall(call: AcpToolCall, dialect: AcpDialect): AcpStoredCall {
 
   if (mcp !== undefined) return mcp;
   const { tools } = dialect;
+  const called = call.name ?? call.title ?? "";
   const path = pathOf(call);
 
   const onPath = (name: string): AcpStoredCall => ({
@@ -135,7 +137,7 @@ function storedCall(call: AcpToolCall, dialect: AcpDialect): AcpStoredCall {
     input: { ...(path === undefined ? undefined : { path }), title: call.title ?? "" },
   });
 
-  switch (call.kind) {
+  switch (dialect.keepsName(called) ? undefined : call.kind) {
     case TOOL_KIND.EXECUTE:
       return {
         name: tools.COMMAND,
@@ -153,7 +155,7 @@ function storedCall(call: AcpToolCall, dialect: AcpDialect): AcpStoredCall {
       return {
         name: tools.TOOL,
         input: {
-          name: call.name ?? call.title ?? "",
+          name: called,
           ...(call.rawInput === undefined ? undefined : { input: call.rawInput }),
         },
       };

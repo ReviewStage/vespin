@@ -1,5 +1,4 @@
 import {
-  inboxItemPlace,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -58,15 +57,6 @@ function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefin
       const number = pullRequestAddressOf(thing.url)?.number;
 
       return number === undefined ? undefined : { href: thing.url, words: `#${number}` };
-    }
-
-    case MADE_KIND.THREAD: {
-      const link = placeLink(
-        inboxItemPlace({ itemId: thing.itemId, taskId: thing.taskId, agentId: thing.agentId }),
-        stepOf(thing.workspaceId),
-      );
-
-      return link === undefined ? undefined : { ...link, words: thing.title };
     }
   }
 }

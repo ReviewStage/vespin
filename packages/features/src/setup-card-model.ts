@@ -333,6 +333,20 @@ function cardOf(
   };
 }
 
+const PRIMARY_ACTS: ReadonlySet<SetupAct> = new Set([
+  SETUP_ACT.CONNECT,
+  SETUP_ACT.DOWNLOAD,
+  SETUP_ACT.CHANGE,
+  SETUP_ACT.OPEN_SETTINGS,
+  SETUP_ACT.INSTALL,
+  SETUP_ACT.INVITE,
+  SETUP_ACT.CREATE,
+]);
+
+export function setupActPrimary(card: Pick<SetupCardView, "act" | "quiet">): boolean {
+  return card.act !== undefined && !card.quiet && PRIMARY_ACTS.has(card.act);
+}
+
 function verbOf(facts: Pick<SetupCardFacts, "card" | "key">): VerbAct | undefined {
   return facts.card === SETUP_CARD.CONFIRM ? CONFIRM_KEY_VERB.get(facts.key) : undefined;
 }

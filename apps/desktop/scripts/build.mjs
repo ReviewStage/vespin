@@ -313,6 +313,7 @@ await Promise.all([
       STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
       PACKAGED_BUILD_COMMIT: JSON.stringify(buildCommit()),
       ...signingModeDefine(process.env),
+      ...replayProjectKeyDefine(process.env),
       ...appFlavorDefine(process.env),
     },
     sourcemap: "external",

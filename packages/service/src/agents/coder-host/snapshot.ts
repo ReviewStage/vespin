@@ -19,7 +19,8 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentUserCommand } from "../agent-user-command.js";
 import { boxGitEnv } from "../box-git-env.js";
-import { githubCommandEnv } from "../github-credential.js";
+import { ranWithCredentialFolder, type SecretEnv } from "../credential-folder.js";
+import { githubCommandEnv, sandboxCredentialOf } from "../github-credential.js";
 import { ownFolderOf, repositoryFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { BoxClaims } from "../sandbox-git-credential-token.js";
@@ -67,7 +68,7 @@ export interface SnapshotAsk<R> {
   readonly message: string;
   readonly env: (
     claims: BoxClaims,
-  ) => Effect.Effect<Record<string, string> | undefined, CheckoutRefused | StoreFailure, R>;
+  ) => Effect.Effect<SecretEnv | undefined, CheckoutRefused | StoreFailure, R>;
 }
 
 const UNCOPIED_PATHS: readonly string[] = [
@@ -165,13 +166,12 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 
-    const ran = yield* sandboxes.run(
-      running,
+    const ran = yield* ranWithCredentialFolder(sandboxes, running, (folder) =>
       agentUserCommand({
         command: "sh",
         args: ["-c", SNAPSHOT_SCRIPT, "sh", ask.branch, ask.message],
         cwd: ask.folder,
-        env,
+        env: folder.opened(env),
       }),
     );
 
@@ -284,7 +284,7 @@ const pushEnv = Effect.fnUntraced(function* (
 
   const minted = yield* agentRepositoryToken(target, source, repository);
 
-  return githubCommandEnv(repositoryCredentialOf(minted));
+  return githubCommandEnv(sandboxCredentialOf(repositoryCredentialOf(minted)));
 });
 
 const TAKEN_UP = { CONTINUED: "continued", FORKED: "forked" } as const;

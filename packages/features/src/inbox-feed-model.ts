@@ -8,12 +8,7 @@ import {
   type ListedAgent,
 } from "./agent-wire.js";
 import { RESOLVE } from "./inbox-ask-words.js";
-import {
-  INBOX_PREVIEW_TAIL,
-  type InboxFields,
-  type InboxRow,
-  threadNeedsReader,
-} from "./inbox-digest.js";
+import { INBOX_PREVIEW_TAIL, type InboxFields, type InboxRow } from "./inbox-digest.js";
 import {
   INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
@@ -22,6 +17,7 @@ import {
   inboxSettledStanding,
   isUnread,
   readersItem,
+  waitsOnReaderNow,
 } from "./inbox-list-model.js";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -34,7 +30,7 @@ import {
   type StartTitlePiece,
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
-import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
+import { MANAGER_CHAT_INTENT } from "./manager-chat-live.js";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
@@ -251,14 +247,10 @@ function reminderFields(
   };
 }
 
-function mentionsReader(text: string, readerId: string): boolean {
+export function mentionsReader(text: string, readerId: string): boolean {
   return mentionsIn(text, null).some(
     ({ mention }) => mention.kind === MENTION_KIND.PERSON && mention.userId === readerId,
   );
-}
-
-function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  return threadNeedsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 function threadAskStanding(
@@ -266,7 +258,7 @@ function threadAskStanding(
   readerId: string | undefined,
   now: number,
 ): ThreadAskStanding | undefined {
-  if (items.some((item) => askWaitsOnReader(item, readerId, now))) {
+  if (items.some((item) => waitsOnReaderNow(item, readerId, now))) {
     return { kind: THREAD_ASK.NEEDS_YOU };
   }
 
@@ -352,18 +344,11 @@ function threadsByMessage(
 }
 
 const THREAD_LANE = {
-  CALL: "call",
   LOOK: "look",
   QUIET: "quiet",
 } as const;
 
 type ThreadLane = (typeof THREAD_LANE)[keyof typeof THREAD_LANE];
-
-const LOOK_INTENTS: ReadonlySet<ManagerChatIntent> = new Set([
-  MANAGER_CHAT_INTENT.ANSWER,
-  MANAGER_CHAT_INTENT.RESULT,
-  MANAGER_CHAT_INTENT.ALERT,
-]);
 
 function threadMessagesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
   return [thread.root, ...thread.askedEarlier, ...thread.replies];
@@ -392,24 +377,10 @@ function quietMessage(message: ManagerThreadMessage): boolean {
   return message.intent === MANAGER_CHAT_INTENT.QUIET;
 }
 
-function lookMessage(message: ManagerThreadMessage): boolean {
-  const { intent } = message;
-
-  return intent !== undefined && intent !== null && LOOK_INTENTS.has(intent);
-}
-
-function closedByAgent(item: InboxRow): boolean {
-  return (
-    item.status === INBOX_STATUS.CLOSED &&
-    item.closedBy === undefined &&
-    item.closedReason !== undefined
-  );
-}
-
-function withdrawnAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
+function settledAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
   return new Set(
     asks.flatMap((item) => {
-      const message = closedByAgent(item) ? chatAskMessage(item) : undefined;
+      const message = item.status === INBOX_STATUS.OPEN ? undefined : chatAskMessage(item);
 
       return message === undefined ? [] : [message];
     }),
@@ -422,18 +393,14 @@ function managerThreadLane(
   asks: readonly InboxRow[],
 ): ThreadLane | undefined {
   const { readThrough } = thread;
-  const withdrawn = withdrawnAskMessages(asks);
+  const settled = settledAskMessages(asks);
 
   const unread = [...thread.askedEarlier, ...thread.replies].filter(
     (message) =>
       fromOthers(message, readerId) &&
-      !withdrawn.has(message.id) &&
+      !settled.has(message.id) &&
       (readThrough === null || message.createdAt > readThrough),
   );
-
-  if (unread.some((message) => message.intent === MANAGER_CHAT_INTENT.ASK)) {
-    return THREAD_LANE.CALL;
-  }
 
   if (
     unread.length === 0 ||
@@ -443,7 +410,7 @@ function managerThreadLane(
     return undefined;
   }
 
-  return unread.some(lookMessage) ? THREAD_LANE.LOOK : THREAD_LANE.QUIET;
+  return unread.every(quietMessage) ? THREAD_LANE.QUIET : THREAD_LANE.LOOK;
 }
 
 function quietThread(thread: ManagerThreadView, readerId: string | undefined): boolean {
@@ -469,11 +436,9 @@ function managerThreadNeeds(
   if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
   const lane = thread === undefined ? undefined : managerThreadLane(thread, readerId, asks);
-  const asked = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+  const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
-  if (!asked && thread?.setAside === true) return none;
-
-  const ask = asked || lane === THREAD_LANE.CALL;
+  if (!ask && thread?.setAside === true) return none;
 
   const mention =
     thread !== undefined &&
@@ -870,7 +835,7 @@ function itemEntry<Holder, Item extends InboxRow>(
     unread: isUnread(item),
     ...reminderFields(reminder),
     ...needFields({
-      ask: askWaitsOnReader(item, readerId, now),
+      ask: waitsOnReaderNow(item, readerId, now),
       mention:
         readerId !== undefined && !inboxItemPutOff(item, now) && itemMentions(item, readerId),
       due: reminder.due && item.setAside !== true,

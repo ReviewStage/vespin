@@ -32,6 +32,7 @@ import {
   type SetupCardView,
   type SetupNamed,
   type SetupPress,
+  setupActPrimary,
   setupManagerFace,
   setupManagerId,
   setupManagerPrivate,
@@ -61,6 +62,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
   InlineRef,
@@ -243,10 +245,17 @@ function leadingOf(
   return page === undefined ? <GLYPH.SETTINGS /> : settingsPageOf(page).icon;
 }
 
+function actVariant(card: SetupCardView): ButtonVariant {
+  if (setupActPrimary(card)) return BUTTON_VARIANT.INK;
+
+  return card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE;
+}
+
 function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
   if (card.actLabel === undefined) return null;
 
-  if (card.act === SETUP_ACT.DOWNLOAD) return <MacDownloadLink size={BUTTON_SIZE.COMPACT} />;
+  if (card.act === SETUP_ACT.DOWNLOAD)
+    return <MacDownloadLink size={BUTTON_SIZE.COMPACT} variant={actVariant(card)} />;
 
   if (doors.onAct === undefined) return null;
 
@@ -254,7 +263,7 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
     <>
       <Button
         size={BUTTON_SIZE.COMPACT}
-        variant={card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE}
+        variant={actVariant(card)}
         {...(doors.busy ? { busy: true, busyLabel: card.actLabel } : undefined)}
         disabled={doors.busy}
         onClick={doors.onAct}

@@ -1,18 +1,22 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
+  AGENT_KIND,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeysAnswer,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitNotice } from "@repo/wire/ui-messages";
-import type { AppTranscript } from "./app-state.js";
+import type { AppManagerChat, AppTranscript } from "./app-state.js";
 import { ran, said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
@@ -20,6 +24,15 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const FIXTURE_USAGE_LIMIT_AGENT_ID = "3b1f9c2e-6a4d-4e8b-9f17-2c5d8e0a7b43";
+
+export const FIXTURE_LIMITED_MANAGER_ID = "5d2e8f1a-7b3c-4f6d-9a28-4e6f0c1b8d57";
+
+const LIMITED_MANAGER_NAME = "Billing manager";
+
+const LIMITED_MANAGER_TURN_ID = "fixture-limited-manager-paused";
+
+const LIMITED_MANAGER_ASK =
+  "Check that every billing export matches the ledger, and tell me what's off.";
 
 const TITLE = "Migrate the billing exports to Parquet";
 
@@ -46,6 +59,57 @@ export function fixtureResetPlan(now: number): SubscriptionKeySummary {
     forAgents: true,
     resetCredits: 2,
     resetCreditExpiries: [now + 7 * DAY, now + 21 * DAY],
+  };
+}
+
+export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
+  const kept = {
+    position: 0,
+    addedAt: now - 30 * DAY,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: now - HOUR,
+  };
+
+  return {
+    keys: [
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        position: 1,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01",
+        hint: "…4d1a",
+      },
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        position: 1,
+        status: PROVIDER_KEY_STATUS.INVALID,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f02",
+        hint: "…91ab",
+      },
+    ],
+    subscriptions: [
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03",
+        hint: "…7f2c",
+        forAgents: true,
+      },
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        position: 2,
+        status: PROVIDER_KEY_STATUS.INVALID,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f04",
+        label: "Work plan",
+        hint: "…3b9e",
+        forAgents: true,
+      },
+      fixtureResetPlan(now),
+    ],
   };
 }
 
@@ -154,5 +218,100 @@ export function fixtureUsageLimitTranscript(
       payerSubscriptionId: PLAN_ID,
     },
     pages: 1,
+  };
+}
+
+export function fixtureLimitedManager(base: AgentSummary, now: number): AgentSummary {
+  return {
+    ...base,
+    id: FIXTURE_LIMITED_MANAGER_ID,
+    title: LIMITED_MANAGER_NAME,
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PURPLE },
+    status: AGENT_STATUS.RUNNING,
+    turnId: LIMITED_MANAGER_TURN_ID,
+    turn: {
+      id: LIMITED_MANAGER_TURN_ID,
+      queuedAt: now - 30 * MINUTE,
+      status: TURN_STATUS.PAUSED,
+      waitsUntil: now + 2 * HOUR,
+    },
+  };
+}
+
+export function fixtureLimitedManagerTranscript(
+  now: number,
+  reader: { readonly userId: string; readonly name: string },
+): AppTranscript {
+  const messages: readonly AgentTranscriptMessage[] = [
+    said("fixture-limited-manager-ask", now - 30 * MINUTE, LIMITED_MANAGER_ASK, reader),
+    {
+      id: LIMITED_MANAGER_TURN_ID,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        ran("fixture-limited-manager-run", "ls exports/", "invoices.csv\nledger.csv\npayouts.csv"),
+        {
+          type: USAGE_LIMIT_PART,
+          data: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: now + 2 * HOUR },
+        },
+      ],
+      startedAt: now - 30 * MINUTE,
+    },
+  ];
+
+  return {
+    messages,
+    cursor: `${messages.length}:0`,
+    word: {
+      status: AGENT_STATUS.RUNNING,
+      runStartedAt: now - 30 * MINUTE,
+      title: LIMITED_MANAGER_NAME,
+      caughtUp: true,
+    },
+    pages: 1,
+  };
+}
+
+export function fixtureLimitedManagerChat(
+  now: number,
+  reader: { readonly userId: string; readonly name: string },
+): AppManagerChat {
+  const line = {
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    lineId: null,
+    editedAt: null,
+  };
+
+  return {
+    messages: [
+      {
+        ...line,
+        id: "7d1e5a93",
+        clientKey: "fixture-limited-manager-chat-2",
+        seq: 2,
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: LIMITED_MANAGER_NAME,
+        text: "On it. I'll compare invoices first, then payouts.",
+        turnId: LIMITED_MANAGER_TURN_ID,
+        createdAt: now - 29 * MINUTE,
+      },
+      {
+        ...line,
+        id: "7d1e5a92",
+        clientKey: "fixture-limited-manager-chat-1",
+        seq: 1,
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: reader.userId,
+        authorName: reader.name,
+        text: LIMITED_MANAGER_ASK,
+        turnId: null,
+        createdAt: now - 30 * MINUTE,
+      },
+    ],
   };
 }

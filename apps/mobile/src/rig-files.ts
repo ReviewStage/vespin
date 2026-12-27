@@ -3,6 +3,7 @@ export const RIG_FILE = {
   LAUNCH_LOAD: "launch-load.json",
   LAUNCH_STAGES: "launch-stages.json",
   MARKS: "marks.json",
+  OPENS: "opens.json",
 } as const;
 
 type RigFile = (typeof RIG_FILE)[keyof typeof RIG_FILE];

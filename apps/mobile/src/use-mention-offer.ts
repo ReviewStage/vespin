@@ -68,6 +68,7 @@ import {
 } from "@repo/ui-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { allowedAppsQuery } from "./allowed-apps.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
@@ -119,8 +120,6 @@ const FROM_GLYPH = {
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
 
-const ALLOWED_APPS_QUERY_ROOT = "mention-allowed-apps";
-
 const NO_SERVERS: readonly NamedServer[] = [];
 
 function selectIntegrationTools(
@@ -128,8 +127,6 @@ function selectIntegrationTools(
 ): AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] {
   return state[LIVE_READ.INTEGRATION_TOOLS];
 }
-
-const ALLOWED_APPS_FRESH_MS = 30_000;
 
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
@@ -382,19 +379,9 @@ function useMentionState(
   const accountId = signedInAccountId(account);
   const readsApps = asking && place.apps === true && accountId !== undefined;
 
-  const { data: allowedApps, isPending: appsPending } = useQuery({
-    queryKey: [ALLOWED_APPS_QUERY_ROOT, accountId],
-    enabled: readsApps,
-    staleTime: ALLOWED_APPS_FRESH_MS,
-    retry: false,
-    queryFn: async () => {
-      const answer = await acts[ACT_KIND.HOSTS_ALLOWED_APPS]({});
-
-      if ("failure" in answer) throw new Error("The apps your machines allow could not be read.");
-
-      return answer.machines;
-    },
-  });
+  const { data: allowedApps, isPending: appsPending } = useQuery(
+    allowedAppsQuery(acts, accountId, readsApps),
+  );
 
   const readsServers = asking && place.servers === true;
   const integrationsRead = useIntegrationsRead(readsServers);

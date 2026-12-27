@@ -95,6 +95,10 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["memberTools.blocks", [TASKS]],
   ["memberTools.update_task.add", [TASKS]],
   ["memberTools.update_task.remove", [TASKS]],
+  ["memberTools.start_agent.taskId", [["agent", "task_id"]]],
+  ["memberTools.start_agent.agentId", [["inbox_item", "agent_id"]]],
+  ["memberTools.start_agent.messageId", [["messages", "id"]]],
+  ["memberTools.start_agent.device", [["device", "name"]]],
   ["memberTools.delete_environment_variable.name", [["workspace_environment_variable", "name"]]],
   ["invitationId", [["invitation", "id"]]],
   ["organizationId", [["integration_installation", "external_id"]]],
@@ -155,9 +159,16 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["agentTools.post_pull_request_evidence.id", [PICTURES]],
   ["agentTools.post_pull_request_evidence.before_id", [PICTURES]],
   ["agentTools.workspace_setup.id", [RUN_ACTIONS, MCP_SERVERS]],
+  ["agentTools.chat_send.thread", [CHATS]],
   ["agentTools.inbox_read_thread.threadId", [ITEMS, CHATS]],
   ["agentTools.inbox_withdraw_ask.key", [["inbox_item", "key"]]],
   ["agentTools.message_id", [CHATS]],
+  ["agentTools.start_agent.taskId", [["agent", "task_id"]]],
+  ["agentTools.start_agent.agentId", [["inbox_item", "agent_id"]]],
+  ["agentTools.start_agent.messageId", [["messages", "id"]]],
+  ["agentTools.start_agent.fromMessage", [CHATS]],
+  ["agentTools.start_agent.images", [PICTURES]],
+  ["agentTools.start_agent.device", [["device", "name"]]],
 ]);
 
 const ID_OF_NOTHING = "0f0e0d0c-0b0a-4908-8706-050403020103";

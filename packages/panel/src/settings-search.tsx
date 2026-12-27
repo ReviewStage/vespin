@@ -1,27 +1,30 @@
 import { PRODUCT_SEARCH_SURFACE, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { integrationLines } from "@repo/features/integration-search";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
+import { LEAVE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
   GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
   HOST_CAPABILITY,
-  LISTED_EXPERIMENTS,
   type SettingsRowsInput,
   settingFieldForId,
   settingIdVisible,
 } from "@repo/settings";
 import {
-  EXPERIMENT_ANCHOR,
+  experimentAnchor,
   SETTINGS_SEARCH_ANCHOR_ATTRIBUTE,
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
+import { type SettingsSearchEntry, settingsSectionEntries } from "@repo/settings/settings-sections";
 import {
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
@@ -70,6 +73,7 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
+import type { EarlyAccessFeature } from "posthog-js/dist/module.no-external";
 import { useEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
 import { appPlatform } from "./app-platform.js";
@@ -78,21 +82,13 @@ import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
-import { settingsSectionEntries } from "./settings/settings-sections.js";
 
 const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
-
-export interface SettingsSearchEntry {
-  id: string;
-  label: string;
-  replayMaskedFrom?: number;
-  page: SettingsView;
-  haystack: readonly string[];
-}
 
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
   billing?: boolean | undefined;
+  features?: readonly EarlyAccessFeature[] | undefined;
 };
 
 export function resultPageWord(page: SettingsView): string {
@@ -139,6 +135,12 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       page: SETTINGS_VIEW.ABOUT,
       haystack: ["changelog release notes version history what changed"],
     },
+    {
+      id: SETTINGS_SEARCH_ROW.IOS_APP,
+      label: `${PRODUCT_NAME} for iOS`,
+      page: SETTINGS_VIEW.ABOUT,
+      haystack: ["iphone mobile phone app testflight beta qr code download install"],
+    },
     ...(input.accountDrawn
       ? [
           {
@@ -149,24 +151,28 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           },
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
-            label: "GitHub personal access token",
-            page: SETTINGS_VIEW.ACCOUNT,
-            haystack: ["classic token PAT add manage"],
+            label: GITHUB_TOKEN_WORDS.LABEL,
+            page: SETTINGS_VIEW.GIT,
+            haystack: [GITHUB_TOKEN_WORDS.SEARCH],
           },
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
             label: GITHUB_WAKES_LABEL,
             page: SETTINGS_VIEW.GIT,
-            haystack: [
-              "reviews comments failed checks finished checks merge queue merges closes pull request",
-            ],
+            haystack: [GITHUB_WAKES_SEARCH_WORDS],
           },
-          ...LISTED_EXPERIMENTS.map((entry) => ({
-            id: EXPERIMENT_ANCHOR[entry.key],
-            label: entry.name,
-            page: SETTINGS_VIEW.EXPERIMENTAL,
-            haystack: [entry.detail, EXPERIMENT_WORDS],
-          })),
+          ...(input.features ?? []).flatMap(({ flagKey, name, description }) =>
+            flagKey === null
+              ? []
+              : [
+                  {
+                    id: experimentAnchor(flagKey),
+                    label: name,
+                    page: SETTINGS_VIEW.EXPERIMENTAL,
+                    haystack: [description, EXPERIMENT_WORDS],
+                  },
+                ],
+          ),
           ...INTEGRATION_PROVIDER_LIST.map((provider) => ({
             id: provider,
             label: INTEGRATION_NAME[provider],
@@ -284,7 +290,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.workspace?.role === WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
-          label: "Workspace URL",
+          label: WORKSPACE_URL_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
           haystack: ["Change URL slug link address workspace"],
         }

@@ -1,6 +1,6 @@
 import {
   filteredFields,
-  showsSettledInFull,
+  settledMillisPaged,
   TASKS_PAGE_VIEW,
   type TasksDisplay,
   type TasksPageView,
@@ -9,7 +9,6 @@ import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar, Toolbar } from "@repo/ui";
 import { KanbanIcon, ListFilterIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -56,15 +55,16 @@ function ViewSwitch({
 export function TasksPage({
   tasks,
   room,
+  phoneStart,
   held,
   staged,
 }: {
   tasks: TasksControl;
   room: ShellRoom;
+  phoneStart: React.ReactNode;
   staged: boolean;
   held?: TasksPageHeld | undefined;
 }): React.JSX.Element {
-  const pictures = useRepositoryPictures();
   const workspaceId = tasks.workspace?.id;
   const choices = useTasksPageChoices(workspaceId, staged);
   const { view, filter, onFilter } = choices;
@@ -74,7 +74,7 @@ export function TasksPage({
 
   const settled = useSettledPages(
     workspaceId,
-    tasks.shown && tasks.listRead && showsSettledInFull(filter, display),
+    tasks.shown && tasks.listRead ? settledMillisPaged(filter, display) : undefined,
   );
 
   const shared = (tasks.workspace?.memberCount ?? 1) > 1;
@@ -97,7 +97,7 @@ export function TasksPage({
     <>
       <PhoneHead
         place="tasks"
-        start={null}
+        start={phoneStart}
         title={TASKS}
         end={
           <PlaceMore
@@ -134,7 +134,6 @@ export function TasksPage({
         filter={filter}
         onFilter={onFilter}
         shared={shared}
-        pictures={pictures}
         managers={managers}
         asked={{ ask: filterAsk.ask }}
       />
@@ -164,7 +163,6 @@ export function TasksPage({
             filter={filter}
             onFilter={onFilter}
             shared={shared}
-            pictures={pictures}
             managers={managers}
           />
           <TasksViewOptions

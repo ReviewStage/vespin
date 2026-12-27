@@ -1,20 +1,16 @@
 interface SyncFamilyDeclaration {
   readonly switch: string;
-  readonly anchor: string;
 }
 
 export const SYNC_FAMILY = {
   TASKS: {
     switch: "sync-tasks",
-    anchor: "experiment-sync-tasks",
   },
   MESSAGES: {
     switch: "sync-messages",
-    anchor: "experiment-sync-messages",
   },
   TRANSCRIPTS: {
     switch: "sync-transcripts",
-    anchor: "experiment-sync-transcripts",
   },
 } as const satisfies Record<string, SyncFamilyDeclaration>;
 

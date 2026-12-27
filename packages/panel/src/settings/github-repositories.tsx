@@ -1,20 +1,19 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
-  byLastPushed,
   GITHUB_ACCESS,
   type GitHubAccess,
   type GitHubRepositoriesAnswer,
-  type GitHubRepository,
-  type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  loadingWords,
-  noMatchWords,
-  readFailedWords,
-  SELECTION_WORDS,
-  TERM,
-} from "@repo/features/words";
+  NO_REPOSITORY_DRAFT,
+  REPOSITORY_CHOICE_WORDS,
+  type RepositoryChecklist,
+  repositoriesToggled,
+  repositoryChoice,
+  repositoryNames,
+} from "@repo/features/github-repository-choice";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SELECTION_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -41,7 +40,6 @@ import {
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
@@ -51,30 +49,10 @@ import { replayMaskedError } from "./marks.js";
 import { type TokenRepositories, useTokenRepositories } from "./workspace-token-repositories.js";
 
 const WORDS = {
+  ...REPOSITORY_CHOICE_WORDS,
   TABS: "How agents reach your repositories",
-  APP: "GitHub App",
-  TOKEN: "Personal access token",
   LIST: "Repositories agents reach",
-  SEARCH: "Search repositories",
-  PRIVATE: "Private",
-  NOT_YOURS: "Added by a teammate",
-  NONE: "No repositories",
-  NO_MATCH: noMatchWords(TERM.REPOSITORY),
-  READING: loadingWords(TERM.REPOSITORY.many),
-  NOT_READ: readFailedWords("the repositories"),
 } as const;
-
-interface ListedRepository {
-  readonly fullName: string;
-  readonly private?: boolean | undefined;
-  readonly disabled?: string | undefined;
-}
-
-interface Checklist {
-  readonly rows: readonly ListedRepository[];
-  readonly checked: readonly string[];
-  readonly empty: string;
-}
 
 function emptyWords(listing: UseQueryResult<GitHubRepositoriesAnswer>): string {
   if (listing.data !== undefined) return WORDS.NONE;
@@ -82,148 +60,11 @@ function emptyWords(listing: UseQueryResult<GitHubRepositoriesAnswer>): string {
   return listing.isError ? WORDS.NOT_READ : WORDS.READING;
 }
 
-function appChecklist(listing: UseQueryResult<GitHubRepositoriesAnswer>): Checklist {
-  const reached = (listing.data?.repositories ?? []).filter(
-    ({ access }) => access !== GITHUB_ACCESS.TOKEN,
-  );
-
-  const unchecked = listing.data?.unchecked ?? [];
-  const off = new Set(unchecked.map((one) => one.fullName.toLowerCase()));
-  const byName = new Map<string, GitHubRepository>();
-
-  for (const one of [...reached, ...unchecked]) byName.set(one.fullName.toLowerCase(), one);
-
-  const repositories = [...byName.values()].sort(byLastPushed);
-
-  return {
-    rows: repositories.map((one) => ({ fullName: one.fullName, private: one.private })),
-    checked: repositories.flatMap((one) =>
-      off.has(one.fullName.toLowerCase()) ? [] : [one.fullName],
-    ),
-    empty: emptyWords(listing),
-  };
-}
-
-function tokenListed(
-  listed: readonly WorkspaceTokenRepository[],
-  onApp: ReadonlySet<string>,
-): readonly WorkspaceTokenRepository[] {
-  return listed.filter((one) => !onApp.has(one.fullName.toLowerCase()));
-}
-
-function tokenChecklist(
-  listing: UseQueryResult<GitHubRepositoriesAnswer>,
-  tokens: TokenRepositories,
-  onApp: ReadonlySet<string>,
-): Checklist {
-  const listed = tokenListed(tokens.listed, onApp);
-  const held = new Map(listed.map((one) => [one.fullName.toLowerCase(), one]));
-  const byName = new Map<string, GitHubRepository>();
-  const { repositories = [], addable } = listing.data ?? {};
-  const onToken = repositories.filter((one) => one.access === GITHUB_ACCESS.TOKEN);
-
-  for (const one of [...onToken, ...(addable ?? [])]) {
-    const key = one.fullName.toLowerCase();
-
-    if (!onApp.has(key)) byName.set(key, one);
-  }
-
-  const offered = [...byName.values()].sort(byLastPushed);
-  const unnamed = listed.filter((one) => !byName.has(one.fullName.toLowerCase()));
-
-  const rows = [...offered, ...unnamed].map((one): ListedRepository => {
-    const mine = held.get(one.fullName.toLowerCase())?.removable !== false;
-
-    return {
-      fullName: one.fullName,
-      private: "private" in one ? one.private : undefined,
-      disabled: mine ? undefined : WORDS.NOT_YOURS,
-    };
-  });
-
-  const checked = rows.flatMap((one) =>
-    held.has(one.fullName.toLowerCase()) ? [one.fullName] : [],
-  );
-
-  return { rows, checked, empty: emptyWords(listing) };
-}
-
-type Draft = ReadonlyMap<string, boolean>;
-
-const NO_DRAFT: Draft = new Map();
-
-interface Changes {
-  readonly checked: readonly string[];
-  readonly unchecked: readonly string[];
-}
-
-function drafted(saved: Checklist, draft: Draft): Checklist {
-  const held = new Set(saved.checked);
-
-  return {
-    ...saved,
-    checked: saved.rows.flatMap(({ fullName }) =>
-      (draft.get(fullName.toLowerCase()) ?? held.has(fullName)) ? [fullName] : [],
-    ),
-  };
-}
-
-function changesOf(saved: Checklist, shown: Checklist): Changes {
-  const before = new Set(saved.checked);
-  const after = new Set(shown.checked);
-
-  return {
-    checked: shown.checked.filter((one) => !before.has(one)),
-    unchecked: saved.checked.filter((one) => !after.has(one)),
-  };
-}
-
-function namesIn(list: Checklist): ReadonlySet<string> {
-  return new Set(list.checked.map((one) => one.toLowerCase()));
-}
-
-function hasChanges({ checked, unchecked }: Changes): boolean {
-  return checked.length + unchecked.length > 0;
-}
-
-function toggled(names: readonly string[], checked: boolean) {
-  return (draft: Draft): Draft =>
-    new Map([...draft, ...names.map((one) => [one.toLowerCase(), checked] as const)]);
-}
-
-function appRequest(
-  workspaceId: string,
-  { checked, unchecked }: Changes,
-): ActVariables<typeof ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET> {
-  if (checked.length === 0) return { workspaceId, repositories: unchecked, checked: false };
-
-  return {
-    workspaceId,
-    repositories: checked,
-    checked: true,
-    ...(unchecked.length > 0 && { alsoUnchecked: unchecked }),
-  };
-}
-
-function tokenRequest(
-  workspaceId: string,
-  { checked, unchecked }: Changes,
-): ActVariables<typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET> {
-  if (checked.length === 0) return { workspaceId, repositories: unchecked, added: false };
-
-  return {
-    workspaceId,
-    repositories: checked,
-    added: true,
-    ...(unchecked.length > 0 && { alsoRemoved: unchecked }),
-  };
-}
-
 export interface RepositorySelection {
   readonly listing: UseQueryResult<GitHubRepositoriesAnswer>;
   readonly tokens: TokenRepositories;
-  readonly app: Checklist;
-  readonly token: Checklist;
+  readonly app: RepositoryChecklist;
+  readonly token: RepositoryChecklist;
   readonly changed: boolean;
   readonly saving: boolean;
   readonly refusal: string | undefined;
@@ -235,37 +76,32 @@ export interface RepositorySelection {
 export function useRepositorySelection(workspaceId: string): RepositorySelection {
   const listing = useQuery(repositoryListsQuery(workspaceId));
   const tokens = useTokenRepositories(workspaceId);
-  const [appDraft, setAppDraft] = useState(NO_DRAFT);
-  const [tokenDraft, setTokenDraft] = useState(NO_DRAFT);
+  const [appDraft, setAppDraft] = useState(NO_REPOSITORY_DRAFT);
+  const [tokenDraft, setTokenDraft] = useState(NO_REPOSITORY_DRAFT);
   const [saving, setSaving] = useState(false);
   const setApp = useMutation(actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET));
   const setToken = useMutation(actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET));
 
-  const appSaved = appChecklist(listing);
-  const app = drafted(appSaved, appDraft);
-  const tokenSaved = tokenChecklist(listing, tokens, namesIn(app));
-  const token = drafted(tokenSaved, tokenDraft);
-  const appChanges = changesOf(appSaved, app);
+  const { app, token, appRequest, tokenRequest } = repositoryChoice({
+    workspaceId,
+    answer: listing.data,
+    tokenListed: tokens.listed,
+    appDraft,
+    tokenDraft,
+  });
 
-  const tokenChanges = {
-    checked: changesOf(tokenSaved, token).checked,
-    unchecked: tokens.listed.flatMap(({ fullName }) =>
-      tokenDraft.get(fullName.toLowerCase()) === false ? [fullName] : [],
-    ),
-  };
-
-  const changed = hasChanges(appChanges) || hasChanges(tokenChanges);
+  const changed = appRequest !== undefined || tokenRequest !== undefined;
 
   const send = async () => {
-    if (hasChanges(appChanges)) {
-      await setApp.mutateAsync(appRequest(workspaceId, appChanges));
-      setAppDraft(NO_DRAFT);
+    if (appRequest !== undefined) {
+      await setApp.mutateAsync(appRequest);
+      setAppDraft(NO_REPOSITORY_DRAFT);
       tokens.retry();
     }
 
-    if (hasChanges(tokenChanges)) {
-      await setToken.mutateAsync(tokenRequest(workspaceId, tokenChanges));
-      setTokenDraft(NO_DRAFT);
+    if (tokenRequest !== undefined) {
+      await setToken.mutateAsync(tokenRequest);
+      setTokenDraft(NO_REPOSITORY_DRAFT);
     }
   };
 
@@ -290,8 +126,8 @@ export function useRepositorySelection(workspaceId: string): RepositorySelection
     changed,
     saving,
     refusal: changed ? (setApp.error?.message ?? setToken.error?.message) : undefined,
-    toggleApp: (names, checked) => setAppDraft(toggled(names, checked)),
-    toggleToken: (names, checked) => setTokenDraft(toggled(names, checked)),
+    toggleApp: (names, checked) => setAppDraft(repositoriesToggled(names, checked)),
+    toggleToken: (names, checked) => setTokenDraft(repositoriesToggled(names, checked)),
     save,
   };
 }
@@ -317,19 +153,15 @@ export function useManages(workspaceId: string): boolean {
   return workspace === undefined || managesWorkspace(workspace);
 }
 
-function namesOf(fullName: string) {
-  const slash = fullName.indexOf("/");
-
-  return { owner: fullName.slice(0, slash), name: fullName.slice(slash + 1) };
-}
-
-function RepositoryChecklist({
+function Checklist({
   list,
+  unread,
   readOnly = false,
   disabled,
   onToggle,
 }: {
-  list: Checklist;
+  list: RepositoryChecklist;
+  unread: string;
   readOnly?: boolean;
   disabled: boolean;
   onToggle: (fullNames: readonly string[], checked: boolean) => void;
@@ -348,7 +180,7 @@ function RepositoryChecklist({
   };
 
   const options: readonly ChoiceOption<string>[] = shown.map((one) => {
-    const { owner, name } = namesOf(one.fullName);
+    const { owner, name } = repositoryNames(one.fullName);
 
     return {
       value: one.fullName,
@@ -370,7 +202,7 @@ function RepositoryChecklist({
     else if (unchecked !== undefined) onToggle([unchecked], false);
   };
 
-  const empty = list.rows.length === 0 ? list.empty : WORDS.NO_MATCH;
+  const empty = list.rows.length === 0 ? unread : WORDS.NO_MATCH;
 
   return (
     <Stack gap={GAP.CONTROL}>
@@ -451,8 +283,9 @@ export function AppRepositories({
   const manages = useManages(workspaceId);
 
   return (
-    <RepositoryChecklist
+    <Checklist
       list={selection.app}
+      unread={emptyWords(selection.listing)}
       readOnly={!manages}
       disabled={selection.saving}
       onToggle={selection.toggleApp}
@@ -466,8 +299,9 @@ export function TokenRepositoryChecklist({
   selection: RepositorySelection;
 }): React.JSX.Element {
   return (
-    <RepositoryChecklist
+    <Checklist
       list={selection.token}
+      unread={emptyWords(selection.listing)}
       disabled={selection.saving}
       onToggle={selection.toggleToken}
     />

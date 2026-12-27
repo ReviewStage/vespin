@@ -42,6 +42,7 @@ import { COPY_BUTTONS_EXAMPLE } from "./examples/copy-buttons";
 import { CORNER_COUNTS_EXAMPLE } from "./examples/corner-counts";
 import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
+import { COUNT_TILES_EXAMPLE } from "./examples/count-tiles";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
 import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
@@ -53,7 +54,6 @@ import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
 import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
-import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
 import { DROP_OVERLAYS_EXAMPLE } from "./examples/drop-overlays";
 import { DROP_SLOTS_EXAMPLE } from "./examples/drop-slots";
 import { EDGE_CLIPS_EXAMPLE } from "./examples/edge-clips";
@@ -119,6 +119,7 @@ import { PROGRESS_EXAMPLE } from "./examples/progress";
 import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
+import { QR_CODES_EXAMPLE } from "./examples/qr-codes";
 import { REACTION_PICKER_EXAMPLE } from "./examples/reaction-picker";
 import { READABLE_CONTROLS_EXAMPLE } from "./examples/readable-controls";
 import { RECT_FLOAT_EXAMPLE } from "./examples/rect-float";
@@ -236,7 +237,6 @@ export const EXAMPLES: readonly Example[] = [
   DISCLOSURES_EXAMPLE,
   DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
-  DRAWER_SWIPES_EXAMPLE,
   DROP_OVERLAYS_EXAMPLE,
   DROP_SLOTS_EXAMPLE,
   EDGE_CLIPS_EXAMPLE,
@@ -309,6 +309,7 @@ export const EXAMPLES: readonly Example[] = [
   PRESS_SHORTCUTS_EXAMPLE,
   PROGRESS_EXAMPLE,
   PROGRESS_RINGS_EXAMPLE,
+  QR_CODES_EXAMPLE,
   PROSE_EXAMPLE,
   PROVIDER_BUTTONS_EXAMPLE,
   ROLLING_NUMBER_EXAMPLE,
@@ -339,6 +340,7 @@ export const EXAMPLES: readonly Example[] = [
   ICONS_EXAMPLE,
   CORNER_COUNTS_EXAMPLE,
   COUNT_FIGURES_EXAMPLE,
+  COUNT_TILES_EXAMPLE,
   RESIZE_EDGES_EXAMPLE,
   SIDE_SPLITS_EXAMPLE,
   REVEALS_EXAMPLE,

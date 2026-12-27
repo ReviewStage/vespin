@@ -59,6 +59,7 @@ import {
   type AgentMachineKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
+import { DEFAULT_HARNESS } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -68,7 +69,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_TOUCH_EVERY, type SandboxRegistry } from "@repo/sandbox";
 import {
   CARRY_ON_REASON,
   HTTP_METHOD,
@@ -82,6 +83,7 @@ import {
   type UnparsedWireValue,
   WireValueSchema,
 } from "@repo/wire";
+import { canonicalCallsOf } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -128,20 +130,26 @@ import { turnAccountNames } from "../agent-runtime/servers.js";
 import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
+  keyReachOf,
   machineRoomAfterLimit,
   roomAfterLimit,
   soonestResetBeside,
 } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
+import { estimatedTokens } from "../coder-host/prefix-tokens.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
-import { turnRetried } from "../coder-host/steer.js";
+import { turnRetryLogged } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
-import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
+import {
+  compactNativeTurnHanded,
+  landNativeTurnHandedValue,
+  readNativeTurnHanded,
+} from "../coder-host/turn-message.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
-import { touchRunningTurnSandbox } from "../sandbox-use.js";
+import { RUNNING_TURN_LEASE_TTL, touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   heardFromModel,
@@ -169,8 +177,6 @@ import { redactKeepingPlanCodes, storableValue } from "./runner-moments.js";
 export const RUNNER_EVENTS_PATH = "/api/agents/runner-events";
 
 const MAX_BODY_BYTES = RUNNER_EVENTS_MAX_BYTES;
-
-const BYTES_PER_TOKEN = 4;
 
 const RUNNER_ATTACHES = Metric.counter("app.runner.attaches", {
   description: "Launches whose first events landed, by whether their runner sent a handshake",
@@ -218,15 +224,11 @@ function storable(batch: RunnerEventBatch): RunnerEventBatch {
   };
 }
 
-function estimatedTokens(jsonBytes: number): number {
-  return Math.ceil(jsonBytes / BYTES_PER_TOKEN);
-}
-
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
 
 function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness {
   return runtime === undefined || runtime === CONVERSATION_RUNTIME.RETIRED
-    ? CONVERSATION_RUNTIME.CLAUDE_CODE
+    ? DEFAULT_HARNESS
     : runtime;
 }
 
@@ -569,13 +571,15 @@ function landWrite(
         compactNativeTurnHanded(target),
       );
     case NATIVE_WRITE.CONTEXT:
-      return recordAgentStep(target.userId, applying.agentId, {
-        ...write.usage,
-        systemPromptTokens: 0,
-        toolDefinitionTokens: 0,
-        briefTokens: estimatedTokens(applying.briefJsonBytes),
-        at: now,
-      });
+      return Effect.flatMap(readNativeTurnHanded(target), ({ prefixTokens }) =>
+        recordAgentStep(target.userId, applying.agentId, {
+          ...write.usage,
+          systemPromptTokens: prefixTokens?.systemPrompt ?? 0,
+          toolDefinitionTokens: prefixTokens?.toolDefinitions ?? 0,
+          briefTokens: estimatedTokens(applying.briefJsonBytes),
+          at: now,
+        }),
+      );
     case NATIVE_WRITE.FAILED:
       return write.unopened === true
         ? Effect.asVoid(
@@ -601,6 +605,9 @@ function landWrite(
       );
     case NATIVE_WRITE.PLAN_STATUS: {
       const ownKey = applying.payer === AGENT_PAYER.API_KEY;
+
+      if (ownKey && write.status === PROVIDER_KEY_STATUS.INVALID) return Effect.void;
+
       const { subscriptionId } = applying;
 
       const row = ownKey
@@ -829,6 +836,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
       userId,
       workspaceId,
       provider,
+      yield* keyReachOf(userId, applying),
       applying.subscriptionId,
       lookup,
       applying.model,
@@ -864,7 +872,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     const untouched = state.keptAliveAt === undefined ? 0 : now - state.keptAliveAt;
 
-    if (state.turn !== undefined && untouched > Duration.toMillis(SANDBOX_LEASE_TTL)) {
+    if (state.turn !== undefined && untouched > Duration.toMillis(RUNNING_TURN_LEASE_TTL)) {
       yield* Effect.logWarning(
         `runner-events: a running turn's sandbox went ${Math.round(untouched / 1000)}s without a touch`,
       ).pipe(Effect.annotateLogs({ agentId: applying.agentId, conversationId }));
@@ -914,6 +922,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
         resetsBeside: afterLimit?.resetsBeside,
+        canonicalCalls: canonicalCallsOf(message),
         registered,
         report: (said) => reports.push(said),
       });
@@ -1407,13 +1416,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     const what = replay === true ? "a turn whose session was lost" : "a limited turn";
     yield* afterResponse(
       `${what}'s retry`,
-      turnRetried({ ...target, turnId }, replay === true).pipe(
-        Effect.flatMap((went) =>
-          went ? Effect.void : Effect.logWarning(`runner-events: ${what} was not retried`),
-        ),
-        Effect.catch((failure) =>
-          Effect.logWarning(`runner-events: ${what} was not retried: ${failure._tag}`),
-        ),
+      turnRetryLogged(`runner-events: ${what}`, { ...target, turnId }, replay === true).pipe(
         Effect.annotateLogs({
           agentId: agent.value.id,
           conversationId: target.conversationId,

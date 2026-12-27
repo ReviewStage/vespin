@@ -19,6 +19,7 @@ import {
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
@@ -344,8 +345,9 @@ export function setupCardPosted(
       text,
       title: ask.title,
       ask,
+      intent: MANAGER_CHAT_INTENT.ASK,
       to: writtenMention({ kind: MENTION_KIND.PERSON, userId: manager.userId }, "member", step),
-      ...(thread === undefined ? undefined : { thread_ts: thread }),
+      ...(thread === undefined ? undefined : { thread }),
     };
 
     const posted = yield* sentToUser(call, send, unparsedWire(send), sandbox);

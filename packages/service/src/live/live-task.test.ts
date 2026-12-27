@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
-import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
+import {
+  createAgent,
+  readAgent,
+  recordPendingSwitch,
+  renameAgentCommitted,
+} from "@repo/database/models/agent-store";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -34,10 +39,12 @@ import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { TOPIC } from "@repo/database/sync/notification";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   createTask,
   deleteTask,
+  expectTopicsFire,
   fakeWorkspaceSeams,
   getTestDB,
   joinManager,
@@ -51,6 +58,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
@@ -65,6 +73,7 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
 import {
@@ -88,10 +97,9 @@ import {
 } from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { MockLanguageModelV4 } from "ai/test";
 import { and, eq } from "drizzle-orm";
@@ -100,6 +108,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Record as EffectRecord,
   Fiber,
   Layer,
   Logger,
@@ -139,9 +148,16 @@ import {
   openItem,
   openUser,
 } from "../testing/live-asks.js";
+import { mostLoopsOf } from "../testing/live-statement.js";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
+
+const turnSuggestions = posthogServing(FEATURE_FLAG.SUGGESTED_REPLIES);
+
 import { liveProcedures } from "./live-procedures.js";
+import { rowsSql } from "./poll-sealer.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
+import { tasksRead } from "./reads/tasks.js";
 
 it.layer(getTestDB())("a task's live reads", (it) => {
   it.effect(
@@ -622,6 +638,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
               ...CHAPTERS_ENVIRONMENT,
               suggestionsOpenAiApiKey: Redacted.make("suggestions-test-key"),
             }),
+            Effect.provide(posthogConfigured),
           );
 
         const open = (userId: string, root: string) =>
@@ -633,9 +650,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         expect(yield* open(dana, "root0001")).toBe(false);
         expect(prompts).toHaveLength(0);
 
-        yield* writeAccountPreferences(yield* memberDb(dana), {
-          experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
-        });
+        turnSuggestions(dana, true);
 
         expect(yield* open(dana, "reply001")).toBe(false);
         expect(prompts).toHaveLength(0);
@@ -1093,6 +1108,57 @@ const startTurn = (userId: string, agentId: string) =>
   });
 
 it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
+  it.effect("a page of tasks works out its own rows alone, among many more", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const dana = yield* openUser;
+      const started = yield* startTask(dana, { name: "Teammate invitations" });
+      const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+      const others = 2_000;
+
+      yield* sql.unsafe(
+        `insert into task (user_id, organization_id, name, number, description)
+         select $1, $2, 'Task ' || n, 1000 + n, '' from generate_series(1, $3::int) as n`,
+        [dana, started.workspaceId, others],
+      );
+      yield* sql.unsafe(
+        `with opened as (
+           insert into conversations (user_id, kind, runtime)
+           select $1, conversations.kind, conversations.runtime
+           from conversations join agent on agent.conversation_id = conversations.id, generate_series(1, $3::int)
+           where agent.id = $2::uuid returning conversations.id
+         )
+         insert into agent (user_id, organization_id, task_id, model, effort, conversation_id, idempotency_key)
+         select $1, made.organization_id, made.id, source.model, source.effort, opened.id, gen_random_uuid()
+         from (select *, row_number() over () as n from task where user_id = $1 and number > 1000) as made
+         join (select id, row_number() over () as n from opened) as opened using (n)
+         join agent as source on source.id = $2::uuid`,
+        [dana, agentId, others],
+      );
+      yield* sql.unsafe("analyze task, agent");
+
+      const page = tasksRead.delta?.page?.statements(
+        { userId: dana, liveSince: "0" },
+        { keys: [started.id], first: false },
+      );
+
+      assert.ok(page !== undefined);
+      const { tasks, agents } = Option.getOrThrow(page);
+
+      const loops = yield* Effect.all(
+        EffectRecord.map({ tasks, agents }, (statement) =>
+          mostLoopsOf({ ...statement, sql: rowsSql(statement) }),
+        ),
+      );
+
+      assert.deepEqual(
+        EffectRecord.filter(loops, (most) => most >= 100),
+        {},
+        "no step of a page of one runs once for each row beside it",
+      );
+    }),
+  );
+
   it.effect(
     "a page named by another reader's answer reads the asker's own tasks past it and none of the other's",
     () =>
@@ -1190,6 +1256,65 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
   );
 
   it.effect(
+    "the list answers a settled task for seven days, open and pinned ones at any age, and an older one by its id, each only to who reaches it",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 27));
+        const db = yield* Database;
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const erin = yield* openUser;
+        const open = yield* startTask(dana, { name: "Teammate invitations" });
+        const { workspaceId } = open;
+        yield* joinWorkspace(workspaceId, eli);
+        const recent = yield* startTask(dana, { name: "Billing export" });
+        const older = yield* startTask(dana, { name: "Audit log" });
+        const pinned = yield* startTask(dana, { name: "Onboarding" });
+        const manager = yield* openPrivateManager(dana, workspaceId);
+        const raise = yield* openPrivateTask(dana, workspaceId, manager.id, "Raise");
+        const olderRaise = yield* openPrivateTask(dana, workspaceId, manager.id, "Old raise");
+        const olderAgent = yield* openTaskAgent(dana, workspaceId, older.id);
+        yield* updateTask(dana, pinned.id, { pinned: true });
+
+        const edge = (yield* Clock.currentTimeMillis) - 7 * 24 * 60 * 60 * 1_000;
+
+        const touched = (id: string, status: TaskStatus, at: number) =>
+          db
+            .update(task)
+            .set({ status, updatedAt: new Date(at) })
+            .where(eq(task.id, id));
+
+        yield* touched(open.id, TASK_STATUS.TODO, edge - 60_000);
+        yield* touched(recent.id, TASK_STATUS.DONE, edge + 60_000);
+        yield* touched(older.id, TASK_STATUS.DONE, edge - 60_000);
+        yield* touched(pinned.id, TASK_STATUS.DONE, edge - 60_000);
+        yield* touched(raise.id, TASK_STATUS.CANCELED, edge + 60_000);
+        yield* touched(olderRaise.id, TASK_STATUS.DONE, edge - 60_000);
+
+        const danas = yield* askTasks(dana, "");
+        const elis = yield* askTasks(eli, "");
+        assert.deepEqual(
+          idsOf(danas.tasks).toSorted(),
+          [open.id, recent.id, pinned.id, raise.id].toSorted(),
+        );
+        assert.ok(!idsOf(danas.agents).includes(olderAgent));
+        assert.deepEqual(idsOf(elis.tasks).toSorted(), [open.id, recent.id].toSorted());
+        assert.deepEqual(idsOf((yield* askTasks(erin, "")).tasks), []);
+
+        const byId = (reader: string, id: string) =>
+          Effect.map(askParts(TASK_ROWS_READ, reader, `/api/live/task-rows?id=${id}`, ""), (rows) =>
+            keysOf(rows.tasks, "id"),
+          );
+
+        assert.deepEqual(yield* byId(dana, older.id), [older.id]);
+        assert.deepEqual(yield* byId(eli, older.id), [older.id]);
+        assert.deepEqual(yield* byId(dana, olderRaise.id), [olderRaise.id]);
+        assert.deepEqual(yield* byId(eli, olderRaise.id), []);
+        assert.deepEqual(yield* byId(erin, older.id), []);
+      }),
+  );
+
+  it.effect(
     "a shared Manager a teammate held, made another member's Chief of Staff in place, is let go from the teammate's list once healed",
     () =>
       Effect.gen(function* () {
@@ -1262,6 +1387,71 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
           "a hold nothing moved ends with nothing",
         );
         assert.equal(held.tasks.sync?.past, next);
+      }),
+  );
+
+  it.effect(
+    "a teammate past its sync id is answered the model a Manager will switch to once its turn ends, and the model it keeps once that switch is dropped",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const erin = yield* openUser;
+
+        const { id: taskId, workspaceId } = yield* startTask(dana, {
+          name: "Teammate invitations",
+        });
+
+        yield* joinWorkspace(workspaceId, eli);
+        yield* openWorkspace(erin);
+        const coderId = yield* openTaskAgent(dana, workspaceId, taskId);
+        const coderConversation = yield* conversationOf(coderId);
+        const manager = yield* openManagerAgent(dana, workspaceId);
+        const agent = Option.getOrThrow(yield* readAgent(dana, manager.id));
+        const target = { userId: dana, conversationId: agent.conversationId };
+        const past = (yield* askTasks(eli, "")).agents.sync?.next;
+        const erinsPast = (yield* askTasks(erin, "")).agents.sync?.next;
+        assert.ok(past !== undefined && erinsPast !== undefined);
+
+        const choicesOf = (part: SealedLiveQueryWire) =>
+          Schema.decodeUnknownSync(
+            Schema.Array(
+              Schema.Struct({ id: Schema.String, model: Schema.String, effort: Schema.String }),
+            ),
+          )(part.rows);
+
+        const picked = { model: "openai/gpt-6.1-sol", effort: "low" };
+        const pending = { to: RUNNER_HARNESS.CODEX, choice: picked, account: dana };
+
+        yield* expectTopicsFire(recordPendingSwitch(target, pending), [
+          [TOPIC.AGENT, agent.id],
+          [TOPIC.CONVERSATION, agent.conversationId],
+          [TOPIC.WORKSPACE, workspaceId],
+        ]);
+
+        const switching = yield* askTasks(eli, past);
+        assert.deepEqual(choicesOf(switching.agents), [{ id: agent.id, ...picked }]);
+
+        yield* recordPendingSwitch(target, null);
+        const next = switching.agents.sync?.next;
+        assert.ok(next !== undefined);
+        assert.deepEqual(choicesOf((yield* askTasks(eli, next)).agents), [
+          { id: agent.id, model: agent.model, effort: agent.effort },
+        ]);
+
+        const erins = yield* Effect.forkChild(askTasks(erin, erinsPast));
+        yield* TestClock.adjust(Duration.seconds(55));
+        assert.deepEqual(idsOf((yield* Fiber.join(erins)).agents), []);
+
+        yield* expectTopicsFire(
+          recordPendingSwitch({ userId: dana, conversationId: coderConversation }, pending),
+          [
+            [TOPIC.AGENT, coderId],
+            [TOPIC.CONVERSATION, coderConversation],
+            [TOPIC.TASK, taskId],
+            [TOPIC.WORKSPACE, workspaceId],
+          ],
+        );
       }),
   );
 });

@@ -550,6 +550,7 @@ export const IN_CONTEXT_KEY = {
   VIDEO_END: "in-context-video-end",
   VIDEO_SLOWER: "in-context-video-slower",
   VIDEO_FASTER: "in-context-video-faster",
+  DICTATE: "in-context-dictate",
   LINK: "in-context-link",
   MENTION_WRITE: "in-context-mention-write",
   MENTION_OPEN: "in-context-mention-open",
@@ -572,6 +573,7 @@ export interface InContextShortcut {
   chord: ShortcutChord;
   through?: ShortcutChord;
   capability?: HostCapability;
+  commandKey?: CommandKey;
 }
 
 export const IN_CONTEXT_SHORTCUTS = {
@@ -676,6 +678,11 @@ export const IN_CONTEXT_SHORTCUTS = {
   [IN_CONTEXT_KEY.VIDEO_FASTER]: {
     label: "Speed video up",
     chord: { key: SHORTCUT_KEY.PERIOD, shift: true, plain: true },
+  },
+  [IN_CONTEXT_KEY.DICTATE]: {
+    label: "Dictate",
+    chord: { key: SHORTCUT_KEY.V, control: true, shift: true, plain: true },
+    commandKey: COMMAND_KEY.META,
   },
   [IN_CONTEXT_KEY.LINK]: {
     label: "Link selected words",
@@ -798,7 +805,7 @@ export const APP_SHORTCUT_GROUPS = [
   },
   {
     title: "Edit",
-    keys: [],
+    keys: [IN_CONTEXT_KEY.DICTATE],
     commands: [
       APP_COMMAND.COMMENT_ON_SELECTION,
       APP_COMMAND.MENTION_LINES,
@@ -1211,13 +1218,20 @@ export function shortcutLabel(command: KeyedCommand): string {
   return APP_SHORTCUTS[command].label;
 }
 
+function onThisKeyboard(shortcut: InContextShortcut): boolean {
+  return shortcut.commandKey === undefined || shortcut.commandKey === commandKey;
+}
+
 export function inContextShown(
   key: InContextKey,
   capabilities: readonly HostCapability[],
 ): boolean {
   const shortcut: InContextShortcut = IN_CONTEXT_SHORTCUTS[key];
 
-  return shortcut.capability === undefined || capabilities.includes(shortcut.capability);
+  return (
+    onThisKeyboard(shortcut) &&
+    (shortcut.capability === undefined || capabilities.includes(shortcut.capability))
+  );
 }
 
 export function shownShortcutGroups(capabilities: readonly HostCapability[]): readonly {
@@ -1408,6 +1422,12 @@ export function shortcutKeys(chord: ShortcutChord | undefined): ShortcutKeys | u
   resolvedKeys.set(chord, keys);
 
   return keys;
+}
+
+export function inContextKeys(key: InContextKey): ShortcutKeys | undefined {
+  const shortcut: InContextShortcut = IN_CONTEXT_SHORTCUTS[key];
+
+  return onThisKeyboard(shortcut) ? shortcutKeys(shortcut.chord) : undefined;
 }
 
 export function commandKeys(command: KeyedCommand): ShortcutKeys;

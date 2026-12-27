@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
@@ -65,6 +66,17 @@ import {
   settleChatGptDeviceLogin,
   withChatGptDeviceLoginLocked,
 } from "../chatgpt-device-login-store.js";
+import {
+  addCustomMcpServer,
+  beginCustomMcpSignIn,
+  listConnectedCustomMcpServers,
+  listCustomMcpServers,
+  readConnectedCustomMcpServer,
+  readCustomMcpServer,
+  removeCustomMcpServer,
+  renameCustomMcpServer,
+  replaceCustomMcpServer,
+} from "../custom-mcp-server-store.js";
 import {
   beginGeminiPlanLogin,
   claimGeminiPlanLoginCode,
@@ -1807,6 +1819,65 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         assert.deepEqual(yield* listLiveActivityPhones(owner), []);
         assert.deepEqual(yield* listLiveActivityPhones(other), []);
       }),
+    );
+  });
+
+  describe("a member's custom MCP servers", () => {
+    const serverNamed = (name: string) => ({
+      id: randomUUID(),
+      name,
+      url: `https://${name}.example.test/mcp`,
+      auth: CUSTOM_MCP_AUTH.HEADER,
+      status: CUSTOM_MCP_STATUS.CONNECTED,
+      sealed: { keyVersion: 1, sealedDataKey: "wrapped", sealedCredential: "sealed" },
+      tools: [],
+      at: new Date(1_000),
+    });
+
+    it.effect(
+      "a server kept in one workspace is not read or changed from another, nor by a teammate there",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const first = yield* openWorkspace(owner);
+          const second = yield* openWorkspace(owner);
+          yield* joinWorkspace(first, other);
+          const kept = { organizationId: first, userId: owner };
+          const elsewhere = { organizationId: second, userId: owner };
+          const teammate = { organizationId: first, userId: other };
+
+          const server = serverNamed("tracker");
+          const signIn = { state: randomUUID(), sealed: server.sealed, at: new Date(2_000) };
+
+          const signingIn = {
+            ...serverNamed("docs"),
+            auth: CUSTOM_MCP_AUTH.OAUTH,
+            status: CUSTOM_MCP_STATUS.SIGN_IN,
+          };
+
+          assert.equal(yield* addCustomMcpServer(kept, server), true);
+          assert.equal(yield* addCustomMcpServer(kept, signingIn), true);
+          const before = yield* listCustomMcpServers(kept);
+
+          for (const reader of [elsewhere, teammate]) {
+            assert.deepEqual(yield* listCustomMcpServers(reader), []);
+            assert.deepEqual(yield* listConnectedCustomMcpServers(reader), []);
+            assert.equal(yield* readCustomMcpServer(reader, "tracker"), undefined);
+            assert.equal(yield* readConnectedCustomMcpServer(reader, "tracker"), undefined);
+            assert.equal(
+              yield* renameCustomMcpServer(reader, server.id, { name: "taken", at: signIn.at }),
+              false,
+            );
+            assert.equal(yield* replaceCustomMcpServer(reader, { ...server, tools: ["x"] }), false);
+            assert.equal(yield* beginCustomMcpSignIn(reader, signingIn.id, signIn), false);
+            assert.equal(yield* removeCustomMcpServer(reader, "tracker"), false);
+          }
+
+          assert.deepEqual(yield* listCustomMcpServers(kept), before);
+
+          yield* leaveWorkspace(first, owner);
+          assert.deepEqual(yield* listCustomMcpServers(kept), []);
+        }),
     );
   });
 });

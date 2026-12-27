@@ -110,6 +110,19 @@ const availableConnections = [
   },
 ] as const;
 
+async function pasteSetupToken(container: HTMLElement): Promise<void> {
+  const paste = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Or paste a setup token",
+      ),
+      "setup token toggle",
+    ),
+  );
+
+  act(() => paste.click());
+}
+
 async function openCursorSettings() {
   handState(
     {},
@@ -345,6 +358,7 @@ test("pasting full claude setup-token terminal output extracts the token and sen
   );
 
   act(() => planOption.click());
+  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -438,6 +452,7 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   );
 
   act(() => planOption.click());
+  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -928,9 +943,16 @@ test("a plan whose usage was never read holds its place with a skeleton until th
 
   const down = { ...plan("Down", 2), status: PROVIDER_KEY_STATUS.INVALID };
 
+  const limited = {
+    ...plan("Limited", 3),
+    status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+    limitResetsAt: Date.now() + 3_600_000,
+  };
+
   const reads = new Map([
     [heard.id, Promise.withResolvers<FakeActAnswer>()],
     [failed.id, Promise.withResolvers<FakeActAnswer>()],
+    [limited.id, Promise.withResolvers<FakeActAnswer>()],
   ]);
 
   const asked: string[] = [];
@@ -957,7 +979,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
     },
   });
 
-  handState({}, state([heard, failed, down]));
+  handState({}, state([heard, failed, down, limited]));
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -971,8 +993,14 @@ test("a plan whose usage was never read holds its place with a skeleton until th
 
   const pending = () => container.querySelectorAll('[aria-busy="true"]');
 
+  await vi.waitFor(() => expect(pending()).toHaveLength(3));
+  expect(asked.toSorted()).toEqual([failed.id, heard.id, limited.id]);
+  expect(container.textContent).toContain("At its limit, back at");
+
+  await act(async () => reads.get(limited.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(2));
-  expect(asked.toSorted()).toEqual([failed.id, heard.id]);
+  expect(container.textContent).toContain("At its limit, back at");
+  expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
 
   await act(async () => reads.get(failed.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(1));
@@ -983,6 +1011,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
       { ...heard, usageWindows: [{ usedPercent: 38, windowMins: 300 }], usageHeardAt: Date.now() },
       failed,
       down,
+      limited,
     ],
   };
 
@@ -992,7 +1021,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
   });
   await vi.waitFor(() => expect(container.textContent).toContain("38%"));
   expect(pending()).toHaveLength(0);
-  expect(asked).toHaveLength(2);
+  expect(asked).toHaveLength(3);
 });
 
 test("a refused key removal closes the question and shows its toast", async () => {
@@ -1324,7 +1353,7 @@ test("a workspace key being typed is dropped when Settings moves to another work
     ),
   );
 
-  act(() => add.click());
+  await chooseFrom(add, "Claude");
 
   const field = requireElement(
     container.querySelector<HTMLInputElement>('input[type="password"]'),
@@ -1402,4 +1431,92 @@ test("replacing a workspace key starts over when another admin replaces it first
 
   act(() => hand(writeExperiments, 2, "https://two.example.com"));
   await vi.waitFor(() => expect(typed()).toEqual(["https://two.example.com", ""]));
+});
+
+function drawWorkspaceKeys(
+  workspace: Partial<Workspace>,
+  providers: readonly (typeof PROVIDER_KEY_PROVIDER)[keyof typeof PROVIDER_KEY_PROVIDER][] = [],
+): HTMLElement {
+  const workspaceKeys = providers.map((provider) => ({
+    id: `shared-${provider}`,
+    provider,
+    hint: "…1234",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  }));
+
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      tasks: {
+        ...IDLE_TASKS_VIEW,
+        workspaces: [{ ...sharedWorkspace(SHOWN_WORKSPACE), name: "Acme", ...workspace }],
+      },
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({ rows: { keys: [], workspaceKeys } }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(WorkspaceApiKeysSection, { signedIn: true }))),
+    ),
+  );
+
+  return container;
+}
+
+const addKeyPress = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].find((each) => each.textContent === "Add API key");
+
+test("a team workspace with no keys draws one row, and Add API key opens the provider picked", async () => {
+  const container = drawWorkspaceKeys({});
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
+  expect(container.textContent).toContain(
+    "Shared with everyone in Acme. Fallback for coding agents, and used by Managers switched to workspace keys.",
+  );
+  expect(container.textContent).not.toMatch(/Claude|Codex|Gemini|Grok Build/);
+
+  await chooseFrom(requireElement(addKeyPress(container), "Add API key"), "Gemini");
+
+  expect(container.textContent).toContain("Gemini");
+  expect(container.textContent).not.toContain("No keys yet");
+  expect(container.querySelector('input[type="password"]')).not.toBeNull();
+});
+
+test("a member sees that a team workspace has no keys, and no way to add one", async () => {
+  const container = drawWorkspaceKeys({ role: WORKSPACE_ROLE.MEMBER });
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
+  expect(addKeyPress(container)).toBeUndefined();
+});
+
+test("a keyed team workspace draws only its keys, and Add API key offers the other providers", async () => {
+  const container = drawWorkspaceKeys({}, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Claude"));
+  expect(container.textContent).not.toMatch(/Codex|Gemini|Grok Build|No keys yet/);
+
+  act(() => requireElement(addKeyPress(container), "Add API key").click());
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll("[role=menuitem]")].map((each) => each.textContent).toSorted(),
+    ).toEqual(["Codex", "Gemini", "Grok Build"]),
+  );
+});
+
+test("a personal workspace hides workspace keys until it holds one", async () => {
+  expect(drawWorkspaceKeys({ personal: true }).textContent).toBe("");
+
+  const keyed = drawWorkspaceKeys({ personal: true }, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
+
+  await vi.waitFor(() => expect(keyed.textContent).toContain("Workspace API keys"));
 });

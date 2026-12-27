@@ -590,8 +590,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         yield* runnerTook(agent.id);
 
-        const signIns = () =>
-          api.uploads.filter((upload) => [...upload.values()].includes(PLAN_TOKEN));
+        const signIns = () => api.runs.filter((run) => Object.values(run.env).includes(PLAN_TOKEN));
 
         const before = signIns().length;
         const launches = api.commands.length;

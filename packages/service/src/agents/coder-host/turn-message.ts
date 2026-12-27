@@ -276,6 +276,7 @@ export function coderTurnMessage<R = never>(
       ...(based.prefixWorkingStyle === undefined
         ? undefined
         : { prefixWorkingStyle: based.prefixWorkingStyle }),
+      ...(based.prefixTokens === undefined ? undefined : { prefixTokens: based.prefixTokens }),
       ...(based.toldPrompt === true ? { toldPrompt: true } : undefined),
     };
 

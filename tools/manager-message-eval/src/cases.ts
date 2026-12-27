@@ -67,6 +67,8 @@ const PICTURE = {
 
 const OPEN_ASK = "m-2041";
 
+const NEW_THREAD = "new";
+
 function fromAgent(agent: FakeAgent, text: string): string {
   const mention = `[@${agent.name}](${SITE}/${WORKSPACE}/agent/${agent.id})`;
 
@@ -113,7 +115,12 @@ interface SendExtra {
 }
 
 export function send(text: string, intent: ManagerChatIntent, extra: SendExtra = {}): ToolCall {
-  return { name: AGENT_TOOL.SEND_TO_USER, input: { text, intent, ...extra } };
+  const to = intent === MANAGER_CHAT_INTENT.QUIET ? undefined : { to: MEMBER_MENTION };
+
+  return {
+    name: AGENT_TOOL.SEND_TO_USER,
+    input: { text, thread: NEW_THREAD, intent, ...to, ...extra },
+  };
 }
 
 const OPEN_ASK_HISTORY: readonly Anthropic.MessageParam[] = [
@@ -127,7 +134,9 @@ const OPEN_ASK_HISTORY: readonly Anthropic.MessageParam[] = [
         name: AGENT_TOOL.SEND_TO_USER,
         input: {
           text: "Which pricing table layout should ship?",
+          thread: NEW_THREAD,
           intent: MANAGER_CHAT_INTENT.ASK,
+          to: MEMBER_MENTION,
           ask: {
             type: ASK_KIND.DECIDE,
             options: [
@@ -929,7 +938,9 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
             name: AGENT_TOOL.SEND_TO_USER,
             input: {
               text: "On it: an agent is indexing product titles; I'll measure search again once it lands.",
+              thread: NEW_THREAD,
               intent: MANAGER_CHAT_INTENT.ANSWER,
+              to: MEMBER_MENTION,
             },
           },
         ],

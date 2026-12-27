@@ -1,5 +1,6 @@
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { slackConfigTokenMissing } from "@repo/features/slack-config-token-view";
 import {
   SLACK_MANAGER_APP_WORDS,
   type SlackManagerAppListRead,
@@ -48,7 +49,6 @@ import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
   SLACK_MARK,
-  slackConfigTokenMissing,
   slackConfigTokenQuery,
   useSignedInAccountId,
   useSlackConfigTokenForm,

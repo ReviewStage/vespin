@@ -174,10 +174,6 @@ function fold(value: string): string {
     .trim();
 }
 
-function wordsOf(value: string): readonly string[] {
-  return fold(value).match(WORD_PART) ?? [];
-}
-
 function subPartsOf(word: string): readonly string[] {
   return word.match(SUB_PART) ?? [];
 }
@@ -211,22 +207,42 @@ export function bareWordsAround(before: string, after: string): readonly BareWor
   return [];
 }
 
+interface FoldedName {
+  readonly foldedName: string;
+  readonly firstPart: string;
+  readonly firstSubs: readonly string[];
+  readonly restParts: readonly string[];
+}
+
+const foldedNames = new WeakMap<MentionCandidate, FoldedName>();
+
+function foldedNameOf(candidate: MentionCandidate): FoldedName {
+  const kept = foldedNames.get(candidate);
+
+  if (kept !== undefined) return kept;
+  const foldedName = fold(candidate.name);
+  const [firstPart = "", ...rest] = foldedName.match(WORD_PART) ?? [];
+
+  const restParts = rest.flatMap((part) => {
+    const subs = subPartsOf(part);
+
+    return subs.length > 1 ? [part, ...subs] : [part];
+  });
+
+  const folded = { foldedName, firstPart, firstSubs: subPartsOf(firstPart), restParts };
+  foldedNames.set(candidate, folded);
+
+  return folded;
+}
+
 function scoreCandidate(
   candidate: MentionCandidate,
-  query: string,
+  foldedQuery: string,
   selfId: string | undefined,
 ): number {
-  const foldedQuery = fold(query);
+  const { foldedName, firstPart, firstSubs, restParts } = foldedNameOf(candidate);
 
-  if (foldedQuery.length < MIN_EXACT_CHARS || STOPWORDS.has(foldedQuery)) return 0;
-
-  const foldedName = fold(candidate.name);
-
-  if (foldedName === "") return 0;
-
-  const parts = wordsOf(candidate.name);
-
-  if (parts.length === 0) return 0;
+  if (firstPart === "") return 0;
 
   const tie =
     candidate.kind === MENTION_OFFER_KIND.PERSON
@@ -236,15 +252,6 @@ function scoreCandidate(
       : KIND_TIEBREAK.MANAGER;
 
   if (foldedName === foldedQuery) return MATCH_SCORE.EXACT_FULL + tie;
-
-  const firstPart = parts[0] ?? "";
-  const firstSubs = subPartsOf(firstPart);
-
-  const restParts = parts.slice(1).flatMap((part) => {
-    const subs = subPartsOf(part);
-
-    return subs.length > 1 ? [part, ...subs] : [part];
-  });
 
   if (firstPart === foldedQuery || firstSubs[0] === foldedQuery) {
     return MATCH_SCORE.EXACT_FIRST + tie;
@@ -288,9 +295,13 @@ export function bareMentionMatches<Row extends MentionCandidate>(
   const words = bareWordsAround(before, after);
 
   for (const word of words) {
+    const foldedQuery = fold(word.query);
+
+    if (foldedQuery.length < MIN_EXACT_CHARS || STOPWORDS.has(foldedQuery)) continue;
+
     const scored = candidates
       .flatMap((row) => {
-        const score = scoreCandidate(row, word.query, selfId);
+        const score = scoreCandidate(row, foldedQuery, selfId);
 
         return score > 0 ? [{ row, score }] : [];
       })
