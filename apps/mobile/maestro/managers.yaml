@@ -260,6 +260,15 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
+- assertVisible: "Counts against your plans and keys\\."
+- tapOn: "(Usage, )?You"
+- tapOn: "Workspace"
+- extendedWaitUntil:
+    visible: "Uses workspace API keys in Settings › Agents\\."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-usage-workspace
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
