@@ -788,17 +788,25 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "an address holds one pending invitation in a workspace, whatever its case, and another workspace's own",
+        "an address holds one pending invitation in a workspace, whatever its case, and inviting it leaves another owner's expired one alone",
         () =>
           Effect.gen(function* () {
-            const ada = yield* openAccount;
+            const [ada, linus] = [yield* openAccount, yield* openAccount];
             const acme = yield* workspaceDb(ada, yield* openWorkspace(ada), WORKSPACE_ROLE.OWNER);
-            const beta = yield* workspaceDb(ada, yield* openWorkspace(ada), WORKSPACE_ROLE.OWNER);
+            const betaId = yield* openWorkspace(linus);
+            const beta = yield* workspaceDb(linus, betaId, WORKSPACE_ROLE.OWNER);
 
-            const made = (db: OwnedWorkspaceDatabase, ...emails: readonly string[]) =>
+            yield* createWorkspaceInvitation(beta, {
+              email: "grace@app.test",
+              role: WORKSPACE_ROLE.MEMBER,
+              createdAt: NOW,
+              expiresAt: NOW,
+            });
+
+            const made = (...emails: readonly string[]) =>
               Effect.map(
                 createWorkspaceInvitations(
-                  db,
+                  acme,
                   emails.map((email) => ({
                     email,
                     role: WORKSPACE_ROLE.MEMBER,
@@ -810,9 +818,17 @@ it.layer(getTestDB())(
                 (rows) => rows.map((row) => row.email),
               );
 
-            expect(yield* made(acme, "grace@app.test")).toEqual(["grace@app.test"]);
-            expect(yield* made(acme, "Grace@App.test", "alan@app.test")).toEqual(["alan@app.test"]);
-            expect(yield* made(beta, "grace@app.test")).toEqual(["grace@app.test"]);
+            expect(yield* made("grace@app.test")).toEqual(["grace@app.test"]);
+            expect(yield* made("Grace@App.test", "alan@app.test")).toEqual(["alan@app.test"]);
+
+            const betaRows = yield* Database.use((db) =>
+              db
+                .select({ status: invitation.status })
+                .from(invitation)
+                .where(eq(invitation.organizationId, betaId)),
+            );
+
+            expect(betaRows).toEqual([{ status: "pending" }]);
           }),
       );
 
