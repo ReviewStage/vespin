@@ -50,7 +50,7 @@ function WorkspaceUrlPage({ workspace }: { readonly workspace: Workspace }) {
   const acts = useHostActs();
   const write = useWrite();
   const close = useCloseSheet();
-  const standing = workspace.slug ?? "";
+  const [standing] = useState(workspace.slug ?? "");
   const [slug, setSlug] = useState(standing);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
