@@ -22,7 +22,7 @@ import { Stack } from "expo-router";
 import { useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useSettingsRowsInput } from "../../../settings-rows-input.js";
-import { useWrite } from "../../../use-write.js";
+import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -47,11 +47,11 @@ export default function VoiceScreen() {
   const groups = settingOptionGroups(control.options, query);
 
   const pick = (token: string) => {
-    if (token === control.value) return;
     const value = settingFromOption(FIELD, token, view);
     void write(() => acts[ACT_KIND.SETTING_UPDATE]({ field: FIELD, value }), {
       refused: actionRefused,
       retry: true,
+      subject: { kind: WRITE_SUBJECT.SETTING, id: FIELD },
     });
   };
 
