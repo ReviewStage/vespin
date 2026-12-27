@@ -440,8 +440,7 @@ export function geminiPlanLoginPending(
 
 export const GEMINI_PLAN_LOGIN_FAILURE_MESSAGE = {
   [GEMINI_PLAN_LOGIN.EXPIRED]: "The sign-in took too long and lapsed. Start again.",
-  [GEMINI_PLAN_LOGIN.REFUSED]:
-    "Gemini did not sign in with that code. Start again to try once more.",
+  [GEMINI_PLAN_LOGIN.REFUSED]: "Gemini couldn't sign in.",
   [GEMINI_PLAN_LOGIN.CANCELED]: "This sign-in was canceled. Start again.",
 } as const satisfies Record<
   Exclude<
@@ -471,10 +470,8 @@ export const GEMINI_PLAN_REFUSAL = {
 export type GeminiPlanRefusal = (typeof GEMINI_PLAN_REFUSAL)[keyof typeof GEMINI_PLAN_REFUSAL];
 
 const GEMINI_PLAN_REFUSAL_MESSAGE: Partial<Record<GeminiPlanRefusal, string>> = {
-  [GEMINI_PLAN_REFUSAL.CODE_REJECTED]:
-    "Google did not accept that code. It was incomplete, expired, or already used. Start again for a new one.",
-  [GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE]:
-    "Gemini couldn't reach Google to finish signing in. Start again.",
+  [GEMINI_PLAN_REFUSAL.CODE_REJECTED]: "Invalid or expired code.",
+  [GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE]: "Couldn't reach Google.",
 };
 
 export function geminiPlanRefusalMessage(reason: GeminiPlanRefusal | undefined): string {

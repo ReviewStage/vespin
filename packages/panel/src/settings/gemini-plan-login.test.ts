@@ -115,12 +115,12 @@ test.each([
   {
     answer: "names its cause",
     message: geminiPlanRefusalMessage(GEMINI_PLAN_REFUSAL.CODE_REJECTED),
-    shown: "Google did not accept that code. It was incomplete, expired, or already used.",
+    shown: "Invalid or expired code.",
   },
   {
     answer: "says nothing more",
     message: undefined,
-    shown: "Gemini did not sign in with that code.",
+    shown: "Gemini couldn't sign in.",
   },
 ])(
   "a refused code whose answer $answer shows it and offers a retry",
