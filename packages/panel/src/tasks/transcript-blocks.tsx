@@ -583,10 +583,6 @@ function messageCard(target: string, link: readonly MarkdownNode[] = []): Markdo
   };
 }
 
-function isMessageCard(node: MarkdownNode): boolean {
-  return node.data?.hName === MESSAGE_CARD_ELEMENT.TAG;
-}
-
 const MESSAGE_CARD_CONTAINERS: ReadonlySet<string> = new Set(["list", "listItem", "blockquote"]);
 
 const RAW_MESSAGE_ELEMENT = new RegExp(`<\\/?${MESSAGE_CARD_ELEMENT.TAG}\\b`, "i");
@@ -656,20 +652,36 @@ function paragraphCarded(
   const targets = new Set([...new Set(found.map((link) => link.target))].slice(0, budget.left));
   budget.left -= targets.size;
 
+  const lines = linesOf(block).map((line) => ({
+    ...line,
+    lone: loneMessageTarget(line, definitions),
+  }));
+
+  const lone = new Set(lines.map((line) => line.lone));
+
+  const withCards = (words: MarkdownNode): readonly MarkdownNode[] => [
+    words,
+    ...messageLinksIn(words, definitions).flatMap(({ target }) =>
+      !lone.has(target) && targets.delete(target) ? [messageCard(target)] : [],
+    ),
+  ];
+
+  if (!lines.some((line) => line.lone !== undefined && targets.has(line.lone))) {
+    return withCards(block);
+  }
+
   const blocks: MarkdownNode[] = [];
   let prose: MarkdownNode[] = [];
 
   const endProse = () => {
-    if (!prose.every(blank)) blocks.push({ type: "paragraph", children: prose });
+    if (!prose.every(blank)) blocks.push(...withCards({ type: "paragraph", children: prose }));
     prose = [];
   };
 
-  for (const line of linesOf(block)) {
-    const lone = loneMessageTarget(line, definitions);
-
-    if (lone !== undefined && targets.delete(lone)) {
+  for (const line of lines) {
+    if (line.lone !== undefined && targets.delete(line.lone)) {
       endProse();
-      blocks.push(messageCard(lone, line.nodes));
+      blocks.push(messageCard(line.lone, line.nodes));
     } else {
       if (line.before !== undefined && prose.length > 0) prose.push(line.before);
       prose.push(...line.nodes);
@@ -678,10 +690,7 @@ function paragraphCarded(
 
   endProse();
 
-  return [
-    ...(blocks.some(isMessageCard) ? blocks : [block]),
-    ...[...targets].map((target) => messageCard(target)),
-  ];
+  return blocks;
 }
 
 function cardsIn(

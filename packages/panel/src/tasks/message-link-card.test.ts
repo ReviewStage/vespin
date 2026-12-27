@@ -201,6 +201,23 @@ test.each([
   ]);
 });
 
+test("cards in one paragraph stand in the order their links were written", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) =>
+      Promise.resolve({ preview: { ...PREVIEW, text: `Quoted ${messageId}` } }),
+  });
+
+  const [first, second] = ["00000001", "00000002"].map((id) => MESSAGE_URL.replace(QUOTED_ID, id));
+  const text = `See ${first} before this.\n${second}\nThanks.`;
+  const container = await mount(createElement(TranscriptWords, { text, typed: true }));
+
+  const quotes = [...container.querySelectorAll(".ui-message-quote-words")];
+
+  expect(drawnIn(container)).toEqual(["chip", "card", "card"]);
+  expect(quotes.map((quote) => quote.textContent)).toEqual(["Quoted 00000001", "Quoted 00000002"]);
+});
+
 test("a lone message link past the card limit keeps its chip", async () => {
   handState({});
   fakeActPort({
