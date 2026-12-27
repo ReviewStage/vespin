@@ -47,22 +47,19 @@ function cloudPlaceable(
     : undefined;
 }
 
-const flaggedProvider = (
-  registry: SandboxRegistryService,
-  userId: string,
-  organizationId: string,
-) =>
-  Effect.map(featureEnabled(FEATURE_FLAG.SANDBOX_INSTABOX, userId, organizationId), (on) =>
-    on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined,
+const flaggedProvider = (registry: SandboxRegistryService, organizationId: string) =>
+  Effect.map(
+    featureEnabled(FEATURE_FLAG.SANDBOX_INSTABOX, SERVICE_DISTINCT_ID, organizationId),
+    (on) => (on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined),
   );
 
-const cloudDefault = (registry: SandboxRegistryService, userId: string, organizationId: string) =>
+const cloudDefault = (registry: SandboxRegistryService, organizationId: string) =>
   Effect.flatMap(storeRead(readWorkspaceSandboxProvider(organizationId)), (chosen) => {
     const placeable = cloudPlaceable(registry, chosen);
 
     return placeable === undefined
       ? Effect.map(
-          flaggedProvider(registry, userId, organizationId),
+          flaggedProvider(registry, organizationId),
           (trying) => trying ?? registry.deploymentDefault,
         )
       : Effect.succeed(placeable);
@@ -79,7 +76,7 @@ const unplacedProvider = (registry: SandboxRegistryService, site: AgentSandboxSi
   const forked = cloudPlaceable(registry, site.forkProvider ?? undefined);
 
   return forked === undefined
-    ? cloudDefault(registry, site.userId, site.organizationId)
+    ? cloudDefault(registry, site.organizationId)
     : Effect.succeed(forked);
 };
 
@@ -212,9 +209,7 @@ export const onProviderSandbox = <A, E, R>(
 export const workspaceSandboxProvider = (
   organizationId: string,
 ): Effect.Effect<SandboxProviderKey, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
-  Effect.flatMap(SandboxRegistry, (registry) =>
-    cloudDefault(registry, SERVICE_DISTINCT_ID, organizationId),
-  );
+  Effect.flatMap(SandboxRegistry, (registry) => cloudDefault(registry, organizationId));
 
 export const onAccountSandbox = <A, E, R>(
   use: Effect.Effect<A, E, R>,

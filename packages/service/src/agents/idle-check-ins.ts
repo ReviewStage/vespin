@@ -142,9 +142,9 @@ export function memberMessaged(userId: string): Effect.Effect<void, never, Datab
     catchAllButInterrupt(stampMessaged(userId), (cause) =>
       Effect.logWarning(`a member's message was not stamped: ${causeKind(cause)}`),
     ),
-    Effect.andThen(
-      idleCheckInsResumed(userId),
-      afterResponse("Chief of Staff rounds", chiefOfStaffRoundsMemberMessaged(userId)),
+    afterResponse(
+      "check-ins and rounds after a member's message",
+      Effect.andThen(idleCheckInsResumed(userId), chiefOfStaffRoundsMemberMessaged(userId)),
     ),
   );
 }
