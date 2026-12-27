@@ -112,7 +112,7 @@ export function useMessageReveal(input: {
   rowOf?: ((messageId: string) => string | undefined) | undefined;
   drawn: (messageId: string) => boolean;
   bringIn?: ((messageId: string, then: (row: HTMLElement) => void) => boolean) | undefined;
-  gone: () => void;
+  gone?: (() => void) | undefined;
 }): void {
   const { agentId, itemId, shown, caughtUp, pages, settled } = input;
   const standing = useContext(MessageRevealContext);
@@ -188,7 +188,7 @@ export function useMessageReveal(input: {
       return;
     }
 
-    if (caughtUp && (settled || pages > since)) {
+    if (input.gone !== undefined && caughtUp && (settled || pages > since)) {
       answered.current = asked.ask;
       input.gone();
       standing?.onRevealed(asked.ask);

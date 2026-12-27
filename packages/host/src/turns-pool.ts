@@ -394,9 +394,21 @@ function pooledOf(
   );
 }
 
-function landingOf(
+function gapsUnder(
   held: readonly PooledTurn[],
   gaps: readonly MessageGap[],
+  listed: readonly Listed[],
+): readonly MessageGap[] {
+  const lowest = lowestOf(held);
+
+  return lowest !== undefined && listed.some((row) => row.seq < lowest)
+    ? gapAdded(gaps, { below: UNREAD_BELOW, above: lowest })
+    : gaps;
+}
+
+function landingOf(
+  held: readonly PooledTurn[],
+  kept: readonly MessageGap[],
   listed: readonly Listed[],
   past: boolean,
 ): Landing {
@@ -406,6 +418,8 @@ function landingOf(
   if (!past && !full) {
     return { gone: held.flatMap((turn) => (carried.has(turn.id) ? [] : [turn.id])), gaps: [] };
   }
+
+  const gaps = past ? gapsUnder(held, kept, listed) : kept;
 
   if (!full) return { gone: [], gaps };
   const floor = Math.min(...listed.map((row) => row.seq));
@@ -1088,7 +1102,7 @@ export function turnsPool(
               if (sameTranscript(drawn.transcript, transcript)) drawn.paged();
             }
 
-            return answer.before !== undefined || landing.gaps.length > 0 ? PAGE.MORE : PAGE.DONE;
+            return answered.length > 0 || landing.gaps.length > 0 ? PAGE.MORE : PAGE.DONE;
           }),
         ),
         PAGE.FAILED,

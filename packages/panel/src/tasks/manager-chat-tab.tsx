@@ -1153,8 +1153,6 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
 
-const NOTHING = (): void => {};
-
 const NO_LINES: readonly ManagerChatLine[] = [];
 
 const NO_INBOX_MESSAGES: readonly InboxMessage[] = [];
@@ -1777,12 +1775,11 @@ function ManagerChatTabBody({
     [readerThreads, agent.id, sought, soughtRoot],
   );
 
-  const soughtOut = unplaced && soughtRead.standing === HELD_STANDING.NEVER;
-
   const soughtGone = unplaced && heldValue(soughtRead) !== undefined && soughtRoot === undefined;
 
-  const seeksInChat =
-    !unplaced || soughtRoot === sought || soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+  const soughtUnknown = unplaced && soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+
+  const seeksInChat = !unplaced || soughtRoot === sought || soughtUnknown;
 
   const askedLanding =
     asked?.thread === true ? chatMessageLanding(view, asked.messageId, rootOf) : undefined;
@@ -1808,7 +1805,7 @@ function ManagerChatTabBody({
     agentId: agent.id,
     shown,
     caughtUp: chat !== undefined,
-    whole: (before === undefined && !soughtOut) || soughtGone,
+    whole: soughtGone || (before === undefined && (!unplaced || soughtUnknown)),
     olderFailed,
     loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
@@ -2331,7 +2328,6 @@ function ManagerThreadTabBody({
 
       return key !== undefined && (rowsHandle.current?.bringIn(key, then) ?? false);
     },
-    gone: NOTHING,
   });
 
   const reader = useReaderAuthor(control.me);
