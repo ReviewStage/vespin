@@ -67,6 +67,7 @@ import {
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
+import { heldParts, holdsPart, partsOf } from "./message-parts.js";
 import type { ConversationTarget } from "./writer.js";
 
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
@@ -189,7 +190,7 @@ const MESSAGE_FIELDS = {
   turnId: messages.turnId,
   clientId: messages.clientId,
   role: messages.role,
-  parts: messages.parts,
+  parts: partsOf(messages),
   metadata: messages.metadata,
   createdAt: messages.createdAt,
   placedAt: messages.placedAt,
@@ -997,7 +998,7 @@ const findSessionClearedMark = SqlSchema.findAll({
           and(
             eq(messages.userId, userId),
             eq(messages.conversationId, conversationId),
-            sql`${messages.parts} @> ${JSON.stringify([{ type: SESSION_CLEARED_PART }])}::jsonb`,
+            holdsPart(messages, sql`held.part ->> 'type' = ${SESSION_CLEARED_PART}`),
           ),
         )
         .limit(1),
@@ -1123,8 +1124,8 @@ export const COALESCED_LINE_SEPARATOR = "\n\n";
 
 const receipt = alias(messages, "receipt");
 
-const fencedWords = (parts: AnyPgColumn) =>
-  sql`${COALESCED_LINE_SEPARATOR} || (${parts} -> 0 ->> 'text') || ${COALESCED_LINE_SEPARATOR}`;
+const fencedWords = (line: { readonly id: AnyPgColumn }) =>
+  sql`${COALESCED_LINE_SEPARATOR} || (select held.part ->> 'text' from ${heldParts(line)} and held.place = 0) || ${COALESCED_LINE_SEPARATOR}`;
 
 export function noReceiptOfLine() {
   return notExists(
@@ -1137,7 +1138,7 @@ export function noReceiptOfLine() {
           eq(receipt.role, MESSAGE_ROLE.USER),
           isNotNull(receipt.turnId),
           gt(receipt.seq, messages.seq),
-          sql`strpos(${fencedWords(receipt.parts)}, ${fencedWords(messages.parts)}) > 0`,
+          sql`strpos(${fencedWords(receipt)}, ${fencedWords(messages)}) > 0`,
         ),
       ),
   );

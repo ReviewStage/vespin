@@ -5,16 +5,17 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
 import { messages } from "../schemas/storage.js";
+import { holdsPart } from "./message-parts.js";
 import type { ConversationTarget } from "./writer.js";
 
 const answers = alias(messages, "answers");
 
 const LINE_CHANNEL = sql<string | null>`${messages.metadata} ->> 'channel'`;
 
-const SAYS_SOMETHING = sql`exists (
-  select 1 from jsonb_array_elements(${answers.parts}) as part
-  where part ->> 'type' not like 'data-%' and part ->> 'type' <> 'step-start'
-)`;
+const SAYS_SOMETHING = holdsPart(
+  answers,
+  sql`held.part ->> 'type' not like 'data-%' and held.part ->> 'type' <> 'step-start'`,
+);
 
 const countUnanswered = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),

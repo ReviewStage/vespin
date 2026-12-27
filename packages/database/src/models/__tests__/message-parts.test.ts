@@ -16,6 +16,7 @@ import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, openRunningTurn } from "../../testing/index.js";
 import { backfillMessageParts, readMessagePartDrift } from "../message-parts.js";
+import { readMessageByClientId } from "../message-reads.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
@@ -224,5 +225,31 @@ it.layer(getTestDB())("message part rows", (it) => {
         yield* client`delete from message_part where place = 1 and message_id in (select id from messages where client_id = ${old[0]})`;
         expect(yield* readMessagePartDrift).toMatchObject({ missing: 0, differing: 1 });
       }),
+  );
+
+  it.effect("a message reads from its rows, in the order its parts were written", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { target, turnId, stepped, called, answered } = yield* openReply(owner);
+      const calls = Array.from({ length: 12 }, (_, index) => `call-${index}`);
+
+      yield* stepped(1);
+
+      for (const call of calls) {
+        yield* called(call);
+        yield* answered(call, `Answer ${call}`);
+      }
+
+      yield* client`alter table messages disable trigger message_part_mirror`;
+      yield* client`update messages set parts = '[]'::jsonb where client_id = ${turnId}`;
+      yield* client`alter table messages enable trigger message_part_mirror`;
+
+      const read = yield* readMessageByClientId(owner, target.conversationId, TOOLS, turnId);
+      const parts = read.ok ? (read.value[0]?.message.parts ?? []) : [];
+      expect(parts.slice(1)).toMatchObject(
+        calls.map((toolCallId) => ({ toolCallId, output: `Answer ${toolCallId}` })),
+      );
+    }),
   );
 });

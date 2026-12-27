@@ -221,6 +221,7 @@
     "./schemas/machine-command": "./src/schemas/machine-command.js",
     "./schemas/device": "./src/schemas/device.js",
     "./schemas/memory": "./src/schemas/memory.js",
+    "./schemas/message-part": "./src/schemas/message-part.js",
     "./schemas/personal-workspace": "./src/schemas/personal-workspace.js",
     "./schemas/workspace-experiment": "./src/schemas/workspace-experiment.js",
     "./schemas/workspace-sandbox-provider": "./src/schemas/workspace-sandbox-provider.js",

@@ -1,6 +1,30 @@
+import type { StoredUIMessage } from "@repo/wire/ui-messages";
+import { type SQL, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
+import { messagePart } from "../schemas/message-part.js";
+
+interface PartsHolder {
+  readonly id: AnyPgColumn;
+}
+
+export function heldParts(message: PartsHolder): SQL {
+  return sql`${messagePart} as held where held.message_id = ${message.id}`;
+}
+
+export function partsOf(message: PartsHolder): SQL<StoredUIMessage["parts"]> {
+  return sql`(select coalesce(jsonb_agg(held.part order by held.place), '[]'::jsonb) from ${heldParts(message)})`;
+}
+
+export function holdsPart(message: PartsHolder, matching: SQL): SQL<boolean> {
+  return sql`exists (select 1 from ${heldParts(message)} and ${matching})`;
+}
+
+export function textOf(message: PartsHolder): SQL<string> {
+  return sql`(select coalesce(string_agg(held.part ->> 'text', E'\n' order by held.place), '') from ${heldParts(message)} and held.part ->> 'type' = 'text')`;
+}
 
 const BATCH_MESSAGES = 250;
 
