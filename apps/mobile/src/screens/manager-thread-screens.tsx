@@ -127,6 +127,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -300,12 +301,14 @@ export function ManagerThread({
   root: named,
   message,
   ask: askNamed,
+  landing: landingNamed,
   subtitled = false,
 }: {
   readonly id: string;
   readonly root: string;
   readonly message?: string | undefined;
   readonly ask?: string | undefined;
+  readonly landing?: string | undefined;
   readonly subtitled?: boolean | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -613,10 +616,12 @@ export function ManagerThread({
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
 
   const [reveal, setReveal] = useState<
-    { readonly messageId: string; readonly serial: number } | undefined
+    | { readonly messageId: string; readonly landing: string | undefined; readonly serial: number }
+    | undefined
   >(undefined);
 
-  const revealed = reveal !== undefined && reveal.messageId === message;
+  const revealed =
+    reveal !== undefined && reveal.messageId === message && reveal.landing === landingNamed;
 
   if (message !== undefined && reveal !== undefined && !revealed && !released) setReleased(true);
 
@@ -629,7 +634,7 @@ export function ManagerThread({
         );
 
   if (message !== undefined && landing?.kind === THREAD_LANDING.REVEAL)
-    setReveal({ messageId: message, serial: (reveal?.serial ?? 0) + 1 });
+    setReveal({ messageId: message, landing: landingNamed, serial: (reveal?.serial ?? 0) + 1 });
 
   const seekAt = landing?.kind === THREAD_LANDING.SEEK ? landing.before : undefined;
 
@@ -900,12 +905,14 @@ export function ManagerThreadScreen() {
     root = "",
     message,
     ask,
+    [LANDING_PARAM]: landing,
     [OPENED_ITEM.PARAM]: opened,
   } = useLocalSearchParams<{
     id: string;
     root: string;
     message?: string;
     ask?: string;
+    [LANDING_PARAM]?: string;
     [OPENED_ITEM.PARAM]?: string;
   }>();
 
@@ -919,7 +926,7 @@ export function ManagerThreadScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <ManagerThread id={id} root={root} message={message} ask={ask} subtitled />
+      <ManagerThread id={id} root={root} message={message} ask={ask} landing={landing} subtitled />
       {opened === undefined ? null : <OpenedInboxItem itemId={opened} />}
     </>
   );

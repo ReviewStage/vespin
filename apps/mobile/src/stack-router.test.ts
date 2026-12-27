@@ -293,7 +293,7 @@ describe("deduplicatePushRouter", () => {
     ).toBe(false);
   });
 
-  it("takes an open Manager thread to a new message, and pushes another thread", () => {
+  it("takes an open Manager thread to each message pushed on it, the same one again included, and pushes another thread", () => {
     const router = deduplicatePushRouter(baseRouter());
     const name = "agents/[id]/thread/[root]";
 
@@ -304,10 +304,20 @@ describe("deduplicatePushRouter", () => {
 
     const asked = { id: "manager", root: "root-a", message: "two", opened: "item" };
 
+    const landed = (landing: string) =>
+      stackState([
+        { key: "agents-0", name: "agents/index" },
+        { key: "thread-1", name, params: { ...asked, landing } },
+      ]);
+
     expect(router.getStateForAction?.(state, pushAction(name, asked), configOptions)).toEqual({
-      state: { ...state, routes: [state.routes[0], { key: "thread-1", name, params: asked }] },
+      state: landed("1"),
       affectedRouteKey: "thread-1",
     });
+
+    expect(router.getStateForAction?.(landed("1"), pushAction(name, asked), configOptions)).toEqual(
+      { state: landed("2"), affectedRouteKey: "thread-1" },
+    );
 
     expect(
       router.getStateForAction?.(

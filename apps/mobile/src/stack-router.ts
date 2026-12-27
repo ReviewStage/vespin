@@ -4,6 +4,7 @@ import type { NativeStackNavigatorProps, NavigationAction, NavigationState } fro
 const PUSH_ACTION = "PUSH";
 const INTERNAL_PARAM_PREFIX = "__internal_";
 const THREAD_ROUTE = "agents/[id]/thread/[root]";
+export const LANDING_PARAM = "landing";
 
 type ParamMap = { readonly [key: string]: ParamValue };
 
@@ -151,7 +152,7 @@ function openThreadParams(state: NavigationState, action: NavigationAction): Par
     target.name === THREAD_ROUTE &&
     current.params?.["id"] === target.params?.["id"] &&
     current.params?.["root"] === target.params?.["root"]
-    ? target.params
+    ? { ...target.params, [LANDING_PARAM]: `${Number(current.params?.[LANDING_PARAM] ?? 0) + 1}` }
     : undefined;
 }
 
@@ -159,16 +160,16 @@ export const deduplicatePushRouter: StackRouterOverride = (original) => ({
   getStateForAction(state, action, options) {
     const top = state.routes[state.index];
 
-    if (top !== undefined && isDuplicatePush(state, action)) {
-      return { state, affectedRouteKey: top.key };
-    }
-
     const params = openThreadParams(state, action);
 
     if (top !== undefined && params !== undefined) {
       const routes = state.routes.map((route) => (route === top ? { ...top, params } : route));
 
       return { state: { ...state, routes }, affectedRouteKey: top.key };
+    }
+
+    if (top !== undefined && isDuplicatePush(state, action)) {
+      return { state, affectedRouteKey: top.key };
     }
 
     return original.getStateForAction(state, action, options);
