@@ -698,9 +698,17 @@ export function MeterRow({
   );
 }
 
-export function CodeRow({ code, testId }: { readonly code: string; readonly testId?: string }) {
+export function CodeRow({
+  code,
+  spelled = true,
+  testId,
+}: {
+  readonly code: string;
+  readonly spelled?: boolean | undefined;
+  readonly testId?: string;
+}) {
   const colors = useColors();
-  const spelled = [...code].filter((letter) => letter !== "-").join(" ");
+  const letters = [...code].filter((letter) => letter !== "-").join(" ");
 
   return (
     <Text
@@ -708,7 +716,7 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
         font({ textStyle: TYPE_ROLE.PAGE_HEADING, design: "monospaced", weight: "semibold" }),
         foregroundStyle(colors.TEXT),
         listRowBackground(colors.RAISED),
-        accessibilityLabel(spelled),
+        accessibilityLabel(spelled ? letters : code),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
