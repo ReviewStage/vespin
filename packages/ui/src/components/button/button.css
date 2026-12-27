@@ -56,6 +56,10 @@
     --ui-button-ink: var(--ui-color-text-muted);
   }
 
+  .ui-button[data-variant="secondary"] {
+    --ui-button-fill: var(--ui-color-fill-strong);
+  }
+
   .ui-button[data-variant="primary"] {
     --ui-button-fill: var(--ui-color-accent);
     --ui-button-ink: var(--ui-color-on-accent);
@@ -214,6 +218,10 @@
         [aria-disabled="true"]
       ) {
       --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 24%, transparent);
+    }
+
+    .ui-button[data-variant="secondary"]:hover:not(:disabled, [aria-disabled="true"]) {
+      --ui-button-fill: var(--ui-color-fill-pressed);
     }
 
     .ui-button[data-variant="working-tint"]:hover:not(:disabled, [aria-disabled="true"]) {
