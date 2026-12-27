@@ -51,9 +51,12 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext } from "react";
+import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
+import { codePieces } from "./code-runs-model.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -105,6 +108,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { SYSTEM_COLOR, useSystemColors } from "./tokens/swipe-colors.js";
+import { SYNTAX_COLORS } from "./tokens/syntax-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
@@ -792,11 +796,15 @@ export function CopyRow({ step, label, code, line, onCopy, testId }: CopyRowProp
 export function ScriptRow({
   name,
   script,
+  language,
 }: {
   readonly name?: string | undefined;
   readonly script: string;
+  readonly language?: CodeLanguage | undefined;
 }) {
   const colors = useColors();
+  const syntax = useColorScheme() === "dark" ? SYNTAX_COLORS.DARK : SYNTAX_COLORS.LIGHT;
+  const runs = useCodeRuns(script, language);
 
   return (
     <VStack
@@ -811,7 +819,17 @@ export function ScriptRow({
           foregroundStyle(colors.TEXT_BODY),
         ]}
       >
-        {script}
+        {runs.length === 0
+          ? script
+          : codePieces(script, runs).map(({ start, text, style }) => {
+              const ink = style === undefined ? undefined : syntax[style];
+
+              return (
+                <Text key={start} modifiers={ink === undefined ? [] : [foregroundStyle(ink)]}>
+                  {text}
+                </Text>
+              );
+            })}
       </Text>
     </VStack>
   );
