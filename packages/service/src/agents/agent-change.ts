@@ -26,7 +26,7 @@ import {
   type TaskArchivedAgent,
   type TaskDoneArchive,
 } from "@repo/database/models/task-store";
-import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
@@ -138,74 +138,78 @@ const writtenChanges = (
   choice?: ModelChoice,
 ) =>
   transactionArmingDueChecks(
-    Effect.gen(function* () {
-      const kept = (changed: Option.Option<AgentCommitted>) =>
-        Option.isSome(changed) ? Effect.succeed(changed.value) : Effect.fail(new AgentChangeLost());
+    withWriteReceipt(
+      Effect.gen(function* () {
+        const kept = (changed: Option.Option<AgentCommitted>) =>
+          Option.isSome(changed)
+            ? Effect.succeed(changed.value)
+            : Effect.fail(new AgentChangeLost());
 
-      const { title, pinned, position, disabledServers, permissionMode, face } = changes;
-      const { instructions, credentialSource, personalName, background } = changes;
-      let last: AgentCommitted = { agent };
+        const { title, pinned, position, disabledServers, permissionMode, face } = changes;
+        const { instructions, credentialSource, personalName, background } = changes;
+        let last: AgentCommitted = { agent };
 
-      if (choice !== undefined) {
-        yield* choiceStandsOnHarness(agent, choice);
-        last = yield* kept(yield* updateAgentChoiceCommitted(db, agent.id, choice));
-      }
+        if (choice !== undefined) {
+          yield* choiceStandsOnHarness(agent, choice);
+          last = yield* kept(yield* updateAgentChoiceCommitted(db, agent.id, choice));
+        }
 
-      if (title !== undefined) {
-        last = yield* kept(
-          yield* renameAgentCommitted(db, agent.id, title.length === 0 ? null : title),
-        );
-      }
+        if (title !== undefined) {
+          last = yield* kept(
+            yield* renameAgentCommitted(db, agent.id, title.length === 0 ? null : title),
+          );
+        }
 
-      if (pinned !== undefined) {
-        last = yield* kept(yield* pinAgentCommitted(db, agent.id, pinned, position));
-      }
+        if (pinned !== undefined) {
+          last = yield* kept(yield* pinAgentCommitted(db, agent.id, pinned, position));
+        }
 
-      if (disabledServers !== undefined) {
-        last = yield* kept(yield* updateAgentServersCommitted(db, agent.id, disabledServers));
-      }
+        if (disabledServers !== undefined) {
+          last = yield* kept(yield* updateAgentServersCommitted(db, agent.id, disabledServers));
+        }
 
-      if (permissionMode !== undefined) {
-        last = yield* kept(yield* updateAgentPermissionModeCommitted(db, agent.id, permissionMode));
-      }
+        if (permissionMode !== undefined) {
+          last = yield* kept(
+            yield* updateAgentPermissionModeCommitted(db, agent.id, permissionMode),
+          );
+        }
 
-      if (personalName !== undefined) {
-        last = yield* kept(
-          yield* updateManagerPersonalNameCommitted({ db, agentId: agent.id, personalName }),
-        );
-      }
+        if (personalName !== undefined) {
+          last = yield* kept(
+            yield* updateManagerPersonalNameCommitted({ db, agentId: agent.id, personalName }),
+          );
+        }
 
-      if (face !== undefined) {
-        last = yield* kept(yield* updateManagerFaceCommitted(db, agent.id, face));
-      }
+        if (face !== undefined) {
+          last = yield* kept(yield* updateManagerFaceCommitted(db, agent.id, face));
+        }
 
-      if (background !== undefined) {
-        last = yield* kept(
-          yield* updateManagerBackgroundCommitted({ db, agentId: agent.id, background }),
-        );
-      }
+        if (background !== undefined) {
+          last = yield* kept(
+            yield* updateManagerBackgroundCommitted({ db, agentId: agent.id, background }),
+          );
+        }
 
-      if (instructions !== undefined) {
-        const stored =
-          instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
+        if (instructions !== undefined) {
+          const stored =
+            instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
 
-        last = yield* kept(yield* updateManagerInstructionsCommitted(db, agent.id, stored));
-      }
+          last = yield* kept(yield* updateManagerInstructionsCommitted(db, agent.id, stored));
+        }
 
-      if (credentialSource !== undefined) {
-        last = yield* kept(
-          yield* updateManagerCredentialSourceCommitted({
-            db,
-            agentId: agent.id,
-            credentialSource,
-          }),
-        );
-      }
+        if (credentialSource !== undefined) {
+          last = yield* kept(
+            yield* updateManagerCredentialSourceCommitted({
+              db,
+              agentId: agent.id,
+              credentialSource,
+            }),
+          );
+        }
 
-      yield* writeReceiptKept;
-
-      return last;
-    }),
+        return last;
+      }),
+    ),
   );
 
 function shownOnLiveActivities(changes: AgentChanges, choice?: ModelChoice): boolean {

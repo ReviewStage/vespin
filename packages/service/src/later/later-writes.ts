@@ -11,7 +11,7 @@ import {
   type LaterSubject as StoredSubject,
   uncompleteLaterItem,
 } from "@repo/database/models/later-items";
-import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import {
   LATER_SUBJECT,
   type LaterChangeRequest,
@@ -83,7 +83,7 @@ const reachedRow = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 function writtenWithReceipt<A, R>(db: MemberDatabase, write: Effect.Effect<A, StoreFailure, R>) {
   return Effect.tap(
-    hostedStoreOrUnavailable(transactionArmingDueChecks(Effect.tap(write, () => writeReceiptKept))),
+    hostedStoreOrUnavailable(transactionArmingDueChecks(withWriteReceipt(write))),
     () => refreshLiveActivitiesAfterResponse([db.userId]),
   );
 }
