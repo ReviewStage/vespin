@@ -188,6 +188,8 @@ export * from "./components/file-picker/file-picker.js";
 
 export * from "./components/file-text/file-text.js";
 
+export * from "./components/file-tree/file-tree.js";
+
 export * from "./components/folding-button/folding-button.js";
 
 export * from "./components/form-field/form-field.js";

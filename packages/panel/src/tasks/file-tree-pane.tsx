@@ -14,16 +14,13 @@ import {
   ResizeEdge,
   type ResizeEdgeHandle,
   SearchField,
-  Skeleton,
-  SkeletonRegion,
   SpinnerRegion,
 } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TREE_LOAD_FAILED, useSideBundles } from "../bundle-loader.js";
 import { unreadShown } from "../failure-report.js";
 import {
-  type FileMark,
   type FileTreeHandle,
   type FileTreeModule,
   type FolderEntry,
@@ -111,32 +108,23 @@ export function FileTreeStage({
   );
 }
 
-const FILE_TREE_SKELETON_ROWS = ["46%", "58%", "72%", "64%", "52%", "80%", "60%", "68%"] as const;
-
-function FileTreeRowsSkeleton({ rows }: { rows: number }): React.JSX.Element {
-  return (
-    <SkeletonRegion label={TREE_WORDS.READING} delay>
-      <div className="file-tree-skeleton">
-        {Array.from({ length: rows }, (_, at) => (
-          <Skeleton key={at} width={FILE_TREE_SKELETON_ROWS[at % FILE_TREE_SKELETON_ROWS.length]} />
-        ))}
-      </div>
-    </SkeletonRegion>
-  );
+export interface FilesPaneAt {
+  readonly field: React.RefObject<HTMLInputElement | null>;
+  readonly floating: boolean;
 }
 
-function TreeSearch({
-  field,
+export function FilesSearched({
+  at: { field, floating },
   query,
-  scope,
-  floating,
   onQuery,
+  placeholder = "Search files",
+  children,
 }: {
-  field: React.RefObject<HTMLInputElement | null>;
+  at: FilesPaneAt;
   query: string;
-  scope: SearchScope;
-  floating: boolean;
   onQuery: (query: string) => void;
+  placeholder?: string | undefined;
+  children: ReactNode;
 }): React.JSX.Element {
   const answerEscape =
     query.length === 0 && floating
@@ -144,47 +132,50 @@ function TreeSearch({
       : () => (query.length > 0 ? onQuery("") : field.current?.blur());
 
   return (
-    <SearchField
-      ref={field}
-      label="Search files"
-      placeholder={scope === SEARCH_SCOPE.OPENED ? "Search opened folders" : "Search files"}
-      value={query}
-      onChange={onQuery}
-      onClear={() => onQuery("")}
-      onEscape={answerEscape}
-    />
+    <Fill
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() !== "f" || !(event.metaKey || event.ctrlKey)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        field.current?.focus();
+        field.current?.select();
+      }}
+    >
+      <search className="file-tree-search flex items-center gap-control-gap border-b border-border px-item-gap py-tight-gap">
+        <Fill>
+          <SearchField
+            ref={field}
+            label="Search files"
+            placeholder={placeholder}
+            value={query}
+            onChange={onQuery}
+            onClear={() => onQuery("")}
+            onEscape={answerEscape}
+          />
+        </Fill>
+      </search>
+      {children}
+    </Fill>
   );
 }
 
 interface FileTreeBodyProps {
   file: string;
-  only?: readonly string[] | undefined;
-  marks?: readonly FileMark[] | undefined;
-  search?: { readonly query: string; readonly onQuery: (query: string) => void } | undefined;
   listFolder: ReadFolder;
   followFolders?: FollowFolders | undefined;
   readWhole?: (() => Promise<TasksTreeAnswer>) | undefined;
   onOpen: (path: string, newTab: boolean) => void;
-  onViewed?: ((path: string) => void) | undefined;
-  reading?: number | undefined;
 }
 
 function FileTreeBody({
   file,
-  only,
-  marks,
-  search,
   listFolder,
   followFolders,
   readWhole,
   onOpen,
-  onViewed,
-  reading,
-  field,
-  floating,
+  at,
 }: FileTreeBodyProps & {
-  field: React.RefObject<HTMLInputElement | null>;
-  floating: boolean;
+  at: FilesPaneAt;
 }): React.JSX.Element {
   const { fileTree } = useSideBundles();
   const loaded = useQuery(fileTree);
@@ -193,20 +184,18 @@ function FileTreeBody({
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<FileTreeHandle | undefined>(undefined);
   const revealed = useRef<string | undefined>(undefined);
-  const [ownQuery, setOwnQuery] = useState("");
-  const query = search?.query ?? ownQuery;
-  const setQuery = search?.onQuery ?? setOwnQuery;
+  const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>(SEARCH_SCOPE.UNREAD);
   const [standing, setStanding] = useState<TreeStanding>(TREE_READING);
   const everything = useRef<readonly FolderEntry[] | undefined>(undefined);
-  const latest = useRef({ listFolder, followFolders, onOpen, onViewed, file, query, only, marks });
-  latest.current = { listFolder, followFolders, onOpen, onViewed, file, query, only, marks };
+  const latest = useRef({ listFolder, followFolders, onOpen, file, query });
+  latest.current = { listFolder, followFolders, onOpen, file, query };
   const following = followFolders !== undefined;
 
   useEffect(() => {
     const element = host.current;
 
-    if (module === undefined || element === null || reading !== undefined) return undefined;
+    if (module === undefined || element === null) return undefined;
 
     const followed = following
       ? latest.current.followFolders?.((path, listing) => handle.current?.listed(path, listing))
@@ -216,15 +205,12 @@ function FileTreeBody({
       readFolder: (path) => followed?.read(path) ?? latest.current.listFolder(path),
       onStanding: setStanding,
       onOpen: (path, newTab) => latest.current.onOpen(path, newTab),
-      onViewed: (path) => latest.current.onViewed?.(path),
     });
 
     handle.current = mounted;
 
     if (everything.current !== undefined) mounted.within(everything.current);
     mounted.search(latest.current.query);
-    mounted.only(latest.current.only);
-    mounted.mark(latest.current.marks ?? []);
     revealed.current = latest.current.file;
     mounted.reveal(latest.current.file, { focus: false });
 
@@ -233,7 +219,7 @@ function FileTreeBody({
       mounted.unmount();
       followed?.release();
     };
-  }, [module, following, reading === undefined]);
+  }, [module, following]);
 
   useEffect(() => {
     if (handle.current === undefined || revealed.current === file) return;
@@ -270,66 +256,44 @@ function FileTreeBody({
   useEffect(() => {
     handle.current?.search(query);
   }, [query]);
-  useEffect(() => {
-    handle.current?.only(only);
-  }, [only]);
-  useEffect(() => {
-    handle.current?.mark(marks ?? []);
-  }, [marks]);
 
   return (
-    <Fill
-      onKeyDown={(event) => {
-        if (event.key.toLowerCase() !== "f" || !(event.metaKey || event.ctrlKey)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        field.current?.focus();
-        field.current?.select();
-      }}
+    <FilesSearched
+      at={at}
+      query={query}
+      onQuery={setQuery}
+      placeholder={scope === SEARCH_SCOPE.OPENED ? "Search opened folders" : undefined}
     >
-      <search className="file-tree-search flex items-center gap-control-gap border-b border-border px-item-gap py-tight-gap">
-        <Fill>
-          <TreeSearch
-            field={field}
-            query={query}
-            scope={scope}
-            floating={floating}
-            onQuery={setQuery}
-          />
-        </Fill>
-      </search>
-      {reading === undefined ? (
-        <FileTreeStage
-          module={module}
-          missed={loaded.isError}
-          host={host}
-          standing={standing}
-          onRetry={() => handle.current?.relist()}
-          onRetryBundle={retryBundle}
-        />
-      ) : (
-        <FileTreeRowsSkeleton rows={reading} />
-      )}
-    </Fill>
+      <FileTreeStage
+        module={module}
+        missed={loaded.isError}
+        host={host}
+        standing={standing}
+        onRetry={() => handle.current?.relist()}
+        onRetryBundle={retryBundle}
+      />
+    </FilesSearched>
   );
 }
 
-export function FileTreePane({
+export interface FilesPaneFrame {
+  readonly label?: string;
+  readonly over?: PaneOver | undefined;
+  readonly narrow?: boolean;
+  readonly pane?: React.Ref<HTMLElement> | undefined;
+  readonly width?: number | undefined;
+  readonly edge?: ResizeEdgeHandle | undefined;
+}
+
+export function FilesPane({
   label = "Files",
   over,
   narrow = false,
   pane,
   width,
   edge,
-  ...tree
-}: FileTreeBodyProps & {
-  label?: string;
-  over?: PaneOver | undefined;
-  narrow?: boolean;
-  pane?: React.Ref<HTMLElement> | undefined;
-  width?: number | undefined;
-  edge?: ResizeEdgeHandle | undefined;
-}): React.JSX.Element {
+  body,
+}: FilesPaneFrame & { body: (at: FilesPaneAt) => ReactNode }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
   const phone = usePhoneRoom();
 
@@ -347,7 +311,7 @@ export function FileTreePane({
           phone ? OVER_PANE_WIDTH.FULL : narrow ? OVER_PANE_WIDTH.SHEET : OVER_PANE_WIDTH.COLUMN
         }
       >
-        <FileTreeBody {...tree} field={field} floating />
+        {body({ field, floating: true })}
       </OverPane>
     );
   }
@@ -363,7 +327,20 @@ export function FileTreePane({
       onPin={undefined}
     >
       {edge === undefined ? null : <ResizeEdge edge={edge} />}
-      <FileTreeBody {...tree} field={field} floating={false} />
+      {body({ field, floating: false })}
     </PanePin>
   );
+}
+
+export function FileTreePane({
+  file,
+  listFolder,
+  followFolders,
+  readWhole,
+  onOpen,
+  ...frame
+}: FilesPaneFrame & FileTreeBodyProps): React.JSX.Element {
+  const tree = { file, listFolder, followFolders, readWhole, onOpen };
+
+  return <FilesPane {...frame} body={(at) => <FileTreeBody {...tree} at={at} />} />;
 }

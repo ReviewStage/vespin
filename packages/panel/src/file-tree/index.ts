@@ -1,12 +1,6 @@
-import {
-  createFileTreeIconResolver,
-  FileTree,
-  type FileTreeRowDecorationRenderer,
-  getBuiltInSpriteSheet,
-} from "@pierre/trees";
+import { createFileTreeIconResolver, FileTree, getBuiltInSpriteSheet } from "@pierre/trees";
 import { REPLAY_LEFT_OUT } from "@repo/ui/session-replay-marks";
 import {
-  type FileMark,
   type FileTreeHandle,
   type FileTreeModule,
   type FileTreeProps,
@@ -24,7 +18,7 @@ import {
   repositoryPath,
   treePath,
 } from "./folder-browser.js";
-import { dress, pressedToggle, rowDecoration } from "./row-marks.js";
+import { dress } from "./tree-sheet.js";
 
 const ROW = {
   TYPE: "item",
@@ -42,8 +36,6 @@ const FILE_ICON = {
   DEFAULT_TYPE: "default",
 } as const;
 
-const VIEWED_KEY = "v";
-
 function pressedRow(event: Event): HTMLElement | undefined {
   return event
     .composedPath()
@@ -58,16 +50,11 @@ interface View {
   readonly frame: HTMLElement;
 }
 
-function viewOf(
-  paths: readonly string[],
-  expansion: "open" | "closed",
-  decorate: FileTreeRowDecorationRenderer,
-): View {
+function viewOf(paths: readonly string[]): View {
   const tree = new FileTree({
     ...TREE_LOOK,
     paths,
-    initialExpansion: expansion,
-    renderRowDecoration: decorate,
+    initialExpansion: "closed",
   });
 
   const frame = document.createElement("div");
@@ -124,14 +111,10 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
   let browse: View | undefined;
   let browser: FolderBrowser | undefined;
   let unheard: (() => void) | undefined;
-  let shown: View | undefined;
-  let only: readonly string[] | undefined;
   let whole: View | undefined;
   let everything: readonly string[] | undefined;
   let query = "";
   let marked: string | undefined;
-  let marks: readonly FileMark[] = [];
-  let markOf = new Map<string, FileMark>();
   let taken = false;
   let waiting: { path: string; options: RevealOptions } | undefined;
   let listing = false;
@@ -144,27 +127,17 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     props.onStanding(standing);
   };
 
-  const decorate: FileTreeRowDecorationRenderer = ({ item }) =>
-    item.kind === "file" ? rowDecoration(markOf.get(repositoryPath(item.path))) : null;
-
   const standing = (): View | undefined => {
     if (browse === undefined) return undefined;
 
-    if (only !== undefined) {
-      shown ??= framed(viewOf(only, "open", decorate));
-
-      return shown;
-    }
-
     if (query.trim() === "" || everything === undefined) return browse;
-    whole ??= framed(viewOf(everything, "closed", decorate));
+    whole ??= framed(viewOf(everything));
 
     return whole;
   };
 
   const framed = (view: View): View => {
     if (marked !== undefined) markAlone(view.tree, marked, false);
-    view.tree.setGitStatus(marks);
     host.append(view.frame);
     dress(view.tree);
 
@@ -178,7 +151,7 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     view.tree.setSearch(query === "" ? null : query);
     const matchless = query.trim() !== "" && view.tree.getSearchMatchingPaths().length === 0;
 
-    for (const each of [browse, shown, whole]) {
+    for (const each of [browse, whole]) {
       if (each !== undefined) each.frame.hidden = each !== view || matchless;
     }
 
@@ -186,8 +159,7 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
   };
 
   const draw = () => {
-    browse = viewOf([], "closed", decorate);
-    browse.tree.setGitStatus(marks);
+    browse = viewOf([]);
     host.replaceChildren(browse.frame);
     dress(browse.tree);
     const tree = browse.tree;
@@ -215,9 +187,8 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     browser?.dispose();
     browser = undefined;
 
-    for (const view of [browse, shown, whole]) view?.tree.cleanUp();
+    for (const view of [browse, whole]) view?.tree.cleanUp();
     browse = undefined;
-    shown = undefined;
     whole = undefined;
     cut = false;
     waiting = marked === undefined ? undefined : { path: marked, options: { focus: false } };
@@ -252,45 +223,14 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     props.onOpen(repositoryPath(path), apart);
   };
 
-  const onToggle = (event: MouseEvent) => {
-    const path = pressedToggle(event);
-
-    if (path === undefined || props.onViewed === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (event.type === "click") props.onViewed(repositoryPath(path));
-  };
-
   const onKey = (event: KeyboardEvent) => {
     const path = standing()?.tree.getFocusedPath() ?? null;
 
     if (path === null || path.endsWith("/")) return;
 
-    if (event.key === "Enter")
-      return props.onOpen(repositoryPath(path), event.metaKey || event.ctrlKey);
-
-    const plain =
-      !event.isComposing && !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey);
-
-    const toggles = markOf.get(repositoryPath(path))?.viewed !== undefined;
-
-    if (
-      !plain ||
-      event.key.toLowerCase() !== VIEWED_KEY ||
-      !toggles ||
-      props.onViewed === undefined
-    ) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    props.onViewed(repositoryPath(path));
+    if (event.key === "Enter") props.onOpen(repositoryPath(path), event.metaKey || event.ctrlKey);
   };
 
-  host.addEventListener("mousedown", onToggle, true);
-  host.addEventListener("click", onToggle, true);
   host.addEventListener("click", onClick);
   host.addEventListener("keydown", onKey);
   list();
@@ -299,7 +239,7 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     reveal: (path, options) => {
       marked = path;
 
-      for (const view of [shown, whole]) if (view !== undefined) markAlone(view.tree, path, false);
+      if (whole !== undefined) markAlone(whole.tree, path, false);
 
       if (browser === undefined) waiting = { path, options };
       else browser.reveal(path, options).catch(() => undefined);
@@ -308,30 +248,12 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
       query = asked;
       present();
     },
-    only: (paths) => {
-      shown?.tree.cleanUp();
-      shown?.frame.remove();
-      shown = undefined;
-      only = paths;
-      present();
-    },
     within: (entries) => {
       whole?.tree.cleanUp();
       whole?.frame.remove();
       whole = undefined;
       everything = entries.map((entry) => treePath(entry.name, entry.folder));
       present();
-    },
-    mark: (asked) => {
-      marks = asked;
-      markOf = new Map(asked.map((mark) => [mark.path, mark]));
-
-      for (const view of [browse, shown, whole]) {
-        if (view === undefined) continue;
-        view.tree.setGitStatus(marks);
-        view.tree.setComposition(view.tree.getComposition());
-        dress(view.tree);
-      }
     },
     listed: (path, listed) => {
       if (browser === undefined) {
@@ -358,14 +280,12 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     },
     unmount: () => {
       taken = true;
-      host.removeEventListener("mousedown", onToggle, true);
-      host.removeEventListener("click", onToggle, true);
       host.removeEventListener("click", onClick);
       host.removeEventListener("keydown", onKey);
       unheard?.();
       browser?.dispose();
 
-      for (const view of [browse, shown, whole]) view?.tree.cleanUp();
+      for (const view of [browse, whole]) view?.tree.cleanUp();
     },
   };
 }

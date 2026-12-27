@@ -1,7 +1,6 @@
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
-  type ChangedFileStatus,
   DIFF_SIDE,
   type DiffSide,
   PATCH_OMITTED,
@@ -32,13 +31,6 @@ import {
   type DiffFileTexts,
   type DiffSelection,
 } from "../diff-view/contract.js";
-import {
-  FILE_MARK,
-  type FileMark,
-  type FileMarkStatus,
-  type FolderEntry,
-  type ReadFolder,
-} from "../file-tree/contract.js";
 
 export const EXPANSION_REFUSAL = {
   NOT_TEXT: "not-text",
@@ -60,13 +52,6 @@ export const DIFF_LOAD_REFUSED_WORDS = {
   [EXPANSION_REFUSAL.CHANGED]: "Cannot load its diff: it changed since these changes were read.",
   [EXPANSION_REFUSAL.UNAVAILABLE]: "Cannot load its diff just now.",
 } as const satisfies Record<ExpansionRefusal, string>;
-
-const STATUS_MARK = {
-  [CHANGED_FILE_STATUS.ADDED]: FILE_MARK.ADDED,
-  [CHANGED_FILE_STATUS.MODIFIED]: FILE_MARK.MODIFIED,
-  [CHANGED_FILE_STATUS.DELETED]: FILE_MARK.DELETED,
-  [CHANGED_FILE_STATUS.RENAMED]: FILE_MARK.RENAMED,
-} as const satisfies Record<ChangedFileStatus, FileMarkStatus>;
 
 const NO_SIDE = "/dev/null";
 
@@ -270,49 +255,50 @@ export function threadsOn(
   return { placed: placed.map(sided), above: above.map(sided) };
 }
 
-export function changeMarks(
-  files: readonly AgentChangedFile[],
-  beside: {
-    readonly threads?: readonly ReviewThread[] | undefined;
-    readonly viewed?: ((path: string) => boolean) | undefined;
-  } = {},
-): readonly FileMark[] {
-  const threads = new Map<string, number>();
+export const CHANGED_NODE = { FILE: "file", FOLDER: "folder" } as const;
 
-  for (const thread of beside.threads ?? []) {
-    threads.set(thread.path, (threads.get(thread.path) ?? 0) + 1);
-  }
+export type ChangedNode =
+  | {
+      readonly kind: typeof CHANGED_NODE.FILE;
+      readonly name: string;
+      readonly file: AgentChangedFile;
+    }
+  | {
+      readonly kind: typeof CHANGED_NODE.FOLDER;
+      readonly name: string;
+      readonly path: string;
+      readonly children: readonly ChangedNode[];
+    };
 
-  return files.map((file) => ({
-    path: file.path,
-    status: STATUS_MARK[file.status],
-    lines: { additions: file.additions, deletions: file.deletions },
-    threads: threads.get(file.path) ?? 0,
-    viewed: beside.viewed?.(file.path),
-  }));
+function folderNode(name: string, path: string, children: readonly ChangedNode[]): ChangedNode {
+  const [lone, ...others] = children;
+
+  return lone?.kind === CHANGED_NODE.FOLDER && others.length === 0
+    ? { ...lone, name: `${name}/${lone.name}` }
+    : { kind: CHANGED_NODE.FOLDER, name, path, children };
 }
 
-export function changedFolders(paths: readonly string[]): ReadFolder {
-  const folders = new Map<string, Map<string, boolean>>();
+export function changedTree(
+  files: readonly AgentChangedFile[],
+  within = "",
+): readonly ChangedNode[] {
+  const steps = new Map<string, AgentChangedFile[]>();
 
-  for (const path of paths) {
-    const segments = path.split("/");
-    segments.forEach((name, at) => {
-      const folder = segments.slice(0, at).join("/");
-      const entries = folders.get(folder) ?? new Map<string, boolean>();
-      folders.set(folder, entries);
-      entries.set(name, entries.get(name) === true || at < segments.length - 1);
-    });
+  for (const file of files) {
+    const rest = file.path.slice(within.length);
+    const step = rest.slice(0, rest.indexOf("/") + 1) || rest;
+    steps.set(step, [...(steps.get(step) ?? []), file]);
   }
 
-  return (path) => {
-    const entries: FolderEntry[] = [...(folders.get(path) ?? [])].map(([name, folder]) => ({
-      name,
-      folder,
-    }));
+  return [...steps].flatMap(([step, held]): readonly ChangedNode[] => {
+    if (!step.endsWith("/")) {
+      return held.map((file) => ({ kind: CHANGED_NODE.FILE, name: step, file }));
+    }
 
-    return Promise.resolve({ entries, truncated: false });
-  };
+    const path = `${within}${step}`;
+
+    return [folderNode(step.slice(0, -1), path, changedTree(held, path))];
+  });
 }
 
 function filePatch(file: AgentChangedFile): string | undefined {

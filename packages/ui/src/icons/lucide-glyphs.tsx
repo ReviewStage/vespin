@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
@@ -135,6 +136,8 @@ export const CheckWithMeIcon = lucideGlyph(UserCheck, "ui-glyph");
 export const BalancedStyleIcon = lucideGlyph(Scale, "ui-glyph");
 
 export const AutonomousStyleIcon = lucideGlyph(Zap, "ui-glyph");
+
+export const UncheckedIcon = lucideGlyph(Circle, "ui-glyph");
 
 export const CircleCheckIcon = lucideGlyph(CircleCheck, "ui-glyph");
 
