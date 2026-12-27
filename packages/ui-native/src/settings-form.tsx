@@ -616,6 +616,7 @@ export function StepperRow({
   step,
   min,
   max,
+  disabled: off = false,
   onChange,
 }: {
   readonly label: string;
@@ -623,6 +624,7 @@ export function StepperRow({
   readonly step: number;
   readonly min: number;
   readonly max: number;
+  readonly disabled?: boolean | undefined;
   readonly onChange: (value: number) => void;
 }) {
   const colors = useColors();
@@ -639,6 +641,7 @@ export function StepperRow({
         listRowBackground(colors.RAISED),
         foregroundStyle(colors.TEXT),
         monospacedDigit(),
+        disabled(off),
       ]}
     />
   );

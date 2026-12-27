@@ -80,6 +80,7 @@ export function UsageCap({ plan }: { readonly plan: SubscriptionKeySummary }) {
               <StepperRow
                 label={`${CREDENTIAL_WORDS.STOP_AT} ${percentWords(percent)}`}
                 value={percent}
+                disabled={save.running}
                 step={STEP_PERCENT}
                 min={PLAN_STOP_AT.MIN_PERCENT}
                 max={PLAN_STOP_AT.MAX_PERCENT}

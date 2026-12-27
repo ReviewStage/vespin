@@ -33,14 +33,14 @@ export function useResetCreditSpend(): ResetCreditSpend {
   const write = useWrite();
   const workspaceId = useTasksWorkspace()?.id;
   const [asked, setAsked] = useState<AskedSpend | undefined>(undefined);
-  const [spending, setSpending] = useState<string | undefined>(undefined);
+  const [spending, setSpending] = useState<ReadonlySet<string>>(new Set());
 
   const spend = ({ subscriptionId, idempotencyKey }: AskedSpend) =>
     workspaceId === undefined
       ? undefined
       : void write(
           () => {
-            setSpending(subscriptionId);
+            setSpending((ids) => new Set([...ids, subscriptionId]));
 
             return Promise.resolve(
               acts[ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]({
@@ -48,7 +48,9 @@ export function useResetCreditSpend(): ResetCreditSpend {
                 idempotencyKey,
                 workspaceId,
               }),
-            ).finally(() => setSpending(undefined));
+            ).finally(() =>
+              setSpending((ids) => new Set([...ids].filter((id) => id !== subscriptionId))),
+            );
           },
           {
             refused: (answer) =>
@@ -82,7 +84,7 @@ export function useResetCreditSpend(): ResetCreditSpend {
   const offer = (plan: SubscriptionKeySummary | undefined): UsageLimitReset | undefined =>
     offersResetCredit(plan)
       ? {
-          busy: spending === plan.id,
+          busy: spending.has(plan.id),
           use: () =>
             setAsked({
               subscriptionId: plan.id,
