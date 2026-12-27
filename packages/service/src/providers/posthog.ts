@@ -50,6 +50,7 @@ type PosthogPropertyValue =
   | readonly PosthogSurveyQuestion[];
 
 export interface PosthogBatchItem {
+  uuid?: string;
   event: string;
   distinct_id: string;
   timestamp: string;
