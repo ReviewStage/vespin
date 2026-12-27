@@ -147,13 +147,14 @@ overrides:
   "hono@<4.13.28": 4.13.28
   "inline-style-parser@<0.2.11": 0.2.11
   "kysely@>=0.29.0 <0.29.7": 0.29.10
-  "node-forge@<1.4.5": 1.4.5
+  "node-forge@<1.4.6": 1.4.6
   "node-gyp>undici": 6.29.2
   "parse5@>=8.0.0 <8.1.1": 8.1.1
   "plist>@xmldom/xmldom@<0.8.15": 0.8.15
   "preact-render-to-string@>=6.0.0 <6.8.1": 6.8.4
   "qs@>=6.16.0 <6.16.2": 6.16.3
-  "seroval@>=1.9.0 <1.9.9": 1.9.9
+  "seroval@>=1.9.0 <1.9.10": 1.9.10
+  "seroval-plugins@>=1.9.0 <1.9.3": 1.9.3
   "smol-toml@<1.9.0": 1.9.1
   "source-map-js@>=1.0.0 <1.2.2": 1.2.2
   "srvx@>=1.0.0 <1.0.9": 1.0.11
