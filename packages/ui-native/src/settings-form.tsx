@@ -28,7 +28,6 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
-  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowSeparator,
@@ -1672,39 +1671,47 @@ export function ConnectionBody({
       ]
     : [ink];
 
+  const words = (
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
+      modifiers={
+        fillsWords ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })] : []
+      }
+    >
+      <Text modifiers={nameLook}>{name}</Text>
+      {lines.map((line) =>
+        line.problem === true ? (
+          <ProblemLine key={line.text} text={line.text} />
+        ) : (
+          <Text
+            key={line.text}
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {line.text}
+          </Text>
+        ),
+      )}
+    </VStack>
+  );
+
   return (
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
       {lead}
-      <WordsAndEnd
-        words={
-          <VStack
-            alignment="leading"
-            spacing={SPACE.S1}
-            modifiers={fillsWords ? [layoutPriority(1)] : []}
-          >
-            <Text modifiers={nameLook}>{name}</Text>
-            {lines.map((line) =>
-              line.problem === true ? (
-                <ProblemLine key={line.text} text={line.text} />
-              ) : (
-                <Text
-                  key={line.text}
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                  ]}
-                >
-                  {line.text}
-                </Text>
-              ),
-            )}
-          </VStack>
-        }
-        end={end}
-      />
+      {fillsWords ? (
+        <>
+          {words}
+          {end}
+        </>
+      ) : (
+        <WordsAndEnd words={words} end={end} />
+      )}
     </HStack>
   );
 }
