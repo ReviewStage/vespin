@@ -13,12 +13,14 @@ import {
 } from "@repo/features/manager-members-view";
 import { readerFirst } from "@repo/features/member-order";
 import { agentName } from "@repo/features/model-label";
+import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   ConfirmAsk,
+  EmptyState,
   FailedReadRow,
   FOOTER_TONE,
   GLYPH,
@@ -33,11 +35,13 @@ import {
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { useManagerMachines } from "../agents/use-manager-machines.js";
 import { type ManagerMembers, useManagerMembers } from "../agents/use-manager-members.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useMemberPictures } from "../member-pictures.js";
+import { useWorkspaceMark } from "../workspace-switcher.js";
 import { PushedBar } from "./manager-sheets.js";
 
 const WORDS = MANAGER_SHARING_WORDS;
@@ -148,6 +152,8 @@ function SharedWith({
   const [heirId, setHeirId] = useState<string | undefined>(undefined);
   const { agent, isPrivate, members, people, addable, workspace } = sharing;
   const { readerId } = read;
+  const pictureOf = useMemberPictures(workspace.id);
+  const markOf = useWorkspaceMark();
   const title = agentName(agent);
   const ownsManager = members.some(({ owner, userId }) => owner && userId === readerId);
   const nextOwner = readerId === undefined ? undefined : managerHeir(members, readerId);
@@ -193,7 +199,7 @@ function SharedWith({
             <MenuRow
               label={managerEveryoneWords(workspace.name)}
               symbol={GLYPH.PEOPLE}
-              workspace={workspace}
+              workspace={markOf(workspace)}
               detail={managerEveryoneCount(people.length)}
               acts={[{ label: WORDS.REMOVE, destructive: true, onPress: read.makePrivate }]}
             />
@@ -206,7 +212,7 @@ function SharedWith({
                 key={member.userId}
                 label={nameOf(member.userId)}
                 symbol={GLYPH.PERSON}
-                person={{ id: member.userId, picture: person?.pictureUrl }}
+                person={{ id: member.userId, picture: pictureOf(member.userId) }}
                 detail={member.userId === readerId ? FOLLOWING_WORDS.YOU : person?.email}
                 value={member.owner ? MANAGER_MEMBERS_WORDS.OWNER : undefined}
                 acts={actsOn(member)}
@@ -275,50 +281,86 @@ export function ManagerSharingScreen() {
   );
 }
 
+function AddablePeople({
+  read,
+  sharing,
+  query,
+}: {
+  readonly read: ManagerMembers;
+  readonly sharing: Sharing;
+  readonly query: string;
+}) {
+  const router = useRouter();
+  const { isPrivate, people, addable, workspace } = sharing;
+  const pictureOf = useMemberPictures(workspace.id);
+  const markOf = useWorkspaceMark();
+
+  const everyone = {
+    id: EVERYONE,
+    name: managerEveryoneWords(workspace.name),
+    workspace: markOf(workspace),
+    line: managerEveryoneCount(people.length),
+    disabled: false,
+  };
+
+  const tokens = searchTokens(query);
+
+  const found = [
+    ...(isPrivate && matchesTokens([everyone.name], tokens) ? [everyone] : []),
+    ...addable
+      .filter(({ name, email }) => matchesTokens([name, email], tokens))
+      .map(({ userId, name, email }) => ({
+        id: userId,
+        name,
+        picture: pictureOf(userId),
+        line: userId === read.readerId ? FOLLOWING_WORDS.YOU : email,
+        disabled: false,
+      })),
+  ];
+
+  if (found.length === 0) {
+    return <EmptyState title={FOLLOWING_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />;
+  }
+
+  return (
+    <SettingsForm privateContent>
+      <ListSection>
+        <PersonPickRows
+          options={found}
+          onPick={(id) => {
+            if (id === EVERYONE) read.makePublic();
+            else read.add(id);
+            router.back();
+          }}
+        />
+      </ListSection>
+    </SettingsForm>
+  );
+}
+
 export function AddManagerPeopleScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
-  const router = useRouter();
   const { read, sharing } = useSharing(agentId);
+  const [query, setQuery] = useState("");
 
   return (
     <>
-      <PushedBar title={WORDS.ADD} />
+      <Stack.Screen options={{ title: WORDS.ADD }}>
+        <Stack.SearchBar
+          placeholder={WORDS.SEARCH}
+          hideWhenScrolling={false}
+          onChangeText={(event) => setQuery(event.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery("")}
+        />
+      </Stack.Screen>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
-          {sharing === undefined ? (
+        {sharing === undefined ? (
+          <SettingsForm privateContent>
             <SharingUnread read={read} />
-          ) : (
-            <ListSection>
-              <PersonPickRows
-                options={[
-                  ...(sharing.isPrivate
-                    ? [
-                        {
-                          id: EVERYONE,
-                          name: managerEveryoneWords(sharing.workspace.name),
-                          workspace: sharing.workspace,
-                          line: managerEveryoneCount(sharing.people.length),
-                          disabled: false,
-                        },
-                      ]
-                    : []),
-                  ...sharing.addable.map(({ userId, name, email, pictureUrl }) => ({
-                    id: userId,
-                    name,
-                    picture: pictureUrl,
-                    line: userId === read.readerId ? FOLLOWING_WORDS.YOU : email,
-                    disabled: false,
-                  })),
-                ]}
-                onPick={(id) => {
-                  if (id === EVERYONE) read.makePublic();
-                  else read.add(id);
-                  router.back();
-                }}
-              />
-            </ListSection>
-          )}
-        </SettingsForm>
+          </SettingsForm>
+        ) : (
+          <AddablePeople read={read} sharing={sharing} query={query} />
+        )}
       </Screen>
     </>
   );

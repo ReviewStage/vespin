@@ -68,6 +68,7 @@ import { SheetBar } from "../sheet-bar.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { CLOUD, runsOnOptions, runsOnPicked, useModelPick } from "../tasks/use-start.js";
+import { useWorkspaceMark } from "../workspace-switcher.js";
 import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
@@ -203,6 +204,7 @@ function AccessSection({
   const members = useListedMembers(workspace.id);
   const held = useHeldMembers(workspace.id);
   const pictureOf = useMemberPictures(workspace.id);
+  const markOf = useWorkspaceMark();
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
 
   const pick = (id: string) => {
@@ -217,7 +219,7 @@ function AccessSection({
           {
             id: EVERYONE,
             label: managerEveryoneWords(workspace.name),
-            mark: <WorkspaceTile workspace={workspace} size={MARK_SIZE.FACE} />,
+            mark: <WorkspaceTile workspace={markOf(workspace)} size={MARK_SIZE.FACE} />,
           },
           ...members.map(({ userId, name, you }) => ({
             id: userId,

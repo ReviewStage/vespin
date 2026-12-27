@@ -36,6 +36,14 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: manager-sharing-add
+- tapOn: "Search people"
+- inputText: "charles"
+- extendedWaitUntil:
+    notVisible: "Everyone at .*"
+    timeout: 10000
+- assertVisible: "Charles Pan"
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-search
 - tapOn: "Charles Pan"
 - extendedWaitUntil:
     notVisible: "Everyone at .*"

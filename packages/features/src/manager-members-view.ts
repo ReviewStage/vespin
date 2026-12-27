@@ -66,6 +66,7 @@ export const MANAGER_SHARING_WORDS = {
   HEAD: "Sharing",
   ACCESS: "Access",
   ADD: "Add people",
+  SEARCH: "Search people",
   REMOVE: "Remove access",
   HAND_OVER: "Hand over",
   HANDING_OVER: "Handing over",
