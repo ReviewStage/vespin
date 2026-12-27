@@ -1,3 +1,4 @@
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { shortcutMatches } from "@repo/settings/shortcuts";
 import { ForwardIcon } from "@repo/ui/icons";
@@ -7,6 +8,7 @@ import { MessageAction } from "../ai-elements/message.js";
 import { overlayHoldsKeyboard } from "../app-commands.js";
 import { useLinkWorkspace } from "../copy-link-item.js";
 import type { MenuAction } from "../desktop/action-menu.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { ForwardDialog, type Forwarding } from "./forward-dialog.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
@@ -89,8 +91,10 @@ export function ForwardProvider({
 export function useForward(linked: LinkedMessageKey | undefined): (() => void) | undefined {
   const open = useContext(ForwardContext);
   const workspace = useLinkWorkspace();
+  const forwards = useFeatureFlag(FEATURE_FLAG.MESSAGE_FORWARDING) === true;
 
-  if (open === undefined || workspace === undefined || linked === undefined) return undefined;
+  if (!forwards || open === undefined || workspace === undefined || linked === undefined)
+    return undefined;
   const { agentId, messageId } = linked;
 
   return () => open({ linked: { agentId, messageId }, workspace });

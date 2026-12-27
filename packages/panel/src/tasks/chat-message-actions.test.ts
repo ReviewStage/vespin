@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import {
@@ -79,14 +82,18 @@ let copied: string[] = [];
 
 let leave: () => void = () => undefined;
 
+let flagsOff: () => void = () => undefined;
+
 beforeEach(() => {
   copied = [];
   leave = fakeAppPlatform({ ...QUIET_PANEL, ...copyingInto(copied) });
+  flagsOff = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MESSAGE_FORWARDING]));
 });
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   leave();
+  flagsOff();
   document.body.innerHTML = "";
 });
 
@@ -212,6 +219,16 @@ test("the right-click menu prints each item's key and offers reactions through A
   });
   expect(itemOf(menu, "Thumbs up")).toBeUndefined();
   expect(itemOf(menu, "Thumbs down")).toBeUndefined();
+});
+
+test("without the message-forwarding flag, neither the right-click menu nor the bar offers Forward", () => {
+  flagsOff();
+  draw(doorsOf());
+
+  expect(document.querySelector('[data-bar] button[aria-label="Forward"]')).toBeNull();
+  const menu = openMenu(MENU.RIGHT_CLICK);
+  expect(itemOf(menu, "Reply in thread")).toBeDefined();
+  expect(itemOf(menu, "Forward")).toBeUndefined();
 });
 
 test("the ⋯ menu prints the same keys and leaves Add reaction, Reply in thread, and Forward to the bar beside it", () => {

@@ -6,6 +6,7 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { type LinkedMessageKey, MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -16,8 +17,10 @@ import { MessageFrame } from "@repo/ui";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { type AnyAct, fakeActPort } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
@@ -78,13 +81,20 @@ const THREAD_MESSAGE = "5d0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
 const roots: Root[] = [];
 
+let flagsOff: () => void = () => undefined;
+
 beforeAll(async () => {
   installScrollIntoView();
   await loadMarkdown();
 });
 
+beforeEach(() => {
+  flagsOff = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MESSAGE_FORWARDING]));
+});
+
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
+  flagsOff();
   forgetToasts();
   document.body.innerHTML = "";
 });
@@ -262,6 +272,24 @@ test("F forwards the message under the pointer, and types an f in a field", asyn
   expect(dialog()?.textContent).toContain(WORDS);
   expect(buttonNamed(/^Forward$/u).disabled).toBe(true);
 });
+
+test.each([
+  { flag: "off", client: fixtureFlagClient() },
+  { flag: "not answered yet", client: undefined },
+])(
+  "with the message-forwarding flag $flag, a message has no Forward and F opens nothing",
+  async ({ client }) => {
+    flagsOff();
+
+    if (client !== undefined) flagsOff = installFlagClient(client);
+    await draw();
+    await hoverMessage();
+    await pressF();
+
+    expect(document.querySelector('button[aria-label="Forward"]')).toBeNull();
+    expect(dialog()).toBeNull();
+  },
+);
 
 test("a forward to a Manager sends the note, then the message's link alone on the last line", async () => {
   const sent = await draw();
