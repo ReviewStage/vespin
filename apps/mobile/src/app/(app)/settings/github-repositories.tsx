@@ -143,6 +143,8 @@ function RepositoriesPage({ workspace }: { readonly workspace: Workspace }) {
   const tokenShown = access === GITHUB_ACCESS.TOKEN;
   const failed = listing.failed || (tokenShown && tokens.failed);
   const reading = listing.answer === undefined || (tokenShown && !tokens.read);
+  const list = choice.lists[access];
+  const listed = !(failed || reading) || (tokenShown && tokens.read && list.rows.length > 0);
   const kept = useKeptWords(changed && !saving.running);
   const close = useCloseSheet(kept);
 
@@ -211,15 +213,16 @@ function RepositoriesPage({ workspace }: { readonly workspace: Workspace }) {
                 <LoadingRow words={REPOSITORY_CHOICE_WORDS.READING} />
               )}
             </ListSection>
-          ) : (
+          ) : null}
+          {listed ? (
             <ChecklistSection
-              list={choice.lists[access]}
+              list={list}
               query={query}
               refusal={saving.refusal}
               disabled={saving.running}
               onToggle={(names, checked) => choice.toggle(access, names, checked)}
             />
-          )}
+          ) : null}
         </SettingsForm>
       </Screen>
     </>

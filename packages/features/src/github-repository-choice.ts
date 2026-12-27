@@ -107,7 +107,7 @@ export function repositoryNames(fullName: string) {
   return { owner: fullName.slice(0, slash), name: fullName.slice(slash + 1) };
 }
 
-export interface ChoosableRepository {
+interface ChoosableRepository {
   readonly fullName: string;
   readonly private?: boolean | undefined;
   readonly disabled?: string | undefined;

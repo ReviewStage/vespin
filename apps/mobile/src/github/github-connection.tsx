@@ -78,7 +78,7 @@ export function useGitHubConnection(workspaceId: string): GitHubConnection {
   return { repositories, install, opening, refusal };
 }
 
-export function githubLines(
+function githubLines(
   listed: readonly string[],
   refusal: string | undefined,
 ): readonly ConnectionLine[] {
