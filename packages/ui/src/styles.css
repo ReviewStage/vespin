@@ -46,6 +46,7 @@
 @import "./components/error-state/error-state.css";
 @import "./components/note-line/note-line.css";
 @import "./components/number-input/number-input.css";
+@import "./components/live-status/live-status.css";
 @import "./face/glyphs.css";
 @import "./components/one-line/one-line.css";
 @import "./components/context-lines/context-lines.css";

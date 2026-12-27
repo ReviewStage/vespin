@@ -298,6 +298,7 @@ import {
   dockedPullRequests,
   finishedReplyLead,
   lineSender,
+  liveTurnWords,
   macOwnerOf,
   messageSender,
   providerOf,
@@ -2467,6 +2468,7 @@ function AgentTranscriptView({
   failedWith,
   working,
   phase = WORKING_PHASE.WORKING,
+  activity,
   approvals,
   turnId,
   startedAt,
@@ -2513,6 +2515,7 @@ function AgentTranscriptView({
   failedWith?: unknown;
   working: boolean;
   phase?: WorkingPhase;
+  activity?: string | undefined;
   approvals?: AgentApprovalsControl | undefined;
   turnId?: string | null | undefined;
   startedAt?: number | undefined;
@@ -2744,7 +2747,11 @@ function AgentTranscriptView({
           {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
-            <WorkingLine startedAt={startedAt} words={workingWords} />
+            <WorkingLine
+              startedAt={startedAt}
+              words={workingWords}
+              live={waitsOnYou ? undefined : activity}
+            />
           )}
           {limitNotice}
           {ended === undefined ? null : (
@@ -3360,6 +3367,7 @@ function AgentTabView({
                                 boot={bootFailed ? bootDrawn : undefined}
                                 starting={bootFailed ? undefined : bootDrawn}
                                 phase={standing.phase}
+                                activity={liveTurnWords(standing, lines)}
                                 turnId={standing.turnId ?? agent.turnId}
                                 startedAt={
                                   !counts

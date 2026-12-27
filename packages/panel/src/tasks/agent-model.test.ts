@@ -1,7 +1,7 @@
 import { AGENT_STATUS, type AgentTurn } from "@repo/features/agent-wire";
 import { TURN_STATUS } from "@repo/wire";
 import { describe, expect, it } from "vitest";
-import { tabTurnOf } from "./agent-model.js";
+import { liveTurnWords, tabTurnOf, WORKING_PHASE } from "./agent-model.js";
 
 describe("tabTurnOf", () => {
   const standingOf = (turn: Partial<AgentTurn>) =>
@@ -57,4 +57,14 @@ describe("tabTurnOf", () => {
       });
     },
   );
+});
+
+describe("liveTurnWords", () => {
+  const lines = [{}, { activity: "Reading the store" }, {}];
+
+  it("says the running reply's label, with a later message under it, only while the turn works", () => {
+    expect(liveTurnWords({ phase: WORKING_PHASE.WORKING }, lines)).toBe("Reading the store…");
+    expect(liveTurnWords({ phase: WORKING_PHASE.WORKING }, [{}])).toBeUndefined();
+    expect(liveTurnWords({ phase: WORKING_PHASE.STOPPING }, lines)).toBeUndefined();
+  });
 });

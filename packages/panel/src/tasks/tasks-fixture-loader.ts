@@ -7,6 +7,8 @@ import { Predicate } from "effect";
 import { useEffect, useState } from "react";
 import { fixtureMoved } from "./fixture-moves.js";
 
+type LiveActivityModule = typeof import("./live-activity-fixture.js");
+
 type TasksModule = typeof import("./tasks-fixture.js");
 
 type InboxModule = typeof import("@repo/host/fixture-inbox");
@@ -86,7 +88,12 @@ let loading: Promise<void> | undefined;
 
 let documentClient: QueryClient | undefined;
 
-function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule): TasksFixture {
+function laidOver(
+  tasks: TasksModule,
+  inbox: InboxModule,
+  livedIn: LivedInModule,
+  liveActivity: LiveActivityModule,
+): TasksFixture {
   const laid = new WeakMap<StagedList, { readonly profile: string; readonly view: StagedList }>();
 
   const chosen = new WeakMap<
@@ -104,6 +111,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     return next;
   };
 
+  const drawnView = (profile: string, view: StagedList): StagedList =>
+    liveActivity.liveActivityTasksView(chosenView(livedIn.livedInTasksView(profile, view)));
+
   const unstagedTasksView: TasksFixture["fixtureTasksView"] = (run) => {
     const view = tasks.fixtureTasksView(run);
 
@@ -111,13 +121,13 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     const kept = laid.get(view);
 
     if (kept?.profile === run.profile) {
-      return chosenView(livedIn.livedInTasksView(run.profile, kept.view));
+      return drawnView(run.profile, kept.view);
     }
 
     const staged = inbox.inboxTasksView(run.profile, view);
     laid.set(view, { profile: run.profile, view: staged });
 
-    return chosenView(livedIn.livedInTasksView(run.profile, staged));
+    return drawnView(run.profile, staged);
   };
 
   const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
@@ -167,18 +177,20 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
       return staged ?? tasks.fixtureActAnswer(run, kind, payload);
     },
     fixtureAppState: (state) =>
-      applyFixtureStage(
-        inbox.threadMarksAppState(
-          inbox.inboxReadMarksAppState(
-            livedIn.livedInAppState(
-              inbox.managerChatThreadsAppState(
-                inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
-                NO_LANDINGS,
+      liveActivity.liveActivityAppState(
+        applyFixtureStage(
+          inbox.threadMarksAppState(
+            inbox.inboxReadMarksAppState(
+              livedIn.livedInAppState(
+                inbox.managerChatThreadsAppState(
+                  inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+                  NO_LANDINGS,
+                ),
               ),
+              readMarks,
             ),
-            readMarks,
+            threadMarks,
           ),
-          threadMarks,
         ),
       ),
     fixtureReader: (run) => livedIn.livedInReader(run.profile) ?? inbox.inboxReader(run.profile),
@@ -190,9 +202,10 @@ export function loadTasksFixture(): Promise<void> {
     import("./tasks-fixture.js"),
     import("@repo/host/fixture-inbox"),
     import("./lived-in-fixture.js"),
+    import("./live-activity-fixture.js"),
   ]).then(
-    ([tasks, inbox, livedIn]) => {
-      landed = laidOver(tasks, inbox, livedIn);
+    ([tasks, inbox, livedIn, liveActivity]) => {
+      landed = laidOver(tasks, inbox, livedIn, liveActivity);
     },
     () => undefined,
   );
