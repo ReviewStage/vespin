@@ -1,15 +1,18 @@
-import { SELECTION_WORDS, selectedWords } from "@repo/features/words";
 import { useId } from "react";
 import { Button } from "../button/button.js";
 import { CARD_CORNER, CARD_LOOK, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import { Menu, type MenuAction, useMenu } from "../menu/menu.js";
+import { selectedWords } from "./selected-words.js";
 import { useSelectionKeys } from "./selection-keys.js";
+
+const CLEAR = "Clear";
+
+const CLEAR_SELECTION = "Clear selection";
 
 export type SelectionAct = {
   readonly label: string;
   readonly icon?: React.JSX.Element;
   readonly danger?: boolean | undefined;
-  readonly replayUnmasked?: boolean | undefined;
 } & (
   | { readonly onAct: () => void; readonly menu?: undefined }
   | { readonly menu: readonly (readonly MenuAction[])[]; readonly onAct?: undefined }
@@ -30,13 +33,7 @@ function MenuAct({
         {act.label}
       </Button>
       {drop.drawn === undefined ? null : (
-        <Menu
-          label={act.label}
-          menu={drop.drawn}
-          groups={menu}
-          onClose={drop.close}
-          replayUnmasked={act.replayUnmasked}
-        />
+        <Menu label={act.label} menu={drop.drawn} groups={menu} onClose={drop.close} />
       )}
     </>
   );
@@ -86,8 +83,8 @@ export function SelectionBar({
           ),
         )}
       </div>
-      <Button roving label={SELECTION_WORDS.CLEAR_SELECTION} onClick={onClear}>
-        {SELECTION_WORDS.CLEAR}
+      <Button roving label={CLEAR_SELECTION} onClick={onClear}>
+        {CLEAR}
       </Button>
     </Card>
   );

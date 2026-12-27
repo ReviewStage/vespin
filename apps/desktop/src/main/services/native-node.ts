@@ -20,17 +20,12 @@ const readMicrophoneStatusWord = Schema.decodeUnknownSync(
   Schema.Literals(Object.values(MICROPHONE_STATUS)),
 );
 
-interface NativeNodeCapabilities {
-  openExternal: (url: string) => Promise<void>;
-}
-
 interface NativeNodeDependencies {
   config: DesktopConfig;
   state: AppStateStore;
 }
 
 export interface NativeNode extends DesktopService {
-  readonly capabilities: NativeNodeCapabilities;
   refreshMicrophoneStatus: () => MicrophoneStatus;
   requestMicrophone: () => Promise<MicrophoneStatus>;
   watchMicrophoneUntilActive: (onGranted: () => void) => void;
@@ -89,9 +84,6 @@ export function createNativeNode(dependencies: NativeNodeDependencies): NativeNo
 
   return {
     name: "native",
-    capabilities: {
-      openExternal: config.openExternal,
-    },
     refreshMicrophoneStatus,
     requestMicrophone: async () => {
       if (config.platform !== "darwin") return MICROPHONE_STATUS.GRANTED;

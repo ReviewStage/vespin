@@ -1,4 +1,4 @@
-import { STATUS_TONE, type StatusTone } from "./status-tone.js";
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import {
   TASK_PRIORITY,
   TASK_RELATION_KIND,

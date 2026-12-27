@@ -33,6 +33,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { landNativeTurnHandedValue } from "../agents/coder-host/turn-message.js";
 import { EXCESS_KEYS } from "../core.js";
+import { pastCredentialFolder } from "./credential-folder.js";
 
 const AGENT_TAG = "agentId";
 
@@ -40,7 +41,14 @@ const KILLED_EXIT = 143;
 
 const NOT_FOUND = 404;
 
+const TOO_MANY_REQUESTS = 429;
+
 const READ_FAILED = 500;
+
+interface FailedCreates {
+  remaining: number;
+  retryAfterSeconds?: number;
+}
 
 export interface FakeSandbox {
   readonly name: string;
@@ -90,7 +98,7 @@ type Hooks = {
 };
 
 function commandView(command: MemoryCommand): FakeCommand {
-  const { ask } = command;
+  const ask = pastCredentialFolder(command.ask);
 
   return {
     id: command.id,
@@ -112,11 +120,13 @@ function commandView(command: MemoryCommand): FakeCommand {
 }
 
 function runView(command: MemoryCommand): FakeRun {
+  const ask = pastCredentialFolder(command.ask);
+
   return {
     session: command.running,
-    command: command.ask.command,
-    args: command.ask.args,
-    env: command.ask.env ?? {},
+    command: ask.command,
+    args: ask.args,
+    env: ask.env ?? {},
   };
 }
 
@@ -132,9 +142,10 @@ export function runnerSandboxApi(
   > = {},
 ) {
   const hooks: Hooks = {};
-  const failCreate = { remaining: 0 };
+  const failCreate: FailedCreates = { remaining: 0 };
   const failWrite = { remaining: 0, status: 409, message: "machine is stopped; start it first" };
   const unreadable = new Set<string>();
+  const wedged = new Set<string>();
   const failStart = { remaining: 0, status: 502 };
   const commands: FakeCommand[] = [];
   const runs: FakeRun[] = [];
@@ -144,6 +155,14 @@ export function runnerSandboxApi(
     refuse: (call, name, ask) => {
       if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
         failCreate.remaining -= 1;
+
+        if (failCreate.retryAfterSeconds !== undefined) {
+          return {
+            status: TOO_MANY_REQUESTS,
+            message: "the start limit is reached",
+            retryAfterSeconds: failCreate.retryAfterSeconds,
+          };
+        }
 
         return { status: NOT_FOUND, message: "the create was refused" };
       }
@@ -157,6 +176,8 @@ export function runnerSandboxApi(
       if (call === MEMORY_CALL.GET && unreadable.has(name)) {
         return { status: READ_FAILED, message: "the read failed" };
       }
+
+      if (wedged.has(name)) return { status: READ_FAILED, message: "the instance is evacuating" };
 
       if (call === MEMORY_CALL.START && failStart.remaining > 0 && ask !== undefined) {
         failStart.remaining -= 1;
@@ -182,7 +203,7 @@ export function runnerSandboxApi(
       return undefined;
     },
     run: async (command) => {
-      const { ask } = command;
+      const ask = pastCredentialFolder(command.ask);
       runs.push(runView(command));
       await hooks.onRun?.(ask.env ?? {}, ask.command, ask.args);
 
@@ -252,6 +273,7 @@ export function runnerSandboxApi(
     failCreate,
     failWrite,
     unreadable,
+    wedged,
     exit,
     idleStop,
     hooks,

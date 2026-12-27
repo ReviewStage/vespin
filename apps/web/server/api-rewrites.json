@@ -235,10 +235,6 @@
     "dest": "/api/default.js?route=maintenance/red-pull-requests"
   },
   {
-    "src": "/api/maintenance/transcript-secret-scrub",
-    "dest": "/api/default.js?route=maintenance/transcript-secret-scrub"
-  },
-  {
     "src": "/api/maintenance/workspace-drives",
     "dest": "/api/default.js?route=maintenance/workspace-drives"
   },
@@ -279,6 +275,10 @@
     "dest": "/api/default.js?route=workspaces/logo"
   },
   {
+    "src": "/api/feedback",
+    "dest": "/api/feedback.js?route=feedback"
+  },
+  {
     "src": "/api/maintenance/reconcile",
     "dest": "/api/maintenance-reconcile.js?route=maintenance/reconcile"
   },
@@ -315,14 +315,6 @@
     "dest": "/api/browser/live.js"
   },
   {
-    "src": "/api/feedback",
-    "dest": "/api/feedback"
-  },
-  {
-    "src": "/api/feedback\\.mjs",
-    "dest": "/api/feedback.mjs"
-  },
-  {
     "src": "/api/live/socket",
     "dest": "/api/live/socket"
   },
@@ -337,14 +329,6 @@
   {
     "src": "/api/previews/socket\\.js",
     "dest": "/api/previews/socket.js"
-  },
-  {
-    "src": "/api/terminal/sessions",
-    "dest": "/api/terminal/sessions"
-  },
-  {
-    "src": "/api/terminal/sessions\\.js",
-    "dest": "/api/terminal/sessions.js"
   },
   {
     "src": "/api/terminal/tunnels",

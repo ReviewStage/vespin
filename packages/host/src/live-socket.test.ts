@@ -31,6 +31,7 @@ const scriptedSocket = Effect.gen(function* () {
   const arrivals = yield* Queue.unbounded<TerminalSocketArrival, Cause.Done>();
   const asked = yield* Queue.unbounded<LiveSocketAsk>();
   const read = yield* Deferred.make<void>();
+  const closed = yield* Deferred.make<void>();
   const state = { closed: false };
 
   const opening: TerminalSocketOpening = {
@@ -54,10 +55,19 @@ const scriptedSocket = Effect.gen(function* () {
     opening,
     state,
     reading: Deferred.await(read),
+    closed: Deferred.await(closed),
     asked: Queue.take(asked),
     answer: (id: number, status: number, body: string) =>
       Queue.offer(arrivals, { text: JSON.stringify({ id, status, body }) }),
-    closing: Effect.andThen(Queue.offer(arrivals, { close: 1000 }), Queue.end(arrivals)),
+    closing: Effect.andThen(
+      Effect.andThen(
+        Effect.sync(() => {
+          state.closed = true;
+        }),
+        Deferred.succeed(closed, undefined),
+      ),
+      Effect.andThen(Queue.offer(arrivals, { close: 1000 }), Queue.end(arrivals)),
+    ),
   };
 });
 
@@ -73,14 +83,7 @@ const scriptedRelay = Effect.gen(function* () {
       addresses.push(`${url} ${headers.authorization ?? ""}`);
       yield* gate.await;
       const scripted = yield* scriptedSocket;
-      yield* Effect.addFinalizer(() =>
-        Effect.andThen(
-          Effect.sync(() => {
-            scripted.state.closed = true;
-          }),
-          scripted.closing,
-        ),
-      );
+      yield* Effect.addFinalizer(() => scripted.closing);
       yield* Queue.offer(opened, scripted);
 
       return scripted.opening;
@@ -203,6 +206,7 @@ it.effect(
 
         expect(first.state.closed).toBe(false);
         yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(15)));
+        yield* first.closed;
         expect(first.state.closed, "the rotated socket is closed once drained").toBe(true);
 
         yield* TestClock.adjust("800 seconds");

@@ -1,10 +1,9 @@
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { BROWSER_LIVE } from "@repo/features/browser-live-wire";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
-import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
 import { BASE_SNAPSHOT_BUILD } from "@repo/service/agents/base-snapshot-build-bounds";
-import { AGENT_WAKEUP } from "@repo/service/agents/coder-host/agent-wakeup-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
@@ -39,6 +38,7 @@ function routeKeyOf(path: string): string {
 
 const FUNCTION_GROUP = {
   DEFAULT: "default",
+  FEEDBACK: "feedback",
   WORKSPACE_MCP: "workspace-mcp",
   MEMBER_MCP: "member-mcp",
   MAINTENANCE_SWEEP: "maintenance-sweep",
@@ -91,6 +91,7 @@ const GROUPS: readonly GroupDefinition[] = [
     maxDuration: MEMBER_MCP_FUNCTION.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(MEMBER_MCP_PATH), routeKeyOf(MEMBER_MCP_METADATA_ROUTE)],
   },
+  { file: FUNCTION_GROUP.FEEDBACK, routes: [routeKeyOf(HOSTED_SERVICE_PATH.FEEDBACK)] },
   { file: FUNCTION_GROUP.PAGE_SANDBOX, routes: [routeKeyOf(PAGE_LINK_ROUTE.PATH)] },
   { file: FUNCTION_GROUP.PREVIEW_PROXY, routes: [routeKeyOf(PREVIEW_LINK.PROXY_PATH)] },
   {
@@ -100,7 +101,6 @@ const GROUPS: readonly GroupDefinition[] = [
 ];
 
 const STANDALONE_ROUTES: readonly string[] = [
-  TERMINAL_RELAY.PATH,
   SANDBOX_TUNNEL.PATH,
   BROWSER_LIVE.PATH,
   LIVE_SOCKET.PATH,
@@ -121,13 +121,6 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(TURN_DELIVERY.PATH)],
     dispatches: false,
     queueTopic: TURN_DELIVERY.TOPIC,
-  },
-  {
-    file: routeKeyOf(AGENT_WAKEUP.PATH),
-    maxDuration: AGENT_WAKEUP.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(AGENT_WAKEUP.PATH)],
-    dispatches: false,
-    queueTopic: AGENT_WAKEUP.TOPIC,
   },
   {
     file: routeKeyOf(DUE_CHECK.PATH),

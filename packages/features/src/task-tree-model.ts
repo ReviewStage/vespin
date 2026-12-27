@@ -15,13 +15,9 @@ import {
   followingTasks,
   homedTaskRows,
   orderTasks,
-  repositoryHeadingsDrawn,
-  repositoryLabel,
-  TASK_GROUPING,
   TASK_ORDER,
   type TaskListView,
   taskListed,
-  taskSections,
   tasksAssignedTo,
   tasksById,
   taskTime,
@@ -42,13 +38,10 @@ export const TASK_TREE_GROUP = {
   PINNED: "pinned",
   FOLLOWING: "following",
   SECTION: "section",
-  REPOSITORY: "repository",
   ALL: "all",
 } as const;
 
 type TaskTreeGroupKind = (typeof TASK_TREE_GROUP)[keyof typeof TASK_TREE_GROUP];
-
-export const NO_REPOSITORY_KEY = "";
 
 export interface TaskTreeGroup {
   readonly kind: TaskTreeGroupKind;
@@ -75,7 +68,6 @@ const keptTreeView = Schema.Struct({
       Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.MEMBER), userId: Schema.String }),
     ]),
   ),
-  grouping: Schema.optionalKey(Schema.String),
   subTasks: Schema.optionalKey(Schema.Boolean),
 });
 
@@ -88,10 +80,7 @@ export const keptTreeViewsSchema = Schema.fromJsonString(
 export type KeptTreeViews = typeof keptTreeViewsSchema.Type;
 
 export function keptTreeViewMoved(kept: KeptTreeView): TaskListView {
-  const offered = Object.values(TASK_GROUPING).find((grouping) => grouping === kept.grouping);
-
   return {
-    grouping: offered ?? DEFAULT_TASK_LIST_VIEW.grouping,
     assignedTo: kept.assignedTo ?? DEFAULT_TASK_LIST_VIEW.assignedTo,
     finishedSubTasks: kept.subTasks ?? DEFAULT_TASK_LIST_VIEW.finishedSubTasks,
   };
@@ -101,11 +90,9 @@ export interface TaskTreeInput {
   readonly view: {
     readonly tasks: TaskListParts["tasks"];
     readonly taskSections?: TasksView["taskSections"] | undefined;
-    readonly repositoryPins?: TasksView["repositoryPins"] | undefined;
   };
   readonly workspaceId: string | undefined;
   readonly readerId: string | undefined;
-  readonly noRepository: string;
   readonly tasksHead: string;
   readonly treeView: TaskListView;
 }
@@ -120,21 +107,6 @@ function workspaceTasks(
 const ALL_OPEN = () => true;
 
 const NONE_STANDING = () => false;
-
-function viewGroups(
-  rest: readonly TaskSummary[],
-  input: TaskTreeInput,
-): readonly { readonly repository: string | null; readonly tasks: readonly TaskSummary[] }[] {
-  const grouped = taskSections(
-    orderTasks(rest),
-    input.treeView.grouping,
-    (input.view.repositoryPins ?? []).map((pin) => pin.repository),
-  );
-
-  return grouped.grouping === TASK_GROUPING.REPOSITORY
-    ? grouped.groups
-    : [{ repository: null, tasks: grouped.tasks }];
-}
 
 export function pinnedTreeGroup(rows: readonly DrawnTaskRow[]): TaskTreeGroup {
   return { kind: TASK_TREE_GROUP.PINNED, key: TASK_TREE_GROUP.PINNED, title: PINNED_HEAD, rows };
@@ -157,16 +129,10 @@ export function taskTree(input: TaskTreeInput): TaskTree {
   const unplaced = free.filter((task) => !sectioned.taskIds.has(task.id));
   const rest = tasksAssignedTo(unplaced, treeView.assignedTo, readerId).filter(taskListed);
   const followed = followingTasks(unplaced, rest, readerId);
-  const groups = viewGroups(rest, input);
 
   const homed = withSubTasks(
     homedTaskRows(
-      [
-        pinned,
-        ...sections.map((drawn) => drawn.tasks),
-        followed,
-        ...groups.map((group) => group.tasks),
-      ],
+      [pinned, ...sections.map((drawn) => drawn.tasks), followed, orderTasks(rest)],
       every,
       1 + sections.length,
     ),
@@ -177,12 +143,7 @@ export function taskTree(input: TaskTreeInput): TaskTree {
   const drawn = (at: number) => drawnTaskRows(homed[at] ?? [], ALL_OPEN, NONE_STANDING, every);
   const followingRows = drawn(1 + sections.length);
 
-  const homedGroups = groups
-    .map((group, at) => ({ ...group, tasks: homed[at + 2 + sections.length] ?? [] }))
-    .filter((group) => group.tasks.length > 0);
-
-  const headings =
-    treeView.grouping === TASK_GROUPING.REPOSITORY && repositoryHeadingsDrawn(homedGroups);
+  const taskRows = drawn(2 + sections.length);
 
   return {
     pinned: pinned.length === 0 ? undefined : pinnedTreeGroup(drawn(0)),
@@ -203,19 +164,17 @@ export function taskTree(input: TaskTreeInput): TaskTree {
       rows: drawn(at + 1),
     })),
     tasksHead: input.tasksHead,
-    tasks: homedGroups.map((group) => ({
-      kind:
-        treeView.grouping === TASK_GROUPING.REPOSITORY
-          ? TASK_TREE_GROUP.REPOSITORY
-          : TASK_TREE_GROUP.ALL,
-      key: group.repository ?? NO_REPOSITORY_KEY,
-      title: !headings
-        ? undefined
-        : group.repository === null
-          ? input.noRepository
-          : repositoryLabel(group.repository, homedGroups),
-      rows: drawnTaskRows(group.tasks, ALL_OPEN, NONE_STANDING, every),
-    })),
+    tasks:
+      taskRows.length === 0
+        ? []
+        : [
+            {
+              kind: TASK_TREE_GROUP.ALL,
+              key: TASK_TREE_GROUP.ALL,
+              title: undefined,
+              rows: taskRows,
+            },
+          ],
   };
 }
 

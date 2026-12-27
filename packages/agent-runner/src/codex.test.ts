@@ -10,17 +10,20 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { CODEX_BUNDLED_MODELS_JSON } from "./codex-protocol/bundled-models.js";
 import {
+  APPROVAL_DECISION,
   CODEX_EFFORT,
   type CodexConfig,
   GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
+  PERMISSION_MODE,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
   RUNNER_PLACE,
+  RUNNER_TOKEN_QUERY,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
 import {
@@ -28,6 +31,7 @@ import {
   fakeAppServer,
   type RecordedMessage,
   received,
+  recordedCodexSession,
   recordedExchanges,
   type Script,
   type Spawned,
@@ -35,7 +39,7 @@ import {
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { makeFakeService } from "./testing/fake-service.js";
+import { ANSWER, canonicalToolsOf, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 
 const BEARER = "runner-bearer-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
@@ -252,6 +256,186 @@ function fakeService(watchFor?: string) {
   });
 }
 
+const RECORDED_REQUEST_ID = "00000000-0000-4000-8000-000000000006";
+
+it.effect.each([
+  { recorded: "fresh", asks: true, opened: {} },
+  { recorded: "resumed", asks: false, opened: { threadId: THREAD } },
+])(
+  "sends app-server what a recorded Codex session sent it, and posts that session's events as they were recorded: $recorded",
+  ({ recorded, asks, opened }) =>
+    Effect.gen(function* () {
+      const { exchanges, sent, posted } = recordedCodexSession(recorded);
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const { spawned, write, run } = yield* launch([{ exchanges }], service);
+      const { agentId: _unsnapshotted, ...config } = CONFIG;
+
+      yield* write({
+        ...config,
+        ...opened,
+        cwd: "/workspace/repository",
+        effort: CODEX_EFFORT.LOW,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+      });
+
+      for (const turn of received({ received: sent }, "turn/start")) {
+        const content = turn.input.flatMap((block) =>
+          block.type === "text" ? [{ type: block.type, text: block.text }] : [],
+        );
+
+        const uuid = turn.clientUserMessageId ?? undefined;
+        yield* write({ type: INPUT_LINE.MESSAGE, content, ...(uuid && { uuid }) });
+      }
+
+      let requestId: string | undefined;
+
+      while (asks && requestId === undefined) {
+        yield* Effect.yieldNow;
+        requestId = service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.APPROVAL_REQUESTED
+            ? [message.requestId]
+            : [],
+        )[0];
+      }
+
+      if (requestId !== undefined) {
+        const decision = APPROVAL_DECISION.ALLOW;
+        yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision });
+      }
+
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(spawned[0]?.received, sent);
+      assert.deepEqual(
+        nativeEvents(service.applied).map(({ sequence, message: event }) => ({
+          sequence,
+          message: "requestId" in event ? { ...event, requestId: RECORDED_REQUEST_ID } : event,
+        })),
+        posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
+      );
+    }),
+);
+
+const forbids = (allowed: string) =>
+  "invalid thread settings override: invalid value for `sandbox_mode`: `DangerFullAccess` is not " +
+  `in the allowed set [${allowed}] (set by enterprise-managed requirements Baseline)`;
+
+const refusedTurn = (allowed: string): Exchange => ({
+  method: "turn/start",
+  reply: [{ id: 0, error: { code: -32600, message: forbids(allowed) } }],
+});
+
+const AUTO_TURN = {
+  approvalPolicy: "on-request",
+  approvalsReviewer: "auto_review",
+  sandboxPolicy: { type: "workspaceWrite" },
+};
+
+const FULL_ACCESS_TURN = {
+  approvalPolicy: "never",
+  sandboxPolicy: { type: "dangerFullAccess" },
+};
+
+it.effect(
+  "a full access launch whose plan's policy allows only workspace-write runs its turns in Auto, is refused once, and hands on what Codex asks",
+  () =>
+    Effect.gen(function* () {
+      const { exchanges, sent } = recordedCodexSession("fresh");
+      const later = recordedCodexSession("resumed");
+      const opens = exchanges.findIndex(({ method }) => method === "turn/start");
+
+      const [first, second] = [sent, later.sent].map(
+        (messages) => received({ received: messages }, "turn/start")[0]?.clientUserMessageId ?? "",
+      );
+
+      const service = fakeService(RUNNER_EVENT.IDLE);
+
+      const { spawned, write, run } = yield* launch(
+        [
+          {
+            exchanges: [
+              ...exchanges.slice(0, opens),
+              refusedTurn("ReadOnly, WorkspaceWrite"),
+              ...exchanges.slice(opens),
+              exchange(later.exchanges, opens),
+            ],
+          },
+        ],
+        service,
+      );
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(message("Run the probe.", first));
+
+      let requestId: string | undefined;
+
+      while (requestId === undefined) {
+        yield* Effect.yieldNow;
+        requestId = service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.APPROVAL_REQUESTED
+            ? [message.requestId]
+            : [],
+        )[0];
+      }
+
+      yield* write({
+        type: INPUT_LINE.APPROVAL,
+        requestId,
+        decision: APPROVAL_DECISION.ALLOW,
+      });
+      yield* service.seen;
+      yield* write(message("And again.", second));
+
+      while (received(spawned[0], "turn/start").length < 3) yield* Effect.yieldNow;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.IDLED);
+      expect(received(spawned[0], "turn/start")).toMatchObject([
+        { ...FULL_ACCESS_TURN, clientUserMessageId: first },
+        { ...AUTO_TURN, clientUserMessageId: first },
+        { ...AUTO_TURN, clientUserMessageId: second },
+      ]);
+    }),
+);
+
+it.effect.each([
+  { policy: "allows only read-only", refusals: ["ReadOnly"], turns: [FULL_ACCESS_TURN] },
+  {
+    policy: "refuses Auto too",
+    refusals: ["ReadOnly, WorkspaceWrite", "ReadOnly, WorkspaceWrite"],
+    turns: [FULL_ACCESS_TURN, AUTO_TURN],
+  },
+])(
+  "a full access launch fails with Codex's words, without another try, when the plan's policy $policy",
+  ({ refusals, turns }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { spawned, write, run } = yield* launch(
+        [{ exchanges: [...OPEN, ...refusals.map(refusedTurn)] }],
+        service,
+      );
+
+      yield* write(CONFIG);
+      yield* write(message("Run the probe.", LINE.FIRST));
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(received(spawned[0], "turn/start")).toMatchObject(turns);
+      expect(service.applied.at(-1)?.message).toEqual({
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: `turn/start: ${forbids(refusals.at(-1) ?? "")}`,
+      });
+    }),
+);
+
 it.effect(
   "a thread resumed in a sandbox that no longer holds its rollout has every file of it written back whole from the service's store first, across its pages, a revert's segment among them, and none whose subpath escapes its home",
   () =>
@@ -316,6 +500,78 @@ it.effect(
       assert.equal(existsSync(join(home, escaping)), false, "a rollout written outside the home");
       vi.restoreAllMocks();
       rmSync(home, { recursive: true, force: true });
+    }),
+);
+
+const LIMITS_READ = "account/rateLimits/read";
+
+const SPENT = {
+  primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_792_538_700 },
+  secondary: null,
+};
+
+it.effect.each([
+  { on: "its Mac's sign-in", env: ENV, answer: { result: { rateLimits: SPENT } }, said: [SPENT] },
+  {
+    on: "a sign-in Codex cannot read limits for",
+    env: ENV,
+    answer: { error: { code: -32600, message: "no usage" } },
+    said: [],
+  },
+  { on: "an API key", env: { ...ENV, [RUNNER_ENV.OPENAI_API_KEY]: "sk-fixture" }, said: [] },
+])(
+  "a turn a usage limit fails says when the limit resets before it ends, where Codex knows: on $on",
+  ({ env, answer, said }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const limited: Exchange = {
+        ...RESUMED_TURN,
+        reply: [
+          ...RESUMED_TURN.reply.filter(
+            ({ method }) => method !== "turn/completed" && method !== "account/rateLimits/updated",
+          ),
+          {
+            method: "turn/completed",
+            params: {
+              threadId: THREAD,
+              turn: {
+                id: "00000000-0000-4000-8000-000000000008",
+                status: "failed",
+                error: {
+                  message: "You’ve hit your usage limit.",
+                  codexErrorInfo: "usageLimitExceeded",
+                },
+              },
+            },
+          },
+        ],
+      };
+
+      const reads =
+        answer === undefined ? [] : [{ method: LIMITS_READ, reply: [{ id: 0, ...answer }] }];
+
+      const { spawned, write, run } = yield* launch(
+        [{ exchanges: [...RESUME, limited, ...reads] }],
+        service,
+        env,
+      );
+
+      yield* write({ ...CONFIG, threadId: THREAD });
+      yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(spawned[0]?.unexpected).toEqual([]);
+      expect(received(spawned[0], LIMITS_READ)).toHaveLength(reads.length);
+
+      const posted = service.applied.map((each) => each.message);
+      expect(posted.at(-1)).toMatchObject({ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED });
+      expect(
+        posted.flatMap((each) =>
+          "method" in each && each.method === "account/rateLimits/updated"
+            ? [each.params.rateLimits]
+            : [],
+        ),
+      ).toEqual(said);
     }),
 );
 
@@ -403,9 +659,14 @@ it.effect("ends the launch as failed when app-server exits, its secrets taken ou
   }),
 );
 
+const TURNS_A_SECOND = 5;
+
 const passed = Effect.fn(function* (seconds: number, run: Fiber.Fiber<unknown, unknown>) {
   for (let second = 0; second < seconds && run.pollUnsafe() === undefined; second += 1) {
-    yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+    for (let turn = 0; turn < TURNS_A_SECOND; turn += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+    }
+
     yield* TestClock.adjust("1 second");
   }
 });
@@ -468,16 +729,18 @@ function override(process: Spawned | undefined, key: string): string | undefined
 
 function fakeTokenRoute(chatgptAccountId?: string) {
   const bearers: (string | null)[] = [];
+  const renewals: boolean[] = [];
   let issued = 0;
 
-  const respond = async (_url: string, init: RequestInit) => {
+  const respond = async (url: string, init: RequestInit) => {
     bearers.push(new Headers(init.headers).get("authorization"));
+    renewals.push(new URL(url).searchParams.has(RUNNER_TOKEN_QUERY.RENEW));
     issued += 1;
 
     return Response.json({ accessToken: `plan-token-${issued}`, chatgptAccountId });
   };
 
-  return { bearers, respond };
+  return { bearers, renewals, respond };
 }
 
 const WORKSPACE = "chatgpt-workspace-fixture";
@@ -529,7 +792,7 @@ it.effect(
       const route = fakeTokenRoute(WORKSPACE);
 
       const http = fakeHttpClientLayer((url, init) =>
-        url === TOKEN_URL ? route.respond(url, init) : service.respond(url, init),
+        url.startsWith(TOKEN_URL) ? route.respond(url, init) : service.respond(url, init),
       );
 
       const login: Exchange = {
@@ -585,6 +848,7 @@ it.effect(
         },
       ]);
       assert.deepEqual(route.bearers, [`Bearer ${BEARER}`, `Bearer ${BEARER}`]);
+      assert.deepEqual(route.renewals, [false, true]);
       assert.equal(override(process, "model_provider"), undefined);
 
       const posted = service.bodies.join("\n");
@@ -596,4 +860,38 @@ it.effect(
         assert.ok(!Object.values(process?.env ?? {}).some((value) => value?.includes(secret)));
       }
     }),
+);
+
+it.effect("starts no turn when the service refuses the launch while app-server opens", () =>
+  Effect.gen(function* () {
+    const service = makeFakeService({
+      url: EVENTS_URL,
+      firstSequence: FIRST_SEQUENCE,
+      answers: [ANSWER.REFUSE],
+    });
+
+    const initialize = exchange(FIRST, 0);
+
+    const opening: Exchange = {
+      ...initialize,
+      reply: [
+        { method: "configWarning", params: { summary: "A warning.", details: null } },
+        ...initialize.reply,
+      ],
+      holdAnswer: Effect.sleep("5 seconds"),
+    };
+
+    const { spawned, write, run } = yield* launch(
+      [{ exchanges: [opening, ...OPEN.slice(1), exchange(FIRST, 5)] }],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Run sleep 600.", LINE.FIRST));
+    yield* passed(20, run);
+    yield* Fiber.await(run);
+
+    expect(received(spawned[0], "thread/start")).toHaveLength(1);
+    expect(received(spawned[0], "turn/start")).toEqual([]);
+  }),
 );

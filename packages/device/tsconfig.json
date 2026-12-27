@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.package.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../agent-runner"
+    },
+    {
+      "path": "../features"
+    },
+    {
+      "path": "../gateway"
+    },
+    {
+      "path": "../host"
+    },
+    {
+      "path": "../runtime"
+    },
+    {
+      "path": "../settings"
+    },
+    {
+      "path": "../wire"
+    }
+  ]
+}

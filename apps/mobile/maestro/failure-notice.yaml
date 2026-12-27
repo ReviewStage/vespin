@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
@@ -81,8 +82,6 @@ env:
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd

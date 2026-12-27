@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedFile } from "@repo/database/models/agent-queue-store";
-import { hasRepository } from "@repo/database/models/agent-store";
+import { hasHomeRepository } from "@repo/database/models/agent-store";
 import { readServedConversationPicture } from "@repo/database/models/conversation-pictures";
 import { childConversationId } from "@repo/database/models/ids";
 import { agentCallIdSchema } from "@repo/features/agent-wire";
@@ -62,11 +63,15 @@ export type AgentsAppServices =
 
 type AgentsServices = AgentsAppServices | HttpServerRequest.HttpServerRequest | Scope.Scope;
 
-const idOf = (request: Request) => uuidOf(request, QUERY.ID);
+const getRequest = Effect.gen(function* () {
+  const incoming = yield* HttpServerRequest.HttpServerRequest;
 
-const attachmentIdOf = (request: Request) => uuidOf(request, QUERY.ATTACHMENT);
+  if (incoming.method !== HTTP_METHOD.GET) {
+    return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
+  }
 
-const pictureIdOf = (request: Request) => uuidOf(request, QUERY.PICTURE);
+  return yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
+});
 
 const callIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   request: Request,
@@ -82,24 +87,18 @@ const callIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 const githubImageEndpoint = /* @__PURE__ */ Effect.fn("web/agentGitHubImageEndpoint")(function* (
   seams: AgentsAppSeams,
 ): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, AgentsServices> {
-  const incoming = yield* HttpServerRequest.HttpServerRequest;
-
-  if (incoming.method !== HTTP_METHOD.GET) {
-    return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
-  }
-
-  const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
+  const request = yield* getRequest;
   const image = githubImageOf(new URL(request.url).searchParams.get(QUERY.SRC) ?? "");
 
   if (image === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const { userId, agent } = yield* reachedAgent(seams, request);
 
-  if (!hasRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (!hasHomeRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   const read = yield* Effect.gen(function* () {
     const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-    return yield* githubImage(bearer, agent.repository, image);
+    return yield* githubImage(bearer, agent.homeRepository, image);
   }).pipe(githubReadRefusal);
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -114,19 +113,15 @@ const githubImageEndpoint = /* @__PURE__ */ Effect.fn("web/agentGitHubImageEndpo
 const inboxAttachmentEndpoint = /* @__PURE__ */ Effect.fn("web/inboxAttachmentEndpoint")(function* (
   seams: AgentsAppSeams,
 ): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, AgentsServices> {
-  const incoming = yield* HttpServerRequest.HttpServerRequest;
-
-  if (incoming.method !== HTTP_METHOD.GET) {
-    return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
-  }
-
-  const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const itemId = yield* idOf(request);
-  const attachmentId = yield* attachmentIdOf(request);
+  const request = yield* getRequest;
+  const itemId = yield* uuidOf(request, QUERY.ID);
+  const attachmentId = yield* uuidOf(request, QUERY.ATTACHMENT);
   const userId = yield* resolvedUserId(seams, request);
 
   const found = yield* hostedStoreOrUnavailable(
-    readServedInboxAttachment(userId, itemId, attachmentId, playableVideoOf(request)),
+    Effect.flatMap(memberDb(userId), (db) =>
+      readServedInboxAttachment(db, itemId, attachmentId, playableVideoOf(request)),
+    ),
   );
 
   if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -137,14 +132,8 @@ const inboxAttachmentEndpoint = /* @__PURE__ */ Effect.fn("web/inboxAttachmentEn
 const pictureEndpoint = /* @__PURE__ */ Effect.fn("web/agentPictureEndpoint")(function* (
   seams: AgentsAppSeams,
 ): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, AgentsServices> {
-  const incoming = yield* HttpServerRequest.HttpServerRequest;
-
-  if (incoming.method !== HTTP_METHOD.GET) {
-    return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
-  }
-
-  const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const pictureId = yield* pictureIdOf(request);
+  const request = yield* getRequest;
+  const pictureId = yield* uuidOf(request, QUERY.PICTURE);
   const worker = new URL(request.url).searchParams.has(QUERY.CALL);
   const callId = worker ? yield* callIdOf(request) : undefined;
   const { agent } = yield* reachedAgent(seams, request);

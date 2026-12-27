@@ -19,7 +19,7 @@
       "!packages/service/fixtures",
       "!packages/features/scripts/strict-read-sets.json",
       "!packages/features/src/generated/emoji-data.ts",
-      "!packages/host/src/node/smolvm/smolvm-api.ts",
+      "!packages/device/src/node/smolvm/smolvm-api.ts",
       "!packages/wire/fixtures",
       "!tools/oxlint/anti-slop"
     ]

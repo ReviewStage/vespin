@@ -3,17 +3,9 @@
 import assert from "node:assert/strict";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, test } from "vitest";
 import { COLUMN, type ColumnKeysAsk, useColumnKeys } from "../tasks/tab-press.js";
 import { type ColumnFocus, useColumnFocus } from "./side-panel.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   document.body.innerHTML = "";

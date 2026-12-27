@@ -11,11 +11,11 @@ import {
   DATABASE_FILE,
   OPEN_TIMEOUT,
   type RawDisk,
-} from "../../../../apps/web/src/app/web-kept-collections.js";
+} from "../../../../packages/host/src/web-store/web-kept-collections.js";
 import {
   opfsDatabase,
   WEB_COLLECTIONS_SIZES,
-} from "../../../../apps/web/src/app/web-kept-sqlite.js";
+} from "../../../../packages/host/src/web-store/web-kept-sqlite.js";
 
 const DATABASE_OPENED = "<database opened>";
 

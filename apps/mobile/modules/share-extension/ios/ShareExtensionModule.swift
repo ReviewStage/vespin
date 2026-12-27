@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 
 public struct ShareManagerSuggestionRecord: Record {
   public init() {}
@@ -33,9 +34,10 @@ public protocol ShareExtensionHost: AnyObject {
     emoji: String?,
     glyph: String?
   ) async
-  func setBar(title: String, close: String)
+  func setBar(title: String, close: String, back: String?, hidden: Bool)
   func drawn()
   func finish()
+  func cancel()
 }
 
 @MainActor
@@ -50,6 +52,10 @@ public enum ShareExtensionBridge {
     barRoom = room
     module?.sendEvent("onBarRoom")
   }
+
+  public static func tellBack() {
+    module?.sendEvent("onBack")
+  }
 }
 
 public final class ShareExtensionModule: Module {
@@ -58,7 +64,7 @@ public final class ShareExtensionModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ShareExtension")
 
-    Events("onBarRoom")
+    Events("onBarRoom", "onBack")
 
     OnCreate {
       ShareExtensionBridge.module = self
@@ -130,8 +136,12 @@ public final class ShareExtensionModule: Module {
       )
     }
 
-    AsyncFunction("setBar") { (title: String, close: String) async in
-      await ShareExtensionBridge.host?.setBar(title: title, close: close)
+    AsyncFunction("setBar") { (title: String, close: String, back: String?, hidden: Bool) async in
+      await ShareExtensionBridge.host?.setBar(title: title, close: close, back: back, hidden: hidden)
+    }
+
+    AsyncFunction("copyWords") { (words: String) in
+      UIPasteboard.general.string = words
     }
 
     AsyncFunction("drawn") { () async in
@@ -140,6 +150,10 @@ public final class ShareExtensionModule: Module {
 
     AsyncFunction("finish") { () async in
       await ShareExtensionBridge.host?.finish()
+    }
+
+    AsyncFunction("cancel") { () async in
+      await ShareExtensionBridge.host?.cancel()
     }
   }
 }

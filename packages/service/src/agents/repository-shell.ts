@@ -4,13 +4,12 @@ import {
   type CheckoutIdentity,
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
-import { Data, Duration, Effect, Option, type Redacted, Tracer } from "effect";
-import type { GitHubTokenAccess } from "../github/github-app.js";
-import { cloneCommandEnv, type RepositoryCredential } from "./github-credential.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { Data, Duration, Effect, Option, Tracer } from "effect";
+import type { SecretEnv } from "./credential-folder.js";
+import { cloneCommandEnv, type SandboxCredential } from "./github-credential.js";
+import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const REPOSITORY_REFUSAL = {
@@ -58,7 +57,11 @@ const CLONED_AT_BRANCH = [
   "fi",
 ];
 
-const UPSTREAM_NAMED = `git -C repository symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$${SANDBOX_VARIABLE.BRANCH}"`;
+const OLD_CHECKOUT = inWorkspace(SANDBOX_PATH.CHECKOUT);
+
+const INTO_NAMED = `into="$${SANDBOX_VARIABLE.FOLDER}"`;
+
+const UPSTREAM_NAMED = `git -C "$into" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$${SANDBOX_VARIABLE.BRANCH}"`;
 
 export const LANDED_INTO_FUNCTION = [
   "landed_into() {",
@@ -77,17 +80,19 @@ const CHECKOUT_SCRIPT = [
   LINK_SANDBOX_STATE_FOLDER,
   CHECKOUT_BRANCH_FUNCTIONS,
   LANDED_INTO_FUNCTION,
-  `if [ "$(cat ${SANDBOX_PATH.CHECKOUT_RECORD} 2>/dev/null)" != "$${SANDBOX_VARIABLE.REPOSITORY}" ] && [ -e repository/.git ]; then rm -rf repository; fi`,
-  'partial="repository.$$"',
+  INTO_NAMED,
+  `if [ "$into" = ${OLD_CHECKOUT} ] && [ "$(cat ${SANDBOX_PATH.CHECKOUT_RECORD} 2>/dev/null)" != "$${SANDBOX_VARIABLE.REPOSITORY}" ] && [ -e "$into/.git" ]; then rm -rf "$into"; fi`,
+  'partial="$into.$$"',
+  'mkdir -p "$(dirname "$into")"',
   'rm -rf "$partial"',
   ...CLONED_AT_BRANCH,
-  "if [ -e repository/.git ]; then",
+  'if [ -e "$into/.git" ]; then',
   '  rm -rf "$partial"',
-  "elif [ -d repository ]; then",
-  '  landed_into "$partial" repository || { status=$?; rm -rf "$partial"; exit "$status"; }',
+  'elif [ -d "$into" ]; then',
+  '  landed_into "$partial" "$into" || { status=$?; rm -rf "$partial"; exit "$status"; }',
   '  rm -rf "$partial"',
   "else",
-  '  mv "$partial" repository',
+  '  mv "$partial" "$into"',
   "fi",
   UPSTREAM_NAMED,
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
@@ -100,24 +105,29 @@ const WORKSPACE_CLAIM_SCRIPT = [
   "set -e",
   GROUP_WRITES,
   LINK_SANDBOX_STATE_FOLDER,
-  `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
+  INTO_NAMED,
+  `folder="$${SANDBOX_VARIABLE.HELD_AT}"`,
   `if [ -L "$folder" ] || [ ! -d "$folder/.git" ]; then exit ${NOT_HELD_EXIT}; fi`,
   CHECKOUT_BRANCH_FUNCTIONS,
   `(cd "$folder" && on_branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.DEFAULT_BRANCH}")`,
-  "rm -rf repository",
-  'mv "$folder" repository',
+  'if [ "$folder" != "$into" ]; then',
+  '  rm -rf "$into"',
+  '  mkdir -p "$(dirname "$into")"',
+  '  mv "$folder" "$into"',
+  `  ln -s "${SANDBOX_PATH.WORKSPACE}/$into" "$folder"`,
+  "fi",
   UPSTREAM_NAMED,
-  `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
 
 const WORKSPACE_LINK_SCRIPT = [
   "set -e",
-  `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
+  INTO_NAMED,
+  `folder="$${SANDBOX_VARIABLE.HELD_AT}"`,
   'if [ -e "$folder" ] || [ -L "$folder" ]; then exit 0; fi',
   'mkdir -p "$(dirname "$folder")"',
-  `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
+  `ln -s "${SANDBOX_PATH.WORKSPACE}/$into" "$folder"`,
 ].join("\n");
 
 export const CHECKOUT_SOURCE = {
@@ -138,6 +148,7 @@ export type CheckoutSource =
 export interface BootCheckout {
   readonly fullName: string;
   readonly recordedAs: string;
+  readonly folder: string;
   readonly branch: string;
   readonly defaultBranch: string;
   readonly identity: CheckoutIdentity;
@@ -151,13 +162,15 @@ function checkedOutFrom(source: CheckoutSource): readonly string[] {
     case CHECKOUT_SOURCE.ORIGIN:
       return ["on_start_branch cloned || exit $?"];
     case CHECKOUT_SOURCE.SNAPSHOT:
-      return ["if [ ! -d repository/.git ]; then on_start_branch cloned || exit $?; fi"];
+      return [
+        `if [ ! -d "$${SANDBOX_VARIABLE.FOLDER}/.git" ]; then on_start_branch cloned || exit $?; fi`,
+      ];
     case CHECKOUT_SOURCE.WORKSPACE:
       return [
         "held=0",
         "on_start_branch claimed || held=$?",
         `if [ "$held" -eq ${NOT_HELD_EXIT} ]; then on_start_branch cloned || exit $?; elif [ "$held" -ne 0 ]; then exit "$held"; fi`,
-        `if [ "$held" -ne 0 ] || [ ${shellQuoted(source.heldAt)} != ${shellQuoted(source.folder)} ]; then ${SANDBOX_VARIABLE.FOLDER}=${shellQuoted(source.folder)} bash -c ${shellQuoted(WORKSPACE_LINK_SCRIPT)} || exit $?; fi`,
+        `if [ "$held" -ne 0 ] || [ ${shellQuoted(source.heldAt)} != ${shellQuoted(source.folder)} ]; then ${SANDBOX_VARIABLE.HELD_AT}=${shellQuoted(source.folder)} bash -c ${shellQuoted(WORKSPACE_LINK_SCRIPT)} || exit $?; fi`,
       ];
   }
 }
@@ -171,8 +184,9 @@ export function bootCheckoutScript(checkout: BootCheckout): string {
     [SANDBOX_VARIABLE.REPOSITORY]: checkout.recordedAs,
     [SANDBOX_VARIABLE.DEFAULT_BRANCH]: checkout.defaultBranch,
     [SANDBOX_VARIABLE.URL]: cloneUrl(checkout.fullName),
+    [SANDBOX_VARIABLE.FOLDER]: inWorkspace(checkout.folder),
     ...(source.kind === CHECKOUT_SOURCE.WORKSPACE
-      ? { [SANDBOX_VARIABLE.FOLDER]: source.heldAt }
+      ? { [SANDBOX_VARIABLE.HELD_AT]: source.heldAt }
       : undefined),
   };
 
@@ -196,7 +210,7 @@ export function bootCheckoutScript(checkout: BootCheckout): string {
     '  return "$status"',
     "}",
     ...checkedOutFrom(source),
-    "cd repository || exit 1",
+    `cd "$${SANDBOX_VARIABLE.FOLDER}" || exit 1`,
     `bash -c ${shellQuoted(CHECKOUT_IDENTITY_SCRIPT)} || exit $?`,
     "git config core.sharedRepository group",
   ].join("\n");
@@ -206,6 +220,7 @@ export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
+  readonly secrets?: SecretEnv;
   readonly within?: Duration.Duration;
 }
 
@@ -222,11 +237,8 @@ export class RepositoryRefusal extends Data.TaggedError("RepositoryRefusal")<{
 export interface CheckoutRepository {
   readonly fullName: string;
   readonly defaultBranch: string;
+  readonly folder: string;
   readonly recordedAs?: string;
-}
-
-interface CloneAccess {
-  readonly access?: GitHubTokenAccess;
 }
 
 function cloneUrl(repository: string): string {
@@ -270,14 +282,14 @@ export function runInSandbox(
 
 const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential")(function* (
   sandbox: RepositorySandbox,
-  credential: RepositoryCredential,
+  credentials: readonly SandboxCredential[],
   options: SandboxRunOptions,
 ): Effect.fn.Return<void, RepositoryRefusal> {
   const ran = yield* runInSandbox(
     sandbox,
     {
       ...options,
-      env: { ...options.env, ...cloneCommandEnv([credential]) },
+      secrets: cloneCommandEnv(credentials),
       within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
     },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,
@@ -294,34 +306,31 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
 export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(function* (
   sandbox: RepositorySandbox,
   confirmed: CheckoutRepository,
-  token: Redacted.Redacted,
-  { access = { kind: GITHUB_ACCESS.APP } }: CloneAccess = {},
+  credentials: readonly SandboxCredential[],
 ): Effect.fn.Return<void, RepositoryRefusal> {
-  yield* underCloneCredential(
-    sandbox,
-    { fullName: confirmed.fullName, token, access },
-    {
-      command: CHECKOUT_SCRIPT,
-      workingDirectory: SANDBOX_PATH.WORKSPACE,
-      env: {
-        ...COMMAND_ENVIRONMENT,
-        [SANDBOX_VARIABLE.REPOSITORY]: confirmed.recordedAs ?? confirmed.fullName,
-        [SANDBOX_VARIABLE.BRANCH]: confirmed.defaultBranch,
-        [SANDBOX_VARIABLE.URL]: cloneUrl(confirmed.fullName),
-      },
+  yield* underCloneCredential(sandbox, credentials, {
+    command: CHECKOUT_SCRIPT,
+    workingDirectory: SANDBOX_PATH.WORKSPACE,
+    env: {
+      ...COMMAND_ENVIRONMENT,
+      [SANDBOX_VARIABLE.REPOSITORY]: confirmed.recordedAs ?? confirmed.fullName,
+      [SANDBOX_VARIABLE.BRANCH]: confirmed.defaultBranch,
+      [SANDBOX_VARIABLE.URL]: cloneUrl(confirmed.fullName),
+      [SANDBOX_VARIABLE.FOLDER]: inWorkspace(confirmed.folder),
     },
-  );
+  });
 });
 
 export const setCheckoutIdentity = /* @__PURE__ */ Effect.fn("web/setCheckoutIdentity")(function* (
   sandbox: RepositorySandbox,
+  folder: string,
   identity: CheckoutIdentity,
 ): Effect.fn.Return<void, RepositoryRefusal> {
   const set = yield* runInSandbox(
     sandbox,
     {
       command: CHECKOUT_IDENTITY_SCRIPT,
-      workingDirectory: SANDBOX_PATH.CHECKOUT,
+      workingDirectory: folder,
       env: { ...COMMAND_ENVIRONMENT, ...checkoutIdentityEnv(identity) },
     },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,

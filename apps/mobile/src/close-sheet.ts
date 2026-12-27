@@ -1,21 +1,13 @@
-import { releaseFields } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
+import { useLeavePage } from "./leave-page.js";
 import type { KeptWords } from "./use-kept-words.js";
 
 export function useCloseSheet(kept?: Pick<KeptWords, "asking">): () => void {
   const router = useRouter();
   const closing = useRef(false);
-  const standing = useRef(true);
+  const leavePage = useLeavePage();
   const asking = kept?.asking ?? false;
-
-  useEffect(() => {
-    standing.current = true;
-
-    return () => {
-      standing.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (asking) closing.current = false;
@@ -24,8 +16,6 @@ export function useCloseSheet(kept?: Pick<KeptWords, "asking">): () => void {
   return useCallback(() => {
     if (closing.current) return;
     closing.current = true;
-    void releaseFields().then(() => {
-      if (standing.current) router.back();
-    });
-  }, [router]);
+    leavePage(() => router.back());
+  }, [router, leavePage]);
 }

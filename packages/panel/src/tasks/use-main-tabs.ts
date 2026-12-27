@@ -16,6 +16,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { readKeptOption, writeKept } from "../kept-storage.js";
 import { keptList, keptRecord } from "./kept-schema.js";
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
 import { isOverviewTab, MAIN_TAB, type OverviewTab } from "./task-tab-model.js";
@@ -70,8 +71,6 @@ interface HeldState {
 }
 
 const storedMainTabs = Schema.fromJsonString(mainTabsSchema);
-const decodeKept = Schema.decodeUnknownOption(storedMainTabs);
-const encodeStored = Schema.encodeSync(storedMainTabs);
 
 const NOTHING_KEPT: HeldState = { closedAgents: [], dozing: [], openArchived: [], tasks: {} };
 
@@ -387,16 +386,8 @@ function stored(held: HeldState): MainTabsState {
   };
 }
 
-function storedText(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
 function readStored(): HeldState {
-  return Option.match(decodeKept(storedText(STORAGE_KEY)), {
+  return Option.match(readKeptOption(STORAGE_KEY, storedMainTabs), {
     onNone: () => NOTHING_KEPT,
     onSome: ({ closedAgents, dozing, openArchived, tasks }): HeldState => ({
       closedAgents,
@@ -463,9 +454,7 @@ export function useMainTabs(
   useEffect(() => {
     if (staging) return;
 
-    try {
-      window.localStorage.setItem(STORAGE_KEY, encodeStored(stored(kept)));
-    } catch {}
+    writeKept(STORAGE_KEY, storedMainTabs, stored(kept));
   }, [staging, kept]);
 
   const tabs = useMemo(() => stripOf(state, drawn), [state, drawn]);

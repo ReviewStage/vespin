@@ -8,7 +8,6 @@ export function automationDeleteQuestion(name: string | undefined): DialogQuesti
     verb: AUTOMATION_DELETE_WORDS.VERB,
     running: AUTOMATION_DELETE_WORDS.RUNNING,
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     titleReplayMasked: name !== undefined,
   };
 }

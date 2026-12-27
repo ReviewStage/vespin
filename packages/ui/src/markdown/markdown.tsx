@@ -1,4 +1,3 @@
-import { plainWords } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import { lazy, memo, useState } from "react";
 import type {
@@ -9,6 +8,7 @@ import type {
   UrlTransform,
 } from "streamdown";
 import { LANDED_FAILURE, LazyBoundary } from "../components/lazy-boundary/lazy-boundary.js";
+import { ReplayPrivate } from "../session-replay-marks.js";
 import { markdownClass } from "./markdown-class.js";
 import { landDrawn, landedDrawn, markdownLoaded } from "./markdown-load.js";
 import type { MarkdownTaskBox, MarkdownTaskTick } from "./markdown-tasks.js";
@@ -71,7 +71,7 @@ let nextStepSerial = 0;
 
 const keyedSteps = new WeakMap<object, MarkdownStep>();
 
-function serialOf(value: WeakKey): number {
+export function serialOf(value: WeakKey): number {
   const held = stepSerials.get(value);
 
   if (held !== undefined) return held;
@@ -121,9 +121,20 @@ export interface MarkdownProps {
 
 const LazyDrawn = lazy(() => landDrawn().then((drawn) => ({ default: drawn.MarkdownDrawn })));
 
-function WordsBeforeMarkdown({ words, look, className }: MarkdownProps): React.JSX.Element {
+export type PlainWords = (words: string) => string;
+
+function WordsBeforeMarkdown({
+  words,
+  look,
+  className,
+  plainWords,
+}: MarkdownProps & { plainWords: PlainWords }): React.JSX.Element {
   if (look === MARKDOWN_LOOK.INLINE || look === MARKDOWN_LOOK.TRANSCRIPT_LINE) {
-    return <span className={className}>{plainWords(words)}</span>;
+    return (
+      <ReplayPrivate>
+        <span className={className}>{plainWords(words)}</span>
+      </ReplayPrivate>
+    );
   }
 
   return (
@@ -133,14 +144,17 @@ function WordsBeforeMarkdown({ words, look, className }: MarkdownProps): React.J
   );
 }
 
-export const Markdown = memo(function Markdown(props: MarkdownProps): React.JSX.Element {
+export const Markdown = memo(function Markdown({
+  plainWords,
+  ...props
+}: MarkdownProps & { plainWords: PlainWords }): React.JSX.Element {
   const [drawn] = useState(landedDrawn);
 
   if (drawn !== undefined) return <drawn.MarkdownDrawn {...props} />;
 
   return (
     <LazyBoundary
-      fallback={<WordsBeforeMarkdown {...props} />}
+      fallback={<WordsBeforeMarkdown {...props} plainWords={plainWords} />}
       loaded={markdownLoaded}
       landedFailure={LANDED_FAILURE.PASSED_UP}
     >

@@ -30,7 +30,7 @@ interface StandingDefault {
 }
 
 function standingDefault(reach: SettingReach) {
-  return Effect.map(accountModelChoices(reach.userId, reach.workspaceId), (choices) => ({
+  return Effect.map(accountModelChoices(reach.db.userId, reach.workspaceId), (choices) => ({
     offered: choices.offered,
     choice: choices.defaultChoice,
   }));
@@ -136,7 +136,7 @@ export const agentDefaultWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
   const next = nextChoice(key, yield* standingDefault(reach), value);
 
   if (next === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  yield* writeOwnPreferences(accountProcedureSeams(), reach.userId, {
+  yield* writeOwnPreferences(accountProcedureSeams(), reach.db, {
     workspaceId: reach.workspaceId,
     agent: choiceRequest(next),
   });

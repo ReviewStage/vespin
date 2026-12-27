@@ -1,3 +1,4 @@
+import { PROVIDER_CREDENTIAL_PATTERNS } from "./credential-shape.js";
 import {
   holdsFileTooLarge,
   INSTALLED_SKILL_MAIN_FILE,
@@ -5,15 +6,6 @@ import {
   type InstalledSkillRefusal,
 } from "./installed-skill-wire.js";
 import { readSkillFile, SKILL_FILE_BOUNDS, SKILL_KEY, SKILL_NAME_RULE } from "./skill-file.js";
-
-const CREDENTIAL_PATTERNS: readonly RegExp[] = [
-  /sk_live_[0-9A-Za-z]{24,}/u,
-  /gh[pousr]_[A-Za-z0-9]{36}/u,
-  /github_pat_[A-Za-z0-9_]{22,}/u,
-  /xox[baprs]-[0-9]+-/u,
-  /AKIA[0-9A-Z]{16}/u,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
-];
 
 export interface SkillFile {
   readonly path: string;
@@ -61,7 +53,7 @@ export function skillRefusal(
 
   const texts = files.map((file) => fileText(file.bytes));
 
-  if (texts.some((text) => CREDENTIAL_PATTERNS.some((pattern) => pattern.test(text)))) {
+  if (texts.some((text) => PROVIDER_CREDENTIAL_PATTERNS.some((pattern) => pattern.test(text)))) {
     return INSTALLED_SKILL_REFUSAL.CREDENTIAL;
   }
 

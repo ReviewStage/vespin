@@ -13,11 +13,10 @@ import {
   MERGE_ACTION,
   MERGE_BUSY_WORDS,
   MERGE_METHOD_WORDS,
-  MERGE_PRESS_WORDS,
   MERGE_WORDS,
   type MergeAction,
-  type MergeWrite,
   mergeActionFor,
+  mergeRequestOf,
   mergeSentence,
   QUEUE_WARNING,
 } from "@repo/features/pull-request-model";
@@ -263,7 +262,6 @@ function MethodPress({
       </SplitButton>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={MERGE_WORDS.CHOOSE_METHOD}
           heading={sentence}
           menu={menu.drawn}
@@ -285,7 +283,6 @@ function bypassQuestion(
     verb: MERGE_WORDS.BYPASS,
     running: MERGE_BUSY_WORDS[PULL_REQUEST_ACTION.MERGE],
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: true,
   };
 }
@@ -320,16 +317,12 @@ function BypassPress({
   const { base } = pullRequest;
   const [asked, setAsked] = useState<BypassAsked | undefined>(undefined);
   const standing = asked !== undefined && asked.head === headSha && asked.base === base;
+  const bypass = mergeRequestOf(MERGE_ACTION.BYPASS, method, asked?.head ?? headSha);
 
   const confirm = useConfirmDialog(
-    { subject: standing, surfaceOpen: shown },
-    writes.confirmAct({
-      action: PULL_REQUEST_ACTION.MERGE,
-      method,
-      headSha: asked?.head ?? headSha,
-      bypass: true,
-    }),
+    writes.confirmAct(bypass.request),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_WRITE),
+    { subject: standing, surfaceOpen: shown },
   );
 
   if ((!shown || !standing) && asked !== undefined && !confirm.busy) setAsked(undefined);
@@ -338,7 +331,7 @@ function BypassPress({
     <>
       <MethodPress
         variant={BUTTON_VARIANT.OUTLINE}
-        words={MERGE_WORDS.BYPASS}
+        words={bypass.words}
         sentence={mergeSentence(pullRequest, MERGE_ACTION.BYPASS)}
         methods={methods}
         method={method}
@@ -362,7 +355,6 @@ const DEQUEUE_QUESTION: DialogQuestion = {
   verb: MERGE_WORDS.DEQUEUE,
   running: MERGE_BUSY_WORDS[PULL_REQUEST_ACTION.DEQUEUE],
   loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-  replayUnmasked: true,
 };
 
 export function MergeStatus({
@@ -399,9 +391,9 @@ export function MergeControl({
   const inQueue = (merging?.queued ?? null) !== null;
 
   const confirm = useConfirmDialog(
-    { subject: asked && inQueue, surfaceOpen: shown },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.DEQUEUE }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DEQUEUE),
+    { subject: asked && inQueue, surfaceOpen: shown },
   );
 
   if ((!shown || !inQueue) && asked && !confirm.busy) setAsked(false);
@@ -417,75 +409,49 @@ export function MergeControl({
     confirm.ask();
   };
 
-  const busyAs = (write: MergeWrite) => (pending === write ? MERGE_BUSY_WORDS[write] : undefined);
-
-  const plain = (variant: ButtonVariant, words: string, write: MergeWrite, onPress: () => void) => (
-    <Button
-      variant={variant}
-      disabled={busy && busyAs(write) === undefined}
-      onClick={onPress}
-      {...busyProps(busyAs(write))}
-    >
-      {words}
-    </Button>
-  );
-
   const press = (): React.JSX.Element | null => {
+    const merge = mergeRequestOf(action, method, headSha);
+
+    if (merge === undefined) return null;
+    const { words, request } = merge;
+    const busyLabel = pending === request.action ? MERGE_BUSY_WORDS[pending] : undefined;
+
+    const byMethod = (variant: ButtonVariant) => (
+      <MethodPress
+        variant={variant}
+        words={words}
+        methods={methods}
+        method={method}
+        busy={busy}
+        busyLabel={busyLabel}
+        onChoose={choose}
+        width={width}
+        onPress={() => void writes.write(request)}
+      />
+    );
+
+    const plain = (variant: ButtonVariant, onPress: () => void) => (
+      <Button
+        variant={variant}
+        disabled={busy && busyLabel === undefined}
+        onClick={onPress}
+        {...busyProps(busyLabel)}
+      >
+        {words}
+      </Button>
+    );
+
     switch (action) {
       case MERGE_ACTION.MERGE:
-        if (method === undefined) return null;
-
-        return (
-          <MethodPress
-            variant={BUTTON_VARIANT.PRIMARY}
-            words={MERGE_PRESS_WORDS[method]}
-            methods={methods}
-            method={method}
-            busy={busy}
-            busyLabel={busyAs(PULL_REQUEST_ACTION.MERGE)}
-            onChoose={choose}
-            width={width}
-            onPress={() =>
-              void writes.write({ action: PULL_REQUEST_ACTION.MERGE, method, headSha })
-            }
-          />
-        );
+        return byMethod(BUTTON_VARIANT.PRIMARY);
       case MERGE_ACTION.ENABLE_AUTO_MERGE:
-        if (method === undefined) return null;
-
-        return (
-          <MethodPress
-            variant={BUTTON_VARIANT.OUTLINE}
-            words={MERGE_WORDS.ENABLE_AUTO_MERGE}
-            methods={methods}
-            method={method}
-            busy={busy}
-            busyLabel={busyAs(PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE)}
-            onChoose={choose}
-            width={width}
-            onPress={() =>
-              void writes.write({ action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, method, headSha })
-            }
-          />
-        );
+        return byMethod(BUTTON_VARIANT.OUTLINE);
       case MERGE_ACTION.MERGE_WHEN_READY:
-        return plain(
-          BUTTON_VARIANT.PRIMARY,
-          MERGE_WORDS.MERGE_WHEN_READY,
-          PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE,
-          () => void writes.write({ action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha }),
-        );
+        return plain(BUTTON_VARIANT.PRIMARY, () => void writes.write(request));
       case MERGE_ACTION.DISABLE_AUTO_MERGE:
-        return plain(
-          BUTTON_VARIANT.OUTLINE,
-          MERGE_WORDS.DISABLE_AUTO_MERGE,
-          PULL_REQUEST_ACTION.DISABLE_AUTO_MERGE,
-          () => void writes.write({ action: PULL_REQUEST_ACTION.DISABLE_AUTO_MERGE }),
-        );
+        return plain(BUTTON_VARIANT.OUTLINE, () => void writes.write(request));
       case MERGE_ACTION.DEQUEUE:
-        return plain(BUTTON_VARIANT.OUTLINE, MERGE_WORDS.DEQUEUE, PULL_REQUEST_ACTION.DEQUEUE, () =>
-          askDequeue(),
-        );
+        return plain(BUTTON_VARIANT.OUTLINE, askDequeue);
       case MERGE_ACTION.BYPASS:
         if (method === undefined) return null;
 
@@ -495,7 +461,7 @@ export function MergeControl({
             methods={methods}
             method={method}
             busy={busy}
-            busyLabel={busyAs(PULL_REQUEST_ACTION.MERGE)}
+            busyLabel={busyLabel}
             shown={shown}
             writes={writes}
             width={width}

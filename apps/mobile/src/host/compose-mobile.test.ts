@@ -5,6 +5,7 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { GATE_STEP, type GateStep } from "@repo/host";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -43,10 +44,8 @@ const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
-  switches: Pick<
-    MobileHostOptions,
-    "fixtureEmptyTasks" | "fixtureNoChiefOfStaff" | "fixtureInboxStored" | "fixtureInboxLate"
-  > = {},
+  fixtureScenario: MobileHostOptions["fixtureScenario"] = {},
+  watchGate?: MobileHostOptions["watchGate"],
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -61,7 +60,8 @@ const standingHost = (
         appVersion: "0.1.0",
         stateRoot,
         device,
-        ...switches,
+        fixtureScenario,
+        watchGate,
       }),
     );
 
@@ -105,8 +105,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureEmptyTasks: true,
-          fixtureNoChiefOfStaff: true,
+          emptyTasks: true,
+          noChiefOfStaff: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
@@ -130,7 +130,7 @@ it.effect(
           RUN_PROFILE.INBOX,
           testDevice,
           {
-            fixtureInboxStored: true,
+            inboxStored: true,
           },
         );
 
@@ -221,8 +221,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureInboxStored: true,
-          fixtureInboxLate: true,
+          inboxStored: true,
+          inboxLate: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
@@ -247,7 +247,36 @@ it.effect(
 );
 
 it.effect(
-  "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, and signs out revoking its token and the share sheet's",
+  "holds the Managers' chats back for ten seconds under the late switch, then lays them",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          managerChatLate: true,
+        });
+
+        const stateNow = Effect.promise(() => bridge.requestAppState());
+        const versionNow = Effect.map(stateNow, (state) => state.version);
+
+        const chatsNow = Effect.map(stateNow, (state) =>
+          Object.keys(state[LIVE_READ.MANAGER_CHAT]),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* chatsNow).toEqual([]);
+
+        yield* TestClock.adjust("10 seconds");
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* chatsNow).not.toEqual([]);
+      }),
+    ),
+);
+
+it.effect(
+  "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, opens the account there only once begun, and signs out revoking its token and the share sheet's",
   () => {
     const shared: (string | undefined)[] = [];
     let vaulted: string | undefined;
@@ -306,9 +335,18 @@ it.effect(
 
         expect(vaulted).toContain("stub-access");
 
-        const { acts, bridge } = yield* standingHost(root, undefined, device);
+        const steps: GateStep[] = [];
+
+        const { acts, begin, bridge } = yield* standingHost(root, undefined, device, {}, (step) =>
+          steps.push(step),
+        );
+
+        const opening = () => steps.includes(GATE_STEP.ACCESS);
         const relaunched = yield* Effect.promise(() => bridge.requestAppState());
         expect(relaunched.account.status).toBe(ACCOUNT_STATUS.SIGNED_IN);
+        expect(yield* markedWithin(STAGE_TURNS, opening)).toBe(false);
+        yield* begin;
+        expect(yield* markedWithin(STAGE_TURNS, opening)).toBe(true);
 
         const signedOut = yield* Effect.promise(() => acts[ACT_KIND.ACCOUNT_SIGN_OUT]());
         expect(signedOut.status).toBe(ACCOUNT_STATUS.SIGNED_OUT);

@@ -1,5 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import { agentsContract } from "./contract/agents.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -10,12 +10,12 @@ export const TERMINAL_RENAMES = {
 } as const;
 
 const terminalContract = {
-  terminals: agentsContract.terminals,
-  openTerminal: agentsContract.openTerminal,
-  renameTerminal: agentsContract.renameTerminal,
-  endTerminal: agentsContract.endTerminal,
-  runActionOutput: agentsContract.runActionOutput,
-  sandboxResume: agentsContract.sandboxResume,
+  terminals: operationsContract.agents.terminals,
+  openTerminal: operationsContract.agents.openTerminal,
+  renameTerminal: operationsContract.agents.renameTerminal,
+  endTerminal: operationsContract.agents.endTerminal,
+  runActionOutput: operationsContract.agents.runActionOutput,
+  sandboxResume: operationsContract.agents.sandboxResume,
 };
 
 export const TERMINAL_REFUSAL = failureSetOf(terminalContract, { as: TERMINAL_RENAMES });
@@ -38,9 +38,6 @@ export type TerminalConnection = (typeof TERMINAL_CONNECTION)[keyof typeof TERMI
 
 const id = EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(64));
 
-const size = (maximum: number) =>
-  EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum }));
-
 export const TERMINAL_FLOW = {
   ACK_EVERY_BYTES: 5_000,
   PAUSE_ABOVE_BYTES: 100_000,
@@ -58,33 +55,15 @@ export const terminalConnectParamsSchema = EffectSchema.Struct({
   connectionId: id,
   agentId: id,
   terminalId: id,
-  cols: size(TERMINAL_FLOW.MAX_COLUMNS),
-  rows: size(TERMINAL_FLOW.MAX_ROWS),
 });
 
 export const terminalConnectionParamsSchema = EffectSchema.Struct({ connectionId: id });
 
-export const terminalInputParamsSchema = EffectSchema.Struct({
-  connectionId: id,
-  data: EffectSchema.String.check(EffectSchema.isMaxLength(TERMINAL_FLOW.MAX_INPUT_CHARS)),
-});
-
-export const terminalResizeParamsSchema = EffectSchema.Struct({
-  connectionId: id,
-  cols: size(TERMINAL_FLOW.MAX_COLUMNS),
-  rows: size(TERMINAL_FLOW.MAX_ROWS),
-});
-
-export const terminalAckParamsSchema = EffectSchema.Struct({
-  connectionId: id,
-  bytes: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
-});
-
-export const terminalsActAnswerSchema = answerView(agentsContract.renameTerminal, {
+export const terminalsActAnswerSchema = answerView(operationsContract.agents.renameTerminal, {
   as: TERMINAL_RENAMES,
 });
 
-export const terminalResumedActAnswerSchema = answerView(agentsContract.sandboxResume, {
+export const terminalResumedActAnswerSchema = answerView(operationsContract.agents.sandboxResume, {
   as: TERMINAL_RENAMES,
 });
 

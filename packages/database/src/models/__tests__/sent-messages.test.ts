@@ -14,6 +14,7 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment } from "../../schemas/attachment.js";
 import { inboxItem } from "../../schemas/inbox.js";
@@ -45,7 +46,7 @@ const sayToManager = (
   attachments: readonly ManagerChatAttachment[] = [],
 ) =>
   Effect.gen(function* () {
-    const written = yield* writeManagerChatMessage(userId, {
+    const written = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: randomUUID(),
       clientKey: randomUUID(),
@@ -84,8 +85,9 @@ const sayToAgent = (userId: string, conversationId: string, text: string, now: D
   });
 
 const wordsOf = (userId: string, workspaceId: string) =>
-  Effect.map(listSentMessages(userId, workspaceId, LISTED), (sent) =>
-    sent.map((each) => [each.place, each.text]),
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => listSentMessages(db, workspaceId, LISTED)),
+    (sent) => sent.map((each) => [each.place, each.text]),
   );
 
 it.layer(getTestDB())("a member's sent messages", (it) => {
@@ -218,7 +220,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         senderUserId: owner,
       });
 
-      const listed = yield* listSentMessages(owner, workspaceId, LISTED);
+      const listed = yield* listSentMessages(yield* memberDb(owner), workspaceId, LISTED);
 
       assert.deepEqual(
         listed.map(({ place, answers: gotAnswers, files }) => ({
@@ -318,7 +320,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
           },
         ]);
 
-        const listed = yield* listSentMessages(owner, workspaceId, LISTED);
+        const listed = yield* listSentMessages(yield* memberDb(owner), workspaceId, LISTED);
 
         assert.deepEqual(
           listed.map(({ itemId, threadRoot }) => ({ itemId, threadRoot })),

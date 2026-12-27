@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type {
-  CommandAsk,
-  CommandRun,
-  SandboxRegistry,
-  SandboxRunning,
-  SandboxService,
-} from "@repo/sandbox";
-import { type Context, Effect, type Scope } from "effect";
-import { runningAgentSandbox } from "../agent-sandbox-running.js";
+import type { CommandAsk, CommandRun, SandboxRegistry } from "@repo/sandbox";
+import { type Context, Effect, Schema, type Scope } from "effect";
+import {
+  type PlacedSandboxRunning,
+  runningAgentSandbox,
+  SANDBOX_UNREACHABLE,
+} from "../agent-sandbox-running.js";
 import {
   BROWSER_UNREACHABLE,
   BrowserUnreachable,
@@ -19,12 +17,10 @@ import {
 import type { CdpSession } from "../browser/browser-cdp.js";
 import type { AgentImageService } from "../coder-host/agent-image.js";
 import { sessionRouteLock } from "../held-port-proxy.js";
-import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   DESKTOP_TASKBAR_CLASS,
-  DESKTOP_UNREACHABLE,
   SANDBOX_DESKTOP,
   type SandboxDesktopService,
 } from "./sandbox-desktop.js";
@@ -460,11 +456,11 @@ function desktopBridgePath(display: string): string {
   return `${DESKTOP_BRIDGE.PATH}?${new URLSearchParams({ [DESKTOP_BRIDGE.DISPLAY_QUERY]: display })}`;
 }
 
-function dialDesktop(api: SandboxService, display: string) {
-  return (proxy: PortProxy, target: SandboxRunning) =>
+function dialDesktop(display: string) {
+  return (proxy: PortProxy, { api, sandbox }: PlacedSandboxRunning) =>
     Effect.gen(function* () {
       const run = yield* api
-        .run(target, startDesktopBridge())
+        .run(sandbox, startDesktopBridge())
         .pipe(Effect.mapError((failure) => new CdpUndialed({ detail: failure.message })));
 
       if (!desktopBridgeStarted(run)) {
@@ -481,6 +477,8 @@ function dialDesktop(api: SandboxService, display: string) {
     });
 }
 
+const isSandboxUnreachableReason = Schema.is(Schema.Literals(Object.values(SANDBOX_UNREACHABLE)));
+
 export function connectDesktopLive(
   image: AgentImageService,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
@@ -492,28 +490,21 @@ export function connectDesktopLive(
       desktop.ensure(sessionId),
       (failure) =>
         new BrowserUnreachable({
-          reason:
-            failure.reason === DESKTOP_UNREACHABLE.NOT_OPENED
-              ? BROWSER_UNREACHABLE.NOT_OPENED
-              : BROWSER_UNREACHABLE.NOT_STARTED,
+          reason: isSandboxUnreachableReason(failure.reason)
+            ? failure.reason
+            : BROWSER_UNREACHABLE.NOT_STARTED,
         }),
     );
 
-    const api = yield* Effect.mapError(
-      Effect.provideContext(sessionPlacedSandbox(sessionId), context),
-      () => new BrowserUnreachable({ reason: BROWSER_UNREACHABLE.SANDBOX_UNAVAILABLE }),
-    );
-
     const running = Effect.mapError(
-      runningAgentSandbox(api, image, sessionId, context),
+      runningAgentSandbox(image, sessionId, context),
       (failure) => new BrowserUnreachable({ reason: failure.reason }),
     );
 
     return yield* cdpOverProxy(
-      api,
       running,
       sessionRouteLock(sessionId, context),
-      dialDesktop(api, standing.display),
+      dialDesktop(standing.display),
     );
   });
 }

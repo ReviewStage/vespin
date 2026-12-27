@@ -20,6 +20,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import * as Sentry from "@sentry/electron/renderer";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { INTRODUCTION } from "../introduction";
+import { RENDERER_CLIENT, rendererClientNamed } from "../renderer-client";
 
 ipcRenderer.on(INTRODUCTION.PREPARE, (_event, playing: boolean) => {
   document.body.inert = playing;
@@ -133,3 +134,18 @@ window.addEventListener(
     ipcRenderer.postMessage(ACT_PORT.CHANNEL, null, [port]);
   }),
 );
+
+const rendererClient = rendererClientNamed(process.argv);
+
+if (rendererClient !== undefined) {
+  contextBridge.exposeInMainWorld(RENDERER_CLIENT.GLOBAL, rendererClient);
+
+  window.addEventListener(
+    "message",
+    actPortForwarder<MessagePort, MessageEventSource>(
+      window,
+      (port) => ipcRenderer.postMessage(RENDERER_CLIENT.CHANNEL, null, [port]),
+      RENDERER_CLIENT.REQUEST,
+    ),
+  );
+}

@@ -44,24 +44,19 @@ export function openFenceAt(text: string, offset: number): string | undefined {
   return open;
 }
 
-export function lineInFence(text: string, at: number): boolean {
-  let open: string | undefined;
-  let start = 0;
+function longestTicks(text: string): number {
+  return Math.max(0, ...[...text.matchAll(BACKTICKS)].map(([run]) => run.length));
+}
 
-  for (const line of text.split("\n")) {
-    const end = start + line.length;
+export function codeSpan(text: string): string {
+  const fence = "`".repeat(longestTicks(text) + 1);
+  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
 
-    if (at >= start && at <= end) return open !== undefined || fenceOpened(line) !== undefined;
-    open = fenceAfter(open, line);
-    start = end + 1;
-  }
-
-  return false;
+  return `${fence}${pad}${text}${pad}${fence}`;
 }
 
 export function fencedBlock(words: string, info: string): string {
-  const longest = Math.max(0, ...[...words.matchAll(BACKTICKS)].map(([run]) => run.length));
-  const fence = "`".repeat(Math.max(FENCE_LEAST, longest + 1));
+  const fence = "`".repeat(Math.max(FENCE_LEAST, longestTicks(words) + 1));
 
   return `${fence}${info}\n${words}\n${fence}`;
 }

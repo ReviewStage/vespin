@@ -6,7 +6,6 @@ import type {
 import {
   DRIVE_BASE_MISSING,
   DRIVE_BUILD_BOUNDS,
-  DRIVE_BUILD_STARTED_BEFORE_PROVIDERS,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "@repo/service/agents/workspace-drive-build-vocabulary";
@@ -82,16 +81,14 @@ async function driveBuildClosed(
 
 export async function workspaceDriveBuild(
   workspaceId: string,
-  provider?: SandboxProviderKey,
+  provider: SandboxProviderKey,
 ): Promise<void> {
   "use workflow";
 
   let built: DriveBuilt | null = null;
 
-  const placed = provider ?? DRIVE_BUILD_STARTED_BEFORE_PROVIDERS;
-
   try {
-    const builder = await builderOnceBaseReady(workspaceId, placed);
+    const builder = await builderOnceBaseReady(workspaceId, provider);
 
     if (builder === null) return;
     built = { builder, landed: [] };
@@ -111,6 +108,6 @@ export async function workspaceDriveBuild(
       if (copying.builderGone) return;
     }
   } finally {
-    await driveBuildClosed(workspaceId, placed, built);
+    await driveBuildClosed(workspaceId, provider, built);
   }
 }

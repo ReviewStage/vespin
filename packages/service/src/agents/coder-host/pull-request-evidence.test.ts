@@ -14,7 +14,7 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { asMember, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -186,23 +186,25 @@ const openAgent = (installationId: number) =>
   });
 
 const linkPullRequest = (opened: Effect.Success<ReturnType<typeof openAgent>>) =>
-  recordAgentPullRequests(opened.target.userId, opened.agent.id, [
-    {
-      repository: RELAY_FULL_NAME,
-      headBranch: HEAD_BRANCH,
-      pullRequest: {
-        number: NUMBER,
-        title: "Expire invitations",
-        url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
-        state: PULL_REQUEST_STATE.OPEN,
-        checks: CHECK_SUMMARY.PASSING,
-        additions: 12,
-        deletions: 3,
-        changedFiles: 2,
+  asMember(opened.target.userId, (db) =>
+    recordAgentPullRequests(db, opened.agent.id, [
+      {
+        repository: RELAY_FULL_NAME,
+        headBranch: HEAD_BRANCH,
+        pullRequest: {
+          number: NUMBER,
+          title: "Expire invitations",
+          url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+          state: PULL_REQUEST_STATE.OPEN,
+          checks: CHECK_SUMMARY.PASSING,
+          additions: 12,
+          deletions: 3,
+          changedFiles: 2,
+        },
+        failedChecks: [],
       },
-      failedChecks: [],
-    },
-  ]);
+    ]),
+  );
 
 const messageIdOf = (pictureId: string) => `${pictureId.slice(0, -12)}000000000000`;
 

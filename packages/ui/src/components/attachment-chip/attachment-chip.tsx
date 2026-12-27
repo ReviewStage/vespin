@@ -1,14 +1,17 @@
-import { VERB } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
+import { TRY_AGAIN } from "../../action-words.js";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
-import { openCommentsLabel } from "../corner-count/picture-comment-mark.js";
-import { cappedCount } from "../count-figure/count-figure.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
+import {
+  PICTURE_COMMENT_MARK_PLACE,
+  PictureCommentMark,
+} from "../corner-count/picture-comment-mark.js";
 import { useFailureDetails } from "../failure-copy/failure-copy.js";
 import { FILE_TEXT_EXTENT, FileText } from "../file-text/file-text.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
-import { SPINNER_MEANS, SPINNER_SIZE, Spinner, SpinnerRing } from "../spinner/spinner.js";
+import { SpinnerRing } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
   UPLOAD_COVER_SIZE,
@@ -19,7 +22,6 @@ import { UPLOAD_METER_PLACE, UploadMeter } from "../upload-cover/upload-meter.js
 
 export const ATTACHMENT_CHIP_STATE = {
   READY: "ready",
-  LOADING: "loading",
   UPLOADING: "uploading",
   FAILED: "failed",
 } as const;
@@ -66,16 +68,6 @@ function ChipFace({
   failure: string | undefined;
   retries: boolean;
 }): React.JSX.Element {
-  if (state === ATTACHMENT_CHIP_STATE.LOADING) {
-    return (
-      <Spinner
-        label={`Loading ${name}`}
-        size={SPINNER_SIZE.INLINE}
-        means={SPINNER_MEANS.PROGRESS}
-      />
-    );
-  }
-
   const uploading = state === ATTACHMENT_CHIP_STATE.UPLOADING;
   const drawn = state === ATTACHMENT_CHIP_STATE.READY || uploading || retries;
 
@@ -122,16 +114,16 @@ function ChipFace({
           end={ONE_LINE_END.ELLIPSIS}
           words={name}
         >
-          {name}
+          <ReplayPrivate>{name}</ReplayPrivate>
         </ClippedLine>
         {uploading ? (
           detail === undefined ? null : (
             <span className="ui-attachment-chip-detail flex-none">{detail}</span>
           )
         ) : (
-          <span className="ui-attachment-chip-retry inline-flex flex-none items-center gap-icon-gap-compact font-emphasis text-foreground [&>svg]:size-ui-12">
+          <span className="ui-attachment-chip-retry inline-flex flex-none items-center gap-icon-gap-compact font-emphasis text-foreground [&>svg]:size-caption-glyph">
             <RetryIcon />
-            {VERB.TRY_AGAIN}
+            {TRY_AGAIN}
           </span>
         )}
       </>
@@ -150,7 +142,7 @@ function ChipFace({
           end={ONE_LINE_END.ELLIPSIS}
           words={words}
         >
-          {words}
+          <ReplayPrivate>{words}</ReplayPrivate>
         </ClippedLine>
       )}
       {detail === undefined ? null : (
@@ -181,7 +173,6 @@ export function AttachmentChip({
   onRemove,
   removeDisabled,
   state = ATTACHMENT_CHIP_STATE.READY,
-  progress,
   failure,
   onRetry,
   reported,
@@ -189,6 +180,8 @@ export function AttachmentChip({
   peek,
   hover = ATTACHMENT_CHIP_HOVER.CARD,
   openComments = 0,
+  unreadComments,
+  onOpenComments,
 }: {
   name: string;
   image?: string | undefined;
@@ -198,7 +191,6 @@ export function AttachmentChip({
   onRemove?: (() => void) | undefined;
   removeDisabled?: boolean | undefined;
   state?: AttachmentChipState;
-  progress?: number | undefined;
   failure?: string | undefined;
   onRetry?: (() => void) | undefined;
   reported?: ReportedFailure | Unreported | undefined;
@@ -206,6 +198,8 @@ export function AttachmentChip({
   peek?: string | undefined;
   hover?: AttachmentChipHover;
   openComments?: number | undefined;
+  unreadComments?: boolean | undefined;
+  onOpenComments?: (() => void) | undefined;
 }): React.JSX.Element {
   const ready = state === ATTACHMENT_CHIP_STATE.READY;
   const uploading = state === ATTACHMENT_CHIP_STATE.UPLOADING;
@@ -229,7 +223,6 @@ export function AttachmentChip({
 
   const thumbnail =
     picture ||
-    state === ATTACHMENT_CHIP_STATE.LOADING ||
     (state === ATTACHMENT_CHIP_STATE.FAILED &&
       !retries &&
       failure === undefined &&
@@ -239,7 +232,7 @@ export function AttachmentChip({
     image === undefined ? icon : <img className="rounded-ui-6 object-cover" src={image} alt="" />;
 
   const card = ready ? (
-    <HoverCard data-attachment-card="">
+    <HoverCard>
       <HoverCardHead glyph={glyph} name={name} sub={detail} />
       {peek === undefined ? null : (
         <FileText text={peek} label={name} extent={FILE_TEXT_EXTENT.PEEK} />
@@ -252,14 +245,12 @@ export function AttachmentChip({
       className={CHIP}
       data-image={thumbnail ? "true" : undefined}
       data-picture={picture ? "true" : undefined}
-      data-removable={onRemove === undefined ? undefined : "true"}
-      data-state={state}
     >
       {retries ? (
         <button
           type="button"
           className={`${FACE} ${FACE_PRESS}`}
-          aria-label={`${VERB.TRY_AGAIN}: ${name}`}
+          aria-label={`${TRY_AGAIN}: ${name}`}
           onClick={onRetry}
         >
           {face}
@@ -276,14 +267,14 @@ export function AttachmentChip({
           {face}
         </button>
       )}
-      {uploading ? (
-        <UploadMeter name={name} progress={progress} place={UPLOAD_METER_PLACE.CHIP} />
-      ) : null}
-      {ready && openComments > 0 ? (
-        <span className="ui-corner-count-mark">
-          <span aria-hidden="true">{cappedCount(openComments)}</span>
-          <span className="sr-only">{openCommentsLabel(openComments)}</span>
-        </span>
+      {uploading ? <UploadMeter name={name} place={UPLOAD_METER_PLACE.CHIP} /> : null}
+      {ready ? (
+        <PictureCommentMark
+          count={openComments}
+          unread={unreadComments}
+          place={PICTURE_COMMENT_MARK_PLACE.EDGE}
+          onPress={onOpenComments}
+        />
       ) : null}
       {landed && lands ? (
         <span className={LANDED} aria-hidden="true">

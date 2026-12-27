@@ -14,12 +14,6 @@ import {
   useMessageActions,
 } from "./chat-message-actions.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORDS = "Ship main tonight.";
 
 const MESSAGE: ManagerChatLiveMessage = {

@@ -37,7 +37,9 @@ function toDoByTask(
   return new Map([...counted].filter(([, count]) => count > 0));
 }
 
-export function useTasksWaiting(tasks: TasksControl): ReadonlyMap<string, number> {
+export function useTasksWaiting(
+  tasks: Pick<TasksControl, "signedIn">,
+): ReadonlyMap<string, number> {
   const now = useMinute();
   const holdings = useInboxTaskHoldings();
   const waiting = useInboxWaitingTasks();

@@ -14,6 +14,7 @@ import {
   Inline,
   MARK_PROVIDER,
   ProviderMark,
+  ReactionButton,
   ReactionChip,
   ReactionRow,
   STATUS_TONE,
@@ -22,7 +23,7 @@ import {
   StatusGlyph,
   VISUALLY_HIDDEN_UNDER,
 } from "@repo/ui";
-import { GLYPH, PlugIcon } from "@repo/ui/icons";
+import { GLYPH, PlugIcon, SmilePlusIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -100,6 +101,7 @@ function CompactRow(): React.JSX.Element {
         disabled
       />
       <ReactionChip emoji="🎉" count={3} label="You and 2 others reacted with hooray" reacted />
+      <ReactionButton icon={<SmilePlusIcon aria-hidden="true" />} label="Add reaction" />
     </ReactionRow>
   );
 }

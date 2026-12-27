@@ -5,7 +5,7 @@ import {
   pinPositionsForMove,
 } from "@repo/features/pin-order";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { childTaskCounts, NO_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
+import { childTaskCounts } from "@repo/features/task-list-model";
 import {
   TASK_SECTION_ICON_KIND,
   TASK_SECTION_WRITE,
@@ -47,7 +47,6 @@ import {
 import { loadingWords, REFRESH_FAILED_WORDS, readFailedWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import {
-  AVATAR_SIZE,
   CARD_PRESS_SELECTOR,
   CollectionPage,
   cssCustomProperties,
@@ -60,29 +59,21 @@ import {
   GroupHeader,
   joinRefs,
   LAYOUT_ELEMENT,
-  NoRepositoryGlyph,
   PAGE_FRAME,
   PAGE_WIDTH,
-  RepositoryPicture,
   reachedKey,
   SelectionBar,
   SelectionRegion,
   Stack,
-  TaskPriorityMark,
-  type TaskRowCell,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  taskRowColumns,
-  taskRowFit,
   useMinute,
   useRovingKeys,
 } from "@repo/ui";
-import { actorName, creatorActor, DELETED_ACCOUNT_ACTOR } from "@repo/ui/actor-model";
 import { GLYPH, ListTodoIcon, PinIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   useVirtualRuns,
   VIRTUAL_ROW_KEY_ATTRIBUTE,
@@ -104,12 +95,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { actorName, creatorActor, DELETED_ACCOUNT_ACTOR } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { ManagerMark } from "../tasks/task-standing.js";
@@ -125,6 +117,7 @@ import { sectionGlyph } from "./section-icon-picker.js";
 import { groupCount, sidebarFold } from "./sidebar-fold.js";
 import { type OpenedTask, openedTaskOf, type TaskRowTab, useTaskRowTab } from "./task-actions.js";
 import { TaskListRow } from "./task-list-row.js";
+import { type TaskRowCell, taskRowColumns, taskRowFit } from "./task-row.js";
 import { CreatorFace, useStandingDoor, WaitingCount } from "./task-row-parts.js";
 import { type ListFolds, useListFoldsChoice } from "./tasks-page-choices.js";
 import type { NamedManager } from "./tasks-page-managers.js";
@@ -182,8 +175,6 @@ function foldedIn(folds: ListFolds, head: TasksGroupHead): boolean {
       return folds.status?.includes(head.status) === true;
     case TASKS_GROUP.PRIORITY:
       return folds.priority?.includes(head.priority) === true;
-    case TASKS_GROUP.REPOSITORY:
-      return folds.repository?.includes(head.repository) === true;
     case TASKS_GROUP.ASSIGNEE:
       return folds.assignee?.includes(head.assigneeId) === true;
     case TASKS_GROUP.MANAGER:
@@ -205,8 +196,6 @@ function toggledIn(folds: ListFolds, head: TasksGroupHead): ListFolds {
       return { ...folds, status: flipped(folds.status, head.status) };
     case TASKS_GROUP.PRIORITY:
       return { ...folds, priority: flipped(folds.priority, head.priority) };
-    case TASKS_GROUP.REPOSITORY:
-      return { ...folds, repository: flipped(folds.repository, head.repository) };
     case TASKS_GROUP.ASSIGNEE:
       return { ...folds, assignee: flipped(folds.assignee, head.assigneeId) };
     case TASKS_GROUP.MANAGER:
@@ -265,8 +254,6 @@ function groupKey(head: TasksGroupHead): string {
       return head.status;
     case TASKS_GROUP.PRIORITY:
       return head.priority;
-    case TASKS_GROUP.REPOSITORY:
-      return head.repository ?? NO_REPOSITORY;
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId ?? DROP_ZONE.NO_ASSIGNEE;
     case TASKS_GROUP.MANAGER:
@@ -306,13 +293,7 @@ interface GroupPeople {
   readonly manager: (agentId: string) => NamedManager | undefined;
 }
 
-function groupHead(
-  head: TasksGroupHead,
-  tasks: ListTasks,
-  repositories: readonly { readonly repository: string | null }[],
-  people: GroupPeople,
-  pictures: boolean,
-): GroupHead {
+function groupHead(head: TasksGroupHead, tasks: ListTasks, people: GroupPeople): GroupHead {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:
       return { icon: <PinIcon />, name: PINNED };
@@ -323,7 +304,7 @@ function groupHead(
       return {
         icon:
           section?.icon?.kind === TASK_SECTION_ICON_KIND.EMOJI ? (
-            <ReplayMask>{glyph}</ReplayMask>
+            <ReplayPrivate>{glyph}</ReplayPrivate>
           ) : (
             glyph
           ),
@@ -342,26 +323,11 @@ function groupHead(
         icon: <TaskPriorityMark priority={head.priority} />,
         name: TASK_PRIORITY_WORDS[head.priority],
       };
-    case TASKS_GROUP.REPOSITORY:
-      return head.repository === null
-        ? { icon: <NoRepositoryGlyph />, name: NO_REPOSITORY }
-        : {
-            icon: (
-              <RepositoryPicture
-                repository={head.repository}
-                pictures={pictures}
-                size={AVATAR_SIZE.GLYPH}
-              />
-            ),
-            name: repositoryLabel(head.repository, repositories),
-            hint: head.repository,
-            masked: true,
-          };
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId === null
         ? { icon: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, name: NO_ASSIGNEE_WORDS }
         : {
-            icon: <ReplayMask>{people.assigneeMark(head.assigneeId)}</ReplayMask>,
+            icon: <ReplayPrivate>{people.assigneeMark(head.assigneeId)}</ReplayPrivate>,
             name: people.assigneeName(head.assigneeId),
             masked: true,
           };
@@ -385,7 +351,7 @@ function groupHead(
             name: NO_CREATOR,
           }
         : {
-            icon: <ReplayMask>{people.creatorMark(head.creatorId)}</ReplayMask>,
+            icon: <ReplayPrivate>{people.creatorMark(head.creatorId)}</ReplayPrivate>,
             name: people.creatorName(head.creatorId),
             masked: true,
           };
@@ -562,7 +528,6 @@ const TasksPageRow = memo(function TasksPageRow({
   task,
   opened,
   workspaceName,
-  repositoryName,
   waiting,
   properties,
   assigneeHeld,
@@ -578,7 +543,6 @@ const TasksPageRow = memo(function TasksPageRow({
   task: TaskSummary;
   opened: OpenedTask | undefined;
   workspaceName: string;
-  repositoryName: string;
   waiting: number;
   properties: readonly TaskRowCell[];
   assigneeHeld: boolean;
@@ -600,7 +564,6 @@ const TasksPageRow = memo(function TasksPageRow({
       opened={opened}
       workspaceName={workspaceName}
       cells={properties}
-      repositoryName={repositoryName}
       assigneeHeld={assigneeHeld}
       subTasks={
         subTasksTotal === 0 ? undefined : { finished: subTasksFinished, total: subTasksTotal }
@@ -621,7 +584,7 @@ const TasksPageRow = memo(function TasksPageRow({
                 truncate
                 className="tasks-list-maker max-w-tasks-list-maker"
               >
-                <ReplayMask>{actorName(maker.actor)}</ReplayMask>
+                <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
               </Text>
             )}
             <CreatorFace task={task} onOpen={onOpen} />
@@ -754,7 +717,7 @@ function TasksListGroup({
     >
       {titled ? (
         <GroupHeader
-          label={head.masked === true ? <ReplayMask>{head.name}</ReplayMask> : head.name}
+          label={head.masked === true ? <ReplayPrivate>{head.name}</ReplayPrivate> : head.name}
           glyph={head.icon}
           tooltip={head.hint === head.name ? undefined : head.hint}
           fold={sidebarFold(folded, onToggle)}
@@ -788,7 +751,6 @@ export function TasksList({
 }): React.JSX.Element {
   const pins = usePins(tasks.typedNamesNow);
   const listTasks: ListTasks = { ...tasks, ...pins };
-  const pictures = useRepositoryPictures();
   const { filter, display, listed, managers } = frame;
   const directory = useMemberDirectory();
   const now = useMinute();
@@ -876,11 +838,6 @@ export function TasksList({
   const rowTab = useTaskRowTab(tasks);
   const { region, agents } = tasks;
   const opened = useMemo(() => openedTaskOf({ region, agents }), [region, agents]);
-
-  const repositories = useMemo(
-    () => groups.flatMap((group) => group.tasks.map((task) => ({ repository: task.repository }))),
-    [groups],
-  );
 
   const workspaceName = tasks.workspace?.name ?? "";
 
@@ -1014,7 +971,7 @@ export function TasksList({
           ) : null}
           <Fragment key={display.grouping}>
             {groups.map((group) => {
-              const named = groupHead(group.head, listTasks, repositories, people, pictures);
+              const named = groupHead(group.head, listTasks, people);
 
               return (
                 <TasksListGroup
@@ -1043,11 +1000,6 @@ export function TasksList({
                       task={task}
                       opened={opened?.task.id === task.id ? opened : undefined}
                       workspaceName={workspaceName}
-                      repositoryName={
-                        task.repository === null
-                          ? NO_REPOSITORY
-                          : repositoryLabel(task.repository, repositories)
-                      }
                       waiting={waitingOn.get(task.id) ?? 0}
                       properties={properties}
                       assigneeHeld={

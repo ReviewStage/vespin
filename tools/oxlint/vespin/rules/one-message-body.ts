@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 import { BODY_DRAWERS, BODY_PARTS, BODY_ROWS, BODY_WORDS } from "../shared/message-body-guard.ts";
 import { isSpecifierOf, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { isTestOrSupportFile } from "../shared/test-guard.ts";
@@ -45,10 +46,7 @@ export const oneMessageBodyRule = defineRule({
             continue;
           }
           if (specifier.type !== "ImportSpecifier") continue;
-          const part =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const part = moduleName(specifier.imported);
           const row = BODY_ROWS.get(part);
           if (row !== undefined && isSpecifierOf(source, row)) rows.set(specifier.local.name, part);
           const word = BODY_WORDS.get(part);

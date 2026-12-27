@@ -6,17 +6,17 @@ import {
   type DraftsTab,
   sentDestination,
 } from "@repo/features/drafts-sent-model";
-import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
+import { inboxItemAt } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
-  ChannelMessage,
   ChoiceBar,
   COLLECTION_STATE,
   CollectionPage,
@@ -24,7 +24,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FeedCardSkeleton,
   PAGE_FRAME,
   SKELETON_KIND,
   Skeleton,
@@ -32,13 +31,13 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
+import { FeedCardSkeleton } from "../feed-card.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -46,6 +45,7 @@ import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "../tasks/agent-reads.js";
+import { ChannelMessage } from "../tasks/channel-message.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";
@@ -56,31 +56,11 @@ import { useDraftsTab } from "../workspace-routes.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { draftItemOf, findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
+import { draftItemOf, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
 const TAB_WORDS = DRAFTS_TAB_WORDS;
-
-function agentPlace(agentId: string, taskId: string | null): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
-}
-
-type MessagePlace = Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.MESSAGE }>;
-
-function messagePlace(agentId: string, taskId: string | null, messageId: string): MessagePlace {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
-}
-
-function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-}
 
 function sentState(read: ReturnType<typeof useSentRead>): CollectionState {
   if (read.data === undefined)
@@ -140,20 +120,12 @@ function DraftsHead({
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
   if (room === SHELL_ROOM.NARROW) {
-    return (
-      <PhoneHead
-        place="drafts"
-        start={phoneStart}
-        title={DRAFTS_AND_SENT_WORDS}
-        titleReplayUnmasked
-        end={null}
-      />
-    );
+    return <PhoneHead place="drafts" start={phoneStart} title={DRAFTS_AND_SENT_WORDS} end={null} />;
   }
 
   return (
     <div className="flex-none">
-      <Toolbar title={DRAFTS_AND_SENT_WORDS} titleReplayUnmasked />
+      <Toolbar title={DRAFTS_AND_SENT_WORDS} />
     </div>
   );
 }
@@ -219,7 +191,7 @@ function useDraftEditor(
     const current = () => round === opening.current;
 
     if (place.kind === DRAFT_PLACE.INBOX) {
-      const item = findInboxItem(inboxItems, place);
+      const item = inboxItemAt(inboxItems, place);
 
       if (item !== undefined && openManagerAsk(item)) return;
       const agent = agents.get(place.agentId);
@@ -263,16 +235,31 @@ function useDraftEditor(
               return;
             }
 
-            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            openPlace?.(
+              inboxItemPlace({
+                itemId: place.itemId,
+                taskId: place.taskId,
+                agentId: place.agentId,
+              }),
+            );
           })
           .catch(() => {
-            if (current()) openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            if (current())
+              openPlace?.(
+                inboxItemPlace({
+                  itemId: place.itemId,
+                  taskId: place.taskId,
+                  agentId: place.agentId,
+                }),
+              );
           });
 
         return;
       }
 
-      openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+      openPlace?.(
+        inboxItemPlace({ itemId: place.itemId, taskId: place.taskId, agentId: place.agentId }),
+      );
 
       return;
     }
@@ -301,7 +288,7 @@ function DraftsList({
 
   if (drafts.length === 0) {
     return (
-      <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_DRAFTS} replayUnmasked>
+      <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_DRAFTS}>
         {WORDS.NO_DRAFTS_LINE}
       </EmptyState>
     );
@@ -327,7 +314,7 @@ function SentList({
   tasks,
 }: {
   listed: readonly SentRow[];
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "onOpenThread" | "agentView" | "onRevealMessage">;
 }): React.JSX.Element {
   const openPlace = useOpenPlace();
   const { agents } = useTaskListCollections();
@@ -405,16 +392,12 @@ export function DraftsPage({
             label={DRAFTS_AND_SENT_WORDS}
             subject={workspaceId}
             toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-            filters={
-              <ReplayUnmask>
-                <DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />
-              </ReplayUnmask>
-            }
+            filters={<DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />}
             state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
             loadingLabel={WORDS.READING_SENT}
             skeleton={<SentListSkeleton />}
             empty={
-              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
+              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT}>
                 {WORDS.NO_SENT_LINE}
               </EmptyState>
             }

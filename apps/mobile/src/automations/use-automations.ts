@@ -17,18 +17,18 @@ import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAutomationRuns,
   selectWorkspaceAutomations,
   selectWorkspaceRuns,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { BUZZ, buzz, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
+import { BUZZ, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { copyWords } from "../copy-words.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -42,44 +42,35 @@ export interface AutomationsRead<Rows> {
   readonly retry: () => void;
 }
 
+function useAutomationsRead<Rows>(
+  kind: (typeof AUTOMATION_FOLLOW)[keyof typeof AUTOMATION_FOLLOW],
+  id: string | undefined,
+  selectorOf: (id: string) => (state: AppStateSnapshot) => AppHostRead<Rows> | undefined,
+): AutomationsRead<Rows> {
+  const acts = useHostActs();
+  useLiveFollow(id, (followed) => acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind, id: followed }));
+  const held = useHeld(useMemo(() => selectorOf(id ?? ""), [selectorOf, id]));
+
+  const retry = useCallback(() => {
+    if (id === undefined) return;
+    acts[ACT_KIND.AUTOMATIONS_RETRY]({ kind, id }).catch(
+      logRefused("Reading the automations again"),
+    );
+  }, [acts, kind, id]);
+
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
+}
+
 export function useWorkspaceAutomations(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationSummary[]> {
-  const acts = useHostActs();
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
-  );
-
-  const held = useHeld(useMemo(() => selectWorkspaceAutomations(workspaceId ?? ""), [workspaceId]));
-
-  const retry = useCallback(() => {
-    if (workspaceId === undefined) return;
-    acts[ACT_KIND.AUTOMATIONS_RETRY]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id: workspaceId }).catch(
-      logRefused("Reading the automations again"),
-    );
-  }, [acts, workspaceId]);
-
-  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
+  return useAutomationsRead(AUTOMATION_FOLLOW.WORKSPACE, workspaceId, selectWorkspaceAutomations);
 }
 
 export function useAutomationRuns(
   automationId: string | undefined,
 ): AutomationsRead<readonly AutomationRunSummary[]> {
-  const acts = useHostActs();
-  useLiveFollow(automationId, (id) =>
-    acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.RUNS, id }),
-  );
-
-  const held = useHeld(useMemo(() => selectAutomationRuns(automationId ?? ""), [automationId]));
-
-  const retry = useCallback(() => {
-    if (automationId === undefined) return;
-    acts[ACT_KIND.AUTOMATIONS_RETRY]({ kind: AUTOMATION_FOLLOW.RUNS, id: automationId }).catch(
-      logRefused("Reading the automations again"),
-    );
-  }, [acts, automationId]);
-
-  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
+  return useAutomationsRead(AUTOMATION_FOLLOW.RUNS, automationId, selectAutomationRuns);
 }
 
 export interface OlderRuns {
@@ -163,23 +154,10 @@ export function useWorkspaceRuns(
 ): AutomationsRead<readonly AutomationWorkspaceRun[]> {
   const acts = useHostActs();
   useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id }),
-  );
-  useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
   );
 
-  const held = useHeld(useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]));
-
-  const retry = useCallback(() => {
-    if (workspaceId === undefined) return;
-    acts[ACT_KIND.AUTOMATIONS_RETRY]({
-      kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS,
-      id: workspaceId,
-    }).catch(logRefused("Reading the automations again"));
-  }, [acts, workspaceId]);
-
-  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
+  return useAutomationsRead(AUTOMATION_FOLLOW.WORKSPACE_RUNS, workspaceId, selectWorkspaceRuns);
 }
 
 export interface WorkspaceIntegrations {
@@ -313,26 +291,17 @@ export function takesOver(maker: AutomationMaker | undefined, workspace: Workspa
 }
 
 export function copyAutomationLink(automation: AutomationSummary, workspace: Workspace): void {
-  setStringAsync(
+  copyWords(
     linkOf(
       { kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id },
       workspace.slug ?? workspace.id,
     ),
-  )
-    .then(() => buzz(BUZZ.LIGHT))
-    .catch((cause: unknown) => {
-      console.error("The automation's link could not be copied.", cause);
-      buzz(BUZZ.ERROR);
-    });
+    "The automation's link could not be copied.",
+  );
 }
 
 export function copyAutomationWebhookUrl(url: string): void {
-  setStringAsync(url)
-    .then(() => buzz(BUZZ.LIGHT))
-    .catch((cause: unknown) => {
-      console.error("The webhook's address could not be copied.", cause);
-      buzz(BUZZ.ERROR);
-    });
+  copyWords(url, "The webhook's address could not be copied.");
 }
 
 export function automationRowActs(

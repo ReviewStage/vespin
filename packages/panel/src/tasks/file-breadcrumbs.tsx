@@ -219,6 +219,7 @@ export function FileBreadcrumbs({
 
   const crumb = (name: string, at: number, shownAt: BreadcrumbShown): Crumb => ({
     label: name,
+    labelReplayMasked: true,
     current: at === segments.length,
     shownAt,
     popup: BREADCRUMB_POPUP.DIALOG,

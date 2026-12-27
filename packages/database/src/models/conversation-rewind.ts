@@ -18,6 +18,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { memberDb } from "../core/scoped-db.js";
 import { conversations, messages, recordedSpokenLine, turns } from "../schemas/storage.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -191,7 +192,7 @@ const deleteCutChat = (target: ConversationTarget, cut: typeof CutRowsSchema.Typ
   Effect.gen(function* () {
     const lines = yield* findCutLines(cut);
 
-    yield* deleteRewoundManagerChat(target.userId, target.conversationId, {
+    yield* deleteRewoundManagerChat(yield* memberDb(target.userId), target.conversationId, {
       turnIds: cut.turnIds,
       lineIds: lines.flatMap((line) => (line.role === MESSAGE_ROLE.USER ? [line.id] : [])),
       lineKeys: lines.flatMap((line) => (line.lineKey === null ? [] : [line.lineKey])),

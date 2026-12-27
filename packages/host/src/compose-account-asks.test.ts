@@ -319,6 +319,50 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a copy that finishes after an account switch never returns the previous account's connections",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+
+      const { acts, client, providerKeys, answerKeys } = yield* subject({
+        accountId: () => signedIn,
+      });
+
+      answerKeys([], []);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "copyProviderKeys").mockReturnValue(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return { keys: [KEPT] };
+        }),
+      );
+
+      const pending = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_SAVE({
+          sourceWorkspaceId: "workspace-source",
+          providers: [ANTHROPIC],
+          workspaceId: KEYS_WORKSPACE,
+        }),
+      );
+
+      yield* Deferred.await(started);
+      signedIn = "user-eve";
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      yield* Deferred.succeed(release, undefined);
+      const reply = yield* Fiber.join(pending);
+      expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      expect(providerKeys().at(-1)).toEqual({
+        "user-eve": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
+      });
+    }),
+);
+
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
   Effect.gen(function* () {
     let signedIn = "user-dana";
@@ -414,71 +458,6 @@ it.effect(
       expect(JSON.parse(kept[1] ?? "null")).toEqual({ token: SAVED_TOKEN });
       expect(JSON.stringify(kept)).not.toContain(PROVIDER_KEY);
       expect(JSON.stringify(kept)).not.toContain(GITHUB_TOKEN);
-    }),
-);
-
-it.effect(
-  "a command write waiting its turn as the account changes is never sent for the account signed in after",
-  () =>
-    Effect.gen(function* () {
-      let signedIn = "user-dana";
-      const { acts, asked, holdCommandAdds } = yield* subject({ accountId: () => signedIn });
-      const firstAnswered = yield* Deferred.make<void>();
-      holdCommandAdds(Deferred.await(firstAnswered));
-
-      const first = yield* Effect.forkChild(acts.ALLOWED_COMMANDS_WRITE({ add: ["pnpm", "test"] }));
-      yield* settled;
-
-      const second = yield* Effect.forkChild(
-        acts.ALLOWED_COMMANDS_WRITE({ add: ["pnpm", "lint"] }),
-      );
-
-      yield* settled;
-      signedIn = "user-eli";
-      yield* Deferred.succeed(firstAnswered, undefined);
-
-      yield* Fiber.join(first);
-      const queued = yield* Fiber.join(second);
-      assert.ok("failure" in queued);
-      assert.equal(queued.failure, AGENT_CALL_FAILURE.UNANSWERED);
-      assert.deepEqual(
-        asked.filter((each) => each.startsWith("add-command")),
-        ["add-command:pnpm test"],
-      );
-    }),
-);
-
-it.effect(
-  "a command write answered after the account changes is answered to the window but never laid on the list of the account signed in after",
-  () =>
-    Effect.gen(function* () {
-      let signedIn = "user-dana";
-
-      const { acts, open, holdCommandAdds, allowedCommands } = yield* subject({
-        accountId: () => signedIn,
-      });
-
-      const answered = yield* Deferred.make<void>();
-      holdCommandAdds(Deferred.await(answered));
-      yield* acts.ALLOWED_COMMANDS_FOLLOW.hold(undefined);
-      yield* settled;
-
-      const adding = yield* Effect.forkChild(
-        acts.ALLOWED_COMMANDS_WRITE({ add: ["pnpm", "test"] }),
-      );
-
-      yield* settled;
-      signedIn = "user-eli";
-      yield* open;
-      yield* settled;
-      yield* Deferred.succeed(answered, undefined);
-      const answer = yield* Fiber.join(adding);
-      yield* settled;
-
-      assert.ok("commands" in answer && answer.commands.length === 1);
-      const told = allowedCommands().at(-1);
-      assert.ok(isRecord(told));
-      assert.deepEqual(told["user-eli"], { rows: { commands: [] } });
     }),
 );
 
@@ -680,31 +659,65 @@ it.effect(
 );
 
 it.effect(
+  "a GitHub token save answered after another account signed in leaves that account's token as it is",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+
+      const { acts, client, githubToken } = yield* subject({ accountId: () => signedIn });
+
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "saveGitHubToken").mockReturnValue(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return { token: SAVED_TOKEN };
+        }),
+      );
+
+      const pending = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
+      yield* Deferred.await(started);
+      signedIn = "user-eve";
+      yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+      yield* settled;
+      yield* Deferred.succeed(release, undefined);
+      const reply = yield* Fiber.join(pending);
+      yield* settled;
+
+      expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      expect(githubToken().at(-1)).toEqual({ "user-eve": { rows: { token: null } } });
+    }),
+);
+
+const LATER_ITEM: LaterRow = {
+  id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  subject: {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+    agentId: "agent-1",
+    chatId: "chat-1",
+    threadRoot: null,
+    itemId: null,
+    taskId: null,
+    title: "Release",
+    authorUserId: null,
+    authorName: "Release",
+    preview: "Ship it?",
+    sentAt: NOW,
+  },
+  savedAt: NOW,
+  remindAt: null,
+  completedAt: null,
+};
+
+it.effect(
   "a Later item put lands as the service answered it, a change draws its completion at once, and a removal takes it away at once",
   () =>
     Effect.gen(function* () {
       const { acts, client, live, later } = yield* subject();
-
-      const item: LaterRow = {
-        id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-        subject: {
-          kind: LATER_SUBJECT.MESSAGE,
-          messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
-          agentId: "agent-1",
-          chatId: "chat-1",
-          threadRoot: null,
-          itemId: null,
-          taskId: null,
-          title: "Release",
-          authorUserId: null,
-          authorName: "Release",
-          preview: "Ship it?",
-          sentAt: NOW,
-        },
-        savedAt: NOW,
-        remindAt: null,
-        completedAt: null,
-      };
 
       const shown = () => {
         const told = later().at(-1);
@@ -723,7 +736,9 @@ it.effect(
       yield* acts.LATER_FOLLOW.hold(undefined);
       yield* settled;
 
-      vi.spyOn(client, "putLater").mockImplementation(() => Effect.succeed({ item, txid: "1" }));
+      vi.spyOn(client, "putLater").mockImplementation(() =>
+        Effect.succeed({ item: LATER_ITEM, txid: "1" }),
+      );
 
       yield* acts.LATER_PUT({
         subject: { kind: LATER_SUBJECT.MESSAGE, agentId: "agent-1", chatId: "chat-1" },
@@ -735,10 +750,13 @@ it.effect(
       const changeAnswered = yield* Deferred.make<void>();
 
       vi.spyOn(client, "changeLater").mockImplementation(() =>
-        Effect.as(Deferred.await(changeAnswered), { item: { ...item, completedAt: NOW } }),
+        Effect.as(Deferred.await(changeAnswered), { item: { ...LATER_ITEM, completedAt: NOW } }),
       );
 
-      const changing = yield* Effect.forkChild(acts.LATER_CHANGE({ id: item.id, completed: true }));
+      const changing = yield* Effect.forkChild(
+        acts.LATER_CHANGE({ id: LATER_ITEM.id, completed: true }),
+      );
+
       yield* settled;
       const completing = shown();
       yield* Deferred.succeed(changeAnswered, undefined);
@@ -746,17 +764,21 @@ it.effect(
       const removeAnswered = yield* Deferred.make<void>();
 
       vi.spyOn(client, "removeLater").mockImplementation(() =>
-        Effect.as(Deferred.await(removeAnswered), { id: item.id }),
+        Effect.as(Deferred.await(removeAnswered), { id: LATER_ITEM.id }),
       );
 
-      const removing = yield* Effect.forkChild(acts.LATER_REMOVE({ id: item.id }));
+      const removing = yield* Effect.forkChild(acts.LATER_REMOVE({ id: LATER_ITEM.id }));
       yield* settled;
       const removed = shown();
       yield* Deferred.succeed(removeAnswered, undefined);
       yield* Fiber.join(removing);
 
-      assert.deepEqual(put, [[item.id, null]], "the answered row lands before the follow moves");
-      assert.deepEqual(completing, [[item.id, NOW]], "completed before the service answers");
+      assert.deepEqual(
+        put,
+        [[LATER_ITEM.id, null]],
+        "the answered row lands before the follow moves",
+      );
+      assert.deepEqual(completing, [[LATER_ITEM.id, NOW]], "completed before the service answers");
       assert.deepEqual(removed, [], "gone before the service answers");
     }),
 );
@@ -765,34 +787,13 @@ it.effect("a Later item put answered late never draws over a newer row the follo
   Effect.gen(function* () {
     const { acts, client, live, later } = yield* subject();
 
-    const item: LaterRow = {
-      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-      subject: {
-        kind: LATER_SUBJECT.MESSAGE,
-        messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
-        agentId: "agent-1",
-        chatId: "chat-1",
-        threadRoot: null,
-        itemId: null,
-        taskId: null,
-        title: "Release",
-        authorUserId: null,
-        authorName: "Release",
-        preview: "Ship it?",
-        sentAt: NOW,
-      },
-      savedAt: NOW,
-      remindAt: null,
-      completedAt: null,
-    };
-
     live.later.set({ items: [] });
     yield* acts.LATER_FOLLOW.hold(undefined);
     yield* settled;
     const putAnswered = yield* Deferred.make<void>();
 
     vi.spyOn(client, "putLater").mockImplementation(() =>
-      Effect.as(Deferred.await(putAnswered), { item, txid: "1" }),
+      Effect.as(Deferred.await(putAnswered), { item: LATER_ITEM, txid: "1" }),
     );
 
     const putting = yield* Effect.forkChild(
@@ -803,7 +804,7 @@ it.effect("a Later item put answered late never draws over a newer row the follo
     );
 
     yield* settled;
-    live.later.set({ items: [{ ...item, completedAt: NOW }] }, ["1", "2"]);
+    live.later.set({ items: [{ ...LATER_ITEM, completedAt: NOW }] }, ["1", "2"]);
     yield* settled;
     yield* Deferred.succeed(putAnswered, undefined);
     yield* Fiber.join(putting);
@@ -815,7 +816,7 @@ it.effect("a Later item put answered late never draws over a newer row the follo
 
     assert.deepEqual(
       held.rows.map((row) => (isRecord(row) ? [row.id, row.completedAt] : row)),
-      [[item.id, NOW]],
+      [[LATER_ITEM.id, NOW]],
     );
   }),
 );

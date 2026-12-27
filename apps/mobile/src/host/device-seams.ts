@@ -13,12 +13,14 @@ import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
+import { captureAppEvent } from "../session-replay.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
 import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
+import { launchOffline } from "./launch-arguments.js";
 import { openRelaySocket } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
 
@@ -71,7 +73,9 @@ function onAwayChanged(changed: (away: boolean) => Promise<void>): () => void {
 }
 
 export function onNetworkChanged(listener: (online: boolean) => void): () => void {
-  return NetInfo.addEventListener((state) => listener(state.isConnected !== false));
+  const offline = launchOffline();
+
+  return NetInfo.addEventListener((state) => listener(!offline && state.isConnected !== false));
 }
 
 const renewalWindow: AccountRenewalWindow = {
@@ -102,6 +106,7 @@ function setBadgeCount(count: number): void {
 export function deviceSeams(): DeviceSeams {
   return {
     fileSystem: expoFileSystem({ File, Directory }),
+    captureEvent: captureAppEvent,
     createId: () => randomUUID(),
     openExternal: async (url, landing) => {
       if (landing === undefined) {

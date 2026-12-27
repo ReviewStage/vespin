@@ -1,5 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import { agentPortsContract } from "./contract/agent-ports.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView } from "./hosted-failure.js";
 import { portShareRequestSchema } from "./listening-ports-wire.js";
 
@@ -58,14 +58,14 @@ export const agentPortShareParamsSchema = EffectSchema.Struct({
   ...portShareRequestSchema.fields,
 });
 
-export const agentPortsAnswerViewSchema = answerView(agentPortsContract.list);
+export const agentPortsAnswerViewSchema = answerView(operationsContract.agentPorts.list);
 
 export type AgentPortsAnswerView = typeof agentPortsAnswerViewSchema.Type;
 
-export const agentSharedPortAnswerViewSchema = answerView(agentPortsContract.shared);
+export const agentSharedPortAnswerViewSchema = answerView(operationsContract.agentPorts.shared);
 
 export type AgentSharedPortAnswerView = typeof agentSharedPortAnswerViewSchema.Type;
 
-export const agentPortShareAnswerViewSchema = answerView(agentPortsContract.share);
+export const agentPortShareAnswerViewSchema = answerView(operationsContract.agentPorts.share);
 
-export const agentPortUnshareAnswerViewSchema = answerView(agentPortsContract.unshare);
+export const agentPortUnshareAnswerViewSchema = answerView(operationsContract.agentPorts.unshare);

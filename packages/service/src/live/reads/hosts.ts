@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { selfScope } from "@repo/database/core/scope";
 import { device, hostPairing } from "@repo/database/schemas";
 import { TOPIC } from "@repo/database/sync/notification";
 import { deviceSync, hostPairingSync } from "@repo/database/sync/tables";
@@ -12,6 +13,7 @@ import {
   QUIET_LOOK,
   WHOLE_ON_MOVE,
 } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const pairingLapsesAt: SQL<Date | null> = sql`(select ${hostPairing.expiresAt} from ${hostPairing} where ${eq(hostPairing.deviceId, device.id)} limit 1)`;
 
@@ -20,11 +22,12 @@ const calledIn: SQL<boolean> = sql<boolean>`${device.home} is not null`;
 const away: SQL<boolean> = sql<boolean>`${device.awayAt} is not null`;
 
 export const hostsRead = bindLiveRead(HOSTS_READ, {
+  scope: { of: LIVE_SCOPE.SELF },
   reads: [deviceSync, hostPairingSync],
   look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   delta: WHOLE_ON_MOVE,
-  statements: ({ userId }) => ({
+  statements: (_params, viewer) => ({
     hosts: liveRowsStatement(
       HOSTS_READ.parts.hosts,
       {
@@ -46,7 +49,11 @@ export const hostsRead = bindLiveRead(HOSTS_READ, {
           .select(selection)
           .from(device)
           .where(
-            and(eq(device.userId, userId), isNull(device.removedAt), isNotNull(device.version)),
+            and(
+              selfScope(viewer, device.userId),
+              isNull(device.removedAt),
+              isNotNull(device.version),
+            ),
           ),
     ),
   }),

@@ -1,11 +1,7 @@
-import { presentedClient } from "@repo/features/client-identity";
-import {
-  type InstalledSkillDraft,
-  SKILL_DRAFT_KIND,
-} from "@repo/features/installed-skill-route-wire";
-import { FRONTMATTER_INVOCATION_API_VERSION, toggledSkillForm } from "@repo/features/skill-form";
+import { hostedOperations } from "@repo/features/contract";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   createSkill,
   draftSkillPaste,
@@ -22,57 +18,50 @@ export interface InstalledSkillsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-function draftForClient(draft: InstalledSkillDraft, request: Request): InstalledSkillDraft {
-  const client = presentedClient(request.headers);
-
-  if (
-    draft.kind !== SKILL_DRAFT_KIND.DRAFT ||
-    (client !== undefined && client.apiVersion >= FRONTMATTER_INVOCATION_API_VERSION)
-  ) {
-    return draft;
-  }
-
-  return { ...draft, form: toggledSkillForm(draft.form) };
-}
-
 export function installedSkillsProcedures(seams: InstalledSkillsProcedureSeams) {
-  const skills = hosted.installedSkills.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.installedSkills.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: skills.list.effect(function* ({ input, context: { userId } }) {
-      return yield* listSkills(userId, input.workspaceId);
+  return resource.router({
+    list: handle(hostedOperations["installedSkills.list"], function* ({ input, db }) {
+      return yield* listSkills(db, input.workspaceId);
     }),
 
-    read: skills.read.effect(function* ({ input, context: { userId } }) {
-      return yield* readSkill(userId, input.id);
+    read: handle(hostedOperations["installedSkills.read"], function* ({ input, db }) {
+      return yield* readSkill(db, input.id);
     }),
 
-    preview: skills.preview.effect(function* ({ input, context: { userId } }) {
-      return yield* previewSkillPaste(userId, input);
+    preview: handle(hostedOperations["installedSkills.preview"], function* ({ input, db }) {
+      return yield* previewSkillPaste(db, input);
     }),
 
-    install: skills.install.effect(function* ({ input, context: { userId } }) {
-      return yield* installSkills(userId, input);
+    install: handle(hostedOperations["installedSkills.install"], function* ({ input, db }) {
+      return yield* installSkills(db, input);
     }),
 
-    importFolder: skills.importFolder.effect(function* ({ input, context: { userId } }) {
-      return yield* importSkill(userId, input);
+    importFolder: handle(
+      hostedOperations["installedSkills.importFolder"],
+      function* ({ input, db }) {
+        return yield* importSkill(db, input);
+      },
+    ),
+
+    draft: handle(hostedOperations["installedSkills.draft"], function* ({ input, db }) {
+      return yield* draftSkillPaste(db, input);
     }),
 
-    draft: skills.draft.effect(function* ({ input, context: { userId, request } }) {
-      return draftForClient(yield* draftSkillPaste(userId, input), request);
+    create: handle(hostedOperations["installedSkills.create"], function* ({ input, db }) {
+      return yield* createSkill(db, input);
     }),
 
-    create: skills.create.effect(function* ({ input, context: { userId } }) {
-      return yield* createSkill(userId, input);
-    }),
+    update: handle(
+      hostedOperations["installedSkills.update"],
+      function* ({ input: { params, body }, db }) {
+        return yield* updateSkill(db, params.id, body.form);
+      },
+    ),
 
-    update: skills.update.effect(function* ({ input: { params, body }, context: { userId } }) {
-      return yield* updateSkill(userId, params.id, body.form);
+    remove: handle(hostedOperations["installedSkills.remove"], function* ({ input, db }) {
+      return yield* removeSkill(db, input.id);
     }),
-
-    remove: skills.remove.effect(function* ({ input, context: { userId } }) {
-      return yield* removeSkill(userId, input.id);
-    }),
-  };
+  });
 }

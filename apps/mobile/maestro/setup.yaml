@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [account]
 ---
 - launchApp:
     clearState: true
@@ -22,5 +23,5 @@ appId: dev.vespin.ios
 - tapOn: "Skip"
 - waitForAnimationToEnd
 - assertVisible: "Connect a provider"
-- assertVisible: "Paste a Claude token"
+- assertVisible: "Sign in with Claude"
 - takeScreenshot: setup-agent

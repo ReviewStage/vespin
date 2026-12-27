@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -59,7 +60,7 @@ import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import type { AgentSessions, TypedTurn } from "../agents/sessions/agent-sessions.js";
+import type { AgentSessions } from "../agents/sessions/agent-sessions.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import type { HostedRefusal } from "../http/http-effect.js";
@@ -95,11 +96,7 @@ const CUT_MARK = "\n… (cut to fit; the full body is the caller's to send again
 
 export type SessionsForAccount = (
   userId: string,
-) => Effect.Effect<
-  AgentSessions<TypedTurn>,
-  HostedRefusal,
-  HttpClient.HttpClient | DatabaseServices
->;
+) => Effect.Effect<AgentSessions, HostedRefusal, HttpClient.HttpClient | DatabaseServices>;
 
 const GITHUB_EVENT_WORDS = {
   [GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED]: "a pull request was opened",
@@ -443,7 +440,6 @@ type Decision =
   | {
       readonly kind: typeof DECISION.HELD;
       readonly reason: AutomationRunReason;
-      readonly automation: Automation;
     }
   | {
       readonly kind: typeof DECISION.REFUSED;
@@ -453,7 +449,7 @@ type Decision =
   | { readonly kind: typeof DECISION.CLAIMED; readonly automation: Automation }
   | { readonly kind: typeof DECISION.TAKEN };
 
-const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
+const decide = (automationId: string, run: ActedRun, bypassPause: boolean) =>
   withAutomationLocked(
     automationId,
     Effect.gen(function* () {
@@ -495,7 +491,7 @@ const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
         });
 
         return settled
-          ? ({ kind: DECISION.HELD, reason: held, automation } satisfies Decision)
+          ? ({ kind: DECISION.HELD, reason: held } satisfies Decision)
           : ({ kind: DECISION.TAKEN } satisfies Decision);
       }
 
@@ -562,8 +558,8 @@ const runTaskOf = Effect.fnUntraced(function* (
   const id = calledId(userId, run.id);
 
   const named = Effect.gen(function* () {
-    if (Option.isNone(yield* readTask(userId, id))) {
-      const made = yield* createTaskOnce(userId, {
+    if (Option.isNone(yield* readTask(yield* memberDb(userId), id))) {
+      const made = yield* createTaskOnce(yield* memberDb(userId), {
         id,
         organizationId: automation.organizationId,
         name,
@@ -634,6 +630,7 @@ const startRunAgent = Effect.fnUntraced(function* (
   const start = yield* Effect.result(
     startAgent(sessionsFor(automation.userId), automation.userId, {
       ...where,
+      repository,
       ...(runsOn === null ? undefined : { runsOn }),
       idempotencyKey: run.id,
       choice: automation.action.choice,
@@ -684,22 +681,16 @@ const startClaimed = Effect.fnUntraced(function* (
   return yield* startRunAgent(sessionsFor, automation, run, Option.some(held));
 });
 
-const outcomeOf = Effect.fnUntraced(function* (
+export const actOnAutomationRun = /* @__PURE__ */ Effect.fn("web/actOnAutomationRun")(function* (
   sessionsFor: SessionsForAccount,
   run: ActedRun,
-  bypassPause = false,
-) {
-  const decision = yield* decide(run.automationId, run, bypassPause);
+  options?: { readonly bypassPause?: boolean | undefined },
+): Effect.fn.Return<AutomationRunOutcome | undefined, unknown, StartServices> {
+  const decision = yield* decide(run.automationId, run, options?.bypassPause === true);
 
   switch (decision.kind) {
     case DECISION.HELD:
-      return {
-        outcome: {
-          status: AUTOMATION_RUN_STATUS.SKIPPED,
-          reason: decision.reason,
-        } satisfies AutomationRunOutcome,
-        automation: decision.automation,
-      };
+      return { status: AUTOMATION_RUN_STATUS.SKIPPED, reason: decision.reason };
     case DECISION.REFUSED:
       if (decision.reason === AUTOMATION_RUN_REASON.CREATOR_LEFT) {
         yield* leaverAutomationsPaused(
@@ -711,13 +702,7 @@ const outcomeOf = Effect.fnUntraced(function* (
         yield* automationRunFailed(run.id);
       }
 
-      return {
-        outcome: {
-          status: AUTOMATION_RUN_STATUS.FAILED,
-          reason: decision.reason,
-        } satisfies AutomationRunOutcome,
-        automation: decision.automation,
-      };
+      return { status: AUTOMATION_RUN_STATUS.FAILED, reason: decision.reason };
     case DECISION.TAKEN:
       return undefined;
     case DECISION.CLAIMED: {
@@ -733,19 +718,9 @@ const outcomeOf = Effect.fnUntraced(function* (
         );
       }
 
-      return { outcome, automation: decision.automation };
+      return outcome;
     }
   }
-});
-
-export const actOnAutomationRun = /* @__PURE__ */ Effect.fn("web/actOnAutomationRun")(function* (
-  sessionsFor: SessionsForAccount,
-  run: ActedRun,
-  options?: { readonly bypassPause?: boolean | undefined },
-): Effect.fn.Return<AutomationRunOutcome | undefined, unknown, StartServices> {
-  const acted = yield* outcomeOf(sessionsFor, run, options?.bypassPause === true);
-
-  return acted?.outcome;
 });
 
 export const executeAutomationRun = /* @__PURE__ */ Effect.fn("web/executeAutomationRun")(

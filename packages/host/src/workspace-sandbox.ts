@@ -1,6 +1,6 @@
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   WORKSPACE_SANDBOX_MOVED_READ,
   type WorkspaceSandboxMoved,
@@ -15,8 +15,7 @@ import { type AppSandboxSetups, type AppSandboxSizes, NO_KEYS_HELD } from "./app
 import { besidePoolByKey } from "./fetch-beside.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
 import type { HeldKeeping } from "./held-kept.js";
-import type { LiveFailure } from "./live-follow.js";
-import { pushedFailure, pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
 import {
   type InstallScriptPut,
   type RepositorySetupPut,
@@ -134,16 +133,13 @@ export function workspaceSandbox(
     const owedSizes: Owed = MutableHashMap.empty();
     let moves = 0;
 
-    let setupsBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
-    let sizesBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
-
     const askedLater =
-      (read: () => Pick<HeldFetch<string, unknown>, "wake"> | undefined) => (workspaceId: string) =>
+      (read: () => Pick<HeldFetch<string, unknown>, "wake">) => (workspaceId: string) =>
         Effect.asVoid(
           Effect.forkIn(
             Effect.andThen(
               Effect.sleep(OWED_AGAIN),
-              Effect.suspend(() => read()?.wake((other) => other === workspaceId) ?? Effect.void),
+              Effect.suspend(() => read().wake((other) => other === workspaceId)),
             ),
             scope,
           ),
@@ -161,7 +157,7 @@ export function workspaceSandbox(
       fetch: fetchedOf(
         calls.setup,
         owedSetups,
-        askedLater(() => setupsBuilt),
+        askedLater(() => setups),
       ),
       tell: yield* besidePoolByKey(pool, SANDBOX_SETUP_KIND, dependencies.tell.setup),
     });
@@ -178,13 +174,10 @@ export function workspaceSandbox(
       fetch: fetchedOf(
         calls.size,
         owedSizes,
-        askedLater(() => sizesBuilt),
+        askedLater(() => sizes),
       ),
       tell: yield* besidePoolByKey(pool, SANDBOX_SIZE_KIND, dependencies.tell.size),
     });
-
-    setupsBuilt = setups;
-    sizesBuilt = sizes;
 
     const moved = <Rows>(read: HeldFetch<string, Rows>, owed: Owed, workspaceId: string) =>
       Effect.suspend(() => {
@@ -201,17 +194,12 @@ export function workspaceSandbox(
       Option.getOrElse(MutableHashMap.get(holders, workspaceId), () => 0);
 
     const followMoved = (workspaceId: string): Effect.Effect<void> => {
-      const userId = accountId();
-      const stands = () => gate() && accountId() === userId;
       let last: WorkspaceSandboxMoved | undefined;
 
       return pushLive({
-        seal: (poll, after): Effect.Effect<WorkspaceSandboxMovedLiveAnswer | LiveFailure> =>
-          gate() && userId !== undefined
-            ? Effect.map(calls.moved(workspaceId, userId, poll, after), (sealed) =>
-                "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
-              )
-            : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        seal: accountSeal({ accountId, gate }, (userId, poll, after) =>
+          calls.moved(workspaceId, userId, poll, after),
+        ),
         rows: WORKSPACE_SANDBOX_MOVED_READ.rows,
         decode: workspaceSandboxMovedOfLive,
         publish: (now) =>

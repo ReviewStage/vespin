@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { Agent, WithRepository } from "@repo/database/models/agent-store";
+import type { Agent, WithHomeRepository } from "@repo/database/models/agent-store";
 import {
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestRefusal,
@@ -36,7 +36,7 @@ type WriteServices = DatabaseServices | HttpClient.HttpClient | GitHubApp;
 
 const SIGN_IN_REQUIRED = { outcome: PULL_REQUEST_WRITE_OUTCOME.SIGN_IN_REQUIRED } as const;
 
-const reached = (userId: string, agent: WithRepository<Agent>) =>
+const reached = (userId: string, agent: WithHomeRepository<Agent>) =>
   agentPullRequestReach(userId, agent).pipe(
     Effect.asVoid,
     Effect.catchTag(
@@ -110,13 +110,13 @@ export const memberWriteOnReached = <A>(
 
 export const memberPullRequestWrite = <A>(
   userId: string,
-  agent: WithRepository<Agent>,
+  agent: WithHomeRepository<Agent>,
   number: number,
   write: MemberWrite<A>,
 ): Effect.Effect<MemberWritten<A>, HostedRefusal, WriteServices> =>
   Effect.andThen(
     reached(userId, agent),
-    memberWriteOnReached(userId, { repository: agent.repository, number }, write),
+    memberWriteOnReached(userId, { repository: agent.homeRepository, number }, write),
   );
 
 export function writeAnswerOf<A>(written: MemberWritten<A>): PullRequestWriteAnswer {

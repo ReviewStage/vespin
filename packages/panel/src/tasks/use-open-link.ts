@@ -17,7 +17,6 @@ import {
 import type { PagePlace } from "@repo/features/page-wire";
 import { isGitHubAddress } from "@repo/host/acts";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { listedPullRequestOf } from "@repo/ui/pull-request-link";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -48,6 +47,7 @@ import { type Holding, pullRequestBeside } from "../places/pull-request-beside.j
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { askPageComment, askPageSection } from "./page-section-ask.js";
+import { listedPullRequestOf } from "./pull-request-link.js";
 import { pullRequestsOnGitHubNow } from "./pull-request-opens.js";
 import { numberedTaskIdNow } from "./use-link-standing.js";
 

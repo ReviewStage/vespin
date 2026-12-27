@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { listAutomations } from "@repo/database/models/automation-store";
@@ -38,10 +39,13 @@ const services = Layer.mergeAll(
 const memberWithCheckIn = Effect.gen(function* () {
   const userId = yield* openAccount;
   const workspaceId = yield* openWorkspace(userId);
-  yield* writeAccountPreferences(userId, { setupFinished: true });
-  yield* writeAccountTimeZone(userId, "America/New_York");
+  yield* writeAccountPreferences(yield* memberDb(userId), { setupFinished: true });
+  yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
   yield* chiefOfStaffEnsured({ userId, workspaceId });
-  const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+  const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+    organizationId: workspaceId,
+  });
 
   if (checkIn?.targetAgentId == null) return yield* Effect.die("no check-in was made");
 
@@ -51,13 +55,19 @@ const memberWithCheckIn = Effect.gen(function* () {
 type Member = Effect.Success<typeof memberWithCheckIn>;
 
 const checkInOf = (member: Member) =>
-  Effect.map(listAutomations(member.userId, { organizationId: member.workspaceId }), (all) =>
-    all.find((each) => each.id === member.checkInId),
+  Effect.map(
+    Effect.flatMap(memberDb(member.userId), (db) =>
+      listAutomations(db, { organizationId: member.workspaceId }),
+    ),
+    (all) => all.find((each) => each.id === member.checkInId),
   );
 
 const welcomesOf = (member: Member) =>
-  Effect.map(queryManagerChat(member.userId, member.chiefId, { limit: 50 }), (lines) =>
-    lines.filter((line) => line.text === IDLE_CHECK_IN.WELCOME_BACK),
+  Effect.map(
+    Effect.flatMap(memberDb(member.userId), (db) =>
+      queryManagerChat(db, member.chiefId, { limit: 50 }),
+    ),
+    (lines) => lines.filter((line) => line.text === IDLE_CHECK_IN.WELCOME_BACK),
   );
 
 it.layer(services)("a weekday check-in", (it) => {
@@ -175,7 +185,9 @@ const onMondayMorning = <A, E, R>(test: (steered: Steered[]) => Effect.Effect<A,
 
 const roundsTurned = (userId: string, on: boolean) =>
   Effect.andThen(
-    writeAccountPreferences(userId, { experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: on } }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      writeAccountPreferences(db, { experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: on } }),
+    ),
     chiefOfStaffRoundsArmed(userId),
   );
 
@@ -257,18 +269,21 @@ it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) =
         Effect.gen(function* () {
           const userId = yield* openAccount;
           const workspaceId = yield* openWorkspace(userId);
-          yield* writeAccountPreferences(userId, {
+          yield* writeAccountPreferences(yield* memberDb(userId), {
             setupFinished: true,
             experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
           });
-          yield* writeAccountTimeZone(userId, "America/New_York");
+          yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
           yield* chiefOfStaffEnsured({ userId, workspaceId });
 
           yield* stampPresence(userId);
           const chiefId = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
           const round = Option.getOrThrow(yield* readRoundState(userId, chiefId));
-          const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+          const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+            organizationId: workspaceId,
+          });
 
           if (checkIn === undefined) return yield* Effect.die("no check-in was made");
           expect(checkIn.targetAgentId).toBe(chiefId);

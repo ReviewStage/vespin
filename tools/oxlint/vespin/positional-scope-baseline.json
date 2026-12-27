@@ -1,0 +1,538 @@
+{
+  "packages/database/src/models/agent-approvals.ts": ["readApproval"],
+  "packages/database/src/models/agent-boot-store.ts": [
+    "agentBootAwaitsImage",
+    "agentBootHandedOff",
+    "agentBootOf",
+    "agentBootReady",
+    "agentBootRunnerUp",
+    "agentBootStepped",
+    "beginAgentBoot",
+    "endAgentBoot",
+    "failAgentBoot",
+    "failLapsedAgentBoot",
+    "lapsedAgentBoot",
+    "pauseQueueForStop",
+    "rebootAgent",
+    "resumeAgentBoot"
+  ],
+  "packages/database/src/models/agent-chat-reads.ts": [
+    "markAgentRead",
+    "markAgentSeen",
+    "markAgentUnread",
+    "readUnreadManagerMessage",
+    "stampAgentSaid",
+    "stampManagerNotice"
+  ],
+  "packages/database/src/models/agent-desktop-drivers.ts": [
+    "handBackDesktop",
+    "readVisibleDesktop",
+    "renewDesktopTakeover",
+    "takeOverDesktop"
+  ],
+  "packages/database/src/models/agent-environment-store.ts": ["openAgentEnvironment"],
+  "packages/database/src/models/agent-follower-store.ts": [
+    "setAgentFollowerMachines",
+    "unfollowAgent"
+  ],
+  "packages/database/src/models/agent-message-reactions.ts": ["readAgentMessageReactions"],
+  "packages/database/src/models/agent-milestones.ts": ["recordPullRequestMilestones"],
+  "packages/database/src/models/agent-queue-store.ts": [
+    "agentQueueNow",
+    "claimQueueHead",
+    "claimQueuedMessage",
+    "dropQueuedMessage",
+    "editQueuedMessage",
+    "holdQueuedMessage",
+    "pauseAgentQueue",
+    "pauseInLock",
+    "queueAgentMessage",
+    "queueHandsOnInLock",
+    "queueLineInLock",
+    "queueSentLine",
+    "queueWhileBooting",
+    "readAgentQueue",
+    "readQueuedFile",
+    "readQueuedSendKeyHolder",
+    "refuseQueuedMessage",
+    "releaseQueuedMessage",
+    "reorderAgentQueue",
+    "resumeAgentQueue",
+    "resumeInLock",
+    "takeQueuedMessage",
+    "underAgentQueueLock"
+  ],
+  "packages/database/src/models/agent-repositories.ts": [
+    "readAgentRepositories",
+    "recordAgentRepositoryHead"
+  ],
+  "packages/database/src/models/agent-runner-lease.ts": [
+    "claimAgentRunnerLease",
+    "releaseAgentRunnerLease"
+  ],
+  "packages/database/src/models/agent-runner-record.ts": [
+    "forgetAgentRunnerRecord",
+    "readAgentRunnerRecord",
+    "writeAgentRunnerRecord"
+  ],
+  "packages/database/src/models/agent-sandbox-placement.ts": [
+    "agentSandboxSiteOf",
+    "placedCloudAgentSandboxProvider"
+  ],
+  "packages/database/src/models/agent-sandboxes.ts": [
+    "recordAgentSandboxBooting",
+    "recordAgentSandboxOpen",
+    "recordAgentSandboxesUnused",
+    "runningAgentSandboxesOf"
+  ],
+  "packages/database/src/models/agent-session-sandboxes.ts": [
+    "agentStartSnapshotOf",
+    "forgetAgentStartSnapshot",
+    "forgetSessionSandboxDrainingProvider",
+    "instanceSessionOf",
+    "instanceSnapshotOf"
+  ],
+  "packages/database/src/models/agent-store.ts": [
+    "archiveAgentCommitted",
+    "archiveUnmovedAgent",
+    "createAgent",
+    "deleteAgent",
+    "discardAgent",
+    "dispatchMentioningServers",
+    "fillAgentTitle",
+    "forgetAgentPublishedRead",
+    "listAgents",
+    "listAgentsOfDeletedWorkspace",
+    "listAgentsOfLeaver",
+    "listPublishedAgentsById",
+    "listVisibleAgentsByIdPrefix",
+    "listWorkspaceAgentLines",
+    "listWorkspaceAgents",
+    "pinAgentCommitted",
+    "pullRequestOfBranch",
+    "readAgent",
+    "readAgentByKey",
+    "readAgentContext",
+    "readAgentHeaderOfConversation",
+    "readAgentKeptPublished",
+    "readAgentOfConversation",
+    "readAgentPublished",
+    "readAgentRouting",
+    "readAgentStarter",
+    "readMessageableAgent",
+    "readNativeRunStanding",
+    "readNewestAgentPlace",
+    "readVisibleAgent",
+    "readVisibleAgentWorkspace",
+    "recordAgentAuthor",
+    "recordAgentCompaction",
+    "recordAgentNativeSession",
+    "recordAgentPublishedRead",
+    "recordAgentRunnerLaunch",
+    "recordAgentRunnerToken",
+    "recordAgentStep",
+    "recordConversationRuntime",
+    "renameAgentCommitted",
+    "reserveTurnDescriptionNotes",
+    "restoreAgentRunnerToken",
+    "runnerLaunchOf",
+    "runningAgentsOnDevices",
+    "settleAgentAuthor",
+    "settleTurnDescriptionNotes",
+    "takeAgentMentionedServers",
+    "taskHasMergedPullRequest",
+    "taskNamesOf",
+    "unarchiveAgentFrom",
+    "updateAgentBranch",
+    "updateAgentChoice",
+    "updateAgentChoiceCommitted",
+    "updateAgentPermissionModeCommitted",
+    "updateAgentServersCommitted",
+    "updateAgentTargetDevice",
+    "updateManagerFaceCommitted",
+    "updateManagerInstructionsCommitted"
+  ],
+  "packages/database/src/models/agent-viewers.ts": ["viewAgent"],
+  "packages/database/src/models/agent-wakeups.ts": [
+    "agentWakeupBooked",
+    "bookAgentWakeup",
+    "cancelAgentWakeup",
+    "cancelAgentWakeupMatching"
+  ],
+  "packages/database/src/models/attachment-reach.ts": ["attachmentReadableBy"],
+  "packages/database/src/models/automation-store.ts": [
+    "accountScheduledAutomations",
+    "adoptAutomationAgent",
+    "attachRunAgent",
+    "automationReachedBy",
+    "currentAutomationRun",
+    "failStartedRun",
+    "failedRunToldTo",
+    "idlePausedAutomations",
+    "integrationAutomationListens",
+    "integrationAutomationsOn",
+    "ownFailedAutomationRuns",
+    "pauseAutomationsOfLeaver",
+    "runArchivableAgentsOf",
+    "startedRunNeverCompleted",
+    "workspaceScheduledAutomations"
+  ],
+  "packages/database/src/models/base-drive-repositories.ts": ["workspaceDriveOwner"],
+  "packages/database/src/models/chief-of-staff-rounds.ts": [
+    "advanceBookedRound",
+    "memberActiveSince",
+    "readRoundState",
+    "roundChangedSince",
+    "roundOfAgent",
+    "roundsOfMember",
+    "writeRoundState"
+  ],
+  "packages/database/src/models/chief-of-staff.ts": [
+    "chiefsOfStaffServing",
+    "hasChiefOfStaff",
+    "workspacesWithoutChiefOfStaff"
+  ],
+  "packages/database/src/models/claude-session-entries.ts": [
+    "appendSessionEntries",
+    "deleteSessionEntries",
+    "holdsSession",
+    "listSessionEntrySessions",
+    "listSessionEntrySubkeys",
+    "loadSessionEntries",
+    "loadSessionEntryPage",
+    "markSessionBroken",
+    "readSessionEntryOfUuid"
+  ],
+  "packages/database/src/models/comment-thread-reads.ts": [
+    "commentThreadMarked",
+    "commentThreadWritten"
+  ],
+  "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
+  "packages/database/src/models/description-attachments.ts": [
+    "readDescriptionAttachment",
+    "readServedDescriptionAttachment"
+  ],
+  "packages/database/src/models/device-agent-store.ts": [
+    "deviceAgentAwaitsUpdate",
+    "deviceAgentLineQueuedAfter",
+    "deviceAgentLineStanding",
+    "deviceAgentPin",
+    "deviceAgentRequestAnswer",
+    "latestDeviceAgentLaunch",
+    "liveDeviceAgents",
+    "queueDeviceAgentLine",
+    "queueDeviceAgentRequest",
+    "queueGoneDeviceAgentDiscard",
+    "settleGoneDeviceAgentLaunches",
+    "settleLapsedDeviceAgentLine",
+    "withdrawDeviceAgentRequest",
+    "withdrawExpiredDeviceAgentRows",
+    "withdrawUnclaimedDeviceAgentInput",
+    "withdrawUnclaimedDeviceAgentLine"
+  ],
+  "packages/database/src/models/device-login-limit-store.ts": [
+    "deviceLoginLimitedUntil",
+    "recordDeviceLoginLimit"
+  ],
+  "packages/database/src/models/device-store.ts": ["registerDevice"],
+  "packages/database/src/models/from-message.ts": ["fromMessageReachedBy", "threadFromMessage"],
+  "packages/database/src/models/gemini-plan-login-store.ts": ["dropGeminiPlanLogins"],
+  "packages/database/src/models/github-approval-request-store.ts": ["clearGitHubApprovalRequest"],
+  "packages/database/src/models/github-mention-store.ts": [
+    "claimGitHubMentionTurn",
+    "githubMentionMember"
+  ],
+  "packages/database/src/models/held-push-store.ts": [
+    "holdReminderPush",
+    "holdThreadPush",
+    "holdTurnPush",
+    "takeAbsentHoldsOf"
+  ],
+  "packages/database/src/models/home-workspace.ts": ["homeWorkspaceOf"],
+  "packages/database/src/models/host-sandboxes.ts": [
+    "hostAgentOf",
+    "hostMachineOf",
+    "markHostSandboxesOnDeviceDeleted",
+    "moveHostSandboxes",
+    "standingHostSandboxesOf"
+  ],
+  "packages/database/src/models/host-workspace-seeds.ts": [
+    "hostWorkspaceSeedKeyOfMac",
+    "hostWorkspaceSeedKeysOfWorkspace"
+  ],
+  "packages/database/src/models/inbox-message-reach.ts": ["inboxMessageReachableBy"],
+  "packages/database/src/models/inbox-message-versions.ts": ["readInboxMessageVersions"],
+  "packages/database/src/models/installed-skill-store.ts": ["manageableBy", "offeredIn"],
+  "packages/database/src/models/later-items.ts": [
+    "listLaterItems",
+    "nextLaterReminder",
+    "readNotifiedLaterItem",
+    "takeDueLaterItems"
+  ],
+  "packages/database/src/models/live-activity-store.ts": [
+    "claimLiveActivityStart",
+    "forgetLiveActivityToken",
+    "listLiveActivityPhones",
+    "listRunningAgentTurns",
+    "pullLiveActivityRefreshDue",
+    "readAgentManagers",
+    "readNextSnoozeEnd",
+    "recordAgentsWidgetPushed",
+    "recordLiveActivityEnded",
+    "recordLiveActivityPushed",
+    "recordLiveActivityRefreshDue",
+    "releaseLiveActivityStart"
+  ],
+  "packages/database/src/models/mac-app-icon-store.ts": [
+    "keepMacAppIcon",
+    "keepMacAppIconUnlessMoved",
+    "readMacAppIcon"
+  ],
+  "packages/database/src/models/machine-command-store.ts": [
+    "macListeningSince",
+    "machineCommandRecording",
+    "machineCommandResult",
+    "queueMachineCommand",
+    "withdrawMachineCommand"
+  ],
+  "packages/database/src/models/manager-chat-messages.ts": [
+    "claimThreadReplySuggestion",
+    "deleteDroppedManagerChat",
+    "deleteOwnManagerChatThread",
+    "queryManagerChat",
+    "readManagerChatMessage",
+    "readManagerChatMessageByKey",
+    "readManagerChatMessageOfLine",
+    "readManagerChatPage",
+    "readManagerChatReplies",
+    "readManagerChatThread",
+    "readPictureChatThread",
+    "readRunningTurnCallThread",
+    "settleManagerChatLines"
+  ],
+  "packages/database/src/models/manager-chat-pins.ts": ["pinManagerChat", "pinMessage"],
+  "packages/database/src/models/manager-chat-reactions.ts": [
+    "messageReachableBy",
+    "reactManagerChat",
+    "reactMessage",
+    "readManagerChatReactions"
+  ],
+  "packages/database/src/models/manager-faces.ts": ["pickManagerFace"],
+  "packages/database/src/models/manager-member-store.ts": [
+    "leaveWorkspaceManagers",
+    "managersOwnedBy"
+  ],
+  "packages/database/src/models/memory-recall-store.ts": ["logMemoryRecalls", "tallyMemoryRecalls"],
+  "packages/database/src/models/memory-store.ts": ["listPinnedMemories"],
+  "packages/database/src/models/message-previews.ts": ["readLinkedAgentLine", "readLinkedMessage"],
+  "packages/database/src/models/message-quotes.ts": [
+    "deleteChatThreadsQuotes",
+    "deleteQueuedSendQuotes",
+    "readMessageQuote"
+  ],
+  "packages/database/src/models/message-reads.ts": [
+    "lastMessagedByReaderAt",
+    "latestTurnOf",
+    "latestTurnsOf",
+    "listCallLines",
+    "listGitHubPullRequestWakes",
+    "listMessagesBefore",
+    "listMessagesFrom",
+    "listMessagesPast",
+    "listRecentMessages",
+    "listTurnOpeners",
+    "messageCursorNow",
+    "messageSeqOf",
+    "messageStandingNow",
+    "readMessageByClientId",
+    "readMessageById",
+    "sentLineStands",
+    "turnSendersOf",
+    "turnsBefore",
+    "turnsNamed"
+  ],
+  "packages/database/src/models/native-call-keys.ts": ["nativeCallKeyOf"],
+  "packages/database/src/models/origins.ts": [
+    "agentRowWorksFor",
+    "agentWorksFor",
+    "readAgentOriginsUngated",
+    "readSubjectOrigins"
+  ],
+  "packages/database/src/models/presence-store.ts": [
+    "readLastActive",
+    "stampMessaged",
+    "stampPresence"
+  ],
+  "packages/database/src/models/provider-key-seal.ts": [
+    "githubTokenOpens",
+    "openGitHubToken",
+    "rewrapGitHubToken",
+    "sealGitHubToken"
+  ],
+  "packages/database/src/models/provider-key-store.ts": [
+    "claimPlanUsageAsk",
+    "listAccountProviderKeyRows",
+    "listProviderKeyRows",
+    "resealProviderKey",
+    "setPlanUsageWindows",
+    "setProviderKeyStatus",
+    "withProviderKeyLocked"
+  ],
+  "packages/database/src/models/push-device-store.ts": ["listPushDevices"],
+  "packages/database/src/models/recorded-session.ts": [
+    "recordedSessionRuntime",
+    "standingSessionsOf"
+  ],
+  "packages/database/src/models/runner-line-store.ts": [
+    "acceptRunnerLine",
+    "clearRunnerLines",
+    "firstWaitingRunnerLine",
+    "holdingAgentLines",
+    "notedRunnerLine",
+    "pendingRunnerHanded",
+    "queueRunnerLine",
+    "requeueRunnerLine",
+    "retireIdleRunner",
+    "runnerLineWaitingSince",
+    "runnerLinesPast",
+    "swapWaitingRunnerWords",
+    "waitingRunnerFiles",
+    "withdrawRunnerLine"
+  ],
+  "packages/database/src/models/runs-on-pick.ts": ["keepRunsOnPick", "readRunsOnPick"],
+  "packages/database/src/models/sandbox-owners.ts": [
+    "recordAgentSandboxOwner",
+    "seedBuildersSince"
+  ],
+  "packages/database/src/models/sandbox-request-store.ts": [
+    "queueSandboxRequest",
+    "takeSandboxRequestOutcome",
+    "withdrawExpiredSandboxRequests",
+    "withdrawSandboxRequest",
+    "withdrawWaitingSandboxRequests"
+  ],
+  "packages/database/src/models/slack-installation-store.ts": [
+    "claimSlackThreadTurn",
+    "currentSlackThread",
+    "lockSlackMemberAs",
+    "openSlackBot",
+    "recordSlackMemberLookup",
+    "slackAgentThreadAt",
+    "slackBotHeld",
+    "slackChatMessagesAt",
+    "slackHeardMessagesAt",
+    "slackHeardOfChatMessage",
+    "slackIdFreeFor",
+    "slackMemberByEmail",
+    "slackMemberLookup",
+    "slackMemberOf",
+    "slackMessagePostedAs",
+    "slackPostOfChatMessage",
+    "slackThreadOfChatRoot",
+    "slackUnresolvedConnections",
+    "workspaceSlackInstallation"
+  ],
+  "packages/database/src/models/slack-manager-app-store.ts": [
+    "slackManagerAppByAgentId",
+    "uninstallSlackManagerApp"
+  ],
+  "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],
+  "packages/database/src/models/task-pages.ts": ["writePage"],
+  "packages/database/src/models/task-section-store.ts": ["entryReadableBy", "sectionReadableBy"],
+  "packages/database/src/models/thread-reads.ts": [
+    "markThreadDone",
+    "markThreadRead",
+    "markThreadSeen",
+    "markThreadUnread",
+    "readThreadMarks"
+  ],
+  "packages/database/src/models/tool-result-purge.ts": ["purgeToolResults"],
+  "packages/database/src/models/turn-state.ts": [
+    "releasePlanWaitedTurns",
+    "turnsWaitingOnDevice",
+    "workspaceTurnQueued"
+  ],
+  "packages/database/src/models/usage-charges.ts": [
+    "workspaceMonthMemberTotals",
+    "workspaceMonthTotals"
+  ],
+  "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
+  "packages/database/src/models/workspace-billing.ts": [
+    "recordMetronomeContract",
+    "recordMetronomeCustomer",
+    "recordStripeCustomer",
+    "workspaceBilling"
+  ],
+  "packages/database/src/models/workspace-drive-repositories.ts": [
+    "forgetWorkspaceDriveRepositories",
+    "recordWorkspaceDriveFailures",
+    "recordWorkspaceDriveRepositories",
+    "staleWorkspaceDriveRepositories",
+    "workspaceDriveFailures",
+    "workspaceDriveRepositories"
+  ],
+  "packages/database/src/models/workspace-environment-store.ts": [
+    "listWorkspaceVariables",
+    "openWorkspaceEnvironmentNamingSecrets"
+  ],
+  "packages/database/src/models/workspace-experiment-store.ts": [
+    "graduatedOnSince",
+    "workspaceExperimentOn"
+  ],
+  "packages/database/src/models/workspace-repositories.ts": [
+    "carryOverUnchecked",
+    "checkedAppRepositoryIds",
+    "mirrorWorkspaceRepositories"
+  ],
+  "packages/database/src/models/workspace-sandbox-provider-store.ts": [
+    "readWorkspaceSandboxProvider",
+    "setWorkspaceSandboxProvider"
+  ],
+  "packages/database/src/models/workspace-sandbox-script-store.ts": [
+    "readInstallScript",
+    "readRepositorySetup",
+    "readRunActions"
+  ],
+  "packages/database/src/models/workspace-sandbox-size-store.ts": ["readWorkspaceSandboxVcpus"],
+  "packages/database/src/models/workspace-seeds.ts": [
+    "forgetWorkspaceSeed",
+    "recordWorkspaceSeed",
+    "workspaceSeedOf",
+    "workspaceSeedsIn"
+  ],
+  "packages/database/src/models/workspace-slug-store.ts": ["workspaceIdOfSlug"],
+  "packages/database/src/models/workspace-store.ts": [
+    "agentReachableBy",
+    "agentReadableBy",
+    "agentVisibleTo",
+    "claimSoleWorkspace",
+    "createWorkspace",
+    "ensurePersonalWorkspace",
+    "isManagerMember",
+    "isWorkspaceMember",
+    "itemReachableBy",
+    "itemVisibleTo",
+    "memberOfManager",
+    "memberWorkspaceIds",
+    "pageReadableBy",
+    "pageRevisableIn",
+    "personalWorkspaceOf",
+    "reachableAgentRow",
+    "reachableTask",
+    "readAccountName",
+    "readVersionedWorkspacePhoto",
+    "readWorkspaceFace",
+    "readWorkspaceMark",
+    "readWorkspacePhoto",
+    "taskReachableBy",
+    "taskReachedByJoin",
+    "taskReadableBy",
+    "visibleManagerIds",
+    "workspaceAgentConversations",
+    "workspaceOf",
+    "workspaceReachableBy",
+    "workspacesWithTasks"
+  ],
+  "packages/database/src/models/write-receipts.ts": ["keepWriteReceipt", "writeReceiptStands"],
+  "packages/database/src/models/writer.ts": ["unsentTurnLines"]
+}

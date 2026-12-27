@@ -1,6 +1,5 @@
 import { VStack } from "@expo/ui/swift-ui";
 import { frame } from "@expo/ui/swift-ui/modifiers";
-import type { TaskStatus } from "@repo/features/task-wire";
 import { View } from "react-native";
 import { HostedViews } from "./hosted-views.js";
 import { Markdown } from "./markdown.js";
@@ -12,23 +11,11 @@ const WORDS_FRAME = { paddingHorizontal: SPACE.S4, paddingBottom: SPACE.S5 } as 
 
 type MarkdownPageProps = {
   readonly title: string;
-  readonly summary?: string | undefined;
-  readonly status?: TaskStatus | undefined;
   readonly words: string;
-  readonly repository?: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
-  readonly typed?: boolean | undefined;
 };
 
-export function MarkdownPage({
-  title,
-  summary,
-  status,
-  words,
-  repository,
-  onOpenLink,
-  typed,
-}: MarkdownPageProps) {
+export function MarkdownPage({ title, words, onOpenLink }: MarkdownPageProps) {
   return (
     <Scroll bar={SCROLL_BAR.APART}>
       <VStack
@@ -36,16 +23,10 @@ export function MarkdownPage({
         spacing={0}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
       >
-        <PageHeader title={title} summary={summary} status={status} />
+        <PageHeader title={title} />
         <HostedViews matchContents={{ vertical: true }}>
           <View style={WORDS_FRAME}>
-            <Markdown
-              words={words}
-              repository={repository}
-              onOpenLink={onOpenLink}
-              typed={typed}
-              headings
-            />
+            <Markdown words={words} onOpenLink={onOpenLink} headings />
           </View>
         </HostedViews>
       </VStack>

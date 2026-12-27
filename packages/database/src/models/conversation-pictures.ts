@@ -31,7 +31,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import type { AnyPgColumn, SelectedFields } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -482,7 +482,7 @@ const IS_VIDEO_ATTACHMENT = sql`${outerAttachment(attachment.contentType)} in ($
 )})`;
 
 const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, case when ${IS_VIDEO_ATTACHMENT} then (
-  select jsonb_path_query_first(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  select jsonb_path_query_array(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS}) -> -1
   from ${messages} as ${SHOWN_MESSAGE}
   where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
     and ${shownMessage(messages.role)} = ${MESSAGE_ROLE.ASSISTANT}
@@ -499,28 +499,36 @@ const copiedColumns = {
   comparison: SHOWN_COMPARISON,
 };
 
-const findShownAgentPicture = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    organizationId: Schema.String,
-    pictureId: Schema.String,
-  }),
-  Result: ShownAgentPictureSchema,
-  execute: ({ userId, organizationId, pictureId }) =>
-    Database.use((db) =>
-      db
-        .select(copiedColumns)
-        .from(attachment)
-        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
-        .where(
-          and(
-            eq(attachment.id, pictureId),
-            eq(agentTable.organizationId, organizationId),
-            agentVisibleTo(userId),
-            shownByShowMedia(pictureId),
-          ),
+const ShownPictureAskedSchema = Schema.Struct({
+  userId: Schema.String,
+  organizationId: Schema.String,
+  pictureId: Schema.String,
+});
+
+function selectShownPicture(
+  { userId, organizationId, pictureId }: typeof ShownPictureAskedSchema.Type,
+  columns: SelectedFields,
+) {
+  return Database.use((db) =>
+    db
+      .select(columns)
+      .from(attachment)
+      .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+      .where(
+        and(
+          eq(attachment.id, pictureId),
+          eq(agentTable.organizationId, organizationId),
+          agentVisibleTo(userId),
+          shownByShowMedia(pictureId),
         ),
-    ),
+      ),
+  );
+}
+
+const findShownAgentPicture = SqlSchema.findOneOption({
+  Request: ShownPictureAskedSchema,
+  Result: ShownAgentPictureSchema,
+  execute: (asked) => selectShownPicture(asked, copiedColumns),
 });
 
 export function readShownAgentPicture(
@@ -537,84 +545,32 @@ export interface WorkspaceShownPicture {
   readonly comparison?: RecordingComparisonWire | undefined;
 }
 
-const WorkspaceShownPictureSchema = Schema.Struct({
-  id: Schema.String,
-  contentType: conversationMediaTypeSchema,
-  marks: Schema.NullOr(recordingMarksReadSchema),
-  sha256: Schema.String,
-  width: Schema.Int,
-  height: Schema.Int,
-  byteCount: Schema.Int,
-  blobKey: Schema.String,
-  phoneBlobKey: Schema.NullOr(Schema.String),
-  phoneByteCount: Schema.NullOr(Schema.Int),
-  agentId: Schema.String,
-  taskId: Schema.NullOr(Schema.String),
-  comparison: Schema.NullOr(Schema.Unknown),
-});
-
-function shownComparison(pictureId: string) {
-  const shown = `tool-${AGENT_TOOL.SHOW_MEDIA}`;
-  const part = [{ type: shown, output: { pictures: [{ id: pictureId }] } }];
-  const pictures = sql`(part.value -> 'output' -> 'pictures')`;
-
-  return sql<unknown>`case when ${IS_VIDEO_ATTACHMENT} then (
-    select listed.picture -> 'comparison'
-    from ${messages}
-    cross join lateral jsonb_array_elements(${messages.parts}) with ordinality as part(value, at)
-    cross join lateral jsonb_array_elements(
-      case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end
-    ) as listed(picture)
-    where ${messages.conversationId} = ${attachment.conversationId}
-      and ${messages.role} = ${MESSAGE_ROLE.ASSISTANT}
-      and ${messages.parts} @> ${JSON.stringify(part)}::jsonb
-      and part.value ->> 'type' = ${shown}
-      and listed.picture ->> 'id' = ${pictureId}
-      and listed.picture -> 'comparison' is not null
-    order by ${messages.seq} desc, part.at desc
-    limit 1
-  ) end`;
-}
-
 const findWorkspaceShownPicture = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    organizationId: Schema.String,
-    pictureId: Schema.String,
+  Request: ShownPictureAskedSchema,
+  Result: Schema.Struct({
+    ...ShownAgentPictureSchema.fields,
+    id: Schema.String,
+    sha256: Schema.String,
+    width: Schema.Int,
+    height: Schema.Int,
+    byteCount: Schema.Int,
+    phoneByteCount: Schema.NullOr(Schema.Int),
+    agentId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
   }),
-  Result: WorkspaceShownPictureSchema,
-  execute: ({ userId, organizationId, pictureId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: attachment.id,
-          contentType: attachment.contentType,
-          marks: attachment.marks,
-          sha256: attachment.sha256,
-          width: attachment.width,
-          height: attachment.height,
-          byteCount: attachment.byteCount,
-          blobKey: attachment.blobKey,
-          phoneBlobKey: attachment.phoneBlobKey,
-          phoneByteCount: attachment.phoneByteCount,
-          agentId: agentTable.id,
-          taskId: agentTable.taskId,
-          comparison: shownComparison(pictureId),
-        })
-        .from(attachment)
-        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
-        .where(
-          and(
-            eq(attachment.id, pictureId),
-            eq(agentTable.organizationId, organizationId),
-            agentVisibleTo(userId),
-            shownByShowMedia(pictureId),
-          ),
-        ),
-    ),
+  execute: (asked) =>
+    selectShownPicture(asked, {
+      ...copiedColumns,
+      id: attachment.id,
+      sha256: attachment.sha256,
+      width: attachment.width,
+      height: attachment.height,
+      byteCount: attachment.byteCount,
+      phoneByteCount: attachment.phoneByteCount,
+      agentId: agentTable.id,
+      taskId: agentTable.taskId,
+    }),
 });
-
-const readComparison = Schema.decodeUnknownOption(recordingComparisonSchema);
 
 export function readWorkspaceShownPicture(
   reader: { readonly userId: string; readonly organizationId: string },
@@ -622,23 +578,19 @@ export function readWorkspaceShownPicture(
 ): TaskStoreEffect<Option.Option<WorkspaceShownPicture>> {
   return Effect.map(
     findWorkspaceShownPicture({ ...reader, pictureId }),
-    Option.map((row) => {
-      const comparison = Option.getOrUndefined(readComparison(row.comparison));
-
-      return {
-        picture: {
-          stored: storedAttachmentOfRow(row),
-          sha256: row.sha256,
-          contentType: row.contentType,
-          width: row.width,
-          height: row.height,
-          ...marksOf(row.marks),
-        },
-        agentId: row.agentId,
-        taskId: row.taskId,
-        ...(comparison === undefined ? undefined : { comparison }),
-      };
-    }),
+    Option.map((row) => ({
+      picture: {
+        stored: storedAttachmentOfRow(row),
+        sha256: row.sha256,
+        contentType: row.contentType,
+        width: row.width,
+        height: row.height,
+        ...marksOf(row.marks),
+      },
+      agentId: row.agentId,
+      taskId: row.taskId,
+      ...comparisonOf(row.comparison),
+    })),
   );
 }
 
@@ -661,11 +613,7 @@ function showingMessageId(pictureId: string) {
 }
 
 const findShownWorkspacePicture = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    organizationId: Schema.String,
-    pictureId: Schema.String,
-  }),
+  Request: ShownPictureAskedSchema,
   Result: Schema.Struct({
     ...ShownAgentPictureSchema.fields,
     id: Schema.String,
@@ -675,29 +623,16 @@ const findShownWorkspacePicture = SqlSchema.findOneOption({
     taskId: Schema.NullOr(Schema.String),
     messageId: Schema.NullOr(Schema.String),
   }),
-  execute: ({ userId, organizationId, pictureId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          ...copiedColumns,
-          id: attachment.id,
-          byteCount: attachment.byteCount,
-          phoneByteCount: attachment.phoneByteCount,
-          agentId: agentTable.id,
-          taskId: agentTable.taskId,
-          messageId: showingMessageId(pictureId),
-        })
-        .from(attachment)
-        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
-        .where(
-          and(
-            eq(attachment.id, pictureId),
-            eq(agentTable.organizationId, organizationId),
-            agentVisibleTo(userId),
-            shownByShowMedia(pictureId),
-          ),
-        ),
-    ),
+  execute: (asked) =>
+    selectShownPicture(asked, {
+      ...copiedColumns,
+      id: attachment.id,
+      byteCount: attachment.byteCount,
+      phoneByteCount: attachment.phoneByteCount,
+      agentId: agentTable.id,
+      taskId: agentTable.taskId,
+      messageId: showingMessageId(asked.pictureId),
+    }),
 });
 
 const findOwnConversationPicture = SqlSchema.findOneOption({

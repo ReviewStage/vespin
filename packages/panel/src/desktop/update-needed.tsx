@@ -106,7 +106,6 @@ export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX
         <EmptyState
           icon={<UpdateIcon />}
           title={UPDATE_NEEDED_WORDS.TITLE}
-          replayUnmasked
           action={offered ? updatePress(row, updates) : online ? RELOAD : undefined}
           secondary={offered ? OPEN_IN_BROWSER : undefined}
         >

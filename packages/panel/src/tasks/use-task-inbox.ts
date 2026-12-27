@@ -80,12 +80,7 @@ import {
   useThreadPicksStandings,
   withoutPicks,
 } from "../composer-drafts.js";
-import {
-  holderInboxQuery,
-  holderInboxRetryMutation,
-  inboxItemsRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { holderInboxQuery, useLiveRead } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { usePoolRows } from "../pool-rows.js";
 import { useSendQueue } from "../send-queue.js";
@@ -97,7 +92,7 @@ import { undeliveredReplies } from "./inbox-undelivered.js";
 import { pendingOf } from "./item-thread-rows.js";
 import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
 import { sentAttachments, useMessagesFromDevice } from "./thread-rows.js";
-import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
 
 const NOT_SENDING: ReadonlySet<string> = new Set();
 
@@ -454,10 +449,6 @@ export interface InboxImageReads {
   readonly read: PictureReader;
 }
 
-function draftPlace(item: InboxFields, taskId: string | null): DraftPlace {
-  return inboxItemPlace(item, taskId);
-}
-
 function withItem(items: readonly InboxItem[], item: InboxItem): readonly InboxItem[] {
   return items.some((each) => each.id === item.id)
     ? items.map((each) => (each.id === item.id ? item : each))
@@ -542,17 +533,16 @@ export function useHeldTaskInbox(input: {
   const active = shown && taskId !== undefined && readable;
   const holderKey = active ? { kind: INBOX_SCOPE_KIND.TASK, id: taskId } : undefined;
   const holder = useQuery(holderInboxQuery(holderKey));
-  const holderKept = useHeld(holderInboxQuery(holderKey)).standing === HELD_STANDING.KEPT;
-  const { mutate: retryHolder } = useMutation(holderInboxRetryMutation());
+  const { held: holderHeld, retry: retryHolder } = useLiveRead(holderInboxQuery(holderKey));
+  const holderKept = holderHeld.standing === HELD_STANDING.KEPT;
   const holderId = holderKey?.id;
 
-  const { mutate: retryFeed } = useMutation(inboxItemsRetryMutation());
   const feedHolds = agentId !== undefined;
 
   const onRetry = useCallback(() => {
-    if (holderId !== undefined) retryHolder({ kind: INBOX_SCOPE_KIND.TASK, id: holderId });
-    else if (feedHolds) retryFeed();
-  }, [retryHolder, holderId, feedHolds, retryFeed]);
+    if (holderId !== undefined) void retryHolder();
+    else if (feedHolds) retryInboxItems();
+  }, [retryHolder, holderId, feedHolds]);
 
   const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
   const fed = fedItemsOf(heldValue(feed), taskId, agentId);
@@ -918,7 +908,7 @@ export function useHeldTaskInbox(input: {
 
       const key = keyFor(attempts.current, item.id, sentReplyWords(sent));
       note(item.id, undefined);
-      writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
+      writer.update(inboxItemPlace(item, draftsOn), () => EMPTY_DRAFT);
       sendReply(item, queuedReply(item.id, sent, key), settled);
     },
     [note, writer, draftsOn, sendReply, readerId],
@@ -960,7 +950,7 @@ export function useHeldTaskInbox(input: {
       if (reply.startsThread !== true)
         attempts.current.set(item.id, { key, words: sentReplyWords(reply) });
       const went = undeliveredDraft(item.thread ?? [], reply);
-      writer.update(draftPlace(item, draftsOn), (now) => {
+      writer.update(inboxItemPlace(item, draftsOn), (now) => {
         const taken = undeliveredTakenBack(inboxDraftOf(now), went);
 
         return {
@@ -1094,7 +1084,7 @@ function useInboxCardDrafts(
     [drafts, writer],
   );
 
-  const placeOf = useCallback((item: InboxFields) => draftPlace(item, draftsOn), [draftsOn]);
+  const placeOf = useCallback((item: InboxFields) => inboxItemPlace(item, draftsOn), [draftsOn]);
 
   const drafted = drafts.some((kept) =>
     items.some(
@@ -1104,7 +1094,7 @@ function useInboxCardDrafts(
 
   const onDraft = useCallback(
     (item: InboxFields, draft: InboxDraft) =>
-      writer.update(draftPlace(item, draftsOn), (was) => ({
+      writer.update(inboxItemPlace(item, draftsOn), (was) => ({
         ...was,
         revision: item.revision,
         text: draft.note,
@@ -1119,7 +1109,7 @@ function useInboxCardDrafts(
 
   const onPicks = useCallback(
     (item: InboxFields, picks: InboxPicks) =>
-      writer.update(draftPlace(item, draftsOn), (was) => ({
+      writer.update(inboxItemPlace(item, draftsOn), (was) => ({
         ...was,
         revision: item.revision,
         choices: picks.choices,
@@ -1132,7 +1122,7 @@ function useInboxCardDrafts(
 
   const onHeld = useCallback(
     (item: InboxFields, next: Parameters<HeldUpdate>[0]) =>
-      heldUpdateOver<Draft>((moved) => writer.update(draftPlace(item, draftsOn), moved))(next),
+      heldUpdateOver<Draft>((moved) => writer.update(inboxItemPlace(item, draftsOn), moved))(next),
     [writer, draftsOn],
   );
 

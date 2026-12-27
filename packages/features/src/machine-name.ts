@@ -26,6 +26,20 @@ export interface ListedMachine {
   readonly owner?: { readonly name: string } | undefined;
 }
 
+export function listedMachineOf(machine: {
+  readonly id: string;
+  readonly name: string;
+  readonly machineId?: string | undefined;
+  readonly model?: string | undefined;
+}): ListedMachine {
+  return {
+    deviceId: machine.id,
+    name: machine.name,
+    machineId: machine.machineId,
+    model: machine.model,
+  };
+}
+
 export type ThisMac =
   | { readonly deviceId?: string | undefined; readonly machineId?: string | undefined }
   | undefined;

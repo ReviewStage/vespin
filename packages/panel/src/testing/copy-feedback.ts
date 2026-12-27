@@ -18,6 +18,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
+import { IntegrationStatusesProvider } from "../integration-statuses.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { appStateQuery, followAppState } from "../use-app-state.js";
@@ -98,7 +99,11 @@ export function withQueryClient(element: ReactNode): ReactElement {
     createElement(
       TestAppStateSubscription,
       null,
-      createElement(OnTestClient.Provider, { value: true }, element),
+      createElement(
+        OnTestClient.Provider,
+        { value: true },
+        createElement(IntegrationStatusesProvider, null, element),
+      ),
     ),
   );
 }
@@ -136,6 +141,13 @@ export async function settleQueries(between?: () => Promise<void>): Promise<void
     await act(() => notified.promise);
     await between?.();
   }
+}
+
+export async function settle(): Promise<void> {
+  await act(async () => {
+    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
 }
 
 const FAKE_NOTIFY_STEP_MILLIS = 1;

@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
+import { listAutomations } from "@repo/database/models/automation-store";
+import {
+  linkIntegrationInstallation,
+  markIntegrationInstallationDeleted,
+} from "@repo/database/models/integration-installation-store";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
+import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member as memberTable } from "@repo/database/schemas/auth";
@@ -12,12 +19,14 @@ import {
   automation as automationTable,
 } from "@repo/database/schemas/automation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
   openChiefOfStaff,
+  openRunningTurn,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -27,8 +36,9 @@ import { AGENT_FAILURE, AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
   AUTOMATIONS_READ,
+  type AutomationsLiveRows,
   automationRunsOfLiveRows,
-  automationsOfLiveRows,
+  automationSummaryOf,
 } from "@repo/features/automation-live";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
@@ -49,9 +59,18 @@ import {
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  LINEAR_TRIGGER_EVENT,
+  SENTRY_TRIGGER_EVENT,
+  SLACK_TRIGGER_EVENT,
+  TRIGGER_PROVIDER,
+} from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
   TURN_ORIGIN,
   TURN_STATUS,
   type TurnStatus,
@@ -59,8 +78,9 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, type Context, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
@@ -83,6 +103,7 @@ import {
   type OfferedModel,
 } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
+import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
@@ -92,6 +113,9 @@ import {
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { harnessFor, openedOnBoot, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
+import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { summaryOf } from "./automation-writes.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
 const automationRunPath = (automationId: string): string => `${automationPath(automationId)}/run`;
@@ -126,6 +150,24 @@ const CATALOG: readonly OfferedModel[] = [
 
 const PROMPT = "Triage the issues opened since yesterday and fix the smallest one.";
 
+const SECRET = Redacted.make("secret");
+
+const TRIGGER_APPS = Layer.mergeAll(
+  Layer.succeed(
+    SentryApp,
+    sentryAppService({ slug: "vespin", clientId: "client", clientSecret: SECRET }, []),
+  ),
+  Layer.succeed(
+    LinearApp,
+    linearAppService({ clientId: "client", clientSecret: SECRET, webhookSecret: SECRET }, []),
+  ),
+);
+
+const NO_TRIGGER_APPS = Layer.mergeAll(
+  Layer.succeed(SentryApp, sentryAppService(undefined, [])),
+  Layer.succeed(LinearApp, linearAppService(undefined, [])),
+);
+
 interface Answer {
   readonly status: number;
   readonly body: WireBoundaryInput;
@@ -135,7 +177,7 @@ function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
 }
 
-const standing = (bearers: ReadonlyMap<string, string>) =>
+const standing = (bearers: ReadonlyMap<string, string>, triggerApps = TRIGGER_APPS) =>
   Effect.gen(function* () {
     const opened: string[] = [];
     const openedAs: string[] = [];
@@ -159,7 +201,13 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
     );
 
     const services = yield* Effect.context<
-      DatabaseServices | GitHubApp | HttpClient.HttpClient | ModelCatalog
+      | DatabaseServices
+      | GitHubApp
+      | HttpClient.HttpClient
+      | ModelCatalog
+      | SentryApp
+      | LinearApp
+      | SlackBot
     >().pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -169,12 +217,14 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
           githubReaching(INSTALLATIONS).layer,
           ANALYTICS.layer,
           modelCatalogOf(CATALOG),
+          triggerApps,
+          Layer.succeed(SlackBot, slackBotOver(undefined)),
           scriptedHarnessLayer((account) => sessionsAs(harnessFor(account))),
         ),
       ),
     );
 
-    // SAFETY: the automation procedures yield the database, the clock, GitHub, its HTTP client, and the catalog alone, which is all a test provides of the web runtime's services.
+    // SAFETY: the automation procedures yield the database, the clock, GitHub, its HTTP client, the catalog, the trigger apps, and the Slack bot alone, which is all a test provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
     const handle = hostedFetchAsClient({
@@ -298,7 +348,116 @@ const pausedByAnOlderBuild = (id: string) =>
       .where(eq(automationTable.id, id)),
   );
 
+const encodeList = Schema.encodeSync(automationListAnswerSchema);
+
+const newestFirst = (rows: AutomationsLiveRows["automations"]) =>
+  orderedLiveRows(AUTOMATIONS_READ.parts.automations, rows);
+
+const listedApart = (userId: string, organizationId?: string) =>
+  Effect.gen(function* () {
+    const listed = yield* listAutomations(yield* memberDb(userId), { organizationId });
+
+    return {
+      automations: yield* Effect.forEach(listed, (each) =>
+        Effect.flatMap(memberDb(userId), (db) => summaryOf(db, each)),
+      ),
+    };
+  });
+
+const TRIGGERS = [
+  {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.SENTRY,
+    event: SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
+  },
+  {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.LINEAR,
+    event: LINEAR_TRIGGER_EVENT.ISSUE_CREATED,
+  },
+  {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.SLACK,
+    event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  },
+] as const;
+
 it.layer(getTestDB())("the automation routes", (it) => {
+  for (const trigger of TRIGGERS) {
+    const { provider } = trigger;
+
+    it.effect(
+      `an automation is made on or moved to a ${provider} trigger only once its workspace connects ${provider}, and one saved on it still changes once disconnected`,
+      () =>
+        Effect.gen(function* () {
+          const { owner, task, ask } = yield* openAccounts;
+          const { workspaceId } = task;
+          const scheduled = weekdays(workspaceId, []);
+
+          const post = (body: WireBoundaryInput) =>
+            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, { method: "POST", body });
+
+          const { automation } = readAnswer(
+            automationAnswerSchema,
+            HOSTED_HTTP_STATUS.CREATED,
+            yield* post(scheduled),
+          );
+
+          const change = (body: WireBoundaryInput) =>
+            ask(automationPath(automation.id), owner, { method: "PATCH", body });
+
+          const refused = {
+            status: HOSTED_HTTP_STATUS.CONFLICT,
+            body: { error: HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED },
+          };
+
+          expect(yield* post({ ...scheduled, trigger })).toEqual(refused);
+          expect(yield* change({ trigger })).toEqual(refused);
+
+          const externalId = randomUUID();
+
+          if (provider === TRIGGER_PROVIDER.SLACK) {
+            yield* linkSlackInstallation({
+              organizationId: workspaceId,
+              teamId: externalId,
+              teamName: "Team",
+              teamUrl: "https://team.slack.com/",
+              userId: owner,
+            });
+          } else {
+            yield* linkIntegrationInstallation({
+              provider,
+              externalId,
+              organizationId: workspaceId,
+              userId: owner,
+            });
+          }
+
+          expect((yield* post({ ...scheduled, trigger })).status).toBe(HOSTED_HTTP_STATUS.CREATED);
+          expect((yield* change({ trigger })).status).toBe(HOSTED_HTTP_STATUS.OK);
+
+          if (provider === TRIGGER_PROVIDER.SLACK) return;
+          yield* markIntegrationInstallationDeleted(provider, externalId);
+          expect((yield* change({ trigger, name: "Renamed" })).status).toBe(HOSTED_HTTP_STATUS.OK);
+
+          const unconfigured = yield* standing(
+            new Map([[`Bearer ${owner}`, owner]]),
+            NO_TRIGGER_APPS,
+          );
+
+          expect(
+            yield* unconfigured.ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+              method: "POST",
+              body: { ...scheduled, trigger },
+            }),
+          ).toEqual({
+            status: HOSTED_HTTP_STATUS.CONFLICT,
+            body: { error: HOSTED_API_ERROR.TRIGGER_UNAVAILABLE },
+          });
+        }),
+    );
+  }
+
   it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>
@@ -728,7 +887,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
             ),
           );
 
-          assert.deepEqual(automationsOfLiveRows(rows, now, ORIGIN), held.automations);
+          assert.deepEqual(
+            newestFirst(rows.automations).map((row) => automationSummaryOf(row, now)),
+            held.automations,
+          );
+          assert.deepEqual(held, yield* listedApart(reader, plan.workspaceId));
         }
 
         const statements = Option.getOrThrow(
@@ -850,7 +1013,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
         );
 
         assert.deepEqual(
-          automationsOfLiveRows(teammateListRows, now, ORIGIN),
+          newestFirst(teammateListRows.automations).map((row) => automationSummaryOf(row, now)),
           teammateHttpList.automations,
         );
         assert.deepEqual(automationRunsOfLiveRows(teammateRunsRows, now), teammateHttpRuns.runs);
@@ -860,6 +1023,128 @@ it.layer(getTestDB())("the automation routes", (it) => {
           null,
         );
         assert.equal(teammateHttpRuns.runs[0]?.agent ?? null, null);
+      }),
+  );
+
+  it.effect(
+    "the served list answers a first load, and each change after it, as the list read apart and the live rows do",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+        const sql = yield* SqlClient.SqlClient;
+        const listPath = `${HOSTED_SERVICE_PATH.AUTOMATIONS}?workspaceId=${task.workspaceId}`;
+
+        const agreed = (count: number) =>
+          Effect.gen(function* () {
+            for (const reader of [owner, other]) {
+              const first = yield* ask(listPath, reader);
+              const everywhere = yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, reader);
+              const apart = yield* listedApart(reader, task.workspaceId);
+
+              const { automations } = Option.getOrThrow(
+                automationsRead.statements({ userId: reader, workspaceId: task.workspaceId }),
+              );
+
+              const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+                automations: yield* sql.unsafe(automations.sql, automations.params),
+              });
+
+              const now = yield* Clock.currentTimeMillis;
+
+              const live = newestFirst(rows.automations).map((row) =>
+                automationSummaryOf(row, now),
+              );
+
+              assert.equal(first.status, HOSTED_HTTP_STATUS.OK);
+              assert.equal(JSON.stringify(first.body), JSON.stringify(encodeList(apart)));
+              assert.equal(
+                JSON.stringify(everywhere.body),
+                JSON.stringify(encodeList(yield* listedApart(reader))),
+              );
+              assert.deepEqual(live, apart.automations);
+              assert.equal(live.length, reader === owner ? count : 0);
+            }
+          });
+
+        const made = (name: string) =>
+          Effect.map(
+            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+              method: "POST",
+              body: { ...weekdays(task.workspaceId), name },
+            }),
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation.id,
+          );
+
+        const change = (id: string, body: { readonly name: string; readonly enabled: boolean }) =>
+          Effect.map(ask(automationPath(id), owner, { method: "PATCH", body }), ({ status }) =>
+            assert.equal(status, HOSTED_HTTP_STATUS.OK),
+          );
+
+        yield* agreed(0);
+        const first = yield* made("First");
+        yield* agreed(1);
+        const second = yield* made("Second");
+        yield* agreed(2);
+        yield* change(first, { name: "Renamed", enabled: false });
+        yield* agreed(2);
+
+        const ran = yield* ask(automationRunPath(second), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID() },
+        });
+
+        const { run } = readAnswer(automationRunAnswerSchema, HOSTED_HTTP_STATUS.CREATED, ran);
+        yield* agreed(2);
+
+        const removed = yield* ask(automationPath(first), owner, { method: "DELETE" });
+        assert.equal(removed.status, HOSTED_HTTP_STATUS.OK);
+        yield* agreed(1);
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, run.agent?.id ?? ""));
+        const on = { userId: owner, conversationId: agent.conversationId };
+
+        const [settled] = yield* Database.use((db) =>
+          db
+            .insert(turns)
+            .values({
+              ...on,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.SETTLED,
+              queuedAt: new Date(0),
+              settledAt: new Date(0),
+            })
+            .returning({ id: turns.id }),
+        );
+
+        yield* Database.use((db) =>
+          db.insert(messages).values({
+            ...on,
+            seq: 100_000,
+            turnId: settled?.id ?? null,
+            clientId: sentLineId(run.id),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: PROMPT }],
+            metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
+            placedAt: new Date(0),
+            finishedAt: new Date(0),
+            sender: MESSAGE_SENDER.AUTOMATION,
+            senderName: "Second",
+          }),
+        );
+        yield* openRunningTurn(on, [{ member: owner }]);
+
+        const [rested] = readAnswer(
+          automationListAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(listPath, owner),
+        ).automations;
+
+        assert.equal(
+          rested?.lastRun?.agent?.status,
+          AGENT_STATUS.COMPLETED,
+          "a later chat turn is not the run's",
+        );
       }),
   );
 

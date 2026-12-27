@@ -1,8 +1,12 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { noteGitHubRepositories } from "@repo/database/models/github-repositories";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
-import { account, user } from "@repo/database/schemas/auth";
+import { account } from "@repo/database/schemas/auth";
+import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
+import { openAccount } from "@repo/database/testing";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/github";
@@ -28,9 +32,7 @@ export const GITHUB_FIXTURE = {
   SESSION_SECRET: "fixture-session-secret-of-enough-length",
 } as const;
 
-const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-
-export const GITHUB_APP_PUBLIC_KEY = publicKey;
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
 export const GITHUB_APP_SETTINGS: GitHubAppSettings = {
   appId: GITHUB_FIXTURE.APP_ID,
@@ -269,6 +271,7 @@ export interface InstallationFixture {
 
 const FIXTURE_INSTALLATION_PERMISSIONS = {
   contents: "write",
+  issues: "write",
   metadata: "read",
   pull_requests: "write",
 } as const;
@@ -547,13 +550,46 @@ export function githubReaching(
   }, app);
 }
 
-export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
+const linkWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
   linkInstallation(organizationId, {
     installationId: installation.id,
     accountId: installation.accountId ?? 50_000 + installation.id,
     accountLogin: installation.login,
     accountType: installation.accountType ?? "User",
     suspended: installation.suspendedAt !== undefined,
+  });
+
+export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
+  Effect.gen(function* () {
+    const linked = yield* linkWorkspaceGitHub(organizationId, installation);
+
+    if (installation.repositories.length === 0) return linked;
+
+    const granted = installation.repositories.map((one) => ({
+      id: repositoryIdOf(one),
+      fullName: `${one.owner}/${one.name}`,
+      updatedAt: new Date(one.updatedAt ?? "2026-10-01T00:00:00Z"),
+    }));
+
+    yield* noteGitHubRepositories(granted);
+
+    yield* Database.use((db) =>
+      db
+        .insert(workspaceRepository)
+        .values(
+          granted.map(({ id }) => ({
+            organizationId,
+            githubRepositoryId: id,
+            appCheckedAt: new Date(0),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId],
+          set: { appCheckedAt: new Date(0) },
+        }),
+    );
+
+    return linked;
   });
 
 const sealed = (token: string): Effect.Effect<string> =>
@@ -575,9 +611,7 @@ export const standingGithubRow = (now: number): GitHubAccountRow => ({
 
 export const openGithubUser = (standing?: GitHubAccountRow) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    const userId = yield* openAccount;
     yield* signInWithGitHub(userId, standing);
 
     return userId;
@@ -611,7 +645,7 @@ export const openTokenMember = (options: { readonly token?: string } = {}) =>
     const token = Redacted.make(options.token ?? GITHUB_FIXTURE_MEMBER.TOKEN);
     const now = yield* Clock.currentTimeMillis;
     yield* saveGitHubToken(
-      userId,
+      yield* memberDb(userId),
       sealGitHubToken(ring.success, userId, token),
       {
         hint: "ghp_…oken",

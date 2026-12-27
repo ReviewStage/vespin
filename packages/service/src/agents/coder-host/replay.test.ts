@@ -1,13 +1,19 @@
 import { it } from "@effect/vitest";
 import { REPLAY_STEP_KIND, REPLAY_VALUE_FORM, type ReplayStep } from "@repo/features/agent-replay";
-import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL } from "@repo/features/agent-tools";
+import {
+  AGENT_TOOL,
+  CLAUDE_CODE_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
+} from "@repo/features/agent-tools";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { STEP_VIEW, stepView } from "@repo/features/replay-card-model";
 import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import type { StoredToolPart, WireValue } from "../../core.js";
-import { callStep } from "./replay.js";
+import { callEntry, callStep } from "./replay.js";
 import { fitReplay } from "./replay-summary.js";
 
 const OMITTED = /…\[\d+ characters omitted\]…/u;
@@ -31,6 +37,36 @@ it("a short call keeps its input and output whole, each in the form it was store
     output: "a.ts",
     outputForm: REPLAY_VALUE_FORM.TEXT,
   });
+});
+
+it.each<[string, WireValue, string]>([
+  [CLAUDE_CODE_TOOL.READ, { file_path: "src/a.ts" }, "Read: src/a.ts"],
+  [
+    CLAUDE_CODE_TOOL.EDIT,
+    { file_path: "src/a.ts", old_string: "a", new_string: "b" },
+    "Edited: src/a.ts",
+  ],
+  [CODEX_TOOL.IMAGE_VIEW, { path: "shot.png" }, "Read: shot.png"],
+  [
+    CODEX_TOOL.FILE_CHANGE,
+    {
+      changes: [
+        { path: "a.ts", kind: { type: "update", move_path: "b.ts" }, diff: "@@\n-a\n+b" },
+        { path: "c.ts", kind: { type: "delete" }, diff: "c" },
+      ],
+    },
+    "Edited: a.ts, b.ts, c.ts",
+  ],
+  [CODEX_TOOL.MCP_TOOL_CALL, { server: "linear", tool: "get_issue" }, "Used: linear.get_issue"],
+  [CURSOR_TOOL.DELETE, { path: "src/a.ts" }, "Deleted: src/a.ts"],
+  [CURSOR_TOOL.LS, { path: "src" }, "Listed: src"],
+  [CURSOR_TOOL.SEM_SEARCH, { query: "where turns end" }, "Searched: where turns end"],
+  [CURSOR_TOOL.WEB_SEARCH, { searchTerm: "effect 4" }, "Searched the web for: effect 4"],
+  [CURSOR_TOOL.WEB_FETCH, { url: "https://a.test" }, "Fetched: https://a.test"],
+  [GEMINI_TOOL.EDIT, { diffs: [{ path: "a.ts", oldText: "a", newText: "b" }] }, "Edited: a.ts"],
+  [GEMINI_TOOL.MOVE, { path: "a.ts" }, "Moved: a.ts"],
+])("a %s call's entry says what it did and to what", (tool, input, entry) => {
+  expect(callEntry(answered(tool, input, ""))).toBe(entry);
 });
 
 it("a huge command and its output are cut in the middle and still draw as that command", () => {

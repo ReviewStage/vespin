@@ -1,13 +1,18 @@
 import {
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_UNRECORDED_TOOL,
-  MCP_SERVER,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
   mcpToolPrefix,
 } from "@repo/agent-runner/protocol";
+import { WORKSPACE_MCP_SERVER_NAMES } from "@repo/wire";
 import { AGENT_DELEGATE_TOOL, AGENT_MESSAGE_TOOL, AGENT_TODOS_TOOL } from "./agent-wire.js";
 import { DESCRIPTION_COMMENT_TOOL } from "./description-comment-wire.js";
 import { INBOX_TOOL } from "./inbox-wire.js";
 import { SHOW_PAGE_TOOL_NAME } from "./page-wire.js";
+
+export { WORKSPACE_MCP_SERVER_NAMES };
 
 export const AGENT_TOOL = {
   LOOK_AT_PICTURE: "look_at_picture",
@@ -187,15 +192,9 @@ export function isShowMediaTool(tool: string): boolean {
   return tool === AGENT_TOOL.SHOW_MEDIA || tool === RETIRED_TOOL.SHOW_IMAGE;
 }
 
-export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL };
+export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL, CODEX_TOOL, CURSOR_TOOL, GEMINI_TOOL };
 
 export const UNKNOWN_TOOL = "unknown_tool";
-
-export const WORKSPACE_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
-  MCP_SERVER,
-  "workspace",
-  "luke",
-]);
 
 export const WORKSPACE_MCP_WATCHED_META = "vespin.dev/watched";
 
@@ -208,46 +207,6 @@ export function claudeCodeWorkspaceTool(name: string): string | undefined {
 
   return undefined;
 }
-
-export const CODEX_TOOL = {
-  COMMAND_EXECUTION: "commandExecution",
-  FILE_CHANGE: "fileChange",
-  MCP_TOOL_CALL: "mcpToolCall",
-  WEB_SEARCH: "webSearch",
-  TODO_LIST: "todoList",
-  SUBAGENT: "collabAgentToolCall",
-  IMAGE_VIEW: "imageView",
-  SLEEP: "clockSleep",
-} as const;
-
-export const CURSOR_TOOL = {
-  SHELL: "cursorShell",
-  READ: "cursorRead",
-  WRITE: "cursorWrite",
-  EDIT: "cursorEdit",
-  DELETE: "cursorDelete",
-  LS: "cursorLs",
-  GLOB: "cursorGlob",
-  GREP: "cursorGrep",
-  SEM_SEARCH: "cursorSemSearch",
-  READ_LINTS: "cursorReadLints",
-  WEB_SEARCH: "cursorWebSearch",
-  WEB_FETCH: "cursorWebFetch",
-  UPDATE_TODOS: "cursorUpdateTodos",
-  CREATE_PLAN: "cursorCreatePlan",
-  TASK: "cursorTask",
-  MCP: "cursorMcp",
-} as const;
-
-export const GEMINI_TOOL = {
-  COMMAND: "geminiCommand",
-  READ: "geminiRead",
-  EDIT: "geminiEdit",
-  DELETE: "geminiDelete",
-  MOVE: "geminiMove",
-  PLAN: "geminiPlan",
-  TOOL: "geminiTool",
-} as const;
 
 const GEMINI_WEB_TOOL = {
   SEARCH: "search_web",

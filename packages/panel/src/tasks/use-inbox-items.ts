@@ -14,7 +14,7 @@ import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { inboxItemsQuery, useHeld } from "../live-reads.js";
+import { inboxItemsQuery, retryLiveRead, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
@@ -94,6 +94,10 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
   const kept = useMemo(() => heldOfWindow(window), [window]);
 
   return lean ? kept : fed;
+}
+
+export function retryInboxItems(): void {
+  void retryLiveRead(inboxItemsQuery()).catch(() => undefined);
 }
 
 export function useKeptThread(item: InboxItem | undefined): InboxItem | undefined {

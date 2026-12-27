@@ -1,30 +1,38 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { scopedDb } from "@repo/database/core/scoped-db";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { agentTable } from "@repo/database/schemas/agent";
+import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
-import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB } from "@repo/database/testing";
 import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
   type DeviceAgentAnswer,
 } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { eq } from "drizzle-orm";
+import { Viewer } from "@repo/wire";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
+import { LaunchRefused } from "./agent-machine.js";
 import { deviceMachine } from "./device-machine.js";
 
 const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
@@ -34,19 +42,8 @@ const FIRST_LINES = '{"harness":"claude_code"}\n{"type":"message"}\n';
 const ENV = { CLAUDE_CODE_OAUTH_TOKEN: PLAN_TOKEN, APP_RUNNER_BEARER: BEARER };
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
@@ -60,6 +57,7 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       userId: opened.userId,
       agentId: opened.agent.id,
       name: found.name,
+      layout: { cwd: "/checkout", checkoutPath: "/checkout" },
       ready: Effect.void,
       mark: { firstSequence: 4 },
       firstLines: () => Effect.succeed(FIRST_LINES),
@@ -69,14 +67,17 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
 
 const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswer) =>
   Effect.gen(function* () {
-    while ((yield* deviceAgentRequestsWaiting(userId, deviceId)).length === 0) {
+    while ((yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId))).length === 0) {
       yield* Effect.yieldNow;
     }
 
-    const [request] = yield* deviceAgentRequestsWaiting(userId, deviceId);
+    const [request] = yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId));
     assert.ok(request !== undefined, "a request waits for the Mac");
-    yield* claimDeviceAgentRequest(userId, deviceId, request.id);
-    yield* answerDeviceAgentRequest(userId, deviceId, request.id, answer);
+    yield* claimDeviceAgentRequest(
+      scopedDb(yield* Database).for(Viewer.cases.Device.make({ userId, deviceId })),
+      request.id,
+    );
+    yield* answerDeviceAgentRequest(yield* deviceDb(userId, deviceId), request.id, answer);
     yield* TestClock.adjust("1 second");
 
     return { kind: request.kind, args: request.args };
@@ -112,11 +113,13 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
 
         const stored = JSON.stringify(row);
 
-        const first = yield* claimedDeviceAgentLine(opened.userId, opened.deviceId, handle.command);
+        const first = yield* claimedDeviceAgentLine(
+          yield* deviceDb(opened.userId, opened.deviceId),
+          handle.command,
+        );
 
         const second = yield* claimedDeviceAgentLine(
-          opened.userId,
-          opened.deviceId,
+          yield* deviceDb(opened.userId, opened.deviceId),
           handle.command,
         );
 
@@ -137,6 +140,23 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         );
         assert.ok(Option.isNone(second), "a line is claimed once");
         assert.equal(after?.sealed, null, "the claim clears the row's copy");
+      }),
+    );
+
+    it.effect("an agent whose device was deleted is refused as removed, never held as away", () =>
+      Effect.gen(function* () {
+        const opened = yield* openLocalAgent();
+        const db = yield* Database;
+        yield* db.delete(device).where(eq(device.id, opened.deviceId));
+        const agent = Option.getOrThrow(yield* readAgent(opened.userId, opened.agent.id));
+
+        const launch = yield* Effect.flip(launched(opened));
+        const layout = yield* Effect.flip((yield* deviceMachine).layout(agent));
+
+        for (const refused of [launch, layout]) {
+          expect(refused).toBeInstanceOf(LaunchRefused);
+          expect(refused).toHaveProperty("runtimeRefusal", RUNTIME_REFUSAL.DEVICE_REMOVED);
+        }
       }),
     );
 
@@ -167,6 +187,72 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
               },
             },
           );
+        }),
+    );
+
+    it.effect.each([
+      { in: "a repository", installation: 34, repository: "Acme/Relay" },
+      { in: "no repository", installation: 35, repository: null },
+    ])(
+      "an agent in $in with its own folder per repository is launched where it started, its line naming every connected repository and the branch to make each at",
+      ({ installation: id, repository: own }) =>
+        Effect.gen(function* () {
+          const installation = {
+            ...relayInstallation(id),
+            repositories: [
+              { owner: "Acme", name: "Relay", defaultBranch: "trunk" },
+              { owner: "Acme", name: "Api", defaultBranch: "main" },
+            ],
+          };
+
+          const agentsFolder = `${DEVICE_LAYOUT.home}/.vespin/agents`;
+          const opened = yield* openLocalAgent({ installation, cwd: agentsFolder });
+
+          const folder = `${agentsFolder}/${opened.agent.id}`;
+          const cwd = own === null ? folder : agentsFolder;
+          const [first, second] = own === null ? ["Acme/Api", "Acme/Relay"] : [own, "Acme/Api"];
+
+          if (own === null) {
+            yield* Database.use((db) =>
+              db
+                .update(agentTable)
+                .set({ repository: null, cwd })
+                .where(eq(agentTable.id, opened.agent.id)),
+            );
+            yield* Database.use((db) =>
+              db.execute(
+                sql`insert into agent_repository (agent_id, repository, position, base_branch) values (${opened.agent.id}, 'Acme/Api', 1, 'release'), (${opened.agent.id}, 'Acme/Relay', 2, 'beta')`,
+              ),
+            );
+          }
+
+          const github = githubReaching([installation]);
+          const { handle } = yield* launched(opened).pipe(Effect.provide(github.layer));
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, handle.command));
+
+          const { checkoutPath, repository, workspace } = Object(row?.payload);
+          const machine = yield* (yield* deviceMachine).onSession(opened.session);
+
+          assert.deepEqual(
+            { checkoutPath, repository, workspace },
+            {
+              checkoutPath: `${folder}/${first.toLowerCase()}`,
+              repository: first,
+              workspace: {
+                cwd,
+                repositories: [
+                  { repository: first, branch: own === null ? "release" : "trunk" },
+                  { repository: second, branch: own === null ? "beta" : null },
+                ],
+              },
+            },
+          );
+          assert.equal(yield* machine.checkoutPath, own === null ? folder : checkoutPath);
         }),
     );
 
@@ -215,7 +301,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
       () =>
         Effect.gen(function* () {
           const { userId, deviceId, session } = yield* openLocalAgent();
-          const machine = yield* deviceMachine;
+          const machine = yield* (yield* deviceMachine).onSession(session);
           const path = "/Users/dev/.vespin/agents/screenshot.png";
           const head = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -224,8 +310,11 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             headers: { "x-content-type": "image/png", "x-allow-overwrite": "0" },
           };
 
-          assert.equal(yield* machine.selfUpload(session), undefined);
-          assert.deepEqual(yield* deviceAgentRequestsWaiting(userId, deviceId), []);
+          assert.equal(yield* machine.selfUpload, undefined);
+          assert.deepEqual(
+            yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId)),
+            [],
+          );
 
           yield* registerDevice(userId, {
             id: deviceId,
@@ -233,7 +322,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             ...DEVICE_LAYOUT,
             capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, DEVICE_CAPABILITY.UPLOAD_FILE],
           });
-          const upload = yield* machine.selfUpload(session);
+          const upload = yield* machine.selfUpload;
           assert.ok(upload !== undefined, "a host that takes uploads puts the file itself");
 
           const probing = yield* Effect.forkChild(upload.probe(path, 12));

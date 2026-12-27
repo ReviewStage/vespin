@@ -60,14 +60,9 @@ app_instance_slug() {
 }
 
 app_preview_instance() {
-    local address=$1 branch=${2:-}
-    local key=$branch
-    if [[ -z $key ]]; then
-        key=${address#*://}
-        key=${key%%/*}
-        key=${key%%.*}
-    fi
-    app_instance_slug "preview-$key"
+    local key=${1#*://}
+    key=${key%%/*}
+    app_instance_slug "preview-${key%%.*}"
 }
 
 app_app_lock_holder_pid() {

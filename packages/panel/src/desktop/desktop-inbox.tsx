@@ -340,12 +340,11 @@ const DrawnInbox = memo(function DrawnInbox({
       place="inbox"
       start={phoneStart}
       title={title}
-      titleReplayUnmasked
       end={viewSwitch}
       corners={TOOLBAR_CORNERS.FIT}
     />
   ) : (
-    <Toolbar title={title} titleReplayUnmasked actions={viewSwitch} />
+    <Toolbar title={title} actions={viewSwitch} />
   );
 
   const openLater = laterOpener({

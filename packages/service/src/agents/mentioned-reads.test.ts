@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
-import { organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { organization } from "@repo/database/schemas/auth";
+import {
+  createTask,
+  getTestDB,
+  openAccount,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
@@ -15,14 +19,6 @@ import { mentionedContext } from "./mentioned-context.js";
 import { readMentioned } from "./mentioned-reads.js";
 
 const DESCRIPTION = { body: "## Rollout\n\nStore first, then the desktop.", assumptions: [] };
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const slugOf = (organizationId: string) =>
   Effect.gen(function* () {
@@ -65,7 +61,7 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
       const reads = yield* readMentioned(stranger, words, {
         task,
         workspaceId: workspace,
-        reach: undefined,
+        viewer: undefined,
       });
 
       assert.equal(mentionedContext(words, task, reads), undefined);
@@ -84,7 +80,7 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
         const reads = yield* readMentioned(stranger, words, {
           task,
           workspaceId: workspace,
-          reach: undefined,
+          viewer: undefined,
         });
 
         assert.equal(mentionedContext(words, task, reads), undefined);
@@ -125,7 +121,7 @@ it.layer(getTestDB())("a page a message names", (it) => {
       const reads = yield* readMentioned(dean, words, {
         task,
         workspaceId: workspace,
-        reach: undefined,
+        viewer: undefined,
       });
 
       assert.match(mentionedContext(words, task, reads) ?? "", new RegExp(`pageId: "${page.id}"`));

@@ -8,6 +8,7 @@ import {
   parseKeyRing,
   rewrapGitHubToken,
   rewrapProviderKey,
+  rewrapWorkspaceProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import {
   listEveryProviderKeyRow,
@@ -15,13 +16,9 @@ import {
 } from "@repo/database/models/provider-key-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { Effect, type Redacted, Result } from "effect";
-import {
-  cronCallRefusal,
-  errorResponse,
-  HOSTED_API_ERROR,
-  HOSTED_HTTP_STATUS,
-  jsonResponse,
-} from "../http/http.js";
+import { errorResponse, HOSTED_API_ERROR, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { cronCall } from "../maintenance/cron-call.js";
+import { CRON_JOB } from "../maintenance/maintenance-bounds.js";
 
 export interface ProviderKeyRewrap {
   readonly moved: number;
@@ -46,7 +43,18 @@ function rewrapProviderKeys(ring: KeyRing): TaskStoreEffect<ProviderKeyRewrap> {
         continue;
       }
 
-      const rewrapped = rewrapProviderKey(ring, row, row);
+      const rewrapped =
+        row.userId === null
+          ? rewrapWorkspaceProviderKey(
+              ring,
+              { organizationId: row.organizationId, provider: row.provider },
+              row,
+            )
+          : rewrapProviderKey(
+              ring,
+              { userId: row.userId, provider: row.provider, kind: row.kind },
+              row,
+            );
 
       if (Result.isFailure(rewrapped)) {
         counts.unreadable += 1;
@@ -84,18 +92,25 @@ export const handleProviderKeyRewrap = /* @__PURE__ */ Effect.fn("web/handleProv
   ): Effect.fn.Return<Response, unknown, DatabaseServices> {
     const { request } = options;
 
-    const refused = cronCallRefusal(request, "POST", options.cronSecret);
+    return yield* cronCall(
+      request,
+      "POST",
+      options.cronSecret,
+      CRON_JOB.PROVIDER_KEYS_REWRAP,
+      Effect.gen(function* () {
+        const ring = parseKeyRing(options.keys);
 
-    if (refused !== undefined) return refused;
+        if (Result.isFailure(ring)) {
+          return errorResponse(
+            HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+            HOSTED_API_ERROR.UNAVAILABLE,
+          );
+        }
 
-    const ring = options.keys === undefined ? undefined : parseKeyRing(options.keys);
+        const counts = yield* rewrapProviderKeys(ring.success);
 
-    if (ring === undefined || Result.isFailure(ring)) {
-      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-    }
-
-    const counts = yield* rewrapProviderKeys(ring.success);
-
-    return jsonResponse(HOSTED_HTTP_STATUS.OK, { version: ring.success.current, ...counts });
+        return jsonResponse(HOSTED_HTTP_STATUS.OK, { version: ring.success.current, ...counts });
+      }),
+    );
   },
 );

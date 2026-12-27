@@ -46,27 +46,46 @@ const RUNS: readonly Run[] = [
 
 const column = createDataTableColumnHelper<Run>();
 
-function runColumns(onOpen?: (run: Run) => void): DataTableColumns<Run> {
+const NAME = column.display({
+  id: "name",
+  header: "Run",
+  cell: ({ row: { original: run } }) => run.name,
+});
+
+const OWNER = column.display({
+  id: "owner",
+  header: "Owner",
+  cell: ({ row: { original: run } }) => run.owner,
+});
+
+const MINUTES = column.display({
+  id: "minutes",
+  header: "Minutes",
+  meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
+  cell: ({ row: { original: run } }) => formatCount(run.minutes),
+});
+
+const LAST_RUN = column.display({
+  id: "lastRun",
+  header: "Last run",
+  meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
+  cell: ({ row: { original: run } }) => run.lastRun,
+});
+
+function runColumns(onOpen: (run: Run) => void): DataTableColumns<Run> {
   return column.columns([
     column.accessor((run) => run.name, {
       id: "name",
       header: "Run",
       sortFn: "text",
       sortDescFirst: true,
-      cell: ({ row: { original: run } }) =>
-        onOpen ? (
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={() => onOpen(run)}>
-            {run.name}
-          </Button>
-        ) : (
-          run.name
-        ),
+      cell: ({ row: { original: run } }) => (
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={() => onOpen(run)}>
+          {run.name}
+        </Button>
+      ),
     }),
-    column.display({
-      id: "owner",
-      header: "Owner",
-      cell: ({ row: { original: run } }) => run.owner,
-    }),
+    OWNER,
     column.accessor((run) => run.minutes, {
       id: "minutes",
       header: "Minutes",
@@ -75,31 +94,11 @@ function runColumns(onOpen?: (run: Run) => void): DataTableColumns<Run> {
       sortDescFirst: true,
       cell: ({ getValue }) => formatCount(getValue()),
     }),
-    column.display({
-      id: "lastRun",
-      header: "Last run",
-      meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
-      cell: ({ row: { original: run } }) => run.lastRun,
-    }),
+    LAST_RUN,
   ]);
 }
 
-const STATIC_COLUMNS = column.columns([
-  column.display({ id: "name", header: "Run", cell: ({ row: { original: run } }) => run.name }),
-  column.display({ id: "owner", header: "Owner", cell: ({ row: { original: run } }) => run.owner }),
-  column.display({
-    id: "minutes",
-    header: "Minutes",
-    meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
-    cell: ({ row: { original: run } }) => formatCount(run.minutes),
-  }),
-  column.display({
-    id: "lastRun",
-    header: "Last run",
-    meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
-    cell: ({ row: { original: run } }) => run.lastRun,
-  }),
-]);
+const STATIC_COLUMNS = column.columns([NAME, OWNER, MINUTES, LAST_RUN]);
 
 const NOTES: ReadonlyMap<string, string> = new Map([
   [
@@ -120,38 +119,9 @@ const NOTED_COLUMNS = column.columns([
     meta: { kind: DATA_TABLE_COLUMN_KIND.PROSE },
     cell: ({ row: { original: run } }) => NOTES.get(run.id),
   }),
-  column.display({ id: "name", header: "Run", cell: ({ row: { original: run } }) => run.name }),
-  column.display({
-    id: "minutes",
-    header: "Minutes",
-    meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
-    cell: ({ row: { original: run } }) => formatCount(run.minutes),
-  }),
+  NAME,
+  MINUTES,
 ]);
-
-function NotedRuns(): React.JSX.Element {
-  const [acted, setActed] = useState<string>("none yet");
-
-  return (
-    <Stack gap={GAP.CONTROL}>
-      <DataTable
-        label="Runs"
-        columns={NOTED_COLUMNS}
-        rows={RUNS}
-        getRowId={(run) => run.id}
-        empty=""
-        rowMenu={(run) => ({
-          thing: "Run",
-          groups: [
-            [{ label: "Run now", onSelect: () => setActed(`Run now: ${run.name}`) }],
-            [{ label: "Delete", danger: true, onSelect: () => setActed(`Delete: ${run.name}`) }],
-          ],
-        })}
-      />
-      <Text tone={TEXT_TONE.MUTED}>Acted: {acted}</Text>
-    </Stack>
-  );
-}
 
 const LONGEST_FIRST: SortingState = [{ id: "minutes", desc: true }];
 
@@ -190,8 +160,14 @@ function DataTables(): React.JSX.Element {
           empty=""
         />
       </CatalogSection>
-      <CatalogSection id="data-table-prose" title="Prose that wraps, and a menu on each row">
-        <NotedRuns />
+      <CatalogSection id="data-table-prose" title="Prose that wraps">
+        <DataTable
+          label="Runs"
+          columns={NOTED_COLUMNS}
+          rows={RUNS}
+          getRowId={(run) => run.id}
+          empty=""
+        />
       </CatalogSection>
       <CatalogSection id="data-table-empty" title="No rows">
         <DataTable

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
   keepConversationPicture,
@@ -90,13 +91,6 @@ export function pictureToKeep(
   );
 }
 
-export function keepStoredPictures(
-  target: ConversationTarget,
-  pictures: readonly PictureToKeep[],
-): Effect.Effect<Option.Option<readonly KeptPicture[]>, TaskStoreFailure, DatabaseServices> {
-  return keepConversationPictures(target, pictures);
-}
-
 export function keepPictureBytes(
   target: ConversationTarget,
   pictures: readonly PictureBytes[],
@@ -107,7 +101,7 @@ export function keepPictureBytes(
 > {
   return withAttachmentUploads(
     Effect.flatMap(Effect.forEach(pictures, pictureToKeep), (toKeep) =>
-      keepStoredPictures(target, toKeep),
+      keepConversationPictures(target, toKeep),
     ),
   );
 }
@@ -157,15 +151,14 @@ export function keepPictureNote(
 }
 
 export function keepDescriptionFileBytes(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   file: DescriptionFileBytes,
 ): Effect.Effect<DescriptionAttachmentKeep, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
   return withAttachmentUploads(
     Effect.flatMap(
       putAttachment(file.bytes, file.contentType, phoneOf(file.contentType, file.mp4Bytes)),
-      (stored) =>
-        keepDescriptionAttachment(userId, taskId, { contentType: file.contentType, stored }),
+      (stored) => keepDescriptionAttachment(db, taskId, { contentType: file.contentType, stored }),
     ),
   );
 }

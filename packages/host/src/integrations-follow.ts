@@ -28,9 +28,10 @@ import {
 } from "@repo/sync";
 import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
+  confirmationOf,
   confirmWrite,
   firstRead,
   followTakingRows,
@@ -59,15 +60,15 @@ export interface IntegrationsFollowDependencies {
 
 const KEPT_WORKSPACES = 8;
 
-function keptIntegrations(store: HeldKeptStore): HeldKept<string, IntegrationStatusesAnswer> {
-  return keptHeld(store, {
+function keptIntegrations(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, IntegrationStatusesAnswer> {
+  return keptAsIs(store, {
     read: "integrations",
     version: 2,
     entries: KEPT_WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: integrationStatusesAnswerSchema,
-    keptOf: (answer: IntegrationStatusesAnswer) => answer,
-    rowsOf: (kept): IntegrationStatusesAnswer => kept,
   });
 }
 
@@ -164,11 +165,7 @@ function followIntegrations(
     const connections: HeldRows<IntegrationLiveRow> = yield* dependencies.pool.stand(INTEGRATION, {
       kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(draw),
-      confirmation: () => {
-        const handed = txWait;
-
-        return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-      },
+      confirmation: () => confirmationOf(txWait),
     });
 
     const askGithub = Effect.map(dependencies.github, (answer) => {
@@ -294,7 +291,7 @@ export function heldIntegrations(
           }),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
+      kept: keptIntegrations(dependencies.held),
     });
 
     return {

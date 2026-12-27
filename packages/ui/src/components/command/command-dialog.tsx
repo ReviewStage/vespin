@@ -1,5 +1,3 @@
-import { searchHit } from "@repo/features/search-score";
-import { noMatchWords, TERM } from "@repo/features/words";
 import { Command } from "cmdk";
 import { Predicate } from "effect";
 import { memo, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
@@ -14,19 +12,14 @@ import {
   type ComboboxOption,
   ComboboxOptionItem,
 } from "../combobox/combobox.js";
-import { closesCard } from "../dialog/close-chord.js";
+import { useClosesCard } from "../dialog/close-chord.js";
 import { useHeldFocus } from "../dialog/held-focus.js";
 import { NoteLine } from "../note-line/note-line.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { TEXT_BUTTON_LINES, TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-export const COMMAND_FILTER = {
-  WORDS: "words",
-  NONE: "none",
-} as const;
-
-type CommandFilter = (typeof COMMAND_FILTER)[keyof typeof COMMAND_FILTER];
+const NO_RESULTS_MATCH = "No results match";
 
 export const COMMAND_PRESENTATION = {
   DIALOG: "dialog",
@@ -46,7 +39,6 @@ export interface CommandItem extends ComboboxOption {
   readonly keywords?: readonly string[] | undefined;
   readonly onSelect: () => void;
   readonly replayMasked?: boolean | undefined;
-  readonly replayPrivate?: boolean | undefined;
 }
 
 export interface CommandGroup {
@@ -55,7 +47,7 @@ export interface CommandGroup {
   readonly items: readonly CommandItem[];
   readonly note?: ReactNode;
   readonly act?: CommandGroupAct | undefined;
-  readonly labelPrivate?: boolean | undefined;
+  readonly labelMasked?: boolean | undefined;
 }
 
 const ROOM =
@@ -96,38 +88,12 @@ const NOTE = "px-row-inset pt-ui-4 pb-ui-8 text-caption text-muted-foreground";
 
 const HEADING = cn("block", COMBOBOX_HEADING);
 
-function matching(groups: readonly CommandGroup[], typed: string): readonly CommandGroup[] {
-  if (typed === "") return groups;
-
-  return groups.map((group) => ({
-    ...group,
-    items: group.items
-      .map((item) => ({
-        item,
-        score: searchHit({ label: item.words, keywords: item.keywords }, typed)?.score ?? 0,
-      }))
-      .filter((scored) => scored.score > 0)
-      .sort((first, second) => second.score - first.score)
-      .map((scored) => scored.item),
-  }));
-}
-
-const CommandRow = memo(function CommandRow({
-  item,
-  unmasked,
-}: {
-  item: CommandItem;
-  unmasked: boolean;
-}): React.JSX.Element {
+const CommandRow = memo(function CommandRow({ item }: { item: CommandItem }): React.JSX.Element {
   const marked = (words: ReactNode) =>
-    words === undefined ? undefined : (
-      <ReplayWords unmasked={unmasked} masked={item.replayMasked} privately={item.replayPrivate}>
-        {words}
-      </ReplayWords>
-    );
+    words === undefined ? undefined : <ReplayWords masked={item.replayMasked}>{words}</ReplayWords>;
 
   const option =
-    unmasked || item.replayMasked === true || item.replayPrivate === true
+    item.replayMasked === true
       ? {
           ...item,
           label: marked(item.label),
@@ -176,19 +142,15 @@ function OwnKeys({ children }: { children: ReactNode }): React.JSX.Element {
 function GroupHeading({
   label,
   act,
-  replayUnmasked,
-  labelPrivate,
+  labelMasked,
 }: {
   label: string;
   act: CommandGroupAct | undefined;
-  replayUnmasked: boolean;
-  labelPrivate: boolean;
+  labelMasked: boolean;
 }): React.JSX.Element {
   const words = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP} className={HEADING}>
-      <ReplayWords unmasked={replayUnmasked} privately={labelPrivate}>
-        {label}
-      </ReplayWords>
+      <ReplayWords masked={labelMasked}>{label}</ReplayWords>
     </Text>
   );
 
@@ -199,17 +161,15 @@ function GroupHeading({
       {words}
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
         <OwnKeys>
-          <ReplayWords unmasked={replayUnmasked}>
-            <TextButton
-              tone={TEXT_BUTTON_TONE.ACCENT}
-              lines={TEXT_BUTTON_LINES.WHOLE}
-              aria-label={act.heard}
-              keepFocus
-              onClick={act.onPress}
-            >
-              {act.label}
-            </TextButton>
-          </ReplayWords>
+          <TextButton
+            tone={TEXT_BUTTON_TONE.ACCENT}
+            lines={TEXT_BUTTON_LINES.WHOLE}
+            aria-label={act.heard}
+            keepFocus
+            onClick={act.onPress}
+          >
+            {act.label}
+          </TextButton>
         </OwnKeys>
       </Text>
     </span>
@@ -233,20 +193,17 @@ export interface CommandDialogProps {
   label: string;
   placeholder: string;
   groups: readonly CommandGroup[];
-  filter?: CommandFilter | undefined;
-  query?: string | undefined;
-  onQueryChange?: ((query: string) => void) | undefined;
+  query: string;
+  onQueryChange: (query: string) => void;
   selected?: string | undefined;
   onSelectedChange?: ((id: string) => void) | undefined;
   empty?: string | undefined;
-  loading?: string | undefined;
   band?: ReactNode;
   foot?: ReactNode;
   presentation?: CommandPresentation | undefined;
   head?: ReactNode;
   inputRef?: Ref<HTMLInputElement> | undefined;
   onKeyDown?: ((event: React.KeyboardEvent<HTMLDivElement>) => void) | undefined;
-  replayUnmasked?: boolean | undefined;
   keepMounted?: boolean | undefined;
 }
 
@@ -256,13 +213,11 @@ export function CommandDialog({
   label,
   placeholder,
   groups,
-  filter = COMMAND_FILTER.WORDS,
   query,
   onQueryChange,
   selected,
   onSelectedChange,
-  empty = noMatchWords(TERM.RESULT),
-  loading,
+  empty = NO_RESULTS_MATCH,
   band,
   foot,
   presentation = COMMAND_PRESENTATION.DIALOG,
@@ -270,9 +225,9 @@ export function CommandDialog({
   inputRef,
   onKeyDown,
   keepMounted = false,
-  replayUnmasked = false,
 }: CommandDialogProps): React.JSX.Element {
   const page = presentation === COMMAND_PRESENTATION.PAGE;
+  const closesCard = useClosesCard();
   const field = useRef<HTMLInputElement | null>(null);
   const [drawn, setDrawn] = useState(false);
   useHeldFocus(field, open && drawn);
@@ -288,25 +243,7 @@ export function CommandDialog({
     if (invoker.current?.isConnected) invoker.current.focus({ preventScroll: true });
     invoker.current = null;
   }, [open]);
-  const [ownQuery, setOwnQuery] = useState("");
-  const [wasOpen, setWasOpen] = useState(open);
-
-  if (open !== wasOpen) {
-    setWasOpen(open);
-
-    if (open) setOwnQuery("");
-  }
-
-  const words = query ?? ownQuery;
-
-  const changeQuery = (next: string) => {
-    setOwnQuery(next);
-    onQueryChange?.(next);
-  };
-
-  const shown = filter === COMMAND_FILTER.WORDS ? matching(groups, words.trim()) : groups;
-  const standing = shown.filter((group) => group.items.length > 0 || group.note !== undefined);
-  const rows = groups.reduce((count, group) => count + group.items.length, 0);
+  const standing = groups.filter((group) => group.items.length > 0 || group.note !== undefined);
 
   return (
     <ShadcnDialog
@@ -367,22 +304,14 @@ export function CommandDialog({
               autoCapitalize="off"
               enterKeyHint="search"
               spellCheck={false}
-              value={words}
-              onValueChange={changeQuery}
+              value={query}
+              onValueChange={onQueryChange}
             />
           </div>
           {band === undefined ? null : <div className={page ? PAGE_BAND : BAND}>{band}</div>}
           <Command.List asChild label={label}>
             <ComboboxListBox height={COMBOBOX_LIST_HEIGHT.FILL}>
-              {loading !== undefined && rows === 0 ? (
-                <NoteLine status>
-                  <ReplayWords unmasked={replayUnmasked}>{loading}</ReplayWords>
-                </NoteLine>
-              ) : standing.length === 0 ? (
-                <NoteLine>
-                  <ReplayWords unmasked={replayUnmasked}>{empty}</ReplayWords>
-                </NoteLine>
-              ) : null}
+              {standing.length === 0 ? <NoteLine>{empty}</NoteLine> : null}
               {standing.map((group) => (
                 <Command.Group
                   key={group.id}
@@ -391,14 +320,13 @@ export function CommandDialog({
                       <GroupHeading
                         label={group.label}
                         act={group.act}
-                        replayUnmasked={replayUnmasked}
-                        labelPrivate={group.labelPrivate === true}
+                        labelMasked={group.labelMasked === true}
                       />
                     )
                   }
                 >
                   {group.items.map((item) => (
-                    <CommandRow key={item.id} item={item} unmasked={replayUnmasked} />
+                    <CommandRow key={item.id} item={item} />
                   ))}
                   {group.note === undefined ? null : <div className={NOTE}>{group.note}</div>}
                 </Command.Group>

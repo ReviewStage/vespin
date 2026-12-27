@@ -81,9 +81,6 @@ export interface DiffViewProps {
   readonly look: DiffLook;
   readonly selected?: DiffSelection | undefined;
   readonly excerpt?: boolean | undefined;
-  readonly annotations?: readonly DiffAnnotation[] | undefined;
-  readonly renderAnnotation?: ((key: string) => HTMLElement) | undefined;
-  readonly pooled?: boolean | undefined;
   readonly whole?: DiffFileTexts | undefined;
 }
 

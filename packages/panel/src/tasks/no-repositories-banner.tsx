@@ -3,11 +3,11 @@ import { GITHUB_APPROVAL_WORDS, githubApprovalPending } from "@repo/features/git
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { orListParts } from "@repo/features/words";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
-import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
+import { GITHUB_TOKEN_LINK, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { INLINE_REF_FIT, InlineRefFitScope } from "@repo/ui";
-import { memberActor } from "@repo/ui/actor-model";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
+import { memberActor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -53,7 +53,7 @@ function gitHubState(installed: boolean, requested: boolean, connected: boolean)
 }
 
 export function RepositoryMendDetail({ mend }: { mend: RepositoryMend }): React.JSX.Element {
-  if (mend.manages) return <ReplayUnmask>{mend.state.detail}</ReplayUnmask>;
+  if (mend.manages) return <>{mend.state.detail}</>;
 
   return <MemberDetail workspaceId={mend.workspaceId} ask={mend.state.ask} />;
 }
@@ -81,7 +81,7 @@ function MemberDetail({
 
   return (
     <InlineRefFitScope fit={INLINE_REF_FIT.FLOW}>
-      Ask <ReplayMask>{whom}</ReplayMask> to {ask}, or add one with your own GitHub token.
+      Ask <ReplayPrivate>{whom}</ReplayPrivate> to {ask}, or add one with your own GitHub token.
     </InlineRefFitScope>
   );
 }
@@ -117,7 +117,7 @@ export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | 
           sub: INTEGRATION_PROVIDER.GITHUB,
           workspaceId: scope,
         }
-      : { page: SETTINGS_VIEW.ACCOUNT, section: SETTINGS_SECTION.GITHUB_TOKEN };
+      : GITHUB_TOKEN_LINK;
 
   return {
     state,

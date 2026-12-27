@@ -1,9 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type SlackManagerOfBot,
   slackManagerOfBotUser,
 } from "@repo/database/models/slack-manager-app-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import {
   insideCode,
   MENTION_KIND,
@@ -48,9 +49,11 @@ export const slackMentionNaming = Effect.fnUntraced(function* (
   userId: string,
   teamId: string | undefined,
 ) {
+  const db = yield* memberDb(userId);
+
   const naming: SlackMentionNaming = {
     workspace: yield* workspaceStepOf(userId, organizationId),
-    managerOf: (slackUserId) => slackManagerOfBotUser(userId, organizationId, slackUserId),
+    managerOf: (slackUserId) => slackManagerOfBotUser(db, organizationId, slackUserId),
     memberOf: (slackUserId) =>
       teamId === undefined
         ? Effect.succeedNone
@@ -111,7 +114,7 @@ const writtenPerson = Effect.fnUntraced(function* (
   const member = yield* naming.memberOf(slackUserId);
 
   if (Option.isSome(member)) {
-    const accountName = (yield* readAccountNames([member.value])).get(member.value);
+    const accountName = yield* readAccountName(member.value);
 
     const name =
       accountName ??

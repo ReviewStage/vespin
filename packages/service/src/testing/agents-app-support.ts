@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
@@ -22,13 +24,13 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { eq } from "drizzle-orm";
 import {
   Array as Arr,
   Clock,
   type Context,
   Duration,
   Effect,
-  Latch,
   Layer,
   Option,
   Redacted,
@@ -44,14 +46,11 @@ import { agentsProcedures } from "../agents/agents-procedures.js";
 import type { MessageReceivedPart } from "../agents/attached-files.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
-import {
-  type ApprovalLine,
-  RUNNER_ANSWER,
-  type RunnerAnswer,
-} from "../agents/coder-host/runtime-sessions.js";
+import { type ApprovalLine, RUNNER_ANSWER } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { hostsProcedures } from "../agents/hosts-procedures.js";
+import { machineCommandsProcedures } from "../agents/machine-commands-procedures.js";
 import { messagesProcedures } from "../agents/messages-procedures.js";
 import { type SandboxDeleteReach, sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import {
@@ -86,14 +85,14 @@ import { pullRequestLinksLayer } from "../github/pull-request-links.js";
 import { PULL_REQUEST_QUEUED_OPERATION } from "../github/pull-request-merging.js";
 import type { AfterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { type InboxTitleModelOf, inboxProcedures } from "../inbox/inbox-procedures.js";
+import { inboxProcedures } from "../inbox/inbox-procedures.js";
 import type { postInboxThread } from "../inbox/inbox-store.js";
 import { type MemberMcpAuth, memberMcpApp } from "../member-mcp/app.js";
 import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
-import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
@@ -113,10 +112,12 @@ import {
   scriptedHarnessLayer,
 } from "../testing/native-harness-fake.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { fixtureAgentImage } from "./agent-image-fake.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -242,12 +243,6 @@ interface Sent {
   readonly message: SessionMessage;
 }
 
-export type SendAnswer =
-  | typeof SESSION_SEND_OUTCOME.ACCEPTED
-  | typeof SESSION_SEND_OUTCOME.NOT_READY
-  | typeof SESSION_SEND_OUTCOME.RETIRED
-  | typeof SESSION_SEND_OUTCOME.FAILED;
-
 export function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
 }
@@ -261,23 +256,16 @@ const UNREACHED = { outcome: SESSION_SEND_OUTCOME.FAILED, status: 502 } as const
 export function fakeAgentSessions(
   options: {
     readonly reachable?: boolean;
-    readonly cancels?: boolean;
-    readonly sends?: SendAnswer;
-    readonly cancelsTogether?: number;
-    readonly resetSees?: Effect.Effect<boolean>;
-    readonly canceling?: Effect.Effect<void>;
-    readonly answers?: RunnerAnswer;
+    readonly sends?: typeof SESSION_SEND_OUTCOME.RETIRED;
     readonly refusing?: () => PlanRefusal | undefined;
   } = {},
 ) {
-  const together = Latch.makeUnsafe(options.cancelsTogether === undefined);
   const opened: Opened[] = [];
   const sent: Sent[] = [];
   const canceled: (readonly [string, string])[] = [];
   const canceledAs: string[] = [];
   const reset: string[] = [];
   const resetAs: string[] = [];
-  const resetSaw: boolean[] = [];
   const answered: (readonly [string, ApprovalLine])[] = [];
   let sessions = 0;
   let deliveries = 0;
@@ -304,11 +292,9 @@ export function fakeAgentSessions(
       }),
     answer: (sessionId, _conversationId, line) =>
       Effect.sync(() => {
-        const outcome = options.answers ?? RUNNER_ANSWER.WRITTEN;
+        answered.push([sessionId, line]);
 
-        if (outcome === RUNNER_ANSWER.WRITTEN) answered.push([sessionId, line]);
-
-        return outcome;
+        return RUNNER_ANSWER.WRITTEN;
       }),
     open: (message) =>
       Effect.sync(() => {
@@ -343,66 +329,38 @@ export function fakeAgentSessions(
 
         sent.push({ authorization, sessionId, message });
 
-        switch (options.sends ?? SESSION_SEND_OUTCOME.ACCEPTED) {
-          case SESSION_SEND_OUTCOME.ACCEPTED:
-            deliveries += 1;
+        if (options.sends === SESSION_SEND_OUTCOME.RETIRED) return { outcome: options.sends };
 
-            return {
-              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
-              sessionId,
-              deliveryId: `delivery-${deliveries}`,
-            };
-          case SESSION_SEND_OUTCOME.NOT_READY:
-            return { outcome: SESSION_SEND_OUTCOME.NOT_READY };
-          case SESSION_SEND_OUTCOME.RETIRED:
-            return { outcome: SESSION_SEND_OUTCOME.RETIRED };
-          case SESSION_SEND_OUTCOME.FAILED:
-            return { outcome: SESSION_SEND_OUTCOME.FAILED, status: 500 };
-        }
+        deliveries += 1;
+
+        return {
+          outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+          sessionId,
+          deliveryId: `delivery-${deliveries}`,
+        };
       }),
     cancel: (sessionId, runtimeTurnId) =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         canceled.push([sessionId, runtimeTurnId]);
         canceledAs.push(authorization);
 
-        if (canceled.length >= (options.cancelsTogether ?? 0)) together.openUnsafe();
-
-        return Effect.as(
-          Effect.andThen(together.await, options.canceling ?? Effect.void),
-          options.cancels === false
-            ? { outcome: SESSION_CANCEL_OUTCOME.FAILED, status: 403 }
-            : { outcome: SESSION_CANCEL_OUTCOME.ACCEPTED },
-        );
+        return { outcome: SESSION_CANCEL_OUTCOME.ACCEPTED };
       }),
     reset: (sessionId) =>
-      Effect.flatMap(options.resetSees ?? Effect.succeed(true), (saw) =>
-        Effect.sync(() => {
-          reset.push(sessionId);
-          resetAs.push(authorization);
-          resetSaw.push(saw);
+      Effect.sync(() => {
+        reset.push(sessionId);
+        resetAs.push(authorization);
 
-          return { outcome: SESSION_RESET_OUTCOME.RESET };
-        }),
-      ),
+        return { outcome: SESSION_RESET_OUTCOME.RESET };
+      }),
   });
 
-  return { agentSessions, opened, sent, canceled, canceledAs, reset, resetAs, resetSaw, answered };
+  return { agentSessions, opened, sent, canceled, canceledAs, reset, resetAs, answered };
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -452,8 +410,8 @@ export const standing = (
   agentSessions: ReturnType<typeof fakeAgentSessions>,
   summaryModel: SummaryModelOf = () => Effect.succeed(undefined),
   sessionSandboxes: SandboxDeleteReach["sessionSandboxes"] = sessionSandboxesLayer,
-  titleModel: InboxTitleModelOf = () => Effect.succeed(undefined),
   afterResponse: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  slack?: SlackWebApi,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
@@ -473,10 +431,11 @@ export const standing = (
       memorySandbox().layer,
       modelCatalogOf(CATALOG),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+      Layer.succeed(LinearApp, linearAppService(undefined, [])),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(PageLinks, { sandbox: undefined }),
       pullRequestLinksLayer,
-      Layer.succeed(SlackBot, slackBotOver(undefined)),
+      Layer.succeed(SlackBot, slackBotOver(slack)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
       ANALYTICS.layer,
     );
@@ -503,7 +462,7 @@ export const standing = (
       workspaces: yield* fakeWorkspaceSeams,
       summaryModel,
       sessionSandboxes,
-      titleModel,
+      titleModel: () => Effect.succeed(undefined),
       keepAwake: keepAwakeDetached,
     };
 
@@ -517,12 +476,10 @@ export const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const shared = { ...seams, published: instancePublishedCache() };
-
     const routed = hostedFetchAsClient({
-      agentPullRequests: agentPullRequestProcedures(shared),
+      agentPullRequests: agentPullRequestProcedures(seams),
       agents: agentsProcedures({
-        ...shared,
+        ...seams,
         sandbox: agentSandboxLayer.pipe(
           Layer.provide(
             Layer.succeed(AgentImage, {
@@ -532,7 +489,9 @@ export const standing = (
         ),
       }),
       automations: automationsProcedures(seams),
+      hosts: hostsProcedures(seams),
       inbox: inboxProcedures(seams),
+      machineCommands: machineCommandsProcedures(seams),
       messages: messagesProcedures(seams),
       tasks: tasksProcedures(seams),
     });
@@ -586,6 +545,8 @@ export const standing = (
           pathname === WORKSPACE_AGENTS ||
           pathname === HOSTED_SERVICE_PATH.MANAGERS ||
           pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
+          pathname === HOSTED_SERVICE_PATH.MACHINE_CHANGE ||
+          pathname === HOSTED_SERVICE_PATH.MACHINE_COMMAND_DEVICE_SETTINGS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           MESSAGE_PREVIEW_PATH.test(pathname) ||
@@ -666,14 +627,11 @@ export function request(
     wait?: string;
     before?: string;
     parts?: string;
-    archived?: string | undefined;
     attachment?: string;
     picture?: string;
     src?: string;
     number?: string;
-    messageId?: string;
     cookie?: string;
-    accept?: string;
     fetchMode?: string;
   } = {},
 ): Request {
@@ -685,8 +643,6 @@ export function request(
   );
 
   if (init.id !== undefined && !named) url.searchParams.set("id", init.id);
-
-  if (init.archived !== undefined) url.searchParams.set("archived", init.archived);
 
   if (init.after !== undefined) url.searchParams.set("after", init.after);
 
@@ -705,13 +661,9 @@ export function request(
   if (init.src !== undefined) url.searchParams.set("src", init.src);
 
   if (init.number !== undefined) url.searchParams.set("number", init.number);
-
-  if (init.messageId !== undefined) url.searchParams.set("messageId", init.messageId);
   const headers = new Headers();
 
   if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
-
-  if (init.accept !== undefined) headers.set("accept", init.accept);
 
   if (init.fetchMode !== undefined) headers.set("sec-fetch-mode", init.fetchMode);
 
@@ -745,13 +697,14 @@ export const refusal = (status: number, error: string): Answer => ({ status, bod
 export const openTask = (
   options: {
     readonly repository?: string | null;
+    readonly repositories?: InstallationFixture["repositories"];
     readonly agentSessions?: ReturnType<typeof fakeAgentSessions>;
     readonly github?: RepositoryScript;
     readonly otherToken?: string | null;
     readonly summaryModel?: SummaryModelOf;
     readonly sessionSandboxes?: SandboxDeleteReach["sessionSandboxes"];
-    readonly titleModel?: InboxTitleModelOf;
     readonly afterResponse?: Layer.Layer<AfterResponse>;
+    readonly slack?: SlackWebApi;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -767,8 +720,8 @@ export const openTask = (
     yield* connectAgentApiKeys(owner);
     yield* connectAgentApiKeys(other);
 
-    yield* saveDescriptionText(owner, task.id, SAVED);
-    const installation = freshInstallation();
+    yield* saveDescriptionText(yield* memberDb(owner), task.id, SAVED);
+    const installation = freshInstallation(options.repositories);
     assert.equal(
       yield* connectWorkspaceGitHub(task.workspaceId, installation),
       LINK_OUTCOME.LINKED,
@@ -788,8 +741,8 @@ export const openTask = (
       agentSessions,
       options.summaryModel,
       options.sessionSandboxes,
-      options.titleModel,
       options.afterResponse,
+      options.slack,
     );
 
     return {
@@ -879,6 +832,8 @@ const publishedPullRequestDrafted =
 
 const publishedPullRequest = publishedPullRequestDrafted(() => false);
 
+export const AGENT_CHANGES = "/api/agents/changes";
+export const AGENT_PULL_REQUEST = "/api/agents/pull-request";
 export const AGENT_PULL_REQUEST_ACTION = "/api/agents/pull-request-action";
 export const AGENT_PULL_REQUEST_VIEWED = "/api/agents/pull-request-viewed";
 
@@ -957,7 +912,10 @@ export const startedAgent = (
     return { agent, target: { userId: owner, conversationId: stored.value.conversationId } };
   });
 
-export const startedAgentOf = startedAgent;
+export const placedInRelay = (agentId: string) =>
+  Database.use((db) =>
+    db.update(agentTable).set({ repository: RELAY_FULL_NAME }).where(eq(agentTable.id, agentId)),
+  );
 
 export function startAs(
   bearer: string | undefined,

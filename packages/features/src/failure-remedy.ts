@@ -7,7 +7,6 @@ export const FAILURE_REASON = {
   CONNECT_GITHUB: "connect-github",
   RECONNECT_GITHUB: "reconnect-github",
   ADD_REPOSITORY: "add-repository",
-  CHOOSE_REPOSITORY: "choose-repository",
   MOVE_TASK: "move-description",
   GITHUB_TOKEN: "github-token",
   AUTHORIZE_TOKEN: "authorize-token",
@@ -22,7 +21,6 @@ export type FailureReason = (typeof FAILURE_REASON)[keyof typeof FAILURE_REASON]
 type TaskRemedyReason =
   | typeof FAILURE_REASON.CONNECT_GITHUB
   | typeof FAILURE_REASON.RECONNECT_GITHUB
-  | typeof FAILURE_REASON.CHOOSE_REPOSITORY
   | typeof FAILURE_REASON.SET_UP_BILLING
   | typeof FAILURE_REASON.MANAGE_BILLING;
 
@@ -77,8 +75,6 @@ export function remedyLabel(failure: Failure): string | undefined {
       return "Reconnect GitHub";
     case FAILURE_REASON.ADD_REPOSITORY:
       return `Add ${failure.repository} to ${PRODUCT_NAME}'s GitHub App`;
-    case FAILURE_REASON.CHOOSE_REPOSITORY:
-      return "Choose a repository";
     case FAILURE_REASON.MOVE_TASK:
       return `Move task to ${failure.workspace.name}`;
     case FAILURE_REASON.GITHUB_TOKEN:

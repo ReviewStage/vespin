@@ -1,6 +1,12 @@
+import { init } from "@posthog/electron/main";
+import { signedInAccountId } from "@repo/credentials/snapshot";
+import { keptNotificationsAnswer } from "@repo/device/node";
+import { PRODUCT_EVENT, productSessionCountBucket } from "@repo/features/analytics";
 import { CLI_RELEASE } from "@repo/features/cli-release";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { workingAgentCount } from "@repo/features/tasks-view";
 import { AgentNoticeDoors, type AgentNotices } from "@repo/host/agent-notices";
+import { sharesUsageData } from "@repo/host/app-state";
 import {
   AppStateStore,
   createOperatorClient,
@@ -11,6 +17,7 @@ import {
   publishAppStateChanges,
 } from "@repo/host/client";
 import { type ComputerUseStatus, PUSH } from "@repo/host/contract";
+import type { HostAssembly } from "@repo/host/effect";
 import {
   ALL_CLIENT_CAPABILITIES,
   type DuplicateGatewayMethod,
@@ -21,7 +28,6 @@ import {
   hostStandingLayer,
   layersInOrder,
 } from "@repo/host/effect";
-import { keptNotificationsAnswer } from "@repo/host/node";
 import {
   confirmingHold,
   type DesktopQuit,
@@ -37,11 +43,14 @@ import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import type { ColorCode } from "@repo/host/task-code-remote";
 import { APP_SETTING_SCHEMA, HOST_CAPABILITY } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
-import { Context, Effect, Layer, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
+import type { RendererClient } from "../../renderer-client";
+import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "../feature-flags";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { takeQuietRelaunch } from "../quiet-relaunch";
+import { rendererClientLaunch } from "../renderer-client-launch";
 import { createElectronUpdaterEngine } from "../update-installer";
 import { advertiseHandoff, type Handoff, handoff } from "../window/handoff";
 import { type MenuOffers, menuOffers } from "../window/menu-offers";
@@ -85,6 +94,9 @@ export interface DesktopServices {
   readonly unsavedWork: UnsavedWorkHolders<WebContents>;
   readonly menuOffers: MenuOffers;
   readonly handoff: Handoff;
+  readonly callService: HostAssembly["callService"];
+  readonly rendererClient: RendererClient | undefined;
+  readonly switchHeldBy: number;
   readonly tellOnline: (online: boolean) => void;
   readonly askBeforeLeaving: (leave: Leave) => Promise<boolean>;
   readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
@@ -93,6 +105,13 @@ export interface DesktopServices {
 export class DesktopTag extends Context.Service<DesktopTag, DesktopServices>()(
   "@repo/desktop/Desktop",
 ) {}
+
+function countSwitchHeld({ switchHeldBy, telemetry }: DesktopServices): void {
+  if (switchHeldBy === 0) return;
+  telemetry.recordProductEvent(PRODUCT_EVENT.CLIENT_SWITCH_HELD, {
+    queued_writes: productSessionCountBucket(switchHeldBy),
+  });
+}
 
 const launchSteps = (services: DesktopServices): Layer.Layer<HostTag, never, HostAssemblyTag> => {
   const { config, state, telemetry, native, operator, updates, windows } = services;
@@ -122,6 +141,7 @@ const launchSteps = (services: DesktopServices): Layer.Layer<HostTag, never, Hos
   const throughWindows = layersInOrder([
     effectServiceLayer(operator, report),
     Layer.effectDiscard(Effect.sync(() => updates.start())),
+    Layer.effectDiscard(Effect.sync(() => countSwitchHeld(services))),
     serviceLayer(windows, report),
   ]).pipe(Layer.provideMerge(hostStandingLayer), Layer.provideMerge(machine));
 
@@ -157,13 +177,26 @@ export function composeDesktop(
         report: config.report,
       });
 
+      const posthog = yield* openPostHog(config, init);
+
+      const { client: rendererClient, heldBy: switchHeldBy } = yield* rendererClientLaunch(
+        {
+          enabled: flagEnabledAtLaunch(posthog, FEATURE_FLAG.DESKTOP_RENDERER_CLIENT, config),
+          hostedServiceBaseUrl: config.hostedServiceBaseUrl,
+        },
+        host.queuedWrites,
+      );
+
+      const initial = initialAppState(
+        config,
+        updateEngine !== undefined,
+        hostCapabilities(host.concerns, desktopClientCapabilities(config.launch.fixtureMode)),
+      );
+
       const state = new AppStateStore(
         {
-          ...initialAppState(
-            config,
-            updateEngine !== undefined,
-            hostCapabilities(host.concerns, desktopClientCapabilities(config.launch.fixtureMode)),
-          ),
+          ...initial,
+          run: { ...initial.run, ...(switchHeldBy > 0 && { switchHeld: true }) },
           notifications: { status: notificationsAnswer.status() },
         },
         services,
@@ -179,14 +212,26 @@ export function composeDesktop(
 
       yield* followAccountInReports(state);
       yield* followUsageDataInReports(state);
+
+      if (posthog !== undefined) {
+        yield* Effect.forkScoped(
+          followAccountInPostHog(
+            posthog,
+            config,
+            Stream.map(state.changes, (document) => ({
+              accountId: signedInAccountId(document.account),
+              sharing: sharesUsageData(document),
+            })),
+          ),
+        );
+      }
+
       const native = createNativeNode({ config, state });
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report: config.report,
         gateway: host.gateway,
         acts: host.acts,
-        nodes: host.nodes,
-        node: native.capabilities,
         state,
       });
 
@@ -209,6 +254,7 @@ export function composeDesktop(
           config.platform !== "darwin" ||
           systemPreferences.getMediaAccessStatus("screen") === "granted",
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
+        rendererClient,
       });
 
       const colorCode = yield* colorCodeInUtilityProcess(config.resourceDirectory);
@@ -275,6 +321,8 @@ export function composeDesktop(
       const notices = yield* linkClientNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: host.accountInboxFollow,
         taskList: host.taskListMoves,
         presenter: {
           openMachineCommandAsk: () => windows.panels.focusExpanded(),
@@ -338,6 +386,9 @@ export function composeDesktop(
         unsavedWork,
         menuOffers: offers,
         handoff: handedOff,
+        callService: host.callService,
+        rendererClient,
+        switchHeldBy,
         tellOnline: (found) => {
           hostedConnection.networkSaid(found);
           void run(SubscriptionRef.set(online, found));

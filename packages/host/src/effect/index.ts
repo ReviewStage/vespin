@@ -8,8 +8,6 @@ export { computerUseHelperProcess } from "../computer-use-helper.js";
 
 export { type CookieSessionDoor, cookieAccountSourceLayer } from "../cookie-account-source.js";
 
-export { HELD_KEPT_CHARACTERS, type HeldKeptStore } from "../held-kept.js";
-
 export {
   ALL_CLIENT_CAPABILITIES,
   ALL_HOST_PLATFORM_CONCERNS,
@@ -24,9 +22,7 @@ export {
 
 export {
   KEEPS_INBOX,
-  keepsInboxOf,
   type LocalQueues,
-  LocalStoreBackend,
   type LocalStoreBackendSeam,
 } from "../local-copy.js";
 
@@ -56,12 +52,13 @@ export {
   AppIdentity,
   ComputerUseHelper,
   Environment,
+  ExternalOpener,
   type HostReporter,
   IdSource,
-  type LocalAgentRunner,
   LoopbackListener,
   type LoopStallsSeam,
   MirrorPlatform,
+  PlatformEventCapture,
   PlatformLoopStalls,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
@@ -73,7 +70,6 @@ export {
   SecretCipher,
   ServiceOrigin,
   SettingsChangedElsewhere,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,

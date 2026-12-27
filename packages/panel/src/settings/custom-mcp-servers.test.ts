@@ -75,7 +75,9 @@ test("refreshes a custom MCP server from Sign in to connected when the window re
   const root = createRoot(container);
   roots.push(root);
 
-  act(() => root.render(withQueryClient(createElement(CustomMcpServersSection))));
+  act(() =>
+    root.render(withQueryClient(createElement(CustomMcpServersSection, { workspaceId: "w1" }))),
+  );
 
   await vi.waitFor(() => expect(buttonNamed(container, "Sign in")).toBeDefined());
 

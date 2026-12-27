@@ -8,8 +8,10 @@ import {
 import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { AccountDatabaseSchema, MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
@@ -18,6 +20,7 @@ import { accountPreference } from "../schemas/preferences.js";
 import { runningTurnIds } from "./abandoned-turns.js";
 import { settleGoneDeviceAgentLaunches } from "./device-agent-store.js";
 import {
+  awayOnceReturned,
   type DeviceRegistration,
   MachineColumnsSchema,
   machineColumns,
@@ -90,6 +93,7 @@ const insertOwnDevice = SqlSchema.findAll({
             version,
             secretHash,
             removedAt: null,
+            awayAt: awayOnceReturned(now),
           },
           setWhere: sql`${device.userId} = ${userId}`,
         })
@@ -99,26 +103,27 @@ const insertOwnDevice = SqlSchema.findAll({
 
 const keyOwnDevice = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     id: Schema.String,
     ...MachineColumnsSchema.fields,
     version: Schema.String,
     secretHash: Schema.String,
+    now: Schema.Date,
   }),
   Result: KeptSchema,
-  execute: ({ userId, id, machineId, model, version, secretHash }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({
+  execute: ({ db, id, machineId, model, version, secretHash, now }) =>
+    db
+      .updateOwnDevices(
+        {
           ...machineColumns({ machineId, model }),
           version,
           secretHash,
           removedAt: null,
-        })
-        .where(and(eq(device.id, id), eq(device.userId, userId)))
-        .returning({ id: device.id }),
-    ),
+          awayAt: awayOnceReturned(now),
+        },
+        eq(device.id, id),
+      )
+      .returning({ id: device.id }),
 });
 
 const findHostAgents = SqlSchema.findAll({
@@ -134,15 +139,10 @@ const findHostAgents = SqlSchema.findAll({
 });
 
 const findRemoved = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, id: Schema.String }),
   Result: KeptSchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .select({ id: device.id })
-        .from(device)
-        .where(and(eq(device.id, id), eq(device.userId, userId), isNotNull(device.removedAt))),
-    ),
+  execute: ({ db, id }) =>
+    db.selectOwnDevices({ id: device.id }, and(eq(device.id, id), isNotNull(device.removedAt))),
 });
 
 const findBySecret = SqlSchema.findOneOption({
@@ -164,11 +164,11 @@ const writeVersion = SqlSchema.void({
 });
 
 const findHosts = findRows({
-  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, now }) =>
-    Database.use((db) =>
-      db
-        .select({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, now: Schema.Date }),
+  execute: ({ db, now }) =>
+    db
+      .selectOwnDevices(
+        {
           id: device.id,
           name: device.name,
           platform: device.platform,
@@ -181,36 +181,26 @@ const findHosts = findRows({
           setupFailure: device.setupFailure,
           update: device.updatePhase,
           updateFailure: device.updateFailure,
-        })
-        .from(device)
-        .where(and(eq(device.userId, userId), listed(now)))
-        .orderBy(asc(device.name), asc(device.id)),
-    ),
+        },
+        listed(now),
+      )
+      .orderBy(asc(device.name), asc(device.id)),
 });
 
 const stampRemoved = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String, now: Schema.Date }),
+  Request: Schema.Struct({ db: AccountDatabaseSchema, id: Schema.String, now: Schema.Date }),
   Result: TxidRowSchema,
-  execute: ({ userId, id, now }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ removedAt: now, secretHash: null })
-        .where(and(eq(device.id, id), eq(device.userId, userId), listed(now)))
-        .returning(TXID_RETURNING),
-    ),
+  execute: ({ db, id, now }) =>
+    db
+      .updateOwnDevices({ removedAt: now, secretHash: null }, and(eq(device.id, id), listed(now)))
+      .returning(TXID_RETURNING),
 });
 
-const findUnregistered = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: KeptSchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .select({ id: device.id })
-        .from(device)
-        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.home))),
-    ),
+const findJoining = SqlSchema.findOneOption({
+  Request: Schema.Struct({ db: AccountDatabaseSchema, id: Schema.String }),
+  Result: Schema.Struct({ joining: Schema.Boolean }),
+  execute: ({ db, id }) =>
+    db.selectOwnDevices({ joining: sql<boolean>`${device.home} is null` }, eq(device.id, id)),
 });
 
 const findMacMachine = SqlSchema.findOneOption({
@@ -358,18 +348,21 @@ export interface OwnEnrollment extends DeviceMachine {
 }
 
 export function enrollOwnDevice(
-  userId: string,
+  db: MemberDatabase,
   enrollment: OwnEnrollment,
 ): HostEffect<Option.Option<readonly FoldedAgent[]>> {
   const { machine, ...key } = enrollment;
+  const { userId } = db;
 
   return underJoinLock(
     userId,
     Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+
       const kept =
         machine === undefined
-          ? yield* keyOwnDevice({ userId, ...key })
-          : yield* insertOwnDevice({ userId, ...key, ...machine, now: yield* DateTime.nowAsDate });
+          ? yield* keyOwnDevice({ db, ...key, now })
+          : yield* insertOwnDevice({ userId, ...key, ...machine, now });
 
       if (kept.length === 0) return Option.none();
 
@@ -379,17 +372,21 @@ export function enrollOwnDevice(
 }
 
 export function registerHost(
-  userId: string,
+  db: DeviceDatabase,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
 ): HostEffect<Option.Option<readonly FoldedAgent[]>> {
+  const { userId } = db;
+
   return underJoinLock(
     userId,
     Effect.gen(function* () {
-      const joining = (yield* findUnregistered({ userId, id: registered.id })).length > 0;
+      const standing = yield* findJoining({ db, id: registered.id });
+
+      if (Option.isNone(standing)) return Option.none();
 
       if (!(yield* registerDevice(userId, registered))) return Option.none();
 
-      return Option.some(joining ? yield* folded(userId, registered.id) : []);
+      return Option.some(standing.value.joining ? yield* folded(userId, registered.id) : []);
     }),
   );
 }
@@ -402,16 +399,18 @@ export function recordHostVersion(id: string, version: string): HostEffect<void>
   return writeVersion({ id, version });
 }
 
-export function hostsOf(userId: string): HostEffect<readonly HostRow[]> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => findHosts({ userId, now }));
+export function hostsOf(db: MemberDatabase): HostEffect<readonly HostRow[]> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => findHosts({ db, now }));
 }
 
-export function removeHost(userId: string, id: string): HostEffect<string | undefined> {
+export function removeHost(db: AccountDatabase, id: string): HostEffect<string | undefined> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
-        const [removed] = yield* stampRemoved({ userId, id, now });
+        const [removed] = yield* stampRemoved({ db, id, now });
 
         if (removed === undefined) return undefined;
         yield* retireRunners({ userId, deviceId: id });
@@ -425,14 +424,14 @@ export function removeHost(userId: string, id: string): HostEffect<string | unde
 }
 
 export function hostAgentConversations(
-  userId: string,
+  db: AccountDatabase,
   deviceId: string,
 ): HostEffect<readonly string[]> {
-  return Effect.map(findHostAgents({ userId, deviceId }), (rows) =>
+  return Effect.map(findHostAgents({ userId: db.userId, deviceId }), (rows) =>
     rows.map((row) => row.conversationId),
   );
 }
 
-export function hostRemoved(userId: string, id: string): HostEffect<boolean> {
-  return Effect.map(findRemoved({ userId, id }), (rows) => rows.length > 0);
+export function hostRemoved(db: MemberDatabase, id: string): HostEffect<boolean> {
+  return Effect.map(findRemoved({ db, id }), (rows) => rows.length > 0);
 }

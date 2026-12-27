@@ -2,7 +2,10 @@ import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS } from "@repo/features/words";
-import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
+import {
+  NEW_WORKSPACE_WORDS,
+  WORKSPACE_DELETE_WORDS,
+} from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
@@ -32,11 +35,10 @@ import {
   CONFIRM_LOSS,
   ConfirmConsequences,
   ConfirmDialog,
-  MacDownloadLink,
   ProductMark,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,9 +51,9 @@ import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
 import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
+import { MacDownloadLink } from "../mac-download-link.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
-import { DELETE_WORDS } from "../settings/workspace-page.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
   selectAppSettingsView,
@@ -59,8 +61,8 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
-import { countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
-import { type GitHubReached, useGitHubApprovalPending } from "./setup-github.js";
+import { countSetupStepErrored, countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
+import { useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
@@ -157,11 +159,7 @@ export function useSetupGate(
 export function SetupSteps(props: SetupStepsProps): React.JSX.Element {
   useHoldExpiredServerToasts();
 
-  return (
-    <ReplayUnmask>
-      <SetupStep {...props} />
-    </ReplayUnmask>
-  );
+  return <SetupStep {...props} />;
 }
 
 interface SetupStepsProps {
@@ -206,16 +204,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
 
   const setAt = (step: number) => move({ at: step });
   const [agent, setAgent] = useState(false);
-  const [reached, setReached] = useState<GitHubReached | undefined>(undefined);
+  const github = useGitHubReached();
   const [tokenOpen, setTokenOpen] = useState(false);
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
-  const reachedNow = useRef<GitHubReached | undefined>(undefined);
-
-  const onReached = useCallback((now: GitHubReached) => {
-    reachedNow.current = now;
-    setReached(now);
-  }, []);
-
   const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace()));
   const survey = useSurvey();
 
@@ -254,18 +245,15 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   });
 
   const teamDelete = useConfirmDialog(
-    { subject: leftTeam !== undefined, surfaceOpen: last },
     teamDeleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE),
+    { subject: leftTeam !== undefined, surfaceOpen: last },
   );
 
   const finishing = useRef(false);
 
   const leave = (skipped: boolean) =>
-    countSetupStepLeft(
-      { step, audience },
-      { skipped, keys: keys.data, github: reachedNow.current },
-    );
+    countSetupStepLeft({ step, audience }, { skipped, keys: keys.data, github: github.reached });
 
   const finish = () => {
     if (leftTeam === undefined) return finishNow();
@@ -336,12 +324,18 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         ? undefined
         : { id: team, name: workspaces.find((one) => one.id === team)?.name },
     onCreated: (made) => {
-      leave(false);
       move({ team: made });
       tasks.onChooseWorkspace(made);
     },
     onDone: (failed) => {
-      if (failed.length === 0) setAt(at + 1);
+      if (failed.length > 0) {
+        countSetupStepErrored({ step, audience });
+
+        return;
+      }
+
+      leave(false);
+      setAt(at + 1);
     },
   });
 
@@ -360,7 +354,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           if (team !== undefined && listed !== undefined) tasks.onChooseWorkspace(listed);
           countSetupStepLeft(
             { step, audience: chosen },
-            { skipped: false, keys: keys.data, github: reachedNow.current },
+            { skipped: false, keys: keys.data, github: github.reached },
           );
           move({ audience: chosen, at: at + 1 });
         }}
@@ -377,9 +371,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           joinedTeam === undefined ? (
             <ProductMark />
           ) : (
-            <ReplayMask>
+            <ReplayPrivate>
               <WorkspaceTile workspace={joinedTeam} size={TILE_SIZE.PAGE} />
-            </ReplayMask>
+            </ReplayPrivate>
           )
         }
         exit={exit}
@@ -389,7 +383,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           ) : (
             <>
               {JOINING_WORDS.TITLE}
-              <ReplayMask>{joinedTeam.name}</ReplayMask>
+              <ReplayPrivate>{joinedTeam.name}</ReplayPrivate>
             </>
           )
         }
@@ -397,7 +391,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           inviter === undefined ? undefined : (
             <>
               {JOINING_WORDS.INVITED_BY}
-              <ReplayMask>{inviter}</ReplayMask>
+              <ReplayPrivate>{inviter}</ReplayPrivate>
             </>
           )
         }
@@ -476,7 +470,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         exit={exit}
         title={SETUP_WORDS.AGENT}
-        description={SETUP_WORDS.AGENT_DETAIL}
         foot={foot(agent, last ? "Finish" : "Continue")}
       >
         <AgentConnectSection onConnected={onConnected} />
@@ -487,7 +480,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
   const finishLabel = last ? "Finish" : "Continue";
-  const connected = reached?.access !== undefined;
 
   const page =
     step === SETUP_STEP.GITHUB ? (
@@ -499,11 +491,18 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           <AuthStepFoot
             at={at + 1}
             total={steps.length}
-            onBack={tokenOpen ? () => setTokenOpen(false) : back}
-            onSkip={connected || leftUnread || approvalPending ? undefined : skip}
+            onBack={github.saving ? undefined : tokenOpen ? () => setTokenOpen(false) : back}
+            onSkip={github.ready || leftUnread || approvalPending ? undefined : skip}
             next={
-              connected
-                ? { label: finishLabel, onPress: forward, disabled: leftUnread }
+              github.ready
+                ? {
+                    label: finishLabel,
+                    onPress: () =>
+                      github.saveThen(forward, () => countSetupStepErrored({ step, audience })),
+                    disabled: leftUnread,
+                    busy: github.saving,
+                    busyLabel: "Saving",
+                  }
                 : approvalPending
                   ? { label: GITHUB_APPROVAL_WORDS.SKIP, onPress: skip, disabled: leftUnread }
                   : undefined
@@ -517,7 +516,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             workspaceId={workspaceId}
             tokenOpen={tokenOpen}
             onTokenOpen={setTokenOpen}
-            onReached={onReached}
+            onReached={github.onReached}
           />
         )}
       </AuthPage>
@@ -546,16 +545,15 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           verb: TEAM_DELETE_WORDS.VERB,
           running: TEAM_DELETE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       >
         <ConfirmConsequences
           lines={[
             TEAM_DELETE_WORDS.JOINED(joined),
-            DELETE_WORDS.GONE,
-            DELETE_WORDS.AGENTS,
-            DELETE_WORDS.INSTALLED,
+            WORKSPACE_DELETE_WORDS.GONE,
+            WORKSPACE_DELETE_WORDS.AGENTS,
+            WORKSPACE_DELETE_WORDS.INSTALLED,
           ]}
         />
       </ConfirmDialog>

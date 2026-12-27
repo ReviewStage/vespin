@@ -1,15 +1,42 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
-import { updateAgentBranch } from "@repo/database/models/agent-store";
+import { expect, it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { memberDb, memberQueries } from "@repo/database/core/scoped-db";
+import {
+  readAgentPullRequests,
+  recordAgentPullRequests,
+} from "@repo/database/models/agent-pull-requests";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
+import { type Agent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
+import { readTask, readTaskHeader } from "@repo/database/models/task-store";
+import { workspaceTokenRepository } from "@repo/database/schemas";
+import { agentTable } from "@repo/database/schemas/agent";
+import { task as taskTable } from "@repo/database/schemas/task";
 import { getTestDB, joinWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { agentOverviewConversationAnswerSchema } from "@repo/features/agent-wire";
+import {
+  agentChangesAnswerSchema,
+  agentOverviewConversationAnswerSchema,
+  agentPageAnswerSchema,
+  agentPullRequestAnswerSchema,
+  listedAgentOfPage,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
-import { Effect } from "effect";
+import { TASK_FILE_REFUSAL } from "@repo/features/task-wire";
+import { eq } from "drizzle-orm";
+import { type Context, Effect, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { ACTION_RESULT_STATUS } from "../core.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { agentsStatement, tasksStatement } from "../live/reads/task-list-statements.js";
+import { readTaskTree } from "../tasks/task-tree.js";
 import {
+  AGENT,
+  AGENT_CHANGES,
   AGENT_OVERVIEW,
+  AGENT_PULL_REQUEST,
   AGENT_PULL_REQUEST_ACTION,
   AGENT_PULL_REQUEST_VIEWED,
   countedWith,
@@ -19,13 +46,19 @@ import {
   openTask,
   PUBLISHED,
   PULL_REQUEST_NODE_ID,
+  placedInRelay,
   RELAY,
+  RELAY_FULL_NAME,
   readAnswer,
   refusal,
   request,
   startedAgent,
 } from "../testing/agents-app-support.js";
 import type { RepositoryScript } from "../testing/github-app-fake.js";
+import { runReadAgentChanges } from "./agent-changes-tool.js";
+import { AGENT_CALLER, type AgentToolServices } from "./agent-tools.js";
+import { repositoryFolderOf } from "./repository-folder.js";
+import { GATES, TOOL_GATE } from "./tool-catalog/gates.js";
 
 function actionAs(
   bearer: string,
@@ -88,6 +121,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 
       if (options.otherJoins ?? true) yield* joinWorkspace(opened.task.workspaceId, opened.other);
       const { agent } = yield* startedAgent(opened.owner, opened.task.id, opened.ask);
+      yield* placedInRelay(agent.id);
       yield* updateAgentBranch(opened.owner, agent.id, PUBLISHED.branch);
 
       return { ...opened, agent, calls };
@@ -544,5 +578,367 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
         );
         assert.deepEqual(calls, []);
       }),
+  );
+
+  it.effect(
+    "a pull request whose stored row turns merged reads as merged on the next ask, with no wait",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agent, ask } = yield* published({});
+
+        const stateRead = Effect.map(
+          ask(request(AGENT_PULL_REQUEST, owner, { id: agent.id })),
+          (answered) =>
+            readAnswer(agentPullRequestAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).pullRequest
+              ?.state,
+        );
+
+        expect(yield* stateRead).toBe(PULL_REQUEST_STATE.OPEN);
+
+        const rows = yield* readAgentPullRequests(yield* memberDb(owner), agent.id);
+        yield* recordAgentPullRequests(
+          yield* memberDb(owner),
+          agent.id,
+          rows.map(({ repository, headBranch, pullRequest }) => ({
+            repository,
+            headBranch,
+            pullRequest: { ...pullRequest, state: PULL_REQUEST_STATE.MERGED },
+            failedChecks: [],
+          })),
+        );
+
+        expect(yield* stateRead).toBe(PULL_REQUEST_STATE.MERGED);
+      }),
+  );
+
+  it.effect(
+    "an agent's page and changes name each of its repositories, its own first, in a shape a released client still reads, and nobody outside reads either",
+    () =>
+      Effect.gen(function* () {
+        const web = { owner: RELAY.owner, name: "Web" };
+        const webName = `${web.owner}/${web.name}`;
+        const headSha = "c".repeat(40);
+        const answering = graphqlAnswering([]);
+        let webFails = false;
+
+        const github: RepositoryScript = async (sent) => {
+          const { pathname } = new URL(sent.url);
+
+          if (webFails && pathname.startsWith(`/repos/${webName}/`)) {
+            return new Response(null, { status: 500 });
+          }
+
+          if (pathname.endsWith("/files")) {
+            return Response.json([
+              {
+                changes: 5,
+                filename: "README.md",
+                status: "modified",
+                additions: 4,
+                deletions: 1,
+                patch: pathname.startsWith(`/repos/${webName}/`) ? "@@ web" : "@@ relay",
+              },
+            ]);
+          }
+
+          const named = pathname.startsWith(`/repos/${webName}/`) ? webName : RELAY_FULL_NAME;
+
+          const url = sent.url.replace(named, RELAY_FULL_NAME).replace(headSha, PUBLISHED.headSha);
+
+          const answered = await answering({ ...sent, url });
+
+          if (answered === undefined) return undefined;
+          const text = await answered.text();
+
+          return new Response(
+            text.replaceAll(RELAY_FULL_NAME, named).replaceAll(PUBLISHED.headSha, headSha),
+            answered,
+          );
+        };
+
+        const { owner, other, task, ask, run } = yield* openTask({
+          github,
+          repositories: [RELAY, web],
+        });
+
+        const { agent } = yield* startedAgent(owner, task.id, ask);
+        yield* placedInRelay(agent.id);
+        yield* recordAgentRepositoryHead(owner, agent.id, webName, PUBLISHED.branch);
+
+        const toolReads = (userId: string, file?: { repository?: string; path: string }) =>
+          run(
+            runReadAgentChanges(
+              {
+                caller: {
+                  kind: AGENT_CALLER.MEMBER,
+                  userId,
+                  workspaceId: task.workspaceId,
+                  clientId: "client",
+                },
+              },
+              { agentId: agent.id, ...file },
+            ),
+          );
+
+        const pushedElsewhere = yield* toolReads(owner);
+        assert.partialDeepStrictEqual(pushedElsewhere, {
+          pullRequest: null,
+          otherPullRequests: [{ repository: webName, number: PUBLISHED.number }],
+        });
+        assert.equal("notPushedYet" in pushedElsewhere, false);
+
+        webFails = true;
+        assert.partialDeepStrictEqual(yield* toolReads(owner, { path: "README.md" }), {
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          pullRequest: null,
+        });
+        webFails = false;
+
+        yield* updateAgentBranch(owner, agent.id, PUBLISHED.branch);
+
+        const paged = yield* ask(request(AGENT, owner, { id: agent.id }));
+        const page = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, paged).agent;
+
+        assert.deepEqual(
+          page.repositoryBranches?.map(({ repository, headBranch }) => [repository, headBranch]),
+          [
+            [RELAY_FULL_NAME, PUBLISHED.branch],
+            [webName, PUBLISHED.branch],
+          ],
+        );
+        assert.deepEqual(listedAgentOfPage(page).repositories, page.repositoryBranches);
+
+        const released = Schema.Struct({
+          agent: Schema.Struct({
+            repository: Schema.NullOr(Schema.String),
+            repositories: Schema.optionalKey(Schema.Array(Schema.String)),
+          }),
+        });
+
+        assert.deepEqual(Schema.decodeUnknownSync(released)(paged.body).agent, {
+          repository: RELAY_FULL_NAME,
+          repositories: [RELAY_FULL_NAME, webName],
+        });
+
+        const changesOf = (bearer: string, number?: string) =>
+          ask(
+            request(AGENT_CHANGES, bearer, {
+              id: agent.id,
+              ...(number === undefined ? undefined : { number }),
+            }),
+          );
+
+        const read = (answered: Effect.Success<ReturnType<typeof ask>>) =>
+          readAnswer(agentChangesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
+
+        const filesOf = (changes: {
+          readonly repository?: string;
+          readonly files: readonly { readonly repository?: string; readonly path: string }[];
+        }) => [changes.repository, changes.files.map((file) => [file.repository, file.path])];
+
+        const whole = read(yield* changesOf(owner));
+        assert.ok(whole.pullRequest);
+        assert.deepEqual([whole.pullRequest, ...(whole.otherPullRequests ?? [])].map(filesOf), [
+          [RELAY_FULL_NAME, [[RELAY_FULL_NAME, "README.md"]]],
+          [webName, [[webName, "README.md"]]],
+        ]);
+
+        assert.partialDeepStrictEqual(yield* toolReads(owner), {
+          repository: RELAY_FULL_NAME,
+          pullRequest: { files: [{ path: "README.md" }] },
+          otherPullRequests: [
+            {
+              repository: webName,
+              branch: PUBLISHED.branch,
+              number: PUBLISHED.number,
+              headSha,
+              files: [{ path: "README.md" }],
+            },
+          ],
+        });
+        assert.partialDeepStrictEqual(
+          yield* toolReads(owner, { repository: webName, path: "README.md" }),
+          { file: { path: "README.md", patch: "@@ web" } },
+        );
+        assert.partialDeepStrictEqual(yield* toolReads(owner, { path: "README.md" }), {
+          file: { path: "README.md", patch: "@@ relay" },
+        });
+
+        for (const refused of [
+          yield* toolReads(owner, { repository: "acme/elsewhere", path: "README.md" }),
+          yield* toolReads(other),
+        ]) {
+          assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+        }
+
+        webFails = true;
+        const partly = yield* toolReads(owner);
+        webFails = false;
+        assert.partialDeepStrictEqual(partly, {
+          pullRequest: { files: [{ path: "README.md" }] },
+          otherPullRequests: [{ repository: webName, branch: PUBLISHED.branch }],
+        });
+        assert.match(JSON.stringify(partly.otherPullRequests), /"notRead":"Not read: /u);
+
+        const one = read(yield* changesOf(owner, String(PUBLISHED.number)));
+        assert.equal(one.pullRequest?.repository, RELAY_FULL_NAME);
+        assert.deepEqual(one.otherPullRequests, []);
+
+        for (const refused of [
+          yield* changesOf(other),
+          yield* ask(request(AGENT, other, { id: agent.id })),
+        ]) {
+          assert.deepEqual(
+            refused,
+            refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          );
+        }
+      }),
+  );
+});
+
+it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
+  const WEB = { owner: RELAY.owner, name: "Web" };
+
+  const addedByDepartedMember = (userId: string, organizationId: string) =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      yield* db.insert(workspaceTokenRepository).values({
+        organizationId,
+        repository: "Acme/Departed",
+        addedByUserId: userId,
+        addedAt: new Date(0),
+      });
+    });
+
+  const liveRepositories = (userId: string, agentId: string, taskId: string) =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+      const db = memberQueries(userId);
+
+      const read = (statement: ReturnType<typeof agentsStatement>) => {
+        const { sql, params } = Option.getOrThrow(statement);
+
+        return Effect.map(
+          client.unsafe<{ readonly repository: string | null }>(sql, [...params]),
+          (rows) => rows.map((row) => row.repository),
+        );
+      };
+
+      return {
+        agent: yield* read(agentsStatement(db, userId, eq(agentTable.id, agentId))),
+        task: yield* read(tasksStatement(db, userId, eq(taskTable.id, taskId))),
+      };
+    });
+
+  it.effect.each([
+    {
+      name: "in a workspace of one repository, both answer it before any pull request",
+      repositories: [RELAY],
+      opened: false,
+      agentShows: RELAY_FULL_NAME,
+      taskShows: RELAY_FULL_NAME,
+    },
+    {
+      name: "in a workspace of one repository, the agent's pull request there is its own",
+      repositories: [RELAY],
+      opened: true,
+      agentShows: RELAY_FULL_NAME,
+      taskShows: RELAY_FULL_NAME,
+    },
+    {
+      name: "in a workspace of two, the agent answers its first pull request's and the task none",
+      repositories: [WEB, RELAY],
+      opened: true,
+      agentShows: RELAY_FULL_NAME,
+      taskShows: null,
+    },
+    {
+      name: "in a workspace of two, an agent with no pull request answers none",
+      repositories: [WEB, RELAY],
+      opened: false,
+      agentShows: null,
+      taskShows: null,
+    },
+  ])("$name", ({ repositories, opened, agentShows, taskShows }) =>
+    Effect.gen(function* () {
+      const { owner, other, task, ask, github } = yield* openTask({
+        repository: null,
+        repositories,
+        github: graphqlAnswering([]),
+      });
+
+      yield* addedByDepartedMember(other, task.workspaceId);
+      const { agent } = yield* startedAgent(owner, task.id, ask);
+
+      if (opened) {
+        yield* recordAgentRepositoryHead(owner, agent.id, RELAY_FULL_NAME, PUBLISHED.branch);
+      }
+
+      const stored: Agent = Option.getOrThrow(yield* readAgent(owner, agent.id));
+      assert.equal(stored.repository, null);
+      assert.equal(stored.homeRepository, agentShows);
+      assert.equal(
+        repositoryFolderOf(stored, RELAY_FULL_NAME),
+        `/workspace/${RELAY_FULL_NAME.toLowerCase()}`,
+      );
+
+      const page = readAnswer(
+        agentPageAnswerSchema,
+        HOSTED_HTTP_STATUS.OK,
+        yield* ask(request(AGENT, owner, { id: agent.id })),
+      ).agent;
+
+      assert.deepEqual(
+        [page.repository, page.branch],
+        [agentShows, opened ? PUBLISHED.branch : undefined],
+      );
+
+      const facts = {
+        startedByManager: false,
+        slackBotHeld: false,
+        managesWorkspace: false,
+        previewLinks: false,
+      };
+
+      assert.equal(GATES[TOOL_GATE.REPOSITORY].opens(stored, facts), agentShows !== null);
+
+      // SAFETY: reading a pull request asks the database and GitHub alone, which the test's own context and layer hold.
+      const services = (yield* Effect.context<never>()) as Context.Context<AgentToolServices>;
+
+      const changes = yield* runReadAgentChanges(
+        { caller: { kind: AGENT_CALLER.AGENT, agent: stored } },
+        { agentId: agent.id },
+      ).pipe(Effect.provide(github.layer), Effect.provideContext(services));
+
+      expect(changes).toMatchObject({
+        status: "accepted",
+        repository: agentShows,
+        branch: opened ? PUBLISHED.branch : null,
+        pullRequest: opened ? { number: PUBLISHED.number } : null,
+      });
+      expect(changes).not.toHaveProperty("otherPullRequests");
+
+      const db = yield* memberDb(owner);
+      const header = Option.getOrThrow(yield* readTaskHeader(db, task.id));
+      const read = Option.getOrThrow(yield* readTask(db, task.id));
+      assert.deepEqual([header.repository, read.repository], [null, null]);
+      assert.deepEqual([header.homeRepository, read.task.repository], [taskShows, taskShows]);
+
+      const tree = Option.getOrThrow(
+        yield* readTaskTree(db, task.id, { path: "" }).pipe(Effect.provide(github.layer)),
+      );
+
+      assert.equal(
+        "refusal" in tree && tree.refusal === TASK_FILE_REFUSAL.NO_REPOSITORY,
+        taskShows === null,
+      );
+
+      assert.deepEqual(yield* liveRepositories(owner, agent.id, task.id), {
+        agent: [agentShows],
+        task: [taskShows],
+      });
+      assert.deepEqual(yield* liveRepositories(other, agent.id, task.id), { agent: [], task: [] });
+    }),
   );
 });

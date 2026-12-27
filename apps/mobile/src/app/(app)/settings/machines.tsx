@@ -1,76 +1,41 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { DEVICE_STANDING } from "@repo/features/agent-wire";
-import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
-import type { HostLine } from "@repo/features/host-live";
-import { HOST_UNINSTALL_COMMAND } from "@repo/features/host-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { type ListedMachine, machineName } from "@repo/features/machine-name";
-import {
-  hostStanding,
-  MACHINE_STANDING_WORDS,
-  MACHINES_WORDS,
-  nextCallInLapse,
-  removeMachineQuestion,
-} from "@repo/features/machines-settings-words";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import type { MachineLine } from "@repo/features/machine-live";
+import { listedMachineOf, machineName } from "@repo/features/machine-name";
+import { MACHINE_SETTINGS_WORDS, MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
-  ConfirmAsk,
+  BUZZ,
   EmptyState,
   GLYPH,
   ListSection,
-  NoteRow,
+  MenuPickRow,
+  ReadFailedSection,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
+import { MachineRow } from "../../../machine-row.js";
 import { PLATFORM_SYMBOL } from "../../../machine-symbol.js";
-import { useWrite } from "../../../use-write.js";
+import { SETTINGS_ROUTE } from "../../../settings-button.js";
+import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
+import { useYourMachines } from "../../../your-machines.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const READ_WORDS = {
   READING: loadingWords("your machines"),
   FAILED: readFailedWords("your machines"),
+  SETTINGS_FAILED: readFailedWords("each machine's settings"),
 } as const;
-
-interface RemoveAsked {
-  readonly host: HostLine;
-  readonly label: string;
-  readonly offline: boolean;
-}
-
-function heldHosts(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.HOSTS][accountId];
-}
-
-function machineOf(host: HostLine): ListedMachine {
-  return { deviceId: host.id, name: host.name, machineId: host.machineId, model: host.model };
-}
-
-function platformOf(host: HostLine): DevicePlatform {
-  return host.platform ?? DEVICE_PLATFORM.LINUX;
-}
-
-function machineLine(host: HostLine, now: number): string {
-  return MACHINE_STANDING_WORDS[hostStanding(host, now)];
-}
-
-function removeMessage(asked: RemoveAsked | undefined): string {
-  const { body } = removeMachineQuestion(asked?.label ?? "");
-
-  return asked?.offline === true
-    ? `${body}\n\n${MACHINES_WORDS.REMOVED_OFFLINE}\n\n${HOST_UNINSTALL_COMMAND}`
-    : body;
-}
 
 export default function MachinesScreen() {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -81,100 +46,104 @@ export default function MachinesScreen() {
   return <MachinesPage key={accountId} accountId={accountId} />;
 }
 
-function MachinesPage({ accountId }: { readonly accountId: string }) {
+function DefaultMachineSection({
+  accountId,
+  machines,
+}: {
+  readonly accountId: string;
+  readonly machines: readonly MachineLine[];
+}) {
   const acts = useHostActs();
   const write = useWrite();
-  const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
-  useLiveFollow(accountId, () => acts[ACT_KIND.HOSTS_FOLLOW]());
+  const [asked, setAsked] = useState<string | undefined>(undefined);
+  const chosen = machines.find((machine) => machine.isDefault);
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldHosts(accountId), [accountId]),
-  });
+  if (chosen === undefined) return null;
+  const listed = machines.map(listedMachineOf);
 
-  const hosts = held?.rows?.hosts;
-  const listed = (hosts ?? []).map(machineOf);
-  const now = Date.now();
-  const [, setLapsed] = useState(0);
-  const lapse = hosts === undefined ? undefined : nextCallInLapse(hosts, now);
-  useEffect(() => {
-    if (lapse === undefined) return;
-    const wait = setTimeout(() => setLapsed((each) => each + 1), Math.max(0, lapse - Date.now()));
+  const pick = (id: string) => {
+    if (id === chosen.id) return;
+    setAsked(id);
+    void write(() => acts[ACT_KIND.MACHINES_CHANGE]({ id, makeDefault: true }), {
+      refused: (answer) =>
+        "failure" in answer ? MACHINE_SETTINGS_WORDS.DEFAULT_FAILED : undefined,
+      retry: true,
+      went: BUZZ.SELECTION,
+      subject: { kind: WRITE_SUBJECT.DEFAULT_MACHINE, id: accountId },
+    }).then(() => setAsked(undefined));
+  };
 
-    return () => clearTimeout(wait);
-  }, [lapse]);
-  const question = removeMachineQuestion(asked?.label ?? "");
+  return (
+    <ListSection>
+      <MenuPickRow
+        label={MACHINE_SETTINGS_WORDS.DEFAULT}
+        options={machines.map((machine) => ({
+          id: machine.id,
+          label: machineName(listedMachineOf(machine), listed, undefined),
+          symbol: PLATFORM_SYMBOL[machine.platform ?? DEVICE_PLATFORM.DARWIN],
+        }))}
+        picked={asked ?? chosen.id}
+        onPick={pick}
+        disabled={asked !== undefined}
+      />
+    </ListSection>
+  );
+}
+
+function MachinesPage({ accountId }: { readonly accountId: string }) {
+  const acts = useHostActs();
+  const router = useRouter();
+
+  const { listed, settled, hostsStanding, machinesStanding, runsCommands } =
+    useYourMachines(accountId);
+
+  const settingsFailed = machinesStanding === HELD_STANDING.NEVER_FAILED;
+
+  const retryHosts = () =>
+    void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
+      console.error("Failed to refetch machines.", cause),
+    );
+
+  const retrySettings = () =>
+    void acts[ACT_KIND.MACHINES_RETRY]().catch((cause: unknown) =>
+      console.error("Failed to refetch machine settings.", cause),
+    );
 
   const body =
-    hosts === undefined ? (
-      held?.failed === true ? (
-        <EmptyState
-          title={READ_WORDS.FAILED}
-          symbol={GLYPH.FAILED}
-          readFailed
-          retry={() =>
-            void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
-              console.error("Failed to refetch machines.", cause),
-            )
-          }
-        />
+    listed === undefined || (listed.length === 0 && !settled) ? (
+      hostsStanding === HELD_STANDING.NEVER_FAILED ? (
+        <EmptyState title={READ_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={retryHosts} />
       ) : (
         <EmptyState title={READ_WORDS.READING} symbol={GLYPH.HOST} loading />
       )
-    ) : hosts.length === 0 ? (
+    ) : listed.length === 0 && !settingsFailed ? (
       <EmptyState title={MACHINES_WORDS.NONE} symbol={GLYPH.HOST} />
     ) : (
       <SettingsForm>
+        {settingsFailed ? (
+          <ReadFailedSection
+            title={MACHINE_SETTINGS_WORDS.DEFAULT}
+            words={READ_WORDS.SETTINGS_FAILED}
+            onRetry={retrySettings}
+          />
+        ) : (
+          <DefaultMachineSection accountId={accountId} machines={runsCommands} />
+        )}
         <ListSection>
-          {[...hosts]
-            .sort((one, other) => one.name.localeCompare(other.name))
-            .map((host) => {
-              const label = machineName(machineOf(host), listed, undefined);
-
-              return (
-                <NoteRow
-                  key={host.id}
-                  symbol={PLATFORM_SYMBOL[platformOf(host)]}
-                  words={label}
-                  detail={DEVICE_PLATFORM_NAME[platformOf(host)]}
-                  line={machineLine(host, now)}
-                  remove={{
-                    label: MACHINES_WORDS.REMOVE,
-                    onPress: () =>
-                      setAsked({
-                        host,
-                        label,
-                        offline:
-                          host.away === true || hostStanding(host, now) === DEVICE_STANDING.OFFLINE,
-                      }),
-                  }}
-                />
-              );
-            })}
+          {listed.map((machine) => (
+            <MachineRow
+              key={machine.id}
+              label={machine.label}
+              platform={machine.platform}
+              standing={machine.standing}
+              onPress={() =>
+                router.push({ pathname: SETTINGS_ROUTE.MACHINE, params: { machine: machine.id } })
+              }
+            />
+          ))}
         </ListSection>
       </SettingsForm>
     );
 
-  return (
-    <>
-      <Screen ground={SCREEN_GROUND.GROUPED}>{body}</Screen>
-      <ConfirmAsk
-        title={question.title}
-        message={removeMessage(asked)}
-        act={question.verb}
-        destructive
-        presented={asked !== undefined}
-        onDismiss={() => setAsked(undefined)}
-        onAct={() => {
-          if (asked === undefined) return;
-          const { id } = asked.host;
-          setAsked(undefined);
-          void write(() => acts[ACT_KIND.HOSTS_REMOVE]({ id }), {
-            refused: (answer) => ("failure" in answer ? MACHINES_WORDS.REMOVE_FAILED : undefined),
-            retry: true,
-          });
-        }}
-      />
-    </>
-  );
+  return <Screen ground={SCREEN_GROUND.GROUPED}>{body}</Screen>;
 }

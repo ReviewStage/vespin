@@ -18,9 +18,11 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { landedMark } from "@repo/ui/landed";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { MessageSquareIcon } from "lucide-react";
 import type { AnimationEvent, ReactNode } from "react";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
+import { Time } from "../time.js";
 
 const COUNT_WORDS = {
   word: (count: number) => (count === 1 ? "comment" : "comments"),
@@ -108,7 +110,7 @@ export function AnnotationCard({
     >
       {where === undefined ? null : (
         <div className="annotation-card-where flex min-w-0 border-b border-border text-caption text-muted-foreground">
-          {where}
+          <ReplayPrivate>{where}</ReplayPrivate>
         </div>
       )}
       <DisclosureFrame
@@ -196,8 +198,7 @@ export function AnnotationComment({
       <Comment
         author={reply.author}
         nameRef={reply.nameRef}
-        at={reply.at}
-        now={reply.now}
+        time={<Time at={reply.at} now={reply.now} />}
         status={reply.status}
         edited={reply.edited}
         trailing={reply.trailing}

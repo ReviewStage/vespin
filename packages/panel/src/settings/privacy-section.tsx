@@ -26,7 +26,6 @@ function SupportAccessRow(): React.JSX.Element {
   return (
     <SwitchRow
       label="Support access"
-      labelReplayUnmasked
       detail={standing?.words}
       checked={granted}
       disabled={mutation.isPending || (!granted && standing?.grantable !== true)}

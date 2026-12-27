@@ -24,7 +24,6 @@ import {
   type ExperimentChoices,
   experimentChoicesFrom,
   experimentOn,
-  introsSeenUnion,
   NO_EXPERIMENTS,
   PERMISSION_MODE_LIST,
   PULL_REQUEST_OPEN_LIST,
@@ -32,7 +31,7 @@ import {
   SEEN_IDS_MAX,
   SOUND_WHEN_LIST,
   type SoundWhen,
-  tipsSeenUnion,
+  seenIdsUnion,
   WORKING_STYLE_LIST,
   type WorkingStyle,
 } from "@repo/settings";
@@ -49,6 +48,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRow, findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { user } from "../schemas/auth.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
@@ -168,8 +168,8 @@ function diffDisplayOf(row: PreferenceRow): Partial<Record<DiffDisplayField, str
 }
 
 function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
-  const introsSeen = introsSeenUnion(row.introsSeen ?? undefined, undefined);
-  const tipsSeen = tipsSeenUnion(row.tipsSeen ?? undefined, undefined);
+  const introsSeen = seenIdsUnion(row.introsSeen ?? undefined, undefined);
+  const tipsSeen = seenIdsUnion(row.tipsSeen ?? undefined, undefined);
 
   return {
     preferences:
@@ -264,10 +264,10 @@ function accountWideOf(row: PreferenceRow): AccountWidePreferencesRow {
 }
 
 export function readAccountPreferences(
-  userId: string,
+  db: MemberDatabase,
 ): Effect.Effect<AccountWidePreferencesRow | undefined, StoreFailure, DatabaseServices> {
   return Effect.map(
-    findPreference(userId),
+    findPreference(db.userId),
     Option.match({ onNone: () => undefined, onSome: accountWideOf }),
   );
 }
@@ -275,9 +275,11 @@ export function readAccountPreferences(
 const EMPTY_PREFERENCE_ROW: PreferenceRow = Record.map(PREFERENCE_COLUMNS, () => null);
 
 export function readMemberPreferences(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.Effect<AccountPreferencesRow | undefined, StoreFailure, DatabaseServices> {
+  const { userId } = db;
+
   return Effect.map(
     Effect.all([findPreference(userId), findMemberPreference({ userId, workspaceId })], {
       concurrency: "unbounded",
@@ -293,19 +295,19 @@ export function readMemberPreferences(
 }
 
 export function accountExperimentOn(
-  userId: string,
+  db: MemberDatabase,
   experiment: AccountExperiment,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.map(
-    readAccountPreferences(userId),
+    readAccountPreferences(db),
     (row) => row !== undefined && experimentOn(row.experiments, experiment),
   );
 }
 
 export function accountChaptersProvider(
-  userId: string,
+  db: MemberDatabase,
 ): Effect.Effect<ModelApiProvider, StoreFailure, DatabaseServices> {
-  return Effect.map(readAccountPreferences(userId), (row) =>
+  return Effect.map(readAccountPreferences(db), (row) =>
     chaptersProviderOf(chaptersModelFrom(row?.chaptersModel)),
   );
 }
@@ -332,9 +334,9 @@ export interface AccountAccessRow {
 }
 
 export function readAccountAccess(
-  userId: string,
+  db: MemberDatabase,
 ): Effect.Effect<AccountAccessRow, StoreFailure, DatabaseServices> {
-  return Effect.map(findAccess(userId), (row) =>
+  return Effect.map(findAccess(db.userId), (row) =>
     Option.match(row, {
       onNone: () => ({ role: undefined, supportAccessUntil: undefined }),
       onSome: ({ role, supportAccessUntil }) => ({
@@ -355,9 +357,9 @@ const findCreatedAt = SqlSchema.findOneOption({
 });
 
 export function readAccountCreatedAt(
-  userId: string,
+  db: MemberDatabase,
 ): Effect.Effect<Date | undefined, StoreFailure, DatabaseServices> {
-  return Effect.map(findCreatedAt(userId), (row) =>
+  return Effect.map(findCreatedAt(db.userId), (row) =>
     Option.match(row, { onNone: () => undefined, onSome: ({ createdAt }) => createdAt }),
   );
 }
@@ -376,9 +378,9 @@ const findCredit = SqlSchema.findOneOption({
 });
 
 export function readAccountCredit(
-  userId: string,
+  db: MemberDatabase,
 ): Effect.Effect<{ name: string; email: string } | undefined, StoreFailure, DatabaseServices> {
-  return Effect.map(findCredit(userId), Option.getOrUndefined);
+  return Effect.map(findCredit(db.userId), Option.getOrUndefined);
 }
 
 const PreferenceWriteSchema = Schema.Struct({
@@ -559,24 +561,26 @@ const keptAccountRow = (userId: string, write: AccountPreferencesWrite) =>
   });
 
 export function writeAccountPreferences(
-  userId: string,
+  db: MemberDatabase,
   write: AccountWidePreferencesWrite,
 ): Effect.Effect<
   AccountWidePreferencesRow & { readonly txid: string },
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(keptAccountRow(userId, write), ({ row: { txid, ...row } }) => ({
+  return Effect.map(keptAccountRow(db.userId, write), ({ row: { txid, ...row } }) => ({
     ...accountWideOf(row),
     txid,
   }));
 }
 
 export function writeMemberPreferences(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   write: AccountPreferencesWrite,
 ): Effect.Effect<AccountPreferencesWritten, StoreFailure, DatabaseServices> {
+  const { userId } = db;
+
   return inTransaction(
     Effect.gen(function* () {
       const { row, updatedAt } = yield* keptAccountRow(userId, write);

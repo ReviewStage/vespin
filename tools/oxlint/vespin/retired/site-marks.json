@@ -5,6 +5,7 @@
       "import": "@repo/brand",
       "names": ["MARK_ART"],
       "allow": [
+        "apps/web/src/landing/mark-orb.tsx",
         "packages/brand/",
         "packages/credentials/",
         "packages/service/src/previews/",

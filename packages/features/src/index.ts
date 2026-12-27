@@ -3,22 +3,22 @@ export {
   accountBearer,
   accountCall,
   CALL_FAULT,
+  type CallAnswer,
   type CallCredential,
+  type CallRequest,
   callAnswered,
   fixedBearer,
-  type HostedServiceOptions,
-  type HostedServiceTarget,
   lateCredential,
   NO_CREDENTIAL,
   resolvedCredential,
   ServiceReach,
   type ServiceReachState,
+  sendInSession,
   sessionBearer,
 } from "./account-call.js";
 
 export {
   AccountRefreshFailed,
-  type AccountSessionToken,
   type AccountToken,
 } from "./account-token.js";
 
@@ -26,17 +26,13 @@ export { HostedAdminClient } from "./admin-client.js";
 
 export { HostedAgentClient } from "./agent-client.js";
 
-export {
-  HostedAgentPortsClient,
-  portForwardAddress,
-} from "./agent-ports-client.js";
+export { HostedAgentPortsClient } from "./agent-ports-client.js";
 
 export { HostedAutomationClient } from "./automation-client.js";
 
 export { HostedCustomMcpClient } from "./custom-mcp-client.js";
 
 export {
-  DEVICE_AGENT_NOT_CLAIMED,
   type DeviceAgentBeat,
   type DeviceAgentClaimedLine,
   type DeviceAgentDevice,
@@ -51,13 +47,7 @@ export {
   startHostPairing,
 } from "./device-agent-client.js";
 
-export {
-  GITHUB_CONNECTION_CALL_FAILURE,
-  type GitHubConnectionCallFailure,
-  type GitHubConnectionCallResult,
-  HostedGitHubConnectionClient,
-  type HostedGitHubConnectionClientOptions,
-} from "./github-connection-client.js";
+export { HostedGitHubConnectionClient } from "./github-connection-client.js";
 
 export {
   GITHUB_INSTALL_LANDING,
@@ -71,17 +61,10 @@ export {
   GITHUB_REPOSITORIES_QUERY,
   type GitHubIssueSummary,
   type GitHubPullRequestSummary,
-  type GitHubRepositoriesAnswer,
   type GitHubRepository,
-  type GitHubRepositoryIssueAnswer,
-  type GitHubRepositoryPullRequestAnswer,
   githubIssueSummarySchema,
-  githubPullRequestNumberSchema,
   githubPullRequestSummarySchema,
   githubRepositoriesAnswerSchema,
-  githubRepositoryFullNameSchema,
-  githubRepositoryIssueAnswerSchema,
-  githubRepositoryPullRequestAnswerSchema,
   githubRepositorySchema,
 } from "./github-repositories-wire.js";
 
@@ -101,7 +84,6 @@ export { HostedPullRequestClient } from "./pull-request-client.js";
 export {
   automationPath,
   automationWebhookPath,
-  commentFilePath,
   commentThreadPath,
   HOSTED_SERVICE_PATH,
   installedSkillPath,
@@ -113,7 +95,6 @@ export {
   HOSTED_API_ERROR,
   type HostedApiError,
   type HostedQuota,
-  hostedErrorSchema,
   hostedQuotaSchema,
   IDEMPOTENCY_KEY,
   isWireUuid,
@@ -128,7 +109,6 @@ export {
   type FollowersWritten,
   HostedTaskClient,
   type TaskCallResult,
-  type TaskMarks,
   type TaskStarted,
   type TaskWritten,
 } from "./task-client.js";
@@ -142,6 +122,5 @@ export {
 
 export {
   HostedWorkspaceClient,
-  type HostedWorkspaceClientOptions,
   type WorkspaceCallResult,
 } from "./workspace-client.js";

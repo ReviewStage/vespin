@@ -54,6 +54,7 @@ type ToastAction = NonNullable<ToastNotice["action"]>;
 
 interface UndoEntry {
   readonly words: string;
+  readonly replayMasked?: boolean | undefined;
   readonly chip?: ToastChip | undefined;
   readonly undo: () => Promise<UndoRun>;
   readonly redo?: () => Promise<UndoRun>;
@@ -128,7 +129,7 @@ function undoToast(words: string, undo: () => void): ToastNotice {
   return {
     words,
     tone: STATUS_TONE.COMPLETE,
-    action: { label: UNDO_LABEL, onPress: undo, replayUnmasked: true },
+    action: { label: UNDO_LABEL, onPress: undo },
   };
 }
 
@@ -142,7 +143,6 @@ function said(entry: UndoEntry, way: UndoWay, run: UndoRun, keyed: boolean): voi
       words: run.words ?? REFUSED_WORDS[way],
       tone: STATUS_TONE.DANGER,
       failure: run.failure,
-      replayUnmasked: run.words !== undefined,
     } as const;
 
     showToast(run.action === undefined ? saying : { ...saying, action: run.action });
@@ -161,6 +161,7 @@ function said(entry: UndoEntry, way: UndoWay, run: UndoRun, keyed: boolean): voi
     words: `${DONE_WORDS[way]}: ${entry.words}`,
     tone: STATUS_TONE.COMPLETE,
     glyph: DONE_GLYPH[way],
+    replayMasked: entry.replayMasked,
     chip: entry.chip,
   });
 }
@@ -211,7 +212,12 @@ function undoable(entry: UndoEntry): ToastNotice {
   const { undo } = lineNow();
   undoLine.setState(() => ({ undo: stacked(undo, entry), redo: [] }));
 
-  return { ...undoToast(entry.words, press), chip: entry.chip, subject };
+  return {
+    ...undoToast(entry.words, press),
+    replayMasked: entry.replayMasked,
+    chip: entry.chip,
+    subject,
+  };
 }
 
 export function undoLast(): Promise<UndoRan | undefined> {
@@ -240,15 +246,8 @@ export function withdrawUndo(subject: string): void {
   undoLine.setState((now) => ({ undo: now.undo.filter(kept), redo: now.redo.filter(kept) }));
 }
 
-export const TOAST_ONLY_UNDO = {
-  VERSION_RESTORE: { replayUnmasked: true },
-  AGENT_ARCHIVE: { replayUnmasked: true },
-} as const;
-
-export type ToastOnlyUndo = (typeof TOAST_ONLY_UNDO)[keyof typeof TOAST_ONLY_UNDO];
-
-export function toastOnlyUndo(write: ToastOnlyUndo, words: string, undo: () => void): ToastNotice {
-  return { ...undoToast(words, undo), replayUnmasked: write.replayUnmasked };
+export function toastOnlyUndo(words: string, undo: () => void): ToastNotice {
+  return undoToast(words, undo);
 }
 
 export function forgetUndo(): void {
@@ -266,7 +265,6 @@ export interface RowWrite<Rows, Fields extends object, Kind extends PortActKind>
   readonly holds: (now: Fields, wanted: Fields) => boolean;
   readonly kind: Kind;
   readonly send: (send: RowSend<Kind>, id: string, fields: Fields) => Promise<Kept>;
-  readonly unmasked: boolean;
   readonly surface: FailureSurface;
   readonly refused?: (id: string, sent: Fields, kept: number, refused: number) => RowRefusal;
 }
@@ -314,20 +312,6 @@ function holdsEach<Fields extends object>(now: Fields, wanted: Fields): boolean 
   }
 
   return true;
-}
-
-function dueRun<Change>(
-  changes: readonly Change[],
-  due: (change: Change) => boolean,
-  send: (change: Change) => Promise<UndoRun>,
-): Promise<UndoRun> {
-  const sent = changes.filter(due);
-
-  if (sent.length === 0) return Promise.resolve(CHANGED_RUN);
-
-  return Promise.all(sent.map(send)).then(
-    (runs) => runs.find((run) => run.ran === UNDO_RAN.REFUSED) ?? APPLIED_RUN,
-  );
 }
 
 function rowsRun<Rows, Fields extends object, Kind extends PortActKind>(
@@ -406,7 +390,7 @@ export function pressRows<Rows, Fields extends object, Kind extends PortActKind>
       if (since !== generation) return undefined;
       const landed = changes.filter((change) => kept(change.id));
 
-      if (landed.length === 0) return { ...doneToast(words), replayUnmasked: write.unmasked };
+      if (landed.length === 0) return doneToast(words);
 
       const toast = undoable({
         words,
@@ -428,7 +412,7 @@ export function pressRows<Rows, Fields extends object, Kind extends PortActKind>
           ),
       });
 
-      return { ...toast, replayUnmasked: write.unmasked };
+      return toast;
     },
   };
 }
@@ -436,7 +420,7 @@ export function pressRows<Rows, Fields extends object, Kind extends PortActKind>
 export interface UndoWrite<Rows, Asked, Change, Kind extends PortActKind, Answer> {
   readonly words: string | ((change: Change) => string);
   readonly glyph?: ToastNotice["glyph"];
-  readonly unmasked: (change: Change) => boolean;
+  readonly masked?: (change: Change) => boolean;
   readonly kind: Kind;
   readonly read: (rows: Rows, asked: Asked) => Change | undefined;
   readonly act: (send: RowSend<Kind>, change: Change, rows: Rows) => Promise<Answer>;
@@ -480,14 +464,13 @@ export function pressWrite<Rows, Asked, Change, Kind extends PortActKind, Answer
   const change = write.read(doors.rows(), asked);
 
   if (change === undefined) return Promise.resolve(false);
-  const keep = keepWrite(write, doors, say);
+  const since = generation;
 
   return write.act(doors.send, change, doors.rows()).then((answer) => {
     const refusal = write.refused(answer);
 
     if (refusal !== undefined) {
       say({
-        replayUnmasked: true,
         words: refusal,
         tone: STATUS_TONE.DANGER,
         failure: writeFailure(write, change, answer),
@@ -496,22 +479,10 @@ export function pressWrite<Rows, Asked, Change, Kind extends PortActKind, Answer
       return false;
     }
 
-    keep(change);
+    if (since === generation) keptWrite(write, doors, change, say);
 
     return true;
   });
-}
-
-function keepWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
-  write: UndoWrite<Rows, Asked, Change, Kind, Answer>,
-  doors: RowDoors<Rows, Kind>,
-  say: (notice: ToastNotice) => void = showToast,
-): (change: Change) => void {
-  const since = generation;
-
-  return (change) => {
-    if (since === generation) keptWrite(write, doors, change, say);
-  };
 }
 
 function keptWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
@@ -524,22 +495,20 @@ function keptWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
     due: (rows: Rows, change: Change) => boolean,
     send: (send: RowSend<Kind>, change: Change, rows: Rows) => Promise<Answer>,
   ) =>
-    dueRun(
-      [change],
-      (each) => due(doors.rows(), each),
-      (each) =>
-        send(doors.send, each, doors.rows()).then((answer) => answeredRun(write, each, answer)),
-    );
+    due(doors.rows(), change)
+      ? send(doors.send, change, doors.rows()).then((answer) => answeredRun(write, change, answer))
+      : Promise.resolve(CHANGED_RUN);
 
   const words = Predicate.isString(write.words) ? write.words : write.words(change);
 
   const toast = undoable({
     words,
+    replayMasked: write.masked?.(change),
     undo: () => run(write.holds, write.undo),
     redo: () => run(write.undone, write.act),
   });
 
-  say({ ...toast, glyph: write.glyph, replayUnmasked: write.unmasked(change) });
+  say({ ...toast, glyph: write.glyph });
 }
 
 interface TakeBackRefusal {
@@ -558,8 +527,8 @@ export interface TakeBackUndoRefusal<Change> extends TakeBackRefusal {
 export interface TakeBackWrite<Doors, Change, Answer, TakenBack> {
   readonly words: (change: Change) => string;
   readonly glyph?: ToastNotice["glyph"];
+  readonly masked?: (change: Change) => boolean;
   readonly chip?: (change: Change) => ToastChip | undefined;
-  readonly unmasked: (change: Change) => boolean;
   readonly act: (doors: Doors, change: Change) => Promise<Answer>;
   readonly undo: (doors: Doors, change: Change) => Promise<TakenBack>;
   readonly refused: (change: Change, answer: Answer) => TakeBackActRefusal | undefined;
@@ -579,6 +548,7 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
 
   const entry: UndoEntry = {
     words: write.words(change),
+    replayMasked: write.masked?.(change),
     chip: write.chip?.(change),
     claim: () => {
       taken = true;
@@ -602,14 +572,13 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
         ran: UNDO_RAN.REFUSED,
         words,
         failure,
-        action: { label: retry.label, replayUnmasked: true, onPress: again },
+        action: { label: retry.label, onPress: again },
       };
     });
 
   showToast({
     ...undoable(entry),
     glyph: write.glyph,
-    replayUnmasked: write.unmasked(change),
   });
 
   return answered.then((answer) => {
@@ -624,7 +593,6 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
     }
 
     showToast({
-      replayUnmasked: true,
       words: refusal.words,
       tone: STATUS_TONE.DANGER,
       failure: refusal.failure,
@@ -637,7 +605,7 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
 export interface LocalWrite<Doors, Change> {
   readonly words: string;
   readonly glyph?: ToastNotice["glyph"];
-  readonly unmasked: (change: Change) => boolean;
+  readonly masked?: (change: Change) => boolean;
   readonly act: (doors: Doors, change: Change) => void;
   readonly undo: (doors: Doors, change: Change) => void;
   readonly holds: (doors: Doors, change: Change) => boolean;
@@ -655,30 +623,22 @@ export function pressLocal<Doors, Change>(
   const run = (
     due: (doors: Doors, change: Change) => boolean,
     make: (doors: Doors, change: Change) => void,
-  ) =>
-    dueRun(
-      [change],
-      (each) => due(doors(), each),
-      (each) => {
-        make(doors(), each);
+  ) => {
+    if (!due(doors(), change)) return Promise.resolve(CHANGED_RUN);
+    make(doors(), change);
 
-        return Promise.resolve(APPLIED_RUN);
-      },
-    );
+    return Promise.resolve(APPLIED_RUN);
+  };
 
   const toast = undoable({
     words: write.words,
+    replayMasked: write.masked?.(change),
     undo: () => run(write.holds, write.undo),
     redo: () => run(write.undone, write.act),
     subject,
   });
 
-  showToast({
-    ...toast,
-    glyph: write.glyph,
-    replayUnmasked: write.unmasked(change),
-    ...(subject === undefined ? undefined : { subject }),
-  });
+  showToast({ ...toast, glyph: write.glyph });
 }
 
 export interface TaskRows {
@@ -736,7 +696,6 @@ export const ROW_WRITE = {
     holds: holdsEach,
     kind: ACT_KIND.TASKS_RENAME,
     send: (send, taskId, { name }) => askKept(send({ taskId, name })),
-    unmasked: true,
     surface: FAILURE_SURFACE.TASK_RENAME,
   } satisfies RowWrite<TaskRows, { readonly name: string }, typeof ACT_KIND.TASKS_RENAME>,
   TASK_STANDING: {
@@ -775,7 +734,6 @@ export const ROW_WRITE = {
               : { managerAgentId: manager.agentId, manager }),
         }),
       ),
-    unmasked: true,
     surface: FAILURE_SURFACE.TASK_STANDING,
   } satisfies RowWrite<TaskRows, StandingFields, typeof ACT_KIND.TASKS_SET_STANDING>,
   TASK_PIN: {
@@ -789,7 +747,6 @@ export const ROW_WRITE = {
     holds: holdsEach,
     kind: ACT_KIND.TASKS_PIN,
     send: (send, taskId, pin) => askKept(send({ taskId, ...pinSent(pin) })),
-    unmasked: true,
     surface: FAILURE_SURFACE.TASK_MARK,
   } satisfies RowWrite<TaskRows, PinFields, typeof ACT_KIND.TASKS_PIN>,
   AGENT_PIN: {
@@ -797,7 +754,6 @@ export const ROW_WRITE = {
     holds: holdsEach,
     kind: ACT_KIND.AGENTS_PIN,
     send: (send, agentId, pin) => agentKept(send({ agentId, ...pinSent(pin) })),
-    unmasked: true,
     surface: FAILURE_SURFACE.AGENT_PIN,
   } satisfies RowWrite<TaskRows, PinFields, typeof ACT_KIND.AGENTS_PIN>,
   AGENT_ARCHIVE: {
@@ -809,7 +765,6 @@ export const ROW_WRITE = {
     holds: holdsEach,
     kind: ACT_KIND.AGENTS_ARCHIVE,
     send: (send, agentId, { archived }) => agentKept(send({ agentId, archived })),
-    unmasked: true,
     surface: FAILURE_SURFACE.AGENT_ARCHIVE,
   } satisfies RowWrite<
     readonly AgentSummary[],

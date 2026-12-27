@@ -1,9 +1,7 @@
 import type { ProductSettingValue } from "@repo/features/analytics";
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
 import type { AppSettingId, DescribedSetting } from "@repo/wire/app-settings";
-import { Array as Arr } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
-import { introsSeenUnion } from "./intros.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
 import type {
   AppSettingReader,
@@ -16,8 +14,7 @@ import type {
   SettingsVisibility,
   StoredSettingValue,
 } from "./schema-types.js";
-import { SETTING_ROWS } from "./schema-types.js";
-import { tipsSeenUnion } from "./tips.js";
+import { seenIdsUnion } from "./seen-ids.js";
 
 type GuardValue<Definition> = Definition extends {
   guard(value: UnparsedWireValue): SettingGuardResult<infer Value>;
@@ -99,40 +96,20 @@ export const WORKSPACE_PREFERENCE_FIELDS = [
 
 export type AccountPreferences = Partial<Pick<StoredAppSettings, AccountPreferenceField>>;
 
-const SHARED_PREFERENCE_FIELDS = [] as const satisfies readonly AccountPreferenceField[];
-
 const ACCOUNT_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(ACCOUNT_PREFERENCE_FIELDS);
 
-const SHARED_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(SHARED_PREFERENCE_FIELDS);
-
-const OWN_PART_FIELDS = ACCOUNT_PREFERENCE_FIELDS;
-
-type OwnPartField = (typeof OWN_PART_FIELDS)[number];
-
-const PREFERENCE_SOURCE = {
-  STORED: "stored",
-  WIRE: "wire",
-} as const;
-
-type PreferenceSource = (typeof PREFERENCE_SOURCE)[keyof typeof PREFERENCE_SOURCE];
-
-function parseAccountPreferences(
+export function accountPreferencesFromStored(
   value: UnparsedWireValue,
-  fields: ReadonlySet<string>,
-  source: PreferenceSource,
 ): AccountPreferences | undefined {
   if (!isRecord(value)) return undefined;
   const preferences: Record<string, UnparsedWireValue> = {};
 
   for (const [field, rawValue] of Object.entries(value)) {
-    if (!fields.has(field) || !isAppSettingField(field)) continue;
+    if (!ACCOUNT_PREFERENCE_FIELD_SET.has(field) || !isAppSettingField(field)) continue;
     const wireValue = rawValue === null ? undefined : rawValue;
     const parsed = APP_SETTING_SCHEMA[field].guard(wireValue);
 
-    if (!parsed.valid) {
-      if (source === PREFERENCE_SOURCE.WIRE) return undefined;
-      continue;
-    }
+    if (!parsed.valid) continue;
 
     // SAFETY: The account-preference guard accepted this value as that setting's stored JSON shape.
     const parsedValue = parsed.value as UnparsedWireValue;
@@ -145,19 +122,7 @@ function parseAccountPreferences(
   return preferences;
 }
 
-export function accountPreferencesFromWire(
-  value: UnparsedWireValue,
-): AccountPreferences | undefined {
-  return parseAccountPreferences(value, SHARED_PREFERENCE_FIELD_SET, PREFERENCE_SOURCE.WIRE);
-}
-
-export function accountPreferencesFromStored(
-  value: UnparsedWireValue,
-): AccountPreferences | undefined {
-  return parseAccountPreferences(value, ACCOUNT_PREFERENCE_FIELD_SET, PREFERENCE_SOURCE.STORED);
-}
-
-export function ownPreferenceFromWire<Field extends OwnPartField>(
+export function ownPreferenceFromWire<Field extends AccountPreferenceField>(
   field: Field,
   value: UnparsedWireValue,
 ): AccountPreferences[Field] {
@@ -167,26 +132,20 @@ export function ownPreferenceFromWire<Field extends OwnPartField>(
   return (parsed.valid ? parsed.value : undefined) as AccountPreferences[Field];
 }
 
-export type AccountPreferencesParts = { preferences: AccountPreferences } & {
-  [Field in OwnPartField]?: NonNullable<AccountPreferences[Field]>;
+export type AccountPreferencesParts = { preferences: Record<string, never> } & {
+  [Field in AccountPreferenceField]?: NonNullable<AccountPreferences[Field]>;
 };
 
-function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): AccountPreferences {
+function ownChoices(
+  record: Partial<Record<AccountPreferenceField, UnparsedWireValue>>,
+): AccountPreferences {
   const chosen: Record<string, UnparsedWireValue> = {};
 
-  for (const field of OWN_PART_FIELDS) {
+  for (const field of ACCOUNT_PREFERENCE_FIELDS) {
     if (record[field] !== undefined) chosen[field] = record[field];
   }
 
   return chosen;
-}
-
-function sharedOf(preferences: AccountPreferences): AccountPreferences {
-  const shared = { ...preferences };
-
-  for (const field of OWN_PART_FIELDS) delete shared[field];
-
-  return shared;
 }
 
 function withSeenUnions(
@@ -197,8 +156,8 @@ function withSeenUnions(
   const rest = { ...preferences };
   delete rest.introsSeen;
   delete rest.tipsSeen;
-  const introsSeen = introsSeenUnion(one.introsSeen, other?.introsSeen);
-  const tipsSeen = tipsSeenUnion(one.tipsSeen, other?.tipsSeen);
+  const introsSeen = seenIdsUnion(one.introsSeen, other?.introsSeen);
+  const tipsSeen = seenIdsUnion(one.tipsSeen, other?.tipsSeen);
 
   return {
     ...rest,
@@ -210,33 +169,28 @@ function withSeenUnions(
 export function accountPreferencesParts(preferences: AccountPreferences): AccountPreferencesParts {
   // SAFETY: `ownChoices` leaves out every own part the record holds no choice for.
   return {
-    preferences: sharedOf(preferences),
+    preferences: {},
     ...ownChoices(preferences),
   } as AccountPreferencesParts;
 }
 
 export function accountPreferencesFromParts(
   snapshot: Record<string, UnparsedWireValue>,
-): AccountPreferences | undefined {
-  const shared = accountPreferencesFromWire(snapshot.preferences);
-
-  if (shared === undefined) return undefined;
+): AccountPreferences {
   const owned: Record<string, UnparsedWireValue> = {};
 
-  for (const field of OWN_PART_FIELDS) owned[field] = ownPreferenceFromWire(field, snapshot[field]);
+  for (const field of ACCOUNT_PREFERENCE_FIELDS) {
+    owned[field] = ownPreferenceFromWire(field, snapshot[field]);
+  }
 
-  return { ...shared, ...ownChoices(owned) };
+  return ownChoices(owned);
 }
 
 export function snapshotAccountPreferences(
   remote: AccountPreferences,
-  sharedWritten: boolean,
   local: AccountPreferences,
 ): AccountPreferences {
-  const shared = sharedWritten ? sharedOf(remote) : sharedOf(local);
-  const merged = { ...shared, ...ownChoices(local), ...ownChoices(remote) };
-
-  return withSeenUnions(merged, local, remote);
+  return withSeenUnions({ ...ownChoices(local), ...ownChoices(remote) }, local, remote);
 }
 
 export function accountPreferencesToWrite(
@@ -245,7 +199,7 @@ export function accountPreferencesToWrite(
 ): AccountPreferences {
   const written: Partial<Record<AccountPreferenceField, UnparsedWireValue>> = { ...local };
 
-  for (const field of OWN_PART_FIELDS) {
+  for (const field of ACCOUNT_PREFERENCE_FIELDS) {
     if (local[field] === undefined && baseline?.[field] !== undefined) {
       written[field] = APP_SETTING_SCHEMA[field].default;
     }
@@ -263,7 +217,7 @@ export function accountPreferencesToPush(
 ): AccountPreferences {
   const written = { ...accountPreferencesToWrite(local, baseline) };
 
-  for (const field of OWN_PART_FIELDS) {
+  for (const field of ACCOUNT_PREFERENCE_FIELDS) {
     if (written[field] === baseline?.[field]) delete written[field];
   }
 
@@ -274,23 +228,6 @@ export function settingFieldForId(id: string): AppSettingField | undefined {
   return APP_SETTING_FIELDS.find((field) =>
     APP_SETTING_SCHEMA[field].ids.some((candidate) => candidate === id),
   );
-}
-
-function isDescribedSettingList(
-  value: DescribedSetting | readonly DescribedSetting[],
-): value is readonly DescribedSetting[] {
-  return Arr.isArray(value);
-}
-
-function descriptionsFor(
-  field: AppSettingField,
-  read: AppSettingReader,
-): readonly DescribedSetting[] {
-  const built = APP_SETTING_SCHEMA[field].describe(read);
-
-  if (built === undefined) return [];
-
-  return isDescribedSettingList(built) ? built : [built];
 }
 
 function settingReader(settings: Pick<StoredAppSettings, AppSettingField>): AppSettingReader {
@@ -307,14 +244,14 @@ export function describedSettings(
 ): DescribedSetting[] {
   const read = settingReader(settings);
 
-  return APP_SETTING_FIELDS.flatMap((field) => [...descriptionsFor(field, read)]);
+  return APP_SETTING_FIELDS.flatMap((field) => APP_SETTING_SCHEMA[field].describe(read) ?? []);
 }
 
 export function settingLabel(field: AppSettingField): string | undefined {
-  return descriptionsFor(field, () => undefined)[0]?.label;
+  return APP_SETTING_SCHEMA[field].describe(() => undefined)?.label;
 }
 
-export function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
+function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
   return APP_SETTING_SCHEMA[field].visible?.(view) ?? true;
 }
 
@@ -367,8 +304,6 @@ export function settingRowsDrawnForPage(
   return APP_SETTING_FIELDS.flatMap((field): DrawnSchemaSettingRow[] => {
     const definition = APP_SETTING_SCHEMA[field];
 
-    if (definition.rows !== SETTING_ROWS.SCHEMA) return [];
-
     if (definition.page !== page || definition.section !== section) return [];
     const shown = settingVisible(field, view);
     const revealed = definition.visible !== undefined;
@@ -377,22 +312,28 @@ export function settingRowsDrawnForPage(
     const control = settingControl(field);
     const stored = view.settings[field];
 
-    return descriptionsFor(field, read).map((entry) => ({
-      field,
-      entry,
-      shown,
-      revealed,
-      ...(control
-        ? {
-            control: {
-              value: control.value(stored),
-              options: control.options(view, control.value(stored)),
-              search: control.search,
-              switch: control.switch,
-            },
-          }
-        : undefined),
-    }));
+    const entry = definition.describe(read);
+
+    if (entry === undefined) return [];
+
+    return [
+      {
+        field,
+        entry,
+        shown,
+        revealed,
+        ...(control
+          ? {
+              control: {
+                value: control.value(stored),
+                options: control.options(view, control.value(stored)),
+                search: control.search,
+                switch: control.switch,
+              },
+            }
+          : undefined),
+      },
+    ];
   });
 }
 
@@ -433,17 +374,11 @@ export function settingAnalytics(
   return { id, value: definition.analytics.value(settings[field] as StoredSettingValue) };
 }
 
-const appSettingDefaults = Object.fromEntries(
-  APP_SETTING_FIELDS.map((field) => [field, APP_SETTING_SCHEMA[field].default]),
-);
-
 type AppSettingDefaults = {
   readonly [Field in AppSettingField]: (typeof APP_SETTING_SCHEMA)[Field]["default"];
 };
 
-function typedAppSettingDefaults(): AppSettingDefaults {
-  // SAFETY: Each field is paired with the default declared by its own schema entry.
-  return appSettingDefaults as AppSettingDefaults;
-}
-
-export const APP_SETTING_DEFAULTS = typedAppSettingDefaults();
+// SAFETY: Each field is paired with the default declared by its own schema entry.
+export const APP_SETTING_DEFAULTS = Object.fromEntries(
+  APP_SETTING_FIELDS.map((field) => [field, APP_SETTING_SCHEMA[field].default]),
+) as AppSettingDefaults;

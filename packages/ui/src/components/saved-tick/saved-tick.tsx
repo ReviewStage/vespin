@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon } from "../../icons/lucide-glyphs.js";
-import { runningMotions } from "../../use-disclosure.js";
+import { whenMotionsEnd } from "../../use-disclosure.js";
 import { ANNOUNCE, announce, type Retire } from "../announcer/announcer.js";
 
 const SAVED = "Saved";
@@ -35,31 +35,8 @@ export function SavedTick({ saves }: { saves: number }): React.JSX.Element {
 
   useLayoutEffect(() => {
     if (!standing) return undefined;
-    const motions = tick.current === null ? [] : runningMotions(tick.current);
 
-    if (motions.length === 0) {
-      setStanding(false);
-
-      return undefined;
-    }
-
-    let current = true;
-    const left = new Set(motions);
-
-    for (const motion of motions) {
-      const ended = () => {
-        left.delete(motion);
-
-        if (current && left.size === 0) setStanding(false);
-      };
-
-      motion.addEventListener("finish", ended, { once: true });
-      motion.addEventListener("cancel", ended, { once: true });
-    }
-
-    return () => {
-      current = false;
-    };
+    return whenMotionsEnd(tick.current, () => setStanding(false));
   }, [standing, landed]);
 
   return (

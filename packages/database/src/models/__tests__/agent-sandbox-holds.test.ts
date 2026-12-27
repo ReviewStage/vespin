@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
-import { Database } from "../../core/query.js";
 import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schemas/agent-sandbox.js";
-import { user } from "../../schemas/auth.js";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
   agentSandboxHeld,
   agentSandboxHolds,
@@ -21,9 +19,7 @@ const OPENED = new Date("2026-12-08T18:00:00Z");
 const after = (ms: number) => new Date(OPENED.getTime() + ms);
 
 const openSandbox = Effect.gen(function* () {
-  const db = yield* Database;
-  const owner = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
+  const owner = yield* openAccount;
   const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
   const sandboxName = `agent-sandbox-${randomUUID()}`;
   yield* recordAgentSandboxOpen(agentId, { sandboxName, at: OPENED, writtenBefore: OPENED });

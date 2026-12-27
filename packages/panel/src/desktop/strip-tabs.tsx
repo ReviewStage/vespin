@@ -1,5 +1,6 @@
 import type { AgentStatus, AgentSummary } from "@repo/features/agent-wire";
-import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
+import { ROW_SEARCH } from "@repo/features/search-score";
+import { APP_COMMAND, commandKeys, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   IconButton,
   type MenuRow,
@@ -327,8 +328,7 @@ export interface TabLook {
   icon: React.JSX.Element;
   glyphless?: boolean | undefined;
   label: string;
-  labelReplayUnmasked?: boolean | undefined;
-  labelReplayPrivate?: boolean | undefined;
+  labelReplayMasked?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;
@@ -409,7 +409,7 @@ export function DoorsHead({
       size={PANE_BAR_SIZE.HEAD}
       mark={look.glyphless === true ? undefined : look.icon}
       title={look.label}
-      titleReplayUnmasked={look.labelReplayUnmasked}
+      titleReplayMasked={look.labelReplayMasked}
       actions={
         actions === undefined && content.length === 0 ? undefined : (
           <>
@@ -486,7 +486,7 @@ export function AddTabButton({
 
   return (
     <div ref={root} className="tab-add-anchor relative flex flex-none">
-      <Tooltip label={label} command={APP_COMMAND.NEW_TAB}>
+      <Tooltip label={label} keys={commandKeys(APP_COMMAND.NEW_TAB)}>
         <IconButton
           ref={opener}
           icon={<PlusIcon />}
@@ -508,6 +508,7 @@ export function AddTabButton({
       </Tooltip>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}

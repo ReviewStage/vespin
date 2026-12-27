@@ -715,12 +715,10 @@ const program = Effect.gen(function* () {
     services,
   );
 
-  const operator = yield* createOperatorClient({
+  const operator = createOperatorClient({
     report: () => undefined,
     gateway: assembly.gateway,
     acts: assembly.acts,
-    nodes: assembly.nodes,
-    node: { openExternal: async () => undefined },
     state,
   });
 

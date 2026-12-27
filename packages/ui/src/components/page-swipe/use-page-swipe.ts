@@ -1,31 +1,26 @@
 import { type RefObject, useEffect, useRef } from "react";
+import {
+  holdSwipedTouch,
+  SWIPE_STATE,
+  type SwipeSample,
+  type SwipeState,
+  swipeSpeed,
+} from "../../swipe.js";
 
 const PAGE_SWIPE = {
   SLOP: 8,
   LEAN: 1.5,
   WALK_SHARE: 0.25,
   PROJECT_MS: 160,
-  SPEED_WINDOW_MS: 80,
 } as const;
 
 const SWIPE_ATTRIBUTE = "data-ui-page-swipe";
 const OFFSET_PROPERTY = "--ui-page-swipe-offset";
 
-const DRAGGED_ITSELF = 'input, textarea, [role="slider"], [data-slot="slider"]';
+const DRAGGED_ITSELF =
+  'input, textarea, [role="slider"], [data-slot="slider"], [role="separator"][tabindex]';
 
 const SCROLLING_OVERFLOW = new Set(["auto", "scroll"]);
-
-const SWIPE_STATE = {
-  WAITING: "waiting",
-  CLAIMED: "claimed",
-} as const;
-
-type SwipeState = (typeof SWIPE_STATE)[keyof typeof SWIPE_STATE];
-
-interface Sample {
-  readonly at: number;
-  readonly offset: number;
-}
 
 interface Swipe {
   readonly pointerId: number;
@@ -33,24 +28,13 @@ interface Swipe {
   readonly y: number;
   readonly width: number;
   state: SwipeState;
-  readonly samples: Sample[];
+  readonly samples: SwipeSample[];
 }
 
 export interface PageSwipeOptions {
   readonly enabled: boolean;
   readonly surface: RefObject<HTMLElement | null>;
   readonly onStep: (step: 1 | -1) => void;
-}
-
-function speed(samples: readonly Sample[]): number {
-  const last = samples.at(-1);
-
-  if (last === undefined) return 0;
-  const first = samples.find((sample) => last.at - sample.at <= PAGE_SWIPE.SPEED_WINDOW_MS);
-
-  if (first === undefined || last.at === first.at) return 0;
-
-  return (last.offset - first.offset) / (last.at - first.at);
 }
 
 function stepOnRelease(offset: number, velocity: number, width: number): 1 | -1 | undefined {
@@ -114,7 +98,7 @@ export function usePageSwipe(options: PageSwipeOptions): void {
         y: event.clientY,
         width: Math.max(1, box.getBoundingClientRect().width),
         state: SWIPE_STATE.WAITING,
-        samples: [{ at: event.timeStamp, offset: 0 }],
+        samples: [{ at: event.timeStamp, value: 0 }],
       };
     };
 
@@ -139,19 +123,11 @@ export function usePageSwipe(options: PageSwipeOptions): void {
       }
 
       event.stopPropagation();
-      held.samples.push({ at: event.timeStamp, offset: dx });
+      held.samples.push({ at: event.timeStamp, value: dx });
       surface.current?.style.setProperty(OFFSET_PROPERTY, `${String(dx)}px`);
     };
 
-    const touchMove = (event: TouchEvent) => {
-      const held = swipe.current;
-      const touch = event.touches[0];
-
-      if (held === undefined || touch === undefined || !event.cancelable) return;
-      const sideways = Math.abs(touch.clientX - held.x) >= Math.abs(touch.clientY - held.y);
-
-      if (held.state === SWIPE_STATE.CLAIMED || sideways) event.preventDefault();
-    };
+    const touchMove = (event: TouchEvent) => holdSwipedTouch(swipe.current, event);
 
     const up = (event: PointerEvent) => {
       const held = swipe.current;
@@ -164,8 +140,8 @@ export function usePageSwipe(options: PageSwipeOptions): void {
 
       if (event.type !== "pointerup") return;
       const offset = event.clientX - held.x;
-      held.samples.push({ at: event.timeStamp, offset });
-      const step = stepOnRelease(offset, speed(held.samples), held.width);
+      held.samples.push({ at: event.timeStamp, value: offset });
+      const step = stepOnRelease(offset, swipeSpeed(held.samples), held.width);
 
       if (step !== undefined) latest.current.onStep(step);
     };

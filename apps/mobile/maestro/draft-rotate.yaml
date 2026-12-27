@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [composer]
 onFlowStart:
   - setOrientation: PORTRAIT
 onFlowComplete:

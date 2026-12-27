@@ -4,9 +4,9 @@ import {
   type DescriptionCommentStart,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { expect, test } from "vitest";
 import { heldLines } from "../composer-drafts.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { type PendingComment, sendHeldLines } from "./page-review.js";
 
 const line = (clientKey: string): PendingComment => ({

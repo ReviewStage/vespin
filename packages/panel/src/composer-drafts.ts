@@ -181,7 +181,7 @@ export interface KeptDraft<Place extends DraftPlace = DraftPlace> extends Draft 
 
 export type NewAgentPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.NEW_AGENT }>;
 
-export type InboxPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.INBOX }>;
+type InboxPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.INBOX }>;
 
 export type DescriptionCommentPlace = Extract<
   DraftPlace,

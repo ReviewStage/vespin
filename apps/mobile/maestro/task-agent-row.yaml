@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [agents, task-list]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---

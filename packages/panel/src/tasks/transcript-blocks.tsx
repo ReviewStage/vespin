@@ -25,20 +25,23 @@ import {
   LINK_DESTINATION,
   linkOf,
 } from "@repo/features/link-grammar";
-import { machineName } from "@repo/features/machine-name";
 import {
   chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
 } from "@repo/features/manager-chat-view";
-import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
+import { mayNameChip } from "@repo/features/mention-link";
 import { MESSAGE_PREVIEW_BOUNDS, type MessagePreview } from "@repo/features/message-preview-wire";
+import {
+  type MessageReactionShown,
+  type MessageReactor,
+  reactionCountOf,
+} from "@repo/features/message-reactions";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import { blockSays, TOOL_BLOCK, type ToolBlock } from "@repo/features/tool-call-block";
 import {
-  type CallMachine,
   callDescription,
   type MachineNotRun,
   machineNotRunLabel,
@@ -108,20 +111,6 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  actorName,
-  slackPersonActor,
-} from "@repo/ui/actor-model";
-import {
-  githubRedress,
-  INLINE_PICTURE,
-  inlinePictures,
-  pictureFor,
-  wholeRendering,
-} from "@repo/ui/github-html";
-import {
   AlarmClockCheckIcon,
   AlarmClockOffIcon,
   AppWindowMacIcon,
@@ -166,7 +155,6 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -175,7 +163,7 @@ import {
   type MarkdownTaskTick,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
-import { REPLAY_MASKED } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
@@ -192,6 +180,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
@@ -217,7 +212,14 @@ import {
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
-import { useThisMac } from "../machine-name.js";
+import {
+  githubRedress,
+  INLINE_PICTURE,
+  inlinePictures,
+  pictureFor,
+  wholeRendering,
+} from "../github-html.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
@@ -238,8 +240,8 @@ import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { MessageLinkCard, type QuoteAuthor } from "./message-link-card.js";
 import { isMessageLink } from "./message-preview-read.js";
-import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
+import { OnMachine } from "./on-machine.js";
 import { ServerCard } from "./server-card.js";
 import { useNamedEmoji } from "./slack-emoji-read.js";
 import { SubagentMark } from "./tab-look.js";
@@ -888,7 +890,8 @@ function TranscriptInlineCode({
   node,
 }: ComponentProps<"code"> & MarkdownNodeProps): ReactNode {
   const words = node === undefined ? "" : wordsOf(node);
-  const target = useMemo(() => inlineCodeTarget(words), [words]);
+  const { repository } = useMentionDoors().place;
+  const target = useMemo(() => inlineCodeTarget(words, repository), [words, repository]);
   const code = <InlineCode>{children}</InlineCode>;
 
   if (target === undefined) return code;
@@ -1332,7 +1335,6 @@ export function SlackMessageChip({
       }}
       linkHref={href}
       leaves
-      {...REPLAY_MASKED}
     />
   );
 }
@@ -1430,16 +1432,6 @@ function notRunNamesMachine(notRun: MachineNotRun | undefined): boolean {
     notRun?.outcome === NOT_RUN_OUTCOME.UNREACHED ||
     notRun?.outcome === NOT_RUN_OUTCOME.MISSING_PERMISSIONS
   );
-}
-
-export function OnMachine({ machine }: { machine: Pick<CallMachine, "id" | "name"> }): ReactNode {
-  const thisMac = useThisMac();
-  const doors = useMentionDoors();
-  const words = machineName({ deviceId: machine.id, name: machine.name }, [], thisMac);
-
-  const link = encodeMention({ kind: MENTION_KIND.MACHINE, machineId: machine.id }, doors.place);
-
-  return linkChip(link, words, doors);
 }
 
 export function CallPlaceProvider({
@@ -1629,6 +1621,7 @@ export function TranscriptTool({
         }
         iconLabel={reacted?.iconLabel}
         label={line.verb}
+        labelReplayMasked={line.verb === callDescription(view)}
         subject={line.subject}
         chip={chip}
         subjectIsCode={line.code}
@@ -1642,7 +1635,9 @@ export function TranscriptTool({
       />
       <ToolContent bare>
         {held?.about === undefined ? null : (
-          <NoteLine look={NOTE_LINE_LOOK.INSET}>{held.about}</NoteLine>
+          <NoteLine look={NOTE_LINE_LOOK.INSET}>
+            <ReplayPrivate>{held.about}</ReplayPrivate>
+          </NoteLine>
         )}
         {notRun !== undefined ? (
           <>
@@ -1812,16 +1807,6 @@ function SentCall({
   );
 }
 
-function reactionCountOf({ kind, emoji, reactors }: MessageReactionShown) {
-  return {
-    kind,
-    emoji,
-    count: reactors.length,
-    reacted: false,
-    by: reactors.map(({ name }) => name),
-  };
-}
-
 function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {
   const listed = agentOf(useListedAgent(reactor.agentId));
 
@@ -1839,6 +1824,36 @@ function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {
   return <ActorRef actor={{ ...actor, agentId: reactor.agentId }} chip />;
 }
 
+export function AgentReactions({
+  reactions,
+}: {
+  reactions: readonly MessageReactionShown[];
+}): ReactNode {
+  return (
+    <ReactionRow>
+      {reactions.map((reaction) => {
+        const counted = reactionCountOf(reaction);
+
+        return (
+          <ReactionChip
+            key={reaction.kind}
+            emoji={chatReactionEmoji(counted)}
+            count={counted.count}
+            label={chatReactionWords(counted)}
+            card={{
+              ...chatReactionCard(counted),
+              reactors: reaction.reactors.map((reactor) => (
+                <ReactorRef key={reactor.agentId} reactor={reactor} />
+              )),
+            }}
+            reacted={false}
+          />
+        );
+      })}
+    </ReactionRow>
+  );
+}
+
 export function CallReactions({
   reactions,
 }: {
@@ -1846,27 +1861,7 @@ export function CallReactions({
 }): ReactNode {
   return (
     <div className="tool-reactions mb-item-gap ml-transcript-gutter">
-      <ReactionRow>
-        {reactions.map((reaction) => {
-          const counted = reactionCountOf(reaction);
-
-          return (
-            <ReactionChip
-              key={reaction.kind}
-              emoji={chatReactionEmoji(counted)}
-              count={counted.count}
-              label={chatReactionWords(counted)}
-              card={{
-                ...chatReactionCard(counted),
-                reactors: reaction.reactors.map((reactor) => (
-                  <ReactorRef key={reactor.agentId} reactor={reactor} />
-                )),
-              }}
-              reacted={false}
-            />
-          );
-        })}
-      </ReactionRow>
+      <AgentReactions reactions={reactions} />
     </div>
   );
 }
@@ -1931,7 +1926,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
       <span
         className={`min-w-0 wrap-anywhere transition-[color] duration-(--ui-duration-quick) ease-motion-exit${done ? " text-muted-foreground" : ""}`}
       >
-        {todo.content}
+        <ReplayPrivate>{todo.content}</ReplayPrivate>
       </span>
     </li>
   );
@@ -1999,7 +1994,7 @@ function TodosDockFocus({ focus }: { focus: string | undefined }): ReactNode {
 
   return (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} truncate className="flex-1">
-      {focus}
+      <ReplayPrivate>{focus}</ReplayPrivate>
     </Text>
   );
 }
@@ -2042,7 +2037,9 @@ export function TranscriptSubagent({
       <GlyphSlot>
         <SubagentMark model={pair?.choice.model} />
       </GlyphSlot>
-      <OneLine className="subagent-job flex-1 text-foreground">{job}</OneLine>
+      <OneLine className="subagent-job flex-1 text-foreground">
+        <ReplayPrivate>{job}</ReplayPrivate>
+      </OneLine>
       {pair === undefined ? null : (
         <span className="subagent-pair shrink-0" data-subagent-pair="">
           <ModelLabel choice={pair.choice} models={pair.models} />

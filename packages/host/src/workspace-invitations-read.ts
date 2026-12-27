@@ -1,3 +1,4 @@
+import { orderedLiveParts } from "@repo/features/live-read";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import type {
   TasksWorkspaceInvitationCancelParams,
@@ -9,9 +10,9 @@ import {
 } from "@repo/features/workspace-invitation-wire";
 import {
   nextInvitationExpiry,
+  pendingInvitationsOf,
   WORKSPACE_INVITATIONS_READ,
   type WorkspaceInvitationsLiveAnswer,
-  workspaceInvitationsOfLiveRows,
 } from "@repo/features/workspace-live";
 import {
   type EntityPool,
@@ -25,7 +26,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { Effect, Equal, MutableHashMap, Option, Schema, type Scope } from "effect";
+import { Effect, Equal, Option, Schema, type Scope } from "effect";
 import {
   type AppWorkspaceInvitation,
   type AppWorkspaceInvitations,
@@ -39,6 +40,7 @@ import {
   type HeldAnswers,
   type HeldSlice,
   heldSlice,
+  standings,
 } from "./live-collection.js";
 import { firstRead, followTakingRows, type LiveFailure, restarting } from "./live-follow.js";
 
@@ -139,7 +141,7 @@ function followInvitations(
         const rows = { invitations: invitations.rows() };
 
         const pending = sendingMarked(
-          workspaceInvitationsOfLiveRows(rows, origin, now),
+          pendingInvitationsOf(orderedLiveParts(WORKSPACE_INVITATIONS_READ, rows), origin, now),
           rows.invitations,
         );
 
@@ -212,18 +214,7 @@ export function workspaceInvitationsReads(
   dependencies: WorkspaceInvitationsDependencies,
 ): Effect.Effect<WorkspaceInvitationsReads, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const standing = MutableHashMap.empty<string, CarriedWaits<PooledInvitation>>();
-
-    const stand = (workspaceId: string) => (waits: CarriedWaits<PooledInvitation>) =>
-      Effect.acquireRelease(
-        Effect.sync(() => MutableHashMap.set(standing, workspaceId, waits)),
-        () =>
-          Effect.sync(() => {
-            if (Option.getOrUndefined(MutableHashMap.get(standing, workspaceId)) === waits) {
-              MutableHashMap.remove(standing, workspaceId);
-            }
-          }),
-      );
+    const standing = standings<CarriedWaits<PooledInvitation>>();
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_INVITATIONS, string>({
       kept: ephemeral(NOT_KEPT.POOL),
@@ -235,13 +226,13 @@ export function workspaceInvitationsReads(
         followInvitations(workspaceId, answers, {
           seal: dependencies.seal,
           pool: dependencies.pool,
-          stand: stand(workspaceId),
+          stand: standing.stand(workspaceId),
         }),
     });
 
     const carried = (workspaceId: string, until: (rows: readonly PooledInvitation[]) => boolean) =>
       Effect.suspend(() => {
-        const waits = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
+        const waits = standing.get(workspaceId);
 
         return waits === undefined ? Effect.void : waits.carried(until);
       });

@@ -14,10 +14,9 @@ import {
   type ManagerChatSending,
   type ManagerChatUnsendParams,
 } from "@repo/features/agent-view";
-import { composerDraftClearSchema } from "@repo/features/composer-draft-clear";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
@@ -65,20 +64,18 @@ import {
   NO_KEYS_HELD,
 } from "./app-state.js";
 import {
-  type HeldKept,
+  type HeldKeeping,
+  type HeldKeptNested,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptNested,
   NOT_STORED,
 } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
-import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushedFailure, pushLive } from "./live-push.js";
-
-interface ChatUnanswered {
-  readonly failure: string;
-  readonly cause?: FailureFacts;
-}
+import type { SealedRead } from "./live-follow.js";
+import { accountSeal, olderRefused, pushLive, signedOutGone } from "./live-push.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 
 type ChatPart = "messages";
 
@@ -97,7 +94,7 @@ export interface ManagerChatFollowDependencies {
     page: ManagerChatPageAsked,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  ) => Effect.Effect<ChatSealed | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly now: () => number;
@@ -107,14 +104,14 @@ export interface ManagerChatFollowDependencies {
     thread: ManagerChatThreadAsked,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  ) => Effect.Effect<ChatSealed | LiveReadUnanswered>;
   readonly tellThreads?: (held: AppManagerChatThreads) => void;
   readonly sealPins?: (
     agentId: string,
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  ) => Effect.Effect<ChatSealed | LiveReadUnanswered>;
   readonly tellPins?: (held: AppHeldById<AppManagerChatPins>) => void;
 }
 
@@ -171,7 +168,6 @@ const keptSendSchema = Schema.Struct({
     text: Schema.String,
     sentAt: Schema.Number,
     threadRoot: Schema.optionalKey(Schema.String),
-    clearsDraft: Schema.optionalKey(composerDraftClearSchema),
     refused: agentChatSendAnswerViewSchema,
   }),
 });
@@ -199,15 +195,7 @@ const SENDING: OverlayKind<AppManagerChat, ManagerChatSending> = {
 };
 
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
-  const {
-    clientKey,
-    text,
-    sentAt,
-    threadRoot,
-    attachments,
-    clearsDraft,
-    refused = UNSENT,
-  } = message;
+  const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
 
   if (attachments !== undefined && attachments.length > 0) return undefined;
 
@@ -218,7 +206,6 @@ function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | un
       text,
       sentAt,
       ...(threadRoot === undefined ? undefined : { threadRoot }),
-      ...(clearsDraft === undefined ? undefined : { clearsDraft }),
       refused,
     },
   };
@@ -228,13 +215,6 @@ function sendOfKept(kept: KeptSend, sentBy: string): [string, ManagerChatSending
   const { agentId, refused, ...message } = kept.managerChat;
 
   return "failure" in refused ? [agentId, { ...message, sentBy, refused }] : undefined;
-}
-
-function sealedOrGone(
-  sealed: ChatSealed | ChatUnanswered,
-  stands: boolean,
-): ChatSealed | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
 const KEPT_CHATS = 40;
@@ -283,9 +263,9 @@ function keptRun(
 }
 
 function keptChats(
-  store: HeldKeptStore,
+  store: HeldKeptStore | undefined,
   drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
-): HeldKept<string, AppManagerChat> {
+): HeldKeeping<string, AppManagerChat> {
   const run = keptHeld(store, {
     read: "managerChatRun",
     version: 2,
@@ -296,6 +276,8 @@ function keptChats(
     keptOf: (chat: AppManagerChat) => keptPage(chat, KEPT_OLDER_CHARACTERS),
     rowsOf: (page): ManagerChatPageView => page,
   });
+
+  if ("ephemeral" in run) return run;
 
   return {
     ...run,
@@ -497,20 +479,16 @@ function followChat(
     chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
   ) => AppManagerChat,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
-
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
-            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal: accountSeal(dependencies, (userId, poll, after) =>
+      Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
+        refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return sealedOrGone(sealed, stands());
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        return sealed;
+      }),
+    ),
     rows: MANAGER_CHAT_READ.rows,
     decode: pageOfRows,
     publish: (page, cause) =>
@@ -554,23 +532,23 @@ function followThread(
   answers: HeldAnswers<AppManagerChatThread>,
   landed: (page: ManagerChatThreadView) => void,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   const seal = dependencies.sealThread;
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined && seal !== undefined
-        ? Effect.map(
-            seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
-            (sealed) => {
-              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal:
+      seal === undefined
+        ? signedOutGone
+        : accountSeal(dependencies, (userId, poll, after) =>
+            Effect.map(
+              seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
+              (sealed) => {
+                refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-              return sealedOrGone(sealed, stands());
-            },
-          )
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+                return sealed;
+              },
+            ),
+          ),
     rows: MANAGER_CHAT_THREAD_READ.rows,
     decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
     publish: (page, cause) =>
@@ -594,20 +572,20 @@ function followPins(
   agentId: string,
   answers: HeldAnswers<AppManagerChatPins>,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   const seal = dependencies.sealPins;
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined && seal !== undefined
-        ? Effect.map(seal(agentId, userId, poll, after), (sealed) => {
-            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal:
+      seal === undefined
+        ? signedOutGone
+        : accountSeal(dependencies, (userId, poll, after) =>
+            Effect.map(seal(agentId, userId, poll, after), (sealed) => {
+              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return sealedOrGone(sealed, stands());
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+              return sealed;
+            }),
+          ),
     rows: MANAGER_CHAT_PINS_READ.rows,
     decode: (rows) =>
       Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
@@ -630,7 +608,9 @@ function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThre
   return threadOf(kept, thread.root, undefined, thread.asks);
 }
 
-function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
+function keptThreads(
+  store: HeldKeptStore,
+): HeldKeptNested<ManagerChatThreadKey, AppManagerChatThread> {
   const nested = keptNested(store, {
     read: "managerChatThreadRun",
     version: 2,
@@ -649,16 +629,14 @@ function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppMa
   };
 }
 
-function keptPins(store: HeldKeptStore): HeldKept<string, AppManagerChatPins> {
-  return keptHeld(store, {
+function keptPins(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerChatPins> {
+  return keptAsIs(store, {
     read: "managerChatPins",
     version: 1,
     entries: KEPT_CHATS,
     characters: KEPT_RUN_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: managerThreadsPageViewSchema,
-    keptOf: (pins: AppManagerChatPins) => pins,
-    rowsOf: (kept): AppManagerChatPins => kept,
   });
 }
 
@@ -692,16 +670,8 @@ export function heldManagerChats(
       chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
     ): AppManagerChat => {
       sendsLanded(agentId, chat);
-      const { messages, before, gaps, asks } = chat;
 
-      const page = {
-        messages,
-        ...(before === undefined ? undefined : { before }),
-        ...(gaps === undefined || gaps.length === 0 ? undefined : { gaps }),
-        ...(asks === undefined ? undefined : { asks }),
-      };
-
-      return SENDING.lay(page, changesOn(sendings, agentId));
+      return SENDING.lay(heldPart(chat), changesOn(sendings, agentId));
     };
 
     const failuresNoted = (
@@ -741,7 +711,7 @@ export function heldManagerChats(
         followChat(dependencies, agentId, failuresNoted(agentId, answers), drawn),
       tell: dependencies.tell,
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn),
+      kept: keptChats(dependencies.held, drawn),
     });
 
     const redraw = (agentId: string) => {
@@ -759,6 +729,9 @@ export function heldManagerChats(
 
     const threadRoots = new Map<string, Set<string>>();
 
+    const threadsKept =
+      dependencies.held === undefined ? undefined : keptThreads(dependencies.held);
+
     const threads = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_THREAD, ManagerChatThreadKey>({
       empty: NO_KEYS_HELD,
       path: ({ agentId, root }) => [agentId, root],
@@ -770,7 +743,8 @@ export function heldManagerChats(
       },
       tell: (held) => dependencies.tellThreads?.(held),
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      keptFails: true,
+      kept: threadsKept ?? NOT_STORED,
     });
 
     const pins = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_PINS, string>({
@@ -780,7 +754,7 @@ export function heldManagerChats(
       follow: (agentId, answers) => followPins(dependencies, agentId, answers),
       tell: (held) => dependencies.tellPins?.(held),
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptPins(dependencies.held),
+      kept: keptPins(dependencies.held),
     });
 
     const pinsLaid = (
@@ -831,14 +805,7 @@ export function heldManagerChats(
           return { failure: AGENT_CALL_FAILURE.UNANSWERED };
         }
 
-        if ("failure" in sealed) {
-          return {
-            failure:
-              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
-                ? AGENT_CALL_FAILURE.NOT_FOUND
-                : AGENT_CALL_FAILURE.UNANSWERED,
-          };
-        }
+        if ("failure" in sealed) return olderRefused(sealed.failure);
 
         const rows = rowsAnswered(sealed);
 
@@ -886,14 +853,7 @@ export function heldManagerChats(
 
         const sealed = yield* dependencies.seal({ agentId, userId, before }, true);
 
-        if ("failure" in sealed) {
-          return {
-            failure:
-              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
-                ? AGENT_CALL_FAILURE.NOT_FOUND
-                : AGENT_CALL_FAILURE.UNANSWERED,
-          };
-        }
+        if ("failure" in sealed) return olderRefused(sealed.failure);
 
         const rows = rowsAnswered(sealed);
         const page = rows === undefined ? Option.none() : pageOfRows(rows);
@@ -925,7 +885,7 @@ export function heldManagerChats(
       (send: ChatSend): ChatSend =>
       (params) =>
         Effect.gen(function* () {
-          const { agentId, clientKey, text, attachments, threadRoot, clearsDraft } = params;
+          const { agentId, clientKey, text, attachments, threadRoot } = params;
           const sentBy = dependencies.accountId();
 
           const message: ManagerChatSending = {
@@ -933,7 +893,6 @@ export function heldManagerChats(
             text,
             ...(attachments === undefined ? undefined : { attachments }),
             ...(threadRoot === undefined ? undefined : { threadRoot }),
-            ...(clearsDraft === undefined ? undefined : { clearsDraft }),
             sentAt: dependencies.now(),
             ...(sentBy === undefined ? undefined : { sentBy }),
           };
@@ -1075,14 +1034,35 @@ export function heldManagerChats(
           ),
           pins.end,
         ),
-        slice.end,
+        Effect.andThen(
+          slice.end,
+          Effect.sync(() => {
+            answeredReads.clear();
+            failedReads.clear();
+          }),
+        ),
       ),
     );
+
+    const forget = Effect.fnUntraced(function* (agentId: string) {
+      yield* slice.forget(agentId);
+      yield* pins.forget(agentId);
+
+      for (const root of threadRoots.get(agentId) ?? []) {
+        yield* threads.forget(new ManagerChatThreadKey({ agentId, root }));
+      }
+
+      if (threadsKept !== undefined) yield* threadsKept.forgetOuter(agentId);
+
+      threadRoots.delete(agentId);
+      answeredReads.delete(agentId);
+      failedReads.delete(agentId);
+    });
 
     return {
       ...slice,
       open: Effect.andThen(slice.open, Effect.andThen(threads.open, pins.open)),
-      forget: (agentId) => Effect.andThen(slice.forget(agentId), pins.forget(agentId)),
+      forget,
       end,
       threads: { ...threads, older: threadOlder },
       pins,

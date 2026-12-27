@@ -50,7 +50,7 @@ function edge(column: HTMLElement, selector: string, side: "left" | "right"): nu
   );
 }
 
-const connect = h(Button, { variant: BUTTON_VARIANT.OUTLINE, children: "Connect Cursor" });
+const connect = h(Button, { variant: BUTTON_VARIANT.OUTLINE, children: "Connect Grok Build" });
 
 test.each([
   ["on one line", "Failed: your API key was refused or cannot be read", COLUMN_WIDTH],
@@ -76,7 +76,7 @@ test("every bar over the composer starts its glyph and ends its action on the sa
       look: BANNER_LOOK.INSET,
       glyph: h(GLYPH.OFFLINE),
       actions: connect,
-      children: "Connect Cursor to run this model",
+      children: "Connect Grok Build to run this model",
     }),
   };
 

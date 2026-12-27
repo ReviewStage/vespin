@@ -10,9 +10,9 @@ import {
   settingRowsForPage,
   snapshotAccountPreferences,
 } from "./schema-access.js";
+import { seenIdsFrom, seenIdsWith } from "./seen-ids.js";
 import { SOUND_WHEN, type SoundWhen } from "./sound-when.js";
 import { settingsView } from "./testing.js";
-import { tipsSeenFrom, tipsSeenWith } from "./tips.js";
 
 test("nothing a setting says about itself names a credential or its shape", () => {
   const forbidden = [/sk-/i, /_API_KEY/, /secret/i, /token/i, /password/i];
@@ -29,12 +29,12 @@ test("nothing a setting says about itself names a credential or its shape", () =
 });
 
 test("a tip dismissed on one device stays dismissed after another device's settings merge in", () => {
-  const thisDevice = { tipsSeen: tipsSeenWith(undefined, "tip-on-this-device") };
-  const otherDevice = { tipsSeen: tipsSeenWith(undefined, "tip-on-other-device") };
+  const thisDevice = { tipsSeen: seenIdsWith(undefined, "tip-on-this-device") };
+  const otherDevice = { tipsSeen: seenIdsWith(undefined, "tip-on-other-device") };
 
-  const merged = snapshotAccountPreferences(otherDevice, true, thisDevice);
+  const merged = snapshotAccountPreferences(otherDevice, thisDevice);
 
-  expect(tipsSeenFrom(merged.tipsSeen)).toEqual(["tip-on-other-device", "tip-on-this-device"]);
+  expect(seenIdsFrom(merged.tipsSeen)).toEqual(["tip-on-other-device", "tip-on-this-device"]);
 });
 
 test("the Sounds switch reads either sound value as on, and turning it on plays in the background", () => {

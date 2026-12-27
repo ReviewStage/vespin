@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   moveDescriptionCommentAnchors,
   type ReportedAnchors,
@@ -141,7 +142,8 @@ interface DescriptionConflict {
 }
 
 function savedUnderLock<T extends TextTaken, F>(
-  binding: DescriptionBinding,
+  db: MemberDatabase,
+  taskId: string,
   writer: DescriptionWriter,
   take: (
     stored: StoredTask,
@@ -153,7 +155,7 @@ function savedUnderLock<T extends TextTaken, F>(
     StoreFailure,
     DatabaseServices
   > {
-    const stored = yield* readTaskForUpdate(binding.userId, binding.taskId);
+    const stored = yield* readTaskForUpdate(db, taskId);
 
     if (Option.isNone(stored)) return NO_TASK_RESULT;
     const now = yield* Clock.currentTimeMillis;
@@ -170,26 +172,26 @@ function savedUnderLock<T extends TextTaken, F>(
 
     if (moved) {
       txid = yield* recordRevision({
-        taskId: binding.taskId,
+        taskId,
         writer,
-        userId: binding.userId,
+        userId: db.userId,
         before,
         after,
         changes: taken.changes,
         savedBefore: stored.value.saved
           ? Option.some(new Date(stored.value.task.updatedAt))
           : Option.none(),
-        viaClientId: yield* viaClientOf(binding.userId),
+        viaClientId: yield* viaClientOf(db.userId),
       });
     }
 
     if (moved || taken.anchors !== undefined) {
-      yield* moveDescriptionCommentAnchors(binding.taskId, before, after, taken.anchors);
+      yield* moveDescriptionCommentAnchors(taskId, before, after, taken.anchors);
     }
 
     const saved = yield* saveDescriptionText(
-      binding.userId,
-      binding.taskId,
+      db,
+      taskId,
       after,
       taken.agentEdits === undefined ? {} : { agentEdits: taken.agentEdits },
     );
@@ -200,7 +202,7 @@ function savedUnderLock<T extends TextTaken, F>(
       const workspaceId = saved.value.workspaceId;
       yield* recordServerEvent(
         SERVER_EVENT.DESCRIPTION_EDIT,
-        { userId: binding.userId, workspaceId },
+        { userId: db.userId, workspaceId },
         {},
       );
     }
@@ -262,7 +264,9 @@ export function saveNotes(
     });
 
   const saved = Effect.map(
-    savedUnderLock(binding, writer, take),
+    Effect.flatMap(memberDb(binding.userId), (db) =>
+      savedUnderLock(db, binding.taskId, writer, take),
+    ),
     (result): DescriptionSaveResult => {
       if (result.status !== DESCRIPTION_SAVE_STATUS.SAVED) return result;
       const { task } = result;
@@ -337,7 +341,8 @@ function takeDocumentEdit(
 }
 
 export function saveDeveloperEdit(
-  binding: DescriptionBinding,
+  db: MemberDatabase,
+  taskId: string,
   edit: DescriptionEditRequest,
 ): Effect.Effect<DescriptionEditSaveResult, never, DatabaseServices> {
   const take = (stored: StoredTask) =>
@@ -346,7 +351,7 @@ export function saveDeveloperEdit(
     );
 
   const saved = Effect.map(
-    savedUnderLock(binding, DEVELOPER, take),
+    savedUnderLock(db, taskId, DEVELOPER, take),
     (result): DescriptionEditSaveResult =>
       result.status === DESCRIPTION_SAVE_STATUS.SAVED
         ? { status: DESCRIPTION_SAVE_STATUS.SAVED, task: result.task, txid: result.txid }
@@ -365,7 +370,8 @@ export type TaskRestoreResult =
   | DescriptionNotSaved;
 
 export function restoreRevision(
-  binding: DescriptionBinding,
+  db: MemberDatabase,
+  taskId: string,
   seq: number,
 ): Effect.Effect<TaskRestoreResult, never, DatabaseServices> {
   const restored = Effect.gen(function* (): Effect.fn.Return<
@@ -373,7 +379,7 @@ export function restoreRevision(
     StoreFailure,
     DatabaseServices
   > {
-    const content = yield* readRevisionContent(binding.userId, binding.taskId, seq);
+    const content = yield* readRevisionContent(db, taskId, seq);
 
     if (Option.isNone(content)) {
       return {
@@ -390,7 +396,8 @@ export function restoreRevision(
       );
 
     const saved = yield* savedUnderLock(
-      binding,
+      db,
+      taskId,
       { actor: DESCRIPTION_ACTOR.DEVELOPER, restoredFrom: seq },
       take,
     );

@@ -1,6 +1,5 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import type { InboxItemHome } from "@repo/features/inbox-wire";
@@ -72,7 +71,7 @@ import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { listedInboxChoice } from "../inbox-choice.js";
 import { keptItemHome, useInboxRoute } from "../inbox-route.js";
-import { heldTaskQuery, historyRetryMutation } from "../live-reads.js";
+import { heldTaskQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -126,6 +125,7 @@ import {
 } from "./cloud-browser-tabs.js";
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
+import { dictationKeywords } from "./dictation-keywords.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
 import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
 import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
@@ -254,6 +254,23 @@ function stepOf(workspace: Pick<Workspace, "id" | "slug">): string {
   return workspace.slug ?? workspace.id;
 }
 
+function usePlaceElsewhere(
+  listing: { readonly workspaces: readonly Workspace[]; readonly listed: Workspace | undefined },
+  standingIn: string | undefined,
+  onElsewhere: (listedStep: string) => void,
+): void {
+  const { workspaces, listed } = listing;
+
+  const standing =
+    standingIn === undefined ? undefined : workspaceOfSlug(workspaces, standingIn)?.id;
+
+  const elsewhere = listed !== undefined && standing !== undefined && standing !== listed.id;
+  const listedStep = listed === undefined ? undefined : stepOf(listed);
+  useEffect(() => {
+    if (elsewhere && listedStep !== undefined) onElsewhere(listedStep);
+  }, [elsewhere, listedStep, onElsewhere]);
+}
+
 export interface TasksControl {
   page: TasksPage;
   shown: boolean;
@@ -337,7 +354,6 @@ export interface TasksControl {
   onReopenClosedTab: (() => void) | undefined;
   openMenu: TaskOpenMenu | undefined;
   onCloseMenu: () => void;
-  onChangeRepository: (taskId: string) => void;
   onAddRelation: (taskId: string, kind: TaskRelationKind) => void;
   onMoveTask: (
     taskId: string,
@@ -645,68 +661,16 @@ export function useTasksTab(input: {
     listedSlug: () => (listedWorkspace === undefined ? undefined : stepOf(listedWorkspace)),
   });
 
-  const personWorkspace =
-    routedPerson.workspace === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedPerson.workspace)?.id;
-
-  const personElsewhere =
-    routedPerson.userId !== undefined &&
-    listedWorkspace !== undefined &&
-    personWorkspace !== undefined &&
-    personWorkspace !== listedWorkspace.id;
-
-  const closePerson = routedPerson.onClose;
-  useEffect(() => {
-    if (personElsewhere) closePerson();
-  }, [personElsewhere, closePerson]);
-
-  const boardWorkspace =
-    routedBoard.standingIn === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedBoard.standingIn)?.id;
-
-  const boardElsewhere =
-    routedBoard.open &&
-    listedWorkspace !== undefined &&
-    boardWorkspace !== undefined &&
-    boardWorkspace !== listedWorkspace.id;
-
   const listedStep = listedWorkspace === undefined ? undefined : stepOf(listedWorkspace);
-  const turnBoard = routedBoard.onTurn;
-  useEffect(() => {
-    if (boardElsewhere && listedStep !== undefined) turnBoard(listedStep);
-  }, [boardElsewhere, listedStep, turnBoard]);
+  const { onTurn: turnBoard } = routedBoard;
+  const { onTurn: turnAutomations } = routedAutomations;
+  const { onTurn: turnInbox } = routedInbox;
+  const listing = { workspaces: viewed.workspaces, listed: listedWorkspace };
+  usePlaceElsewhere(listing, routedPerson.workspace, routedPerson.onClose);
+  usePlaceElsewhere(listing, routedBoard.standingIn, turnBoard);
+  usePlaceElsewhere(listing, routedAutomations.standingIn, turnAutomations);
+  usePlaceElsewhere(listing, routedInbox.standingIn, turnInbox);
 
-  const automationsWorkspace =
-    routedAutomations.standingIn === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedAutomations.standingIn)?.id;
-
-  const automationsElsewhere =
-    listedWorkspace !== undefined &&
-    automationsWorkspace !== undefined &&
-    automationsWorkspace !== listedWorkspace.id;
-
-  const turnAutomations = routedAutomations.onTurn;
-  useEffect(() => {
-    if (automationsElsewhere && listedStep !== undefined) turnAutomations(listedStep);
-  }, [automationsElsewhere, listedStep, turnAutomations]);
-
-  const inboxWorkspace =
-    routedInbox.standingIn === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedInbox.standingIn)?.id;
-
-  const inboxElsewhere =
-    listedWorkspace !== undefined &&
-    inboxWorkspace !== undefined &&
-    inboxWorkspace !== listedWorkspace.id;
-
-  const turnInbox = routedInbox.onTurn;
-  useEffect(() => {
-    if (inboxElsewhere && listedStep !== undefined) turnInbox(listedStep);
-  }, [inboxElsewhere, listedStep, turnInbox]);
   const agentsCarried = viewed.listed === true;
   const inboxWaiting = useInboxWaitingTasks();
   const signedIn = fixture !== undefined || input.signedIn;
@@ -1605,7 +1569,6 @@ export function useTasksTab(input: {
 
         if (quiet !== true) {
           toast({
-            replayUnmasked: true,
             words: MOVE_REFUSED_NOTE,
             tone: STATUS_TONE.DANGER,
             failure: {
@@ -1643,20 +1606,14 @@ export function useTasksTab(input: {
   const historyRead = useHistoryRows(historyShown ? historyTaskId : undefined);
   useHistoryOpenSpan(historyTaskId, historyShown, historyRead);
 
-  const { mutate: retryHistory } = useMutationCalls(historyRetryMutation());
-
-  const onRetryHistory = useCallback(() => {
-    if (historyTaskId !== undefined) retryHistory({ taskId: historyTaskId });
-  }, [retryHistory, historyTaskId]);
-
   const heldHistory = useMemo(
     () => ({
       rows: historyRead.rows,
       failed: historyRead.failed,
       pageable: historyRead.pageable,
-      onRetry: onRetryHistory,
+      onRetry: historyRead.retry,
     }),
-    [historyRead.rows, historyRead.failed, historyRead.pageable, onRetryHistory],
+    [historyRead.rows, historyRead.failed, historyRead.pageable, historyRead.retry],
   );
 
   const history = useDescriptionHistory({

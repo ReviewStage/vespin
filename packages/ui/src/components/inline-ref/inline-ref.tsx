@@ -564,7 +564,7 @@ function InlineRefRoot({
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
   const rootRef = useLineAside(asided, ownRef);
   const drag = useDragGuard();
-  const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
+  const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })} ${REPLAY_PRIVATE}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
 
   const words =
@@ -572,7 +572,7 @@ function InlineRefRoot({
       <MarkedWords words={label} mark={mark} />
     ) : (
       <>
-        <span className={heardOnly}>{label}</span>
+        <span className={`${heardOnly} ${REPLAY_PRIVATE}`}>{label}</span>
         <span inert aria-hidden="true">
           <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
         </span>
@@ -593,7 +593,7 @@ function InlineRefRoot({
         </span>
       )}
       {labelHidden ? (
-        <span className={heardOnly}>{label}</span>
+        <span className={`${heardOnly} ${REPLAY_PRIVATE}`}>{label}</span>
       ) : fit === INLINE_REF_FIT.LINE && name !== INLINE_REF_NAME.PATH ? (
         <ClippedLine
           className={labelClassName}

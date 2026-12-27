@@ -1,13 +1,9 @@
-import {
-  type KeyRing,
-  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
-  parseKeyRing,
-} from "@repo/database/models/provider-key-seal";
+import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimPlanUsageAsk, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
 import {
   namedLimitResetsAt,
   PROVIDER_KEY_KIND,
-  readsPlanUsage,
+  stopsAtUsage,
 } from "@repo/features/provider-key-wire";
 import { DateTime, Deferred, Duration, Effect, Exit, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -31,9 +27,12 @@ const readPastAnswer = <E, R>(read: Effect.Effect<void, E, R>) =>
     return ended;
   });
 
-export const readWithinWait = <E, R>(read: Effect.Effect<void, E, R>) =>
+export const readWithinWait = <E, R>(
+  read: Effect.Effect<void, E, R>,
+  wait: Duration.Duration = PLAN_USAGE_WAIT,
+) =>
   Effect.flatMap(readPastAnswer(read), (ended) =>
-    Effect.asVoid(Effect.timeoutOption(Deferred.await(ended), PLAN_USAGE_WAIT)),
+    Effect.asVoid(Effect.timeoutOption(Deferred.await(ended), wait)),
   );
 
 function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing) {
@@ -51,7 +50,7 @@ const staleSince = (row: ProviderKeyRow, since: Date): boolean =>
   [row.usageHeardAt, row.usageAskedAt].every((at) => at === null || at <= since);
 
 export const usageDue = (row: ProviderKeyRow, now: number): boolean =>
-  readsPlanUsage(row.kind) &&
+  stopsAtUsage(row.kind) &&
   namedLimitResetsAt(row, now) === undefined &&
   staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
 
@@ -59,17 +58,9 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
   Effect.gen(function* () {
     const environment = Option.getOrUndefined(yield* Effect.serviceOption(HostedEnvironment));
     const keys = environment?.providerKeyEncryptionKeys;
-
-    if (keys === undefined) return false;
     const parsed = parseKeyRing(keys);
 
-    if (Result.isFailure(parsed)) {
-      yield* Effect.logError(
-        `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${parsed.failure}`,
-      );
-
-      return false;
-    }
+    if (Result.isFailure(parsed)) return false;
 
     const ring = parsed.success;
     const now = yield* DateTime.nowAsDate;

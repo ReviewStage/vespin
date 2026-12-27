@@ -1,11 +1,7 @@
-import {
-  SERVER_ROW,
-  type ServerRow,
-  searchServers,
-  serverGroups,
-} from "@repo/features/agent-servers-model";
+import { foundProviderGroups } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { loadingWords } from "@repo/features/words";
 import {
   ConnectionRow,
@@ -21,11 +17,8 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  opensPage,
-  rowLines,
-  useIntegrations,
-} from "../../../integrations/use-integrations-page.js";
+import { appWords } from "../../../integrations/integration-lines.js";
+import { useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -34,50 +27,14 @@ const READING = loadingWords("the integrations");
 
 const INTEGRATIONS_SYMBOL = GLYPH.PLUG;
 
-const CONNECTS: ReadonlySet<ServerRow["kind"]> = new Set([
-  SERVER_ROW.CONNECT,
-  SERVER_ROW.RECONNECT,
-  SERVER_ROW.TRY_AGAIN,
-]);
-
-function IntegrationRow({
-  row,
-  page,
-}: {
-  readonly row: ServerRow;
-  readonly page: ReturnType<typeof useIntegrations>["page"];
-}) {
-  const act = page.actOf(row);
-  const lines = rowLines(row, page.refusals.get(row.connection));
-  const mark = INTEGRATION_MARK_ASSET[row.provider];
-
-  if (act !== undefined && CONNECTS.has(row.kind)) {
-    return (
-      <ConnectionRow
-        name={row.name}
-        mark={mark}
-        lines={lines}
-        goes={PUSH_ROW_GOES.OUT}
-        onOpen={() => {
-          if (!act.disabled) act.onPress();
-        }}
-      />
-    );
-  }
-
-  return (
-    <ConnectionRow name={row.name} mark={mark} lines={lines} act={act} menu={page.menuOf(row)} />
-  );
-}
-
 export default function IntegrationsScreen() {
   const router = useRouter();
   const { statuses, page, rows } = useIntegrations();
   const [query, setQuery] = useState("");
-  const found = searchServers(rows, query);
+  const found = foundProviderGroups(rows, query);
 
-  const open = (connection: string) =>
-    router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
+  const open = (provider: IntegrationProvider) =>
+    router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
 
   const request = {
     label: CONNECTION_REQUEST_WORDS.OPEN,
@@ -114,21 +71,25 @@ export default function IntegrationsScreen() {
       />
     ) : (
       <SettingsForm>
-        {serverGroups(found).map((group) => (
-          <ListSection key={group.heading ?? ""} title={group.heading} count={group.rows.length}>
-            {group.rows.map((row) =>
-              opensPage(row, statuses) ? (
+        {found.map((group) => (
+          <ListSection
+            key={group.heading ?? ""}
+            title={group.heading}
+            count={group.providers.length}
+          >
+            {group.providers.map((own) => {
+              const provider = own[0]?.provider;
+
+              return provider === undefined ? null : (
                 <ConnectionRow
-                  key={row.connection}
-                  name={row.name}
-                  mark={INTEGRATION_MARK_ASSET[row.provider]}
-                  lines={rowLines(row, page.refusals.get(row.connection))}
-                  onOpen={() => open(row.connection)}
+                  key={provider}
+                  name={INTEGRATION_NAME[provider]}
+                  mark={INTEGRATION_MARK_ASSET[provider]}
+                  {...appWords(own, statuses, page.refusals)}
+                  onOpen={() => open(provider)}
                 />
-              ) : (
-                <IntegrationRow key={row.connection} row={row} page={page} />
-              ),
-            )}
+              );
+            })}
           </ListSection>
         ))}
         <ListSection footer={CONNECTION_REQUEST_WORDS.LEAD}>

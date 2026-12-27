@@ -15,9 +15,9 @@ function openedRow(
   row: ProviderKeyRow,
   ring: Redacted.Redacted | undefined,
 ): Redacted.Redacted | undefined {
-  const parsed = ring === undefined ? undefined : parseKeyRing(ring);
+  const parsed = parseKeyRing(ring);
 
-  if (parsed === undefined || Result.isFailure(parsed)) return undefined;
+  if (Result.isFailure(parsed)) return undefined;
   const owner = { userId, provider: row.provider, kind: PROVIDER_KEY_KIND.API_KEY };
   const opened = openProviderKey(parsed.success, owner, row);
 

@@ -23,13 +23,8 @@ export interface WebSentry {
   readonly recordSpan: PanelSpanRecorder;
 }
 
-export interface WebSentryReports {
-  readonly reportBlankTab: (error: Error) => void;
-  readonly traceSend: SendTracer;
-  readonly reportShownFailure: ShownFailureReporter;
-  readonly recordSpan: PanelSpanRecorder;
+export interface WebSentryReports extends Omit<WebSentry, "captureException" | "reportRefusal"> {
   readonly errorReporting: Layer.Layer<never>;
-  readonly settled: Promise<void>;
 }
 
 const EARLY_REPORTS_KEPT = 20;
@@ -141,11 +136,20 @@ function listenForRefusals(say: EarlyReports<WebSentry>["say"]): void {
   });
 }
 
+function watchPageGone(): () => boolean {
+  let gone = false;
+
+  window.addEventListener("pagehide", () => (gone = true), { capture: true });
+  window.addEventListener("pageshow", () => (gone = false), { capture: true });
+
+  return () => gone;
+}
+
 export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   let standing: WebSentry | undefined;
   const started = build.dsn ? loadedSentry(build) : Promise.resolve(undefined);
 
-  const { say, settled } = reportsOnceStarted(
+  const { say } = reportsOnceStarted(
     started.then((sentry) => {
       standing = sentry;
 
@@ -155,6 +159,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   );
 
   if (build.dsn) listenForRefusals(say);
+  const pageGone = watchPageGone();
 
   return {
     reportBlankTab: (error) => say((sentry) => sentry.reportBlankTab(error)),
@@ -164,6 +169,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
       say((sentry) => sentry.recordSpan(span));
     },
     reportShownFailure: (report) => {
+      if (pageGone()) return undefined;
       let sent: ShownFailureSent | undefined;
       say((sentry) => {
         sent = sentry.reportShownFailure(report);
@@ -178,6 +184,5 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
         return "";
       },
     }),
-    settled,
   };
 }

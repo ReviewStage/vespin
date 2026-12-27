@@ -11,7 +11,7 @@ import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-mo
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
+import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_VIEW,
   type ManagerView,
@@ -22,7 +22,6 @@ import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { managerShownPrivate } from "@repo/features/workspace-managers-model";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   Badge,
@@ -52,7 +51,6 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   pageTab,
@@ -97,9 +95,8 @@ import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
-import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ThreadDoneKey } from "../tasks/inbox-feed.js";
-import { asksWithRead, type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
+import { ManagerAsksProvider, useManagerAsks } from "../tasks/manager-chat-ask.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -124,13 +121,13 @@ import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
-import { type AgentsControl, placeAgents } from "../tasks/use-agents.js";
+import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
 import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectDeveloperMode, selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
+import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
@@ -197,7 +194,10 @@ function placeFound(agent: ListedAgent): AgentFound {
   return agent.taskId === null ? { agent } : { taskId: agent.taskId };
 }
 
-function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
+function useAgentFound(
+  tasks: Pick<TasksControl, "agentsCarried" | "listFailed">,
+  agentId: string,
+): AgentFound {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
   const pending = useAgentPending(agentId);
   const unlisted = listed === undefined && !pending && (tasks.agentsCarried || tasks.listFailed);
@@ -222,11 +222,10 @@ function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
 }
 
 function useOwnAgents(
-  tasks: TasksControl,
+  control: TaskAgentsControl,
   agent: ListedAgent,
   place: OwnAgentPlace,
 ): AgentsControl {
-  const control = tasks.agents;
   const { skills, keywords } = place;
 
   const pullRequest = useListedPullRequest(agent.id);
@@ -359,7 +358,7 @@ function OwnAgentHead({
   });
 
   const { rename, face } = actions;
-  const editing = rename?.editing === true;
+  const editing = rename.editing;
 
   const titleEdit: ToolbarTitleEdit | undefined = editing
     ? {
@@ -410,11 +409,10 @@ function OwnAgentHead({
       </Tooltip>
     );
 
-  const tag = managerShownPrivate(agent) ? (
-    <ReplayPrivate>
+  const tag =
+    agent.isPrivate === true ? (
       <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
-    </ReplayPrivate>
-  ) : undefined;
+    ) : undefined;
 
   return (
     <>
@@ -422,6 +420,7 @@ function OwnAgentHead({
         <Toolbar
           lead={lead}
           title={editing ? (rename.asked ?? label) : label}
+          titleReplayMasked
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
           tag={tag}
@@ -438,9 +437,10 @@ function OwnAgentHead({
           place={PHONE_PLACE}
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
+          titleReplayMasked
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
-          titleEnd={!editing && managerShownPrivate(agent) ? <PrivateLock /> : undefined}
+          titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
           end={
             <>
               {call}
@@ -552,7 +552,7 @@ function OwnAgentPage({
     repository === null ? undefined : openFile,
   );
 
-  const agents = useOwnAgents(tasks, agent, place);
+  const agents = useOwnAgents(tasks.agents, agent, place);
 
   const manager = agent.kind === AGENT_KIND.MANAGER;
 
@@ -598,7 +598,6 @@ function OwnAgentPage({
   const { inbox, threads } = useOwnAgentThreads(tasks, agents, agent.id, openThreadHere);
 
   const holder = useOwnAgentHolder(agent, agents);
-  const { open: openItems, settled: settledItems } = inbox.board;
 
   const inboxStanding = useManagerInboxStanding({
     on: manager,
@@ -617,36 +616,13 @@ function OwnAgentPage({
     if (view !== heldView || !viewKept) held.view.setState(() => view);
   }, [view, heldView, viewKept, held]);
 
-  const resolveAsk = useInboxResolver();
-
-  const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
-  const documentAsks = useAppStateSlice(selectAsks);
-
-  const asks: ManagerAsks = useMemo(
-    () => ({
-      byMessage: asksWithRead(
-        chatAsksByMessage([...openItems, ...settledItems], agent.id),
-        documentAsks,
-        inbox.sentOn,
-      ),
-      inbox,
-      agents,
-      readerId: tasks.me,
-      workspaceId: agent.workspaceId,
-      onResolve: resolveAsk,
-    }),
-    [
-      documentAsks,
-      openItems,
-      settledItems,
-      agent.id,
-      inbox,
-      agents,
-      tasks.me,
-      agent.workspaceId,
-      resolveAsk,
-    ],
-  );
+  const asks = useManagerAsks({
+    managerId: agent.id,
+    workspaceId: agent.workspaceId,
+    inbox,
+    agents,
+    readerId: tasks.me,
+  });
 
   const views = useTabViews();
   const label = agentName(agent, agents.models);

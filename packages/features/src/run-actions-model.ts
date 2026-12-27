@@ -1,10 +1,13 @@
-import { AGENT_MACHINE, type AgentMachineKind } from "./agent-wire.js";
+import { sameRepository } from "@repo/wire";
+import { AGENT_KIND, AGENT_MACHINE, type AgentKind, type AgentMachineKind } from "./agent-wire.js";
+import { repositoryLabel } from "./task-list-model.js";
 import { SANDBOX_STATE, type TerminalsAnswer } from "./terminal-wire.js";
 import {
   type RepositoryRunActions,
   RUN_ACTION_PLACE,
   type RunAction,
   type RunActionPlace,
+  runActionsIn,
 } from "./workspace-sandbox-setup-wire.js";
 
 export const RUN_ACTION_WORDS = {
@@ -21,15 +24,11 @@ export const RUN_ACTION_WORDS = {
 
 export const SHELLS_LOOK_EVERY_MS = 5_000;
 
-export function runActionsAsked(input: {
-  readonly machine: AgentMachineKind | undefined;
-  readonly repository: string | null | undefined;
+export function offersRunActions(agent: {
+  readonly kind?: AgentKind | undefined;
+  readonly repository: string | null;
 }): boolean {
-  return (
-    input.machine !== AGENT_MACHINE.DEVICE &&
-    input.repository !== null &&
-    input.repository !== undefined
-  );
+  return agent.kind !== AGENT_KIND.MANAGER || agent.repository !== null;
 }
 
 export function agentShellPlace(agent: {
@@ -41,13 +40,50 @@ export function agentShellPlace(agent: {
   return agent.machine === AGENT_MACHINE.DEVICE ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD;
 }
 
-export function repositoryRunActions(
-  lists: readonly RepositoryRunActions[] | undefined,
-  repository: string | null | undefined,
-): readonly RunAction[] {
-  const name = (repository ?? "").toLowerCase();
+export interface RunActionGroup {
+  readonly repository: string;
+  readonly own: boolean;
+  readonly label: string | undefined;
+  readonly actions: readonly [RunAction, ...RunAction[]];
+}
 
-  return lists?.find((each) => each.repository.toLowerCase() === name)?.actions ?? [];
+export function runActionsBeside(
+  lists: readonly RepositoryRunActions[] | undefined,
+  own: string | null,
+): boolean {
+  return (lists ?? []).some((each) => !sameRepository(each.repository, own));
+}
+
+export function runActionGroups(input: {
+  readonly lists: readonly RepositoryRunActions[] | undefined;
+  readonly own: string | null;
+  readonly connected: readonly string[];
+  readonly place: RunActionPlace;
+}): readonly RunActionGroup[] {
+  const { lists = [], own, connected, place } = input;
+
+  const ownLists = lists.filter((each) => sameRepository(each.repository, own));
+
+  const connectedLists = lists.filter(
+    (each) =>
+      !ownLists.includes(each) &&
+      connected.some((repository) => sameRepository(repository, each.repository)),
+  );
+
+  const groups = [...ownLists, ...connectedLists].flatMap(({ repository, actions }) => {
+    const [first, ...rest] = runActionsIn(actions, place);
+
+    return first === undefined
+      ? []
+      : [{ repository, own: sameRepository(repository, own), actions: [first, ...rest] as const }];
+  });
+
+  const ownAlone = groups.length === 1 && groups[0]?.own === true;
+
+  return groups.map((group) => ({
+    ...group,
+    label: ownAlone ? undefined : repositoryLabel(group.repository, groups),
+  }));
 }
 
 export function runningActions(shells: TerminalsAnswer | undefined): ReadonlySet<string> {

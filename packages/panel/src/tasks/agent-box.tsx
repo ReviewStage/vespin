@@ -3,13 +3,15 @@ import { offersStop, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_STATUS,
+  type AgentRuntime,
   type AgentStatus,
   type AgentSummary,
   type AgentSwitchReach,
 } from "@repo/features/agent-wire";
-import type { CatalogModel } from "@repo/features/models-wire";
-import type { Actor } from "@repo/ui/actor-model";
+import { providerOf } from "@repo/features/model-label";
+import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
 import { type ReactNode, useCallback, useMemo } from "react";
+import type { Actor } from "../actor-model.js";
 import { usePerson } from "../member-directory.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -22,11 +24,18 @@ import { type AgentModelControl, useAgentModel } from "./use-agent-model.js";
 import { useAgentServers } from "./use-agent-servers.js";
 import type { AgentsControl } from "./use-agents.js";
 
+export interface AgentSpender {
+  readonly provider: ModelProvider | undefined;
+  readonly runtime: AgentRuntime | undefined;
+  readonly manager: boolean;
+}
+
 export interface AgentBox {
   readonly agentId: string;
   readonly status: AgentStatus;
   readonly stoppable: boolean;
   readonly steers: boolean;
+  readonly spender: AgentSpender | undefined;
   readonly model: AgentModelControl | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly modelsFailed: boolean;
@@ -34,6 +43,7 @@ export interface AgentBox {
   readonly owner: Actor | undefined;
   readonly servers: AgentServersControl | undefined;
   readonly mode: AgentModeControl | undefined;
+  readonly managerMode: AgentModeControl | undefined;
   readonly onClear: (() => Promise<boolean>) | undefined;
   readonly approvalsWaiting: number;
   readonly tools: (narrow: boolean) => ReactNode;
@@ -48,6 +58,7 @@ export function threadReplyBox(box: AgentBox): AgentBox {
     stoppable: false,
     model: undefined,
     mode: undefined,
+    managerMode: undefined,
     onClear: undefined,
     servers: undefined,
     tools: NO_TOOLS,
@@ -70,7 +81,7 @@ export function useAgentBox(input: {
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
   const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
-  const permissionMode = agent?.kind === AGENT_KIND.MANAGER ? undefined : agent?.permissionMode;
+  const permissionMode = agent?.permissionMode;
 
   const switchReach = useMemo(
     () =>
@@ -85,7 +96,21 @@ export function useAgentBox(input: {
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const mode = useAgentPermissionMode({ agent, write: agents.onPermissionMode });
+  const manager = agent?.kind === AGENT_KIND.MANAGER;
+  const modelId = model?.choice.model;
+  const modelRuntime = model?.runtime;
+
+  const spender = useMemo(
+    () =>
+      modelId === undefined
+        ? undefined
+        : { provider: providerOf(modelId), runtime: modelRuntime, manager },
+    [modelId, modelRuntime, manager],
+  );
+
+  const permissions = useAgentPermissionMode({ agent, write: agents.onPermissionMode });
+  const mode = manager ? undefined : permissions;
+  const managerMode = manager ? permissions : undefined;
 
   const servers = useSteadyDoors(
     useAgentServers({
@@ -136,6 +161,7 @@ export function useAgentBox(input: {
       status,
       stoppable,
       steers,
+      spender,
       model,
       models,
       modelsFailed: agents.modelsFailed,
@@ -143,6 +169,7 @@ export function useAgentBox(input: {
       owner,
       servers: shownServers,
       mode,
+      managerMode,
       onClear,
       approvalsWaiting,
       tools,
@@ -153,6 +180,7 @@ export function useAgentBox(input: {
       status,
       stoppable,
       steers,
+      spender,
       model,
       models,
       agents.modelsFailed,
@@ -160,6 +188,7 @@ export function useAgentBox(input: {
       owner,
       shownServers,
       mode,
+      managerMode,
       onClear,
       approvalsWaiting,
       tools,

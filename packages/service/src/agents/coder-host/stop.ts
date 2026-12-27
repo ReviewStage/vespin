@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentBootsOf, pauseQueueForStop } from "@repo/database/models/agent-boot-store";
 import {
@@ -15,13 +16,13 @@ import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { TaskStandingAgent } from "@repo/database/models/task-store";
+import { turnUnstarted } from "@repo/database/models/turn-standing";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
@@ -93,25 +94,25 @@ export const standingsOf = (
 ) => hostedStoreOrUnavailable(standingsReached(conversationIds, booting));
 
 export const continuedByOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentIds: readonly string[],
 ): Effect.fn.Return<
   (agentId: string) => readonly AgentStartedFromIt[],
   HostedRefusal,
   DatabaseServices
 > {
-  const continued = yield* hostedStoreOrUnavailable(continuationsOf(userId, agentIds));
+  const continued = yield* hostedStoreOrUnavailable(continuationsOf(db, agentIds));
 
   return (agentId) => continued.get(agentId) ?? [];
 });
 
 export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
 ): Effect.fn.Return<AgentSummary, HostedRefusal, DatabaseServices> {
   const standing = yield* standingsOf([agent.conversationId], [agent]);
   const names = yield* hostedStoreOrUnavailable(readAccountNames(summaryAccounts(agent)));
-  const continuedBy = yield* continuedByOf(userId, [agent.id]);
+  const continuedBy = yield* continuedByOf(db, [agent.id]);
   const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
 
   return agentSummary(
@@ -136,7 +137,7 @@ function stoppable(turn: AgentLatestTurn | undefined): turn is AgentLatestTurn {
   return (
     turn !== undefined &&
     RUNNING_TURN_STATUSES.has(turn.status) &&
-    (turn.runtimeTurnId !== null || turn.status === TURN_STATUS.QUEUED) &&
+    (turn.runtimeTurnId !== null || turnUnstarted(turn)) &&
     turn.cancelRequestedAt === null
   );
 }

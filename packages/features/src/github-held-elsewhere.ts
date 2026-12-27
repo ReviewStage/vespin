@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "./product-name.js";
 import { andList } from "./words.js";
 import { managesWorkspace } from "./workspace-role.js";
 import type { Workspace, WorkspaceGithubInstallation } from "./workspace-wire.js";
@@ -14,7 +15,10 @@ export const GITHUB_HELD_WORDS = {
 } as const;
 
 export const GITHUB_APPROVAL_WORDS = {
-  WAITING: "Waiting for GitHub admin approval",
+  WAITING: "Pending admin approval",
+  EXPLANATION: `A GitHub organization owner needs to approve the ${PRODUCT_NAME} app before repositories appear.`,
+  CHECK: "Check approval",
+  CHOOSE_ANOTHER: "Choose another account",
   REQUESTED: "GitHub approval requested",
   CONNECT: "Connect once approved.",
   CONNECT_OR_ANOTHER: "Connect once approved, or choose another account.",
@@ -44,6 +48,13 @@ export function githubApprovalPending(
     workspace.githubApprovalRequestedAt !== undefined &&
     activeGitHubAccounts(workspace).length === 0
   );
+}
+
+export function githubApprovalLine(workspace: Workspace): string | undefined {
+  if (!githubApprovalPending(workspace)) return undefined;
+  const { REQUESTED, CONNECT } = GITHUB_APPROVAL_WORDS;
+
+  return managesWorkspace(workspace) ? `${REQUESTED}. ${CONNECT}` : REQUESTED;
 }
 
 export function githubHeldElsewhere(

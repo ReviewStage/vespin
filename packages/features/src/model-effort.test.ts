@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choiceAtModel, persistentStatusWords } from "./model-effort.js";
+import { choiceAtModel, longWindowNote, persistentStatusWords } from "./model-effort.js";
 import { type CatalogModel, MODEL_PROVIDER, PERSISTENT_EFFORT } from "./models-wire.js";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -56,5 +56,16 @@ describe("persistentStatusWords", () => {
     );
     expect(persistentStatusWords(true, START, START + 135_000)).toBe("∞ Sleeping");
     expect(persistentStatusWords(false)).toBe("∞ Persistent");
+  });
+});
+
+describe("longWindowNote", () => {
+  it("names both windows and what the long one costs", () => {
+    const windows = { standardTokens: 272_000, longTokens: 1_050_000 };
+
+    expect(
+      longWindowNote({ ...windows, longInputPriceFactor: 2, longOutputPriceFactor: 1.5 }),
+    ).toBe("On 1M, prompts over 272K tokens cost 2× for input and 1.5× for output.");
+    expect(longWindowNote(windows)).toBe("On 1M, prompts over 272K tokens cost more.");
   });
 });

@@ -1,5 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
+import { runAsSystem } from "@repo/database/core/scoped-db";
+import {
+  queuedTurnOf,
+  turnAwaitsPickup,
+  turnsAwaitingRunner,
+} from "@repo/database/models/turn-state";
 import {
   HandOverListener,
   type QueuedAgentTurn,
@@ -7,22 +12,11 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { TURN_STATUS, type WireValue } from "@repo/wire";
+import type { WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
-import {
-  Cause,
-  Clock,
-  Config,
-  ConfigProvider,
-  Context,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
-import { SqlClient } from "effect/sql";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../../auth/auth-deployment.js";
+import { Cause, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
+import { outsideTransaction } from "../../queues/in-process-delivery.js";
+import { publishesToVercel } from "../../queues/publishes-to-vercel.js";
 import {
   QUEUE_ACKNOWLEDGED,
   type QueueAnswer,
@@ -48,6 +42,7 @@ export const TURN_PUBLISH = {
   KEYED: "keyed",
   UNKEYED: "unkeyed",
   GUARD: "guard",
+  GATHERED: "gathered",
 } as const;
 
 type TurnPublish = (typeof TURN_PUBLISH)[keyof typeof TURN_PUBLISH];
@@ -84,9 +79,7 @@ const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")
   const turn = delivered.value;
 
   return yield* Effect.gen(function* () {
-    const status = yield* turnStatusOf(turn.conversationId, turn.turnId);
-
-    if (!Option.contains(status, TURN_STATUS.QUEUED)) return QUEUE_ACKNOWLEDGED;
+    if (!(yield* turnAwaitsPickup(turn))) return QUEUE_ACKNOWLEDGED;
 
     if (turn.guard === true) {
       const queue = yield* TurnQueue;
@@ -123,20 +116,21 @@ function turnMessage(turn: QueuedAgentTurn, how: TurnPublish): TurnMessage {
   };
 }
 
+const PUBLISH_AFTER: Partial<Record<TurnPublish, Duration.Duration>> = {
+  [TURN_PUBLISH.GUARD]: TURN_DELIVERY.GUARD_AFTER,
+  [TURN_PUBLISH.GATHERED]: TURN_DELIVERY.GATHER_FOR,
+};
+
 function sendOptions(turn: QueuedAgentTurn, how: TurnPublish) {
   const retentionSeconds = Math.ceil(Duration.toSeconds(TURN_DELIVERY.RETENTION));
 
-  switch (how) {
-    case TURN_PUBLISH.KEYED:
-      return { retentionSeconds, idempotencyKey: turn.turnId };
-    case TURN_PUBLISH.UNKEYED:
-      return { retentionSeconds };
-    case TURN_PUBLISH.GUARD:
-      return {
-        retentionSeconds,
-        delaySeconds: Math.ceil(Duration.toSeconds(TURN_DELIVERY.GUARD_AFTER)),
-      };
-  }
+  const after = PUBLISH_AFTER[how];
+
+  return {
+    retentionSeconds,
+    ...(how === TURN_PUBLISH.KEYED ? { idempotencyKey: turn.turnId } : undefined),
+    ...(after === undefined ? undefined : { delaySeconds: Math.ceil(Duration.toSeconds(after)) }),
+  };
 }
 
 const VERCEL_TURN_QUEUE: TurnQueueService = {
@@ -163,13 +157,13 @@ const VERCEL_TURN_QUEUE: TurnQueueService = {
     ),
 };
 
-const outsideTransaction = Effect.flatMap(SqlClient.SqlClient, (client) =>
-  Effect.map(Effect.context<DatabaseServices>(), Context.omit(client.transactionService)),
-);
-
-const deliveredInProcess = (message: TurnMessage, until: number) =>
+const deliveredInProcess = (
+  message: TurnMessage,
+  after: Duration.Duration | undefined,
+  until: number,
+) =>
   Effect.gen(function* () {
-    if (message.guard === true) yield* Effect.sleep(TURN_DELIVERY.GUARD_AFTER);
+    if (after !== undefined) yield* Effect.sleep(after);
 
     while (true) {
       const answer = yield* consumeTurnDelivery(message).pipe(
@@ -188,7 +182,7 @@ const deliveredInProcess = (message: TurnMessage, until: number) =>
 
       if ((yield* Clock.currentTimeMillis) >= until) return;
     }
-  });
+  }).pipe(runAsSystem(TURN_DELIVERY.TOPIC));
 
 function inProcessTurnQueue(): TurnQueueService {
   const kept = new Map<string, number>();
@@ -204,9 +198,8 @@ function inProcessTurnQueue(): TurnQueueService {
         const until = now + Duration.toMillis(TURN_DELIVERY.RETENTION);
 
         if (how === TURN_PUBLISH.KEYED) kept.set(turn.turnId, until);
-        const services = yield* outsideTransaction;
         yield* Effect.forkDetach(
-          deliveredInProcess(turnMessage(turn, how), until).pipe(Effect.provideContext(services)),
+          outsideTransaction(deliveredInProcess(turnMessage(turn, how), PUBLISH_AFTER[how], until)),
         );
 
         return TURN_SENT.SENT;
@@ -231,19 +224,8 @@ export const TurnQueue = Context.Reference<TurnQueueService>("@repo/service/Turn
 
 export const turnQueueFromEnvironment = Layer.effect(
   TurnQueue,
-  Effect.map(Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)), (deployment) =>
-    Option.exists(
-      deployment,
-      (named) =>
-        named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-    )
-      ? VERCEL_TURN_QUEUE
-      : inProcessTurnQueue(),
-  ).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
+  Effect.map(publishesToVercel, (toVercel) =>
+    toVercel ? VERCEL_TURN_QUEUE : inProcessTurnQueue(),
   ),
 );
 
@@ -303,6 +285,7 @@ export function agentTurnsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    TURN_DELIVERY.TOPIC,
     (message) =>
       consumeTurnDelivery(message).pipe(
         Effect.tapCause((cause) =>

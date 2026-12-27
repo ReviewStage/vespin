@@ -122,7 +122,7 @@ export function planTallies(pastGraceOf: (agentId: string) => PastGrace | undefi
   };
 
   const tallyOf = (taskId: string): AgentsTally | undefined => {
-    settle();
+    if (stale.delete(taskId)) deriveAgain(taskId);
 
     return derived.get(taskId)?.tally;
   };

@@ -12,7 +12,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
-import { cloudSandboxEntries } from "./sandbox-provider.js";
+import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const NAME = "agent-sandbox-fixture";
 
@@ -93,7 +93,10 @@ function snapshotOf(status: VercelSnapshot["status"]) {
 
 function vercelSandboxOn(open: () => ReturnType<typeof vercel>) {
   return Effect.gen(function* () {
-    const entry = (yield* cloudSandboxEntries).find((each) => each.key === SANDBOX_PROVIDER.VERCEL);
+    const entry = (yield* Effect.orDie(cloudSandboxEntries)).find(
+      (each) => each.key === SANDBOX_PROVIDER.VERCEL,
+    );
+
     assert.isDefined(entry);
 
     const registry = yield* sandboxRegistry([{ ...entry, open }], {

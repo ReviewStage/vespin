@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   type CONVERSATION_MEDIA_TYPE,
@@ -10,7 +11,7 @@ import { RECORDING_FAILURE, type RecordingMark } from "@repo/features/recording-
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
-import { keepPictureBytes, keepStoredPictures } from "../storage/attachment-keeps.js";
+import { keepPictureBytes } from "../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../storage/attachment-uploads.js";
 
 export const RECORDING_WORDS = {
@@ -46,7 +47,7 @@ function keptVideo<Type extends RecordingType>(
   const kept =
     stored === undefined
       ? keepPictureBytes(transcript, [bytes])
-      : keepStoredPictures(transcript, [
+      : keepConversationPictures(transcript, [
           {
             stored,
             sha256: sha256Hex(video.bytes),
@@ -71,12 +72,6 @@ export interface RecordingTake {
   readonly path?: string | undefined;
 }
 
-interface ToldTake {
-  seconds: number;
-  caption?: string;
-  path?: string;
-}
-
 export type KeptRecording<Type extends RecordingType> = {
   readonly seconds: number;
   readonly caption?: string;
@@ -91,11 +86,13 @@ export function keepRecording<Type extends RecordingType>(
   video: RecordingVideo<Type>,
   take: RecordingTake,
 ): Effect.Effect<KeptRecording<Type>, string, DatabaseServices> {
-  const told: ToldTake = { seconds: take.seconds };
+  const { seconds, caption, path } = take;
 
-  if (take.caption !== undefined) told.caption = take.caption;
-
-  if (take.path !== undefined) told.path = take.path;
+  const told = {
+    seconds,
+    ...(caption === undefined ? undefined : { caption }),
+    ...(path === undefined ? undefined : { path }),
+  };
 
   return keptVideo(transcript, video).pipe(
     Effect.tapError(logStoreFailure),

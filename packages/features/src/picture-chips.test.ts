@@ -127,17 +127,14 @@ describe("createPicturePathCache", () => {
 
     cache.set("https://vespin.dev/p/3", "file:///cache/3.jpg");
 
-    expect(cache.size()).toBe(2);
     expect(cache.get("https://vespin.dev/p/2")).toBeUndefined();
     expect(cache.get("https://vespin.dev/p/1")).toBe("file:///cache/1.jpg");
     expect(cache.get("https://vespin.dev/p/3")).toBe("file:///cache/3.jpg");
 
     cache.delete("https://vespin.dev/p/3");
     expect(cache.get("https://vespin.dev/p/3")).toBeUndefined();
-    expect(cache.size()).toBe(1);
 
     cache.clear();
-    expect(cache.size()).toBe(0);
     expect(cache.get("https://vespin.dev/p/1")).toBeUndefined();
   });
 });

@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { messages } from "../../schemas/storage.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
@@ -28,7 +29,7 @@ it.layer(getTestDB())("a linked message", (it) => {
       const stranger = yield* openAccount;
       yield* openWorkspace(stranger);
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: manager.id,
         id: "a1b2c3d4",
         clientKey: randomUUID(),
@@ -70,7 +71,7 @@ it.layer(getTestDB())("a linked message", (it) => {
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: manager.id,
         id: "e5f6a7b8",
         clientKey: randomUUID(),
@@ -147,7 +148,7 @@ it.layer(getTestDB())("a linked message", (it) => {
             .returning({ id: messages.id }),
         );
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c9d0e1f2",
           clientKey: randomUUID(),

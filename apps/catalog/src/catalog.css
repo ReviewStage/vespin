@@ -2,7 +2,6 @@
 
 @import "@repo/ui/tokens.css";
 @import "@repo/ui/styles.css";
-@import "@repo/ui/landing.css";
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "@repo/ui/tailwind/sources.css";
@@ -517,14 +516,6 @@ body {
   max-width: 360px;
 }
 
-.catalog-coach-stage {
-  position: relative;
-  height: 360px;
-  overflow: hidden;
-  border-radius: var(--ui-radius-10);
-  background: var(--ui-color-surface);
-}
-
 .catalog-composer {
   padding: var(--ui-space-12);
 }
@@ -614,7 +605,7 @@ body {
   gap: var(--ui-control-gap);
 }
 
-.catalog-settings-key > [data-slot="input"] {
+.catalog-settings-key > .ui-tf {
   flex: 1 1 var(--ui-select-field-width);
 }
 
@@ -769,38 +760,6 @@ body {
   flex: 1 0 220px;
 }
 
-.catalog-screen-public {
-  display: flex;
-  height: 480px;
-  flex-direction: column;
-}
-
-.catalog-public-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-16);
-}
-
-.catalog-public-wordmark {
-  font-family: var(--ui-font-display);
-  font-weight: var(--ui-weight-bold);
-}
-
-.catalog-public-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-16);
-  color: var(--ui-color-text-muted);
-  font-size: var(--ui-type-label-size);
-}
-
-.catalog-public-release {
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
-  gap: var(--ui-space-40);
-}
-
 .catalog-auth-mark {
   display: block;
   width: 52px;
@@ -859,7 +818,7 @@ body {
   text-transform: none;
 }
 
-.catalog-width [data-slot="input"] {
+.catalog-width .ui-tf {
   inline-size: 10ch;
 }
 

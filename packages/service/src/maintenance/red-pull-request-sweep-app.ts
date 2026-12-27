@@ -1,5 +1,6 @@
 import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   claimedRedPullRequestNotice,
   prunedRedPullRequestNotices,
@@ -9,13 +10,12 @@ import {
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
 import { readTaskHeaders } from "@repo/database/models/task-store";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { agentPullRequestReach } from "../agents/coder-host/published.js";
+import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -32,6 +32,7 @@ import {
 import type { WebRoutes } from "../route.js";
 import { sweptConflictingPullRequests } from "./conflicting-pull-request-sweep.js";
 import {
+  CRON_JOB,
   MAINTENANCE_RED_PULL_REQUESTS_PATH,
   RED_PULL_REQUEST_SWEEP,
 } from "./maintenance-bounds.js";
@@ -66,9 +67,9 @@ const readOnGitHub = (candidate: RedPullRequestCandidate) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(candidate.agentUserId, candidate.agentId);
 
-    if (Option.isNone(agent) || !hasRepository(agent.value)) return [];
+    if (Option.isNone(agent)) return [];
 
-    const { bearer } = yield* agentPullRequestReach(
+    const { bearer } = yield* repositoryPullRequestReach(
       candidate.agentUserId,
       agent.value,
       candidate.repository,
@@ -105,9 +106,11 @@ const readThroughAny = (group: readonly RedPullRequestCandidate[]) =>
 
 const visibleToManager = (batch: ManagerRedPullRequests) =>
   Effect.map(
-    readTaskHeaders(
-      batch.managerUserId,
-      batch.pullRequests.map((red) => red.taskId),
+    Effect.flatMap(memberDb(batch.managerUserId), (db) =>
+      readTaskHeaders(
+        db,
+        batch.pullRequests.map((red) => red.taskId),
+      ),
     ),
     (visible) => batch.pullRequests.filter((red) => visible.has(red.taskId)),
   );
@@ -167,10 +170,7 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
       {
         text: redPullRequestsText(claimed, at.getTime()),
         clientKey,
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     ).pipe(
       Effect.as(claimed.length),
@@ -244,5 +244,7 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
 export function redPullRequestSweepApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
-  return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, () => sweptRedPullRequests());
+  return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, CRON_JOB.RED_PULL_REQUESTS, () =>
+    sweptRedPullRequests(),
+  );
 }

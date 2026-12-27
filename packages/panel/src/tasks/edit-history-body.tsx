@@ -1,8 +1,8 @@
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import { versionDiff } from "@repo/features/description-version-diff";
-import { EDIT_HISTORY_VIEW, type EditHistoryBody } from "@repo/ui";
 import { type ReactNode, useMemo } from "react";
 import { MarkdownMessage } from "../markdown-message.js";
+import { EDIT_HISTORY_VIEW, type EditHistoryBody } from "./edit-history.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const CHANGE_CLASS = {

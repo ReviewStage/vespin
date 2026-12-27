@@ -15,6 +15,7 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TRIGGER_CATALOG } from "@repo/features/trigger-catalog";
 import { loadingWords } from "@repo/features/words";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   EmptyState,
@@ -39,7 +40,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
   Tooltip,
   useMinute,
   useNearView,
@@ -47,7 +47,6 @@ import {
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, automationRunActor } from "../actor-ref.js";
@@ -59,6 +58,7 @@ import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { defaultUsageRange, UsageRangePicker } from "../settings/usage-range.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { AUTOMATION_ROW_META } from "./automation-list-frame.js";
 import { AutomationRunsChart } from "./automation-runs-chart.js";
@@ -186,17 +186,14 @@ export function RunRow({
       metaAt={LIST_ROW_META.TITLE}
       description={
         <Tooltip label={line}>
-          <span>
-            <ReplayUnmask>{line}</ReplayUnmask>
-          </span>
+          <span>{line}</span>
         </Tooltip>
       }
       meta={
         <span className={AUTOMATION_ROW_META}>
           {stateEndMark(state, true)}
-          <ReplayUnmask>
-            <Time at={run.firedAt} now={now} />
-          </ReplayUnmask>
+
+          <Time at={run.firedAt} now={now} />
         </span>
       }
       current={linked ? LIST_ROW_CURRENT.ITEM : undefined}
@@ -208,7 +205,7 @@ export function RunRow({
             ? onOpenAutomation
             : () => openLink(subject.url)
       }
-      menu={rowMenu(RUN_THING, groups, undefined, true)}
+      menu={rowMenu(RUN_THING, groups)}
       more={!coarse}
     />
   );
@@ -403,9 +400,7 @@ export function AutomationRunsPanel({
         className="automation-runs flex min-w-0 flex-1 flex-col border-l border-border"
         aria-label="Runs"
       >
-        <ReplayUnmask>
-          <RunsBody headed {...shown} />
-        </ReplayUnmask>
+        <RunsBody headed {...shown} />
       </aside>
     </div>
   );
@@ -433,14 +428,19 @@ export function AutomationRunsScreen({
     >
       <PhoneHead
         place="automation-runs-page"
-        start={<BackButton label={name} place={name} onBack={onBack} />}
+        start={
+          <BackButton
+            label={name}
+            place={name}
+            onBack={onBack}
+            keys={commandKeys(APP_COMMAND.BACK)}
+          />
+        }
         title={RUNS}
-        titleReplayUnmasked
         end={<PhoneFindButton />}
       />
-      <ReplayUnmask>
-        <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
-      </ReplayUnmask>
+
+      <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
     </Fill>
   );
 }

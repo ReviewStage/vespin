@@ -14,10 +14,7 @@ export type RunStatus = (typeof RUN_STATUS)[keyof typeof RUN_STATUS];
 
 export const TURN_FAILURE = {
   MODEL: "model",
-  PERSISTENCE: "persistence",
   DEADLINE: "deadline",
-  INCOMPLETE: "incomplete",
-  COMPACTION: "compaction",
   ABANDONED: "abandoned",
   SESSION_ENDED: "session_ended",
   LINE_UNTAKEN: "line_untaken",

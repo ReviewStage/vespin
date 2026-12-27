@@ -2,19 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { failedRunToldTo } from "@repo/database/models/automation-store";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentSync,
-  automationRunSync,
-  automationSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  inboxItemReadSync,
-  inboxItemSync,
-  laterItemSync,
-  managerMemberSync,
-  memberSync,
-  taskSync,
-} from "@repo/database/sync/tables";
+import { inboxItemReadSync, laterItemSync } from "@repo/database/sync/tables";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_INBOX_READ } from "@repo/features/inbox-live";
 import { LIVE_POLL } from "@repo/features/live-wire";
@@ -24,7 +12,8 @@ import { Clock, Effect } from "effect";
 import { accountInboxLiveStatements, accountInboxTaskIds } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
-import { inboxOutsideStatements, TASK_LIST_TABLES } from "./task-list-statements.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { inboxOutsideStatements, TASK_LIST_READS } from "./task-list-statements.js";
 
 function failedRunsStatement(userId: string) {
   return liveRowsStatement(
@@ -57,22 +46,8 @@ function failedRunsStatement(userId: string) {
 }
 
 export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
-  reads: [
-    ...new Set([
-      inboxItemSync,
-      inboxItemReadSync,
-      laterItemSync,
-      taskSync,
-      agentSync,
-      automationSync,
-      automationRunSync,
-      memberSync,
-      githubPersonalTokenSync,
-      githubRepositoryReadSync,
-      managerMemberSync,
-      ...TASK_LIST_TABLES,
-    ]),
-  ],
+  scope: { of: LIVE_SCOPE.ITEMS },
+  reads: [inboxItemReadSync, laterItemSync, ...TASK_LIST_READS],
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INBOX, userId]],
   serve: (_params, query) =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -83,12 +58,12 @@ export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
           ? ACCOUNT_INBOX_OUTSIDE.CARRY
           : "",
     })),
-  statements: ({ userId, liveSince, outsideCarried }) => ({
-    ...accountInboxLiveStatements(userId),
+  statements: ({ userId, liveSince, outsideCarried }, reached) => ({
+    ...accountInboxLiveStatements(userId, reached),
     failedRuns: failedRunsStatement(userId),
     ...inboxOutsideStatements(
       userId,
-      accountInboxTaskIds(userId),
+      accountInboxTaskIds(reached),
       instantParam(liveSince),
       outsideCarried === ACCOUNT_INBOX_OUTSIDE.CARRY,
     ),

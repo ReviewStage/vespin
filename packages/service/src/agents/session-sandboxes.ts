@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import {
   type AgentSandboxRelease,
   type AgentSandboxReleaseBounds,
@@ -70,7 +71,6 @@ export interface SessionSandbox {
   readonly sessionId: string;
   readonly provider: string;
   readonly instanceId: string | undefined;
-  readonly savedAs?: string | undefined;
 }
 
 export interface SessionSandboxesService {
@@ -98,23 +98,10 @@ const providerOpened = <A, E, R>(
 
 function sessionSandboxesOver(registry: SandboxRegistryService): SessionSandboxesService {
   return {
-    deleteFor: ({ provider, instanceId, savedAs }) =>
-      providerOpened(
-        registry,
-        provider,
-        (api) =>
-          Effect.gen(function* () {
-            const boxDeleted = yield* Effect.exit(
-              instanceId === undefined ? Effect.void : api.delete(instanceId),
-            );
-
-            if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
-            yield* boxDeleted;
-
-            return instanceId === undefined ? 0 : 1;
-          }),
-        0,
-      ),
+    deleteFor: ({ provider, instanceId }) =>
+      instanceId === undefined
+        ? Effect.succeed(0)
+        : providerOpened(registry, provider, (api) => Effect.as(api.delete(instanceId), 1), 0),
   };
 }
 
@@ -271,21 +258,23 @@ function unusedSince(now: number): Date {
 function releaseBounds(now: number): AgentSandboxReleaseBounds {
   return {
     usedBy: unusedSince(now),
+    savedUsedBy: new Date(now - Duration.toMillis(SANDBOX_RELEASE.SAVED_FOR)),
     archivedBy: new Date(now - Duration.toMillis(SANDBOX_RELEASE.ARCHIVED_FOR)),
   };
 }
 
 function sandboxReleaseDue(
-  row: Pick<AgentSandboxRelease, "usedAt" | "archivedAt">,
+  row: Pick<AgentSandboxRelease, "usedAt" | "archivedAt" | "saved">,
   now: number,
   turnOpen: boolean,
 ): boolean {
-  const { usedBy, archivedBy } = releaseBounds(now);
+  const { usedBy, savedUsedBy, archivedBy } = releaseBounds(now);
 
   const archivedLongEnough =
     row.archivedAt !== null && row.archivedAt.getTime() <= archivedBy.getTime();
 
-  const releasableBy = archivedLongEnough ? archivedBy : usedBy;
+  const unarchivedBy = row.saved ? savedUsedBy : usedBy;
+  const releasableBy = archivedLongEnough ? archivedBy : unarchivedBy;
 
   return !turnOpen && row.usedAt.getTime() <= releasableBy.getTime();
 }
@@ -606,7 +595,9 @@ const vercelRelease = (sandboxName: string) =>
 const inProcessRelease = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> =>
-  Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
+  Effect.asVoid(
+    consumeSandboxRelease(sandboxName).pipe(runAsSystem(SANDBOX_RELEASE.TOPIC), Effect.ignore),
+  );
 
 const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
   defaultValue: () => ({ publish: inProcessRelease }),
@@ -638,6 +629,7 @@ export function sandboxReleasesHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    SANDBOX_RELEASE.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(

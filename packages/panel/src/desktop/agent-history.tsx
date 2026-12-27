@@ -17,7 +17,6 @@ import {
   SearchField,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -91,7 +90,6 @@ function HistoryAgentRow({
             thing,
             agentMenuGroups({ ...rowDoors(actions.doors), onRename: undefined }),
             shown,
-            true,
           )}
           more={!coarse}
         />
@@ -160,49 +158,42 @@ function HistoryPanel({
 
   return (
     <div className="agent-history flex min-h-0 w-popover-narrow flex-col">
-      <ReplayUnmask>
-        <SearchField
-          ref={search}
-          look={SEARCH_FIELD_LOOK.MENU}
-          label={SEARCH_LABEL}
-          placeholder={SEARCH_LABEL}
-          value={query}
-          onChange={setQuery}
-          onClear={() => setQuery("")}
-        />
-      </ReplayUnmask>
+      <SearchField
+        ref={search}
+        look={SEARCH_FIELD_LOOK.MENU}
+        label={SEARCH_LABEL}
+        placeholder={SEARCH_LABEL}
+        value={query}
+        onChange={setQuery}
+        onClear={() => setQuery("")}
+      />
+
       <ScrollArea size={SCROLL_SIZE.CONTENT}>
         <div className="agent-history-groups flex flex-col gap-list-gap p-menu-inset">
           {entries.length === 0 && archived.length === 0 ? (
-            <ReplayUnmask>
-              <NoteLine look={NOTE_LINE_LOOK.LIST}>{NO_MATCH}</NoteLine>
-            </ReplayUnmask>
+            <NoteLine look={NOTE_LINE_LOOK.LIST}>{NO_MATCH}</NoteLine>
           ) : null}
           {entries.length === 0 ? null : (
-            <ReplayUnmask>
-              <GroupHeader
-                heading={GROUP_HEADING.NONE}
-                surface={GROUP_SURFACE.NARROW}
-                label={HISTORY_GROUP.CLOSED}
-              >
-                <List label={HISTORY_GROUP.CLOSED} density={LIST_DENSITY.DENSE}>
-                  {entries.map((entry) => rowOf(entry))}
-                </List>
-              </GroupHeader>
-            </ReplayUnmask>
+            <GroupHeader
+              heading={GROUP_HEADING.NONE}
+              surface={GROUP_SURFACE.NARROW}
+              label={HISTORY_GROUP.CLOSED}
+            >
+              <List label={HISTORY_GROUP.CLOSED} density={LIST_DENSITY.DENSE}>
+                {entries.map((entry) => rowOf(entry))}
+              </List>
+            </GroupHeader>
           )}
           {archivedEntries.length === 0 ? null : (
-            <ReplayUnmask>
-              <GroupHeader
-                heading={GROUP_HEADING.NONE}
-                surface={GROUP_SURFACE.NARROW}
-                label={HISTORY_GROUP.ARCHIVED}
-              >
-                <List label={HISTORY_GROUP.ARCHIVED} density={LIST_DENSITY.DENSE}>
-                  {archivedEntries.map((entry) => rowOf(entry))}
-                </List>
-              </GroupHeader>
-            </ReplayUnmask>
+            <GroupHeader
+              heading={GROUP_HEADING.NONE}
+              surface={GROUP_SURFACE.NARROW}
+              label={HISTORY_GROUP.ARCHIVED}
+            >
+              <List label={HISTORY_GROUP.ARCHIVED} density={LIST_DENSITY.DENSE}>
+                {archivedEntries.map((entry) => rowOf(entry))}
+              </List>
+            </GroupHeader>
           )}
         </div>
       </ScrollArea>
@@ -239,26 +230,24 @@ export function AgentHistory({
   const standing = open && shown;
 
   return (
-    <ReplayUnmask>
-      <PopoverIconButton
-        icon={<GLYPH.HISTORY />}
-        label={HISTORY_LABEL}
-        title={HISTORY_LABEL}
-        hint={HISTORY_LABEL}
-        open={standing}
-        onOpenChange={(next) => setOpen(next)}
-        initialFocus={search}
-      >
-        <HistoryPanel
-          main={main}
-          agents={agents}
-          held={held}
-          shown={standing}
-          search={search}
-          onOpenAgent={onOpenAgent}
-          onPicked={() => setOpen(false)}
-        />
-      </PopoverIconButton>
-    </ReplayUnmask>
+    <PopoverIconButton
+      icon={<GLYPH.HISTORY />}
+      label={HISTORY_LABEL}
+      title={HISTORY_LABEL}
+      hint={HISTORY_LABEL}
+      open={standing}
+      onOpenChange={(next) => setOpen(next)}
+      initialFocus={search}
+    >
+      <HistoryPanel
+        main={main}
+        agents={agents}
+        held={held}
+        shown={standing}
+        search={search}
+        onOpenAgent={onOpenAgent}
+        onPicked={() => setOpen(false)}
+      />
+    </PopoverIconButton>
   );
 }

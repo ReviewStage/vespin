@@ -1,25 +1,13 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   ArrowRightIcon,
-  CarryOnLine,
-  CompactedLine,
-  FolderFallbackLine,
   INLINE_REF_LOOK,
   InlineRef,
-  MovedLine,
-  NewSessionLine,
   NOTE_LINE_LOOK,
   NoteLine,
   UserIcon,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const CARRY_ON_SENT =
-  `From ${PRODUCT_NAME}: your previous turn was interrupted before it ended: your run stopped answering before the turn ended. ` +
-  "Nothing was sent to you meanwhile. Whatever that turn had under way may be half done: " +
-  "check the state of your work first, your files, your branch, and any command or background task it had running, " +
-  "then carry on from where it stopped. If it had finished, say so and end your turn.";
 
 function press(): void {}
 
@@ -75,34 +63,6 @@ function NoteLines(): React.JSX.Element {
               onPress={press}
             />
           </NoteLine>
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="note-line-session"
-        title="A session compacted, started afresh, and moved between machines"
-      >
-        <div className="catalog-narrow">
-          <CompactedLine notice={{ tokensBefore: 148_000 }} />
-          <CompactedLine notice={{ tokensBefore: null }} />
-          <NewSessionLine />
-          <MovedLine to="This Mac" />
-          <MovedLine to={undefined} />
-          <FolderFallbackLine words="VMs unavailable on Studio: it has no hypervisor. Running in a folder there." />
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="note-line-carry-on"
-        title="A turn cut off and carried on, its words folded"
-      >
-        <div className="catalog-transcript">
-          <CarryOnLine
-            line="Interrupted when the agent stopped answering · carried on by itself"
-            sent={CARRY_ON_SENT}
-          />
-          <CarryOnLine
-            line="Lost the connection to the provider · carried on when it came back"
-            sent={CARRY_ON_SENT}
-          />
         </div>
       </CatalogSection>
     </>

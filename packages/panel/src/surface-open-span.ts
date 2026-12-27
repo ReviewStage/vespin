@@ -88,8 +88,6 @@ function pressLeading(now: number): number | undefined {
 }
 
 function listenInputs(): () => void {
-  if (typeof document === "undefined") return () => undefined;
-
   const heard = (event: Event) => {
     if (event instanceof MouseEvent && event.detail === 0) return;
     const input = event.timeStamp;
@@ -121,12 +119,9 @@ export function installSurfaceOpenRecorder(
   const standing: SurfaceOpenRecorder = { record, platform };
   installed = standing;
 
-  const stopListening =
-    typeof document === "undefined"
-      ? () => undefined
-      : listenRowPresses((timeStamp) => {
-          lastPressAt = timeStamp;
-        });
+  const stopListening = listenRowPresses((timeStamp) => {
+    lastPressAt = timeStamp;
+  });
 
   const stopInputs = listenInputs();
 
@@ -173,17 +168,25 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
       endedAt,
     );
 
+    const attributes = surfaceOpenAttributes(drawnStart(opening.start, first), {
+      rows,
+      cold: opening.cold,
+      platform: standing.platform,
+      placeholder,
+    });
+
+    performance.measure(PANEL_SPAN.SURFACE_OPEN, {
+      start: opening.startedAt,
+      end: endedAt,
+      detail: attributes,
+    });
+    performance.clearMeasures(PANEL_SPAN.SURFACE_OPEN);
+
     standing.record({
       name: PANEL_SPAN.SURFACE_OPEN,
       startedAt: epochOf(opening.startedAt),
       endedAt: epochOf(endedAt),
-      attributes: () =>
-        surfaceOpenAttributes(drawnStart(opening.start, first), {
-          rows,
-          cold: opening.cold,
-          platform: standing.platform,
-          placeholder,
-        }),
+      attributes: () => attributes,
     });
   });
 }

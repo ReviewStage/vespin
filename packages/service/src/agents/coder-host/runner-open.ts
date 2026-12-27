@@ -7,6 +7,7 @@ import {
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { failureKind } from "@repo/runtime/effect";
+import { isStartLimited } from "@repo/sandbox";
 import { Clock, Effect } from "effect";
 import {
   MACHINE_UP,
@@ -20,9 +21,11 @@ import { openedPlace } from "./runner-boot.js";
 import { agentOf, type RunnerContext } from "./runner-context.js";
 import {
   bootFailureOf,
+  bootRetriedByItself,
   FAILED_STATUS,
   failed,
   failureWords,
+  imageDownloading,
   namedOutcome,
 } from "./runner-failure.js";
 import { holdingRunner } from "./runner-lease.js";
@@ -91,7 +94,7 @@ export const openSession = (ctx: RunnerContext, message: SessionMessage) =>
         const replayed = yield* movedSinceSession(ctx, agent);
         const opened = yield* openedLine(ctx, agent, sessionId, first, true, replayed);
         yield* queued(ctx, agent, ANY_LAUNCH, [opened.line], {
-          files: [...first.files, ...opened.files],
+          files: first.files,
           handed: opened.handed,
         });
       } else {
@@ -110,7 +113,7 @@ export const openSession = (ctx: RunnerContext, message: SessionMessage) =>
     Effect.provideContext(ctx.services),
   );
 
-export const bootSession = (ctx: RunnerContext, conversationId: string) =>
+export const bootSession = (ctx: RunnerContext, conversationId: string, attempt: number) =>
   Effect.gen(function* () {
     const agent = yield* agentOf(ctx, conversationId);
 
@@ -137,16 +140,27 @@ export const bootSession = (ctx: RunnerContext, conversationId: string) =>
         CODER.RUNNER_LEASE.SEND_WAIT,
       ).pipe(
         Effect.as(layout.linesRead ? MACHINE_UP.READY : MACHINE_UP.AWAITS_HOST),
-        Effect.catch((failure) =>
-          Effect.as(
+        Effect.catchIf(imageDownloading, () => Effect.succeed(MACHINE_UP.AWAITS_IMAGE)),
+        Effect.catchIf(isStartLimited, (failure) => {
+          const said = `A ${HARNESS_SPEC[ctx.harness.harness].name} boot waits for a sandbox start: ${keptFailureWords(failure.message)}`;
+
+          return Effect.as(Effect.logWarning(said), {
+            retryAfterSeconds: failure.retryAfterSeconds,
+            said,
+          });
+        }),
+        Effect.catch((failure) => {
+          const bootFailure = bootFailureOf(failure);
+
+          return Effect.as(
             agentFailureSaid(
               `A ${HARNESS_SPEC[ctx.harness.harness].name} boot failed: ${keptFailureWords(failureWords(failure))}`,
               failureKind(failure),
-              !namedOutcome(failure),
+              !namedOutcome(failure) && !bootRetriedByItself({ attempt, failure: bootFailure }),
             ),
-            bootFailureOf(failure),
-          ),
-        ),
+            bootFailure,
+          );
+        }),
         Effect.annotateLogs(agentLogIds(agent, sessionId)),
         Effect.provideContext(ctx.services),
       );

@@ -1,7 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { baselineProblems } from "../shared/baseline.ts";
 import {
   isDoorFile,
   isKeptStorageModule,
@@ -41,14 +40,13 @@ export const noDirectViewStorageRule = defineRule({
     },
   },
   createOnce(context) {
-    let file = "";
     let places: { node: ESTree.Node; what: string }[] = [];
     let expected = 0;
     let allowed = false;
 
     return {
       before() {
-        file = repositoryPathOf(context.filename);
+        const file = repositoryPathOf(context.filename);
         if (!TYPESCRIPT_SOURCE.test(file) || isDoorFile(file) || isTestOrSupportFile(file))
           return false;
         places = [];
@@ -70,20 +68,15 @@ export const noDirectViewStorageRule = defineRule({
           if (places.length === 0) context.report({ node: program, messageId: "staleAllowed" });
           return;
         }
-        const counts = new Map([[file, places.length]]);
-        const baseline = expected === 0 ? {} : { [file]: expected };
-        for (const problem of baselineProblems(counts, baseline, true)) {
-          if (problem.grew) {
-            for (const { node, what } of places.slice(expected)) {
-              context.report({ node, messageId: "newStorage", data: { what } });
-            }
-          } else {
-            context.report({
-              node: program,
-              messageId: "staleBaseline",
-              data: { found: String(places.length), expected: String(expected) },
-            });
-          }
+        if (places.length < expected) {
+          context.report({
+            node: program,
+            messageId: "staleBaseline",
+            data: { found: String(places.length), expected: String(expected) },
+          });
+        }
+        for (const { node, what } of places.slice(expected)) {
+          context.report({ node, messageId: "newStorage", data: { what } });
         }
       },
     };

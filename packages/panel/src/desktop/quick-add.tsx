@@ -7,17 +7,15 @@ import {
   INLINE_EDIT_LOOK,
   InlineEdit,
   type InlineEditEnd,
-  TASK_ROW_EDGES,
-  type TaskRowCell,
-  TaskRowDraft,
   usePressAway,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { useMemberDirectory } from "../member-directory.js";
 import { type QuickAddInto, useQuickAddStart } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { TASK_ROW_EDGES, type TaskRowCell, TaskRowDraft } from "./task-row.js";
 import { AssigneeChip, PriorityChip, StatusChip } from "./task-row-parts.js";
 
 const DRAFT_WORDS = {
@@ -88,7 +86,7 @@ export interface QuickAdd {
   readonly onStanding: (standing: TaskStanding) => void;
 }
 
-export function useQuickAdd(tasks: TasksControl, into: QuickAddInto): QuickAdd {
+export function useQuickAdd(tasks: Pick<TasksControl, "workspace">, into: QuickAddInto): QuickAdd {
   const { members } = useMemberDirectory();
   const quickAdd = useQuickAddStart(tasks.workspace?.id);
   const nameOf = (userId: string) => members?.find((member) => member.userId === userId)?.name;
@@ -127,7 +125,6 @@ export function useQuickAdd(tasks: TasksControl, into: QuickAddInto): QuickAdd {
     setNote(undefined);
 
     const asked = {
-      ...(into.repository === undefined ? undefined : { repository: into.repository }),
       ...(into.parentTaskId === undefined ? undefined : { parentTaskId: into.parentTaskId }),
       standing: askedOf(draft),
     };
@@ -260,7 +257,7 @@ export function rowQuickAddLine(properties: readonly TaskRowCell[]): QuickAddLin
       }
       name={
         <>
-          <ReplayMask>{draft?.title ?? pending}</ReplayMask>
+          <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
           {draft === undefined
             ? null
             : DRAFT_CELLS.flatMap((property) =>
@@ -270,7 +267,7 @@ export function rowQuickAddLine(properties: readonly TaskRowCell[]): QuickAddLin
               )}
         </>
       }
-      note={refused === undefined ? undefined : <ReplayMask>{refused}</ReplayMask>}
+      note={refused === undefined ? undefined : <ReplayPrivate>{refused}</ReplayPrivate>}
       drafting={draft !== undefined}
       pending={pending !== undefined}
     />

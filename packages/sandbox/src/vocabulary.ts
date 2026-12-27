@@ -66,7 +66,7 @@ export const SNAPSHOT_PROGRESS = {
 } as const;
 
 export type SnapshotProgress =
-  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING }
+  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING; readonly snapshotId: string | undefined }
   | { readonly status: typeof SNAPSHOT_PROGRESS.TAKEN; readonly snapshotId: string }
   | { readonly status: typeof SNAPSHOT_PROGRESS.FAILED; readonly snapshotId: string | undefined }
   | { readonly status: typeof SNAPSHOT_PROGRESS.NONE };
@@ -109,15 +109,31 @@ function asked(call: SandboxCall | undefined): string {
 export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
+  readonly retryAfterSeconds?: number;
   readonly detail?: string;
   readonly hostOffline?: true;
+  readonly hostUnanswered?: true;
   readonly hostRemoved?: true;
+  readonly imageDownloading?: true;
 }> {
   override get message(): string {
     const answer = `${asked(this.call)} failed: sandbox unavailable`;
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
+}
+
+export function isHostAway(failure: unknown): failure is SandboxUnavailable {
+  return (
+    failure instanceof SandboxUnavailable &&
+    (failure.hostOffline === true || failure.hostUnanswered === true)
+  );
+}
+
+export function isStartLimited(
+  failure: unknown,
+): failure is SandboxUnavailable & { readonly retryAfterSeconds: number } {
+  return failure instanceof SandboxUnavailable && failure.retryAfterSeconds !== undefined;
 }
 
 export class SandboxGone extends Data.TaggedError("SandboxGone")<{
@@ -190,10 +206,8 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
 }
 
 export const SANDBOX_CAPABILITY = {
-  EXTEND_TIMEOUT: "extendTimeout",
   SIZES: "sizes",
   PORTS: "ports",
-  INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
   DRIVE_FORK: "drive-fork",
   EGRESS_SWAP: "egress-swap",
@@ -205,23 +219,8 @@ export const SANDBOX_CAPABILITY = {
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
 
-const CLOUD_CAPABILITIES: ReadonlySet<SandboxCapability> = new Set(
-  Object.values(SANDBOX_CAPABILITY),
-);
-
-const PROVIDER_CAPABILITIES: Readonly<Record<SandboxProviderKey, ReadonlySet<SandboxCapability>>> =
-  {
-    [SANDBOX_PROVIDER.VERCEL]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.SAIL]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.INSTABOX]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.HOST]: new Set(),
-  };
-
-export function sandboxProviderCan(
-  provider: SandboxProviderKey,
-  capability: SandboxCapability,
-): boolean {
-  return PROVIDER_CAPABILITIES[provider].has(capability);
+export function isCloudProvider(provider: SandboxProviderKey): boolean {
+  return provider !== SANDBOX_PROVIDER.HOST;
 }
 
 export class SandboxUnsupported extends Data.TaggedError("SandboxUnsupported")<{

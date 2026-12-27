@@ -19,7 +19,6 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useBillingShown } from "../billing.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
@@ -31,6 +30,7 @@ import { ExperimentalPage } from "./experimental-page.js";
 import { GitPage } from "./git-page.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
+import { IosAppSection } from "./ios-app-section.js";
 import { MachineCommandsSection } from "./machine-commands-section.js";
 import { McpSection } from "./mcp-clients-section.js";
 import { MemorySection, WORKSPACE_MEMORY_SCOPE } from "./memory-page.js";
@@ -81,7 +81,7 @@ export function SettingsPanel({
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
-    <ReplayUnmask>
+    <>
       {view === SETTINGS_VIEW.ACCOUNT ? (
         signedIn ? (
           <AccountSection
@@ -223,11 +223,13 @@ export function SettingsPanel({
         />
       ) : null}
 
+      {view === SETTINGS_VIEW.ABOUT ? <IosAppSection /> : null}
+
       {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 
       {view === SETTINGS_VIEW.SHORTCUTS ? (
         <WindowShortcutSections capabilities={capabilities} />
       ) : null}
-    </ReplayUnmask>
+    </>
   );
 }
