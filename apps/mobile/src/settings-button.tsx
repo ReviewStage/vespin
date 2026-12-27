@@ -47,6 +47,7 @@ export const SETTINGS_ROUTE = {
   SKILLS: "/settings/skills",
   SKILL: "/settings/skill",
   SKILL_EDIT: "/settings/skill-edit",
+  VOICE: "/settings/voice",
   WORKSPACE: "/settings/workspace",
 } as const;
 

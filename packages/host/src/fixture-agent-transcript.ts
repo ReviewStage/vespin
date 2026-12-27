@@ -55,7 +55,7 @@ const MESSAGE_LINE = {
 const DAY = 24 * 60 * MINUTE;
 
 const KEPT = {
-  DIALOG: "fixture-picture-invite-dialog",
+  DIALOG: "6b1f0d3a-5c2e-4f7b-9a84-1d0e2c3b4a59",
   EMAIL: "fixture-picture-invite-email",
   RECORDING: "fixture-recording-accept",
   MAIL_WINDOW: "fixture-picture-mail-window",

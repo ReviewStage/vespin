@@ -147,6 +147,7 @@ export default function SettingsLayout() {
             name="agents"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
           />
+          <Stack.Screen name="voice" />
           <Stack.Screen
             name="connected-accounts"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.CONNECTED_ACCOUNTS] }}

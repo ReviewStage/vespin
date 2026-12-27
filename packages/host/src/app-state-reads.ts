@@ -84,6 +84,7 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { threadMissesReplies } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -1112,9 +1113,11 @@ function messageSliceRows(
   const rootRow = root === undefined ? undefined : own.find((row) => row.chatId === root);
   const shown = said.slice(0, limit);
   const oldest = shown.at(-1);
-  const held = said.filter((row) => row.seq !== UNSEQUENCED).length;
 
-  const more = root === undefined ? held > MESSAGES_PAGE : (rootRow?.thread?.count ?? 0) > held;
+  const more =
+    root === undefined
+      ? said.filter((row) => row.seq !== UNSEQUENCED).length > MESSAGES_PAGE
+      : threadMissesReplies(own, root);
 
   const hasOlder = said.length > limit || more;
 

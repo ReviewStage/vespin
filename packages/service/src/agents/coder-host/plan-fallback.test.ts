@@ -39,8 +39,10 @@ import {
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
+  type AgentKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
 import {
@@ -150,16 +152,21 @@ type Fallback = (typeof FALLBACK)[keyof typeof FALLBACK];
 
 const CLAUDE_TOP = { parent_tool_use_id: null, session_id: SESSION };
 
-const geminiOutOfQuota = (lineId: string): readonly unknown[] => [
+const geminiRefused = (lineId: string, detail: string): readonly unknown[] => [
   { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
   {
     type: RUNNER_EVENT.END,
     reason: RUNNER_END.FAILED,
-    detail:
-      "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+    detail,
   },
 ];
+
+const geminiOutOfQuota = (lineId: string) =>
+  geminiRefused(
+    lineId,
+    "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+  );
 
 const codexNotification = (method: string, params: WireRecord) => ({
   method,
@@ -369,7 +376,11 @@ const HARNESS = {
         now: new Date(0),
       }),
     keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
-    limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
+    limited: (lineId: string, _resetsAt: number) =>
+      geminiRefused(
+        lineId,
+        `⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ${Duration.toHours(LIMIT_FOR)}h0m0s.`,
+      ),
     outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
     finished: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -417,7 +428,12 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
     return launched;
   });
 
-const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
+const accountWith = (
+  harness: Harness,
+  onMac: boolean,
+  fallback: Fallback,
+  kind: AgentKind = AGENT_KIND.CODER,
+) =>
   Effect.gen(function* () {
     const spec = HARNESS[harness];
     const userId = `user-${randomUUID()}`;
@@ -480,6 +496,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       prompt: null,
       repository: null,
       runtime: harness,
+      kind,
       ...(onMac ? { machine: AGENT_MACHINE.DEVICE, deviceId } : undefined),
     });
 
@@ -584,6 +601,7 @@ interface FallbackCase {
   readonly onMac: boolean;
   readonly fallback: Fallback;
   readonly payer: AgentPayer;
+  readonly kind?: AgentKind;
 }
 
 const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap(
@@ -618,20 +636,35 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
-const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_KEY].map(
-  (fallback) => ({
-    name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
-    harness: CONVERSATION_RUNTIME.GEMINI,
-    onMac: false,
-    fallback,
-    payer: AGENT_PAYER.API_KEY,
-  }),
-);
+const GEMINI_CASES: readonly FallbackCase[] = [
+  FALLBACK.API_KEY,
+  FALLBACK.NEXT_KEY,
+  FALLBACK.NONE,
+].map((fallback) => ({
+  name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
+  harness: CONVERSATION_RUNTIME.GEMINI,
+  onMac: false,
+  fallback,
+  payer: fallback === FALLBACK.NONE ? AGENT_PAYER.GEMINI_SUBSCRIPTION : AGENT_PAYER.API_KEY,
+}));
+
+const MANAGER_CASES: readonly FallbackCase[] = [
+  CONVERSATION_RUNTIME.CLAUDE_CODE,
+  CONVERSATION_RUNTIME.CODEX,
+  CONVERSATION_RUNTIME.GEMINI,
+].map((harness) => ({
+  name: `a Manager on ${harness} in the cloud, ${FALLBACK.NONE}`,
+  harness,
+  onMac: false,
+  fallback: FALLBACK.NONE,
+  payer: HARNESS[harness].planPayer,
+  kind: AGENT_KIND.MANAGER,
+}));
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each([...CASES, ...GEMINI_CASES])(
+  it.effect.each([...CASES, ...GEMINI_CASES, ...MANAGER_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
-    ({ harness, onMac, fallback, payer }) =>
+    ({ harness, onMac, fallback, payer, kind }) =>
       Effect.gen(function* () {
         const spec = HARNESS[harness];
 
@@ -639,6 +672,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           harness,
           onMac,
           fallback,
+          kind,
         );
 
         const retried = yield* Deferred.make<void>();
@@ -707,6 +741,34 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
       }),
+  );
+
+  it.effect("fails at once where the reset it names has passed", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(REFUSED_AT);
+      const harness = CONVERSATION_RUNTIME.CLAUDE_CODE;
+      const run = yield* accountWith(harness, false, FALLBACK.NONE);
+      const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+      const past = REFUSED_AT - Duration.toMillis(LIMIT_FOR);
+      const limited = numbered(first.firstSequence, HARNESS[harness].limited(sent.lineId, past));
+      run.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+
+      const turn = (yield* latestTurnsOfReached([run.agent.conversationId])).get(
+        run.agent.conversationId,
+      );
+
+      assert.deepEqual(
+        [turn?.status, agentFailureOf(turn), (yield* run.launches).length],
+        [TURN_STATUS.FAILED, AGENT_FAILURE.PLAN_LIMIT, 1],
+      );
+    }),
   );
 
   it.effect(
@@ -791,7 +853,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
             yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
             const [first] = yield* run.launches;
             assert.ok(first !== undefined);
-            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, 0));
+            const limited = numbered(first.firstSequence, spec.outOfQuota(sent.lineId));
             run.sequence.next = first.firstSequence + limited.length;
             assert.equal(yield* post(first, limited), 200);
 
@@ -1393,15 +1455,25 @@ it.layer(SUITE)("a message into a running turn whose every plan is at its limit"
   );
 });
 
+const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
+  Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
+  Effect.forever,
+);
+
 it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a limit", (it) => {
-  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
-    "ends on the plan's limit at once on %s rather than reading as at work",
-    (harness) =>
+  it.effect.each(
+    [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap((harness) =>
+      [AGENT_KIND.CODER, AGENT_KIND.MANAGER].map((kind) => ({ harness, kind })),
+    ),
+  )(
+    "waits again, until the limit's next reset, and goes on then: a $kind on $harness",
+    ({ harness, kind }) =>
       Effect.gen(function* () {
         const { userId, agent, sessions, sequence, launches } = yield* accountWith(
           harness,
           false,
           FALLBACK.NONE,
+          kind,
         );
 
         const reached = reaching(userId, sessions);
@@ -1422,10 +1494,12 @@ it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a
         sequence.next = first.firstSequence + limited.length;
         assert.equal(yield* post(first, limited), 200);
 
+        const nextReset = resetsAt + Duration.toMillis(LIMIT_FOR);
+
         yield* Effect.flatMap(Database, (db) =>
           db
             .update(accountProviderKey)
-            .set({ limitResetsAt: new Date(resetsAt + Duration.toMillis(Duration.days(3))) })
+            .set({ limitResetsAt: new Date(nextReset) })
             .where(eq(accountProviderKey.userId, userId)),
         );
 
@@ -1437,17 +1511,23 @@ it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a
         assert.ok(waiting !== undefined);
         assert.equal(waiting.status, TURN_STATUS.PAUSED);
         yield* TestClock.adjust(LIMIT_FOR);
-        const kept = keptAfterResponse();
-        yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, resetsAt).pipe(
-          Effect.provide(Layer.mergeAll(reached, noNetwork, kept.layer)),
-        );
-        yield* kept.run;
 
-        const ended = yield* latest;
-        assert.deepEqual(
-          [ended?.id, agentFailureOf(ended)],
-          [waiting.id, AGENT_FAILURE.PLAN_LIMIT],
-        );
+        const dueAt = (at: number) =>
+          Effect.gen(function* () {
+            const kept = keptAfterResponse();
+            yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, at).pipe(
+              Effect.provide(Layer.mergeAll(reached, noNetwork, kept.layer)),
+            );
+            yield* Effect.raceFirst(kept.run, clockMoving);
+            const turn = yield* latest;
+
+            return [turn?.id, turn?.status, turn?.waitsUntil?.getTime(), (yield* launches).length];
+          });
+
+        assert.deepEqual(yield* dueAt(resetsAt), [waiting.id, TURN_STATUS.PAUSED, nextReset, 1]);
+        yield* TestClock.adjust(LIMIT_FOR);
+        assert.deepEqual(yield* dueAt(nextReset), [waiting.id, TURN_STATUS.RUNNING, undefined, 2]);
+        assert.deepEqual(yield* dueAt(nextReset), [waiting.id, TURN_STATUS.RUNNING, undefined, 2]);
       }),
   );
 });

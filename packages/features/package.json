@@ -281,6 +281,7 @@
     "./message-preview-wire": "./src/message-preview-wire.js",
     "./link-site": "./src/link-site.js",
     "./link-open": "./src/link-open.js",
+    "./ios-testflight": "./src/ios-testflight.js",
     "./link-grammar": "./src/link-grammar.js",
     "./mention-link": "./src/mention-link.js",
     "./section-anchor": "./src/section-anchor.js",

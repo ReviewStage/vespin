@@ -106,7 +106,7 @@ export * from "./components/comment/comment-quote.js";
 
 export * from "./components/comment/media-comment-surface.js";
 
-export * from "./components/comment/media-comment-thumb.js";
+export { MediaCommentThumb } from "./components/comment/media-comment-thumb.js";
 
 export * from "./components/comment-thread/comment-thread.js";
 
@@ -349,6 +349,8 @@ export * from "./components/progress-ring/progress-ring.js";
 export * from "./components/prose/prose.js";
 
 export * from "./components/provider-button/provider-button.js";
+
+export * from "./components/qr-code/qr-code.js";
 
 export * from "./components/quiet-words/quiet-words.js";
 
