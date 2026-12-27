@@ -36,7 +36,7 @@ import {
   rowCount,
   rowWidth,
 } from "./agent-context-model.js";
-import { PayerLimits, usePayerPlan } from "./agent-payer.js";
+import { PayerLimits, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 
 export const USAGE_LABEL = "Usage";
 
@@ -173,6 +173,8 @@ function ContextPopover({
   onClose: () => void;
   onLeave: (left: EventTarget | null) => void;
 }): React.JSX.Element {
+  usePlanUsageReread(open);
+
   return (
     <PopoverPanel
       open={open}

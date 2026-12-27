@@ -11,7 +11,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { settingLabel } from "@repo/settings";
+import { GITHUB_WAKES_LABEL, GITHUB_WAKES_SEARCH_WORDS, settingLabel } from "@repo/settings";
 import {
   type FoundSectionKey,
   SECTION,
@@ -41,7 +41,11 @@ import {
 import { billingShown, useHeldBilling } from "./settings-billing.js";
 import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 
-const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
+const GIT_WORDS = [
+  ...TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []),
+  GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
+];
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
 

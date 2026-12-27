@@ -41,10 +41,10 @@ import {
   type TurnTerminalStatus,
   type TypedAskMetadata,
   UNKNOWN_ACTION_STATUS,
-  type UnparsedWireValue,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
+  type CanonicalPartField,
   COMPACTED_PART,
   CONNECTION_LOST_PART,
   type ConnectionLostNotice,
@@ -962,12 +962,17 @@ const reviseJournal = SqlSchema.void({
   },
 });
 
-function pendingToolPart(name: string, callId: string, input: UnparsedWireValue): ToolPart {
+function pendingToolPart(
+  event: Extract<RunEvent, { kind: typeof RUN_EVENT.TOOL_CALL_STARTED }>,
+): ToolPart & CanonicalPartField {
+  const { name, callId, input, canonical } = event;
+
   return {
     type: toolPartType(name),
     toolCallId: callId,
     state: TOOL_PART_STATE.INPUT_AVAILABLE,
     input,
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -980,13 +985,19 @@ const UNANSWERED_REASON = {
 
 type UnansweredReason = (typeof UNANSWERED_REASON)[keyof typeof UNANSWERED_REASON];
 
-function unansweredToolPart(part: StoredToolPart, reason: UnansweredReason): ToolPart {
+function unansweredToolPart(
+  part: StoredToolPart & CanonicalPartField,
+  reason: UnansweredReason,
+): ToolPart & CanonicalPartField {
+  const { canonical } = part;
+
   return {
     type: part.type,
     toolCallId: part.toolCallId,
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: part.input,
     output: unknownOutcome(reason),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -1438,10 +1449,7 @@ const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    pendingToolPart(event.name, event.callId, event.input),
-  ]);
+  return yield* amendJournal(context, event.turnId, row, [...row.parts, pendingToolPart(event)]);
 });
 
 const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1466,6 +1474,7 @@ const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   const settled = settledToolPart(
     event.input === undefined ? found.part : { ...found.part, input: event.input },
     event.settlement,
+    event.canonical,
   );
 
   if (isSettledToolPartState(found.part.state)) {

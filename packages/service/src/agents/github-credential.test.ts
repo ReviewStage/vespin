@@ -7,10 +7,12 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { SANDBOX_GIT_CREDENTIAL } from "@repo/sandbox";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Predicate, Redacted } from "effect";
 import { expect, type TestContext } from "vitest";
 import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
+import { type SecretEnv, withCredentialFolder } from "./credential-folder.js";
 import {
   type BoxHelper,
   boxRunnerEnv,
@@ -22,6 +24,13 @@ import {
 } from "./github-credential.js";
 
 const run = promisify(execFile);
+
+const openedEnv = (env: SecretEnv) =>
+  withCredentialFolder({ gitCredential: SANDBOX_GIT_CREDENTIAL.HEADER_FILE }, (folder) => ({
+    command: "",
+    args: [],
+    env: folder.opened(env),
+  })).env;
 
 const SERVICE_URL = "https://app.test/api/agents/git-credential";
 
@@ -265,10 +274,12 @@ it.effect(
         HOME: home,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_TERMINAL_PROMPT: "0",
-        ...boxRunnerEnv(
-          { url: helperUrl, token: Redacted.make(BOX_TOKEN) },
-          Redacted.make(PROXY_TOKEN),
-          ["Acme/Held"],
+        ...openedEnv(
+          boxRunnerEnv(
+            { url: helperUrl, token: Redacted.make(BOX_TOKEN) },
+            Redacted.make(PROXY_TOKEN),
+            ["Acme/Held"],
+          ),
         ),
       };
 
@@ -357,9 +368,11 @@ it.effect(
 
       const boxEnv = {
         ...env,
-        ...boxRunnerEnv(
-          { url: SERVICE_URL, token: Redacted.make(BOX_TOKEN) },
-          Redacted.make("proxy-token-fixture"),
+        ...openedEnv(
+          boxRunnerEnv(
+            { url: SERVICE_URL, token: Redacted.make(BOX_TOKEN) },
+            Redacted.make("proxy-token-fixture"),
+          ),
         ),
       };
 

@@ -12,6 +12,7 @@ import {
   APP_SETTING_SCHEMA,
   describedSettings,
   GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -150,9 +151,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
             id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
             label: GITHUB_WAKES_LABEL,
             page: SETTINGS_VIEW.GIT,
-            haystack: [
-              "reviews comments failed checks finished checks merge queue merges closes pull request",
-            ],
+            haystack: [GITHUB_WAKES_SEARCH_WORDS],
           },
           ...LISTED_EXPERIMENTS.map((entry) => ({
             id: EXPERIMENT_ANCHOR[entry.key],

@@ -108,6 +108,7 @@ import {
   settleAsk,
   takeApproval,
 } from "./approvals.js";
+import { codexCanonicalizer } from "./canonical-calls.js";
 import { handedValue, handsGateway, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
@@ -1784,8 +1785,10 @@ const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
   const signals = yield* Queue.unbounded<Signal>();
 
+  const canonicalized = codexCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const running = yield* runCodex({ ...launch, sink }, signals).pipe(

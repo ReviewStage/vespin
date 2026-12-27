@@ -29,11 +29,11 @@ env:
             true: ${SIDE_RAIL != 'true'}
           commands:
             - assertVisible:
-                text: "Dean Stratakos"
+                text: "Settings"
                 rightOf:
                   id: "workspace-switcher"
       - runFlow:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
-            - assertVisible: "Dean Stratakos"
+            - assertVisible: "Settings"

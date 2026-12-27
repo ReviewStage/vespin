@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { SANDBOX_PROVIDER, SANDBOX_RECORD_KIND } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -110,6 +111,34 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
       assert.equal(read.includes(liveOnRemoved), false);
       assert.equal(read.includes(releasingOnRemoved), false);
       assert.equal(read.includes(onStanding), true);
+    }),
+  );
+
+  it.effect("reads a host VM only while its Mac can run VMs, live or releasing", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const host = yield* openHost(owner);
+      const live = yield* openedOn(host);
+      const marked = yield* openedOn(host);
+      yield* releasing(marked);
+
+      const readWhen = (stands: Partial<typeof device.$inferInsert>) =>
+        Effect.gen(function* () {
+          yield* Database.use((db) =>
+            db.update(device).set(stands).where(eq(device.id, host.deviceId)),
+          );
+
+          const read = yield* readNames;
+
+          return [live, marked].map((name) => read.includes(name));
+        });
+
+      const { RUNS_VMS } = DEVICE_CAPABILITY;
+      const { SMOLVM_FAILED } = DEVICE_VMS_UNAVAILABLE;
+
+      assert.deepEqual(yield* readWhen({ vmsUnavailable: SMOLVM_FAILED }), [false, false]);
+      assert.deepEqual(yield* readWhen({ vmsUnavailable: null, capabilities: [] }), [false, false]);
+      assert.deepEqual(yield* readWhen({ capabilities: [RUNS_VMS] }), [true, true]);
     }),
   );
 

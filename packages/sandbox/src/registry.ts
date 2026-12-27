@@ -75,6 +75,7 @@ interface SandboxEntryTerms {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
+  readonly pausedSavedAfter?: Duration.Duration;
   readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
   readonly volumeStands?: SandboxVolumeReader;
 }
@@ -164,6 +165,7 @@ function openedOver(
     snapshotSourceOf: entry.snapshotSourceOf,
     snapshotProgressOf: entry.snapshotProgressOf,
     putAway: entry.putAway,
+    pausedSavedAfter: entry.pausedSavedAfter,
     portAuth: entry.declared.portAuth,
     snapshotExpiry: entry.snapshotExpiry,
     volumeStands: entry.volumeStands,

@@ -11,9 +11,16 @@ import type { Glyph } from "./glyph.js";
 import type { LongPressGroup } from "./list-row.js";
 import { HomeSections, ListSection, RowForEach, SECTION_LOOK } from "./row-list.js";
 import { RowApartContext } from "./row-open.js";
+import { LINK_ROW_TONE, LinkRow } from "./task-rows.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 
 export type { AgentTreeFold, AgentTreeTop };
+
+type AgentTreeAct = {
+  readonly label: string;
+  readonly symbol: Glyph;
+  readonly onPress: () => void;
+};
 
 export type AgentTreeGroup<Agent> = {
   readonly key: string;
@@ -27,6 +34,7 @@ export type AgentTreeGroup<Agent> = {
   readonly options?: ComponentProps<typeof ListSection>["options"];
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly tops: readonly AgentTreeTop<Agent>[];
+  readonly act?: AgentTreeAct | undefined;
 };
 
 export type AgentTreeNest = {
@@ -77,6 +85,7 @@ export function AgentTree<Agent>({
                 </RowApartContext>
               )}
             </RowForEach>
+            {group.act === undefined ? null : <LinkRow {...group.act} tone={LINK_ROW_TONE.QUIET} />}
           </ListSection>
         );
       })}
