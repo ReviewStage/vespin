@@ -3145,6 +3145,7 @@ export function AgentTranscript({
   const keys = useMemo(() => items.map(itemKey), [items]);
   const endsAt = useRef(Number.POSITIVE_INFINITY);
   const revealTop = (bar ?? 0) + CONTENT_EDGE;
+  const restingFoot = useRef<number>(CONTENT_EDGE);
 
   const {
     followsEnd,
@@ -3163,6 +3164,7 @@ export function AgentTranscript({
     keys,
     opensAtEnd: reveal === undefined,
     revealTop,
+    restingFoot,
     reduceMotion,
   });
 
@@ -3247,7 +3249,9 @@ export function AgentTranscript({
   const footNow = useRef(foot);
   useEffect(() => {
     footNow.current = foot;
-  }, [foot]);
+
+    if (!away) restingFoot.current = foot + CONTENT_EDGE;
+  }, [foot, away]);
 
   const barNow = useRef(bar ?? 0);
   useEffect(() => {
@@ -3346,7 +3350,7 @@ export function AgentTranscript({
 
   const onLoad = useCallback(() => {
     keepPlace();
-    settleReveal(footNow.current + CONTENT_EDGE);
+    settleReveal();
     setPlaced(hasRows);
     lookForAsk();
   }, [keepPlace, settleReveal, hasRows, lookForAsk]);
@@ -3442,9 +3446,7 @@ export function AgentTranscript({
     } else setLanded({ key: itemKey(row), serial: reveal.serial });
 
     const frame =
-      wholeAtEnd || reveal === openedOn
-        ? undefined
-        : requestAnimationFrame(() => revealRow(index, footNow.current + CONTENT_EDGE));
+      wholeAtEnd || reveal === openedOn ? undefined : requestAnimationFrame(() => revealRow(index));
 
     const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
 
