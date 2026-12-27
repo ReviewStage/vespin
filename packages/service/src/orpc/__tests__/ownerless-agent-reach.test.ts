@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { agentTable } from "@repo/database/schemas/agent";
+import { childConversationId } from "@repo/database/models/ids";
+import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
+import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { createTask, openRunningTurn, openTaskAgent } from "@repo/database/testing";
 import { TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import type { UnparsedWireValue } from "@repo/wire";
 import { TURN_STATUS } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
@@ -18,6 +20,8 @@ import {
 } from "../../testing/isolation-tenants.js";
 
 type Ask = readonly [resource: string, procedure: string, input: UnparsedWireValue];
+
+const WORKER_CALL = "call-worker";
 
 const SAID = "Look over what changed today.";
 
@@ -35,17 +39,34 @@ const openOwnerlessAgent = Effect.gen(function* () {
 
   if (agent === undefined) return yield* Effect.die("the agent was not seeded");
   const { conversationId } = agent;
-  const turnId = yield* openRunningTurn({ userId, conversationId }, [{ member: userId }]);
+  const workerId = childConversationId(conversationId, WORKER_CALL);
+  yield* db.insert(conversations).values({
+    id: workerId,
+    userId,
+    kind: CONVERSATION_KIND.CHILD,
+    parentConversationId: conversationId,
+  });
+  yield* db.insert(agentDelegationTable).values({
+    childConversationId: workerId,
+    callId: WORKER_CALL,
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+  });
+  const both = [conversationId, workerId];
+
+  for (const each of both) {
+    yield* openRunningTurn({ userId, conversationId: each }, [{ member: userId }]);
+  }
 
   yield* db
     .update(turns)
     .set({ status: TURN_STATUS.SETTLED, settledAt: now, userId: null })
-    .where(eq(turns.id, turnId));
+    .where(inArray(turns.conversationId, both));
   yield* db
     .update(messages)
     .set({ userId: null, senderUserId: null })
-    .where(eq(messages.conversationId, conversationId));
-  yield* db.update(conversations).set({ userId: null }).where(eq(conversations.id, conversationId));
+    .where(inArray(messages.conversationId, both));
+  yield* db.update(conversations).set({ userId: null }).where(inArray(conversations.id, both));
   yield* db.update(agentTable).set({ userId: null }).where(eq(agentTable.id, id));
 
   return { id, taskId: task.id, workspaceId };
@@ -54,6 +75,8 @@ const openOwnerlessAgent = Effect.gen(function* () {
 const transcriptAsks = (id: string): readonly Ask[] => [
   ["messages", "agent", { id, wait: "none" }],
   ["messages", "agentNewest", { id }],
+  ["messages", "agentWorker", { id, call: WORKER_CALL, wait: "none" }],
+  ["messages", "agentWorkerNewest", { id, call: WORKER_CALL }],
 ];
 
 const actsOn = (id: string): readonly Ask[] => {

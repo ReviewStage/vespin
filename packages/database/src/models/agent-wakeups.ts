@@ -84,6 +84,7 @@ const findOverdue = SqlSchema.findAll({
             gte(agentWakeupTable.dueAt, dueSince),
             lt(agentWakeupTable.dueAt, before),
             isNull(agentTable.archivedAt),
+            isNotNull(agentTable.userId),
           ),
         )
         .orderBy(asc(agentWakeupTable.dueAt))
