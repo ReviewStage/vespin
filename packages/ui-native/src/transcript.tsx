@@ -2531,7 +2531,7 @@ function RowBody({
     case TRANSCRIPT_ITEM.RULE:
       if (item.look === RULE_LOOK.DAY)
         return (
-          <View style={[styles.row, { paddingTop: topmost ? 0 : SPACE.S6 }]}>
+          <View style={[styles.row, { paddingTop: topmost ? SPACE.S3 : SPACE.S6 }]}>
             <DayRule words={item.words} />
           </View>
         );
