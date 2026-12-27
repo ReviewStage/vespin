@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, type RefObject, useContext, useState } from "react";
 import { useUntilFound } from "../../use-until-found.js";
+import { FrameContext, ScopeFrameContext } from "./frame-context.js";
 
 export interface DisclosureState {
   readonly open: boolean;
@@ -18,14 +19,6 @@ export interface DisclosureFound<Element extends HTMLElement> {
 }
 
 const FindContext = createContext(false);
-
-export interface FrameCells {
-  readonly lead: boolean;
-  readonly actions: boolean;
-}
-
-export const FrameContext = createContext<FrameCells | undefined>(undefined);
-export const ScopeFrameContext = createContext<FrameCells | undefined>(undefined);
 
 const StateContext = createContext<DisclosureState | undefined>(undefined);
 

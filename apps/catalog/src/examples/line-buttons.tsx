@@ -11,6 +11,7 @@ import {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
+  TraceDescription,
   TraceLine,
   TraceTitle,
 } from "@repo/ui";
@@ -69,7 +70,8 @@ function LineButtons(): React.JSX.Element {
               <TraceCollapsibleTrigger brightens>
                 <TraceLine>
                   <CallGlyph />
-                  <TraceTitle>Thought for 4s</TraceTitle>
+                  <TraceTitle>Thought</TraceTitle>
+                  <TraceDescription>4s</TraceDescription>
                 </TraceLine>
               </TraceCollapsibleTrigger>
               <TraceCollapsibleContent>

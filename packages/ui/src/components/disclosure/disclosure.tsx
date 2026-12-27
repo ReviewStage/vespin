@@ -17,13 +17,8 @@ import {
   TraceCollapsibleContent,
   type TraceCollapsibleProps,
 } from "../trace/trace.js";
-import {
-  type FrameCells,
-  FrameContext,
-  ScopeFrameContext,
-  useDisclosureScope,
-  useDisclosureState,
-} from "./disclosure-state.js";
+import { useDisclosureScope, useDisclosureState } from "./disclosure-state.js";
+import { type FrameCells, FrameContext, ScopeFrameContext } from "./frame-context.js";
 
 export const DISCLOSURE_BODY = {
   INDENTED: "indented",
