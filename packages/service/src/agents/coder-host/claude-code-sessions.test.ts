@@ -5054,14 +5054,22 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a sandbox whose save fails is paused again and kept, and is not tried again for a day",
+    "a sandbox whose save fails is paused again, kept, and logged, and is not tried again for a day",
     () =>
       Effect.gen(function* () {
         const at = yield* pausedADay;
         yield* at.swept;
         const failed = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED);
         yield* TestClock.adjust(Duration.minutes(7));
-        yield* at.swept;
+        const logged: string[] = [];
+
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]);
+
+        yield* at.swept.pipe(Effect.provide(logger));
         yield* TestClock.adjust(Duration.hours(23));
         yield* at.swept;
         const kept = { standing: at.standing(), tempRuns: at.tempRuns() };
@@ -5072,6 +5080,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           standing: [SANDBOX_STATUS.STOPPED],
           tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
         });
+        assert.ok(logged.includes("an idle sandbox's save failed, and the sandbox is kept"));
         assert.ok(at.placed.goneSnapshots.has(failed));
         assert.deepEqual(at.tempRuns(), [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.PACKED]);
       }),
