@@ -17,6 +17,7 @@ export {
   customMcpAddRequestSchema,
   customMcpDeleteRequestSchema,
   customMcpHeaderNameSchema,
+  customMcpListRequestSchema,
   customMcpNameReserved,
   customMcpNameSchema,
   customMcpReconnectRequestSchema,

@@ -1,11 +1,13 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   readAgentHeaderOfConversation,
   readAgentOfConversation,
 } from "@repo/database/models/agent-store";
-import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
+import {
+  type CustomMcpOwner,
+  listConnectedCustomMcpServers,
+} from "@repo/database/models/custom-mcp-server-store";
 import { readServersOverAgent } from "@repo/database/models/manager-member-store";
 import { isManagerMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -45,6 +47,7 @@ export interface HandedConnection {
 export interface HandedCustomServer {
   readonly connectionName: string;
   readonly url: string;
+  readonly owner: CustomMcpOwner;
 }
 
 export interface HandedServers {
@@ -161,7 +164,7 @@ export const everyServerNameOf = Effect.fnUntraced(function* (
   userId: string,
 ) {
   const { handed } = yield* connectionsOf(organizationId, userId);
-  const custom = yield* listConnectedCustomMcpServers(yield* memberDb(userId));
+  const custom = yield* listConnectedCustomMcpServers({ organizationId, userId });
 
   return [...handed.map(({ connectionName }) => connectionName), ...custom.map(({ name }) => name)];
 });
@@ -199,12 +202,13 @@ export function turnServers(
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
       !disabledServers.includes(connectionName) || turnMentions.includes(connectionName);
 
-    const custom = yield* listConnectedCustomMcpServers(yield* memberDb(caller));
+    const owner = { organizationId: agent.value.organizationId, userId: caller };
+    const custom = yield* listConnectedCustomMcpServers(owner);
 
     return {
       connections: handed.filter((each) => switchedOn(each) && allowed(each.connectionName)),
       customServers: custom
-        .map((row) => ({ connectionName: row.name, url: row.url }))
+        .map((row) => ({ connectionName: row.name, url: row.url, owner }))
         .filter((each) => switchedOn(each) && allowed(each.connectionName)),
       unconnected: unconnected.filter((provider) => allowed(provider)),
     };
