@@ -64,12 +64,18 @@ const reachedInTime = Effect.timeoutOrElse({
     ),
 });
 
-const placeForSend = (ctx: RunnerContext, sessionId: string, agent: Agent, handsOn: boolean) =>
+const placeForSend = (
+  ctx: RunnerContext,
+  sessionId: string,
+  agent: Agent,
+  layout: MachineLayout,
+  handsOn: boolean,
+) =>
   foundAwake(
     ctx.machine,
     ctx.userId,
     sessionId,
-    handsOn ? ctx.harness.ahead(agent) : Effect.void,
+    handsOn ? ctx.harness.ahead(agent) : ctx.harness.launch(agent, layout),
   ).pipe(
     (found) => (handsOn ? reachedInTime(found) : found),
     Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
@@ -133,7 +139,7 @@ const sendHolding = (
     const agentRead = yield* Effect.exit(agentOf(ctx, message.conversationId));
 
     const lookup = Exit.isSuccess(agentRead)
-      ? yield* placeForSend(ctx, sessionId, agentRead.value, handsOn)
+      ? yield* placeForSend(ctx, sessionId, agentRead.value, layout, handsOn)
       : ({
           kind: SEND_PLACE.FOUND,
           found: yield* ctx.machine.findPlace(ctx.userId, sessionId),
@@ -370,7 +376,7 @@ export const sentTo = (
         );
 
     if (Option.isSome(handed)) return handed.value;
-    const lookup = yield* placeForSend(ctx, sessionId, agent, handsOn);
+    const lookup = yield* placeForSend(ctx, sessionId, agent, layout, handsOn);
 
     if (lookup.kind === SEND_PLACE.RETIRED) {
       return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
