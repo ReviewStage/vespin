@@ -71,11 +71,13 @@ export function AgentKeyPaste({
   const save = useAsyncAction<string>(() => failedWords);
   const { answer: held } = useAgentKeys();
 
-  const throughGateway =
-    !token &&
-    replacing !== undefined &&
-    held !== undefined &&
-    keysOf(held, provider).some((key) => key.id === replacing && key.baseUrl !== undefined);
+  const [keyWhenOpened] = useState(() =>
+    token || held === undefined
+      ? undefined
+      : keysOf(held, provider).find((key) => key.id === replacing),
+  );
+
+  const throughGateway = keyWhenOpened?.baseUrl !== undefined;
 
   const sentAtOnce = useRef(false);
   const workspaceId = useTasksWorkspace()?.id;
@@ -124,6 +126,9 @@ export function AgentKeyPaste({
               provider,
               key: checked.key,
               ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+              ...(keyWhenOpened === undefined
+                ? undefined
+                : { baseUrl: keyWhenOpened.baseUrl ?? null }),
               workspaceId,
             },
       );
