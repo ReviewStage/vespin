@@ -102,7 +102,16 @@ const refilled = Effect.fnUntraced(function* (
 });
 
 const filled = Effect.fnUntraced(function* (api: SandboxService, pool: SandboxPool, size: number) {
-  const slots = Arr.getSomes(yield* Effect.replicateEffect(slotBegun(pool, size), size));
+  const begun = slotBegun(pool, size).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a sandbox pool's place was not taken: ${failure._tag}`),
+        Option.none<string>(),
+      ),
+    ),
+  );
+
+  const slots = Arr.getSomes(yield* Effect.replicateEffect(begun, size));
 
   yield* Effect.forEach(
     slots,
