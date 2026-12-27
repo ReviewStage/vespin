@@ -130,6 +130,7 @@ import { turnAccountNames } from "../agent-runtime/servers.js";
 import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
+  keyReachOf,
   machineRoomAfterLimit,
   roomAfterLimit,
   soonestResetBeside,
@@ -835,6 +836,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
       userId,
       workspaceId,
       provider,
+      yield* keyReachOf(userId, applying),
       applying.subscriptionId,
       lookup,
       applying.model,
