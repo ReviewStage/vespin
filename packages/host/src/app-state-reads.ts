@@ -39,6 +39,7 @@ import {
   type HostCapability,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
+  PULL_REQUEST_OPEN,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
@@ -309,6 +310,10 @@ export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspa
 
 export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView | undefined =>
   state.settings === undefined ? undefined : appSettingsView(state.settings);
+
+export const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
+  selectSignedIn(state) !== undefined &&
+  selectAppSettingsView(state)?.pullRequestOpen === PULL_REQUEST_OPEN.GITHUB;
 
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);

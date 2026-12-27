@@ -7,7 +7,9 @@ import {
 import {
   INVITATION_ROLE_DETAIL,
   INVITATION_ROLES,
+  INVITATION_WORDS,
   INVITE_ADMIN_OWNER_ONLY,
+  workspaceInviteBatchRefusalWords,
 } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -31,12 +33,7 @@ import { ROLE_WORDS } from "../actor-model.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  chunkInviteEmails,
-  useInvitees,
-  useSignedIn,
-  workspaceInviteBatchRefusalWords,
-} from "../invitees.js";
+import { chunkInviteEmails, useInvitees, useSignedIn } from "../invitees.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
@@ -141,7 +138,7 @@ export function useInviteDialog({
   const dialog = (
     <Dialog
       open={form.open}
-      title={`Invite to ${workspaceName}`}
+      title={INVITATION_WORDS.INVITE_TITLE(workspaceName)}
       titleReplayMasked
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -155,16 +152,16 @@ export function useInviteDialog({
         <DialogActions
           onCancel={form.dismiss}
           act={{
-            verb: "Invite",
+            verb: INVITATION_WORDS.SEND,
             tone: DIALOG_TONE.PRIMARY,
-            running: "Inviting",
+            running: INVITATION_WORDS.INVITING,
             ...form.act,
           }}
         />
       }
     >
       <Stack>
-        <FormField label="Email addresses" error={replayMaskedError(form.refusal)}>
+        <FormField label={INVITATION_WORDS.EMAILS} error={replayMaskedError(form.refusal)}>
           {(control) => (
             <ReplayPrivate>
               <EmailChipsField
@@ -173,7 +170,7 @@ export function useInviteDialog({
                 chips={invitees.chips}
                 typed={invitees.typed}
                 onTyped={invitees.onTyped}
-                placeholder="name@example.com"
+                placeholder={INVITATION_WORDS.EMAIL_PLACEHOLDER}
                 disabled={form.settling}
                 onSubmit={form.submit}
                 onAdd={(typed) => {

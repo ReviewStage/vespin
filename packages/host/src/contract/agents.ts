@@ -478,14 +478,6 @@ export const AGENT_ACTS = declaredActs({
     unanswered: AGENT_UNANSWERED,
     byHand: true,
   }),
-  AGENTS_FOLLOWERS: hostAct({
-    input: agentFollowersParamsSchema,
-    output: agentFollowersAnswerViewSchema,
-    refusal: "Could not read the Manager's followers on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: AGENT_UNANSWERED,
-  }),
   AGENTS_VIEWERS: hostAct({
     input: agentViewersParamsSchema,
     output: agentViewersAnswerViewSchema,

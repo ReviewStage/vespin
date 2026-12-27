@@ -198,6 +198,7 @@ env:
           duration: 600
       - waitForAnimationToEnd
 - waitForAnimationToEnd
+- assertVisible: "Invited as Member, expires .*"
 - takeScreenshot: settings-workspace-invitations
 - tapOn: "katherine@example.com"
 - waitForAnimationToEnd
@@ -210,9 +211,20 @@ env:
 - tapOn: "Invite people"
 - waitForAnimationToEnd
 - assertVisible: "Invite to Stage"
+- assertVisible: "Admin"
+- tapOn:
+    id: "invite-emails"
+- inputText: "ada@example.com grace@example.com nobody"
+- waitForAnimationToEnd
 - takeScreenshot: settings-workspace-invite
+- tapOn: "Invite"
+- assertVisible: "nobody: Not an email address"
+- takeScreenshot: settings-workspace-invite-refused
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- tapOn: "Discard draft"
+- waitForAnimationToEnd
+- assertVisible: "Invite people"
 - launchApp:
     stopApp: true
     arguments:
@@ -246,8 +258,31 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-git"
-- assertNotVisible:
+- waitForAnimationToEnd
+- takeScreenshot: settings-personal
+- tapOn:
     id: "settings-preferences"
+- waitForAnimationToEnd
+- assertVisible: "Theme.*"
+- assertVisible: "Open pull requests in.*"
+- takeScreenshot: settings-preferences
+- tapOn: "System"
+- waitForAnimationToEnd
+- tapOn: "Light"
+- waitForAnimationToEnd
+- assertNotVisible: "System"
+- takeScreenshot: settings-preferences-light
+- tapOn: "Light"
+- waitForAnimationToEnd
+- tapOn: "System"
+- waitForAnimationToEnd
+- assertNotVisible: "Light"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-git"
 - tapOn:
     id: "settings-git"
 - waitForAnimationToEnd
