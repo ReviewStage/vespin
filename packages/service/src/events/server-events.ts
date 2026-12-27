@@ -545,7 +545,7 @@ function serverEventItem(
 }
 
 function workspaceGroupProperties(face: WorkspaceFace): PosthogGroupFields {
-  return { name: face.name, created_at: face.createdAt.toISOString() };
+  return { name: face.name, slug: face.slug, created_at: face.createdAt.toISOString() };
 }
 
 function workspaceGroupItem(

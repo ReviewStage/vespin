@@ -15,15 +15,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 function posthogAnswering(answer: () => Response) {
   const asked: string[] = [];
+  const bodies: string[] = [];
 
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const { pathname } = new URL(url);
     asked.push(pathname);
+
+    if (pathname.startsWith("/flags")) bodies.push(String(init?.body));
 
     return pathname.startsWith("/flags") ? answer() : Response.json({});
   });
 
-  return asked;
+  return { asked, bodies };
 }
 
 const evaluated = (enabled: boolean) =>
@@ -35,7 +38,7 @@ const evaluated = (enabled: boolean) =>
 it.live("a flag is read through PostHog, and its exposure is sent after it", () =>
   Effect.gen(function* () {
     for (const enabled of [true, false]) {
-      const asked = posthogAnswering(() => evaluated(enabled));
+      const { asked } = posthogAnswering(() => evaluated(enabled));
 
       const read = yield* featureEnabled(FLAG, "user-1").pipe(
         Effect.provideService(HostedEnvironment, CONFIGURED),
@@ -50,7 +53,7 @@ it.live("a flag is read through PostHog, and its exposure is sent after it", () 
 
 it.live("a flag is off where PostHog fails, and unasked where it is not configured", () =>
   Effect.gen(function* () {
-    const asked = posthogAnswering(() => new Response("", { status: 400 }));
+    const { asked } = posthogAnswering(() => new Response("", { status: 400 }));
 
     const read = (environment: typeof CONFIGURED | typeof noHostedEnvironment) =>
       featureEnabled(FLAG, "user-1").pipe(Effect.provideService(HostedEnvironment, environment));
@@ -58,5 +61,18 @@ it.live("a flag is off where PostHog fails, and unasked where it is not configur
     assert.equal(yield* read(noHostedEnvironment), false);
     assert.deepEqual(asked, []);
     assert.equal(yield* read(CONFIGURED), false);
+  }),
+);
+
+it.live("a flag asked for a workspace is evaluated for that workspace's group", () =>
+  Effect.gen(function* () {
+    const { bodies } = posthogAnswering(() => evaluated(true));
+
+    yield* featureEnabled(FLAG, "user-1", "workspace-1").pipe(
+      Effect.provideService(HostedEnvironment, CONFIGURED),
+    );
+
+    assert.equal(bodies.length, 1);
+    assert.deepEqual(JSON.parse(bodies[0] ?? "").groups, { workspace: "workspace-1" });
   }),
 );
