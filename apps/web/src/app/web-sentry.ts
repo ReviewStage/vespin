@@ -6,6 +6,7 @@ import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import type { SendTracer } from "@repo/panel/send-traces";
 import type { Layer } from "effect";
+import { webDeployment } from "../web-deployment";
 import { DEPLOYMENT_META } from "./deployment-meta";
 
 export interface WebSentryBuild {
@@ -54,7 +55,6 @@ const UNREADABLE_ADDRESS = "an unreadable address";
 const UNNAMED_DEPLOYMENT = "development";
 
 declare const WEB_SENTRY_DSN: string | undefined;
-declare const WEB_DEPLOYMENT: string | undefined;
 
 function buildDefine(read: () => string | undefined, fallback: string): string {
   try {
@@ -62,10 +62,6 @@ function buildDefine(read: () => string | undefined, fallback: string): string {
   } catch {
     return fallback;
   }
-}
-
-export function webDeployment(): string {
-  return buildDefine(() => WEB_DEPLOYMENT, "");
 }
 
 export function webDeploymentCommit(): string {

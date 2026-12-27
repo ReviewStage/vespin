@@ -4,7 +4,7 @@ import type { JsonType } from "@posthog/electron/main";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { runModeFor } from "@repo/host";
 import { Effect, Stream } from "effect";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "./feature-flags";
 
 const FLAG = FEATURE_FLAG.DESKTOP_RENDERER_CLIENT;
@@ -18,6 +18,8 @@ const config = {
 };
 
 const FLAG_PROPERTIES = '{"platform":"desktop","app_version":"1.2.3"}';
+
+beforeEach(() => vi.stubGlobal("PACKAGED_WITH_DEVELOPER_ID_SIGNING", true));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -85,6 +87,28 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a build that is not a signed release follows the account for flags and stays opted out",
+  () =>
+    Effect.gen(function* () {
+      const member = { accountId: "user-1", sharing: true, workspaceId: undefined };
+      const followed = ["optOut", "reset", "identify user-1", `flags for ${FLAG_PROPERTIES}`];
+
+      const unpackaged = clientLeftAs("anonymous");
+      yield* followAccountInPostHog(
+        unpackaged,
+        { ...config, packaged: false },
+        Stream.make(member),
+      );
+      assert.deepEqual(unpackaged.calls, followed);
+
+      vi.stubGlobal("PACKAGED_WITH_DEVELOPER_ID_SIGNING", false);
+      const adHoc = clientLeftAs("anonymous");
+      yield* followAccountInPostHog(adHoc, config, Stream.make(member));
+      assert.deepEqual(adHoc.calls, followed);
+    }),
+);
+
 it.effect("an account that is not the one the last run left starts from a reset", () =>
   Effect.gen(function* () {
     const client = clientLeftAs("user-1");
@@ -133,12 +157,20 @@ it.effect("a step PostHog refused is taken again at the next change", () =>
   }),
 );
 
-it("a packaged launch reads its flag from PostHog, a development one from APP_ROLLOUTS", () => {
+it("a launch reads its flag from PostHog, and a development one from APP_ROLLOUTS where it is set", () => {
   const on = { isFeatureEnabled: () => true };
   const named = { ...config, environment: { APP_ROLLOUTS: FLAG } };
 
   assert.equal(flagEnabledAtLaunch(on, FLAG, config), true);
   assert.equal(flagEnabledAtLaunch(undefined, FLAG, named), false);
   assert.equal(flagEnabledAtLaunch(undefined, FLAG, { ...named, packaged: false }), true);
-  assert.equal(flagEnabledAtLaunch(on, FLAG, { ...config, packaged: false }), false);
+  assert.equal(flagEnabledAtLaunch(on, FLAG, { ...config, packaged: false }), true);
+  assert.equal(
+    flagEnabledAtLaunch(on, FLAG, {
+      ...config,
+      packaged: false,
+      environment: { APP_ROLLOUTS: "" },
+    }),
+    false,
+  );
 });
