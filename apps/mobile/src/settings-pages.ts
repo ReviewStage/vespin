@@ -10,7 +10,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { settingLabel } from "@repo/settings";
+import { APP_SETTING_SCHEMA, settingLabel } from "@repo/settings";
 import {
   type FoundSectionKey,
   SECTION,
@@ -41,6 +41,8 @@ import { billingShown, useHeldBilling } from "./settings-billing.js";
 import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 
 const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
+
+const VOICE_WORDS = [APP_SETTING_SCHEMA.voice.field].flatMap((field) => settingLabel(field) ?? []);
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
 
@@ -90,7 +92,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Plans", "Default permissions", "Follow-up behavior"],
+    words: ["Plans", "Default permissions", "Follow-up behavior", ...VOICE_WORDS],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
