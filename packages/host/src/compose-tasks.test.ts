@@ -2543,6 +2543,36 @@ it.effect(
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
+it.effect(
+  "a Done task stays while touched at the window the service answers, leaves with its agents once the window moves past it, and still opens",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([OPEN_TASK, BILLING_DONE, AUDIT_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
+      let liveSince = BILLING_DONE.updatedAt;
+      const { listLive } = service;
+      service.listLive = (userId, sync) =>
+        Effect.map(listLive(userId, sync), (answer) => Object.assign({}, answer, { liveSince }));
+      const launch = yield* followedLaunch(service, []);
+      const agentIds = () => launch.last()?.taskAgents?.map((each) => each.id) ?? [];
+
+      yield* launch.listed([BILLING_AGENT]);
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+      assert.deepEqual(agentIds(), [BILLING_AGENT.id]);
+
+      liveSince = BILLING_DONE.updatedAt + 1;
+      yield* launch.listed([BILLING_AGENT]);
+      assert.deepEqual(launch.names(), ["Audit log", "Teammate invitations"]);
+      assert.deepEqual(agentIds(), []);
+
+      yield* launch.holdDescription(BILLING);
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+      assert.deepEqual(agentIds(), [BILLING_AGENT.id]);
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
 it.effect("a followed task's read asks whole again after a failed ask", () =>
   Effect.gen(function* () {
     const service = fakeService([OPEN_TASK, BILLING_DONE]);
