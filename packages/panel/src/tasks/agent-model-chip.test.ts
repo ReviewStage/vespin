@@ -10,9 +10,11 @@ import {
   PROVIDER_KEY_STATUS,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
@@ -65,6 +67,7 @@ function holdPlans(...subscriptions: readonly SubscriptionKeySummary[]): void {
 
 beforeEach(() => {
   fakeAppPlatform(QUIET_PANEL);
+  fakeActPort({});
   installScrollIntoView();
   holdPlans(CLAUDE_PLAN, CODEX_PLAN);
 });
@@ -116,6 +119,19 @@ test("a Codex agent's menu shows the Codex plan that pays for it", () => {
   expect(menu.marks).toEqual([MODEL_PROVIDER.OPENAI]);
   expect(menu.words).toContain("Your Codex plan (ChatGPT Pro)");
   expect(menu.words).toContain("73%");
+});
+
+test("opening the menu reads the plans again, so its meters are not the ones read before the limit", async () => {
+  fakeActPort({
+    [ACT_KIND.PROVIDER_KEYS_RETRY]: async () => {
+      holdPlans({ ...CODEX_PLAN, usageWindows: [{ usedPercent: 100, windowMins: 300 }] });
+    },
+  });
+
+  openedOn("openai/gpt-5.6", AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("100%"));
+  expect(document.body.textContent).not.toContain("73%");
 });
 
 test.each([AGENT_PAYER.CHATGPT_SUBSCRIPTION, AGENT_PAYER.API_KEY])(
