@@ -26,7 +26,7 @@ tags: [settings, account]
 - takeScreenshot: settings-provider-accounts
 - tapOn: "Claude"
 - waitForAnimationToEnd
-- assertVisible: "Claude plan"
+- assertVisible: "Claude plan 1"
 - assertVisible: "API key · …4d1a"
 - assertVisible: "Work plan"
 - assertVisible: "Token rejected"

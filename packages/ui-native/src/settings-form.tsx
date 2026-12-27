@@ -1718,6 +1718,7 @@ export function ConnectionRow({
 }: ConnectionRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const large = useAccessibilitySize();
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1758,7 +1759,10 @@ export function ConnectionRow({
         ) : act === undefined ? (
           more
         ) : (
-          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+          <HStack
+            spacing={SPACE_OFF_GRID.S2_5}
+            modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
+          >
             <Button
               label={act.label}
               look={BUTTON_LOOK.BORDERED}
