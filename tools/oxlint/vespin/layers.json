@@ -8,7 +8,13 @@
   "packages/sandbox": ["@repo/wire"],
   "packages/github": ["@repo/wire"],
   "packages/database": ["@repo/sync", "@repo/wire"],
-  "packages/service": ["@repo/database", "@repo/github", "@repo/sandbox", "@repo/wire"],
+  "packages/service": [
+    "@repo/database",
+    "@repo/durable-agent",
+    "@repo/github",
+    "@repo/sandbox",
+    "@repo/wire"
+  ],
   "packages/panel": ["@repo/brand", "@repo/sync", "@repo/ui", "@repo/wire"],
   "packages/device": ["@repo/agent-runner", "@repo/sync", "@repo/wire"],
   "packages/durable-agent": [],
