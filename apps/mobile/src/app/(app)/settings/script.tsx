@@ -5,8 +5,10 @@ import {
 } from "@repo/features/cloud-environment-words";
 import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
+import { COLORED_CODE_MAX_CHARS } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
+  CODE_LANGUAGE,
   EmptyState,
   GLYPH,
   ListSection,
@@ -72,7 +74,12 @@ function ScriptPage({
                 : scriptLastRunWords(run, saved.updatedAt, agoText(run.ranAt, now))
             }
           >
-            <ScriptRow script={saved.script} />
+            <ScriptRow
+              script={saved.script}
+              language={
+                saved.script.length <= COLORED_CODE_MAX_CHARS ? CODE_LANGUAGE.BASH : undefined
+              }
+            />
           </ListSection>
         </SettingsForm>
       ) : failed ? (
