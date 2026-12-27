@@ -164,6 +164,7 @@
     "./models/sandbox-release-tombstones": "./src/models/sandbox-release-tombstones.js",
     "./models/conversation-rewind": "./src/models/conversation-rewind.js",
     "./models/dispatch-claim": "./src/models/dispatch-claim.js",
+    "./models/account-leaving": "./src/models/account-leaving.js",
     "./models/conversation-delete": "./src/models/conversation-delete.js",
     "./models/sync-log": "./src/models/sync-log.js",
     "./models/workspace-seams": "./src/models/workspace-seams.js",
