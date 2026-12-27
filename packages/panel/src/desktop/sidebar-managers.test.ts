@@ -5,6 +5,7 @@ import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
 } from "@repo/features/account-preferences-live";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -12,6 +13,7 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -515,4 +517,79 @@ test("a phone opens on Home, which lists the Chief of Staff, and its Tasks tab o
     expect(document.querySelector("main:not([inert]) h1")?.textContent).toBe("Tasks"),
   );
   expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(true);
+});
+
+test("a phone's Home draws a tile for each place with its count, and a tile opens its place", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const task = {
+    id: "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+    workspaceId: ACME.id,
+    name: "Ship it",
+    repository: null,
+    status: TASK_STATUS.IN_PROGRESS,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  await drawSidebar(
+    {
+      ...LISTED,
+      tasks: [
+        task,
+        { ...task, id: "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e", status: TASK_STATUS.DONE },
+      ],
+    },
+    `/${ACME.slug}`,
+  );
+
+  const tiles = [...document.querySelectorAll<HTMLElement>('ul[aria-label="Home"] button')];
+
+  expect(tiles.map((tile) => tile.getAttribute("aria-label")?.split(",")[0])).toEqual([
+    "Catch up",
+    "Drafts & sent",
+    "Automations",
+    "Tasks",
+  ]);
+  expect(tiles[1]?.getAttribute("aria-label")).toBe("Drafts & sent, 0");
+  expect(tiles[3]?.getAttribute("aria-label")).toBe("Tasks, 1");
+
+  if (tiles[1] === undefined) throw new Error("No Drafts & sent tile.");
+  await click(tiles[1]);
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/drafts`));
+});
+
+test("a phone's Catch up tile holds its count back until the task list is read", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const INBOX_READ = {
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
+    [LIVE_READ.MANAGER_THREADS]: { [READER.id]: { rows: { threads: [] } } },
+  };
+
+  const catchUp = () =>
+    document.querySelector('ul[aria-label="Home"] button')?.getAttribute("aria-label");
+
+  await drawSidebar(LISTED, `/${ACME.slug}`, "Managers", INBOX_READ);
+  await vi.waitFor(() => expect(catchUp()).toBe("Catch up, 0"));
+  await letAppWindowGo();
+
+  await drawSidebar(
+    { ...LISTED, listStatus: TASKS_READ.READING },
+    `/${ACME.slug}`,
+    "Managers",
+    INBOX_READ,
+  );
+  expect(catchUp()).toBe("Catch up");
+});
+
+test("a wide window draws no Home tiles", async () => {
+  await drawSidebar();
+
+  expect(document.querySelector('ul[aria-label="Home"]')).toBeNull();
 });

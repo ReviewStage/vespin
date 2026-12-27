@@ -42,6 +42,7 @@ import { COPY_BUTTONS_EXAMPLE } from "./examples/copy-buttons";
 import { CORNER_COUNTS_EXAMPLE } from "./examples/corner-counts";
 import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
+import { COUNT_TILES_EXAMPLE } from "./examples/count-tiles";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
 import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
@@ -341,6 +342,7 @@ export const EXAMPLES: readonly Example[] = [
   ICONS_EXAMPLE,
   CORNER_COUNTS_EXAMPLE,
   COUNT_FIGURES_EXAMPLE,
+  COUNT_TILES_EXAMPLE,
   RESIZE_EDGES_EXAMPLE,
   SIDE_SPLITS_EXAMPLE,
   REVEALS_EXAMPLE,

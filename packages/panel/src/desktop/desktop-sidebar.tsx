@@ -108,6 +108,7 @@ import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
+import { PhoneHomeTiles } from "./phone-home-tiles.js";
 import { usePlacePreload } from "./place-preload.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
@@ -961,7 +962,7 @@ function SidebarColumn({
         <ProductIdentity />
       )}
 
-      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
+      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset shell-narrow:-ms-column-inset">
         <ScrollArea ref={scroller}>
           <SidebarAgentContexts groups={groups}>
             <LazyMotion features={domMax}>
@@ -970,9 +971,12 @@ function SidebarColumn({
                   <div
                     {...roving}
                     ref={bodyRef}
-                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset shell-narrow:ps-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                   >
                     {places}
+                    {phone && !sidebar.collapsed && tasks.signedIn ? (
+                      <PhoneHomeTiles tasks={tasks} doors={placeDoors} />
+                    ) : null}
                     {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
                       <HeldPinned
                         pinned={pinned}

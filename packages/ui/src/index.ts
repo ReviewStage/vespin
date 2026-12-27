@@ -130,6 +130,8 @@ export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
 
+export * from "./components/count-tiles/count-tiles.js";
+
 export * from "./components/date-picker/date-picker.js";
 
 export * from "./components/date-range-picker/date-range-picker.js";
