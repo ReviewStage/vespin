@@ -1,5 +1,30 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  addRefusal,
+  CUSTOM_MCP_AUTH_OPTIONS,
+  CUSTOM_MCP_FIELD,
+  CUSTOM_MCP_WORDS,
+  type CustomMcpField,
+  type CustomMcpForm,
+  type CustomMcpServer,
+  clientSecretSaved,
+  customMcpAddRequest,
+  customMcpUpdateRequest,
+  draftedForm,
+  editedForm,
+  editTitle,
+  formHeld,
+  headerNameProblem,
+  headerValueProblem,
+  headerValueSaved,
+  nameProblem,
+  removeQuestion,
+  removeRefused,
+  serverState,
+  signInRefusal,
+  urlProblem,
+} from "@repo/features/custom-mcp-form";
+import {
   CUSTOM_MCP_CALL_FAILURE,
   type CustomMcpFailedView,
   type CustomMcpServersView,
@@ -63,31 +88,6 @@ import { confirmFailure, failureShown, refusedShown } from "../failure-report.js
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import {
-  addRefusal,
-  CUSTOM_MCP_AUTH_OPTIONS,
-  CUSTOM_MCP_FIELD,
-  CUSTOM_MCP_WORDS,
-  type CustomMcpField,
-  type CustomMcpForm,
-  type CustomMcpServer,
-  clientSecretSaved,
-  customMcpAddRequest,
-  customMcpUpdateRequest,
-  draftedForm,
-  editedForm,
-  editTitle,
-  formHeld,
-  headerNameProblem,
-  headerValueProblem,
-  headerValueSaved,
-  nameProblem,
-  removeQuestion,
-  removeRefused,
-  signInRefusal,
-  toolCount,
-  urlProblem,
-} from "./custom-mcp-form.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { FIELD_WIDTH } from "./picker-row.js";
@@ -442,19 +442,6 @@ function McpServerDialog({
       </Stack>
     </Dialog>
   );
-}
-
-function serverState(server: CustomMcpServer): string {
-  switch (server.status) {
-    case CUSTOM_MCP_STATUS.CONNECTED:
-      return toolCount(server.tools);
-    case CUSTOM_MCP_STATUS.SIGN_IN:
-      return CUSTOM_MCP_WORDS.WAITING_SIGN_IN;
-    case CUSTOM_MCP_STATUS.EXPIRED:
-      return CUSTOM_MCP_WORDS.EXPIRED;
-    case CUSTOM_MCP_STATUS.DRAFT:
-      return CUSTOM_MCP_WORDS.DRAFTED;
-  }
 }
 
 interface SignIn {

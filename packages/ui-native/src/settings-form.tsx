@@ -1604,6 +1604,7 @@ export interface ConnectionLine {
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
+  readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
@@ -1634,6 +1635,17 @@ export function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }
         accessibilityHidden(),
       ]}
     />
+  );
+}
+
+function ConnectionSymbol({ symbol }: { readonly symbol: Glyph }) {
+  const colors = useColors();
+  const markSize = useScaledSize(CONNECTION_MARK_SIZE);
+
+  return (
+    <HStack modifiers={[frame({ width: markSize, height: markSize }), accessibilityHidden()]}>
+      <GlyphImage glyph={symbol} color={colors.TEXT_MUTED} />
+    </HStack>
   );
 }
 
@@ -1702,6 +1714,7 @@ export function ConnectionBody({
 export function ConnectionRow({
   name,
   mark,
+  symbol,
   app,
   lines,
   act,
@@ -1727,8 +1740,10 @@ export function ConnectionRow({
           <RowLead>
             <ConnectAppMark agent={app} size={appSize} />
           </RowLead>
-        ) : mark === undefined ? null : (
+        ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
+        ) : symbol === undefined ? null : (
+          <ConnectionSymbol symbol={symbol} />
         )
       }
       name={name}
