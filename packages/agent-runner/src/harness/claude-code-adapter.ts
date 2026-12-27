@@ -54,6 +54,7 @@ import {
 import {
   APPROVAL_BY,
   type CheckoutSnapshot,
+  CLAUDE_CODE_SKILL_OVERRIDES,
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_TOOLS,
   CLAUDE_CODE_UNASKED_TOOLS,
@@ -323,7 +324,10 @@ function queryOptions(
     settingSources: ["project"],
     ...permissionsOf(mode, listed, approvals, config.allowedCommands ?? []),
     includePartialMessages: true,
-    disallowedTools: [...CLAUDE_CODE_TOOLS.DENIED],
+    disallowedTools: [
+      ...CLAUDE_CODE_TOOLS.DENIED,
+      ...(config.manager === true ? CLAUDE_CODE_TOOLS.MANAGER_DENIED : []),
+    ],
     env: {
       ...env,
       ...toolEnvOf(env),
@@ -351,7 +355,10 @@ function queryOptions(
 
   options.settings = {
     autoMemoryEnabled: false,
-    skillOverrides: { loop: "off", schedule: "off" },
+    skillOverrides: {
+      ...CLAUDE_CODE_SKILL_OVERRIDES.ALL,
+      ...(config.manager === true ? CLAUDE_CODE_SKILL_OVERRIDES.MANAGER : undefined),
+    },
     ...(config.fast === true ? { fastMode: true } : undefined),
   };
 
