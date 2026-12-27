@@ -1,7 +1,7 @@
 import type { FeatureFlag } from "@repo/features/feature-flags";
 import { useQuery } from "@tanstack/react-query";
 import type { EarlyAccessFeature, PostHog } from "posthog-js/dist/module.no-external";
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { QUERY_ROOT } from "./query-keys.js";
 
 export type FlagClient = Pick<
@@ -29,8 +29,6 @@ let client: FlagClient | undefined;
 
 let absence: FlagClientAbsence = FLAG_CLIENT_ABSENCE.STARTING;
 
-let wanted = false;
-
 const listeners = new Set<() => void>();
 
 function tell(): void {
@@ -47,22 +45,6 @@ export function explainFlagClientAbsence(why: FlagClientAbsence): void {
   if (absence === why) return;
   absence = why;
   tell();
-}
-
-export function useWantFlagClient(): void {
-  useEffect(() => {
-    wanted = true;
-    tell();
-
-    return () => {
-      wanted = false;
-      tell();
-    };
-  }, []);
-}
-
-export function useFlagClientWanted(): boolean {
-  return useSyncExternalStore(subscribe, () => wanted);
 }
 
 export function installFlagClient(posthog: FlagClient): () => void {

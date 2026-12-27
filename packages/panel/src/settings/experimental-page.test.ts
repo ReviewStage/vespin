@@ -130,7 +130,7 @@ test("a flag client still starting shows the list loading, then the list", async
   await vi.waitFor(() => expect(switches(page)).toHaveLength(3));
 });
 
-test("opening the page starts the flag client before the window goes idle", async () => {
+test("the flag client starts with the app, before the window goes idle", async () => {
   vi.stubGlobal("requestIdleCallback", () => 1);
   vi.stubGlobal("cancelIdleCallback", () => undefined);
   onTestFinished(() => void vi.unstubAllGlobals());
@@ -139,9 +139,6 @@ test("opening the page starts the flag client before the window goes idle", asyn
   const root = createRoot(document.createElement("div"));
   roots.push(root);
   act(() => root.render(createElement(StartupWork)));
-  expect(applySessionReplay).not.toHaveBeenCalled();
-
-  await drawPage();
   expect(applySessionReplay).toHaveBeenCalledOnce();
 });
 

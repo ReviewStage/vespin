@@ -150,6 +150,36 @@ test.each([
   },
 );
 
+test("the flag client starts at once, and the recorder is fetched only once the window is idle", async () => {
+  vi.stubGlobal("__PosthogExtensions__", undefined);
+  const idle: (() => void)[] = [];
+  vi.stubGlobal("requestIdleCallback", (work: () => void) => idle.push(work));
+  const client = new PostHog();
+  const install = vi.spyOn(featureFlags, "installFlagClient");
+  stops.push(() => install.mockRestore());
+  const importRecorder = vi.fn(() => Promise.resolve());
+
+  const { apply } = sessionReplay({
+    platform: PRODUCT_PLATFORM.DESKTOP,
+    projectApiKey: () => "phc_test",
+    host: { api: "https://us.i.posthog.com", ui: "https://us.posthog.com" },
+    address: "app://desktop/panel",
+    namesOwnAddress: () => false,
+    importRecorder,
+    importClient: () => Promise.resolve(client),
+  });
+
+  const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
+  stops.push(() => apply({ ...signedIn, permitted: false, flags: false }));
+  apply({ ...signedIn, permitted: true, flags: true });
+
+  await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client));
+  expect(importRecorder).not.toHaveBeenCalled();
+
+  for (const work of idle) work();
+  expect(importRecorder).toHaveBeenCalledOnce();
+});
+
 test("a recording shows every word but those under the private mark, in code, typed, or left out", async () => {
   vi.useFakeTimers();
   drawPage();
