@@ -10,7 +10,6 @@ import {
   FEED_ENTRY,
   FEED_NEED,
   FEED_NEED_WORDS,
-  FEED_SETTLE,
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
@@ -197,8 +196,6 @@ const UNNAMED_MANAGER = "Manager";
 const UNLISTED_AGENT = "Agent";
 
 const MARK_REFUSED = "The thread wasn't marked.";
-
-const DONE_REFUSED = "The thread wasn't marked done.";
 
 const INBOX_FEED_ID = "inbox-feed";
 
@@ -1722,9 +1719,6 @@ function useMarkAgent(): (marked: MarkAgent) => void {
 
 function useFeedSettle(readerId: string | undefined): FeedSettleAction {
   const acts = useInboxActs();
-  const hostActs = useHostActs();
-  const write = useWrite();
-  const markAgent = useMarkAgent();
 
   return useCallback(
     (entry: PhoneFeedEntry) => {
@@ -1732,35 +1726,13 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
 
       if (mark?.settle === undefined) return undefined;
       const { label, settle } = mark;
-      const action = { label, symbol: GLYPH.RESOLVED, tone: ROW_ACTION_TONE.DONE };
-
-      if (settle.kind === FEED_SETTLE.MARK_DONE) {
-        if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return undefined;
-        const { agentId, rootId } = entry.thread;
-
-        const send = () =>
-          hostActs[ACT_KIND.AGENTS_DONE_THREAD]({ agentId, thread: rootId, done: true });
-
-        return {
-          ...action,
-          onPress: () => {
-            lowerKeyboard();
-
-            if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
-            void write(send, {
-              refused: (answer) => ("failure" in answer ? DONE_REFUSED : undefined),
-              retry: true,
-              subject: { kind: WRITE_SUBJECT.THREAD_DONE, id: rootId },
-            });
-          },
-        };
-      }
-
       const { items } = settle;
       const [only] = items;
 
       return {
-        ...action,
+        label,
+        symbol: GLYPH.RESOLVED,
+        tone: ROW_ACTION_TONE.DONE,
         onPress: () => {
           lowerKeyboard();
 
@@ -1769,7 +1741,7 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
         },
       };
     },
-    [readerId, acts, hostActs, write, markAgent],
+    [readerId, acts],
   );
 }
 
@@ -1781,7 +1753,8 @@ function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => Fee
     (entry: PhoneFeedEntry) => {
       const read = () => {
         acts.readEach(itemsOf(entry));
-        clearDue(dueItemIds(entry), acts.remindMany);
+
+        if (entry.kind === FEED_ENTRY.TASK_THREAD) clearDue(dueItemIds(entry), acts.remindMany);
 
         if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
           markAgent({

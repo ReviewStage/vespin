@@ -45,6 +45,7 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
+import { completeDueInThread } from "./later-items.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { startedTurn } from "./turn-standing.js";
 
@@ -970,6 +971,15 @@ export function writeManagerChatMessage(
           inboxMessageId,
           now,
         });
+
+        if (
+          inserted !== undefined &&
+          threadRoot !== null &&
+          row.authorKind === MANAGER_CHAT_AUTHOR.PERSON &&
+          row.authorUserId !== null
+        ) {
+          yield* completeDueInThread({ userId: row.authorUserId, agentId, threadRoot, now });
+        }
 
         if (inserted !== undefined && inboxMessageId !== null) {
           const key = { agentId, chatId: inserted.id, inboxMessageId };

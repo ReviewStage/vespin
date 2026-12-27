@@ -7269,7 +7269,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

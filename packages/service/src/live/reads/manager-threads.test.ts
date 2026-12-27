@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
+import { putLaterItem } from "@repo/database/models/later-items";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -666,6 +668,43 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           [answeredByOutsider, answeredBefore],
         );
       }),
+  );
+
+  it.effect("a member's reply ends their own due reminder on the thread, and no one else's", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const reader = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, reader);
+      const manager = yield* openManager(owner, workspace);
+      const root = yield* say(owner, manager, "Ship the fix?", 0);
+      const reply = yield* say(reader, manager, "Not yet.", 1, root);
+      const other = yield* say(reader, manager, "Ship the docs?", 2);
+      yield* say(owner, manager, "Looking.", 3, other);
+
+      const remindOn = (userId: string, chatId: string) =>
+        Effect.gen(function* () {
+          const messageId = (yield* messageRowOf(manager, chatId)) ?? "";
+          const subject = { kind: LATER_SUBJECT.MESSAGE, messageId };
+          yield* putLaterItem(yield* memberDb(userId), subject, at(10));
+        });
+
+      yield* remindOn(reader, reply);
+      yield* remindOn(reader, other);
+      yield* remindOn(owner, root);
+
+      const remindedRoots = (userId: string) =>
+        Effect.map(threadsOf(userId), (threads) =>
+          threads.filter(({ remindAt }) => remindAt !== null).map(({ rootId }) => rootId),
+        );
+
+      yield* say(reader, manager, "Still not yet.", 9, root);
+      assert.deepEqual(yield* remindedRoots(reader), [root, other]);
+
+      yield* say(reader, manager, "Ship it.", 10, root);
+      assert.deepEqual(yield* remindedRoots(reader), [other]);
+      assert.deepEqual(yield* remindedRoots(owner), [root]);
+    }),
   );
 
   it.effect("loads a thread that mentions a member past the first page", () =>

@@ -751,7 +751,6 @@ function fakeService() {
         return { agent: AGENT };
       }),
     remindThread: unasked,
-    doneThread: unasked,
     agent: (agentId) =>
       Effect.andThen(
         Effect.sync(() => void asked.push(`page:${agentId}`)),
