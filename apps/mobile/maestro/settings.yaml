@@ -110,21 +110,9 @@ env:
     id: "settings-notifications"
     text: "Notifications.*"
 - assertVisible: ".*Always"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-about"
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-about"
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
 - tapOn:
     id: "settings-about"
 - waitForAnimationToEnd
