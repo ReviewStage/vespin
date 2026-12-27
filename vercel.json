@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/ai-elements-model-selector": true,
       "**": false
     }
   },
