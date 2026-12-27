@@ -135,7 +135,7 @@ describe("a Claude Code call's canonical shape", () => {
       {
         tool: CANONICAL_TOOL.MCP,
         input: { taskId: "1" },
-        output: "ok\n[image]",
+        output: "ok",
         traits: { name: "read_task", server: "team" },
       },
     ],
@@ -467,9 +467,9 @@ describe("a Cursor call's canonical shape", () => {
   });
 
   it.each([
-    ["custom-user-tools", "mcp__team__read_task", "team", "read_task"],
-    ["linear", "get_issue", "linear", "get_issue"],
-  ])("mcp, on %s", (providerIdentifier, toolName, server, name) => {
+    ["custom-user-tools", "mcp__team__read_task", "team", "read_task", "ok"],
+    ["linear", "get_issue", "linear", "get_issue", "ok\n[image]"],
+  ])("mcp, on %s", (providerIdentifier, toolName, server, name, output) => {
     const [settled] = canonicalOf(cursorCanonicalizer(), [
       {
         type: "tool_call",
@@ -484,7 +484,7 @@ describe("a Cursor call's canonical shape", () => {
     expect(settled?.get(ID)).toEqual({
       tool: CANONICAL_TOOL.MCP,
       input: { id: "1" },
-      output: "ok\n[image]",
+      output,
       traits: { name, server },
     });
   });
@@ -496,6 +496,59 @@ const geminiUpdate = (update: WireValue): WireValue => ({
 });
 
 const GEMINI_DIFF = { type: "diff", path: NOTES, oldText: "a", newText: "b" };
+
+describe("what an MCP server answered in several blocks", () => {
+  const blocks = [{ type: "image" }, { type: "text", text: "ok" }, { type: "text", text: "more" }];
+
+  it.each([
+    ["team", "ok"],
+    ["linear", "[image]\nok\nmore"],
+  ])("%s, read alike in every harness", (server, output) => {
+    const outputs = [
+      canonicalOf(claudeCodeCanonicalizer(), [
+        claudeUse(`mcp__${server}__look`, {}),
+        claudeResult(blocks),
+      ]),
+      canonicalOf(codexCanonicalizer(), [
+        codexItem("item/completed", {
+          type: "mcpToolCall",
+          id: ID,
+          status: "completed",
+          server,
+          tool: "look",
+          arguments: {},
+          result: { content: blocks },
+          error: null,
+        }),
+      ]),
+      canonicalOf(cursorCanonicalizer(), [
+        {
+          type: "tool_call",
+          call_id: ID,
+          name: "mcp",
+          status: "completed",
+          args: { providerIdentifier: server, toolName: "look", args: {} },
+          result: {
+            status: "success",
+            value: { content: [{}, { text: { text: "ok" } }, { text: { text: "more" } }] },
+          },
+        },
+      ]),
+      canonicalOf(geminiCanonicalizer(["linear"]), [
+        geminiUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: ID,
+          kind: "other",
+          status: "completed",
+          name: `mcp_${server}_look`,
+          content: blocks.map((content) => ({ type: "content", content })),
+        }),
+      ]),
+    ].map((posted) => posted.at(-1)?.get(ID)?.output);
+
+    expect(outputs).toEqual([output, output, output, output]);
+  });
+});
 
 describe("a Gemini call's canonical shape", () => {
   it.each<readonly [string, Record<string, WireValue>, CanonicalToolCall]>([
