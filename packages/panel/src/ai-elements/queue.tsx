@@ -144,7 +144,7 @@ export function QueueItemContent({
 }
 
 const ACTIONS_ON_HOVER =
-  "absolute opacity-0 group-hover/queue-item:static group-hover/queue-item:opacity-100 has-focus-visible:static has-focus-visible:opacity-100 no-hover:static no-hover:opacity-100";
+  "absolute opacity-0 group-hover/queue-item:static group-hover/queue-item:opacity-100 in-data-[keyboard=true]:focus-within:static in-data-[keyboard=true]:focus-within:opacity-100 no-hover:static no-hover:opacity-100";
 
 export function QueueItemActions({
   always = false,
