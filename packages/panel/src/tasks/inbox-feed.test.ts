@@ -1194,6 +1194,104 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
   );
 });
 
+test.each([
+  { on: "the card on show", steps: [] },
+  { on: "a card stepped back to", steps: ["Skip", "Previous card"] },
+])("an answer or a reply sent on $on in Focus leaves it up until Done", async ({ steps }) => {
+  handInbox([SENDER, BUTTON]);
+  const sent: string[] = [];
+  const closed: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: ({ itemId }) => {
+      closed.push(itemId);
+
+      return new Promise(() => undefined);
+    },
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: async ({ itemId }) => {
+      sent.push(itemId);
+
+      const item: InboxItem =
+        itemId === BUTTON.id
+          ? { ...BUTTON, revision: BUTTON.revision + 1, updatedAt: 8_000 }
+          : {
+              ...SENDER,
+              revision: SENDER.revision + 1,
+              status: INBOX_STATUS.ANSWERED,
+              needsReply: false,
+              unread: false,
+              updatedAt: 7_000,
+              thread: (SENDER.thread ?? []).map((each) =>
+                each.ask === undefined
+                  ? each
+                  : {
+                      ...each,
+                      ask: { ...each.ask, status: INBOX_ASK_STATUS.ANSWERED },
+                    },
+              ),
+            };
+
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead(itemId === BUTTON.id ? [item] : [item, BUTTON]),
+      }));
+
+      return { item };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openView("Focus");
+
+  const stack = () => {
+    const drawn = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(drawn, "Focus draws its card");
+
+    return drawn;
+  };
+
+  const pressOn = (name: string) => {
+    const press = [...stack().querySelectorAll<HTMLElement>("button")].find(
+      (each) => each.getAttribute("aria-label") === name || each.textContent?.trim() === name,
+    );
+
+    assert.ok(press, `the card offers ${name}`);
+    act(() => press.click());
+  };
+
+  const comesUp = (words: string) => vi.waitFor(() => expect(stack().textContent).toContain(words));
+
+  await comesUp(ASKED_WORDS);
+
+  for (const step of steps) {
+    pressOn(step);
+    await comesUp(step === "Skip" ? BUTTON.title : ASKED_WORDS);
+  }
+
+  pressOn("news@acme.dev");
+  pressOn("Send");
+  await settleWindow();
+  expect(sent).toEqual([SENDER.id]);
+  expect(stack().textContent, "the answered card stays up").toContain(ASKED_WORDS);
+
+  pressOn("Done");
+  await comesUp(BUTTON.title);
+  expect(stack().textContent).not.toContain(ASKED_WORDS);
+
+  typeInComposer(composerEditor(stack()), "Looks good.");
+  pressOn("Send");
+  await settleWindow();
+  expect(sent).toEqual([SENDER.id, BUTTON.id]);
+  expect(stack().textContent, "the card replied to stays up").toContain(BUTTON.title);
+  expect(closed, "a send closes nothing").toEqual([]);
+
+  pressOn("Done");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("All caught up"));
+  expect(closed).toEqual([BUTTON.id]);
+});
+
 test("a phone's Catch up counts what is left, sends the picked answer from its foot, and keeps Feed and Later in its menu", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 390, 844),
