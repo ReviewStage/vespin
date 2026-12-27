@@ -7,6 +7,7 @@ import {
   Menu,
   Picker,
   SecureField,
+  type SecureFieldProps,
   TextField,
   Toggle,
   useNativeState,
@@ -25,13 +26,12 @@ import {
   listRowBackground,
   menuIndicator,
   pickerStyle,
-  textContentType,
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
-import { noteFieldFocus, useTrackedField } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField, useTrackedSecret } from "./field-focus.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, PickOption as PickedOption, PickedValue } from "./glyph-label.js";
@@ -45,8 +45,6 @@ import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-
-const NOT_A_PASSWORD = textContentType("oneTimeCode");
 
 const WORDS_LINES = { min: 4, max: 12 } as const;
 
@@ -72,6 +70,20 @@ type WordsFieldProps = {
   readonly look?: WordsLook | undefined;
   readonly maxLength?: number | undefined;
 };
+
+function SecretWordsField(props: Omit<SecureFieldProps, "ref" | "onFocusChange">) {
+  const field = useTrackedSecret();
+
+  return (
+    <SecureField
+      {...props}
+      ref={field}
+      onFocusChange={(holds) => {
+        if (field.current !== null) noteFieldFocus(field.current, holds);
+      }}
+    />
+  );
+}
 
 export function WordsField({
   placeholder,
@@ -115,12 +127,12 @@ export function WordsField({
 
   if (look === WORDS_LOOK.SECRET) {
     return (
-      <SecureField
+      <SecretWordsField
         text={text}
         placeholder={placeholder}
         autoFocus={autoFocus}
         onTextChange={type}
-        modifiers={[replayPrivate(), ...marks, NOT_A_PASSWORD, listRowBackground(colors.RAISED)]}
+        modifiers={[replayPrivate(), ...marks, listRowBackground(colors.RAISED)]}
       />
     );
   }

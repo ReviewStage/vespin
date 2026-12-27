@@ -36,3 +36,5 @@ env:
 - extendedWaitUntil:
     visible: "SENTRY_DSN"
     timeout: 10000
+- waitForAnimationToEnd
+- assertNotVisible: "Save Password?"

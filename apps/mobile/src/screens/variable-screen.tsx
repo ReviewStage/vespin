@@ -20,6 +20,7 @@ import {
   LoadingRow,
   MenuPickRow,
   ReadFailedSection,
+  releaseFields,
   SCREEN_GROUND,
   Screen,
   ScriptRow,
@@ -228,8 +229,10 @@ function VariableForm({
               options={KIND_OPTIONS}
               picked={kind}
               onPick={(id) =>
-                setPickedKind(
-                  id === VARIABLE_KIND.CONFIG ? VARIABLE_KIND.CONFIG : VARIABLE_KIND.SECRET,
+                void releaseFields().then(() =>
+                  setPickedKind(
+                    id === VARIABLE_KIND.CONFIG ? VARIABLE_KIND.CONFIG : VARIABLE_KIND.SECRET,
+                  ),
                 )
               }
             />
