@@ -83,7 +83,7 @@ const MARKS: InboxReadMarks = {
   onMarkEach: unasked,
 };
 
-const ACTS: FeedActs = { marks: MARKS, markAgent: unasked, doneThread: unasked };
+const ACTS: FeedActs = { marks: MARKS, markAgent: unasked, clearDue: unasked };
 
 interface Resolving {
   readonly items: readonly InboxFields[];

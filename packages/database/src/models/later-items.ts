@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, min, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, min, or, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -121,6 +121,43 @@ const completeOnMessages = SqlSchema.void({
         .update(laterItem)
         .set({ remindAt: null, notifiedAt: null, completedAt: now })
         .where(and(inArray(laterItem.messageId, [...messageIds]), isNull(laterItem.completedAt))),
+    ),
+});
+
+export const completeDueInThread = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    threadRoot: Schema.String,
+    now: Schema.Date,
+  }),
+  execute: ({ userId, agentId, threadRoot, now }) =>
+    Database.use((db) =>
+      db
+        .update(laterItem)
+        .set({ remindAt: null, notifiedAt: null, completedAt: now })
+        .where(
+          and(
+            eq(laterItem.userId, userId),
+            isNull(laterItem.completedAt),
+            lte(laterItem.remindAt, now),
+            inArray(
+              laterItem.messageId,
+              db
+                .select({ id: inboxMessage.id })
+                .from(inboxMessage)
+                .where(
+                  and(
+                    eq(inboxMessage.agentId, agentId),
+                    or(
+                      eq(inboxMessage.chatId, threadRoot),
+                      eq(inboxMessage.threadRoot, threadRoot),
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ),
     ),
 });
 
