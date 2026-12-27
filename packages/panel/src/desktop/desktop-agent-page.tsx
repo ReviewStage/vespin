@@ -11,7 +11,7 @@ import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-mo
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
+import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_VIEW,
   type ManagerView,
@@ -95,9 +95,8 @@ import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
-import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ThreadDoneKey } from "../tasks/inbox-feed.js";
-import { asksWithRead, type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
+import { ManagerAsksProvider, useManagerAsks } from "../tasks/manager-chat-ask.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -128,7 +127,7 @@ import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectDeveloperMode, selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
+import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
@@ -599,7 +598,6 @@ function OwnAgentPage({
   const { inbox, threads } = useOwnAgentThreads(tasks, agents, agent.id, openThreadHere);
 
   const holder = useOwnAgentHolder(agent, agents);
-  const { open: openItems, settled: settledItems } = inbox.board;
 
   const inboxStanding = useManagerInboxStanding({
     on: manager,
@@ -618,36 +616,13 @@ function OwnAgentPage({
     if (view !== heldView || !viewKept) held.view.setState(() => view);
   }, [view, heldView, viewKept, held]);
 
-  const resolveAsk = useInboxResolver();
-
-  const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
-  const documentAsks = useAppStateSlice(selectAsks);
-
-  const asks: ManagerAsks = useMemo(
-    () => ({
-      byMessage: asksWithRead(
-        chatAsksByMessage([...openItems, ...settledItems], agent.id),
-        documentAsks,
-        inbox.sentOn,
-      ),
-      inbox,
-      agents,
-      readerId: tasks.me,
-      workspaceId: agent.workspaceId,
-      onResolve: resolveAsk,
-    }),
-    [
-      documentAsks,
-      openItems,
-      settledItems,
-      agent.id,
-      inbox,
-      agents,
-      tasks.me,
-      agent.workspaceId,
-      resolveAsk,
-    ],
-  );
+  const asks = useManagerAsks({
+    managerId: agent.id,
+    workspaceId: agent.workspaceId,
+    inbox,
+    agents,
+    readerId: tasks.me,
+  });
 
   const views = useTabViews();
   const label = agentName(agent, agents.models);
