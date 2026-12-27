@@ -28,12 +28,18 @@ export interface SettledPaging<Cursor> extends SettledPages {
   readonly show: (scope: string | undefined) => void;
   readonly more: (scope: string, next: Cursor) => void;
   readonly retry: () => void;
+  readonly resume: () => void;
+}
+
+export interface SettledReach<Cursor> {
+  readonly within: (next: Cursor) => boolean;
+  readonly drawnAlready: (next: Cursor) => boolean;
 }
 
 export function settledPaging<Cursor>(
   ask: SettledPageAsk<Cursor>,
   onFailed?: (failed: boolean) => void,
-  drawnAlready: (next: Cursor) => boolean = () => false,
+  reach?: SettledReach<Cursor>,
 ): SettledPaging<Cursor> {
   let paging: ScopePaging<Cursor> | undefined;
   let drawsNone = false;
@@ -47,6 +53,8 @@ export function settledPaging<Cursor>(
 
   const read = (held: ScopePaging<Cursor>): void => {
     if (held.reading || held.last) return;
+
+    if (held.next !== undefined && reach?.within(held.next) === false) return;
     held.reading = true;
     held.endWhileReading = false;
     setFailed(held, false);
@@ -69,7 +77,9 @@ export function settledPaging<Cursor>(
         held.last = answer.next === undefined;
 
         const addedNone =
-          before !== undefined && answer.next !== undefined && drawnAlready(answer.next);
+          before !== undefined &&
+          answer.next !== undefined &&
+          reach?.drawnAlready(answer.next) === true;
 
         const wants = held.endWhileReading || drawsNone || addedNone;
 
@@ -130,6 +140,10 @@ export function settledPaging<Cursor>(
     if (paging?.failed) read(paging);
   };
 
+  const resume = (): void => {
+    if (paging !== undefined && (atEnd || drawsNone)) read(paging);
+  };
+
   const more = (scope: string, next: Cursor): void => {
     const held = paging;
 
@@ -140,31 +154,23 @@ export function settledPaging<Cursor>(
     if (atEnd || drawsNone) read(held);
   };
 
-  return { show, more, onRunEnd, onDrawn, retry };
+  return { show, more, onRunEnd, onDrawn, retry, resume };
 }
 
 type TasksSettledPage = typeof tasksSettledPageParamsSchema.Type;
 
 export function tasksSettledPageAsk(
   act: (page: TasksSettledPage) => Promise<typeof tasksSettledPageAnswerSchema.Type>,
-  millis: number,
 ): SettledPageAsk<SettledPageCursor> {
-  return async (workspaceId, before) => {
-    const answer = await act({ workspaceId, ...(before === undefined ? undefined : { before }) });
+  return (workspaceId, before) =>
+    act({ workspaceId, ...(before === undefined ? undefined : { before }) });
+}
 
-    if ("failure" in answer) return answer;
+export function tasksSettledReach(millis: () => number): SettledReach<SettledPageCursor> {
+  const since = (span: number) => (next: SettledPageCursor) => next.finishedAt >= Date.now() - span;
 
-    return { next: settledPageWithin(answer.next, millis) };
+  return {
+    within: (next) => since(millis())(next),
+    drawnAlready: since(TASK_LIVE_WINDOW_MILLIS),
   };
-}
-
-export function settledPageWithin(
-  next: SettledPageCursor | undefined,
-  millis: number,
-): SettledPageCursor | undefined {
-  return next !== undefined && next.finishedAt >= Date.now() - millis ? next : undefined;
-}
-
-export function settledPageLive(next: SettledPageCursor): boolean {
-  return settledPageWithin(next, TASK_LIVE_WINDOW_MILLIS) !== undefined;
 }

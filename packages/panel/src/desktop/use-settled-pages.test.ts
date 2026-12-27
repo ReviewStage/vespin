@@ -22,7 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("Past week asks for no page, Past month's end stops at thirty days, and All chosen next reads on past them", async () => {
+test("at the list's end, Past week asks for no page, Past month chosen next reads to thirty days, and All chosen after it reads on from there", async () => {
   const asked: (number | undefined)[] = [];
   const now = Date.now();
 
@@ -59,12 +59,10 @@ test("Past week asks for no page, Past month's end stops at thirty days, and All
   assert.deepEqual(asked, []);
 
   await show(COMPLETED_WINDOW.PAST_MONTH);
-  await reachEnd();
-  await reachEnd();
   assert.deepEqual(asked, [undefined, 20]);
+  await reachEnd();
+  assert.deepEqual(asked, [undefined, 20], "nothing past thirty days");
 
   await show(COMPLETED_WINDOW.ALL);
-  await reachEnd();
-  await reachEnd();
-  assert.deepEqual(asked, [undefined, 20, undefined, 20, 40]);
+  assert.deepEqual(asked, [undefined, 20, 40]);
 });

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   type SettledPageAnswer,
-  settledPageLive,
   settledPaging,
   tasksSettledPageAsk,
+  tasksSettledReach,
 } from "./settled-paging.js";
 import { COMPLETED_WINDOW, type CompletedWindow, settledMillisPaged } from "./tasks-page-model.js";
 
@@ -65,9 +65,9 @@ describe("settledPaging", () => {
         asked += 1;
 
         return { next: { finishedAt: now - (asked - 0.5) * day, taskId: `task-${asked}` } };
-      }, pagedFor(COMPLETED_WINDOW.PAST_MONTH) ?? 0),
+      }),
       undefined,
-      settledPageLive,
+      tasksSettledReach(() => pagedFor(COMPLETED_WINDOW.PAST_MONTH) ?? 0),
     );
 
     paging.show("workspace");
