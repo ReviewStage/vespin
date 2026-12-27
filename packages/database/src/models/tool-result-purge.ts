@@ -9,7 +9,7 @@ import { attachment } from "../schemas/attachment.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
-import { releaseConversationSessionFiles } from "./claude-session-entries.js";
+import { breakSessions, releaseConversationSessionFiles } from "./claude-session-entries.js";
 
 export interface ToolResultPurge {
   readonly partTypes: readonly string[];
@@ -159,7 +159,7 @@ const findMarkedConversations = SqlSchema.findAll({
 
 const deleteSessions = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, conversationIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({ conversationId: Schema.String }),
+  Result: Schema.Struct({ conversationId: Schema.String, sessionId: Schema.String }),
   execute: ({ userId, conversationIds }) =>
     Database.use((db) =>
       db
@@ -173,7 +173,10 @@ const deleteSessions = SqlSchema.findAll({
             )})`,
           ),
         )
-        .returning({ conversationId: claudeSessionEntries.conversationId }),
+        .returning({
+          conversationId: claudeSessionEntries.conversationId,
+          sessionId: claudeSessionEntries.sessionId,
+        }),
     ),
 });
 
@@ -319,6 +322,9 @@ export function purgeToolResults(
 
     const dropped =
       touched.size === 0 ? [] : yield* deleteSessions({ userId, conversationIds: [...touched] });
+
+    const purged = new Map(dropped.map((row) => [`${row.conversationId}/${row.sessionId}`, row]));
+    yield* breakSessions([...purged.values()]);
 
     if (touched.size > 0) yield* releaseConversationSessionFiles([...touched]);
 

@@ -737,7 +737,13 @@ export function deleteSessionEntries(
 ): EntryEffect<void> {
   const fields = keyFields(userId, conversationId, key);
 
-  return deletingAttachments(Effect.andThen(deleteEntries(fields), releaseSession(fields)));
+  return deletingAttachments(
+    Effect.gen(function* () {
+      yield* lockConversations([conversationId]);
+      yield* deleteEntries(fields);
+      yield* releaseSession(fields);
+    }),
+  );
 }
 
 export function listSessionEntrySubkeys(
@@ -761,6 +767,21 @@ export function markSessionBroken(
     if (Option.isNone(own)) return;
     yield* insertBreak({ conversationId, sessionId });
   });
+}
+
+export function breakSessions(
+  sessions: ReadonlyArray<{ readonly conversationId: string; readonly sessionId: string }>,
+): EntryEffect<void> {
+  if (sessions.length === 0) return Effect.void;
+
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .insert(claudeBrokenSessions)
+        .values(sessions.map(({ conversationId, sessionId }) => ({ conversationId, sessionId })))
+        .onConflictDoNothing(),
+    ),
+  );
 }
 
 export function sessionBroken(
@@ -916,7 +937,20 @@ const releaseSession = SqlSchema.void({
     ),
 });
 
-export const releaseConversationSessionFiles = SqlSchema.void({
+const lockConversations = SqlSchema.void({
+  Request: Schema.Array(Schema.String),
+  execute: (conversationIds) =>
+    Database.use((db) =>
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(inArray(conversations.id, [...conversationIds]))
+        .orderBy(asc(conversations.id))
+        .for("no key update"),
+    ),
+});
+
+const releaseFiles = SqlSchema.void({
   Request: Schema.Array(Schema.String),
   execute: (conversationIds) =>
     Database.use((db) =>
@@ -926,6 +960,12 @@ export const releaseConversationSessionFiles = SqlSchema.void({
         .where(inArray(claudeSessionBlob.conversationId, [...conversationIds])),
     ),
 });
+
+export function releaseConversationSessionFiles(
+  conversationIds: readonly string[],
+): EntryEffect<void> {
+  return Effect.andThen(lockConversations(conversationIds), releaseFiles(conversationIds));
+}
 
 const nameFile = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...KeyFields, blobKey: Schema.String }),
@@ -963,6 +1003,9 @@ export function nameSessionFile(
 
   return deletingAttachments(
     Effect.gen(function* () {
+      yield* lockConversations([conversationId]);
+
+      if (!(yield* holdsSession(userId, conversationId, key.sessionId))) return false;
       const named = yield* nameFile({ ...fields, blobKey });
 
       if (Option.isNone(named)) return false;

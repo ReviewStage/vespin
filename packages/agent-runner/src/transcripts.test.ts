@@ -44,8 +44,8 @@ it("fails an append the store never answers at its deadline, after the SDK's own
 it("loads a transcript whose first read the service answered 503", async () => {
   const entry = { type: "user", uuid: "u" };
   vi.mocked(fetch)
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ url: null }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ entries: [entry], next: null }));
   const store = transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {});
   const loaded = store.load({ projectKey: "p", sessionId: "s" });
@@ -57,19 +57,22 @@ it("loads a transcript whose first read the service answered 503", async () => {
 it.each([
   { status: 401, tries: 1 },
   { status: 503, tries: 5 },
-])("fails a load the service keeps answering $status after $tries tries", async (refusal) => {
-  const { status, tries } = refusal;
-  vi.mocked(fetch).mockImplementation(async () => new Response(null, { status }));
-  const store = transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {});
-  const failed = vi.fn();
-  store.load({ projectKey: "p", sessionId: "s" }).catch(failed);
+])(
+  "fails a load the service keeps answering $status after $tries tries of its entries",
+  async (refusal) => {
+    const { status, tries } = refusal;
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status }));
+    const store = transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {});
+    const failed = vi.fn();
+    store.load({ projectKey: "p", sessionId: "s" }).catch(failed);
 
-  await vi.advanceTimersByTimeAsync(DEADLINE_MS);
-  expect(failed).toHaveBeenCalledWith(
-    expect.objectContaining({ message: `The transcript store answered ${status}` }),
-  );
-  expect(fetch).toHaveBeenCalledTimes(tries);
-});
+    await vi.advanceTimersByTimeAsync(DEADLINE_MS);
+    expect(failed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: `The transcript store answered ${status}` }),
+    );
+    expect(fetch).toHaveBeenCalledTimes(1 + tries);
+  },
+);
 
 const SERVICE_URL = "https://app.test/transcripts";
 const FILE_URL = "https://blob.test/session.jsonl.gz";
@@ -164,10 +167,24 @@ it("loads from the service's entries where no file is kept or the kept one canno
   expect(await open().load(KEY)).toEqual([said("a")]);
 });
 
-it("uploads a file again after a failed upload", async () => {
+it("loads the entries of a service that does not know of session files", async () => {
+  const { service, open } = keepingService();
+  service.entries.push(said("a"));
+  const answering = vi.mocked(fetch).getMockImplementation();
+  vi.mocked(fetch).mockImplementation(async (url, init) =>
+    String(init?.body).includes(RUNNER_TRANSCRIPTS.CALL.READ_FILE)
+      ? new Response(null, { status: 400 })
+      : (answering?.(url, init) ?? new Response(null)),
+  );
+
+  expect(await open().load(KEY)).toEqual([said("a")]);
+});
+
+it("uploads a failed file again, and the files after it at once", async () => {
   const { service, open } = keepingService();
   const store = open();
   await store.append(KEY, [said("a")]);
+  await store.append({ ...KEY, subpath: "subagents/agent-1" }, [said("b")]);
   const answering = vi.mocked(fetch).getMockImplementation();
   vi.mocked(fetch).mockImplementation(async (url, init) =>
     init?.method === "PUT"
@@ -176,6 +193,9 @@ it("uploads a file again after a failed upload", async () => {
   );
   await expect(store.keepFiles()).rejects.toThrow();
   expect(service.kept).toBe(false);
+  expect(service.calls.filter((call) => call === RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE)).toHaveLength(
+    2,
+  );
 
   if (answering !== undefined) vi.mocked(fetch).mockImplementation(answering);
   await store.keepFiles();
@@ -184,6 +204,7 @@ it("uploads a file again after a failed upload", async () => {
 
 it.each([
   { preserved: ["b"], loaded: ["title", "b", "compact", "c"] },
+  { preserved: [], loaded: ["title", "compact", "c"] },
   { preserved: ["missing"], loaded: ["a", "title", "b", "compact", "c"] },
 ])("loads a kept file from its latest compaction, preserving $preserved", async (compaction) => {
   const { open } = keepingService();
@@ -204,4 +225,25 @@ it.each([
 
   const entries = await open(true).load(KEY);
   expect(entries?.map((entry) => entry.uuid ?? entry.text)).toEqual(compaction.loaded);
+});
+
+it("passes over a file it was reading when an entry was appended", async () => {
+  const { service, open } = keepingService();
+  const store = open();
+  await store.append(KEY, [said("a")]);
+  await store.keepFiles();
+
+  const resumed = open();
+  const answering = vi.mocked(fetch).getMockImplementation();
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (url === FILE_URL && init?.method === undefined) await resumed.append(KEY, [said("b")]);
+
+    return answering?.(url, init) ?? new Response(null);
+  });
+
+  expect(await resumed.load(KEY)).toEqual([said("a"), said("b")]);
+  await resumed.keepFiles();
+  expect(gunzipSync(service.file ?? "").toString("utf8")).toBe(
+    [said("a"), said("b")].map((entry) => `${JSON.stringify(entry)}\n`).join(""),
+  );
 });

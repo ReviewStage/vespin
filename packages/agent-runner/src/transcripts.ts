@@ -1,6 +1,6 @@
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { WireValue } from "@repo/wire";
-import { Duration, Effect, Option, Redacted, Schema, Semaphore } from "effect";
+import { Duration, Effect, Redacted, Schema, Semaphore } from "effect";
 import {
   RUNNER_TRANSCRIPTS,
   type RunnerTranscriptCall,
@@ -145,13 +145,24 @@ export function transcriptStore(
     } while (after !== null);
   };
 
-  const downloaded = async (key: SessionKey, url: string, fromLatestCompaction: boolean) => {
-    const response = await fetch(url, { signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS) });
+  const downloaded = async (key: SessionKey, fromLatestCompaction: boolean) => {
+    const file = fileOf(key);
+    const { appends } = file;
+
+    const { url: fileUrl } = decodeFile(
+      await post({ call: RUNNER_TRANSCRIPTS.CALL.READ_FILE, key: file.key }),
+    );
+
+    if (fileUrl === null) return undefined;
+    const response = await fetch(fileUrl, { signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS) });
 
     if (!response.ok) throw new TranscriptRefused(response.status);
     const gzip = Buffer.from(await response.arrayBuffer());
     const entries = await readSessionFile(gzip, { fromLatestCompaction });
-    fileOf(key).gzip = [gzip];
+
+    if (file.appends !== appends)
+      throw new Error("The session was added to while its file was read");
+    file.gzip = [gzip];
 
     return entries;
   };
@@ -216,7 +227,8 @@ export function transcriptStore(
 
         try {
           await post({ call: RUNNER_TRANSCRIPTS.CALL.APPEND, key: keyOf(key), entries });
-          file.gzip?.push(await gzippedLines(entries));
+          const lines = await gzippedLines(entries);
+          file.gzip?.push(lines);
         } catch (failure) {
           file.gzip = undefined;
           throw failure;
@@ -229,20 +241,15 @@ export function transcriptStore(
       const fromLatestCompaction =
         options.fromLatestCompaction === true && key.subpath === undefined;
 
-      const { url: fileUrl } = decodeFile(
-        await read({ call: RUNNER_TRANSCRIPTS.CALL.READ_FILE, key: keyOf(key) }),
+      const held = await Effect.runPromise(
+        Effect.tryPromise(() => downloaded(key, fromLatestCompaction)).pipe(
+          Effect.catch(() =>
+            Effect.as(Effect.logWarning("agent-runner: a session's file was not read"), undefined),
+          ),
+        ),
       );
 
-      if (fileUrl !== null) {
-        const held = await Effect.runPromise(
-          Effect.tryPromise(() => downloaded(key, fileUrl, fromLatestCompaction)).pipe(
-            Effect.tapError(() => Effect.logWarning("agent-runner: a session's file was not read")),
-            Effect.option,
-          ),
-        );
-
-        if (Option.isSome(held)) return held.value;
-      }
+      if (held !== undefined) return held;
 
       const entries: SessionStoreEntry[] = [];
       await loadPages(key, fromLatestCompaction, (page) => {
@@ -253,9 +260,13 @@ export function transcriptStore(
     },
     keepFiles: () =>
       alone(keeping, async () => {
+        const failures: unknown[] = [];
+
         for (const file of files.values()) {
-          if (file.unkept) await keepFile(file);
+          if (file.unkept) await keepFile(file).catch((failure) => failures.push(failure));
         }
+
+        if (failures.length > 0) throw new AggregateError(failures, "A session file was not kept");
       }),
     listSessions: async (projectKey) => {
       const answer = decodeSessions(
@@ -264,16 +275,17 @@ export function transcriptStore(
 
       return [...answer.sessions];
     },
-    delete: async (key) => {
-      await post({ call: RUNNER_TRANSCRIPTS.CALL.DELETE, key: keyOf(key) });
+    delete: (key) =>
+      alone(keeping, async () => {
+        await post({ call: RUNNER_TRANSCRIPTS.CALL.DELETE, key: keyOf(key) });
 
-      for (const [name, file] of files) {
-        const { projectKey, sessionId, subpath } = file.key;
-        const within = projectKey === key.projectKey && sessionId === key.sessionId;
+        for (const [name, file] of files) {
+          const { projectKey, sessionId, subpath } = file.key;
+          const within = projectKey === key.projectKey && sessionId === key.sessionId;
 
-        if (within && (key.subpath === undefined || key.subpath === subpath)) files.delete(name);
-      }
-    },
+          if (within && (key.subpath === undefined || key.subpath === subpath)) files.delete(name);
+        }
+      }),
     listSubkeys: async (key) => {
       const answer = decodeSubkeys(
         await read({

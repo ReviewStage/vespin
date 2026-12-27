@@ -7,6 +7,7 @@ import {
   deleteSessionEntries,
 } from "@repo/database/models/claude-session-entries";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
+import { purgeToolResults } from "@repo/database/models/tool-result-purge";
 import {
   getTestDB,
   openAccount,
@@ -158,6 +159,32 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a session's file in Blob", (
         paths.filter((path) => blobs.objects.has(path)),
         [],
       );
+    }),
+  );
+
+  it.effect("is not kept once its session is purged, though its runner appends to it again", () =>
+    Effect.gen(function* () {
+      const target = yield* opened;
+      yield* appendSessionEntries(target.userId, target.conversationId, target.key, [
+        {
+          entry: { type: "user", uuid: randomUUID(), parentUuid: null, text: "purge-mark" },
+          blobKeys: [],
+          blobBytes: 0,
+        },
+      ]);
+      const { fileId } = yield* uploaded(target);
+
+      yield* purgeToolResults(target.userId, {
+        partTypes: [],
+        purgedPart: () => undefined,
+        sessionMarks: ["purge-mark"],
+        workspaceId: undefined,
+      });
+      assert.deepEqual(yield* sessionFileKept(target, fileId), { kept: false });
+
+      yield* appended(target);
+      assert.deepEqual(yield* sessionFileKept(target, fileId), { kept: false });
+      assert.deepEqual(yield* sessionFileUpload(target), { upload: null });
     }),
   );
 });

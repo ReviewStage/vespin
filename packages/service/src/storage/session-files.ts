@@ -26,9 +26,6 @@ function sessionFilePath(conversationId: string, fileId: string): string {
   return `${SESSION_FILE.PATH_PREFIX}/${conversationId}/${fileId}${SESSION_FILE.EXTENSION}`;
 }
 
-const outlivesPurge = ({ userId, conversationId, key }: SessionFileTarget) =>
-  holdsSession(userId, conversationId, key.sessionId);
-
 export const sessionFileRead = /* @__PURE__ */ Effect.fn("storage/sessionFileRead")(function* (
   target: SessionFileTarget,
 ) {
@@ -45,9 +42,14 @@ export const sessionFileRead = /* @__PURE__ */ Effect.fn("storage/sessionFileRea
 export const sessionFileUpload = /* @__PURE__ */ Effect.fn("storage/sessionFileUpload")(function* (
   target: SessionFileTarget,
 ) {
-  if (!(yield* outlivesPurge(target))) return { upload: null } satisfies RunnerTranscriptUpload;
+  const { userId, conversationId, key } = target;
+
+  if (!(yield* holdsSession(userId, conversationId, key.sessionId))) {
+    return { upload: null } satisfies RunnerTranscriptUpload;
+  }
+
   const fileId = randomUUID();
-  const path = sessionFilePath(target.conversationId, fileId);
+  const path = sessionFilePath(conversationId, fileId);
   yield* holdSessionFile(path);
 
   const presigned = yield* (yield* BlobStore).presignPut(path, {
@@ -66,10 +68,7 @@ export const sessionFileKept = /* @__PURE__ */ Effect.fn("storage/sessionFileKep
   const path = sessionFilePath(target.conversationId, fileId);
   const landed = yield* (yield* BlobStore).head(path);
 
-  const kept =
-    Option.isSome(landed) &&
-    (yield* outlivesPurge(target)) &&
-    (yield* nameSessionFile(target, path));
+  const kept = Option.isSome(landed) && (yield* nameSessionFile(target, path));
 
   return { kept } satisfies RunnerTranscriptKept;
 });
