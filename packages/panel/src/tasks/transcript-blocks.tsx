@@ -572,15 +572,19 @@ function messageLinksIn(
   return (node.children ?? []).flatMap((child) => messageLinksIn(child, definitions));
 }
 
-function messageCard(target: string): MarkdownNode {
+function messageCard(target: string, link: readonly MarkdownNode[] = []): MarkdownNode {
   return {
     type: "paragraph",
-    children: [],
+    children: link,
     data: {
       hName: MESSAGE_CARD_ELEMENT.TAG,
       hProperties: { [MESSAGE_CARD_ELEMENT.TARGET]: target },
     },
   };
+}
+
+function isMessageCard(node: MarkdownNode): boolean {
+  return node.data?.hName === MESSAGE_CARD_ELEMENT.TAG;
 }
 
 const MESSAGE_CARD_CONTAINERS: ReadonlySet<string> = new Set(["list", "listItem", "blockquote"]);
@@ -600,16 +604,84 @@ function withoutRawMessageElements(node: MarkdownNode): void {
   for (const child of node.children) withoutRawMessageElements(child);
 }
 
+interface ParagraphLine {
+  readonly before: MarkdownNode | undefined;
+  readonly nodes: MarkdownNode[];
+}
+
+function linesOf(paragraph: MarkdownNode): readonly ParagraphLine[] {
+  let line: ParagraphLine = { before: undefined, nodes: [] };
+  const lines = [line];
+
+  const startLine = (before: MarkdownNode) => {
+    line = { before, nodes: [] };
+    lines.push(line);
+  };
+
+  for (const child of paragraph.children ?? []) {
+    if (child.type === "break") {
+      startLine(child);
+    } else if (child.type === "text") {
+      for (const [index, value] of (child.value ?? "").split("\n").entries()) {
+        if (index > 0) startLine({ type: "text", value: "\n" });
+        line.nodes.push({ type: "text", value });
+      }
+    } else {
+      line.nodes.push(child);
+    }
+  }
+
+  return lines;
+}
+
+function loneMessageTarget(
+  { nodes }: ParagraphLine,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): string | undefined {
+  const said = nodes.filter((node) => !blank(node));
+  const [only] = said;
+
+  if (only === undefined || said.length !== 1) return undefined;
+  const [link] = messageLinksIn(only, definitions);
+
+  return link?.node === only ? link.target : undefined;
+}
+
 function paragraphCarded(
   block: MarkdownNode,
   definitions: ReadonlyMap<string, MarkdownNode>,
   budget: CardBudget,
 ): readonly MarkdownNode[] {
   const found = messageLinksIn(block, definitions);
-  const targets = [...new Set(found.map((link) => link.target))].slice(0, budget.left);
-  budget.left -= targets.length;
+  const targets = new Set([...new Set(found.map((link) => link.target))].slice(0, budget.left));
+  budget.left -= targets.size;
 
-  return [block, ...targets.map(messageCard)];
+  const blocks: MarkdownNode[] = [];
+  let prose: MarkdownNode[] = [];
+
+  const endProse = () => {
+    if (!prose.every(blank)) blocks.push({ type: "paragraph", children: prose });
+    prose = [];
+  };
+
+  for (const line of linesOf(block)) {
+    const lone = loneMessageTarget(line, definitions);
+
+    if (lone !== undefined && targets.delete(lone)) {
+      endProse();
+      blocks.push(messageCard(lone, line.nodes));
+    } else {
+      if (line.before !== undefined && prose.length > 0) prose.push(line.before);
+      prose.push(...line.nodes);
+    }
+  }
+
+  endProse();
+
+  return [
+    ...(blocks.some(isMessageCard) ? blocks : [block]),
+    ...[...targets].map((target) => messageCard(target)),
+  ];
 }
 
 function cardsIn(
@@ -808,16 +880,22 @@ function quotedWords(text: string): ReactNode {
   return insideQuote(<TranscriptWords text={text} />);
 }
 
-function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
+function MessageCardElement({
+  node,
+  children,
+}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   const inside = useContext(InsideMessageCard);
   const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
 
-  if (inside) return null;
+  const chip = node === undefined || node.children.length === 0 ? null : <p>{children}</p>;
+
+  if (inside) return chip;
 
   return (
     <MessageLinkCard
       target={target}
+      fallback={chip}
       drawing={{
         face: authorFace,
         useAuthor: useQuoteAuthor,
