@@ -105,18 +105,25 @@ const answersItem = Effect.fnUntraced(function* (viewer: AgentViewer, itemId: st
   return (yield* db.selectInboxItems({ id: inboxItem.id }, eq(inboxItem.id, itemId))).length > 0;
 });
 
-export const readMessageAs = Effect.fnUntraced(function* (
+export const readableAgent = Effect.fnUntraced(function* (
   { userId, workspaceId, viewer }: MessageReader,
-  { agentId, messageId }: LinkedMessageKey,
+  agentId: string,
 ) {
-  if (!isUuid(agentId)) return Option.none<MessageRead>();
+  if (!isUuid(agentId)) return Option.none<Agent>();
   const found = yield* workspaceAgent(userId, workspaceId, agentId, undefined);
 
+  return Arr.head(yield* answerableAgents(viewer, Option.toArray(found)));
+});
+
+export const readMessageAs = Effect.fnUntraced(function* (
+  reader: MessageReader,
+  { agentId, messageId }: LinkedMessageKey,
+) {
+  const { userId, viewer } = reader;
+  const found = yield* readableAgent(reader, agentId);
+
   if (Option.isNone(found)) return Option.none<MessageRead>();
-
-  const [source] = yield* answerableAgents(viewer, [found.value]);
-
-  if (source === undefined) return Option.none<MessageRead>();
+  const source = found.value;
   const key = { agentId: source.id, messageId };
 
   const linked = yield* readLinkedMessage(userId, {

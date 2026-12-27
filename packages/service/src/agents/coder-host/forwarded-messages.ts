@@ -42,12 +42,20 @@ export function forwardAsked(input: UnparsedWireValue): Result.Result<readonly s
     : Result.mapError(readForwarded(input), () => FORWARD_REFUSAL.MALFORMED);
 }
 
-function keyOf(sender: Agent, named: string): LinkedMessageKey {
+export function messageNamed(sender: Agent, named: string): LinkedMessageKey {
   const place = readLink(readMarkdownLink(named)?.target ?? named)?.place;
 
   return place?.kind === LINK_DESTINATION.MESSAGE
     ? { agentId: place.agentId, messageId: place.messageId }
     : { agentId: sender.id, messageId: named };
+}
+
+export function readerOf(agent: Agent) {
+  return {
+    userId: agent.userId,
+    workspaceId: agent.organizationId,
+    viewer: agentViewer(agent),
+  };
 }
 
 export const readForwards = Effect.fnUntraced(function* (
@@ -62,16 +70,10 @@ export const readForwards = Effect.fnUntraced(function* (
     return Result.fail(FORWARD_REFUSAL.OFF);
   }
 
-  const reader = {
-    userId: sender.userId,
-    workspaceId: sender.organizationId,
-    viewer: agentViewer(sender),
-  };
-
   const read = new Map<string, MessageRead>();
 
   for (const named of forward) {
-    const message = yield* readMessageAs(reader, keyOf(sender, named));
+    const message = yield* readMessageAs(readerOf(sender), messageNamed(sender, named));
 
     if (Option.isNone(message)) return Result.fail(FORWARD_REFUSAL.UNREAD(named));
     const { agentId, messageId } = message.value.key;
