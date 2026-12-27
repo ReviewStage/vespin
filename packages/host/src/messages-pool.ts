@@ -2010,7 +2010,11 @@ export function messagesPool(
         },
       );
 
-    const attempt = (key: ThreadKey, answered: Effect.Effect<unknown> = Effect.void) =>
+    const attempt = (
+      key: ThreadKey,
+      answered: Effect.Effect<unknown> = Effect.void,
+      heard: (rows: MessagesRows, said: SyncStanding | undefined) => void = () => undefined,
+    ) =>
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
@@ -2043,10 +2047,12 @@ export function messagesPool(
             first,
             MESSAGES_READ.rows,
             (rows, said) =>
-              Effect.andThen(
-                Effect.andThen(landed(held, key, rows, said), answered),
-                cappedUnheld(held, key),
-              ),
+              Effect.gen(function* () {
+                heard(rows, said);
+                yield* landed(held, key, rows, said);
+                yield* answered;
+                yield* cappedUnheld(held, key);
+              }),
           ).pipe(
             Effect.as(true),
             Effect.catch((broken) =>
@@ -2153,6 +2159,8 @@ export function messagesPool(
         let queried = true;
         let painted = on && key.kind === THREAD_KEY.CHAT;
         let answeredLive = false;
+        let ahead: ReadonlyMap<string, PooledMessage> = new Map();
+        let drewAhead = false;
         let drewPainted = painted;
 
         const lay = () => {
@@ -2197,6 +2205,9 @@ export function messagesPool(
           )
             painted = false;
 
+          if (drewAhead && painted && laid.shown.length === 0) return;
+          drewAhead = false;
+
           if (gap !== undefined && gap.above !== prefetched) {
             prefetched = gap.above;
             Queue.offerUnsafe(prefetches, undefined);
@@ -2231,7 +2242,23 @@ export function messagesPool(
           }),
         );
 
-        if (on) yield* Effect.forkScoped(restarting(attempt(key, confirmed)));
+        const layAhead = () => {
+          const pending = pool.standing(MESSAGE)?.pending;
+          const holdsRows = drawnRows.some((query) => query.size > 0);
+
+          if (!read || !painted || pending === undefined || ahead.size === 0 || holdsRows) return;
+          drewAhead = true;
+          answered(windowLaid(key, ahead, pending, Number.NEGATIVE_INFINITY).shown, true);
+        };
+
+        const heardAhead = (rows: MessagesRows, said: SyncStanding | undefined) => {
+          if (!painted || said?.past !== undefined) return;
+          const own = pooledOf(rows).filter((row) => inThread(key, row));
+          ahead = new Map(own.map((row) => [row.id, row]));
+          layAhead();
+        };
+
+        if (on) yield* Effect.forkScoped(restarting(attempt(key, confirmed, heardAhead)));
 
         yield* Effect.forkScoped(
           Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
@@ -2275,6 +2302,7 @@ export function messagesPool(
         );
         yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
         read = true;
+        layAhead();
         lay();
         yield* drawnWidening(held, key, window, first, grows, at);
         yield* Deferred.await(moved);

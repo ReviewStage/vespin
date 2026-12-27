@@ -1444,34 +1444,40 @@ it.effect("a chat with no messages is live once the service says so", () =>
 it.effect.each([
   { drawn: "chat", root: undefined },
   { drawn: "thread", root: "chat-root" },
-])("a $drawn this device never held is not live until its first messages are drawn", ({ root }) =>
-  Effect.gen(function* () {
-    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), undefined, SLOW_STEP_MS);
-    const frames: { readonly rows: number; readonly painted: boolean }[] = [];
-    const live = yield* Deferred.make<void>();
+])(
+  "a $drawn this device never held draws its first messages before they are kept, and is live once they are read back",
+  ({ root }) =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), undefined, SLOW_STEP_MS);
+      const collection = yield* follow.pool.collection(MESSAGE);
 
-    const answered = (rows: readonly PooledMessage[], painted = false) => {
-      frames.push({ rows: rows.length, painted });
+      const frames: { readonly rows: number; readonly painted: boolean; readonly kept: number }[] =
+        [];
 
-      if (!painted && rows.length > 0) Deferred.doneUnsafe(live, Effect.void);
-    };
+      const live = yield* Deferred.make<void>();
 
-    yield* Effect.forkChild(
-      root === undefined
-        ? follow.messages.drawn(POOL_INDEX.CHAT, AGENT, answered)
-        : follow.messages.drawnThread({ agentId: AGENT, root }, answered),
-    );
-    yield* follow.answered({
-      rows: [messageRow("root", 1), messageRow("reply", 2, { threadRoot: "chat-root" })],
-      next: "1",
-    });
-    yield* Deferred.await(live);
-    assert.deepEqual(
-      frames.filter(({ rows, painted }) => rows === 0 && !painted),
-      [],
-    );
-    yield* follow.close;
-  }),
+      const answered = (rows: readonly PooledMessage[], painted = false) => {
+        frames.push({ rows: rows.length, painted, kept: collection.size });
+
+        if (!painted && rows.length > 0) Deferred.doneUnsafe(live, Effect.void);
+      };
+
+      yield* Effect.forkChild(
+        root === undefined
+          ? follow.messages.drawn(POOL_INDEX.CHAT, AGENT, answered)
+          : follow.messages.drawnThread({ agentId: AGENT, root }, answered),
+      );
+      yield* follow.answered({
+        rows: [messageRow("root", 1), messageRow("reply", 2, { threadRoot: "chat-root" })],
+        next: "1",
+      });
+      yield* Deferred.await(live);
+      const first = frames.findIndex(({ rows }) => rows > 0);
+      assert.deepEqual([frames[first]?.painted, frames[first]?.kept], [true, 0]);
+      assert.ok(frames.slice(first).every(({ rows }) => rows > 0));
+      assert.ok(frames.slice(0, first).every(({ painted }) => painted));
+      yield* follow.close;
+    }),
 );
 
 const idsOf = (rows: readonly PooledMessage[]) => rows.map(({ id }) => id).toSorted();
