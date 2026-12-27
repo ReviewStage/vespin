@@ -126,6 +126,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
   heldCallPart,
+  showWaitingCall,
   useAgentApprovals,
   useApprovingSend,
   useTurnAsks,
@@ -224,6 +225,7 @@ import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./messag
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
+import { PhoneDock } from "./phone-dock.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -2026,7 +2028,22 @@ function ManagerChatTabBody({
           <UndeliveredLines value={marks}>
             {log}
             <AgentTabFoot>
-              <ThreadsDock threads={threads} />
+              {phone ? (
+                <PhoneDock
+                  approvals={{
+                    waiting: approvals.waiting,
+                    onShow: () =>
+                      showWaitingCall({
+                        asks: approvals.asks,
+                        log: list.current,
+                        rows: rowsHandle.current,
+                      }),
+                  }}
+                  threads={threads}
+                />
+              ) : (
+                <ThreadsDock threads={threads} />
+              )}
               <CallPlaceProvider owner={macOwner} route={callRoute}>
                 <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
               </CallPlaceProvider>
