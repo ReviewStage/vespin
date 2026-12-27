@@ -2,6 +2,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
 import type {
   ProviderKeysAnswerView,
+  ProviderKeysCopyParams,
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "./agent-view.js";
@@ -11,9 +12,11 @@ import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  type AvailableConnection,
   apiKeyName,
   type DetectedPastedKey,
   type NamedPlan,
+  type OtherWorkspaceProviders,
   PASTED_KEY_REJECTION,
   type PastedKeyKind,
   type PastedKeyRejection,
@@ -160,6 +163,9 @@ export const CREDENTIAL_WORDS = {
   ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
+  FROM_OTHER_WORKSPACES: "From other workspaces",
+  COPY_FAILED: "Couldn't add your connections. Try again.",
+  COPY_PARTIAL: "Some connections are no longer available. Check your providers.",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   CHECKING: "Checking",
@@ -497,6 +503,71 @@ export function apiKeyDetail(
     key.baseUrl ??
     (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
   );
+}
+
+export interface Connectable {
+  readonly connection: AvailableConnection;
+  readonly name: string;
+  readonly detail: string | undefined;
+}
+
+export function connectableOf(
+  answer: Pick<ProviderKeysAnswer, "availableConnections">,
+  provider: CredentialProvider,
+): readonly Connectable[] {
+  const available = (answer.availableConnections ?? []).filter(
+    (item) => item.provider === provider,
+  );
+
+  const planNames = planNamesOf(
+    provider,
+    available.filter((item) => item.kind !== PROVIDER_KEY_KIND.API_KEY),
+  );
+
+  return available.map((connection) =>
+    connection.kind === PROVIDER_KEY_KIND.API_KEY
+      ? { connection, name: apiKeyName(connection), detail: apiKeyDetail(connection) }
+      : {
+          connection,
+          name: planNames.get(connection.id) ?? HARNESS_INFO[provider].name,
+          detail: undefined,
+        },
+  );
+}
+
+export function connectionOrigin({ sources }: AvailableConnection): string {
+  return sources.map((source) => source.workspaceName).join(", ");
+}
+
+export function connectionsCopy(
+  source: OtherWorkspaceProviders,
+  workspaceId: string,
+  sourceCredentialId?: string,
+): ProviderKeysCopyParams {
+  return {
+    sourceWorkspaceId: source.workspaceId,
+    workspaceId,
+    providers: source.providers,
+    ...(sourceCredentialId === undefined ? undefined : { sourceCredentialId }),
+  };
+}
+
+export function connectionCopy(
+  { sources, provider, id }: AvailableConnection,
+  workspaceId: string,
+): ProviderKeysCopyParams {
+  return connectionsCopy({ ...sources[0], providers: [provider] }, workspaceId, id);
+}
+
+export function copyRefusalWords(
+  { providers }: Pick<ProviderKeysCopyParams, "providers">,
+  answer: ProviderKeysAnswerView,
+): string | undefined {
+  if ("failure" in answer) return CREDENTIAL_WORDS.COPY_FAILED;
+
+  return providers.every((provider) => answer.connectedFromSource?.includes(provider))
+    ? undefined
+    : CREDENTIAL_WORDS.COPY_PARTIAL;
 }
 
 export function keyLineWords(

@@ -32,6 +32,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -79,6 +80,7 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureConnectionsCopied,
   fixtureManagerPlan,
   fixtureProviderAccounts,
   fixtureResetPlan,
@@ -128,6 +130,7 @@ import {
   STREAMED_AGENT_ID,
   type StagedThreadMark,
   savedMemoriesAppState,
+  savedOver,
   streamedTurnAppState,
   type ThreadMarks,
   type ThreadReminder,
@@ -693,6 +696,23 @@ function stagedKeys(
   };
 }
 
+function providerAccountsSaved(
+  accounts: AppProviderKeyList,
+  save: PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>,
+): AppProviderKeyList {
+  const now = Date.now();
+
+  if ("sourceWorkspaceId" in save) return fixtureConnectionsCopied(accounts, save, now);
+  const saved = savedOver(save, { now: () => now, createId: () => `fixture-key-${now}` })(accounts);
+
+  return {
+    ...saved,
+    keys: saved.keys.map(({ sending, ...key }) =>
+      sending === true ? { ...key, status: PROVIDER_KEY_STATUS.VERIFIED } : key,
+    ),
+  };
+}
+
 function keepProviderAccounts(
   state: FixtureState,
   act: PortActCall,
@@ -708,8 +728,12 @@ function keepProviderAccounts(
         ? reorderedOver(act.payload)
         : undefined;
 
-  if (change === undefined) return undefined;
-  const changed = change(accounts);
+  const changed =
+    act.kind === ACT_KIND.PROVIDER_KEYS_SAVE
+      ? providerAccountsSaved(accounts, act.payload)
+      : change?.(accounts);
+
+  if (changed === undefined) return undefined;
   PROVIDER_ACCOUNTS.set(state, changed);
   stageFixture(state);
 

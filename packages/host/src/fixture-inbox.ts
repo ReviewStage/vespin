@@ -428,9 +428,13 @@ export {
   threadResolveOf,
 } from "./fixture-pull-requests.js";
 
-export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
+export {
+  fixtureConnectionsCopied,
+  fixtureProviderAccounts,
+  fixtureResetPlan,
+} from "./fixture-usage-limit-agent.js";
 
-export { renamedOver, reorderedOver } from "./settings-writes.js";
+export { renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;

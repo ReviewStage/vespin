@@ -5,6 +5,10 @@ import {
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
+  connectableOf,
+  connectionCopy,
+  connectionOrigin,
+  copyRefusalWords,
   credentialMoved,
   credentialRenamed,
   credentialsOf,
@@ -31,14 +35,16 @@ import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
+  type AvailableConnection,
   apiKeyName,
-  type PROVIDER_KEY_KIND,
+  PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
+  takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
 import { MOVE_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -106,6 +112,7 @@ type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUT
 export const PASTE_KIND = {
   TOKEN: "token",
   KEY: "key",
+  ENDPOINT: "endpoint",
 } as const;
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
@@ -220,6 +227,66 @@ function useCredentialWrites(
       });
     },
   };
+}
+
+interface ConnectionCopies {
+  readonly copyingId: string | undefined;
+  readonly copy: (connection: AvailableConnection) => void;
+}
+
+function useConnectionCopies(): ConnectionCopies {
+  const acts = useHostActs();
+  const write = useWrite();
+  const workspaceId = useTasksWorkspace()?.id;
+  const [copyingId, setCopyingId] = useState<string | undefined>(undefined);
+
+  return {
+    copyingId,
+    copy: (connection) => {
+      if (workspaceId === undefined || copyingId !== undefined) return;
+      const copied = connectionCopy(connection, workspaceId);
+      setCopyingId(connection.id);
+      void write(() => acts[ACT_KIND.PROVIDER_KEYS_SAVE](copied), {
+        refused: (answer) => copyRefusalWords(copied, answer),
+        unanswered: CREDENTIAL_WORDS.COPY_FAILED,
+      }).finally(() => setCopyingId(undefined));
+    },
+  };
+}
+
+function OtherWorkspaceConnections({
+  provider,
+  answer,
+}: {
+  readonly provider: CredentialProvider;
+  readonly answer: AppProviderKeyList;
+}) {
+  const { copyingId, copy } = useConnectionCopies();
+  const connectable = connectableOf(answer, provider);
+
+  if (connectable.length === 0) return null;
+
+  return (
+    <ListSection title={CREDENTIAL_WORDS.FROM_OTHER_WORKSPACES}>
+      {connectable.map(({ connection, name, detail }) => (
+        <ConnectionRow
+          key={connection.id}
+          ground={ROW_GROUND.SYSTEM}
+          harness={provider}
+          name={name}
+          lines={[
+            ...(detail === undefined ? [] : [{ text: detail }]),
+            { text: `In ${connectionOrigin(connection)}` },
+          ]}
+          act={{
+            label: connection.id === copyingId ? CREDENTIAL_WORDS.ADDING : CREDENTIAL_WORDS.ADD,
+            disabled: copyingId !== undefined,
+            onPress: () => copy(connection),
+          }}
+        />
+      ))}
+    </ListSection>
+  );
 }
 
 function ProviderSections({
@@ -414,7 +481,16 @@ function ProviderSections({
           symbol={GLYPH.ADD}
           onPress={addKey}
         />
+        {takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY) ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT))}
+          />
+        ) : null}
       </ListSection>
+      <OtherWorkspaceConnections provider={provider} answer={answer} />
     </>
   );
 }

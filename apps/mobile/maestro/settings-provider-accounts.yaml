@@ -65,9 +65,66 @@ tags: [settings, account]
 - tapOn: "Replace key"
 - waitForAnimationToEnd
 - assertVisible: "Anthropic API key"
+- assertVisible: "Custom base URL (optional)"
 - takeScreenshot: settings-provider-accounts-replace
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "dean@example.com"
+    centerElement: true
+- assertVisible: "From other workspaces"
+- assertVisible: "Research key"
+- takeScreenshot: settings-provider-accounts-other-workspaces
+- tapOn:
+    text: "Add"
+    index: 0
+- waitForAnimationToEnd
+- assertNotVisible: "In Acme"
+- takeScreenshot: settings-provider-accounts-copied
+- scrollUntilVisible:
+    element: "Add custom endpoint"
+    centerElement: true
+- tapOn: "Add custom endpoint"
+- waitForAnimationToEnd
+- assertVisible: "Custom endpoint"
+- takeScreenshot: settings-provider-accounts-endpoint
+- tapOn:
+    id: "agent-key-base-url"
+- inputText: "gateway"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "fixture-gateway-token"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Enter an http or https address."
+- takeScreenshot: settings-provider-accounts-endpoint-refused
+- tapOn:
+    id: "agent-key-base-url"
+- eraseText
+- inputText: "https://claude.example.com"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "claude.example.com"
+    direction: UP
+- takeScreenshot: settings-provider-accounts-endpoint-added
+- longPressOn: "claude.example.com"
+- waitForAnimationToEnd
+- tapOn: "Replace key"
+- waitForAnimationToEnd
+- assertVisible: "https://claude.example.com"
+- assertVisible: "Auth token"
+- takeScreenshot: settings-provider-accounts-endpoint-replace
+- tapOn:
+    id: "agent-key-base-url"
+- eraseText: 60
+- assertVisible: "Paste the key"
+- takeScreenshot: settings-provider-accounts-endpoint-cleared
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Claude plan 1"
+    direction: UP
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
