@@ -91,7 +91,6 @@ import {
   type InlineRefLook,
   LAYOUT_ELEMENT,
   LineButton,
-  LineRow,
   NOTE_LINE_LOOK,
   NoteLine,
   OneLine,
@@ -106,6 +105,8 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
+  TraceCollapsibleContent,
+  TraceLine,
   TextLink as UiTextLink,
   useDisclosurePreviewShown,
   useDisclosureState,
@@ -188,7 +189,6 @@ import {
   slackPersonActor,
 } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
-import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
   REASONING_BODY_CLASS,
@@ -1145,11 +1145,11 @@ export function TranscriptReasoning({
       {cut === undefined ? (
         <ReasoningContent text={thoughtWords(text)} />
       ) : (
-        <FoldBody className={REASONING_BODY_CLASS}>
+        <TraceCollapsibleContent className={REASONING_BODY_CLASS}>
           <CutWords cut={cut} waiting={CUT_PART_WORDS.THOUGHT}>
             <p className={REASONING_WORDS_CLASS}>{cutPartText(cut)}</p>
           </CutWords>
-        </FoldBody>
+        </TraceCollapsibleContent>
       )}
     </Reasoning>
   );
@@ -1951,10 +1951,10 @@ export function TranscriptTodos({
         subject={subject}
         subjectIsCode={words.code}
       />
-      <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
+      <TraceCollapsibleContent className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
         <TodoItems todos={todos} live={live} />
         <ToolOutput block={undefined} errorText={errorText} markdown={toolMarkdown} />
-      </FoldBody>
+      </TraceCollapsibleContent>
     </Tool>
   );
 }
@@ -2064,9 +2064,9 @@ export function TranscriptSubagent({
         </ToolContent>
       </Tool>
     ) : onOpen === undefined ? (
-      <LineRow data-subagent-row="" data-call-id={callId}>
+      <TraceLine data-subagent-row="" data-call-id={callId}>
         {line}
-      </LineRow>
+      </TraceLine>
     ) : (
       <Tooltip label={SUBAGENT_HINT} card={card ?? undefined}>
         <LineButton data-subagent-row="" data-call-id={callId} onClick={onOpen}>

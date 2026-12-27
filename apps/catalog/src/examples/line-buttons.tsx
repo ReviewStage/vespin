@@ -1,16 +1,18 @@
 import {
-  Disclosure,
-  DisclosureBody,
   LINE_BUTTON_LOOK,
   LineButton,
-  LineRow,
-  LineSummary,
   MoreRepliesRow,
   Stack,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceLine,
+  TraceTitle,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -53,26 +55,30 @@ function LineButtons(): React.JSX.Element {
               <CallGlyph />
               <span>Webhook body</span>
             </LineButton>
-            <LineRow>
+            <TraceLine>
               <CallGlyph />
               <span>Review the invite flow, a subagent that opens no tab</span>
-            </LineRow>
+            </TraceLine>
           </Stack>
         </div>
       </CatalogSection>
       <CatalogSection id="line-buttons-summary" title="Summary, a fold's line">
         <div className="catalog-transcript">
-          <Disclosure>
-            <LineSummary brightens>
-              <CallGlyph />
-              <span>Thought for 4s</span>
-            </LineSummary>
-            <DisclosureBody>
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                The retry loop starts before the first request is sent, so a refusal never waits.
-              </Text>
-            </DisclosureBody>
-          </Disclosure>
+          <Trace>
+            <TraceCollapsible>
+              <TraceCollapsibleTrigger brightens>
+                <TraceLine>
+                  <CallGlyph />
+                  <TraceTitle>Thought for 4s</TraceTitle>
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                  The retry loop starts before the first request is sent, so a refusal never waits.
+                </Text>
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+          </Trace>
         </div>
       </CatalogSection>
       <CatalogSection id="line-buttons-quote" title="Quote, words that show where they stand">

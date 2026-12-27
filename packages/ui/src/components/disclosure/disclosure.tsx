@@ -1,18 +1,29 @@
 import {
   type ComponentPropsWithoutRef,
-  createContext,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-  type RefObject,
-  type SyntheticEvent,
   useContext,
-  useState,
 } from "react";
 import { cn } from "../../cn.js";
 import { FoldChevronDownIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
-import { useUntilFound } from "../../use-until-found.js";
+import { CollapsibleTrigger } from "../../shadcn/collapsible.js";
 import { CARD_CORNER, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
+import {
+  TRACE_FOLD,
+  TRACE_SLOT,
+  TRACE_TRIGGER,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  type TraceCollapsibleProps,
+} from "../trace/trace.js";
+import {
+  type FrameCells,
+  FrameContext,
+  ScopeFrameContext,
+  useDisclosureScope,
+  useDisclosureState,
+} from "./disclosure-state.js";
 
 export const DISCLOSURE_BODY = {
   INDENTED: "indented",
@@ -22,145 +33,6 @@ export const DISCLOSURE_BODY = {
 } as const;
 
 export type DisclosureBodyInset = (typeof DISCLOSURE_BODY)[keyof typeof DISCLOSURE_BODY];
-
-export interface DisclosureState {
-  readonly open: boolean;
-  readonly toggle: () => void;
-}
-
-export interface DisclosureDetailsProps {
-  readonly open: boolean;
-  readonly onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => void;
-}
-
-export interface DisclosureControl {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-}
-
-export interface DisclosureFound<Element extends HTMLElement> {
-  readonly state: DisclosureState;
-  readonly drawn: boolean;
-  readonly rest: RefObject<Element | null>;
-}
-
-export interface DisclosureFold {
-  readonly state: DisclosureState;
-  readonly details: DisclosureDetailsProps;
-}
-
-const FindContext = createContext(false);
-
-interface FrameCells {
-  readonly lead: boolean;
-  readonly actions: boolean;
-}
-
-const FrameContext = createContext<FrameCells | undefined>(undefined);
-const ScopeFrameContext = createContext<FrameCells | undefined>(undefined);
-
-const NO_CHANGE = (): void => undefined;
-const StateContext = createContext<DisclosureState | undefined>(undefined);
-
-export function useDisclosureState(): DisclosureState {
-  const state = useContext(StateContext);
-
-  if (state === undefined) throw new Error("A disclosure's parts must be drawn inside one");
-
-  return state;
-}
-
-export function useDisclosureBodyDrawn(): boolean {
-  const { open } = useDisclosureState();
-  const finding = useContext(FindContext);
-
-  return open || finding;
-}
-
-export function useDisclosurePreviewShown(inBody: boolean): boolean {
-  const drawn = useDisclosureBodyDrawn();
-
-  return !(inBody && drawn);
-}
-
-export function useDisclosureFold(
-  defaultOpen: boolean,
-  control?: DisclosureControl | undefined,
-): DisclosureFold {
-  const [kept, setKept] = useState(defaultOpen);
-  const open = control === undefined ? kept : control.open;
-
-  const setOpen = (next: boolean) => {
-    if (control === undefined) setKept(next);
-    else control.onOpenChange(next);
-  };
-
-  return {
-    state: { open, toggle: () => setOpen(!open) },
-    details: {
-      open,
-      onToggle: (event) => {
-        if (event.currentTarget.open === open) return;
-        setOpen(event.currentTarget.open);
-      },
-    },
-  };
-}
-
-export function DisclosureScope({
-  state,
-  children,
-}: {
-  state: DisclosureState;
-  children: ReactNode;
-}): React.JSX.Element {
-  const frame = useContext(FrameContext);
-
-  return (
-    <StateContext value={state}>
-      <ScopeFrameContext value={frame}>
-        <FrameContext value={undefined}>{children}</FrameContext>
-      </ScopeFrameContext>
-    </StateContext>
-  );
-}
-
-export function DisclosureFind({
-  finding,
-  children,
-}: {
-  finding: boolean;
-  children: ReactNode;
-}): React.JSX.Element {
-  return <FindContext value={finding}>{children}</FindContext>;
-}
-
-export function useDisclosureFinding(): boolean {
-  return useContext(FindContext);
-}
-
-export function useDisclosureFound<Element extends HTMLElement>(
-  state: DisclosureState,
-  folds: boolean,
-): DisclosureFound<Element> {
-  const finding = useContext(FindContext);
-  const [found, setFound] = useState(false);
-
-  if (found && !finding) setFound(false);
-  const shown = found ? { open: true, toggle: () => setFound(false) } : state;
-  const rest = useUntilFound<Element>(folds && finding && !shown.open, () => setFound(true));
-
-  return { state: shown, drawn: !folds || shown.open || finding, rest };
-}
-
-export function useDisclosureSummaryClick(): (event: MouseEvent<HTMLElement>) => void {
-  const { toggle } = useDisclosureState();
-
-  return (event) => {
-    event.preventDefault();
-    toggle();
-  };
-}
 
 export const DISCLOSURE_LOOK = {
   PLAIN: "plain",
@@ -186,50 +58,23 @@ export type DisclosureLook = (typeof DISCLOSURE_LOOK)[keyof typeof DISCLOSURE_LO
 
 type DisclosureProps = {
   look?: DisclosureLook;
-  defaultOpen?: boolean;
-  open?: boolean | undefined;
-  onOpenChange?: ((open: boolean) => void) | undefined;
   lead?: ReactNode;
   actions?: ReactNode;
   fill?: DisclosureFill;
-  children: ReactNode;
-} & Omit<ComponentPropsWithoutRef<"details">, "open" | "className" | "style" | "children">;
+} & Omit<TraceCollapsibleProps, "className">;
 
 export function Disclosure({
   look = DISCLOSURE_LOOK.PLAIN,
-  defaultOpen = false,
-  open,
-  onOpenChange,
   lead,
   actions,
   fill,
-  onToggle,
-  children,
   ...props
 }: DisclosureProps): React.JSX.Element {
-  const { state, details } = useDisclosureFold(
-    defaultOpen,
-    open === undefined ? undefined : { open, onOpenChange: onOpenChange ?? NO_CHANGE },
-  );
-
   const skin = look === DISCLOSURE_LOOK.PLAIN ? undefined : look;
   const framed = lead !== undefined || actions !== undefined;
 
   const fold = (
-    <DisclosureScope state={state}>
-      <details
-        {...props}
-        {...details}
-        className="ui-disclosure min-w-0"
-        data-look={framed ? undefined : skin}
-        onToggle={(event) => {
-          details.onToggle(event);
-          onToggle?.(event);
-        }}
-      >
-        {children}
-      </details>
-    </DisclosureScope>
+    <TraceCollapsible {...props} className="ui-disclosure" data-look={framed ? undefined : skin} />
   );
 
   if (!framed) return inCard(skin, fold);
@@ -253,7 +98,7 @@ export const DISCLOSURE_SUMMARY = {
 export type DisclosureSummaryLook = (typeof DISCLOSURE_SUMMARY)[keyof typeof DISCLOSURE_SUMMARY];
 
 const SUMMARY_ROW =
-  "flex min-h-control cursor-press list-none items-center gap-icon-gap rounded-control ps-ui-4 pe-ui-4 font-sans text-caption text-muted-foreground transition-[background-color,color] duration-(--ui-duration-hover) ease-plain select-none [&::-webkit-details-marker]:hidden hover:bg-fill-strong hover:text-foreground active:bg-fill-pressed [&>:not(svg,.ui-disclosure-turn)]:min-w-0 [&>:not(svg,.ui-disclosure-turn)]:[overflow-wrap:anywhere] [&>svg]:size-control-icon [&>svg]:flex-none";
+  "flex min-h-control cursor-press items-center gap-icon-gap rounded-control ps-ui-4 pe-ui-4 font-sans text-caption text-muted-foreground transition-[background-color,color] duration-(--ui-duration-hover) ease-plain select-none hover:bg-fill-strong hover:text-foreground active:bg-fill-pressed [&>:not(svg,.ui-disclosure-turn)]:min-w-0 [&>:not(svg,.ui-disclosure-turn)]:[overflow-wrap:anywhere] [&>svg]:size-control-icon [&>svg]:flex-none";
 
 const SUMMARY_LOOK = {
   [DISCLOSURE_SUMMARY.QUIET]: SUMMARY_ROW,
@@ -274,7 +119,7 @@ const SUMMARY_LOOK = {
     "h-ui-32 min-h-0 rounded-none ps-ui-12 pe-ui-12 text-inherit in-data-[look=dock]:ps-ui-16 in-data-[look=dock]:pe-ui-16 pointer-coarse:h-auto pointer-coarse:min-h-touch",
   ),
   [DISCLOSURE_SUMMARY.TRANSCRIPT]:
-    "cursor-default list-none select-none [&::-webkit-details-marker]:hidden [&>svg]:size-control-icon [&>svg]:flex-none",
+    "cursor-default select-none [&>svg]:size-control-icon [&>svg]:flex-none",
 } as const satisfies Record<DisclosureSummaryLook, string>;
 
 function summaryClass(
@@ -301,39 +146,32 @@ function summaryClass(
 type DisclosureSummaryProps = {
   look?: DisclosureSummaryLook;
   children: ReactNode;
-} & Omit<ComponentPropsWithoutRef<"summary">, "className" | "style" | "children" | "aria-expanded">;
+} & Omit<
+  ComponentPropsWithoutRef<typeof CollapsibleTrigger>,
+  "className" | "style" | "children" | "aria-expanded"
+>;
 
 export function DisclosureSummary({
   look = DISCLOSURE_SUMMARY.QUIET,
-  onClick,
   children,
   ...props
 }: DisclosureSummaryProps): React.JSX.Element {
   const { open } = useDisclosureState();
   const frame = useContext(ScopeFrameContext);
-  const toggle = useDisclosureSummaryClick();
-
-  const click = (event: MouseEvent<HTMLElement>) => {
-    onClick?.(event);
-    toggle(event);
-  };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a summary is the platform's own disclosure control, focusable and opened by Enter and Space; the click it already takes is routed to React's state.
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a summary is exposed as its details' disclosure button, which takes aria-expanded; the rule's table gives the element no role.
-    <summary
+    <CollapsibleTrigger
+      data-slot={TRACE_SLOT.TRIGGER}
       {...props}
       className={summaryClass(look, frame, open)}
       data-look={look === DISCLOSURE_SUMMARY.QUIET ? undefined : look}
-      tabIndex={look === DISCLOSURE_SUMMARY.ROW ? -1 : props.tabIndex}
-      aria-expanded={open}
-      onClick={click}
+      tabIndex={look === DISCLOSURE_SUMMARY.ROW ? -1 : (props.tabIndex ?? 0)}
     >
       {look === DISCLOSURE_SUMMARY.QUIET || look === DISCLOSURE_SUMMARY.FIELD ? (
         <DisclosureChevron />
       ) : null}
       {children}
-    </summary>
+    </CollapsibleTrigger>
   );
 }
 
@@ -350,7 +188,7 @@ const OWN_PRESS =
 function groundPress(event: MouseEvent<HTMLElement>): void {
   if (!pressOnBareGround(event)) return;
   event.currentTarget.parentElement
-    ?.querySelector<HTMLElement>(":scope > details > summary")
+    ?.querySelector<HTMLElement>(`:scope > ${TRACE_FOLD} > ${TRACE_TRIGGER}`)
     ?.click();
 }
 
@@ -427,7 +265,7 @@ export function DisclosureChevron({
   open?: boolean;
   turn?: DisclosureTurn;
 }): React.JSX.Element {
-  const scoped = useContext(StateContext);
+  const scoped = useDisclosureScope();
   const open = handed ?? scoped?.open;
 
   if (open === undefined) throw new Error("A disclosure's chevron must be drawn inside one");
@@ -455,13 +293,9 @@ export function DisclosureBody({
   inset?: DisclosureBodyInset;
   children: ReactNode;
 }): React.JSX.Element | null {
-  const drawn = useDisclosureBodyDrawn();
-
-  if (!drawn) return null;
-
   return (
-    <div className={cn("ui-disclosure-body", BODY_INSET[inset])} data-inset={inset}>
+    <TraceCollapsibleContent className={BODY_INSET[inset]} data-inset={inset}>
       {children}
-    </div>
+    </TraceCollapsibleContent>
   );
 }

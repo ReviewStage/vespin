@@ -1180,14 +1180,14 @@
   container: annotation ui-room / inline-size;
 }
 
-.diff-note:has(> .diff-thread-chip-row:only-child:not([open], [data-above])),
+.diff-note:has(> .diff-thread-chip-row:only-child:not([data-open], [data-above])),
 .diff-note:has(
-  > .diff-thread-lines:only-child > .diff-thread-chip-row:only-child:not([open], [data-above])
+  > .diff-thread-lines:only-child > .diff-thread-chip-row:only-child:not([data-open], [data-above])
 ) {
   padding-block: 0;
 }
 
-.diff-thread-chip-row:not([open], [data-above]) {
+.diff-thread-chip-row:not([data-open], [data-above]) {
   height: 0;
   flex-direction: row;
   align-items: flex-end;
@@ -1232,7 +1232,7 @@
     background: var(--ui-color-fill-hover);
   }
 
-  .annotation-card .ui-disclosure-frame:has(> :not(details):hover)::before {
+  .annotation-card .ui-disclosure-frame:has(> :not([data-slot="trace-collapsible"]):hover)::before {
     border-radius: 0;
     background: var(--ui-color-fill-hover);
   }
@@ -1269,22 +1269,22 @@
   max-width: min(50%, var(--ui-tool-chip-width));
 }
 
-summary:focus-visible button[data-tool-agent-ref] {
+[data-slot="trace-collapsible-trigger"]:focus-visible button[data-tool-agent-ref] {
   background: var(--ui-color-fill-selected);
 }
 
 @media (hover: hover) {
-  summary:hover button[data-tool-agent-ref] {
+  [data-slot="trace-collapsible-trigger"]:hover button[data-tool-agent-ref] {
     background: var(--ui-color-fill-selected);
   }
 }
 
-summary button[data-tool-agent-ref]:focus-visible {
+[data-slot="trace-collapsible-trigger"] button[data-tool-agent-ref]:focus-visible {
   background: var(--ui-color-fill-pressed);
 }
 
 @media (hover: hover) {
-  summary button[data-tool-agent-ref]:hover {
+  [data-slot="trace-collapsible-trigger"] button[data-tool-agent-ref]:hover {
     background: var(--ui-color-fill-pressed);
   }
 }
@@ -1415,7 +1415,7 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   padding-block: var(--ui-space-4);
 }
 
-[data-goal-card]:has([open]) .agent-goal-preview {
+[data-goal-card]:has([data-slot="trace-collapsible"][data-open]) .agent-goal-preview {
   display: none;
 }
 
