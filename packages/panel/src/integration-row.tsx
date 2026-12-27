@@ -169,11 +169,20 @@ function rowLine(
   }
 }
 
-function RowLineText({ line }: { line: RowLine }): React.JSX.Element {
+function RowLineText({
+  line,
+  owner,
+}: {
+  line: RowLine;
+  owner?: string | undefined;
+}): React.JSX.Element {
   const state = (
     <SettingsRowStateLine state={ROW_STATE[line.state]} block={line.said !== undefined}>
       {line.state === LINE_STATE.WAITING ? <SpinnerRing size={SPINNER_SIZE.SMALL} /> : null}
-      {line.text}
+      <span>
+        {owner === undefined ? null : <ReplayPrivate>{`${owner}: `}</ReplayPrivate>}
+        {line.text}
+      </span>
     </SettingsRowStateLine>
   );
 
@@ -646,13 +655,7 @@ export function IntegrationLinkRow({
           </AccountWords>
         )
       }
-      description={
-        needed === undefined ? undefined : (
-          <RowLineText
-            line={owner === undefined ? needed : { ...needed, text: `${owner}: ${needed.text}` }}
-          />
-        )
-      }
+      description={needed === undefined ? undefined : <RowLineText line={needed} owner={owner} />}
       error={refusedShown(grant.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
       onOpen={onOpen}
       control={
