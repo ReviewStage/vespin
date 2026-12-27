@@ -2844,10 +2844,40 @@ const BRAMBLE_WORKSPACE: Workspace = {
   id: "workspace-bramble",
   name: "Bramble",
   slug: "bramble",
-  role: WORKSPACE_ROLE.MEMBER,
+  role: WORKSPACE_ROLE.OWNER,
   github: null,
   memberCount: 4,
   photoVersion: BRAMBLE_PHOTO.version,
+};
+
+const BRAMBLE_MEMBERS: WorkspaceMembersAnswer = {
+  members: [
+    {
+      userId: DEAN.userId,
+      name: DEAN.name,
+      email: LIVED_IN_ME.email,
+      role: WORKSPACE_ROLE.OWNER,
+      pictureUrl: LIVED_IN_ME.pictureUrl,
+    },
+    {
+      userId: "user-priya",
+      name: "Priya Shah",
+      email: "priya@example.com",
+      role: WORKSPACE_ROLE.ADMIN,
+    },
+    {
+      userId: "user-marco",
+      name: "Marco Silva",
+      email: "marco@example.com",
+      role: WORKSPACE_ROLE.ADMIN,
+    },
+    {
+      userId: "user-lena",
+      name: "Lena Fischer",
+      email: "lena@example.com",
+      role: WORKSPACE_ROLE.MEMBER,
+    },
+  ],
 };
 
 const FIXTURE_PREFERENCE_WORKSPACES = [
@@ -5156,7 +5186,10 @@ function stagedInboxAppState(
           : INTEGRATIONS,
     }),
     [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
-    [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
+    [LIVE_READ.WORKSPACE_MEMBERS]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS },
+      [BRAMBLE_WORKSPACE.id]: { rows: BRAMBLE_MEMBERS },
+    },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
         [DEAN.userId]: { rows: workspaceMachinesOf(DEAN.userId) },
