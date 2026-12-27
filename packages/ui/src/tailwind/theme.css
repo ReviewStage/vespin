@@ -804,6 +804,7 @@
   --spacing-attachment-ref-play: 0.75em;
   --spacing-attachment-ref-play-glyph: 0.5em;
   --spacing-attachment-ref-preview: 240px;
+  --radius-attachment-preview: calc(var(--ui-radius-8) - 1px);
   --shadow-attachment-disc: inset 0 0 0 1px var(--ui-color-border-strong);
   --spacing-video-player: 520px;
   --spacing-audio-player: 480px;

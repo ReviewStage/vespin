@@ -1,5 +1,6 @@
 import {
   Attachment,
+  AttachmentComments,
   AttachmentInfo,
   AttachmentPreview,
   AttachmentRemove,
@@ -10,10 +11,12 @@ import type { ComponentProps } from "react";
 export function SampleAttachment({
   onOpen,
   removeDisabled,
+  comments,
   ...attachment
 }: Omit<ComponentProps<typeof Attachment>, "children"> & {
   onOpen?: (() => void) | undefined;
   removeDisabled?: boolean | undefined;
+  comments?: number | undefined;
 }): React.JSX.Element {
   return (
     <Attachment {...attachment}>
@@ -21,6 +24,7 @@ export function SampleAttachment({
         <AttachmentPreview />
         <AttachmentInfo />
       </AttachmentTrigger>
+      <AttachmentComments count={comments} unread />
       <AttachmentRemove disabled={removeDisabled} />
     </Attachment>
   );

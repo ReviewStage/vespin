@@ -229,6 +229,7 @@ const CHIPS_MEDIA = {
     "stage",
     "video-player",
   ],
+  radius: ["attachment-preview"],
   shadow: ["attachment-disc", "composer", "provider-gate"],
   aspect: ["picture"],
 } as const;
@@ -477,6 +478,7 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT.radius,
         ...ROWS_NAVIGATION.radius,
         ...PANEL_SHELL.radius,
+        ...CHIPS_MEDIA.radius,
       ],
       shadow: [
         "dialog",

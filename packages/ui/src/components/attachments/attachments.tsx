@@ -80,7 +80,7 @@ const ITEM_VARIANT = {
 } as const satisfies Record<AttachmentsVariant, string>;
 
 const TRIGGER =
-  "ui-attachment-trigger m-0 flex min-w-0 flex-[1_1_auto] items-center overflow-hidden rounded-ui-8 border border-border bg-surface p-0 text-left text-muted-foreground [font-family:inherit] [font-style:inherit] [font-weight:inherit] leading-[inherit] text-caption-inline transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+  "ui-attachment-trigger m-0 flex min-w-0 flex-[1_1_auto] items-center rounded-ui-8 border border-border bg-surface p-0 text-left text-muted-foreground [font-family:inherit] [font-style:inherit] [font-weight:inherit] leading-[inherit] text-caption-inline transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
 
 const TRIGGER_VARIANT = {
   [ATTACHMENTS_VARIANT.GRID]: "size-full",
@@ -99,7 +99,7 @@ const PREVIEW =
   "ui-attachment-preview relative flex flex-none items-center justify-center overflow-hidden";
 
 const PREVIEW_VARIANT = {
-  [ATTACHMENTS_VARIANT.GRID]: "size-full [&>svg]:size-icon-20",
+  [ATTACHMENTS_VARIANT.GRID]: "size-full rounded-attachment-preview [&>svg]:size-icon-20",
   [ATTACHMENTS_VARIANT.INLINE]: "size-icon-20 rounded-ui-6 [&>svg]:size-icon-16",
 } as const satisfies Record<AttachmentsVariant, string>;
 

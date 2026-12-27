@@ -148,6 +148,11 @@ function AttachmentsSections(): React.JSX.Element {
       <CatalogSection id="attachments-grid" title="Pictures">
         <AttachmentRow variant={ATTACHMENTS_VARIANT.GRID} sample={PICTURES} />
       </CatalogSection>
+      <CatalogSection id="attachments-comments" title="With open comments">
+        <Attachments label="Pictures with comments">
+          <SampleAttachment data={{ name: "screenshot.png", image: PICTURE }} comments={2} />
+        </Attachments>
+      </CatalogSection>
       <CatalogSection id="attachments-inline" title="Files">
         <AttachmentRow variant={ATTACHMENTS_VARIANT.INLINE} sample={DOCUMENTS} />
       </CatalogSection>
