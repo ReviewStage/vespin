@@ -6,6 +6,7 @@ import {
 } from "@repo/features/shown-failure";
 import { expect, test, vi } from "vitest";
 import { startWebSentry } from "../src/app/web-sentry";
+import "../src/app/web-sentry-sdk";
 
 const UNREAD_TRANSCRIPT: ShownFailureReport = {
   surface: FAILURE_SURFACE.AGENT_TRANSCRIPT_READ,
