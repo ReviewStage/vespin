@@ -173,6 +173,7 @@ function SwitcherFace({
         color={colors.TEXT_BODY}
         modifiers={[accessibilityHidden()]}
       />
+      <Spacer />
     </HStack>
   );
 }
@@ -245,7 +246,6 @@ export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow(
   return (
     <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
-      <Spacer />
     </HStack>
   );
 });

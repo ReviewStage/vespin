@@ -78,6 +78,7 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
+    centerElement: true
 - assertVisible:
     id: "settings-notifications"
     text: "Notifications.*"
