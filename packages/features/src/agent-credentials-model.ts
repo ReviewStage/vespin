@@ -496,7 +496,7 @@ export function planLineWords(
   );
 }
 
-export function apiKeyDetail(
+function apiKeyDetail(
   key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
 ): string | undefined {
   return (
