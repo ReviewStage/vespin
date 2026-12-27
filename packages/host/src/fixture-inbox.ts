@@ -1044,7 +1044,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
         ],
       },
       agentSaid(
-        118,
+        130,
         24 * MINUTE + 30 * 1_000,
         ["Each step of the flow, in order:", "", ...INVITE_STEP_PICTURES].join("\n"),
       ),
