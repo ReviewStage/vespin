@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   ElevatedGround,
   NO_GROUND,
+  useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -195,6 +196,7 @@ export default function GuardedScreens() {
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
+  const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -216,6 +218,7 @@ export default function GuardedScreens() {
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
+          statusBarStyle,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
