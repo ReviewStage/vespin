@@ -1,11 +1,4 @@
-import {
-  INBOX_SHOW,
-  type InboxRun,
-  type InboxShow,
-  type InboxWhose,
-  MINE,
-} from "@repo/features/inbox-list-model";
-import { foldsPressed } from "@repo/features/view-choice-folds";
+import { INBOX_SHOW, type InboxShow, type InboxWhose, MINE } from "@repo/features/inbox-list-model";
 import {
   VIEW_CHOICE_KEY,
   type ViewChoiceKey,
@@ -13,8 +6,6 @@ import {
 } from "@repo/features/view-choice-wire";
 import { useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
-import { useMemo } from "react";
-import { deviceFold, useDeviceFold } from "../device-folds.js";
 import {
   type DeviceKept,
   deviceKept,
@@ -90,23 +81,4 @@ export function useInboxPinnedFirst(): InboxPinnedFirst {
   const [pinnedFirst, onPinnedFirst] = useInboxChoice(VIEW_CHOICE_KEY.INBOX_PINNED_FIRST, true);
 
   return { pinnedFirst, onPinnedFirst };
-}
-
-export interface InboxRunFolds {
-  readonly folded: ReadonlySet<InboxRun>;
-  readonly onFold: (run: InboxRun, shut: boolean) => void;
-}
-
-const FOLDED_RUNS = deviceFold(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, "inboxFoldedRuns");
-
-const NO_RUNS: readonly InboxRun[] = [];
-
-export function useInboxRunFolds(): InboxRunFolds {
-  const [runs, change] = useDeviceFold(FOLDED_RUNS, NO_RUNS);
-  const folded = useMemo(() => new Set(runs), [runs]);
-
-  const onFold = (run: InboxRun, shut: boolean) =>
-    change((was) => foldsPressed(was, [{ id: run, on: shut }]));
-
-  return { folded, onFold };
 }

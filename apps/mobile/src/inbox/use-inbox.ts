@@ -14,7 +14,6 @@ import {
   type InboxGroup,
   type InboxListed,
   type InboxMessageMedia,
-  type InboxRun,
   type InboxShow,
   type InboxWhose,
   inboxAtNow,
@@ -22,7 +21,6 @@ import {
   inboxKeptSearchWordsOf,
   inboxList,
   inboxSearchWordsOf,
-  inboxShownItems,
   isUnread,
   MINE,
   settledOnRead,
@@ -102,7 +100,6 @@ import {
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { refusedWords } from "./inbox-sends.js";
 import { useInboxStanding } from "./inbox-standing.js";
-import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
 import { SETTLE, type SettledThread, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
@@ -122,7 +119,6 @@ const CLOSE_WENT = {
 
 export interface InboxListing {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
-  readonly shown: readonly InboxListed<InboxAnyHolder>[];
   readonly held: HeldStanding;
   readonly readerId: string | undefined;
   readonly wordsOf: (row: InboxRow) => readonly string[];
@@ -132,8 +128,6 @@ export interface InboxListing {
 function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
   return selectInboxHeldBeyondFeed(state) ?? selectInboxOlder(state);
 }
-
-const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
 export function useInboxListing(view: {
   readonly show: InboxShow;
@@ -182,8 +176,6 @@ export function useInboxListing(view: {
     return inboxSearchWordsOf((itemId) => byId.get(itemId) ?? beyondItem(itemId));
   }, [stored, searched, whole, beyond]);
 
-  const folds = useInboxRunFolds();
-  const folded = pinnedFirst ? folds.folded : NO_FOLDS;
   const [keep] = useState(answerKeeper<InboxListing>);
 
   const list = useMemo(
@@ -195,16 +187,14 @@ export function useInboxListing(view: {
         whose,
         search: { tokens, wordsOf },
         pinnedFirst,
-        folded,
       }),
-    [groups, wordsOf, readerId, show, search, pinnedFirst, whose, folded],
+    [groups, wordsOf, readerId, show, search, pinnedFirst, whose],
   );
 
   return useMemo(
     () =>
       keep({
         listed: list.items,
-        shown: inboxShownItems(list, undefined),
         held,
         readerId,
         wordsOf,

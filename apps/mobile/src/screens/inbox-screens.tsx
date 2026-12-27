@@ -1501,7 +1501,7 @@ function ThreadStepsFromListing({ id, draw }: ThreadStepsProps) {
   const { whose } = useInboxWhose();
   const { pinnedFirst } = useInboxPinnedFirst();
   const listing = useInboxListing({ show, search: "", pinnedFirst, whose });
-  const order = listing.shown.map(({ item }) => item.id);
+  const order = listing.listed.map(({ item }) => item.id);
 
   return draw(threadSteps(id, order));
 }
