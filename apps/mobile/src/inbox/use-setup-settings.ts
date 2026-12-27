@@ -8,12 +8,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { setupPlaceOf } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import {
-  isRepositorySubPage,
-  SETTINGS_VIEW,
-  type SettingsView,
-  TOUCH_GIT_FIELDS,
-} from "@repo/settings/settings-views";
+import { isRepositorySubPage, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
@@ -25,10 +20,6 @@ import { phonePage } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
-const PHONE_ROWS: Partial<Record<SettingsView, ReadonlySet<string>>> = {
-  [SETTINGS_VIEW.GIT]: new Set(TOUCH_GIT_FIELDS),
-};
-
 const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
   SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
@@ -36,12 +27,8 @@ const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_ROW.HOSTS,
 ]);
 
-function drawnOnPhone(page: SettingsView, key: string, anchor: string | undefined): boolean {
-  if (WEB_ONLY_ROWS.has(key) || (anchor !== undefined && WEB_ONLY_ROWS.has(anchor))) return false;
-
-  const rows = PHONE_ROWS[page];
-
-  return rows === undefined || rows.has(key) || (anchor !== undefined && rows.has(anchor));
+function drawnOnPhone(key: string, anchor: string | undefined): boolean {
+  return !WEB_ONLY_ROWS.has(key) && (anchor === undefined || !WEB_ONLY_ROWS.has(anchor));
 }
 
 interface SetupDestined {
@@ -85,7 +72,7 @@ export function useSetupSettings(
           : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
       }
 
-      const page = drawnOnPhone(link.page, key, place.anchor) ? phonePage(link.page) : undefined;
+      const page = drawnOnPhone(key, place.anchor) ? phonePage(link.page) : undefined;
 
       if (page !== undefined) {
         return () => {

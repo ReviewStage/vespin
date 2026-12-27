@@ -155,7 +155,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
         index: sql<number>`${element.index}`,
         part: sql<
           PartRow["part"]
-        >`case when ${cut} then ${element.value} - ${element.field} else ${element.value} end`,
+        >`case when ${cut} then (${element.value} - ${element.field}) #- '{canonical,output}' else ${element.value} end`,
         cutField: sql<PartRow["cutField"]>`case when ${cut} then ${element.field} end`,
         bytes: sql<number | null>`case when ${cut} then octet_length(${element.words}) end`,
         head: sql<

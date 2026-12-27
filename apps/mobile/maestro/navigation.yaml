@@ -86,11 +86,6 @@ onFlowComplete:
           env:
             TAB: Tasks
       - runFlow:
-          file: subflows/switcher.yaml
-      - assertVisible: "Settings"
-      - assertVisible: "Workspace settings"
-      - takeScreenshot: ipad-switcher-settings
-      - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd
       - assertVisible: ".*Signed in with GitHub.*"
@@ -105,11 +100,6 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - runFlow:
-          file: subflows/switcher.yaml
-      - assertVisible: "Settings"
-      - assertVisible: "Workspace settings"
-      - takeScreenshot: switcher-settings
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd

@@ -14,7 +14,6 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
-import type { MenuEntry } from "./action-menu.js";
 import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { ManagerRow } from "./manager-row.js";
 import { movedBeside, nestsOf } from "./nested-rows.js";
@@ -66,8 +65,6 @@ const NO_GROUPS: SidebarAgentGroups = {
 };
 
 export const SidebarAgentGroupsContext = createContext<SidebarAgentGroups>(NO_GROUPS);
-
-export const ChiefOfStaffWorkContext = createContext<readonly MenuEntry[] | undefined>(undefined);
 
 const SidebarAgentRowsContext = createContext<SidebarAgentRows>(NO_ROWS);
 
@@ -164,8 +161,6 @@ function SidebarManagerRow({
   const folded = groups.folded(agent.id);
   const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
-  const chief = isChiefOfStaff(agent);
-  const chiefWork = useContext(ChiefOfStaffWorkContext);
 
   const fold = useMemo(
     (): ListRowFold | undefined =>
@@ -196,8 +191,7 @@ function SidebarManagerRow({
       depth={depth}
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      work={chief ? chiefWork : undefined}
-      shortcut={chief ? chiefOfStaffShortcut() : undefined}
+      shortcut={isChiefOfStaff(agent) ? chiefOfStaffShortcut() : undefined}
       onOpen={open}
     />
   );

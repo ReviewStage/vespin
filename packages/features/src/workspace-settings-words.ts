@@ -1,5 +1,13 @@
+import { dayText } from "./time-format.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
-import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
+import {
+  INVITATION_ROLE,
+  WORKSPACE_INVITE_REFUSAL,
+  type WorkspaceInvitation,
+  type WorkspaceInviteRefusal,
+  type WorkspaceInviteRefused,
+} from "./workspace-invitation-wire.js";
+import { WORKSPACE_ROLE_WORDS } from "./workspace-role.js";
 
 export const NEW_WORKSPACE_WORDS = {
   TITLE: "New workspace",
@@ -21,7 +29,6 @@ export const MEMBER_WORDS = {
 
 export const INVITATION_WORDS = {
   INVITE: NEW_WORKSPACE_WORDS.INVITE,
-  INVITE_AS: (role: string) => `Invite as ${role.toLowerCase()}`,
   INVITING: "Inviting",
   INVITE_TITLE: (workspace: string) => `Invite to ${workspace}`,
   EMAIL_PLACEHOLDER: "name@example.com",
@@ -31,7 +38,37 @@ export const INVITATION_WORDS = {
     `The link sent to ${email} stops working. Inviting the address again sends a new one.`,
   CANCEL_RUNNING: "Revoking",
   INVITED_AS: (role: string) => `Invited as ${role}`,
+  EMAILS: "Email addresses",
+  SEND: "Invite",
 } as const;
+
+export function invitationLine({ role, expiresAt }: WorkspaceInvitation): string {
+  return `${INVITATION_WORDS.INVITED_AS(WORKSPACE_ROLE_WORDS[role])}, expires ${dayText(Date.parse(expiresAt))}`;
+}
+
+export const ALREADY_INVITED_REFUSAL =
+  "That address is already in this workspace or invited." as const;
+
+export const WORKSPACE_INVITE_REFUSAL_WORDS = {
+  [WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED]: ALREADY_INVITED_REFUSAL,
+  [WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL]: "Not an email address",
+  [WORKSPACE_INVITE_REFUSAL.LIMIT_REACHED]:
+    "This workspace has reached its pending invitation limit.",
+  [WORKSPACE_INVITE_REFUSAL.NOT_PERMITTED]: "Could not invite that address.",
+} as const satisfies Record<WorkspaceInviteRefusal, string>;
+
+export function workspaceInviteBatchRefusalWords(
+  refused: readonly WorkspaceInviteRefused[],
+  askedCount: number,
+): string {
+  if (refused.length === 1 && askedCount === 1 && refused[0] !== undefined) {
+    return WORKSPACE_INVITE_REFUSAL_WORDS[refused[0].reason];
+  }
+
+  return refused
+    .map((one) => `${one.email}: ${WORKSPACE_INVITE_REFUSAL_WORDS[one.reason]}`)
+    .join(", ");
+}
 
 export const INVITATION_ROLES = [INVITATION_ROLE.MEMBER, INVITATION_ROLE.ADMIN] as const;
 

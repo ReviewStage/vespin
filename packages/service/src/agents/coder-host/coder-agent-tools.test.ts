@@ -3422,6 +3422,7 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
       text: `The form now reads well.\n\n![The form](${isRecord(picture) ? String(picture.id) : ""})`,
       thread_ts: "new",
       intent: "result",
+      to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
     },
     "call-chat-send",
     sandbox,

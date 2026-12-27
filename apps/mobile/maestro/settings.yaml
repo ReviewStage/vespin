@@ -13,8 +13,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Dean Stratakos"
@@ -87,8 +85,11 @@ env:
 - tapOn:
     id: "settings-notifications"
 - waitForAnimationToEnd
-- assertVisible: "Notifications, On"
-- assertVisible: "Open iOS notification settings"
+- assertVisible:
+    id: "notifications-ios-settings"
+    text: "Notifications.*"
+- assertVisible: "On"
+- assertNotVisible: "Open iOS notification settings"
 - takeScreenshot: settings-notifications
 - tapOn: "Always"
 - waitForAnimationToEnd
@@ -168,8 +169,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - tapOn:
@@ -198,6 +197,7 @@ env:
           duration: 600
       - waitForAnimationToEnd
 - waitForAnimationToEnd
+- assertVisible: "Invited as Member, expires .*"
 - takeScreenshot: settings-workspace-invitations
 - tapOn: "katherine@example.com"
 - waitForAnimationToEnd
@@ -210,9 +210,20 @@ env:
 - tapOn: "Invite people"
 - waitForAnimationToEnd
 - assertVisible: "Invite to Stage"
+- assertVisible: "Admin"
+- tapOn:
+    id: "invite-emails"
+- inputText: "ada@example.com grace@example.com nobody"
+- waitForAnimationToEnd
 - takeScreenshot: settings-workspace-invite
+- tapOn: "Invite"
+- assertVisible: "nobody: Not an email address"
+- takeScreenshot: settings-workspace-invite-refused
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- tapOn: "Discard draft"
+- waitForAnimationToEnd
+- assertVisible: "Invite people"
 - launchApp:
     stopApp: true
     arguments:
@@ -220,8 +231,6 @@ env:
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
@@ -248,13 +257,49 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-git"
-- assertNotVisible:
+- waitForAnimationToEnd
+- takeScreenshot: settings-personal
+- tapOn:
     id: "settings-preferences"
+- waitForAnimationToEnd
+- assertVisible: "Theme.*"
+- assertVisible: "Open pull requests in.*"
+- takeScreenshot: settings-preferences
+- tapOn: "System"
+- waitForAnimationToEnd
+- tapOn: "Light"
+- waitForAnimationToEnd
+- assertNotVisible: "System"
+- takeScreenshot: settings-preferences-light
+- tapOn: "Light"
+- waitForAnimationToEnd
+- tapOn: "System"
+- waitForAnimationToEnd
+- assertNotVisible: "Light"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-git"
 - tapOn:
     id: "settings-git"
 - waitForAnimationToEnd
 - assertVisible: "Commit author"
+- assertVisible: "Wake agents on GitHub activity"
+- assertVisible: "Merges and closes"
 - takeScreenshot: settings-git
+- tapOn:
+    id: "github-wake-comment"
+    point: "84%, 50%"
+- assertVisible:
+    id: "github-wake-comment"
+    checked: false
+- assertVisible:
+    id: "github-wake-review"
+    checked: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-git-wake-off
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -309,6 +354,18 @@ env:
 - assertNotVisible:
     id: "settings-about"
 - takeScreenshot: settings-search-feedback
+- eraseText
+- inputText: "notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "notifications-ios-settings"
+- extendedWaitUntil:
+    visible: "Accessibility"
+    timeout: 10000
+- takeScreenshot: settings-notifications-ios
 - launchApp:
     stopApp: true
     arguments:

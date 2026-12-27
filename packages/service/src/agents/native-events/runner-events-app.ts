@@ -83,6 +83,7 @@ import {
   type UnparsedWireValue,
   WireValueSchema,
 } from "@repo/wire";
+import { canonicalCallsOf } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -919,6 +920,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
         resetsBeside: afterLimit?.resetsBeside,
+        canonicalCalls: canonicalCallsOf(message),
         registered,
         report: (said) => reports.push(said),
       });

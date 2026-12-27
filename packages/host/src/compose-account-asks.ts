@@ -135,6 +135,8 @@ export type AccountAsksClient = Pick<
   | "startChatGptDeviceLogin"
   | "pollChatGptDeviceLogin"
   | "cancelChatGptDeviceLogin"
+  | "startClaudeLogin"
+  | "finishClaudeLogin"
   | "startGeminiPlanLogin"
   | "pollGeminiPlanLogin"
   | "sendGeminiPlanLoginCode"
@@ -711,6 +713,9 @@ function actsOf(
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
       ),
+    CLAUDE_LOGIN_START: () => asked(client.startClaudeLogin()),
+    CLAUDE_LOGIN_FINISH: (finish) =>
+      keysWritten(finish, (sent) => asked(client.finishClaudeLogin(sent))),
     GEMINI_PLAN_START: (start) =>
       Effect.tap(asked(client.startGeminiPlanLogin(start)), (answer) =>
         loginStarted(answer, start.workspaceId),

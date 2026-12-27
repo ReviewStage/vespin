@@ -46,6 +46,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
+import { pastCredentialFolder } from "../testing/credential-folder.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
@@ -65,8 +66,8 @@ const CODE = "4/test-authorization-code";
 
 const AGY_PATH = {
   OUTPUT: "/home/agent/agy-login.out",
-  TOKEN: "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token",
-  AUTH_STATE: "/home/agent/.gemini/antigravity-cli/cache/acp-auth-state.json",
+  TOKEN: "/run/vespin/credentials/agent/.gemini/antigravity-cli/antigravity-oauth-token",
+  AUTH_STATE: "/run/vespin/credentials/agent/.gemini/antigravity-cli/cache/acp-auth-state.json",
 } as const;
 
 const TOKEN_FILE = '{"access_token":"ya29.test-access","refresh_token":"1//test-refresh"}';
@@ -75,18 +76,22 @@ const USAGE_RESETS_AT = Date.UTC(2100, 0, 1);
 
 const usagePrinted = (remaining: number) =>
   JSON.stringify({
-    groups: [
-      {
-        name: "Gemini",
-        buckets: [
+    command: {
+      data: {
+        groups: [
           {
-            window: "5h",
-            remaining_fraction: remaining,
-            reset_time: new Date(USAGE_RESETS_AT).toISOString(),
+            name: "Gemini",
+            buckets: [
+              {
+                window: "5h",
+                remaining_fraction: remaining,
+                reset_time: new Date(USAGE_RESETS_AT).toISOString(),
+              },
+            ],
           },
         ],
       },
-    ],
+    },
   });
 
 const windowsUsed = (usedPercent: number) => [
@@ -116,6 +121,9 @@ const countedRejections = (userId: string) =>
 
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
+
+const loginAsk = (login: MemoryCommand | undefined) =>
+  login === undefined ? undefined : pastCredentialFolder(login.ask);
 
 const agySandbox = (
   agy: {
@@ -320,9 +328,9 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         );
 
         const login = loginCommand(sandbox.state.commands);
-        assert.equal(login?.ask.command, "sh");
+        assert.equal(loginAsk(login)?.command, "sh");
         assert.match(
-          login?.ask.args.at(-1) ?? "",
+          loginAsk(login)?.args.at(-1) ?? "",
           /^exec > '\/home\/agent\/agy-login\.out' 2>&1\n[\s\S]* acp --login$/u,
         );
         assert.equal(
@@ -899,6 +907,8 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         ).toEqual([{ instanceId: left }]);
 
         const read = sandbox.state.commands.at(-1) ?? assert.fail("agy never ran");
+        expect(read.ask.cwd).toBeUndefined();
+        expect(read.ask.args.at(-1)).toContain("cd '/home/agent'\n");
         expect(read.ask.env).toMatchObject({
           [RUNNER_ENV.AGY_TOKEN]: TOKEN_FILE,
           [RUNNER_ENV.AGY_AUTH_STATE]: AUTH_STATE_FILE,

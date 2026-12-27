@@ -220,6 +220,8 @@ export const MANAGER_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
+    startClaudeLogin: NEEDS_BROWSER,
+    finishClaudeLogin: NEEDS_BROWSER,
     startGeminiPlanLogin: NEEDS_BROWSER,
     pollGeminiPlanLogin: NEEDS_BROWSER,
     sendGeminiPlanLoginCode: NEEDS_BROWSER,
