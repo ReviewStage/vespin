@@ -22,6 +22,7 @@ import {
   setPlanUsage,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
+import { turnOpeningLine } from "@repo/database/models/writer";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -67,6 +68,7 @@ import {
   Duration,
   Effect,
   Layer,
+  Logger,
   Option,
   Predicate,
   Redacted,
@@ -2317,5 +2319,105 @@ it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) =
         );
         expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_ONLY)).subscriptionId).toBe(personal);
       }),
+  );
+});
+
+it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it) => {
+  const clockAdvancing = TestClock.adjust(Duration.seconds(1)).pipe(
+    Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
+    Effect.forever,
+  );
+
+  const released = (reachable: boolean) =>
+    Effect.gen(function* () {
+      const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+
+      const run = yield* accountWith(CONVERSATION_RUNTIME.CLAUDE_CODE, false, FALLBACK.NONE);
+
+      const reached = reaching(run.userId, run.sessions);
+      const post = yield* eventsRoute(reached);
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+
+      const answered = numbered(first.firstSequence, [
+        { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+        { type: "system", subtype: "init", ...CLAUDE_TOP },
+        { type: "result", subtype: "success", is_error: false, ...CLAUDE_TOP },
+        { type: RUNNER_EVENT.IDLE },
+      ]);
+
+      assert.equal(yield* post(first, answered), 200);
+      yield* TestClock.adjust(Duration.seconds(1));
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+      const [, ...unopened] = spec.limited(sent.lineId, resetsAt);
+      const limited = numbered(first.firstSequence + answered.length, unopened);
+      run.sequence.next = first.firstSequence + answered.length + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+
+      const latest = Effect.map(latestTurnsOfReached([run.agent.conversationId]), (read) =>
+        read.get(run.agent.conversationId),
+      );
+
+      const waiting = yield* latest;
+      assert.ok(waiting !== undefined);
+      assert.equal(waiting.status, TURN_STATUS.PAUSED);
+      const target = { userId: run.userId, conversationId: run.agent.conversationId };
+      assert.ok(Option.isNone(yield* turnOpeningLine(target, waiting.id)));
+      yield* TestClock.adjust(LIMIT_FOR);
+      const kept = keptAfterResponse();
+      const logged: string[] = [];
+
+      const logger = Logger.layer([
+        Logger.make((options) => {
+          logged.push([options.message].flat().map(String).join(" "));
+        }),
+      ]);
+
+      yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, resetsAt).pipe(
+        Effect.andThen(Effect.raceFirst(kept.run, clockAdvancing)),
+        Effect.provide(
+          Layer.mergeAll(
+            reachable ? reached : reaching("someone-else", run.sessions),
+            noNetwork,
+            kept.layer,
+            logger,
+          ),
+        ),
+      );
+
+      return { ...run, post, spec, waiting, latest, logged };
+    });
+
+  it.effect("is relaunched, told to pick its work up, and finishes as the same turn", () =>
+    Effect.gen(function* () {
+      const { launches, post, spec, waiting, latest, logged } = yield* released(true);
+      const [, second, ...more] = yield* launches;
+      assert.ok(second !== undefined, logged.join("\n"));
+      assert.deepEqual([more.length, second.texts.length, second.resent], [0, 1, [true]]);
+      assert.match(
+        second.texts[0] ?? "",
+        /your turn was cut short.*carry on from where it stopped/,
+      );
+
+      const finished = numbered(second.firstSequence, spec.finished(randomUUID()));
+      assert.equal(yield* post(second, finished), 200);
+      const turn = yield* latest;
+      assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
+    }),
+  );
+
+  it.effect("says why where it cannot be relaunched", () =>
+    Effect.gen(function* () {
+      const { launches, logged } = yield* released(false);
+      assert.equal((yield* launches).length, 1);
+      assert.ok(
+        logged.includes("a released waiting turn was not retried: runtime_not_here"),
+        logged.join("\n"),
+      );
+    }),
   );
 });
