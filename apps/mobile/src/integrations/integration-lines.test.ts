@@ -1,5 +1,5 @@
 import { serverRows } from "@repo/features/agent-servers-model";
-import { CONNECTION_HEALTH } from "@repo/features/integration-health";
+import { CONNECTION_HEALTH, type ConnectionHealth } from "@repo/features/integration-health";
 import { INTEGRATION_REFUSED } from "@repo/features/integration-settings-words";
 import { SIGN_IN, type SignIn } from "@repo/features/integration-sign-in";
 import {
@@ -8,13 +8,21 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { expect, test } from "vitest";
-import { appLines } from "./integration-lines.js";
+import { appWords } from "./integration-lines.js";
 
 const NOTION = INTEGRATION_PROVIDER.NOTION;
 
-function notionLines(
+function notionWords(
   personal: IntegrationStatus,
-  { signIn, refused }: { readonly signIn?: SignIn; readonly refused?: string } = {},
+  {
+    health = { kind: CONNECTION_HEALTH.CHECKING },
+    signIn,
+    refused,
+  }: {
+    readonly health?: ConnectionHealth;
+    readonly signIn?: SignIn;
+    readonly refused?: string;
+  } = {},
 ) {
   const accounts = [
     {
@@ -31,14 +39,14 @@ function notionLines(
 
   const rows = serverRows({
     statusOf,
-    healthOf: () => ({ kind: CONNECTION_HEALTH.CHECKING }),
+    healthOf: (server) => (server === "notion-2" ? health : { kind: CONNECTION_HEALTH.CHECKING }),
     signInOf: (server) => (server === "notion-2" ? signIn : undefined),
     accountsOf: (provider) => (provider === NOTION ? accounts : []),
     readFailed: false,
     disabled: [],
   }).filter((row) => row.provider === NOTION);
 
-  return appLines(
+  return appWords(
     NOTION,
     rows,
     { statusOf },
@@ -46,25 +54,36 @@ function notionLines(
   );
 }
 
+const HEALTHY_LINES = [{ text: "Relay and Personal" }, { text: "Pages, databases, and comments" }];
+
 test("an app's row names its accounts and says what the app is for", () => {
-  expect(notionLines(INTEGRATION_STATUS.CONNECTED)).toEqual([
-    { text: "Relay and Personal" },
-    { text: "Pages, databases, and comments" },
-  ]);
+  expect(notionWords(INTEGRATION_STATUS.CONNECTED)).toEqual({
+    lines: HEALTHY_LINES,
+    warning: undefined,
+  });
 });
 
-test("an app's row keeps a refused act of one account", () => {
+test("an app's row warns of one account's problem without writing it out", () => {
+  expect(
+    notionWords(INTEGRATION_STATUS.CONNECTED, { health: { kind: CONNECTION_HEALTH.FAILED } }),
+  ).toEqual({ lines: HEALTHY_LINES, warning: "Personal: Couldn't load the tools." });
+
+  expect(notionWords(INTEGRATION_STATUS.EXPIRED)).toEqual({
+    lines: HEALTHY_LINES,
+    warning: "Personal: Sign-in expired",
+  });
+});
+
+test("an app's row warns of a refused act of one account", () => {
   const refused = INTEGRATION_REFUSED.DISCONNECT("Notion · Personal");
 
-  expect(notionLines(INTEGRATION_STATUS.CONNECTED, { refused })).toContainEqual({
-    text: refused,
-    problem: true,
-  });
+  expect(notionWords(INTEGRATION_STATUS.CONNECTED, { refused }).warning).toBe(refused);
 });
 
 test("an app's row says which account's sign-in did not finish", () => {
   expect(
-    notionLines(INTEGRATION_STATUS.EXPIRED, { signIn: { kind: SIGN_IN.UNFINISHED, since: 0 } }),
+    notionWords(INTEGRATION_STATUS.EXPIRED, { signIn: { kind: SIGN_IN.UNFINISHED, since: 0 } })
+      .lines,
   ).toEqual([
     { text: "Relay and Personal" },
     { text: expect.stringMatching(/^Personal: Sign-in/) },

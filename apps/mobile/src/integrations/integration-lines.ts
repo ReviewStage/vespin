@@ -40,37 +40,42 @@ export function heldRows(rows: readonly ServerRow[], statuses: Statuses): readon
   });
 }
 
-export function appLines(
+export interface AppWords {
+  readonly lines: readonly ConnectionLine[];
+  readonly warning: string | undefined;
+}
+
+export function appWords(
   provider: IntegrationProvider,
   rows: readonly ServerRow[],
   statuses: Statuses,
   refusals: ReadonlyMap<string, string>,
-): readonly ConnectionLine[] {
+): AppWords {
   const held = heldRows(rows, statuses);
   const names = held.flatMap((row) => row.accountName ?? []);
-
-  const needing = held.find(
-    (row) =>
-      row.problem !== undefined || row.note !== undefined || row.kind === SERVER_ROW.RECONNECT,
-  );
-
-  const owner = held.length > 1 ? needing?.accountName : undefined;
   const purpose = INTEGRATION_PURPOSE[provider];
 
-  const standing =
-    needing === undefined
-      ? purpose === undefined
-        ? []
-        : [{ text: purpose }]
-      : rowLines(needing, undefined).map((line, at) =>
-          at === 0 && owner !== undefined ? { ...line, text: `${owner}: ${line.text}` } : line,
-        );
+  const standing = held.flatMap((row) => {
+    const line = rowLines(row, undefined)[0];
 
-  const refused = rows.flatMap((row) => {
-    const text = refusals.get(row.connection);
+    if (line === undefined) return [];
+    const owner = held.length > 1 ? row.accountName : undefined;
 
-    return text === undefined ? [] : [{ text, problem: true }];
+    return [owner === undefined ? line : { ...line, text: `${owner}: ${line.text}` }];
   });
 
-  return [...(names.length === 0 ? [] : [{ text: andList(names) }]), ...standing, ...refused];
+  const said = standing.find((line) => line.problem !== true)?.text ?? purpose;
+
+  const warnings = [
+    ...standing.flatMap((line) => (line.problem === true ? [line.text] : [])),
+    ...rows.flatMap((row) => refusals.get(row.connection) ?? []),
+  ];
+
+  return {
+    lines: [
+      ...(names.length === 0 ? [] : [{ text: andList(names) }]),
+      ...(said === undefined ? [] : [{ text: said }]),
+    ],
+    warning: warnings.length === 0 ? undefined : warnings.join(" "),
+  };
 }

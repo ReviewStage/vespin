@@ -21,7 +21,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { appLines, rowLines } from "../../../integrations/integration-lines.js";
+import { appWords, rowLines } from "../../../integrations/integration-lines.js";
 import { opensPage, useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
@@ -125,7 +125,7 @@ export default function IntegrationsScreen() {
                   key={provider}
                   name={INTEGRATION_NAME[provider]}
                   mark={INTEGRATION_MARK_ASSET[provider]}
-                  lines={appLines(provider, own, statuses, page.refusals)}
+                  {...appWords(provider, own, statuses, page.refusals)}
                   onOpen={() => open(provider)}
                 />
               ) : (
