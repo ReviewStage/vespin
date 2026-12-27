@@ -249,12 +249,6 @@ env:
     env:
       ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
-- tapOn: "Full access"
-- waitForAnimationToEnd
-- assertVisible: ".*Only ask for actions detected as potentially unsafe.*"
-- takeScreenshot: settings-agents-permissions
-- tapOn: ".*Unrestricted access to the internet.*"
-- waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

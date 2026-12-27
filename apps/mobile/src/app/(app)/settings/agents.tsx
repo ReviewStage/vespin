@@ -259,7 +259,6 @@ export default function AgentsScreen() {
           options={control.options.map((option) => ({
             id: option.value,
             label: option.label,
-            hint: option.hint,
             symbol: modeSymbol(field, option.value),
           }))}
           picked={control.value}
