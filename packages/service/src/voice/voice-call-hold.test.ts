@@ -48,10 +48,7 @@ const DELEGATED = "session.delegation.created";
 
 const hearing = Effect.map(Queue.unbounded<string>(), (heard) => {
   const observe: VoiceCallObserver<never> = (_holder, events) =>
-    Effect.andThen(
-      Stream.runForEach(events, (event) => Queue.offer(heard, event.eventId)),
-      Effect.never,
-    );
+    Stream.runForEach(events, (event) => Queue.offer(heard, event.eventId));
 
   return { heard, observe };
 });
@@ -104,10 +101,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
         const observe: VoiceCallObserver<never> = (holder, events) =>
           Effect.raceFirst(
-            Effect.andThen(
-              Stream.runForEach(events, (event) => Queue.offer(heard, event.eventId)),
-              Effect.never,
-            ),
+            Stream.runForEach(events, (event) => Queue.offer(heard, event.eventId)),
             Effect.forever(
               Effect.andThen(
                 Queue.take(speak),
@@ -175,6 +169,61 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
       expect(yield* standingCalls(call.id)).toEqual([]);
       expect(yield* metered(callerId)).toEqual([]);
     }),
+  );
+
+  it.effect("what was heard just before the close is carried out before the call ends", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openVoiceCall;
+      const session = fakeLiveSession(undefined);
+      const carried: string[] = [];
+      const taken = yield* Queue.unbounded<void>();
+
+      const observe: VoiceCallObserver<never> = (holder, events) =>
+        Stream.runForEach(events, (event) =>
+          Effect.gen(function* () {
+            yield* Queue.offer(taken, undefined);
+            yield* Effect.sleep(Duration.seconds(1));
+            yield* holder.send({ type: LIVE_SIDEBAND_EVENT.CLOSE });
+            carried.push(event.eventId);
+          }),
+        );
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
+        const first = yield* session.say(SPOKEN);
+        yield* Queue.take(taken);
+        const second = yield* session.say(SPOKEN);
+        yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 3 } });
+        yield* TestClock.adjust(Duration.seconds(3));
+        yield* Fiber.join(holding);
+
+        expect(carried).toEqual([first, second]);
+      }).pipe(Effect.provide(world(session)));
+    }),
+  );
+
+  it.effect(
+    "a call due to end while its sideband is down is closed once it is attached again",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId } = yield* openVoiceCall;
+        const session = fakeLiveSession(330);
+        const { heard, observe } = yield* hearing;
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
+          yield* session.say(LIVE_SIDEBAND_EVENT.PAUSED);
+          yield* Queue.take(heard);
+          yield* TestClock.adjust(Duration.subtract(VOICE_CALL_LIMIT.IDLE, Duration.seconds(1)));
+          session.refusals.push(...Array.from({ length: 30 }, () => HTTP_STATUS.TOO_MANY_REQUESTS));
+          yield* session.drop;
+          yield* TestClock.adjust(Duration.seconds(40));
+          yield* Fiber.join(holding);
+        }).pipe(Effect.provide(world(session)));
+
+        expect(session.sent).toEqual([LIVE_SIDEBAND_EVENT.CLOSE]);
+        expect(yield* metered(callerId)).toEqual([{ voiceSeconds: 330 }]);
+      }),
   );
 
   it.effect("a call whose delegation loop fails is closed rather than left unheard", () =>
@@ -254,7 +303,12 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           LIVE_SIDEBAND_EVENT.CLOSE,
         ]);
         expect(
-          Duration.toSeconds(Duration.sum(VOICE_CALL_LIMIT.LONGEST, VOICE_CALL_LIMIT.CLOSE_WAIT)),
+          Duration.toSeconds(
+            Duration.sum(
+              VOICE_CALL_LIMIT.LONGEST,
+              Duration.sum(VOICE_CALL_LIMIT.CLOSE_WAIT, VOICE_CALL_LIMIT.DRAIN_WAIT),
+            ),
+          ),
         ).toBeLessThan(Duration.toSeconds(VOICE_CALL_LIMIT.FUNCTION));
         assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 750 }]);
       }),

@@ -57,6 +57,7 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
 
   return signedIn.router({
     open: handle(hostedOperations["voice.open"], function* ({ input, userId, db }) {
+      const now = yield* Clock.currentTimeMillis;
       const key = yield* vespinVoiceKey;
 
       if (Option.isNone(key)) {
@@ -111,8 +112,6 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
         ),
         Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
       );
-
-      const now = yield* Clock.currentTimeMillis;
 
       const call = yield* hostedStoreOrUnavailable(
         insertVoiceCall(db, {

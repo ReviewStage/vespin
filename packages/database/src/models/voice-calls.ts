@@ -122,9 +122,13 @@ const lockBlank = SqlSchema.findOneOption({
 });
 
 const findSpokenTo = SqlSchema.findAll({
-  Request: Schema.Struct({ agentId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    conversationId: Schema.String,
+    now: Schema.Date,
+  }),
   Result: Schema.Struct({ spoken: Schema.Boolean }),
-  execute: ({ agentId, conversationId }) =>
+  execute: ({ agentId, conversationId, now }) =>
     Database.use((db) =>
       db
         .select({
@@ -150,7 +154,9 @@ const findSpokenTo = SqlSchema.findAll({
               db
                 .select({ id: voiceCallTable.id })
                 .from(voiceCallTable)
-                .where(eq(voiceCallTable.agentId, agentId)),
+                .where(
+                  and(eq(voiceCallTable.agentId, agentId), gt(voiceCallTable.leaseUntil, now)),
+                ),
             ),
           )}`,
         })
@@ -287,7 +293,8 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
 
       if (Option.isNone(blank)) return true;
       const { conversationId, taskId } = blank.value;
-      const [said] = yield* findSpokenTo({ agentId, conversationId });
+      const now = new Date(yield* Clock.currentTimeMillis);
+      const [said] = yield* findSpokenTo({ agentId, conversationId, now });
 
       if (said?.spoken !== false) return true;
       yield* deletingAttachments(deleteAgentById(agentId));

@@ -369,6 +369,7 @@ export const voiceCallDelegations: VoiceCallObserver<
     const inputs: Stream.Stream<VoiceInput> = Stream.merge(
       Stream.map(events, (event) => ({ from: VOICE_INPUT.LIVE, body: event.body })),
       Stream.map(Stream.fromQueue(turns), (event) => ({ from: VOICE_INPUT.AGENT, event })),
+      { haltStrategy: "left" },
     );
 
     const naming: CallNaming = { heard: false, asks: 0 };
@@ -384,8 +385,5 @@ export const voiceCallDelegations: VoiceCallObserver<
         ),
     );
 
-    return yield* Effect.raceFirst(
-      followed(target, told, offer),
-      Effect.andThen(carried, Effect.never),
-    );
+    return yield* Effect.raceFirst(followed(target, told, offer), carried);
   });

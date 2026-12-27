@@ -1770,6 +1770,39 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
           }),
       );
+
+      it.effect(
+        "ending a call clears its blank agent away once an abandoned call's time is over, not before",
+        () =>
+          Effect.gen(function* () {
+            const { callerId, call } = yield* openCall;
+            const db = yield* Database;
+            const member = yield* memberDb(callerId);
+
+            const ofAgent = eq(agentTable.id, call.agentId);
+            yield* db.update(agentTable).set({ descriptionSnapshot: null }).where(ofAgent);
+
+            const endedAt = (now: Date) =>
+              Effect.gen(function* () {
+                yield* TestClock.setTime(now.getTime());
+
+                const later = yield* insertVoiceCall(member, {
+                  liveSessionId: `live-${randomUUID()}`,
+                  agentId: call.agentId,
+                  voice: "marin",
+                  startedAt: now,
+                  leaseUntil: new Date(now.getTime() + 60_000),
+                });
+
+                yield* endVoiceCall(callerId, later.id);
+
+                return yield* db.select({ id: agentTable.id }).from(agentTable).where(ofAgent);
+              });
+
+            assert.deepEqual(yield* endedAt(STARTED_AT), [{ id: call.agentId }]);
+            assert.deepEqual(yield* endedAt(LEASE_UNTIL), []);
+          }),
+      );
     });
 
     describe("a Chief of Staff's round clock", () => {

@@ -18,6 +18,7 @@ export const VOICE_CALL_LIMIT = {
   WARNING:
     "This call ends automatically in two minutes. Tell the caller so now, in one short sentence.",
   CLOSE_WAIT: Duration.seconds(10),
+  DRAIN_WAIT: Duration.seconds(10),
 } as const;
 
 export const SIDEBAND_REATTACH = {

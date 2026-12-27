@@ -4,9 +4,11 @@ import { spendVoiceMeter } from "@repo/database/models/quota";
 import { endVoiceCall, type VoiceCallRow } from "@repo/database/models/voice-calls";
 import { causeKind } from "@repo/runtime/effect";
 import {
+  type Cause,
   Clock,
   Duration,
   Effect,
+  Fiber,
   Option,
   Queue,
   type Redacted,
@@ -38,7 +40,9 @@ export interface VoiceCallHolder {
 export type VoiceCallObserver<R> = (
   holder: VoiceCallHolder,
   events: Stream.Stream<LiveEvent>,
-) => Effect.Effect<never, StoreFailure, R>;
+) => Effect.Effect<void, StoreFailure, R>;
+
+const ENDED_SIDEBAND: LiveSideband = { events: Stream.empty, send: () => Effect.void };
 
 const endCall = Effect.fnUntraced(function* (
   call: VoiceCallRow,
@@ -116,7 +120,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   const sidebands = yield* LiveSidebands;
   const attached = yield* SubscriptionRef.make(Option.none<LiveSideband>());
   const standby: Standby = yield* SubscriptionRef.make(Option.none<number>());
-  const events = yield* Queue.unbounded<LiveEvent>();
+  const events = yield* Queue.unbounded<LiveEvent, Cause.Done>();
   const heard = new Set<string>();
 
   const send: VoiceCallHolder["send"] = (event) =>
@@ -185,8 +189,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   );
 
   const closed = send({ type: LIVE_SIDEBAND_EVENT.CLOSE }).pipe(
-    Effect.andThen(Effect.never),
-    Effect.timeoutOption(VOICE_CALL_LIMIT.CLOSE_WAIT),
+    Effect.andThen(Effect.sleep(VOICE_CALL_LIMIT.CLOSE_WAIT)),
     Effect.as(Option.none<number>()),
   );
 
@@ -213,12 +216,19 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
     Effect.andThen(closed),
   );
 
-  const observed = observe({ call, send }, Stream.fromQueue(events)).pipe(
+  const observing = yield* Effect.forkChild(observe({ call, send }, Stream.fromQueue(events)));
+
+  const observed = Fiber.join(observing).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning(`a voice call could not go on (${causeKind(cause)}); the call is closed`),
     ),
     Effect.andThen(closed),
   );
 
-  yield* endCall(call, yield* Effect.raceAllFirst([listened, capped, idled, observed]));
+  const seconds = yield* Effect.raceAllFirst([listened, capped, idled, observed]);
+
+  yield* SubscriptionRef.set(attached, Option.some(ENDED_SIDEBAND));
+  yield* Queue.end(events);
+  yield* Effect.timeoutOption(Fiber.await(observing), VOICE_CALL_LIMIT.DRAIN_WAIT);
+  yield* endCall(call, seconds);
 });
