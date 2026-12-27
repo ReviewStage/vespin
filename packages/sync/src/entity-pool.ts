@@ -218,6 +218,7 @@ export interface HeldRows<Row extends object, Change = unknown> {
   readonly loaded: boolean;
   readonly onDisk: boolean;
   readonly restored: Effect.Effect<void>;
+  readonly accepted: Effect.Effect<void>;
   readonly unrestored: () => boolean;
 }
 
@@ -1777,6 +1778,7 @@ function stood<Row extends object, Change>(
         loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
         onDisk: rows.synced.kept,
         restored,
+        accepted: Effect.suspend(rows.synced.accepted),
         unrestored: () => holding.unrestored,
       };
     },

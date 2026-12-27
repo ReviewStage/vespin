@@ -726,7 +726,13 @@ function replacedIn(landed: ReadonlyMap<string, MessageRow>, message: MessageRow
 function landedLocals(rows: readonly MessageRow[]): ReadonlySet<string> {
   const landed = landedOf(rows);
 
-  return new Set(rows.flatMap((message) => (replacedIn(landed, message) ? [message.id] : [])));
+  return new Set(
+    rows.flatMap((message) =>
+      replacedIn(landed, message) && landed.get(message.clientKey ?? "")?.id !== message.id
+        ? [message.id]
+        : [],
+    ),
+  );
 }
 
 function threadOfRow(row: MessageRow): string | null {
@@ -2209,11 +2215,14 @@ export function messagesPool(
           if (stepped === undefined) Queue.offerUnsafe(grows, undefined);
         };
 
-        const confirmed = Effect.sync(() => {
-          if (!painted) return;
-          painted = false;
-          lay();
-        });
+        const confirmed = Effect.andThen(
+          held.rows.accepted,
+          Effect.sync(() => {
+            if (!painted) return;
+            painted = false;
+            lay();
+          }),
+        );
 
         if (on) yield* Effect.forkScoped(restarting(attempt(key, confirmed)));
 
