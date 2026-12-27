@@ -339,6 +339,7 @@ env:
 - assertVisible: "Use lowercase letters and numbers.*"
 - takeScreenshot: settings-workspace-url-refused
 - eraseText: 1
+- assertVisible: "vespin.dev/bramble"
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd

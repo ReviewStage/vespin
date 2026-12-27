@@ -10,7 +10,7 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BUZZ,
   ConfirmAsk,
-  FOOTER_TONE,
+  footerToneOf,
   ListSection,
   SCREEN_GROUND,
   Screen,
@@ -57,6 +57,7 @@ function WorkspaceUrlPage({ workspace }: { readonly workspace: Workspace }) {
   const [note] = useState(() => heldNote(setRefusal));
   const problem = workspaceSlugProblemOf(slug);
   const changed = slug !== standing;
+  const said = changed && problem !== undefined ? WORKSPACE_SLUG_REFUSAL[problem] : refusal;
   const kept = useKeptWords(changed && !saving);
   useBackWhenGone(workspace.role !== WORKSPACE_ROLE.OWNER);
 
@@ -109,13 +110,9 @@ function WorkspaceUrlPage({ workspace }: { readonly workspace: Workspace }) {
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
-          <ListSection
-            footer={changed && problem !== undefined ? WORKSPACE_SLUG_REFUSAL[problem] : refusal}
-            footerTone={FOOTER_TONE.FAILURE}
-          >
+          <ListSection footer={said ?? `${LINK_HOME.HOST}/${slug}`} footerTone={footerToneOf(said)}>
             <WordsField
               look={WORDS_LOOK.LINE}
-              prefix={`${LINK_HOME.HOST}/`}
               placeholder={WORKSPACE_URL_WORDS.FIELD}
               label={WORKSPACE_URL_WORDS.FIELD}
               initialWords={standing}
