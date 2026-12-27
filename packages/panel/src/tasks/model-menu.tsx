@@ -6,9 +6,6 @@ import {
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
-  effortDescription,
-  effortLabel,
-  effortsOf,
   FAST_WORD,
   longWindowNote,
   SPEED_LABEL,
@@ -31,7 +28,6 @@ import {
   MODEL_SPEED,
   type ModelChoice,
   type ModelSpeed,
-  NO_EFFORT,
 } from "@repo/features/models-wire";
 import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -63,6 +59,7 @@ import {
   modelConnectFailure,
   modelConnectWords,
   unrunnableChoice,
+  withoutEffort,
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
@@ -71,7 +68,6 @@ const MENU_NOTE = {
 } as const;
 
 const FOOT_ROW = {
-  EFFORT: "effort",
   CONTEXT: "context",
   FAST: "fast",
   SPEED: "speed",
@@ -94,7 +90,7 @@ export function modelRows(
     terms,
     detail:
       chosen !== undefined && model.id === read?.base
-        ? choiceWords(chosen, models).detail || undefined
+        ? choiceWords(withoutEffort(chosen), models).detail || undefined
         : undefined,
     searchOnly,
     end: modelConnectWords(model),
@@ -159,9 +155,6 @@ export function ModelMenu(props: {
       ? offeredModels(models).find((each) => each.model.id === read.base)
       : undefined;
 
-  const efforts =
-    models !== undefined && chosen !== undefined ? effortsOf(models, chosen.model) : [];
-
   const windows =
     models !== undefined && chosen !== undefined
       ? contextWindowsOf(models, chosen.model)
@@ -171,32 +164,6 @@ export function ModelMenu(props: {
     models === undefined
       ? undefined
       : choiceAtModel(models, modelId, { effort: wanted, contextWindow: chosen?.contextWindow });
-
-  const effortRow = (choice: ModelChoice): FootRow[] => {
-    if (efforts.every((each) => each === NO_EFFORT)) return [];
-
-    return [
-      {
-        id: FOOT_ROW.EFFORT,
-        label: "Effort",
-        detail: effortLabel(choice.effort),
-        submenu: {
-          label: "Effort",
-          rows: efforts.map((each) => ({
-            id: each,
-            label: effortLabel(each),
-            detail: effortDescription(each),
-            detailUnder: true,
-          })),
-          value: choice.effort,
-          onPick: (picked) => {
-            onClose();
-            onChoose({ ...choice, effort: picked });
-          },
-        },
-      },
-    ];
-  };
 
   const contextRow = (choice: ModelChoice, offered: readonly CatalogModel[]): FootRow[] => {
     if (windows === undefined) return [];
@@ -341,7 +308,6 @@ export function ModelMenu(props: {
         : permissionsRow()
       : [
           ...connectRow(),
-          ...effortRow(chosen),
           ...contextRow(chosen, models),
           ...speedRow(read, chosen),
           ...permissionsRow(),

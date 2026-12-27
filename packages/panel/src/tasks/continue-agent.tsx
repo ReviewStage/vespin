@@ -13,8 +13,10 @@ import {
   Banner,
   BUTTON_VARIANT,
   Button,
+  CHIP_LOOK,
   ComposerFrame,
   IconButton,
+  MENU_NEIGHBORS,
   POPOVER_ALIGN,
   riseAboveEnd,
   TEXT_TONE,
@@ -36,6 +38,7 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 import { COMPOSER_ROOM_CLASS } from "./agent-composer.js";
 import { CONTINUED_IN, modelLabel, modelsRunOn } from "./agent-model.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
+import { EffortMenu } from "./effort-menu.js";
 import { useContinueDoor, useTakeoverUnavailable } from "./fork-action.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";
 import { refusalOffer } from "./refusal-offer.js";
@@ -236,53 +239,61 @@ export function RefusalContinue({
 
   return (
     <span
-      ref={root}
-      className="relative inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
+      className="inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
+      {...MENU_NEIGHBORS}
       data-refusal-offer=""
     >
       {choice === undefined ? null : (
-        <span className="inline-flex items-center gap-tight-gap">
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            icon={<ArrowRightIcon aria-hidden="true" />}
-            busy={busy}
-            busyLabel={CONTINUED_COPY.CONTINUING}
-            onClick={() => start(choice)}
-          >
-            {CONTINUED_COPY.CONTINUE_ON(modelLabel(choice.model, models))}
-          </Button>
-          <IconButton
-            icon={<ChevronDownIcon aria-hidden="true" />}
-            label={CONTINUED_COPY.CHOOSE_MODEL}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-controls={open ? menuId : undefined}
-            onClick={() => setOpen(!open)}
+        <>
+          <span ref={root} className="relative inline-flex items-center gap-tight-gap">
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              icon={<ArrowRightIcon aria-hidden="true" />}
+              busy={busy}
+              busyLabel={CONTINUED_COPY.CONTINUING}
+              onClick={() => start(choice)}
+            >
+              {CONTINUED_COPY.CONTINUE_ON(modelLabel(choice.model, models))}
+            </Button>
+            <IconButton
+              icon={<ChevronDownIcon aria-hidden="true" />}
+              label={CONTINUED_COPY.CHOOSE_MODEL}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              aria-controls={open ? menuId : undefined}
+              onClick={() => setOpen(!open)}
+            />
+            {drawn.mounted ? (
+              <ModelMenu
+                leaving={drawn.leaving}
+                ref={drawn.ref}
+                id={menuId}
+                align={POPOVER_ALIGN.START}
+                models={models}
+                failed={control.modelsFailed}
+                onRetry={control.readModels}
+                chosen={settledChoice(models, choice)}
+                startsNew
+                onChoose={setPicked}
+                onClose={close}
+                onLeave={(left) => {
+                  if (!(left instanceof Node && root.current?.contains(left))) close();
+                }}
+              />
+            ) : null}
+          </span>
+          <EffortMenu
+            models={models}
+            choice={settledChoice(models, choice) ?? choice}
+            look={CHIP_LOOK.OUTLINE}
+            onChoose={setPicked}
           />
-        </span>
+        </>
       )}
       {connect === undefined ? null : (
         <TextButton onClick={() => remedy(connect)?.()}>{remedyLabel(connect)}</TextButton>
       )}
       <ContinueNote note={note} />
-      {drawn.mounted ? (
-        <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
-          align={POPOVER_ALIGN.START}
-          models={models}
-          failed={control.modelsFailed}
-          onRetry={control.readModels}
-          chosen={settledChoice(models, choice)}
-          startsNew
-          onChoose={setPicked}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) close();
-          }}
-        />
-      ) : null}
     </span>
   );
 }

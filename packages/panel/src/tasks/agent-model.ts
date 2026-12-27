@@ -408,6 +408,10 @@ export function choiceWords(choice: ModelChoice, models: readonly CatalogModel[]
   };
 }
 
+export function withoutEffort(choice: ModelChoice): ModelChoice {
+  return { ...choice, effort: NO_EFFORT };
+}
+
 export function choiceLabel(choice: ModelChoice, models: readonly CatalogModel[]): string {
   const words = choiceWords(choice, models);
 

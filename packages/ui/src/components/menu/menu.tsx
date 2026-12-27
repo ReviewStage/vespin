@@ -109,6 +109,8 @@ export interface MenuPlacement {
   button?: ButtonBox;
 }
 
+export const MENU_NEIGHBORS = { "data-menu-neighbors": "" } as const;
+
 export type MenuKeyMatch = (event: React.KeyboardEvent) => boolean;
 
 export interface MenuAction {
@@ -796,16 +798,18 @@ function ActionRow({
 
 function GroupSection({
   group,
+  under,
   children,
 }: {
   group: readonly MenuEntry[];
+  under?: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   const first = group[0];
   const lead = first !== undefined && "onSelect" in first ? first : undefined;
   const section = lead?.section;
 
-  if (section === undefined) return <>{children}</>;
+  if (section === undefined || section === under) return <>{children}</>;
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of a menu's items is ARIA's group within its menu, not a form's fieldset.
@@ -1512,7 +1516,7 @@ function FloatingMenu({
 
       if (opener.contains(target) && (togglesItself(opener) || secondaryPress(event))) return;
 
-      if (!secondaryPress(event)) swallowNextClick();
+      if (!secondaryPress(event) && !opensNeighbor(opener, target)) swallowNextClick();
       onClose(false);
     };
 
@@ -1734,6 +1738,12 @@ function togglesItself(opener: HTMLElement): boolean {
   return opener.hasAttribute("aria-haspopup");
 }
 
+function opensNeighbor(opener: HTMLElement, target: Node | null): boolean {
+  const button = target instanceof Element ? target.closest("[aria-haspopup]") : null;
+
+  return button !== null && opener.closest("[data-menu-neighbors]")?.contains(button) === true;
+}
+
 function secondaryPress(event: PointerEvent): boolean {
   return event.button === 2 || (event.button === 0 && event.ctrlKey);
 }
@@ -1841,10 +1851,12 @@ function SheetItem({
 }
 
 function SheetRows({
+  name,
   groups,
   onChoose,
   onOpen,
 }: {
+  name: string;
   groups: readonly (readonly MenuEntry[])[];
   onChoose: (action: MenuAction) => void;
   onOpen: (label: string) => void;
@@ -1854,7 +1866,7 @@ function SheetRows({
       {groups.map((group, index) => (
         <Fragment key={groupKey(group)}>
           {index > 0 ? <hr className={cn("ui-menu-rule", DROPDOWN_MENU_RULE)} /> : null}
-          <GroupSection group={group}>
+          <GroupSection group={group} under={name}>
             {groupLines(group).map((line) => {
               if ("row" in line) {
                 return (
@@ -2090,7 +2102,7 @@ function MenuSheet({
                     {heading}
                   </div>
                 )}
-                <SheetRows groups={groups} onChoose={choose} onOpen={open} />
+                <SheetRows name={name} groups={groups} onChoose={choose} onOpen={open} />
                 {footer === undefined ? null : (
                   <div className={MENU_FOOTER} role="none">
                     {footer}
@@ -2098,7 +2110,7 @@ function MenuSheet({
                 )}
               </>
             ) : (
-              <SheetRows groups={rows} onChoose={choose} onOpen={open} />
+              <SheetRows name={name} groups={rows} onChoose={choose} onOpen={open} />
             )}
           </div>
         </ScrollArea>

@@ -582,8 +582,7 @@ export function AgentComposer({
 
   const narrowTools = box.folds(FOLD_WIDTH.TOOLS);
   const toolsDrawn = useMemo(() => tools?.(narrowTools), [tools, narrowTools]);
-
-  const narrowModel = box.folds(FOLD_WIDTH.MODEL);
+  const narrowModel = box.folds(pill ? FOLD_WIDTH.MODEL : FOLD_WIDTH.ACTIONS);
 
   const modelChip = useMemo(
     () =>

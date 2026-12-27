@@ -9,6 +9,7 @@ import {
   type ChipLook,
   ChipName,
   type ChipWidth,
+  MENU_NEIGHBORS,
   POPOVER_ALIGN,
   Tooltip,
 } from "@repo/ui";
@@ -17,8 +18,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Actor } from "../actor-model.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
-import { choiceLabel, providerOf } from "./agent-model.js";
+import { choiceLabel, providerOf, withoutEffort } from "./agent-model.js";
 import { payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
+import { EffortMenu } from "./effort-menu.js";
 import { ModelLabel } from "./model-label.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";
 import type { AgentModelControl } from "./use-agent-model.js";
@@ -68,7 +70,8 @@ export function AgentModelChip({
   const provider = providerOf(model.choice.model);
   const shown = modeShown(permissions);
   const ModeGlyph = shown === undefined ? undefined : MODE_GLYPH[shown];
-  const modelWords = choiceLabel(model.choice, models ?? []).trim();
+  const named = withoutEffort(model.choice);
+  const modelWords = choiceLabel(named, models ?? []).trim();
 
   const label =
     shown === undefined ? modelWords : `${modelWords} · ${PERMISSION_MODE_LABEL[shown]}`;
@@ -94,6 +97,7 @@ export function AgentModelChip({
         ? switchModels(models, model.runtime, reach, paidBy)
         : runtimeModels(models, model.runtime, paidBy);
 
+  const settled = settledChoice(offered, model.choice);
   const plan = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
   usePlanUsageReread(open);
 
@@ -102,52 +106,61 @@ export function AgentModelChip({
   }, [asked]);
 
   return (
-    <div className="agent-model-chip relative flex min-w-0" ref={root}>
-      <Tooltip label={label}>
-        <Chip
-          ref={trigger}
-          look={look}
-          width={width}
-          iconOnly={narrow && (provider !== undefined || ModeGlyph !== undefined)}
-          chevron
-          aria-label={label}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          onClick={() => setOpen(!open)}
-        >
-          {ModeGlyph !== undefined ? (
-            <ModeGlyph />
-          ) : narrow && provider !== undefined ? (
-            <HarnessMark provider={provider} />
-          ) : null}
-          <ChipName>
-            <ModelLabel choice={model.choice} models={models ?? []} />
-          </ChipName>
-        </Chip>
-      </Tooltip>
-      {drawn.mounted ? (
-        <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
-          align={POPOVER_ALIGN.END}
-          models={offered}
-          failed={modelsFailed}
-          onRetry={readModels}
-          chosen={settledChoice(offered, model.choice)}
-          startsNew={startsNew}
-          offersFast={runtimeModelRule(model.runtime, paidBy).fast}
-          permissions={permissions}
-          grouped={reach !== undefined}
-          onChoose={model.choose}
-          lastLine={payerLastLine(paying.payer, provider, usage, owner, plan)}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        />
-      ) : null}
+    <div className="agent-model-chip flex min-w-0 items-center gap-tight-gap" {...MENU_NEIGHBORS}>
+      <div className="relative flex min-w-0" ref={root}>
+        <Tooltip label={label}>
+          <Chip
+            ref={trigger}
+            look={look}
+            width={width}
+            iconOnly={narrow && (provider !== undefined || ModeGlyph !== undefined)}
+            chevron
+            aria-label={label}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={open ? menuId : undefined}
+            onClick={() => setOpen(!open)}
+          >
+            {ModeGlyph !== undefined ? (
+              <ModeGlyph />
+            ) : narrow && provider !== undefined ? (
+              <HarnessMark provider={provider} />
+            ) : null}
+            <ChipName>
+              <ModelLabel choice={named} models={models ?? []} />
+            </ChipName>
+          </Chip>
+        </Tooltip>
+        {drawn.mounted ? (
+          <ModelMenu
+            leaving={drawn.leaving}
+            ref={drawn.ref}
+            id={menuId}
+            align={POPOVER_ALIGN.END}
+            models={offered}
+            failed={modelsFailed}
+            onRetry={readModels}
+            chosen={settled}
+            startsNew={startsNew}
+            offersFast={runtimeModelRule(model.runtime, paidBy).fast}
+            permissions={permissions}
+            grouped={reach !== undefined}
+            onChoose={model.choose}
+            lastLine={payerLastLine(paying.payer, provider, usage, owner, plan)}
+            onClose={close}
+            onLeave={(left) => {
+              if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
+            }}
+          />
+        ) : null}
+      </div>
+      <EffortMenu
+        models={offered}
+        choice={settled ?? model.choice}
+        look={look}
+        narrow={narrow}
+        onChoose={model.choose}
+      />
     </div>
   );
 }

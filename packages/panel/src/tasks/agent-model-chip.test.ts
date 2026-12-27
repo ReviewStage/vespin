@@ -3,7 +3,7 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -78,7 +78,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function openedOn(model: string, payer: AgentPayer, models: readonly CatalogModel[] = []) {
+function drawnOn(
+  model: string,
+  payer: AgentPayer,
+  models: readonly CatalogModel[] = [],
+  choose: (choice: ModelChoice) => void = () => undefined,
+): HTMLElement {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   act(() =>
@@ -89,7 +94,7 @@ function openedOn(model: string, payer: AgentPayer, models: readonly CatalogMode
             model: {
               choice: { model, effort: "high" },
               note: undefined,
-              choose: () => undefined,
+              choose,
               runtime: RUNNER_HARNESS.CODEX,
             },
             models,
@@ -103,6 +108,12 @@ function openedOn(model: string, payer: AgentPayer, models: readonly CatalogMode
       ),
     ),
   );
+
+  return host;
+}
+
+function openedOn(model: string, payer: AgentPayer, models: readonly CatalogModel[] = []) {
+  const host = drawnOn(model, payer, models);
   act(() => host.querySelector("button")?.click());
 
   return {
@@ -179,8 +190,56 @@ test.each([
     listed("openai/gpt-6-luna"),
   ]);
 
-  expect(document.body.textContent).toContain("Effort");
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   expect(
     [...document.body.querySelectorAll('[role="switch"]')].map((each) => each.textContent),
   ).toEqual(switches);
+});
+
+test("effort is picked from its own menu beside the model's, and keeps the model", () => {
+  const chosen: ModelChoice[] = [];
+
+  const sol: CatalogModel = {
+    id: "openai/gpt-6.1-sol",
+    name: "GPT-6.1 Sol",
+    provider: MODEL_PROVIDER.OPENAI,
+    efforts: ["low", "high"],
+  };
+
+  const host = drawnOn(sol.id, AGENT_PAYER.CHATGPT_SUBSCRIPTION, [sol], (choice) =>
+    chosen.push(choice),
+  );
+
+  const [model, effort] = host.querySelectorAll("button");
+  act(() => effort?.click());
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] button')];
+  act(() => items.find((item) => item.textContent === "Low")?.click());
+
+  expect(model?.textContent).toBe("GPT-6.1 Sol");
+  expect(effort?.getAttribute("aria-label")).toBe("Effort: High");
+  expect(items.map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([
+    ["Low", "false"],
+    ["High", "true"],
+  ]);
+  expect(chosen).toEqual([{ model: sol.id, effort: "low" }]);
+});
+
+test("one press on the model's trigger closes the effort menu and opens the model's", () => {
+  const sol: CatalogModel = {
+    id: "openai/gpt-6.1-sol",
+    name: "GPT-6.1 Sol",
+    provider: MODEL_PROVIDER.OPENAI,
+    efforts: ["low", "high"],
+  };
+
+  const host = drawnOn(sol.id, AGENT_PAYER.CHATGPT_SUBSCRIPTION, [sol]);
+  const [model, effort] = host.querySelectorAll("button");
+  act(() => effort?.click());
+  act(() => {
+    model?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    model?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+
+  expect(effort?.getAttribute("aria-expanded")).toBe("false");
+  expect(model?.getAttribute("aria-expanded")).toBe("true");
 });

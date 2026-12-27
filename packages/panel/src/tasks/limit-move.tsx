@@ -2,7 +2,16 @@ import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
-import { ANNOUNCE, BUTTON_VARIANT, POPOVER_ALIGN, SplitButton, TEXT_TONE, Text } from "@repo/ui";
+import {
+  ANNOUNCE,
+  BUTTON_VARIANT,
+  CHIP_LOOK,
+  MENU_NEIGHBORS,
+  POPOVER_ALIGN,
+  SplitButton,
+  TEXT_TONE,
+  Text,
+} from "@repo/ui";
 import { ArrowRightIcon } from "@repo/ui/icons";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
@@ -10,6 +19,7 @@ import { useId, useRef, useState } from "react";
 import { HarnessMark } from "../harness-mark.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { modelLabel, providerOf } from "./agent-model.js";
+import { EffortMenu } from "./effort-menu.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";
 import { refusalOffer } from "./refusal-offer.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -93,48 +103,56 @@ export function LimitMove({
 
   return (
     <span
-      ref={root}
-      className="relative inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
+      className="inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
+      {...MENU_NEIGHBORS}
     >
-      <SplitButton
-        variant={BUTTON_VARIANT.OUTLINE}
-        icon={<ArrowRightIcon aria-hidden="true" />}
-        busy={moving.running}
-        busyLabel={LIMIT_MOVE_WORDS.MOVING}
-        onClick={() => void moving.run(() => movedAgents(control, agents, choice))}
-        menu={{
-          label: LIMIT_MOVE_WORDS.CHOOSE_MODEL,
-          "aria-haspopup": "dialog",
-          "aria-expanded": open,
-          "aria-controls": open ? menuId : undefined,
-          onClick: () => setOpen(!open),
-        }}
-      >
-        {all ? LIMIT_MOVE_WORDS.MOVE_ALL_TO : LIMIT_MOVE_WORDS.MOVE_TO}{" "}
-        <span className="inline-flex items-center gap-icon-gap-compact align-middle">
-          {provider === undefined ? null : <HarnessMark provider={provider} />}
-          {named}
-        </span>
-      </SplitButton>
-      {moving.refusal === undefined ? null : <Text tone={TEXT_TONE.DANGER}>{moving.refusal}</Text>}
-      {drawn.mounted ? (
-        <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
-          align={POPOVER_ALIGN.START}
-          models={models}
-          failed={control.modelsFailed}
-          onRetry={control.readModels}
-          chosen={settledChoice(models, choice)}
-          startsNew
-          onChoose={setPicked}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) close();
+      <span ref={root} className="relative inline-flex">
+        <SplitButton
+          variant={BUTTON_VARIANT.OUTLINE}
+          icon={<ArrowRightIcon aria-hidden="true" />}
+          busy={moving.running}
+          busyLabel={LIMIT_MOVE_WORDS.MOVING}
+          onClick={() => void moving.run(() => movedAgents(control, agents, choice))}
+          menu={{
+            label: LIMIT_MOVE_WORDS.CHOOSE_MODEL,
+            "aria-haspopup": "dialog",
+            "aria-expanded": open,
+            "aria-controls": open ? menuId : undefined,
+            onClick: () => setOpen(!open),
           }}
-        />
-      ) : null}
+        >
+          {all ? LIMIT_MOVE_WORDS.MOVE_ALL_TO : LIMIT_MOVE_WORDS.MOVE_TO}{" "}
+          <span className="inline-flex items-center gap-icon-gap-compact align-middle">
+            {provider === undefined ? null : <HarnessMark provider={provider} />}
+            {named}
+          </span>
+        </SplitButton>
+        {drawn.mounted ? (
+          <ModelMenu
+            leaving={drawn.leaving}
+            ref={drawn.ref}
+            id={menuId}
+            align={POPOVER_ALIGN.START}
+            models={models}
+            failed={control.modelsFailed}
+            onRetry={control.readModels}
+            chosen={settledChoice(models, choice)}
+            startsNew
+            onChoose={setPicked}
+            onClose={close}
+            onLeave={(left) => {
+              if (!(left instanceof Node && root.current?.contains(left))) close();
+            }}
+          />
+        ) : null}
+      </span>
+      <EffortMenu
+        models={models}
+        choice={settledChoice(models, choice) ?? choice}
+        look={CHIP_LOOK.OUTLINE}
+        onChoose={setPicked}
+      />
+      {moving.refusal === undefined ? null : <Text tone={TEXT_TONE.DANGER}>{moving.refusal}</Text>}
     </span>
   );
 }
