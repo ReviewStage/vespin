@@ -5,7 +5,7 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import {
   composerEditor,
@@ -139,18 +139,18 @@ test("a thread's reply box, which offers no model, opens Usage on who pays, then
   );
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Usage"]')?.click());
 
-  expect(container.querySelector('[role="dialog"]')?.textContent).toMatch(
-    /^Usage.*Your Claude plan.*Context 42% full.*This Manager's cost\$12\.40 at API prices$/u,
+  expect(document.querySelector('[role="dialog"]')?.textContent).toMatch(
+    /^Your Claude plan.*Context 42% full.*This Manager's cost\$12\.40 at API prices$/u,
   );
 
-  const masked = [...container.querySelectorAll('[role="dialog"] .ph-mask')].map(
+  const masked = [...document.querySelectorAll('[role="dialog"] .ph-mask')].map(
     (each) => each.textContent,
   );
 
   expect(masked).toEqual(["Your Claude plan", "$12.40 at API prices"]);
 });
 
-test("Usage names the picked provider's plan before a send, not the last run's", () => {
+test("hovering Usage names the picked provider's plan before a send, not the last run's", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -176,8 +176,16 @@ test("Usage names the picked provider's plan before a send, not the last run's",
       ),
     ),
   );
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Usage"]')?.click());
-  const panel = container.querySelector('[role="dialog"]');
+  const ring = container.querySelector('button[aria-label="Usage"]');
+  ring?.dispatchEvent(new MouseEvent("mouseenter"));
+  ring?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+
+  const panel = await vi.waitFor(() => {
+    const opened = document.querySelector('[role="dialog"]');
+    expect(opened).not.toBeNull();
+
+    return opened;
+  });
 
   expect(panel?.querySelector("[data-provider]")?.getAttribute("data-provider")).toBe(
     MODEL_PROVIDER.ANTHROPIC,

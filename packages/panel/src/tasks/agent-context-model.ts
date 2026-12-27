@@ -11,15 +11,6 @@ export const CONTEXT_LEVEL = {
 
 export type ContextLevel = (typeof CONTEXT_LEVEL)[keyof typeof CONTEXT_LEVEL];
 
-export const CONTEXT_PART = {
-  SYSTEM_PROMPT: "system-prompt",
-  TOOL_DEFINITIONS: "tool-definitions",
-  BRIEF: "brief",
-  CONVERSATION: "conversation",
-} as const;
-
-export type ContextPart = (typeof CONTEXT_PART)[keyof typeof CONTEXT_PART];
-
 const NEAR_SHARE = 0.1;
 
 const BRIEF_LABEL = {
@@ -28,13 +19,7 @@ const BRIEF_LABEL = {
   [AGENT_BRIEF.BLANK]: "First message",
 } as const satisfies Record<AgentBrief, string>;
 
-export interface ContextRow {
-  readonly part: ContextPart;
-  readonly label: string;
-  readonly tokens: number;
-}
-
-export interface ContextStat {
+export interface ContextFigure {
   readonly label: string;
   readonly value: string;
 }
@@ -57,53 +42,29 @@ export function contextHint(context: AgentContext): string {
   return contextLevel(context) === CONTEXT_LEVEL.ROOM ? used : `${used}, near the limit`;
 }
 
-export function contextRows(context: AgentContext, brief: AgentBrief | undefined): ContextRow[] {
+export function contextRows(context: AgentContext, brief: AgentBrief | undefined): ContextFigure[] {
   const { systemPromptTokens, toolDefinitionTokens, briefTokens } = context.estimated;
 
-  const rows: ContextRow[] = [
-    {
-      part: CONTEXT_PART.SYSTEM_PROMPT,
-      label: "System prompt",
-      tokens: systemPromptTokens,
-    },
-    {
-      part: CONTEXT_PART.TOOL_DEFINITIONS,
-      label: "Tool definitions",
-      tokens: toolDefinitionTokens,
-    },
+  const rows = [
+    { label: "System prompt", tokens: systemPromptTokens },
+    { label: "Tool definitions", tokens: toolDefinitionTokens },
   ].filter((row) => row.tokens > 0);
 
   if (briefTokens !== undefined) {
-    rows.push({
-      part: CONTEXT_PART.BRIEF,
-      label: BRIEF_LABEL[brief ?? AGENT_BRIEF.DESCRIPTION],
-      tokens: briefTokens,
-    });
+    rows.push({ label: BRIEF_LABEL[brief ?? AGENT_BRIEF.DESCRIPTION], tokens: briefTokens });
   }
 
   const named = rows.reduce((sum, row) => sum + row.tokens, 0);
   const scale = named > context.inputTokens ? context.inputTokens / named : 1;
   const fitted = rows.map((row) => ({ ...row, tokens: Math.round(row.tokens * scale) }));
   const left = context.inputTokens - fitted.reduce((sum, row) => sum + row.tokens, 0);
-  fitted.push({
-    part: CONTEXT_PART.CONVERSATION,
-    label: "Conversation",
-    tokens: Math.max(0, left),
-  });
+  fitted.push({ label: "Conversation", tokens: Math.max(0, left) });
 
-  return fitted;
+  return fitted.map((row) => ({ label: row.label, value: formatCompact(row.tokens) }));
 }
 
-export function rowCount(row: ContextRow): string {
-  return formatCompact(row.tokens);
-}
-
-export function rowWidth(row: ContextRow, context: AgentContext): number {
-  return (row.tokens / Math.max(context.windowTokens, context.inputTokens)) * 100;
-}
-
-export function contextStats(context: AgentContext, now: number): ContextStat[] {
-  const stats: ContextStat[] = [];
+export function contextStats(context: AgentContext, now: number): ContextFigure[] {
+  const stats: ContextFigure[] = [];
 
   if (context.cachedInputTokens !== undefined) {
     stats.push({ label: "Read from cache", value: formatCompact(context.cachedInputTokens) });

@@ -3,7 +3,9 @@ import { Progress as ShadcnProgress } from "../../shadcn/progress.js";
 
 export const PROGRESS_TONE = {
   WORKING: "working",
+  MUTED: "muted",
   ATTENTION: "attention",
+  DANGER: "danger",
 } as const;
 
 export type ProgressTone = (typeof PROGRESS_TONE)[keyof typeof PROGRESS_TONE];
@@ -48,12 +50,14 @@ export function Progress({
   size = PROGRESS_SIZE.REGULAR,
   width = PROGRESS_WIDTH.METER,
   mark,
+  label,
 }: {
   value: number;
   tone?: ProgressTone | undefined;
   size?: ProgressSize | undefined;
   width?: ProgressWidth | undefined;
   mark?: number | undefined;
+  label?: string | undefined;
 }): React.JSX.Element {
   const percent = percentOf(value);
 
@@ -63,7 +67,7 @@ export function Progress({
       data-tone={tone}
       data-size={size}
       className={cn("relative", WIDTH_CLASS[width])}
-      {...UNREAD}
+      {...(label === undefined ? UNREAD : { "aria-label": label })}
     >
       {mark === undefined ? null : (
         <span

@@ -28,6 +28,12 @@ function ProgressBars(): React.JSX.Element {
           <Progress value={100} tone={PROGRESS_TONE.ATTENTION} />
         </Stack>
       </CatalogSection>
+      <CatalogSection id="progress-context" title="A share with no words of its own">
+        <Stack gap={GAP.FIELD}>
+          <Progress value={42} tone={PROGRESS_TONE.MUTED} label="Context used" />
+          <Progress value={92} tone={PROGRESS_TONE.DANGER} label="Context used" />
+        </Stack>
+      </CatalogSection>
       <CatalogSection id="progress-mark" title="Marked where it stops">
         <Stack gap={GAP.FIELD}>
           <Stack gap={GAP.ICON}>

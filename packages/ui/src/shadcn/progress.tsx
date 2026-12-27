@@ -38,7 +38,10 @@ function ProgressIndicator({ className, ...props }: ProgressPrimitive.Indicator.
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("block h-full bg-working in-data-[tone=attention]:bg-attention", className)}
+      className={cn(
+        "block h-full bg-working in-data-[tone=attention]:bg-attention in-data-[tone=danger]:bg-destructive in-data-[tone=muted]:bg-muted-foreground",
+        className,
+      )}
       render={<span />}
       {...props}
     />

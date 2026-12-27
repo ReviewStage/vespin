@@ -10,7 +10,7 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { act, type ComponentProps, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
@@ -50,6 +50,14 @@ function holdPlan(usedPercent: number): void {
   );
 }
 
+function Ring(
+  props: Omit<ComponentProps<typeof AgentContextRing>, "open" | "onOpenChange">,
+): React.JSX.Element {
+  const [open, onOpenChange] = useState(false);
+
+  return createElement(AgentContextRing, { ...props, open, onOpenChange });
+}
+
 let root: Root | undefined;
 
 afterEach(() => {
@@ -69,7 +77,7 @@ test("each opening of Usage reads the plans again, and none is read while it is 
     root?.render(
       withQueryClient(
         inShownWorkspace(
-          createElement(AgentContextRing, {
+          createElement(Ring, {
             context: {
               windowTokens: 200_000,
               compactionThresholdTokens: 160_000,
@@ -99,8 +107,8 @@ test("each opening of Usage reads the plans again, and none is read while it is 
 
   expect(reread).not.toHaveBeenCalled();
   press();
-  await vi.waitFor(() => expect(host.textContent).toContain("100%"));
-  expect(host.textContent).not.toContain("62%");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("100%"));
+  expect(document.body.textContent).not.toContain("62%");
   expect(reread).toHaveBeenCalledTimes(1);
 
   press();

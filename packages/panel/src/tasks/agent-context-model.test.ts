@@ -18,22 +18,22 @@ it.each([
     runner: "hosted",
     estimated: { systemPromptTokens: 4_000, toolDefinitionTokens: 6_000, briefTokens: 2_000 },
     rows: [
-      ["System prompt", 4_000],
-      ["Tool definitions", 6_000],
-      ["Description", 2_000],
-      ["Conversation", 38_000],
+      ["System prompt", "4K"],
+      ["Tool definitions", "6K"],
+      ["Description", "2K"],
+      ["Conversation", "38K"],
     ],
   },
   {
     runner: "native",
     estimated: { systemPromptTokens: 0, toolDefinitionTokens: 0, briefTokens: 2_000 },
     rows: [
-      ["Description", 2_000],
-      ["Conversation", 48_000],
+      ["Description", "2K"],
+      ["Conversation", "48K"],
     ],
   },
 ])("draws only the parts a $runner runner counted", ({ estimated, rows }) => {
   expect(
-    contextRows(context(estimated), AGENT_BRIEF.DESCRIPTION).map((row) => [row.label, row.tokens]),
+    contextRows(context(estimated), AGENT_BRIEF.DESCRIPTION).map((row) => [row.label, row.value]),
   ).toEqual(rows);
 });

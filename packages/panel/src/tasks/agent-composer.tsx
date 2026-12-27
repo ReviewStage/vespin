@@ -638,7 +638,7 @@ export function AgentComposer({
               brief={brief}
               spending={{ usage, payer, payerSubscriptionId, spender, owner }}
               open={contextOpen}
-              onOpenChange={box.handBack(setContextOpen)}
+              onOpenChange={setContextOpen}
             />
           </>
         }

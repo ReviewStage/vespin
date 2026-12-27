@@ -7,37 +7,29 @@ import {
 } from "@repo/features/agent-usage-model";
 import type { AgentBrief, AgentContext, AgentPayer, AgentUsage } from "@repo/features/agent-wire";
 import {
-  AnchoredPopover,
   Fact,
   Facts,
-  GAP,
+  HoverPopover,
   IconButton,
-  LAYOUT_ELEMENT,
-  POPOVER_ALIGN,
-  PopoverPanel,
-  PROGRESS_RING_TONE,
+  PROGRESS_TONE,
+  PROGRESS_WIDTH,
+  Progress,
   ProgressRing,
-  type ProgressRingTone,
+  type ProgressTone,
   Separator,
-  Stack,
-  Tooltip,
   useMinute,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useId, useRef, useState } from "react";
+import { useRef } from "react";
 import type { Actor } from "../actor-model.js";
 import type { AgentSpender } from "./agent-box.js";
 import {
   CONTEXT_LEVEL,
-  CONTEXT_PART,
   type ContextLevel,
-  type ContextPart,
   contextHint,
   contextLevel,
   contextRows,
   contextStats,
-  rowCount,
-  rowWidth,
 } from "./agent-context-model.js";
 import { PayerLimits, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 
@@ -54,17 +46,10 @@ export interface AgentSpending extends Omit<AgentUsageRead, "context"> {
 }
 
 const LEVEL_TONE = {
-  [CONTEXT_LEVEL.ROOM]: PROGRESS_RING_TONE.MUTED,
-  [CONTEXT_LEVEL.NEAR]: PROGRESS_RING_TONE.ATTENTION,
-  [CONTEXT_LEVEL.OVER]: PROGRESS_RING_TONE.DANGER,
-} as const satisfies Record<ContextLevel, ProgressRingTone>;
-
-const PART_GROUND = {
-  [CONTEXT_PART.SYSTEM_PROMPT]: "bg-chart-2",
-  [CONTEXT_PART.TOOL_DEFINITIONS]: "bg-chart-1",
-  [CONTEXT_PART.BRIEF]: "bg-chart-3",
-  [CONTEXT_PART.CONVERSATION]: "bg-muted-foreground",
-} as const satisfies Record<ContextPart, string>;
+  [CONTEXT_LEVEL.ROOM]: PROGRESS_TONE.MUTED,
+  [CONTEXT_LEVEL.NEAR]: PROGRESS_TONE.ATTENTION,
+  [CONTEXT_LEVEL.OVER]: PROGRESS_TONE.DANGER,
+} as const satisfies Record<ContextLevel, ProgressTone>;
 
 export function ContextRingIcon({ context }: { context: AgentContext }): React.JSX.Element {
   return <ProgressRing share={contextShare(context)} tone={LEVEL_TONE[contextLevel(context)]} />;
@@ -80,7 +65,6 @@ function ContextBody({
   spending: AgentSpending;
 }): React.JSX.Element {
   const now = useMinute();
-  const rows = contextRows(context, brief);
   const { usage, payer, payerSubscriptionId, spender, owner } = spending;
 
   const paying = payingOf({
@@ -94,7 +78,7 @@ function ContextBody({
   const paid = agentPayerParts(paying.payer, spender?.provider, usage?.costUsd, paidFrom?.words);
 
   return (
-    <>
+    <div className="flex min-h-0 w-popover-regular max-w-(--available-width) flex-col gap-block-gap overflow-y-auto overscroll-contain p-card-inset-snug text-caption">
       {paid === undefined ? null : (
         <>
           <PayerLimits
@@ -110,31 +94,19 @@ function ContextBody({
         <span className="font-ui-semibold">{contextFullLine(context)}</span>
         <span className="text-muted-foreground">{contextTotalLine(context)}</span>
       </p>
-      <div
-        className="flex h-1.5 gap-list-gap overflow-hidden rounded-ui-full bg-fill-strong"
-        aria-hidden="true"
-      >
-        {rows.map((row) => (
-          <span
-            key={row.part}
-            className={`flex-none ${PART_GROUND[row.part]}`}
-            data-part={row.part}
-            style={{ width: `${rowWidth(row, context)}%` }}
-          />
+      <Progress
+        value={contextShare(context) * 100}
+        tone={LEVEL_TONE[contextLevel(context)]}
+        width={PROGRESS_WIDTH.FILL}
+        label="Context used"
+      />
+      <Facts>
+        {contextRows(context, brief).map((row) => (
+          <Fact key={row.label} label={row.label}>
+            {row.value}
+          </Fact>
         ))}
-      </div>
-      <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ITEM}>
-        {rows.map((row) => (
-          <li key={row.part} className="flex items-center gap-icon-gap" data-part={row.part}>
-            <span
-              className={`size-ui-8 flex-none rounded-ui-6 ${PART_GROUND[row.part]}`}
-              aria-hidden="true"
-            />
-            <span className="m-0 min-w-0 flex-1 text-muted-foreground">{row.label}</span>
-            <span className="m-0 tabular-nums">{rowCount(row)}</span>
-          </li>
-        ))}
-      </Stack>
+      </Facts>
       <Facts ruled>
         {contextStats(context, now).map((stat) => (
           <Fact key={stat.label} label={stat.label}>
@@ -153,99 +125,60 @@ function ContextBody({
           </Fact>
         </Facts>
       )}
-    </>
+    </div>
   );
 }
 
-function ContextPopover({
-  open,
-  id,
-  context,
-  brief,
-  spending,
-  onClose,
-  onLeave,
-}: {
-  open: boolean;
-  id: string;
-  context: AgentContext;
-  brief: AgentBrief | undefined;
-  spending: AgentSpending;
-  onClose: () => void;
-  onLeave: (left: EventTarget | null) => void;
-}): React.JSX.Element {
-  usePlanUsageReread(open);
+function shownPress(root: HTMLElement | null): HTMLElement | null {
+  const actions = root?.closest<HTMLElement>(".message-box-actions");
 
-  return (
-    <PopoverPanel
-      open={open}
-      id={id}
-      title={USAGE_WORDS.USAGE}
-      replayUnmasked
-      closeLabel="Close"
-      onDismiss={onClose}
-      onLeave={onLeave}
-    >
-      <ContextBody context={context} brief={brief} spending={spending} />
-    </PopoverPanel>
+  const presses = actions?.querySelectorAll<HTMLElement>(
+    ".agent-context-button button, .message-box-more button",
   );
+
+  return [...(presses ?? [])].find((press) => press.getClientRects().length > 0) ?? null;
 }
 
 export function AgentContextRing({
   context,
   brief,
   spending,
-  open: heldOpen,
+  open,
   onOpenChange,
 }: {
   context: AgentContext | undefined;
   brief: AgentBrief | undefined;
   spending: AgentSpending;
-  open?: boolean | undefined;
-  onOpenChange?: ((open: boolean) => void) | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }): React.JSX.Element | null {
-  const [ownOpen, setOwnOpen] = useState(false);
-  const open = heldOpen ?? ownOpen;
-  const setOpen = onOpenChange ?? setOwnOpen;
-  const popoverId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  usePlanUsageReread(open);
 
   if (context === undefined) return null;
 
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-
   return (
-    <div className="agent-context relative flex min-w-0" ref={root}>
-      <span className="agent-context-button flex" data-level={contextLevel(context)}>
-        <Tooltip label={contextHint(context)}>
-          <IconButton
-            ref={trigger}
-            icon={<ContextRingIcon context={context} />}
-            label={USAGE_WORDS.USAGE}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-controls={open ? popoverId : undefined}
-            onClick={() => setOpen(!open)}
-          />
-        </Tooltip>
-      </span>
-      <AnchoredPopover open={open} align={POPOVER_ALIGN.END}>
-        <ContextPopover
+    <div className="agent-context flex min-w-0" ref={root}>
+      <span className="agent-context-button flex">
+        <HoverPopover
+          title={USAGE_WORDS.USAGE}
+          trigger={
+            <IconButton
+              icon={<ContextRingIcon context={context} />}
+              label={USAGE_WORDS.USAGE}
+              aria-description={contextHint(context)}
+            />
+          }
           open={open}
-          id={popoverId}
-          context={context}
-          brief={brief}
-          spending={spending}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        />
-      </AnchoredPopover>
+          onOpenChange={onOpenChange}
+          anchor={root}
+          side="top"
+          align="end"
+          finalFocus={() => shownPress(root.current)}
+        >
+          <ContextBody context={context} brief={brief} spending={spending} />
+        </HoverPopover>
+      </span>
     </div>
   );
 }

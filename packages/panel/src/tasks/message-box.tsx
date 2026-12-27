@@ -163,7 +163,6 @@ export interface MessageBoxControl<Uploaded extends UploadedAttachment = never> 
   readonly note: { readonly note: ComposerNote; readonly cut: boolean } | undefined;
   readonly quiet: () => void;
   readonly folds: (below: FoldWidth) => boolean;
-  readonly handBack: (set: (open: boolean) => void) => (open: boolean) => void;
   readonly take: (drop: HandedDrop) => boolean;
   readonly takes: boolean;
   readonly [DRAWN]: Drawn<Uploaded>;
@@ -580,20 +579,6 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
 
   const fold = useFootFold(frame);
 
-  const handBack = (set: (open: boolean) => void) => (open: boolean) => {
-    const more = frame.current?.querySelector<HTMLElement>(".message-box-more") ?? null;
-    const press = more?.querySelector<HTMLElement>("button") ?? null;
-
-    const returning =
-      !open && (document.activeElement?.closest(".ui-anchored-popover") ?? null) !== null;
-
-    set(open);
-
-    if (returning && more !== null && press !== null && getComputedStyle(more).display !== "none") {
-      queueMicrotask(() => press.focus());
-    }
-  };
-
   return {
     editor,
     room,
@@ -604,7 +589,6 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     note: ownNote(said, bundle.isError, () => void bundle.refetch()),
     quiet: () => setSaid(undefined),
     folds: (below) => fold !== undefined && fold <= below,
-    handBack,
     take,
     takes,
     [DRAWN]: {
