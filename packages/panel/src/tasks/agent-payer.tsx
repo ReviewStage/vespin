@@ -5,6 +5,7 @@ import {
   type PayerMark,
   type PayerParts,
   payerPlanOf,
+  payerWords,
   planWordsOf,
 } from "@repo/features/agent-payer-model";
 import { AGENT_PAYER, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
@@ -28,8 +29,6 @@ import { useOpenLink } from "./use-open-link.js";
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 const MANAGE_USAGE = "Manage usage";
-
-const YOUR = "Your";
 
 function ManageUsageLink(): React.JSX.Element {
   const openLink = useOpenLink();
@@ -63,9 +62,7 @@ function PayerWords({
   parts: PayerParts;
   owner: Actor | undefined;
 }): React.JSX.Element {
-  if (!parts.owned) return <>{parts.words}</>;
-
-  if (owner === undefined) return <>{`${YOUR} ${parts.words}`}</>;
+  if (!parts.owned || owner === undefined) return <>{payerWords(parts)}</>;
 
   return (
     <ActorLine>

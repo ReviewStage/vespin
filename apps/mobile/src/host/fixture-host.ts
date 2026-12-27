@@ -71,6 +71,7 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureManagerPlan,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -645,15 +646,22 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
   return { ...held.network, updateNeeded: true };
 }
 
+const MANAGER_PLAN = fixtureManagerPlan(Date.now());
+
 function stagedKeys(
   held: AppStateSnapshot,
-  resetCredits: boolean,
+  { resetCredits, setupOwed }: { readonly resetCredits: boolean; readonly setupOwed: boolean },
 ): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined) return keys;
-  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
+
+  const subscriptions = [
+    ...(setupOwed ? [] : [MANAGER_PLAN]),
+    ...(resetCredits ? [fixtureResetPlan(Date.now())] : []),
+  ];
+
   const kept = keys[accountId] ?? {};
 
   return {
@@ -1061,7 +1069,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, {
+      resetCredits: RESET_CREDITS.has(state),
+      setupOwed: SETUP_OWED.has(state),
+    }),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
