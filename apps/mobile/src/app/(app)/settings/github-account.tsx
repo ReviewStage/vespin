@@ -11,6 +11,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
+  CHOICE_MARK,
   ConfirmAsk,
   EmptyState,
   GLYPH,
@@ -148,6 +149,11 @@ function AccountPage({
                   key={fullName}
                   label={repositoryNames(fullName).name}
                   symbol={GLYPH.REPOSITORY}
+                  lead={{
+                    kind: CHOICE_MARK.REPOSITORY,
+                    repository: fullName,
+                    picture: undefined,
+                  }}
                   acts={
                     removable && onRemove !== undefined
                       ? [
