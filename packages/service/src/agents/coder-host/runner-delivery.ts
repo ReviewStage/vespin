@@ -1,4 +1,4 @@
-import { INPUT_LINE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { INPUT_LINE } from "@repo/agent-runner/protocol";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
@@ -144,7 +144,7 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
     const found = yield* ctx.machine.findPlace(ctx.userId, sessionId);
 
     const checkPickup =
-      ctx.harness.harness === RUNNER_HARNESS.GEMINI && agent.machine === AGENT_MACHINE.VERCEL;
+      HARNESS_SPEC[ctx.harness.harness].checksPickup && agent.machine === AGENT_MACHINE.VERCEL;
 
     if (Option.isNone(found)) {
       const opened = yield* openedForWaiting(ctx, sessionId, agent);

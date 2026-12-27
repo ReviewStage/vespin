@@ -191,9 +191,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   return {
     harness: RUNNER_HARNESS.GEMINI,
-    sessionsOnDisk: true,
-    sessionsInPlace: true,
-    cutsSession: false,
     launch,
     config,
     ahead,

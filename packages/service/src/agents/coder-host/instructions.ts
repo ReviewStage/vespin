@@ -1,5 +1,5 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
-import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { Harness } from "@repo/agent-runner/protocol";
 import { type AgentRepositoryEntry, besideOwn } from "@repo/database/models/agent-repositories";
 import { type Agent, agentBriefOf, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
@@ -13,6 +13,7 @@ import {
 } from "@repo/features/agent-wire";
 import { deviceAgentRepositoryPath } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
@@ -450,7 +451,7 @@ interface CoderInstructionsInput {
   readonly authorship?: CommitAuthorship | undefined;
   readonly startBranch?: string | null;
   readonly memberToken?: boolean;
-  readonly harness?: Harness;
+  readonly harness: Harness;
   readonly machine?: CoderMachine;
   readonly extras?: readonly PlacedRepository[];
   readonly across?: string | null | undefined;
@@ -469,7 +470,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     authorship,
     startBranch = null,
     memberToken = false,
-    harness = RUNNER_HARNESS.CLAUDE_CODE,
+    harness,
     machine = SANDBOX_MACHINE,
     extras = [],
     across,
@@ -485,7 +486,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
-  const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
+  const shell = HARNESS_SPEC[harness].shell;
   const at = machine.local ? "at the head of" : "on";
   const branch = startBranch === null ? "" : ` ${at} \`${startBranch}\``;
 
