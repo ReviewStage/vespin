@@ -81,18 +81,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - slice: service 1/6
-            task: test:vitest --filter=@repo/service -- --shard=1/6
-          - slice: service 2/6
-            task: test:vitest --filter=@repo/service -- --shard=2/6
-          - slice: service 3/6
-            task: test:vitest --filter=@repo/service -- --shard=3/6
-          - slice: service 4/6
-            task: test:vitest --filter=@repo/service -- --shard=4/6
-          - slice: service 5/6
-            task: test:vitest --filter=@repo/service -- --shard=5/6
-          - slice: service 6/6
-            task: test:vitest --filter=@repo/service -- --shard=6/6
+          - slice: service 1/10
+            task: test:vitest --filter=@repo/service -- --shard=1/10
+          - slice: service 2/10
+            task: test:vitest --filter=@repo/service -- --shard=2/10
+          - slice: service 3/10
+            task: test:vitest --filter=@repo/service -- --shard=3/10
+          - slice: service 4/10
+            task: test:vitest --filter=@repo/service -- --shard=4/10
+          - slice: service 5/10
+            task: test:vitest --filter=@repo/service -- --shard=5/10
+          - slice: service 6/10
+            task: test:vitest --filter=@repo/service -- --shard=6/10
+          - slice: service 7/10
+            task: test:vitest --filter=@repo/service -- --shard=7/10
+          - slice: service 8/10
+            task: test:vitest --filter=@repo/service -- --shard=8/10
+          - slice: service 9/10
+            task: test:vitest --filter=@repo/service -- --shard=9/10
+          - slice: service 10/10
+            task: test:vitest --filter=@repo/service -- --shard=10/10
           - slice: panel 1/2
             task: test:vitest --filter=@repo/panel -- --shard=1/2
           - slice: panel 2/2
