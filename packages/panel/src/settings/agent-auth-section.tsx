@@ -2050,7 +2050,7 @@ function workspaceKeysCaption(workspace: Workspace, manages: boolean): string {
   const shared = `Shared with everyone in ${workspace.name}`;
 
   return manages
-    ? `${shared}. Used by coding agents, and by Managers switched to workspace keys.`
+    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
     : `${shared}. Managed by workspace admins.`;
 }
 
