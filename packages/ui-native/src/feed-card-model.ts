@@ -1,3 +1,4 @@
+import { rowsDrawn } from "@repo/features/new-above-model";
 import {
   cardNewFrom,
   type NewLine,
@@ -38,7 +39,7 @@ function landedAfter<Row extends KeyedRow>(kept: readonly Row[], next: readonly 
   return rows;
 }
 
-export function rowsHoldingField<Row extends KeyedRow>(
+function rowsHoldingField<Row extends KeyedRow>(
   drawn: readonly Row[],
   next: readonly Row[],
   holding: string | undefined,
@@ -55,6 +56,15 @@ export function rowsHoldingField<Row extends KeyedRow>(
   });
 
   return landedAfter(kept, next);
+}
+
+export function feedRowsDrawn<Row extends KeyedRow>({
+  holding,
+  ...rows
+}: Parameters<typeof rowsDrawn<Row>>[0] & {
+  readonly holding: string | undefined;
+}): readonly Row[] {
+  return rowsHoldingField(rows.drawn, rowsDrawn(rows), holding);
 }
 
 export interface FeedCardSlice<Reply extends ShownReply> {
