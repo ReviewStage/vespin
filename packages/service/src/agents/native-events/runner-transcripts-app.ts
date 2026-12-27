@@ -37,6 +37,11 @@ import {
   restoredSessionEntries,
   writtenSessionEntries,
 } from "../../storage/session-entry-blobs.js";
+import {
+  sessionFileKept,
+  sessionFileRead,
+  sessionFileUpload,
+} from "../../storage/session-files.js";
 import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
@@ -105,6 +110,13 @@ const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
 
       return { subkeys } satisfies RunnerTranscriptSubkeys;
     }
+
+    case RUNNER_TRANSCRIPTS.CALL.READ_FILE:
+      return yield* sessionFileRead({ userId, conversationId, key: call.key });
+    case RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE:
+      return yield* sessionFileUpload({ userId, conversationId, key: call.key });
+    case RUNNER_TRANSCRIPTS.CALL.KEEP_FILE:
+      return yield* sessionFileKept({ userId, conversationId, key: call.key }, call.fileId);
   }
 });
 

@@ -1,20 +1,29 @@
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { WireValue } from "@repo/wire";
-import { Effect, Redacted, Schema } from "effect";
+import { Duration, Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import {
   RUNNER_TRANSCRIPTS,
   type RunnerTranscriptCall,
+  RunnerTranscriptFileSchema,
+  RunnerTranscriptKeptSchema,
   RunnerTranscriptPageSchema,
   RunnerTranscriptSessionsSchema,
   RunnerTranscriptSubkeysSchema,
+  RunnerTranscriptUploadSchema,
 } from "./protocol.js";
 import { SERVICE_BACKOFF, START_READ_RETRIES, transientStatus } from "./service-retry.js";
+import { gzippedLines, readSessionFile } from "./session-file.js";
 
 const TRANSCRIPT_TIMEOUT_MS = 90_000;
+
+const FILES_KEPT_WITHIN = Duration.seconds(30);
 
 const decodePage = Schema.decodeUnknownSync(RunnerTranscriptPageSchema);
 const decodeSessions = Schema.decodeUnknownSync(RunnerTranscriptSessionsSchema);
 const decodeSubkeys = Schema.decodeUnknownSync(RunnerTranscriptSubkeysSchema);
+const decodeFile = Schema.decodeUnknownSync(RunnerTranscriptFileSchema);
+const decodeUpload = Schema.decodeUnknownSync(RunnerTranscriptUploadSchema);
+const decodeKept = Schema.decodeUnknownSync(RunnerTranscriptKeptSchema);
 
 class TranscriptRefused extends Error {
   constructor(readonly status: number) {
@@ -28,12 +37,49 @@ function keyOf(key: SessionKey): SessionKey {
   return subpath === undefined ? { projectKey, sessionId } : { projectKey, sessionId, subpath };
 }
 
+interface SessionFile {
+  readonly key: SessionKey;
+  gzip: Buffer[] | undefined;
+  unkept: boolean;
+  appends: number;
+}
+
+export interface TranscriptStore
+  extends Required<
+    Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">
+  > {
+  readonly keepFiles: () => Promise<void>;
+}
+
+export const sessionFilesKept = (store: Pick<TranscriptStore, "keepFiles">) =>
+  Effect.tryPromise(() => store.keepFiles()).pipe(
+    Effect.timeout(FILES_KEPT_WITHIN),
+    Effect.catch(() => Effect.logWarning("agent-runner: a session's file was not uploaded")),
+  );
+
 export function transcriptStore(
   url: string,
   bearer: Redacted.Redacted,
   traceHeaders: Readonly<Record<string, string>>,
   options: { readonly fromLatestCompaction?: boolean } = {},
-): Required<Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">> {
+): TranscriptStore {
+  const files = new Map<string, SessionFile>();
+  const appending = Semaphore.makeUnsafe(1);
+  const keeping = Semaphore.makeUnsafe(1);
+
+  const alone = <A>(turns: Semaphore.Semaphore, run: () => Promise<A>): Promise<A> =>
+    Effect.runPromise(
+      turns.withPermit(Effect.tryPromise({ try: run, catch: (failure) => failure })),
+    );
+
+  const fileOf = (key: SessionKey): SessionFile => {
+    const name = JSON.stringify([key.projectKey, key.sessionId, key.subpath]);
+    const held = files.get(name) ?? { key: keyOf(key), gzip: undefined, unkept: false, appends: 0 };
+    files.set(name, held);
+
+    return held;
+  };
+
   const post = async (
     call: RunnerTranscriptCall,
     signal = AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS),
@@ -71,42 +117,146 @@ export function transcriptStore(
     );
   };
 
-  return {
-    append: async (key, entries) => {
-      await post({ call: RUNNER_TRANSCRIPTS.CALL.APPEND, key: keyOf(key), entries });
-    },
-    load: async (key) => {
-      const entries: SessionStoreEntry[] = [];
+  const loadPages = async (
+    key: SessionKey,
+    fromLatestCompaction: boolean,
+    take: (entries: SessionStoreEntry[]) => Promise<void> | void,
+  ): Promise<void> => {
+    let after: number | null = null;
 
+    do {
+      const page = decodePage(
+        await read({
+          call: RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE,
+          key: keyOf(key),
+          after,
+          ...(fromLatestCompaction ? { fromLatestCompaction } : undefined),
+        }),
+      );
+
+      // SAFETY: each entry is one the SDK appended through this store, carried back unchanged.
+      await take(page.entries.map((entry) => entry as SessionStoreEntry));
+
+      if (page.next !== null && after !== null && page.next <= after) {
+        throw new Error("The transcript store answered a page that did not move on");
+      }
+
+      after = page.next;
+    } while (after !== null);
+  };
+
+  const downloaded = async (key: SessionKey, url: string, fromLatestCompaction: boolean) => {
+    const response = await fetch(url, { signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS) });
+
+    if (!response.ok) throw new TranscriptRefused(response.status);
+    const gzip = Buffer.from(await response.arrayBuffer());
+    const entries = await readSessionFile(gzip, { fromLatestCompaction });
+    fileOf(key).gzip = [gzip];
+
+    return entries;
+  };
+
+  const wholeFile = async (file: SessionFile): Promise<Buffer[]> => {
+    const gzip: Buffer[] = [];
+    await loadPages(file.key, false, async (entries) => {
+      if (entries.length > 0) gzip.push(await gzippedLines(entries));
+    });
+
+    return gzip;
+  };
+
+  const keepFile = async (file: SessionFile): Promise<void> => {
+    const { appends } = file;
+    const whole = file.gzip ?? (await wholeFile(file));
+
+    const { upload, body } = await alone(appending, async () => {
+      if (file.appends !== appends) return { upload: null, body: undefined };
+      file.gzip = whole;
+
+      const answer = decodeUpload(
+        await post({ call: RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE, key: file.key }),
+      );
+
+      file.unkept = false;
+
+      return { upload: answer.upload, body: Buffer.concat(whole) };
+    });
+
+    if (upload === null) return;
+
+    try {
+      const put = await fetch(upload.url, {
+        method: "PUT",
+        headers: upload.headers,
+        body,
+        signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS),
+      });
+
+      if (!put.ok) throw new TranscriptRefused(put.status);
+
+      const { kept } = decodeKept(
+        await post({
+          call: RUNNER_TRANSCRIPTS.CALL.KEEP_FILE,
+          key: file.key,
+          fileId: upload.fileId,
+        }),
+      );
+
+      if (!kept) throw new Error("The transcript store did not keep an uploaded session file");
+    } catch (failure) {
+      file.unkept = true;
+      throw failure;
+    }
+  };
+
+  return {
+    append: (key, entries) =>
+      alone(appending, async () => {
+        const file = fileOf(key);
+
+        try {
+          await post({ call: RUNNER_TRANSCRIPTS.CALL.APPEND, key: keyOf(key), entries });
+          file.gzip?.push(await gzippedLines(entries));
+        } catch (failure) {
+          file.gzip = undefined;
+          throw failure;
+        } finally {
+          file.unkept = true;
+          file.appends += 1;
+        }
+      }),
+    load: async (key) => {
       const fromLatestCompaction =
         options.fromLatestCompaction === true && key.subpath === undefined;
 
-      let after: number | null = null;
+      const { url: fileUrl } = decodeFile(
+        await read({ call: RUNNER_TRANSCRIPTS.CALL.READ_FILE, key: keyOf(key) }),
+      );
 
-      do {
-        const page = decodePage(
-          await read({
-            call: RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE,
-            key: keyOf(key),
-            after,
-            ...(fromLatestCompaction ? { fromLatestCompaction } : undefined),
-          }),
+      if (fileUrl !== null) {
+        const held = await Effect.runPromise(
+          Effect.tryPromise(() => downloaded(key, fileUrl, fromLatestCompaction)).pipe(
+            Effect.tapError(() => Effect.logWarning("agent-runner: a session's file was not read")),
+            Effect.option,
+          ),
         );
 
-        for (const entry of page.entries) {
-          // SAFETY: each entry is one the SDK appended through this store, carried back unchanged.
-          entries.push(entry as SessionStoreEntry);
-        }
+        if (Option.isSome(held)) return held.value;
+      }
 
-        if (page.next !== null && after !== null && page.next <= after) {
-          throw new Error("The transcript store answered a page that did not move on");
-        }
-
-        after = page.next;
-      } while (after !== null);
+      const entries: SessionStoreEntry[] = [];
+      await loadPages(key, fromLatestCompaction, (page) => {
+        for (const entry of page) entries.push(entry);
+      });
 
       return entries.length > 0 ? entries : null;
     },
+    keepFiles: () =>
+      alone(keeping, async () => {
+        for (const file of files.values()) {
+          if (file.unkept) await keepFile(file);
+        }
+      }),
     listSessions: async (projectKey) => {
       const answer = decodeSessions(
         await post({ call: RUNNER_TRANSCRIPTS.CALL.LIST_SESSIONS, projectKey }),
@@ -116,6 +266,13 @@ export function transcriptStore(
     },
     delete: async (key) => {
       await post({ call: RUNNER_TRANSCRIPTS.CALL.DELETE, key: keyOf(key) });
+
+      for (const [name, file] of files) {
+        const { projectKey, sessionId, subpath } = file.key;
+        const within = projectKey === key.projectKey && sessionId === key.sessionId;
+
+        if (within && (key.subpath === undefined || key.subpath === subpath)) files.delete(name);
+      }
     },
     listSubkeys: async (key) => {
       const answer = decodeSubkeys(

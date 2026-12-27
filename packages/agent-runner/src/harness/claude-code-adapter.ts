@@ -91,7 +91,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
-import { transcriptStore } from "../transcripts.js";
+import { sessionFilesKept, transcriptStore } from "../transcripts.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -388,6 +388,7 @@ function userMessage(uuid: UUID, content: MessageContent, turnRunning: boolean):
 interface Launch {
   readonly session: ClaudeCodeSession;
   readonly annotate: (message: SDKMessage) => Annotated<SDKMessage>;
+  readonly fileKept: Effect.Effect<void>;
   readonly prompts: Queue.Queue<SDKUserMessage, Cause.Done>;
   readonly sink: Pick<EventSink, "emit">;
   readonly approvals: Approvals;
@@ -653,6 +654,7 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   yield* launch.sink.emit(annotated.message);
 
   if (message.type !== SDK_MESSAGE.RESULT) return;
+  yield* Effect.forkScoped(launch.fileKept);
   const inFlight = MutableRef.getAndSet(launch.inFlight, undefined);
 
   if (yield* Ref.get(launch.stopping)) {
@@ -952,6 +954,7 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const launch: Launch = {
     session,
     annotate: memoryWatch.annotate,
+    fileKept: store === undefined ? Effect.void : sessionFilesKept(store),
     prompts,
     sink,
     approvals,
@@ -1010,6 +1013,7 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
     session.close();
     yield* Fiber.interrupt(posting);
+    yield* launch.fileKept;
     const failure = yield* Ref.get(launch.failure);
     const files = yield* turnFilesOf(launch);
     yield* Queue.end(events);

@@ -242,8 +242,11 @@ function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
       appended.push({ key: call.key, entries: call.entries });
     }
 
-    const answer =
-      call.call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE ? { entries: held, next: null } : {};
+    const answer = {
+      ...(call.call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE && { entries: held, next: null }),
+      ...(call.call === RUNNER_TRANSCRIPTS.CALL.READ_FILE && { url: null }),
+      ...(call.call === RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE && { upload: null }),
+    };
 
     return new Response(JSON.stringify(answer));
   });

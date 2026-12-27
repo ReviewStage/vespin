@@ -1006,12 +1006,12 @@ it.effect.each(RESUMES)(
 
       const loads = vi
         .spyOn(globalThis, "fetch")
-        .mockImplementation(async () => Response.json({ entries: [], next: null }));
+        .mockImplementation(async () => Response.json({ url: null, entries: [], next: null }));
 
       yield* Effect.promise(async () =>
         cli.options?.sessionStore?.load({ projectKey: "p", sessionId: CONFIG.resume ?? "" }),
       );
-      const [, init] = loads.mock.calls[0] ?? [];
+      const [, init] = loads.mock.calls.at(-1) ?? [];
       vi.restoreAllMocks();
 
       assert.equal(JSON.parse(String(init?.body)).fromLatestCompaction, fromLatestCompaction);

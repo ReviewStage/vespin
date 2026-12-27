@@ -4,7 +4,13 @@ import type {
   SessionCronSummary,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@cursor/sdk";
-import { type Harness, RUNNER_HARNESS, UUID_PATTERN, type WireValue } from "@repo/wire";
+import {
+  type Harness,
+  RUNNER_HARNESS,
+  UUID_PATTERN,
+  type WireValue,
+  wireUuidSchema,
+} from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
 import type { CodexErrorInfo, ServerNotification } from "./codex-protocol/index.js";
@@ -289,7 +295,11 @@ export const RUNNER_TRANSCRIPTS = {
     LIST_SESSIONS: "listSessions",
     DELETE: "delete",
     LIST_SUBKEYS: "listSubkeys",
+    READ_FILE: "readFile",
+    UPLOAD_FILE: "uploadFile",
+    KEEP_FILE: "keepFile",
   },
+  FILE_TYPE: "application/gzip",
   CODEX_PROJECT: "codex",
   CURSOR_PROJECT: "cursor",
 } as const;
@@ -359,6 +369,19 @@ export const RunnerTranscriptCallSchema = Schema.Union([
     call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.LIST_SUBKEYS),
     key: Schema.Struct({ projectKey: Schema.String, sessionId: Schema.String }),
   }),
+  Schema.Struct({
+    call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.READ_FILE),
+    key: TranscriptKeySchema,
+  }),
+  Schema.Struct({
+    call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE),
+    key: TranscriptKeySchema,
+  }),
+  Schema.Struct({
+    call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.KEEP_FILE),
+    key: TranscriptKeySchema,
+    fileId: wireUuidSchema,
+  }),
 ]);
 
 export type RunnerTranscriptCall = typeof RunnerTranscriptCallSchema.Type;
@@ -387,6 +410,26 @@ export const RunnerTranscriptSubkeysSchema = Schema.Struct({
 });
 
 export type RunnerTranscriptSubkeys = typeof RunnerTranscriptSubkeysSchema.Type;
+
+export const RunnerTranscriptFileSchema = Schema.Struct({ url: Schema.NullOr(Schema.String) });
+
+export type RunnerTranscriptFile = typeof RunnerTranscriptFileSchema.Type;
+
+export const RunnerTranscriptUploadSchema = Schema.Struct({
+  upload: Schema.NullOr(
+    Schema.Struct({
+      fileId: Schema.String,
+      url: Schema.String,
+      headers: Schema.Record(Schema.String, Schema.String),
+    }),
+  ),
+});
+
+export type RunnerTranscriptUpload = typeof RunnerTranscriptUploadSchema.Type;
+
+export const RunnerTranscriptKeptSchema = Schema.Struct({ kept: Schema.Boolean });
+
+export type RunnerTranscriptKept = typeof RunnerTranscriptKeptSchema.Type;
 
 export const IMAGE_MEDIA_TYPE = {
   PNG: "image/png",

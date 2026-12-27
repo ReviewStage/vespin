@@ -1,5 +1,10 @@
 import { RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
 import {
+  conversationUuidOf,
+  isCompaction,
+  preservedOf,
+} from "@repo/agent-runner/session-compaction";
+import {
   and,
   asc,
   desc,
@@ -9,16 +14,16 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
   max,
-  min,
+  ne,
   sql,
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema, type Statement } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import type { ScopedDatabase } from "../core/scoped-db.js";
+import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import {
   claudeBrokenSessions,
   claudeSessionBlob,
@@ -55,30 +60,6 @@ function projectKeysFor(projectKey: string): readonly string[] {
     ? CLOUD_PROJECT_KEYS
     : [projectKey];
 }
-
-const CONVERSATION_TYPES: ReadonlySet<unknown> = new Set([
-  "user",
-  "assistant",
-  "system",
-  "attachment",
-]);
-
-const COMPACTION = { TYPE: "system", SUBTYPE: "compact_boundary" } as const;
-
-const CompactionSchema = Schema.Struct({
-  compactMetadata: Schema.optionalKey(
-    Schema.Struct({
-      preservedMessages: Schema.optionalKey(Schema.Struct({ uuids: Schema.Array(Schema.String) })),
-      preservedSegment: Schema.optionalKey(
-        Schema.Struct({ headUuid: Schema.String, tailUuid: Schema.String }),
-      ),
-    }),
-  ),
-});
-
-const decodeCompaction = Schema.decodeUnknownOption(CompactionSchema);
-
-const decodeUuid = Schema.decodeUnknownOption(Schema.Struct({ uuid: Schema.String }));
 
 interface ResumeMarks {
   readonly resumeRole: ResumeRole;
@@ -594,33 +575,18 @@ function opensTranscript(projectKey: string, subpath: string | null, entry: Sess
   return subpath === null && entry.type === "user" && entry.parentUuid === null;
 }
 
-function isCompaction(entry: SessionEntry): boolean {
-  return entry.type === COMPACTION.TYPE && entry.subtype === COMPACTION.SUBTYPE;
-}
-
 function resumeMarks(projectKey: string, entry: SessionEntry): ResumeMarks {
   const claudeCode = projectKey !== CODEX_PROJECT && projectKey !== CURSOR_PROJECT;
-  const uuid = Option.map(decodeUuid(entry), (read) => read.uuid);
+  const uuid = conversationUuidOf(entry);
 
-  if (!claudeCode || !CONVERSATION_TYPES.has(entry.type) || Option.isNone(uuid)) {
+  if (!claudeCode || uuid === undefined) {
     return { resumeRole: RESUME_ROLE.OTHER, entryUuid: null };
   }
 
   return {
     resumeRole: isCompaction(entry) ? RESUME_ROLE.COMPACTION : RESUME_ROLE.CONVERSATION,
-    entryUuid: uuid.value,
+    entryUuid: uuid,
   };
-}
-
-function preservedOf(entry: SessionEntry): Option.Option<readonly string[]> {
-  return Option.map(decodeCompaction(entry), ({ compactMetadata }) => {
-    const listed = compactMetadata?.preservedMessages;
-    const segment = compactMetadata?.preservedSegment;
-
-    if (listed !== undefined) return [...new Set(listed.uuids)];
-
-    return segment === undefined ? [] : [...new Set([segment.headUuid, segment.tailUuid])];
-  });
 }
 
 function resolvedCompactions(
@@ -630,9 +596,9 @@ function resolvedCompactions(
   const compactions = new Map<string, SessionEntry>();
 
   for (const entry of entries) {
-    const uuid = decodeUuid(entry);
+    const uuid = conversationUuidOf(entry);
 
-    if (isCompaction(entry) && Option.isSome(uuid)) compactions.set(uuid.value.uuid, entry);
+    if (isCompaction(entry) && uuid !== undefined) compactions.set(uuid, entry);
   }
 
   return Effect.forEach(
@@ -769,7 +735,9 @@ export function deleteSessionEntries(
   conversationId: string,
   key: SessionEntryKey,
 ): EntryEffect<void> {
-  return deletingAttachments(deleteEntries(keyFields(userId, conversationId, key)));
+  const fields = keyFields(userId, conversationId, key);
+
+  return deletingAttachments(Effect.andThen(deleteEntries(fields), releaseSession(fields)));
 }
 
 export function listSessionEntrySubkeys(
@@ -841,6 +809,7 @@ function clearedCopy(conversationId: string): EntryEffect<void> {
   return Effect.gen(function* () {
     const rows = SESSION_COPY_ROWS;
     let deleted = rows;
+    yield* deletingAttachments(releaseConversationSessionFiles([conversationId]));
 
     while (deleted >= rows) {
       deleted = (yield* deletingAttachments(deleteCopiedBatch({ conversationId, rows }))).length;
@@ -910,37 +879,212 @@ export function holdSessionBlobKeys(keys: readonly string[], heldAt: Date): Entr
   );
 }
 
-const releaseUnnamedBlobs = SqlSchema.findAll({
-  Request: Schema.Struct({ before: Schema.Date }),
-  Result: Schema.Struct({ key: Schema.String }),
-  execute: ({ before }) =>
-    Effect.flatMap(
-      SqlClient.SqlClient,
-      (client) => client`
-        with released as (
-          delete from claude_session_blob
-            where refs = 0 and created_at < ${before}
-            returning key
-        )
-        insert into attachment_blob_tombstone (key)
-          select key from released
-          on conflict (key) do nothing
-          returning key`,
+export interface SessionFileTarget {
+  readonly userId: string;
+  readonly conversationId: string;
+  readonly key: SessionEntryKey;
+}
+
+const ofSession = (key: {
+  readonly conversationId: string;
+  readonly projectKey: string;
+  readonly sessionId: string;
+}) =>
+  and(
+    eq(claudeSessionBlob.conversationId, key.conversationId),
+    eq(claudeSessionBlob.projectKey, canonicalProjectKey(key.projectKey)),
+    eq(claudeSessionBlob.sessionId, key.sessionId),
+  );
+
+const ofSubpath = (subpath: string | null) =>
+  subpath === null ? isNull(claudeSessionBlob.subpath) : eq(claudeSessionBlob.subpath, subpath);
+
+const releaseSession = SqlSchema.void({
+  Request: Schema.Struct(KeyFields),
+  execute: ({ userId, subpath, ...key }) =>
+    Database.use((db) =>
+      db
+        .update(claudeSessionBlob)
+        .set({ conversationId: null })
+        .where(
+          and(
+            ofSession(key),
+            subpath === null ? undefined : eq(claudeSessionBlob.subpath, subpath),
+            sql`exists (select 1 from ${conversations} where ${ownConversation(userId, key.conversationId)})`,
+          ),
+        ),
     ),
 });
 
-export function releaseUnnamedSessionBlobs(before: Date): EntryEffect<number> {
-  return Effect.map(releaseUnnamedBlobs({ before }), (rows) => rows.length);
+export const releaseConversationSessionFiles = SqlSchema.void({
+  Request: Schema.Array(Schema.String),
+  execute: (conversationIds) =>
+    Database.use((db) =>
+      db
+        .update(claudeSessionBlob)
+        .set({ conversationId: null })
+        .where(inArray(claudeSessionBlob.conversationId, [...conversationIds])),
+    ),
+});
+
+const nameFile = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...KeyFields, blobKey: Schema.String }),
+  Result: Schema.Struct({ key: Schema.String }),
+  execute: ({ userId, conversationId, projectKey, sessionId, subpath, blobKey }) =>
+    Database.use((db) =>
+      db
+        .update(claudeSessionBlob)
+        .set({
+          conversationId,
+          projectKey: canonicalProjectKey(projectKey),
+          sessionId,
+          subpath,
+        })
+        .where(
+          and(
+            eq(claudeSessionBlob.key, blobKey),
+            isNull(claudeSessionBlob.conversationId),
+            sql`exists (select 1 from ${conversations} where ${ownConversation(userId, conversationId)})`,
+          ),
+        )
+        .returning({ key: claudeSessionBlob.key }),
+    ),
+});
+
+export function holdSessionFile(blobKey: string): EntryEffect<void> {
+  return Effect.asVoid(Database.use((db) => db.insert(claudeSessionBlob).values({ key: blobKey })));
 }
 
-export function oldestUnnamedSessionBlobAt(before: Date): EntryEffect<Option.Option<Date>> {
+export function nameSessionFile(
+  { userId, conversationId, key }: SessionFileTarget,
+  blobKey: string,
+): EntryEffect<boolean> {
+  const fields = keyFields(userId, conversationId, key);
+
+  return deletingAttachments(
+    Effect.gen(function* () {
+      const named = yield* nameFile({ ...fields, blobKey });
+
+      if (Option.isNone(named)) return false;
+
+      yield* Database.use((db) =>
+        db
+          .update(claudeSessionBlob)
+          .set({ conversationId: null })
+          .where(
+            and(ofSession(fields), ofSubpath(fields.subpath), ne(claudeSessionBlob.key, blobKey)),
+          ),
+      );
+
+      return true;
+    }),
+  );
+}
+
+const findFile = SqlSchema.findOneOption({
+  Request: Schema.Struct(KeyFields),
+  Result: Schema.Struct({ blobKey: Schema.String }),
+  execute: ({ userId, conversationId, projectKey, sessionId, subpath }) =>
+    Effect.flatMap(SqlClient.SqlClient, (client) => {
+      const storedProjectKey = canonicalProjectKey(projectKey);
+
+      const at = (table: string) =>
+        subpath === null
+          ? client`${client.literal(table)}.subpath is null`
+          : client`${client.literal(table)}.subpath = ${subpath}`;
+
+      return client`
+        select file.key as "blobKey" from claude_session_blob file
+          join conversations on conversations.id = file.conversation_id
+          where conversations.id = ${conversationId} and conversations.user_id = ${userId}
+            and file.project_key = ${storedProjectKey} and file.session_id = ${sessionId}
+            and ${at("file")}
+            and file.created_at >= coalesce((
+              select stored.created_at from claude_session_entries stored
+                where stored.conversation_id = ${conversationId}
+                  and stored.project_key = ${storedProjectKey}
+                  and stored.session_id = ${sessionId} and ${at("stored")}
+                order by stored.subpath desc, stored.id desc limit 1), '-infinity')
+          order by file.created_at desc limit 1`;
+    }),
+});
+
+export function currentSessionFile({
+  userId,
+  conversationId,
+  key,
+}: SessionFileTarget): EntryEffect<Option.Option<string>> {
+  return Effect.map(
+    findFile(keyFields(userId, conversationId, key)),
+    Option.map((file) => file.blobKey),
+  );
+}
+
+export interface SessionBlobLifetimes {
+  readonly unnamedMs: number;
+  readonly sessionFileMs: number;
+}
+
+const releasedAt = ({ unnamedMs, sessionFileMs }: SessionBlobLifetimes) =>
+  sql`${claudeSessionBlob.createdAt} + (case when ${claudeSessionBlob.conversationId} is null then ${unnamedMs}::bigint else ${sessionFileMs}::bigint end) * interval '1 millisecond'`;
+
+const releasedBy = (lifetimes: SessionBlobLifetimes, at: Date) =>
+  and(
+    eq(claudeSessionBlob.refs, 0),
+    sql`${releasedAt(lifetimes)} < ${at.toISOString()}::timestamptz`,
+  );
+
+export function releaseSessionBlobs(
+  lifetimes: SessionBlobLifetimes,
+  now: Date,
+): EntryEffect<number> {
+  return Effect.map(
+    Database.use((db) => {
+      const released = db
+        .$with("released")
+        .as(
+          db
+            .delete(claudeSessionBlob)
+            .where(releasedBy(lifetimes, now))
+            .returning({ key: claudeSessionBlob.key }),
+        );
+
+      return db
+        .with(released)
+        .insert(attachmentBlobTombstone)
+        .select((qb) =>
+          qb
+            .select({ key: released.key, createdAt: sql<Date>`now()`.as("created_at") })
+            .from(released),
+        )
+        .onConflictDoNothing()
+        .returning({ key: attachmentBlobTombstone.key });
+    }),
+    (rows) => rows.length,
+  );
+}
+
+export function oldestReleasableSessionBlobAt(
+  lifetimes: SessionBlobLifetimes,
+  before: Date,
+): EntryEffect<Option.Option<Date>> {
   return Effect.map(
     Database.use((db) =>
       db
-        .select({ oldest: min(claudeSessionBlob.createdAt) })
+        .select({
+          createdAt: claudeSessionBlob.createdAt,
+          conversationId: claudeSessionBlob.conversationId,
+        })
         .from(claudeSessionBlob)
-        .where(and(eq(claudeSessionBlob.refs, 0), lt(claudeSessionBlob.createdAt, before))),
+        .where(releasedBy(lifetimes, before))
+        .orderBy(releasedAt(lifetimes))
+        .limit(1),
     ),
-    (rows) => Option.fromNullishOr(rows[0]?.oldest),
+    (rows) =>
+      Option.map(Option.fromNullishOr(rows[0]), ({ createdAt, conversationId }) => {
+        const lifetimeMs = conversationId === null ? lifetimes.unnamedMs : lifetimes.sessionFileMs;
+
+        return new Date(createdAt.getTime() + lifetimeMs);
+      }),
   );
 }

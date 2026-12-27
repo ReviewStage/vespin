@@ -11,7 +11,8 @@
     "./checkout-diff": "./src/checkout-diff.js",
     "./pins": "./src/pins.js",
     "./protocol": "./src/protocol.js",
-    "./release-packaging": "./src/release-packaging.js"
+    "./release-packaging": "./src/release-packaging.js",
+    "./session-compaction": "./src/session-compaction.js"
   },
   "types": "./src/protocol.ts",
   "scripts": {

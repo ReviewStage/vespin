@@ -98,7 +98,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { RUNNER_SPAN } from "../trace.js";
-import { transcriptStore } from "../transcripts.js";
+import { sessionFilesKept, transcriptStore } from "../transcripts.js";
 import {
   type Approvals,
   denyForMessage,
@@ -1224,6 +1224,10 @@ function mirrored(launch: Pick<CodexLaunch, "mirror">) {
   );
 }
 
+function fileKept(launch: Pick<CodexLaunch, "mirror">) {
+  return launch.mirror === undefined ? Effect.void : sessionFilesKept(launch.mirror.store);
+}
+
 const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(function* (
   launch: CodexLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.TURN_COMPLETED }>,
@@ -1233,6 +1237,7 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
   if (state.kind !== LAUNCH_STATE.TURN || signal.turnId !== state.id) return undefined;
   launch.state = IDLE;
   yield* mirrored(launch);
+  yield* Effect.forkScoped(fileKept(launch));
 
   if (state.stopping) {
     const waiting = launch.queue.takeAll();
@@ -1773,6 +1778,7 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
   yield* Scope.close(launch.serverScope, Exit.void);
   yield* mirrored(launch);
+  yield* fileKept(launch);
   const files = yield* turnFilesOf(launch);
 
   return files === undefined ? outcome : { ...outcome, files };

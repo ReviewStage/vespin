@@ -73,7 +73,16 @@ export const claudeSessionBlob = pgTable(
   {
     key: text("key").primaryKey(),
     refs: integer("refs").notNull().default(0),
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    projectKey: text("project_key"),
+    sessionId: text("session_id"),
+    subpath: text("subpath"),
     createdAt: createdAt(),
   },
-  (table) => [check("claude_session_blob_refs", sql`${table.refs} >= 0`)],
+  (table) => [
+    check("claude_session_blob_refs", sql`${table.refs} >= 0`),
+    index("claude_session_blob_session_idx").on(table.conversationId, table.sessionId),
+  ],
 );

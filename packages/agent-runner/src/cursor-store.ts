@@ -8,9 +8,9 @@ import type {
 } from "@cursor/sdk";
 import { Data, Duration, Effect, Option, Schema, Semaphore } from "effect";
 import { RUNNER_TRANSCRIPTS } from "./protocol.js";
-import type { transcriptStore } from "./transcripts.js";
+import { sessionFilesKept, type TranscriptStore } from "./transcripts.js";
 
-type TranscriptStore = Pick<ReturnType<typeof transcriptStore>, "append" | "load">;
+type CursorTranscripts = Pick<TranscriptStore, "append" | "load" | "keepFiles">;
 
 const CURSOR_ENTRY = {
   AGENT: "agent",
@@ -120,7 +120,7 @@ export interface CursorStore {
 export function cursorStore(
   cwd: string,
   held: readonly CursorEntry[],
-  transcripts: TranscriptStore | undefined,
+  transcripts: CursorTranscripts | undefined,
   forkAs?: string,
 ): CursorStore {
   const agents = new Map<string, LocalAgentDocument>();
@@ -323,6 +323,8 @@ export function cursorStore(
       );
       unsent.splice(0, batch.length);
     }
+
+    yield* sessionFilesKept(transcripts);
   }).pipe(
     Effect.mapError(() => new StoreUnkept()),
     sending.withPermit,
@@ -408,7 +410,7 @@ function batchOf(unsent: readonly CursorEntry[]): CursorEntry[] {
 }
 
 export const restoredEntries = Effect.fn("agent-runner/cursor/restoredEntries")(function* (
-  transcripts: TranscriptStore,
+  transcripts: CursorTranscripts,
   agentId: string,
 ) {
   const entries = yield* Effect.tryPromise(() => transcripts.load(keyOf(agentId)));

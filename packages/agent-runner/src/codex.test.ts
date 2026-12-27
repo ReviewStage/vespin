@@ -465,6 +465,8 @@ it.effect(
                 ? { entries: kept.slice(0, 1), next: 1 }
                 : { entries: kept.slice(1), next: null },
           ),
+          Match.when("readFile", () => ({ url: null })),
+          Match.when("uploadFile", () => ({ upload: null })),
           Match.orElse(() => ({})),
         );
 

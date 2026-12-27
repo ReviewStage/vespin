@@ -4,11 +4,9 @@ import { dirname, join, relative } from "node:path";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import { RUNNER_TRANSCRIPTS, rolloutSubpathContained } from "./protocol.js";
-import type { transcriptStore } from "./transcripts.js";
+import type { TranscriptStore } from "./transcripts.js";
 
 const CODEX_PROJECT = RUNNER_TRANSCRIPTS.CODEX_PROJECT;
-
-type TranscriptStore = ReturnType<typeof transcriptStore>;
 
 export interface RolloutMirror {
   readonly store: TranscriptStore;

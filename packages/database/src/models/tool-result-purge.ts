@@ -9,6 +9,7 @@ import { attachment } from "../schemas/attachment.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { releaseConversationSessionFiles } from "./claude-session-entries.js";
 
 export interface ToolResultPurge {
   readonly partTypes: readonly string[];
@@ -318,6 +319,8 @@ export function purgeToolResults(
 
     const dropped =
       touched.size === 0 ? [] : yield* deleteSessions({ userId, conversationIds: [...touched] });
+
+    if (touched.size > 0) yield* releaseConversationSessionFiles([...touched]);
 
     return { parts, pictures, sessions: new Set(dropped.map((row) => row.conversationId)).size };
   });

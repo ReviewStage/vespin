@@ -5,8 +5,8 @@ import {
   readAttachmentBlobTombstones,
 } from "@repo/database/models/attachment-blob-tombstones";
 import {
-  oldestUnnamedSessionBlobAt,
-  releaseUnnamedSessionBlobs,
+  oldestReleasableSessionBlobAt,
+  releaseSessionBlobs,
 } from "@repo/database/models/claude-session-entries";
 import { Array as Arr, Clock, Effect, Option } from "effect";
 import {
@@ -25,9 +25,7 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
   function* () {
     const store = yield* BlobStore;
     const now = yield* Clock.currentTimeMillis;
-    yield* releaseUnnamedSessionBlobs(
-      new Date(now - ATTACHMENT_BLOB_PURGE.UNNAMED_SESSION_BLOB_MS),
-    );
+    yield* releaseSessionBlobs(ATTACHMENT_BLOB_PURGE.SESSION_BLOB, new Date(now));
 
     const tombstones = yield* readAttachmentBlobTombstones(
       ATTACHMENT_BLOB_PURGE.TOMBSTONES_PER_SWEEP,
@@ -66,14 +64,7 @@ export const attachmentBlobPurgeDueCheck: DueCheckHandler = {
   overdue: (now, graceMs) =>
     Effect.zipWith(
       oldestPurgeableTombstoneAt(new Date(now - graceMs)),
-      Effect.map(
-        oldestUnnamedSessionBlobAt(
-          new Date(now - graceMs - ATTACHMENT_BLOB_PURGE.UNNAMED_SESSION_BLOB_MS),
-        ),
-        Option.map(
-          (heldAt) => new Date(heldAt.getTime() + ATTACHMENT_BLOB_PURGE.UNNAMED_SESSION_BLOB_MS),
-        ),
-      ),
+      oldestReleasableSessionBlobAt(ATTACHMENT_BLOB_PURGE.SESSION_BLOB, new Date(now - graceMs)),
       (tombstoned, held) =>
         Option.match(
           Option.orElse(tombstoned, () => held),
