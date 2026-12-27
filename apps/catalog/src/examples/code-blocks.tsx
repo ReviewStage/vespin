@@ -4,6 +4,7 @@ import {
   CodeBlockActions,
   CodeBlockCode,
   CodeBlockCopyButton,
+  CodeBlockFooter,
   CodeBlockHeader,
   CodeBlockTitle,
   CodeBlockTitlePicker,
@@ -203,6 +204,18 @@ function CodeBlocks(): React.JSX.Element {
             </CodeBlockActions>
           </CodeBlockHeader>
           Drawn by the caller, not cut.
+        </CodeBlock>
+      </CatalogSection>
+      <CatalogSection id="code-block-footer" title="With a footer of the caller's own">
+        <CodeBlock>
+          <CodeBlockHeader>
+            <CodeBlockTitle icon={<TerminalIcon />}>Shell</CodeBlockTitle>
+          </CodeBlockHeader>
+          <CodeBlockCode code={SHORT} />
+          <CodeBlockFooter>
+            <span>2 commands</span>
+            <TextButton onClick={() => {}}>Open file</TextButton>
+          </CodeBlockFooter>
         </CodeBlock>
       </CatalogSection>
       <CatalogSection id="code-block-header-picker" title="The header alone, its language a press">
