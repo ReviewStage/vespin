@@ -10,6 +10,7 @@ import {
 } from "@orpc/contract";
 import { getOpenAPIMeta, openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
 import {
   bodyCap,
@@ -21,11 +22,28 @@ import {
 } from "@repo/features/contract";
 import { HTTP_METHOD } from "@repo/wire";
 import { mutation, OPERATION_SCOPE, toProcedure } from "@repo/wire/operation";
-import { Context, Effect, Layer, Metric, Predicate, Schema, SchemaTransformation } from "effect";
-import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
+import {
+  Context,
+  Effect,
+  Layer,
+  Metric,
+  Predicate,
+  Redacted,
+  Schema,
+  SchemaTransformation,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { HostedEnvironment } from "../environment.js";
+import {
+  productAnalyticsFromEnvironment,
+  recordingProductAnalytics,
+  SERVER_EVENT,
+} from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import type { HostedContext } from "./base.js";
 import { hostedFetch } from "./handler.js";
 
@@ -181,6 +199,7 @@ it.effect(
           name: SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
           userId: "user-1",
           properties: { client: "ios", api_version: 26, minimum_api_version: 36 },
+          oncePerDay: "ios",
         },
       ]);
 
@@ -190,6 +209,84 @@ it.effect(
 
       assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
     }),
+);
+
+const postedSchema = Schema.fromJsonString(
+  Schema.Struct({
+    batch: Schema.Array(
+      Schema.Struct({ uuid: Schema.String, event: Schema.String, timestamp: Schema.String }),
+    ),
+  }),
+);
+
+it.effect(
+  "server instances refusing one account's outdated build send one event a UTC day for each platform",
+  () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const posted: string[] = [];
+
+      const posthog = fakeHttpClientLayer((_url, init) => {
+        posted.push(String(init.body));
+
+        return new Response("{}");
+      });
+
+      const environment = Layer.succeed(HostedEnvironment, {
+        ...noHostedEnvironment,
+        posthogProjectApiKey: Redacted.make("phc_project"),
+      });
+
+      const analytics = yield* Layer.build(
+        productAnalyticsFromEnvironment.pipe(Layer.provide(Layer.mergeAll(environment, posthog))),
+      );
+
+      // SAFETY: the queued procedures yield no service, so analytics on the test's clock stands in for the web runtime's.
+      const services = Context.merge(
+        yield* Effect.context<never>(),
+        analytics,
+      ) as Context.Context<WebServices>;
+
+      const instances = [1, 2].map(() =>
+        hostedFetch(queuedRouter, () => Effect.succeedSome(userId)),
+      );
+
+      const refusedBy = (instance: (typeof instances)[number], platform: string) =>
+        Effect.promise(() =>
+          instance(
+            new Request(new URL("/api/tasks/ABC/edits", ORIGIN), {
+              headers: {
+                [CLIENT_HEADER.CLIENT]: `${platform}/0.1.0`,
+                [CLIENT_HEADER.API_VERSION]: "30",
+              },
+            }),
+            services,
+          ),
+        );
+
+      const day = Effect.gen(function* () {
+        for (const instance of instances) {
+          for (const platform of ["desktop", "web", "desktop"]) {
+            yield* refusedBy(instance, platform);
+          }
+
+          yield* TestClock.adjust("1 hour");
+        }
+      });
+
+      yield* day;
+      yield* TestClock.adjust("22 hours");
+      yield* day;
+
+      const sent = posted.flatMap((body) => Schema.decodeUnknownSync(postedSchema)(body).batch);
+
+      const kept = new Set(
+        sent.map(({ uuid, event, timestamp }) => [uuid, event, timestamp.slice(0, 10)].join(" ")),
+      );
+
+      assert.equal(sent.length, 8);
+      assert.equal(kept.size, 4);
+    }).pipe(Effect.provide(getTestDB())),
 );
 
 const renamedOperation = mutation({

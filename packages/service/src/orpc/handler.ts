@@ -16,7 +16,7 @@ import { HTTP_METHOD } from "@repo/wire";
 import { isMutation } from "@repo/wire/operation";
 import { Clock, Context, Effect, Metric, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";
-import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { recordServerEvent, SERVER_EVENT, utcDay } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -47,8 +47,6 @@ const SAME_ORIGIN_ANSWER = {
 const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 const HOSTED_API_FLOOR = 36;
-
-const UPGRADE_COUNTED_EVERY_MS = 24 * 60 * 60_000;
 
 const KEEPS_REFUSED_WRITES_API_VERSION = 27;
 
@@ -235,7 +233,7 @@ function sameOriginOnly(response: Response): Response {
 }
 
 function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
-  const countedAt = new Map<PresentedClient["platform"], Map<string, number>>();
+  const countedOn = new Map<PresentedClient["platform"], Map<string, string>>();
 
   return (request: Request, client: PresentedClient): Effect.Effect<void> =>
     afterResponse(
@@ -245,12 +243,11 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
 
         if (Option.isNone(caller)) return;
         const userId = caller.value;
-        const now = yield* Clock.currentTimeMillis;
-        const accounts = countedAt.get(client.platform) ?? new Map<string, number>();
-        const last = accounts.get(userId);
+        const today = utcDay(yield* Clock.currentTimeMillis);
+        const accounts = countedOn.get(client.platform) ?? new Map<string, string>();
 
-        if (last !== undefined && now - last < UPGRADE_COUNTED_EVERY_MS) return;
-        countedAt.set(client.platform, accounts.set(userId, now));
+        if (accounts.get(userId) === today) return;
+        countedOn.set(client.platform, accounts.set(userId, today));
         yield* recordServerEvent(
           SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
           { userId },
@@ -259,6 +256,7 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
             api_version: client.apiVersion,
             minimum_api_version: HOSTED_API_FLOOR,
           },
+          client.platform,
         );
       }),
     );
