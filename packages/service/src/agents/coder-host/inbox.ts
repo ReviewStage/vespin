@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import { readAgent, readReachedAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { isManagerMember } from "@repo/database/models/workspace-store";
@@ -379,7 +379,7 @@ export const INBOX_REFUSAL = {
   NOT_YOUR_MEMBER:
     "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
     `name them in to. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
-  NOTICE_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
+  CHAT_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_MANAGER_MEMBER:
     "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
@@ -1170,10 +1170,10 @@ function addresseeOf(to: string): string | undefined {
   return mention?.kind === MENTION_KIND.PERSON ? mention.userId : undefined;
 }
 
-function servedPlace(
+function servedPlace<Place extends ThreadPlace>(
   agent: ThreadPoster,
-  place: Result.Result<ThreadPlace, string>,
-): Result.Result<ThreadPlace, string> {
+  place: Result.Result<Place, string>,
+): Result.Result<Place, string> {
   if (agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF || Result.isFailure(place)) return place;
   const { addresseeId } = place.success;
 
@@ -1192,10 +1192,10 @@ function placeOf(
   );
 }
 
-function membersPlace(
+function membersPlace<Place extends ThreadPlace>(
   agent: ThreadPoster,
-  place: Result.Result<ThreadPlace, string>,
-): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  place: Result.Result<Place, string>,
+): InboxStoreEffect<Result.Result<Place, string>> {
   const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
 
   if (addresseeId === undefined) return Effect.succeed(place);
@@ -1418,26 +1418,34 @@ export function postToInbox(
   );
 }
 
+function seenPlace<Place extends ThreadPlace>(
+  agent: ThreadPoster,
+  place: Result.Result<Place, string>,
+): InboxStoreEffect<Result.Result<Place, string>> {
+  const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
+
+  if (addresseeId === undefined) return Effect.succeed(place);
+
+  return Effect.gen(function* () {
+    const sees = yield* readReachedAgent(yield* memberDb(addresseeId), agent.agentId);
+
+    return Option.isSome(sees) ? place : Result.fail(INBOX_REFUSAL.CHAT_UNSEEN);
+  });
+}
+
 export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post: UnkeyedPost) {
-  return placedPost(agent, input, post, undefined);
+  return Effect.flatMap(placedPost(agent, input, post, undefined), (place) =>
+    seenPlace(agent, place),
+  );
 }
 
 export function placeChatNotice(
   agent: ThreadPoster,
   to: string,
-): InboxStoreEffect<Result.Result<string, string>> {
-  return Effect.gen(function* () {
-    const named = placeAddressed(to);
-
-    if (Result.isFailure(named)) return Result.fail(named.failure);
-    const { addresseeId } = named.success;
-    const place = yield* membersPlace(agent, servedPlace(agent, named));
-
-    if (Result.isFailure(place)) return Result.fail(place.failure);
-    const sees = Option.isSome(yield* readVisibleAgent(addresseeId, agent.agentId));
-
-    return sees ? Result.succeed(addresseeId) : Result.fail(INBOX_REFUSAL.NOTICE_UNSEEN);
-  });
+): InboxStoreEffect<Result.Result<Required<ThreadPlace>, string>> {
+  return Effect.flatMap(membersPlace(agent, servedPlace(agent, placeAddressed(to))), (place) =>
+    seenPlace(agent, place),
+  );
 }
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {

@@ -1840,7 +1840,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, 
   );
 
   it.effect(
-    "a result to no member, or to one who cannot see the Manager, is refused and writes no chat line",
+    "an ask or a result to no member, or to one who cannot see the Manager, is refused and writes no chat line",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1851,9 +1851,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, 
 
         const refusedOf = (from: Agent, named: string) =>
           Effect.gen(function* () {
-            const sent = yield* asked(from, {
+            const result = yield* asked(from, {
               text: "The queue drains again.",
               intent: MANAGER_CHAT_INTENT.RESULT,
+              to: named,
+            });
+
+            const question = yield* asked(from, {
+              text: "Which queue?",
+              ask: QUEUE_ASK,
               to: named,
             });
 
@@ -1861,15 +1867,25 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, 
               limit: 10,
             });
 
-            expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.REJECTED);
+            expect([result.status, question.status]).toEqual([
+              ACTION_RESULT_STATUS.REJECTED,
+              ACTION_RESULT_STATUS.REJECTED,
+            ]);
             expect(lines).toEqual([]);
 
-            return String(sent.reason);
+            return [String(result.reason), String(question.reason)];
           });
 
-        expect(yield* refusedOf(manager, "Dean")).toContain("to names no member");
-        expect(yield* refusedOf(manager, person(stranger))).toContain("cannot see your chat");
-        expect(yield* refusedOf(chief, person(teammate))).toContain("name them in to");
+        const bothSay = (words: string) => [
+          expect.stringContaining(words),
+          expect.stringContaining(words),
+        ];
+
+        expect(yield* refusedOf(manager, "Dean")).toEqual(bothSay("to names no member"));
+        expect(yield* refusedOf(manager, person(stranger))).toEqual(
+          bothSay("cannot see your chat"),
+        );
+        expect(yield* refusedOf(chief, person(teammate))).toEqual(bothSay("name them in to"));
       }),
   );
 

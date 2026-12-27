@@ -749,7 +749,7 @@ export function sentToUser(
         "a Manager's message notice",
         noticeManagerSaid(manager, {
           messageId: written.id,
-          to: noticed.success,
+          to: noticed.success.addresseeId,
           text: words,
           needsYou: intent === MANAGER_CHAT_INTENT.ALERT,
         }),
