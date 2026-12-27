@@ -265,7 +265,6 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     onDropFork: ignore,
     onDraftChange: ignore,
     onHandDraft: ignore,
-    onTaskStarted: ignore,
     onDraftHeld: ignore,
     onDiscardDraft: ignore,
     startPrompt: () => Promise.resolve(undefined),
