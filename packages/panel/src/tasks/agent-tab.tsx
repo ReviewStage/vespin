@@ -173,7 +173,12 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCode,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
   DisclosureChevron,
   DocumentIcon,
   GlyphSlot,
@@ -1237,7 +1242,15 @@ function OriginBody({ body }: { body: string }): React.JSX.Element {
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
-        <CodeCard title={WEBHOOK_BODY_KIND} code={body} copy={copyThroughShell} />
+        <CodeBlock>
+          <CodeBlockHeader>
+            <CodeBlockTitle mono>{WEBHOOK_BODY_KIND}</CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton value={body} copy={copyThroughShell} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+          <CodeBlockCode code={body} />
+        </CodeBlock>
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );
