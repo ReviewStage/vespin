@@ -221,7 +221,6 @@ function isFilled(value: WireRecord[string] | undefined): boolean {
   return Predicate.isString(value) && value.trim() !== "";
 }
 
-/** A session opened before `thread_ts` became `thread` still holds the old schema, so its lone `thread_ts` is read as `thread`. */
 export function withThreadNamed(input: UnparsedWireValue): UnparsedWireValue {
   if (!isRecord(input) || input.thread !== undefined || input.thread_ts === undefined) return input;
   const { thread_ts: thread, ...rest } = input;
