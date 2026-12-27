@@ -26,7 +26,9 @@ tags: [settings, account, workspace]
 - tapOn: "Add API key"
 - waitForAnimationToEnd
 - takeScreenshot: settings-workspace-api-keys-add-menu
-- tapOn: "Codex"
+- tapOn:
+    text: "Codex"
+    index: -1
 - waitForAnimationToEnd
 - assertVisible: "OpenAI API key"
 - assertVisible: "(?i)Custom base URL \\(optional\\)"
@@ -36,7 +38,20 @@ tags: [settings, account, workspace]
 - inputText: "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
 - tapOn: "Save"
 - waitForAnimationToEnd
+- assertVisible:
+    text: "Codex"
+    below: "gateway.example.com"
 - takeScreenshot: settings-workspace-api-keys-added
+- longPressOn: "Grok Build rejected this key\\."
+- waitForAnimationToEnd
+- tapOn: "Delete key"
+- waitForAnimationToEnd
+- assertVisible: "Delete your Grok Build API key\\?"
+- takeScreenshot: settings-workspace-api-keys-delete
+- tapOn: "Delete key"
+- waitForAnimationToEnd
+- assertNotVisible: "Grok Build rejected this key\\."
+- assertNotVisible: "Replace key"
 - longPressOn: "gateway.example.com"
 - waitForAnimationToEnd
 - assertVisible: "Delete key"
@@ -48,15 +63,7 @@ tags: [settings, account, workspace]
 - takeScreenshot: settings-workspace-api-keys-replace
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- longPressOn: "gateway.example.com"
-- waitForAnimationToEnd
-- tapOn: "Delete key"
-- waitForAnimationToEnd
-- assertVisible: "Delete your Anthropic API key\\?"
-- takeScreenshot: settings-workspace-api-keys-delete
-- tapOn: "Delete key"
-- waitForAnimationToEnd
-- assertNotVisible: "gateway.example.com"
+- assertVisible: "gateway.example.com"
 - launchApp:
     clearState: true
     arguments:
