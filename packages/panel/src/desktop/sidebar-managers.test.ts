@@ -593,3 +593,44 @@ test("a wide window draws no Home tiles", async () => {
 
   expect(document.querySelector('ul[aria-label="Home"]')).toBeNull();
 });
+
+test("a phone's Home bar switches workspaces, searches, and opens Settings, which holds the profile, feedback and help", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const bar = chiefs.closest(".desktop-sidebar")?.querySelector("header");
+  const buttons = [...(bar?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const [workspace, , face] = buttons;
+
+  expect(buttons.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Workspace: Acme",
+    "Search",
+    "Settings",
+  ]);
+
+  if (workspace === undefined || face === undefined) throw new Error("No Home bar.");
+  await click(workspace);
+
+  const offered = [...document.querySelectorAll('[role="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["New workspace"]);
+
+  await click(face);
+
+  await vi.waitFor(() => {
+    const rows = [
+      ...document.querySelectorAll('nav[aria-label="Settings pages"]:not([hidden]) button'),
+    ].map((each) => each.textContent?.trim());
+
+    expect(rows.slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]);
+  });
+});

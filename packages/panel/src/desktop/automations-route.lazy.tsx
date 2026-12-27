@@ -10,12 +10,12 @@ function automationsPlaceKey(place: AutomationsPlace): string {
 }
 
 function AutomationsRoutePlace(): React.JSX.Element {
-  const { tasks, room, phoneAccount } = useShellPlaces();
+  const { tasks, room, phoneWorkspace } = useShellPlaces();
   const { place } = useAutomationsPlace();
 
   return (
     <PageFind page={FIND_PAGE.AUTOMATIONS} at={automationsPlaceKey(place)} active={tasks.shown}>
-      <AutomationsPage tasks={tasks} room={room} phoneStart={phoneAccount} />
+      <AutomationsPage tasks={tasks} room={room} phoneStart={phoneWorkspace} />
     </PageFind>
   );
 }
