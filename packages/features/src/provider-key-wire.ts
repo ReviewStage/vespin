@@ -454,6 +454,35 @@ export const GEMINI_PLAN_LOGIN_FAILURE_MESSAGE = {
   string
 >;
 
+export const GEMINI_PLAN_REFUSAL = {
+  CODE_REJECTED: "code_rejected",
+  CODE_MISSING: "code_missing",
+  CODE_UNSENT: "code_unsent",
+  EXCHANGE_FAILED: "exchange_failed",
+  GOOGLE_UNREACHABLE: "google_unreachable",
+  CREDENTIALS_UNSAVED: "credentials_unsaved",
+  LOGIN_FILE_MISSING: "login_file_missing",
+  TIMED_OUT: "timed_out",
+  SANDBOX_FAILED: "sandbox_failed",
+  OUTPUT_UNREAD: "output_unread",
+  UNRECOGNIZED: "unrecognized",
+} as const;
+
+export type GeminiPlanRefusal = (typeof GEMINI_PLAN_REFUSAL)[keyof typeof GEMINI_PLAN_REFUSAL];
+
+const GEMINI_PLAN_REFUSAL_MESSAGE: Partial<Record<GeminiPlanRefusal, string>> = {
+  [GEMINI_PLAN_REFUSAL.CODE_REJECTED]:
+    "Google did not accept that code. It was incomplete, expired, or already used. Start again for a new one.",
+  [GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE]:
+    "Gemini couldn't reach Google to finish signing in. Start again.",
+};
+
+export function geminiPlanRefusalMessage(reason: GeminiPlanRefusal | undefined): string {
+  const named = reason === undefined ? undefined : GEMINI_PLAN_REFUSAL_MESSAGE[reason];
+
+  return named ?? GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[GEMINI_PLAN_LOGIN.REFUSED];
+}
+
 export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude plan",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "Codex plan",

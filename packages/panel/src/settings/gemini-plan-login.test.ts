@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 
 import { AGENT_CALL_FAILURE, type GeminiPlanPollAnswerView } from "@repo/features/agent-view";
-import { GEMINI_PLAN_LOGIN } from "@repo/features/provider-key-wire";
+import {
+  GEMINI_PLAN_LOGIN,
+  GEMINI_PLAN_REFUSAL,
+  geminiPlanRefusalMessage,
+} from "@repo/features/provider-key-wire";
+import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -58,6 +63,39 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+async function codeEntered(code: GeminiPlanPollAnswerView, onDone: () => void): Promise<void> {
+  fakeActs({
+    act: ({ kind }) => {
+      sent.push(kind);
+
+      return Promise.resolve(answered(kind, code));
+    },
+  });
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(
+          KeysWorkspaceProvider,
+          { value: SHOWN_WORKSPACE },
+          createElement(GeminiPlanLogin, { landing: {}, onDone }),
+        ),
+      ),
+    ),
+  );
+
+  const field = await codeField();
+  expect(sent).toEqual([ACT_KIND.GEMINI_PLAN_START]);
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "4/code",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => field.form?.requestSubmit());
+}
+
 test.each([
   { code: { outcome: GEMINI_PLAN_LOGIN.CONNECTED }, waits: [] },
   { code: { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN }, waits: [ACT_KIND.GEMINI_PLAN_WAIT] },
@@ -66,38 +104,31 @@ test.each([
   "a login waiting for its code is not polled, and one whose code answers $code finishes",
   async ({ code, waits }) => {
     const done = vi.fn();
-    fakeActs({
-      act: ({ kind }) => {
-        sent.push(kind);
-
-        return Promise.resolve(answered(kind, code));
-      },
-    });
-    act(() =>
-      root.render(
-        withQueryClient(
-          createElement(
-            KeysWorkspaceProvider,
-            { value: SHOWN_WORKSPACE },
-            createElement(GeminiPlanLogin, { landing: {}, onDone: done }),
-          ),
-        ),
-      ),
-    );
-
-    const field = await codeField();
-    expect(sent).toEqual([ACT_KIND.GEMINI_PLAN_START]);
-
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-        field,
-        "4/code",
-      );
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    act(() => field.form?.requestSubmit());
+    await codeEntered(code, done);
     await act(() => vi.waitFor(() => expect(done).toHaveBeenCalled()));
 
     expect(sent).toEqual([ACT_KIND.GEMINI_PLAN_START, ACT_KIND.GEMINI_PLAN_CODE, ...waits]);
+  },
+);
+
+test.each([
+  {
+    answer: "names its cause",
+    message: geminiPlanRefusalMessage(GEMINI_PLAN_REFUSAL.CODE_REJECTED),
+    shown: "Google did not accept that code. It was incomplete, expired, or already used.",
+  },
+  {
+    answer: "says nothing more",
+    message: undefined,
+    shown: "Gemini did not sign in with that code.",
+  },
+])(
+  "a refused code whose answer $answer shows it and offers a retry",
+  async ({ message, shown }) => {
+    const refused = { outcome: GEMINI_PLAN_LOGIN.REFUSED };
+    await codeEntered(message === undefined ? refused : { ...refused, message }, vi.fn());
+
+    await act(() => vi.waitFor(() => expect(document.body.textContent).toContain(shown)));
+    expect(document.body.textContent).toContain(VERB.TRY_AGAIN);
   },
 );
