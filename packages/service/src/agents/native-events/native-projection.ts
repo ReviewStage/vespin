@@ -1088,7 +1088,11 @@ class Fold {
               })
             : undefined;
 
-        if (moment.keyResets?.kind === LIMIT_RESET.STATED && resetsAt !== undefined) {
+        if (
+          !this.#context.ownKey &&
+          moment.keyResets?.kind === LIMIT_RESET.STATED &&
+          resetsAt !== undefined
+        ) {
           this.state = { ...this.state, quotaResetsAt: resetsAt };
         }
 
