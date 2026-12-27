@@ -25,7 +25,7 @@ import {
   type RunnerCredential,
 } from "../machine/agent-machine.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
-import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL, type PlanRefusal, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   hostMeets,
@@ -200,7 +200,10 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       if (model === undefined) return yield* new LaunchRefused({ reason: "model" });
 
       if (layout.codexExecutable === undefined) {
-        return yield* new LaunchRefused({ reason: "no codex" });
+        return yield* new LaunchRefused({
+          reason: "no codex",
+          runtimeRefusal: RUNTIME_REFUSAL.HARNESS_MISSING,
+        });
       }
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CODEX);

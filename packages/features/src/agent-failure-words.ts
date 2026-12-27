@@ -57,6 +57,8 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.MODES_UNSUPPORTED]:
     "this agent's machine runs an older version that can't ask for approval; update it, or switch this agent to Full access",
   [AGENT_FAILURE.MODE_REFUSED]: "this agent's machine refused its permission mode",
+  [AGENT_FAILURE.HARNESS_MISSING]:
+    "this agent's machine has no up-to-date copy of the agent's harness; update it there and restart vespin-host",
   [AGENT_FAILURE.DISK_FULL]: "the agent's machine ran out of disk space",
   [AGENT_FAILURE.OTHER]: undefined,
 } as const satisfies Record<AgentFailure, string | undefined>;

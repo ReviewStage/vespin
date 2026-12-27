@@ -35,6 +35,12 @@ it.each([
     RUNTIME_REFUSAL.MODE_REFUSED,
     BOOT_FAILURE.MACHINE_UNAVAILABLE,
   ],
+  [
+    "a harness missing on a Mac",
+    new LaunchRefused({ reason: "no agy", runtimeRefusal: RUNTIME_REFUSAL.HARNESS_MISSING }),
+    RUNTIME_REFUSAL.HARNESS_MISSING,
+    BOOT_FAILURE.MACHINE_UNAVAILABLE,
+  ],
 ])("%s is a named refusal", (_, failure, runtimeRefusal, bootFailure) => {
   expect(launchRefusalsOf(failure)).toEqual({ runtimeRefusal });
   expect(bootFailureOf(failure)).toBe(bootFailure);
