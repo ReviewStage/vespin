@@ -22,6 +22,7 @@ import type { MachineLayout, ResumedPlace, SandboxSetup } from "../machine/agent
 import { takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { repositoryFolderOf } from "../repository-folder.js";
 import { agentPlacedSandbox } from "../sandbox-placement.js";
+import { recordedSandboxBootFailed } from "../sandbox-use.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { savedSetups } from "../worked-repositories.js";
 import { connectedRepositories } from "../workspace-drive.js";
@@ -292,7 +293,9 @@ export const relaunched = <PE, PR>(
         );
       }
 
-      yield* Effect.flatMap(made, (ready) =>
+      const readied = made.pipe(Effect.tapError(() => recordedSandboxBootFailed(running.name)));
+
+      yield* Effect.flatMap(readied, (ready) =>
         launch(
           ctx,
           agent,
