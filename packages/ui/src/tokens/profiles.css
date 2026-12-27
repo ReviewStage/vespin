@@ -448,6 +448,19 @@
   --ui-z-tooltip: 32;
 }
 
+[data-ui-profile] {
+  --ui-kbd-height: 16px;
+  --ui-kbd-inset: 4px;
+  --ui-kbd-radius: 4px;
+  --ui-kbd-text: 10.5px;
+  --ui-kbd-md-height: 20px;
+  --ui-kbd-md-inset: 5px;
+  --ui-kbd-md-radius: 5px;
+  --ui-kbd-md-text: 12px;
+  --ui-kbd-words-gap: 3px;
+  --ui-kbd-glyph: 1.1em;
+}
+
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
     --ui-control-height: 32px;

@@ -112,7 +112,7 @@ const FEEDBACK_DISPLAY = {
 } as const;
 
 const CONTENT_TEXT = {
-  text: ["toolbar-title", "shortcut"],
+  text: ["toolbar-title"],
   "font-weight": ["toolbar-title"],
   leading: ["reading"],
   spacing: ["glyph", "glyph-inset", "working-mark", "inline-ref-mark"],
