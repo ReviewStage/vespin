@@ -28,6 +28,16 @@ function split(text: string): Part[] {
   return parts;
 }
 
+function standing(parts: readonly Part[]): Map<string, Roll> {
+  return new Map(
+    parts.flatMap((part) =>
+      "digit" in part
+        ? [[part.key, { pos: part.digit, from: part.digit, to: part.digit }] as const]
+        : [],
+    ),
+  );
+}
+
 const mod10 = (n: number) => ((n % 10) + 10) % 10;
 
 const ease = (t: number) => 1 - (1 - t) ** 4;
@@ -39,16 +49,18 @@ function place(stack: HTMLElement, pos: number): void {
 export function RollingNumber({
   value,
   text = String(value),
+  countsIn = true,
 }: {
   value: number;
   text?: string | undefined;
+  countsIn?: boolean | undefined;
 }): React.JSX.Element {
   const parts = useMemo(() => split(text), [text]);
 
   const root = useRef<HTMLSpanElement>(null);
-  const rolls = useRef(new Map<string, Roll>());
+  const [rolls] = useState(() => (countsIn ? new Map<string, Roll>() : standing(parts)));
   const stacks = useRef(new Map<string, HTMLElement>());
-  const prev = useRef(0);
+  const prev = useRef(countsIn ? 0 : value);
   const up = useRef(true);
   const mounted = useRef(false);
   const entering = useRef(new Set<string>());
@@ -103,19 +115,19 @@ export function RollingNumber({
       if (!("digit" in part)) continue;
 
       keys.add(part.key);
-      const roll = rolls.current.get(part.key) ?? { pos: 0, from: 0, to: 0 };
+      const roll = rolls.get(part.key) ?? { pos: 0, from: 0, to: 0 };
       const delta = up.current ? mod10(part.digit - roll.pos) : -mod10(roll.pos - part.digit);
       roll.from = roll.pos;
       roll.to = roll.pos + delta;
 
       if (still) roll.pos = roll.from = roll.to;
-      rolls.current.set(part.key, roll);
+      rolls.set(part.key, roll);
     }
 
-    for (const key of rolls.current.keys()) if (!keys.has(key)) rolls.current.delete(key);
+    for (const key of rolls.keys()) if (!keys.has(key)) rolls.delete(key);
 
     const apply = () => {
-      for (const [key, roll] of rolls.current) {
+      for (const [key, roll] of rolls) {
         const stack = stacks.current.get(key);
 
         if (stack !== undefined) place(stack, roll.pos);
@@ -135,7 +147,7 @@ export function RollingNumber({
       const t = Math.min(1, Math.max(0, now - began) / duration);
       const eased = ease(t);
 
-      for (const roll of rolls.current.values()) {
+      for (const roll of rolls.values()) {
         roll.pos = roll.from + (roll.to - roll.from) * eased;
       }
 
@@ -147,7 +159,7 @@ export function RollingNumber({
     frame = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(frame);
-  }, [parts, started, value]);
+  }, [parts, rolls, started, value]);
 
   return (
     <span ref={root} className="ui-rolling-number" aria-live="polite">
@@ -169,7 +181,7 @@ export function RollingNumber({
                 ref={(stack) => {
                   if (stack === null) return undefined;
                   stacks.current.set(part.key, stack);
-                  place(stack, rolls.current.get(part.key)?.pos ?? 0);
+                  place(stack, rolls.get(part.key)?.pos ?? 0);
 
                   return () => {
                     if (stacks.current.get(part.key) === stack) stacks.current.delete(part.key);

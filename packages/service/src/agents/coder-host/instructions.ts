@@ -75,7 +75,7 @@ function replyLine(standing: AgentStanding): string {
     return "The developer reads your last message before you stop as your reply, so put everything essential in it.";
   }
 
-  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there, once you finish or are blocked, never to acknowledge or to say you are waiting; a member who writes to you here reads your last message before you stop as your reply.`;
 }
 
 function connectedLines(connections: readonly string[]): readonly string[] {
@@ -631,6 +631,7 @@ export function managerInstructions(
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
+    `Never message an agent only to acknowledge or to say you are waiting: it wakes it for nothing. React with \`${AGENT_TOOL.REACT_TO_AGENT}\`, or end your turn.`,
     ...(asks
       ? [
           `If one of your agents says something is for a person to decide, ask them with an \`ask\` on your \`${AGENT_TOOL.SEND_TO_USER}\` message instead of deciding it yourself.`,

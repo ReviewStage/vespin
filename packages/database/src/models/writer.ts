@@ -449,7 +449,13 @@ export interface LineRefused {
 
 export const LINE_WAITS_ON_DEVICE = "waits-on-device";
 
-export type LineDispatched = boolean | LineRefused | typeof LINE_WAITS_ON_DEVICE;
+export const LINE_GATHERS = "gathers";
+
+export type LineDispatched =
+  | boolean
+  | LineRefused
+  | typeof LINE_WAITS_ON_DEVICE
+  | typeof LINE_GATHERS;
 
 type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
@@ -2303,7 +2309,7 @@ const markLineWithdrawn = SqlSchema.void({
 });
 
 function refusalKept(
-  dispatched: LineDispatched,
+  dispatched: Exclude<LineDispatched, typeof LINE_GATHERS>,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
 ): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
   if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
@@ -3170,6 +3176,12 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         yield* recordedLine(target, written, waits);
 
         return waits ? answer : Result.succeed(Option.none());
+      }
+
+      if (dispatched === LINE_GATHERS) {
+        yield* recordedLine(target, written, true);
+
+        return answer;
       }
 
       const refusal = refusalKept(dispatched, written);

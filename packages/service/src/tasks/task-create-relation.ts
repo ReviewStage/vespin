@@ -228,7 +228,7 @@ export type TaskCreateAsked = Omit<
   readonly cause?: WorkCause;
 };
 
-type ServerTaskSource = (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE];
+export type ServerTaskSource = (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE];
 
 export function taskCreateReported(
   userId: string,
@@ -244,7 +244,6 @@ export function taskCreateReported(
 export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   asked: TaskCreateAsked,
-  source: ServerTaskSource,
 ): Effect.fn.Return<
   TaskStartCommitted,
   | StoreFailure
@@ -313,20 +312,15 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   const linked = (taskId: string) =>
     cause === undefined ? Effect.void : linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId }, cause);
 
-  const created =
-    (text === "" || writer === undefined) && cause === undefined
-      ? yield* write
-      : yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
-          client.withTransaction(
-            Effect.tap(write, (made) =>
-              made.made
-                ? Effect.andThen(revised(made.task.task.id), linked(made.task.task.id))
-                : Effect.void,
-            ),
+  return (text === "" || writer === undefined) && cause === undefined
+    ? yield* write
+    : yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+        client.withTransaction(
+          Effect.tap(write, (made) =>
+            made.made
+              ? Effect.andThen(revised(made.task.task.id), linked(made.task.task.id))
+              : Effect.void,
           ),
-        );
-
-  if (created.made) yield* taskCreateReported(db.userId, organizationId, source);
-
-  return created;
+        ),
+      );
 });
