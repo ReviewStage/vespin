@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import { sizeLabel, UPLOADING_WORDS } from "@repo/features/attachment-model";
 import {
   CONNECTION_REQUEST_WORDS,
   draftHasWords,
@@ -23,8 +24,14 @@ import { ACT_KIND } from "@repo/host/acts";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   ALIGN,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
+  ATTACHMENT_STATE,
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
   CHOICE_BAR_LOOK,
   Checkbox,
   ChoiceBar,
@@ -45,9 +52,15 @@ import {
   TEXT_VARIANT,
   Text,
   TextArea,
+  Tooltip,
+  UPLOAD_COVER_SIZE,
+  UPLOAD_COVER_STATE,
+  UploadCover,
   useDropTarget,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { UNREPORTED } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -126,15 +139,36 @@ function FeedbackImages({
       aria-label="Screenshots"
     >
       {images.map((image) => (
-        <AttachmentChip
-          key={idOf(image)}
-          name={image.name}
-          image={feedbackImageUrl(image)}
-          state={busy ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-          lands={false}
-          removeDisabled={busy}
-          onRemove={() => onRemove(image)}
-        />
+        <Tooltip key={idOf(image)} label={image.name}>
+          <Attachment
+            render={<li />}
+            state={busy ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.DONE}
+          >
+            <AttachmentMedia variant="image">
+              <img src={feedbackImageUrl(image)} alt="" />
+              {busy ? (
+                <UploadCover size={UPLOAD_COVER_SIZE.CHIP} state={UPLOAD_COVER_STATE.UPLOADING} />
+              ) : null}
+            </AttachmentMedia>
+            <AttachmentContent>
+              <AttachmentTitle>
+                <ReplayPrivate>{image.name}</ReplayPrivate>
+              </AttachmentTitle>
+              <AttachmentDescription>
+                {busy ? UPLOADING_WORDS : sizeLabel(image.base64)}
+              </AttachmentDescription>
+            </AttachmentContent>
+            <AttachmentActions>
+              <AttachmentAction
+                aria-label={`Remove ${image.name}`}
+                disabled={busy}
+                onClick={() => onRemove(image)}
+              >
+                <GLYPH.CLOSE />
+              </AttachmentAction>
+            </AttachmentActions>
+          </Attachment>
+        </Tooltip>
       ))}
     </Inline>
   );

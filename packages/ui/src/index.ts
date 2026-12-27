@@ -18,8 +18,6 @@ export * from "./components/app-window-stack/app-window-stack.js";
 
 export * from "./components/ask-deadline/ask-deadline.js";
 
-export * from "./components/attachment-chip/attachment-chip.js";
-
 export * from "./components/attachment-ref/attachment-ref.js";
 
 export * from "./components/attention-mark/attention-mark.js";
@@ -128,6 +126,8 @@ export * from "./components/copy-field/copy-field.js";
 
 export * from "./components/corner-count/corner-count.js";
 
+export { PictureCommentMark } from "./components/corner-count/picture-comment-mark.js";
+
 export * from "./components/count-figure/count-figure.js";
 
 export * from "./components/count-tiles/count-tiles.js";
@@ -181,6 +181,8 @@ export * from "./components/error-state/error-state.js";
 export * from "./components/event-notes/event-notes.js";
 
 export * from "./components/facts/facts.js";
+
+export { useFailureDetails } from "./components/failure-copy/failure-copy.js";
 
 export * from "./components/file-picker/file-picker.js";
 
@@ -565,6 +567,8 @@ export * from "./near-view.js";
 export * from "./picture-expand.js";
 
 export * from "./scroll-kept.js";
+
+export * from "./shadcn/attachment.js";
 
 export * from "./shortcut-keys.js";
 

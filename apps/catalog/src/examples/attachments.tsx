@@ -1,16 +1,9 @@
-import {
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
-  AttachmentRef,
-  BUTTON_VARIANT,
-  Button,
-  DocumentIcon,
-  ImageIcon,
-} from "@repo/ui";
+import { ATTACHMENT_STATE, AttachmentRef, BUTTON_VARIANT, Button, DocumentIcon } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 import { PICTURE } from "./fixture-pictures";
+import { SampleAttachment } from "./sample-attachment";
 
 const PHONE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 96"><rect width="45" height="96" fill="#f4efe6"/><rect x="4" y="10" width="26" height="4" rx="1" fill="#2b2b2b"/><rect x="4" y="22" width="37" height="18" rx="2" fill="#d9d2c5"/><rect x="4" y="46" width="37" height="22" rx="3" fill="#fff" stroke="#d9d2c5"/></svg>',
@@ -24,7 +17,6 @@ interface SampleFile {
   readonly name: string;
   readonly image?: string;
   readonly detail?: string;
-  readonly peek?: string;
   readonly openable: boolean;
 }
 
@@ -41,7 +33,6 @@ const FILES: readonly SampleFile[] = [
   {
     name: "Pasted text 1.txt",
     detail: "48 lines",
-    peek: "TypeError: Cannot read properties of undefined (reading 'id')\n    at rowOf (inbox-model.ts:695)\n    at render (inbox-pane.tsx:407)",
     openable: true,
   },
   { name: "trace.txt", openable: false },
@@ -55,13 +46,11 @@ function AttachmentRow({ busy }: { busy: boolean }): React.JSX.Element {
     <>
       <ul className="catalog-attachments" aria-label="Attached files">
         {files.map((file) => (
-          <AttachmentChip
+          <SampleAttachment
             key={file.name}
             name={file.name}
             image={file.image}
-            icon={<ImageIcon />}
             detail={file.detail}
-            peek={file.peek}
             onOpen={file.openable ? () => setOpened(file.name) : undefined}
             onRemove={() => setFiles((now) => now.filter((each) => each !== file))}
             removeDisabled={busy}
@@ -75,13 +64,18 @@ function AttachmentRow({ busy }: { busy: boolean }): React.JSX.Element {
 
 function UploadingRow(): React.JSX.Element {
   const [landed, setLanded] = useState(false);
-  const state = landed ? ATTACHMENT_CHIP_STATE.READY : ATTACHMENT_CHIP_STATE.UPLOADING;
+  const state = landed ? ATTACHMENT_STATE.DONE : ATTACHMENT_STATE.UPLOADING;
 
   return (
     <>
       <ul className="catalog-attachments" aria-label="Files going up">
-        <AttachmentChip name="screenshot.png" image={PICTURE} state={state} />
-        <AttachmentChip name="spec.pdf" icon={<ImageIcon />} detail="48 kB" state={state} />
+        <SampleAttachment
+          name="screenshot.png"
+          image={PICTURE}
+          detail={landed ? "12 kB" : "Uploading"}
+          state={state}
+        />
+        <SampleAttachment name="spec.pdf" detail={landed ? "48 kB" : "Uploading"} state={state} />
       </ul>
       <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setLanded((now) => !now)}>
         {landed ? "Send again" : "Land them"}
@@ -117,38 +111,28 @@ function PicturesInWords(): React.JSX.Element {
   );
 }
 
-function AttachmentChips(): React.JSX.Element {
+function Attachments(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="attachment-chip-row" title="A message's files">
+      <CatalogSection id="attachment-row" title="A message's files">
         <AttachmentRow busy={false} />
       </CatalogSection>
-      <CatalogSection id="attachment-chip-busy" title="While sending">
+      <CatalogSection id="attachment-busy" title="While sending">
         <AttachmentRow busy />
       </CatalogSection>
-      <CatalogSection id="attachment-chip-states" title="Failed">
+      <CatalogSection id="attachment-states" title="Failed">
         <ul className="catalog-attachments" aria-label="Pictures the call answered">
-          <AttachmentChip
-            name="chart.png"
-            icon={<ImageIcon />}
-            state={ATTACHMENT_CHIP_STATE.FAILED}
-          />
-          <AttachmentChip
-            name="full-page.png"
-            icon={<ImageIcon />}
-            state={ATTACHMENT_CHIP_STATE.FAILED}
-            failure="Not kept"
-            detail="6.2 MB"
-          />
+          <SampleAttachment name="chart.png" state={ATTACHMENT_STATE.ERROR} />
+          <SampleAttachment name="full-page.png" state={ATTACHMENT_STATE.ERROR} detail="Not kept" />
         </ul>
       </CatalogSection>
-      <CatalogSection id="attachment-chip-uploading" title="Going up">
+      <CatalogSection id="attachment-uploading" title="Going up">
         <UploadingRow />
       </CatalogSection>
       <CatalogSection id="attachment-ref-words" title="Files in a message's words">
         <PicturesInWords />
       </CatalogSection>
-      <CatalogSection id="attachment-chip-narrow" title="Narrow column, long names">
+      <CatalogSection id="attachment-narrow" title="Narrow column, long names">
         <div className="catalog-narrow">
           <AttachmentRow busy={false} />
         </div>
@@ -157,8 +141,8 @@ function AttachmentChips(): React.JSX.Element {
   );
 }
 
-export const ATTACHMENT_CHIPS_EXAMPLE: Example = {
-  id: "attachment-chips",
-  title: "Attachment chips",
-  Render: AttachmentChips,
+export const ATTACHMENTS_EXAMPLE: Example = {
+  id: "attachments",
+  title: "Attachments",
+  Render: Attachments,
 };
