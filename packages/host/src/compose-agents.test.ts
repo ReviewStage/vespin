@@ -4057,6 +4057,46 @@ it.effect(
 );
 
 it.effect(
+  "a pooled send is drawn going in the service's chat until message sync is applied, and never after",
+  () =>
+    Effect.gen(function* () {
+      let applied = false;
+
+      const harness = yield* subject({
+        agentListed: () => AGENT,
+        messagesOn: () => true,
+        messagesApplied: () => applied,
+      });
+
+      harness.live.managerChat.set(chatRows(3, 1));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      harness.answerChat({ agent: AGENT, messageId: SENT_KEY }, Effect.never);
+
+      const send = (clientKey: string) =>
+        Effect.forkChild(
+          harness.acts.AGENTS_CHAT_SEND({ agentId: AGENT_ID, clientKey, text: "Plan my week" }),
+        );
+
+      const going = () =>
+        harness
+          .managerChats()
+          .at(-1)
+          ?.[AGENT_ID]?.rows?.sending?.map(({ clientKey }) => clientKey);
+
+      yield* send(SENT_KEY);
+      yield* settled;
+      assert.deepEqual(going(), [SENT_KEY]);
+
+      applied = true;
+      yield* send(DELIVERED_KEY);
+      yield* settled;
+      assert.deepEqual(going(), [SENT_KEY]);
+    }),
+);
+
+it.effect(
   "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
   () =>
     Effect.gen(function* () {

@@ -789,6 +789,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         taskListMoves: tasks.taskListMoves,
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+        messagesApplied: () => syncApplied.includes(SYNC_FAMILY.MESSAGES.switch),
         messagesStood: messages.stood,
         inboxAnswered,
         turns,
