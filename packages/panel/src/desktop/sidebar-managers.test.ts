@@ -5,6 +5,7 @@ import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
 } from "@repo/features/account-preferences-live";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -559,6 +560,32 @@ test("a phone's Home draws a tile for each place with its count, and a tile open
   await click(tiles[1]);
 
   await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/drafts`));
+});
+
+test("a phone's Catch up tile holds its count back until the task list is read", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const INBOX_READ = {
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
+    [LIVE_READ.MANAGER_THREADS]: { [READER.id]: { rows: { threads: [] } } },
+  };
+
+  const catchUp = () =>
+    document.querySelector('ul[aria-label="Home"] button')?.getAttribute("aria-label");
+
+  await drawSidebar(LISTED, `/${ACME.slug}`, "Managers", INBOX_READ);
+  await vi.waitFor(() => expect(catchUp()).toBe("Catch up, 0"));
+  await letAppWindowGo();
+
+  await drawSidebar(
+    { ...LISTED, listStatus: TASKS_READ.READING },
+    `/${ACME.slug}`,
+    "Managers",
+    INBOX_READ,
+  );
+  expect(catchUp()).toBe("Catch up");
 });
 
 test("a wide window draws no Home tiles", async () => {

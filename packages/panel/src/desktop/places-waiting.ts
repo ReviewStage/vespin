@@ -7,6 +7,7 @@ import {
   NEEDS_YOU,
 } from "@repo/features/inbox-list-model";
 import type { AppInboxTask, AppInboxTaskHolding } from "@repo/host/app-state";
+import { standingHolds } from "@repo/host/held-read";
 import { type BarCount, STATUS_TONE, useMinute } from "@repo/ui";
 import { useMemo } from "react";
 import { useFailedAgents, useTaskListRows } from "../task-list-collections.js";
@@ -109,6 +110,10 @@ export interface InboxViewCount {
   readonly unread: boolean;
 }
 
+export function taskListRead(tasks: SidebarTasksControl): boolean {
+  return tasks.workspace !== undefined && (tasks.listKept || standingHolds(tasks.listStanding));
+}
+
 function useInboxEntries(tasks: SidebarTasksControl, now: number) {
   const workspaceId = tasks.workspace?.id;
   const { groups, read } = useListedInboxGroups(tasks);
@@ -135,7 +140,7 @@ function useInboxEntries(tasks: SidebarTasksControl, now: number) {
     return inboxFeedEntries({ groups: held, threads, agents, readerId: me, now });
   }, [groups, taskless, threads, allFailed, workspaceId, now, me]);
 
-  const itemsLanded = !(read.pending || tasklessPending || failed);
+  const itemsLanded = taskListRead(tasks) && !(read.pending || tasklessPending || failed);
 
   return { entries, landed: itemsLanded && feed.heldSome && !feed.pending };
 }
