@@ -585,6 +585,8 @@ export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
 
+export { RowHost } from "./row-host.js";
+
 export {
   FOOTER_TONE,
   type FooterTone,

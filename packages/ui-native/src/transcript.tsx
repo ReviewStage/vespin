@@ -754,9 +754,7 @@ function ChannelSaid({
           })}
       {chatAsk === undefined || chatAsk === null ? null : (
         <OwnPresses>
-          <RowHost>
-            <HostedRoom width={width}>{chatAsk}</HostedRoom>
-          </RowHost>
+          <HostedRoom width={width}>{chatAsk}</HostedRoom>
         </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
@@ -2720,7 +2718,7 @@ function RowBody({
             { paddingVertical: SPACE_OFF_GRID.S1_5 },
           ]}
         >
-          <RowHost>{card}</RowHost>
+          {card}
         </View>
       );
     }
