@@ -306,10 +306,12 @@ function TranscriptLink({
   const source = sourceOfLink(sources, href);
 
   if (source !== undefined) {
+    const authored = saysAddress(href, words);
+
     return (
       <InlineCitation source={source} href={href} onOpen={openLink}>
-        {saysAddress(href, words) ? null : <InlineCitationText>{children}</InlineCitationText>}
-        <InlineCitationSite href={href} />
+        {authored ? null : <InlineCitationText>{children}</InlineCitationText>}
+        <InlineCitationSite href={href} authored={authored} />
       </InlineCitation>
     );
   }

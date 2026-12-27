@@ -3,12 +3,14 @@
 import type { WebSource } from "@repo/features/web-sources";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { loadMarkdown } from "@repo/ui/markdown-load";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { fakeAppBridge } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { LinkPreviewCard } from "./link-preview-card.js";
 import { TranscriptSources, TranscriptWords, TurnSourcesProvider } from "./transcript-blocks.js";
 
 const GUIDE: WebSource = { title: "The guide", url: "https://docs.effect.test/guide" };
@@ -60,10 +62,25 @@ test("a link to a source names its site, which find and copy leave out, and anot
   expect(other?.textContent).toBe("a blog");
 });
 
-test("a source written as its bare address draws its site alone", async () => {
-  const container = await mount(reply(`See ${GUIDE.url} for more.`));
+test.each([GUIDE.url, `[docs.effect.test](${GUIDE.url})`])(
+  "a source written as %s draws its site alone, which find reads as the reply's words",
+  async (written) => {
+    const container = await mount(reply(`See ${written} for more.`));
 
-  expect(container.querySelector("a")?.textContent).toBe("docs.effect.test");
+    expect(container.querySelector("a")?.textContent).toBe("docs.effect.test");
+    expect(container.querySelector(`a [${FIND_SKIP_ATTRIBUTE}]`)).toBeNull();
+  },
+);
+
+test("a source's name in its hover card is kept out of session replays", async () => {
+  await mount(createElement(LinkPreviewCard, { href: GUIDE.url, title: GUIDE.title }));
+
+  const name = [...document.querySelectorAll("span")].find(
+    (span) => span.childElementCount === 0 && span.textContent === GUIDE.title,
+  );
+
+  expect(name?.closest(`.${REPLAY_PRIVATE.split(" ").join(".")}`)).not.toBeNull();
+  expect(name).toBeDefined();
 });
 
 test("the sources a reply cites fold under a count, each a link by its title", async () => {

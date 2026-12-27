@@ -27,13 +27,25 @@ export function InlineCitationText({ children }: { children: ReactNode }): React
   return <span className="inline-citation-text">{children}</span>;
 }
 
-export function InlineCitationSite({ href }: { href: string }): ReactNode {
+const SITE_CLASS = "inline-citation-site inline-flex max-w-full align-baseline";
+
+export function InlineCitationSite({
+  href,
+  authored,
+}: {
+  href: string;
+  authored: boolean;
+}): ReactNode {
+  const badge = <Badge replayMasked>{siteName(href)}</Badge>;
+
+  if (authored) return <span className={SITE_CLASS}>{badge}</span>;
+
   return (
     <span
-      className="inline-citation-site ml-icon-gap-compact inline-flex max-w-full select-none align-baseline"
+      className={`${SITE_CLASS} ml-icon-gap-compact select-none`}
       {...{ [FIND_SKIP_ATTRIBUTE]: "" }}
     >
-      <Badge replayMasked>{siteName(href)}</Badge>
+      {badge}
     </span>
   );
 }

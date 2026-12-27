@@ -105,7 +105,9 @@ export function sourceOfLink(sources: readonly WebSource[], href: string): WebSo
   return sources.find((source) => sourceKey(source.url) === key);
 }
 
-const ADDRESS_ENDS = /^\/?(?:#|[\s)\]>"'`|*]|[.,;:!?](?:[\s)*]|$)|$)/u;
+const CODE = /(`{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`/gu;
+
+const ADDRESS_ENDS = /^\/?(?:#|[\s)\]>"'|*]|[.,;:!?](?:[\s)*]|$)|$)/u;
 
 function linksTo(words: string, url: string): boolean {
   const address = url.replace(/#.*$/u, "").replace(/\/$/u, "");
@@ -122,7 +124,10 @@ export function citedSourcesOf(
   parts: readonly AgentPart[],
 ): readonly WebSource[] {
   if (sources.length === 0) return sources;
-  const words = parts.flatMap((part) => (part.kind === AGENT_PART.TEXT ? [part.text] : []));
+
+  const words = parts.flatMap((part) =>
+    part.kind === AGENT_PART.TEXT ? [part.text.replace(CODE, " ")] : [],
+  );
 
   return sources.filter((source) => words.some((text) => linksTo(text, source.url)));
 }

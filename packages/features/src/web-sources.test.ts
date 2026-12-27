@@ -71,6 +71,7 @@ it("a link to a section of a source is that source", () => {
 it.each([
   ["See [the guide](https://effect.website/docs/guide#layers).", [GUIDE]],
   ["See https://news.test/a.", [NEWS]],
+  ["Run `curl https://news.test/a` or:\n\n```sh\ncurl https://news.test/a\n```", []],
   ["See https://news.test/about and https://news.test/a/b.", []],
 ])("%s cites only the sources it links to", (text, cited) => {
   expect(citedSourcesOf([GUIDE, NEWS], [words(text)])).toEqual(cited);

@@ -1,7 +1,7 @@
 import { siteName } from "@repo/features/turn-rows";
 import type { WebSource } from "@repo/features/web-sources";
 import { countWords, TERM } from "@repo/features/words";
-import { GLYPH_INK, GlyphSlot, LineSummary, TEXT_LINK_LOOK } from "@repo/ui";
+import { GLYPH_INK, GlyphSlot, LineSummary, OneLine, TEXT_LINK_LOOK } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { BookIcon, GLYPH } from "@repo/ui/icons";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
@@ -57,7 +57,7 @@ export function Source({
       <GlyphSlot>
         <GLYPH.WEBSITE />
       </GlyphSlot>
-      <span className="min-w-0 truncate">
+      <OneLine className="min-w-0 overflow-hidden whitespace-nowrap">
         <TextLink
           href={source.url}
           words={undefined}
@@ -67,7 +67,7 @@ export function Source({
         >
           {source.title}
         </TextLink>
-      </span>
+      </OneLine>
       <span className="flex-none text-muted-foreground">{siteName(source.url)}</span>
     </li>
   );
