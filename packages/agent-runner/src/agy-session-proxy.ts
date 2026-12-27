@@ -88,7 +88,6 @@ function forward(
             host: upstream.host,
             "content-length": body.length,
           },
-          agent: false,
         },
         (answered) => {
           answer.writeHead(answered.statusCode ?? BAD_GATEWAY, endToEnd(answered.headers));

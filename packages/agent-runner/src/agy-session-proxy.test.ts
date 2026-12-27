@@ -88,6 +88,26 @@ it.live("sends any other request byte for byte", () =>
   }),
 );
 
+it.live("reaches the model's server over one connection for requests in a row", () =>
+  Effect.gen(function* () {
+    const ports = new Set<number | undefined>();
+
+    const upstream = yield* upstreamAnswering((request, response) => {
+      ports.add(request.socket.remotePort);
+      request.resume().on("end", () => response.end("{}"));
+    });
+
+    const proxy = yield* openAgySessionProxy(upstream.url);
+
+    for (const _ of [1, 2, 3]) {
+      const answered = yield* post(proxy.url, bodyOf(PARENT));
+      yield* Effect.promise(() => answered.text());
+    }
+
+    expect(ports.size).toBe(1);
+  }),
+);
+
 it.live("streams the model's answer as it arrives", () =>
   Effect.gen(function* () {
     let finish = () => {};
