@@ -1675,6 +1675,15 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepFollowers(state: FixtureState, kind: PortActKind): void {
+  if (
+    kind === ACT_KIND.AGENTS_FOLLOW ||
+    kind === ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES ||
+    kind === ACT_KIND.AGENTS_HAND_OVER
+  )
+    stageFixture(state);
+}
+
 function keepAgentDefault(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.AGENTS_DEFAULT_WRITE) return;
   AGENT_DEFAULTS.set(state, act.payload);
@@ -1976,6 +1985,7 @@ export function fixtureActs(
         keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
+        keepFollowers(state, act.kind);
         keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);

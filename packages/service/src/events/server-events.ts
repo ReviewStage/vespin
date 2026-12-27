@@ -35,6 +35,7 @@ import { TURN_STATUS } from "@repo/wire";
 import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { readAccountPerson } from "../accounts/account-person.js";
+import { calledId } from "../agents/called-id.js";
 import { PRODUCT_PLATFORM } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
@@ -483,6 +484,7 @@ interface ServerEvent<Name extends ServerEventName = ServerEventName> {
   readonly userId: string;
   readonly workspaceId?: string;
   readonly properties: ServerEventProperties[Name];
+  readonly oncePerDay?: string;
 }
 
 const GROUP_IDENTIFY_EVENT = "$groupidentify";
@@ -503,6 +505,17 @@ function stamped(properties: PosthogBatchItem["properties"], environment: string
   };
 }
 
+export function utcDay(now: number): string {
+  return new Date(now).toISOString().slice(0, "YYYY-MM-DD".length);
+}
+
+function dailyEventId(event: ServerEvent, now: number, environment: string): string {
+  return calledId(
+    event.userId,
+    JSON.stringify([environment, event.name, event.oncePerDay, utcDay(now)]),
+  );
+}
+
 function serverEventItem(
   event: ServerEvent,
   person: PosthogPerson,
@@ -510,6 +523,9 @@ function serverEventItem(
   environment: string,
 ): PosthogBatchItem {
   return {
+    ...(event.oncePerDay === undefined
+      ? undefined
+      : { uuid: dailyEventId(event, now, environment) }),
     event: event.name,
     distinct_id: event.userId,
     timestamp: new Date(now).toISOString(),
@@ -713,8 +729,9 @@ export function recordServerEvent<Name extends ServerEventName>(
   name: Name,
   actor: ServerEventActor<Name>,
   properties: ServerEventProperties[Name],
+  oncePerDay?: string,
 ): Effect.Effect<void> {
-  return recordServerEventOf(name, Effect.succeed(Option.some({ actor, properties })));
+  return recordServerEventOf(name, Effect.succeed(Option.some({ actor, properties, oncePerDay })));
 }
 
 type WorkspaceEventName = Exclude<ServerEventName, AccountEventName>;
@@ -742,6 +759,7 @@ export function recordServerEventIn<Name extends WorkspaceEventName, E, R>(
 interface CountedRead<Name extends ServerEventName> {
   readonly actor: ServerEventActor<Name>;
   readonly properties: ServerEventProperties[Name];
+  readonly oncePerDay?: string | undefined;
 }
 
 function recordServerEventOf<Name extends ServerEventName, E, R>(
@@ -755,13 +773,14 @@ function recordServerEventOf<Name extends ServerEventName, E, R>(
           name,
           Effect.flatMap(counted, (read) => {
             if (Option.isNone(read)) return Effect.void;
-            const { actor, properties } = read.value;
+            const { actor, properties, oncePerDay } = read.value;
 
             return analytics.value.capture({
               name,
               userId: actor.userId,
               ...(actor.workspaceId === undefined ? undefined : { workspaceId: actor.workspaceId }),
               properties,
+              ...(oncePerDay === undefined ? undefined : { oncePerDay }),
             });
           }),
         ),

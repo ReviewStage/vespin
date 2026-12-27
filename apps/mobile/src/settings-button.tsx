@@ -38,6 +38,7 @@ export const SETTINGS_ROUTE = {
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",
   MCP_APP: "/settings/mcp-app",
+  MCP_CONNECT: "/settings/mcp-connect",
   MEMBER: "/settings/member",
   INVITATION: "/settings/invitation",
   INVITE_PEOPLE: "/invite-people",

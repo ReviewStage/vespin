@@ -151,7 +151,12 @@ export function workspaceProcedures(
       );
 
       if (!("url" in answer)) return yield* Effect.fail(errors.REFUSED());
-      yield* opened(answer.url, isAt(SLACK_ORIGINS, answer.url), () => errors.REFUSED());
+      yield* opened(
+        answer.url,
+        isAt(SLACK_ORIGINS, answer.url),
+        () => errors.REFUSED(),
+        integrationLanding,
+      );
     }),
   };
 }

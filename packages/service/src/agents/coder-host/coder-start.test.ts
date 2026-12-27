@@ -64,7 +64,6 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -1083,10 +1082,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const sideName = `${side.owner}/${side.name}`;
         const onToken = workspaceCheckout(root, sideName);
         writeFileSync(join(onToken.checkout, "invites.ts"), "export const ttl = 9;\n");
-        vi.stubEnv("BETTER_AUTH_SECRET", "fixture-session-secret-of-the-carry-test");
-        t.onTestFinished(() => {
-          vi.unstubAllEnvs();
-        });
 
         const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (request) =>
           new URL(request.url).pathname.toLowerCase() === `/repos/${sideName}` &&

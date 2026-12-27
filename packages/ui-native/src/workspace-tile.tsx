@@ -26,7 +26,7 @@ export type SwitcherWorkspace = {
   readonly id: string;
   readonly name: string;
   readonly line?: string | undefined;
-  readonly photo?: string | undefined;
+  readonly photo: string | undefined;
   readonly picture?: string | undefined;
   readonly menuPhoto?: MenuPhotoFile | undefined;
   readonly menuPhotoComing?: boolean | undefined;

@@ -146,6 +146,8 @@ export {
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
 
+export { CODE_LANGUAGE } from "./code-runs.js";
+
 export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
 
 export {
@@ -665,6 +667,7 @@ export {
   CodeRow,
   type ConnectionLine,
   ConnectionRow,
+  CopyRow,
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,
