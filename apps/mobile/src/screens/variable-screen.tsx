@@ -174,9 +174,9 @@ function VariableForm({
 
   const detail = kind === VARIABLE_KIND.SECRET ? words.secretDetail : words.configDetail;
   const note = setByVespinNote(name);
-  const configLook = savedValue?.includes("\n") === true ? WORDS_LOOK.ROW : WORDS_LOOK.LINE;
-
-  const valueLook = (savedKind ?? kind) === VARIABLE_KIND.SECRET ? WORDS_LOOK.SECRET : configLook;
+  const outgrowsSecureField = savedValue?.includes("\n") === true;
+  const lineLook = kind === VARIABLE_KIND.SECRET ? WORDS_LOOK.SECRET : WORDS_LOOK.LINE;
+  const valueLook = outgrowsSecureField ? WORDS_LOOK.ROW : lineLook;
 
   return (
     <>
