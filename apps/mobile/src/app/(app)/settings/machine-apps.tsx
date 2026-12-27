@@ -1,5 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { allowedAppsDrawn, machineChangeRefused } from "@repo/features/machine-permissions";
+import {
+  type AllowedApp,
+  allowedAppsDrawn,
+  machineChangeRefused,
+} from "@repo/features/machine-permissions";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
@@ -18,6 +22,7 @@ import { allowedAppsQuery, appIconAddress } from "../../../allowed-apps.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useMenuPictures } from "../../../menu-photos.js";
+import { useAskedAppIcon } from "../../../tasks/chip-marks.js";
 import { useWrite } from "../../../use-write.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 import { useYourMachines } from "../../../your-machines.js";
@@ -48,26 +53,17 @@ function MachineAppsPage({
   const write = useWrite();
   const client = useQueryClient();
   const appsRead = allowedAppsQuery(acts, accountId);
-  const { data: machines } = useQuery(appsRead);
+  const { data: machines, isPending: looksPending } = useQuery(appsRead);
 
   const allowed =
     listed?.find((each) => each.id === machineId)?.permissions?.allowedApps ?? NO_APPS;
 
   useBackWhenGone(settled && allowed.length === 0);
 
-  const apps = useMemo(
-    () =>
-      allowedAppsDrawn(
-        allowed,
-        machines?.find((each) => each.deviceId === machineId)?.looks ?? [],
-      ).map(({ iconPng, ...app }) => ({
-        ...app,
-        icon: iconPng === undefined ? undefined : appIconAddress(iconPng),
-      })),
-    [allowed, machines, machineId],
+  const apps = allowedAppsDrawn(
+    allowed,
+    machines?.find((each) => each.deviceId === machineId)?.looks ?? [],
   );
-
-  const { fileOf } = useMenuPictures(useMemo(() => apps.flatMap((app) => app.icon ?? []), [apps]));
 
   const remove = (removeApp: string) =>
     void write(() => acts[ACT_KIND.MACHINES_CHANGE]({ id: machineId, removeApp }), {
@@ -81,23 +77,46 @@ function MachineAppsPage({
       <SettingsForm>
         <ListSection>
           {apps.map((app) => (
-            <ConnectionRow
+            <AllowedAppRow
               key={app.bundleId}
-              name={app.name}
-              macApp={{ icon: app.icon === undefined ? undefined : fileOf(app.icon) }}
-              lines={[]}
-              menu={[
-                {
-                  label: MACHINES_WORDS.REMOVE,
-                  symbol: GLYPH.DELETE,
-                  destructive: true,
-                  onPress: () => remove(app.bundleId),
-                },
-              ]}
+              app={app}
+              looksPending={looksPending}
+              onRemove={() => remove(app.bundleId)}
             />
           ))}
         </ListSection>
       </SettingsForm>
     </Screen>
+  );
+}
+
+function AllowedAppRow({
+  app,
+  looksPending,
+  onRemove,
+}: {
+  readonly app: AllowedApp;
+  readonly looksPending: boolean;
+  readonly onRemove: () => void;
+}) {
+  const posted = app.iconPng === undefined ? undefined : appIconAddress(app.iconPng);
+  const asked = useAskedAppIcon(looksPending || posted !== undefined ? undefined : app.bundleId);
+  const icon = posted ?? asked;
+  const { fileOf } = useMenuPictures(useMemo(() => (icon === undefined ? [] : [icon]), [icon]));
+
+  return (
+    <ConnectionRow
+      name={app.name}
+      macApp={{ icon: icon === undefined ? undefined : fileOf(icon) }}
+      lines={[]}
+      menu={[
+        {
+          label: MACHINES_WORDS.REMOVE,
+          symbol: GLYPH.DELETE,
+          destructive: true,
+          onPress: onRemove,
+        },
+      ]}
+    />
   );
 }
