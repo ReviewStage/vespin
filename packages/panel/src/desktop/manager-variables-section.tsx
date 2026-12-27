@@ -24,9 +24,8 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
 const SECTION_WORDS: VariablesWords = {
   saved: "Saved. The Manager picks it up from its next message.",
   secretDetail: MANAGER_VARIABLES_WORDS.SECRET_DETAIL,
-  configDetail: "Its value stays visible to everyone with access to this Manager.",
-  sealBody:
-    "Its value will be hidden from everyone with access, for good. The Manager still gets it.",
+  configDetail: MANAGER_VARIABLES_WORDS.CONFIG_DETAIL,
+  sealBody: MANAGER_VARIABLES_WORDS.SEAL_BODY,
 };
 
 function agentEnvironmentQuery(agentId: string) {

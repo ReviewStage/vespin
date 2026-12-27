@@ -76,7 +76,6 @@ const SHEET_ROUTE = {
   MANAGER_SETTINGS: "manager-settings",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
-  VARIABLE_VALUE: "variable-value",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -276,10 +275,6 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.VARIABLE_VALUE}
-            options={{ ...shortSheet, title: "Add variable" }}
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
