@@ -1373,7 +1373,7 @@ summary button[data-tool-agent-ref]:focus-visible {
   min-width: 0;
 }
 
-.is-user[data-undelivered] > :not(.message-beside, .ui-message-line, .ui-chat-bubble-row),
+.is-user[data-undelivered] > :not(.ui-message-not-sent, .ui-message-line, .ui-chat-bubble-row),
 .is-user[data-undelivered] > .ui-chat-bubble-row > .ui-chat-bubble-hold > .ui-chat-bubble {
   opacity: 0.6;
 }

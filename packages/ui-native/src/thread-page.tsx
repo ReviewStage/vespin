@@ -150,7 +150,8 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
+import { UndeliveredMark } from "./undelivered-mark.js";
+import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
 
@@ -1149,6 +1150,7 @@ function MessageView({
       link={message.link}
       more={message.more}
       groups={message.menu}
+      undelivered={message.undelivered}
     >
       <VStack
         alignment="leading"
