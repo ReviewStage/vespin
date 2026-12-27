@@ -87,11 +87,16 @@ const AGENT_KEY_ROUTE = {
   CLAUDE: "/claude-sign-in",
 } as const;
 
-const PLAN_SIGN_IN = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: AGENT_KEY_ROUTE.CLAUDE,
-  [PROVIDER_KEY_PROVIDER.OPENAI]: AGENT_KEY_ROUTE.CHATGPT,
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: undefined,
-} as const satisfies Record<PlanProvider, string | undefined>;
+function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return { pathname: AGENT_KEY_ROUTE.CLAUDE, params: { subscriptionId } } as const;
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return undefined;
+  }
+}
 
 type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
 
@@ -271,13 +276,10 @@ function ProviderSections({
     const { plan } = credential;
     const name = names.get(plan.id) ?? HARNESS_PLAN[planProvider].planName;
     const { renamed, replace } = PLAN_ACTS[planProvider];
-    const signIn = PLAN_SIGN_IN[planProvider];
+    const signIn = planSignInRoute(planProvider, plan.id);
     const stands = planStanding(plan);
 
-    const reconnect =
-      signIn === undefined
-        ? undefined
-        : () => router.push({ pathname: signIn, params: { subscriptionId: plan.id } });
+    const reconnect = signIn === undefined ? undefined : () => router.push(signIn);
 
     const fix = stands
       ? undefined

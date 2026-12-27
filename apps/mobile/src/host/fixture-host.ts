@@ -1038,7 +1038,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.resetCredits) RESET_CREDITS.add(state);
 
-  if (scenario.providerAccounts) PROVIDER_ACCOUNTS.set(state, fixtureProviderAccounts(Date.now()));
+  if (scenario.providerAccounts && !PROVIDER_ACCOUNTS.has(state)) {
+    PROVIDER_ACCOUNTS.set(state, fixtureProviderAccounts(Date.now()));
+  }
 
   if (scenario.longLists) LONG_LISTS.add(state);
 
