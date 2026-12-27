@@ -34,6 +34,7 @@ export const transcriptWindowRowSchema = Schema.Struct({
   role: itemKind(Schema.Literals(Object.values(MESSAGE_ROLE))),
   partCount: countedNumber,
   metadata: Schema.NullOr(storedObjectSchema),
+  activity: Schema.optionalKey(NullableString),
   placedAt: countedNumber,
   finishedAt: NullableNumber,
   sender: NullableString,
@@ -178,6 +179,7 @@ function windowMessageOf(
   return {
     ...message,
     startedAt: row.turnStartedAt,
+    ...(row.activity == null ? undefined : { activity: row.activity }),
     ...(row.finishedAt === null ? undefined : { finishedAt: row.finishedAt }),
     ...turnRecordOf({
       status: row.turnStatus,

@@ -12,7 +12,7 @@ export const SWITCHED_STORED = {
   REVISION: { name: "revision", version: 1 },
   PLAN: { name: "plan", version: 1 },
   AGENT: { name: "agent", version: 2 },
-  TURN: { name: "turn", version: 1 },
+  TURN: { name: "turn", version: 2 },
   MANAGER_THREAD: { name: "managerThread", version: 4 },
   TRANSCRIPT_HEAD: { name: "transcriptHead", version: 1 },
 } as const satisfies Record<string, StoredKind>;

@@ -8,6 +8,7 @@ import {
   RUNNER_EVENT,
 } from "@repo/agent-runner/protocol";
 import { GEMINI_TOOL, WORKSPACE_MCP_SERVER_NAMES } from "@repo/features/agent-tools";
+import { toolSummaryOf } from "@repo/features/turn-activity";
 import type { RunUsage } from "@repo/features/turn-run";
 import { isRecord, type WireValue, WireValueSchema } from "@repo/wire";
 import { DateTime, Duration, Option, Schema } from "effect";
@@ -199,6 +200,7 @@ function lazyMcpCall(call: AcpToolCall): AcpStoredCall | undefined {
 
 const AGY_DIALECT: AcpDialect = {
   tools: GEMINI_TOOL,
+  summary: (call) => toolSummaryOf(call.rawInput, TOOL_SUMMARY),
   mcpCall: (call) =>
     lazyMcpCall(call) ??
     storedMcpCall(call.toolCallId, call.name ?? call.title ?? "", mcpArguments(call.rawInput)),
