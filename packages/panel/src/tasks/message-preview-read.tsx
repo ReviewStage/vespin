@@ -189,7 +189,7 @@ export async function splitByReach<Link extends { readonly linked: LinkedMessage
       client.fetchQuery({ ...messagePreviewQuery(link.linked, undefined), staleTime: 0 }).then(
         (answer) =>
           "preview" in answer
-            ? answer.preview.authorAgentId === undefined
+            ? (answer.copyable ?? answer.preview.authorAgentId === undefined)
             : answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND,
         () => true,
       ),

@@ -906,6 +906,78 @@ it.effect(
 );
 
 it.effect(
+  "an old message laid on its own, by its open thread or a reply it got, is never paged from: a chat reads and draws every message between, across a restart",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const row = (seq: number) => messageRow(`m-${seq}`, seq);
+
+      const from = (first: number, last: number) =>
+        Array.from({ length: last - first + 1 }, (_, at) => row(first + at));
+
+      const drawing = (follow: Effect.Success<ReturnType<typeof scripted>>) =>
+        Effect.gen(function* () {
+          const drawn = yield* Queue.unbounded<readonly number[]>();
+
+          yield* Effect.forkChild(
+            follow.messages.drawn(POOL_INDEX.CHAT, AGENT, (rows) =>
+              Queue.offerUnsafe(
+                drawn,
+                rows.map(({ seq }) => seq),
+              ),
+            ),
+          );
+
+          const until = (oldest: number): Effect.Effect<readonly number[]> =>
+            Effect.flatMap(Queue.take(drawn), (seqs) =>
+              seqs.at(-1) === oldest ? Effect.succeed(seqs) : until(oldest),
+            );
+
+          return until;
+        });
+
+      const older = (follow: Effect.Success<ReturnType<typeof scripted>>) =>
+        Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+
+      const first = yield* scripted(file);
+      yield* first.messages.lay({
+        messages: [row(5)],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+      const until = yield* drawing(first);
+      yield* first.answered({ rows: from(150, 200), next: "10" });
+      yield* until(150);
+
+      yield* Effect.forkChild(
+        first.messages.drawnThread({ agentId: AGENT, root: "chat-m-20" }, () => undefined),
+      );
+      yield* first.answered({ rows: [row(10)], past: "10", next: "11" });
+      yield* first.answered({ rows: [row(20)], next: "11" });
+      yield* first.sealed;
+
+      const page = yield* older(first);
+      assert.equal((yield* first.paged({ rows: from(99, 149), next: "11" })).before, "150");
+      assert.equal(yield* Fiber.join(page), OLDER_PAGE.MORE);
+      assert.equal((yield* until(99)).length, 102);
+      yield* first.close;
+
+      const reopened = yield* scripted(file);
+      const again = yield* drawing(reopened);
+      const next = yield* older(reopened);
+      assert.equal((yield* reopened.paged({ rows: from(48, 98), next: "11" })).before, "99");
+      assert.equal(yield* Fiber.join(next), OLDER_PAGE.MORE);
+      const last = yield* older(reopened);
+      assert.equal((yield* reopened.paged({ rows: from(1, 47), next: "11" })).before, "48");
+      assert.equal(yield* Fiber.join(last), OLDER_PAGE.DONE);
+      assert.equal((yield* again(1)).length, 200);
+      yield* reopened.close;
+    }),
+);
+
+it.effect(
   "a chat's whole answer lays its threads' replies with their files, drops one deleted while away, keeps those of a thread past its window, and leaves replies be where the server sends none",
   () =>
     Effect.gen(function* () {

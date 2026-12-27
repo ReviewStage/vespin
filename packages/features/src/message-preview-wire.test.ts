@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  linkedMessageOf,
   messageLinksIn,
   privateLinksIn,
   QUOTE_PLACE,
@@ -12,6 +13,17 @@ const ROW = "11111111-2222-4333-8444-555555555555";
 
 const link = (agentId: string, messageId: string) =>
   `https://vespin.dev/stage/agent/${agentId}/message/${messageId}`;
+
+describe("a message link", () => {
+  it("names the same message with its agent's task in the address or not", () => {
+    const linked = { agentId: OTHER, messageId: ROW };
+
+    expect(linkedMessageOf(link(OTHER, ROW))).toEqual(linked);
+    expect(
+      linkedMessageOf(`https://vespin.dev/stage/task/17/agent/${OTHER}/message/${ROW}`),
+    ).toEqual(linked);
+  });
+});
 
 describe("a sent message's private links", () => {
   it.each([

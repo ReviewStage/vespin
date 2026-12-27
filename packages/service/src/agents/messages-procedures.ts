@@ -1,6 +1,6 @@
 import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
@@ -24,9 +24,10 @@ import {
   reactManagerChat,
   reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
-import { readLinkedAgentLine, readLinkedMessage } from "@repo/database/models/message-previews";
+import { readLinkedMessage } from "@repo/database/models/message-previews";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
@@ -133,7 +134,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { readManagerChatAsMember } from "./manager-chat-reading.js";
-import { agentLinePreviewOf, keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
+import { keepQuotesOfSend, messagePreviewOf, readTranscriptLine } from "./message-quotes.js";
 import { reactionNamed } from "./reaction-emoji.js";
 import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
 import { handedFilesOrNone } from "./uploaded-files.js";
@@ -805,13 +806,15 @@ const previewProcedure = handle(
 
     if (Option.isSome(linked)) return { preview: messagePreviewOf(agent, linked.value) };
 
-    const line = yield* hostedStoreOrUnavailable(
-      readLinkedAgentLine(userId, { agentId: agent.id, messageId: named }),
-    );
+    const line = yield* hostedStoreOrUnavailable(readTranscriptLine(userId, agent, named));
 
     if (Option.isNone(line)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    return { preview: agentLinePreviewOf(agent, line.value) };
+    const copyable = yield* hostedStoreOrUnavailable(
+      Effect.flatMap(memberDb(userId), (db) => coderOpenToWorkspace(db, agent)),
+    );
+
+    return { preview: line.value.preview, copyable };
   },
 );
 

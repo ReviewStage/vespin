@@ -32,7 +32,7 @@ import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import { ForwardAction, forwardItem, useForward } from "./forward-message.js";
+import { ForwardMark, forwardItem, useForward } from "./forward-message.js";
 import { laterEntry, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
@@ -105,6 +105,7 @@ export interface MessageOffers {
 export interface ChatMessageActions {
   readonly bar: ReactNode;
   readonly contextMenu: ContextMenuProps | undefined;
+  readonly forwards: boolean;
   readonly held: boolean;
   readonly menu: ReactNode;
 }
@@ -243,15 +244,17 @@ export function useMessageActions({
       present(discard, deleteItem),
     ].filter((group) => group.length > 0);
 
-  const contextLeading = [...addReaction, ...present(threadItem, forwardItem(forward))];
+  const forwarding = forwardItem(forward);
+
+  const contextLeading = [...addReaction, ...present(threadItem, forwarding)];
 
   const groups = () => sections(menu.open?.placement, contextLeading, present(workItem));
 
-  const moreGroups = () => sections(more.open?.placement, [], []);
+  const moreGroups = () => sections(more.open?.placement, present(forwarding), []);
 
   const offered = sections(undefined, contextLeading, present(workItem)).length > 0;
 
-  const moreOffered = sections(undefined, [], []).length > 0;
+  const moreOffered = sections(undefined, present(forwarding), []).length > 0;
 
   const barItems = (
     [
@@ -263,17 +266,13 @@ export function useMessageActions({
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
   const barred =
-    reactions !== undefined ||
-    forward !== undefined ||
-    threadItem !== undefined ||
-    barItems.length > 0 ||
-    moreOffered;
+    reactions !== undefined || threadItem !== undefined || barItems.length > 0 || moreOffered;
 
   const bar = !barred ? null : (
     <>
       {reactions?.bar}
       {threadItem === undefined ? null : <BarItem item={threadItem} />}
-      <ForwardAction forward={forward} />
+      <ForwardMark forward={forward} />
       {barItems.map(({ key, item }) => (
         <BarItem key={key} item={item} />
       ))}
@@ -290,6 +289,7 @@ export function useMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
+    forwards: forward !== undefined,
     held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
     menu: (
       <>

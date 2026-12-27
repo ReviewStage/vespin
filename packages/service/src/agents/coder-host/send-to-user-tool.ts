@@ -84,6 +84,7 @@ import {
   FROM_MESSAGE_INPUT,
   NEW_THREAD,
 } from "../agent-tools.js";
+import { agentViewer } from "../answer-reach.js";
 import { keepForwardedCopies } from "../message-quotes.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { FORWARD_INPUT, forwardAsked, readForwards, withForwards } from "./forwarded-messages.js";
@@ -760,7 +761,7 @@ export function sentToUser(
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
-    yield* keepForwardedCopies({ agentId: manager.id, messageId: written.id }, forwards.success);
+    yield* keepForwardedCopies(agentViewer(manager), manager, written.id, forwards.success);
 
     if (noticed !== undefined && !written.repeated) {
       yield* afterResponse(

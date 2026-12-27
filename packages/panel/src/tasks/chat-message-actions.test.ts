@@ -56,10 +56,10 @@ const KEY = {
 const CONTEXT_ONLY = {
   "Add reaction": "R",
   "Reply in thread": "T",
-  Forward: "F",
 } as const;
 
 const PRINTED = {
+  Forward: "F",
   "Pin message": "P",
   Copy: "⌘C",
   "Copy link": "⇧⌘C",
@@ -221,25 +221,23 @@ test("the right-click menu prints each item's key and offers reactions through A
   expect(itemOf(menu, "Thumbs down")).toBeUndefined();
 });
 
-test("without the message-forwarding flag, neither the right-click menu nor the bar offers Forward", () => {
+test.each(BOTH_MENUS)("without the message-forwarding flag, the %s menu has no Forward", (kind) => {
   flagsOff();
   draw(doorsOf());
 
-  expect(document.querySelector('[data-bar] button[aria-label="Forward"]')).toBeNull();
-  const menu = openMenu(MENU.RIGHT_CLICK);
-  expect(itemOf(menu, "Reply in thread")).toBeDefined();
+  const menu = openMenu(kind);
+  expect(itemOf(menu, "Copy")).toBeDefined();
   expect(itemOf(menu, "Forward")).toBeUndefined();
 });
 
-test("the ⋯ menu prints the same keys and leaves Add reaction, Reply in thread, and Forward to the bar beside it", () => {
+test("the ⋯ menu prints the same keys and leaves Add reaction and Reply in thread to the bar beside it", () => {
   draw(doorsOf());
   const menu = openMenu(MENU.MORE);
 
   expect(keysIn(menu, Object.keys(PRINTED))).toEqual(PRINTED);
   expect(itemOf(menu, "Add reaction")).toBeUndefined();
   expect(itemOf(menu, "Reply in thread")).toBeUndefined();
-  expect(itemOf(menu, "Forward")).toBeUndefined();
-  expect(document.querySelector('[data-bar] button[aria-label="Forward"]')).not.toBeNull();
+  expect(document.querySelector('[data-bar] button[aria-label="Forward"]')).toBeNull();
 });
 
 test("in the open right-click menu, T replies in thread", () => {

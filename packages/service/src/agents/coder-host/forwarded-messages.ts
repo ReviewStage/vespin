@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION, readLink, readMarkdownLink } from "@repo/features/link-grammar";
 import {
@@ -30,7 +31,7 @@ const FORWARDED = Schema.Array(Schema.Trim.check(Schema.isNonEmpty())).check(
 export const FORWARD_INPUT = Schema.optionalKey(
   describeWire(
     FORWARDED,
-    `Messages to forward below your text, each drawn as a card with its author, place, time, and words: up to ${MESSAGE_PREVIEW_BOUNDS.MAX_CARDS} message links from chats you can read, or ids of messages in your own chat.`,
+    `Messages to forward below your text, each drawn as a card with its author, place, time, and words: up to ${MESSAGE_PREVIEW_BOUNDS.MAX_CARDS} message links from chats and coding agents you can read, or ids of messages in your own chat. A coding agent's message links as \`https://vespin.dev/<workspace>/agent/<agentId>/message/<messageId>\`, by the messageId or lineId ${AGENT_TOOL.READ_AGENT} answers.`,
   ),
 );
 

@@ -462,7 +462,7 @@ export function runMessageAgent(
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
       const messageId = sentLineId(call.clientKey);
-      yield* keepForwardedCopies({ agentId: target.id, messageId }, forwards.success);
+      yield* keepForwardedCopies(agentViewer(sender), target, messageId, forwards.success);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
