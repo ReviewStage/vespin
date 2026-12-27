@@ -37,6 +37,7 @@ import {
   scrollPosition,
   scrollTargetLayout,
   strikethrough,
+  useScrollGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
@@ -141,6 +142,7 @@ import {
   readerScrolls,
   sizeChangeAnchor,
   type ThreadPin,
+  threadOpening,
 } from "./thread-scroll-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -1400,17 +1402,30 @@ function ThreadPageBody(props: ThreadPageProps) {
   });
 
   const [away, setAway] = useState(false);
-  const position = useNativeState<string | null>(null);
+  const [opened] = useState(() => threadOpening(messages, focusMessage));
+  const position = useNativeState<string | null>(opened.at ?? null);
   const keys = useMemo(() => messages.map((message) => message.id), [messages]);
   const landed = useLandedBelow(keys, away);
 
   const [followsSent, setFollowsSent] = useState(false);
-  const [pin, setPin] = useState<ThreadPin>(() => openedPin(focusMessage === undefined));
+  const [pin, setPin] = useState<ThreadPin>(opened.pin);
+
+  const [scrolled, setScrolled] = useState(false);
+
+  const measureOpening = useScrollGeometryChange(
+    opened.at === undefined
+      ? undefined
+      : (at) => {
+          if (!scrolled) setAway(fromEndOf(at) > LATEST_REACH);
+        },
+  );
 
   const settled = useMemo(
     () =>
       onScrollPhaseChange((phase, at) => {
         const fromEnd = fromEndOf(at);
+
+        setScrolled(true);
 
         if (readerScrolls(phase)) setFollowsSent(false);
         setPin((was) => pinOnPhase(was, phase, fromEnd));
@@ -1422,7 +1437,7 @@ function ThreadPageBody(props: ThreadPageProps) {
   );
 
   const [aim, setAim] = useState<ScrollAim>({
-    anchor: SCROLL_ANCHOR.BOTTOM,
+    anchor: opened.anchor,
     to: undefined,
     serial: 0,
   });
@@ -1543,8 +1558,8 @@ function ThreadPageBody(props: ThreadPageProps) {
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landed]);
 
-  const shown = useDeferredValue(runs, newestRuns(runs, FIRST_DRAWN));
-  const focusedRef = useRef<string | undefined>(undefined);
+  const shown = useDeferredValue(runs, newestRuns(runs, FIRST_DRAWN, opened.at));
+  const focusedRef = useRef(opened.at);
 
   useEffect(() => {
     if (focusMessage === undefined || focusedRef.current === focusMessage) return;
@@ -1554,7 +1569,7 @@ function ThreadPageBody(props: ThreadPageProps) {
     setFollowsSent(false);
     setPin(openedPin(false));
     setAim((was) => ({
-      anchor: SCROLL_ANCHOR.CENTER,
+      anchor: SCROLL_ANCHOR.TOP,
       to: focusMessage,
       serial: was.serial + 1,
     }));
@@ -1578,11 +1593,12 @@ function ThreadPageBody(props: ThreadPageProps) {
             bar={SCROLL_BAR.FOLLOWS}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
-              defaultScrollAnchorForRole("bottom", "initialOffset"),
+              defaultScrollAnchorForRole(opened.anchor, "initialOffset"),
               defaultScrollAnchorForRole(sizeChangeAnchor(pin, olderShown), "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
               scrollPosition(position, { anchor: aim.anchor }),
               settled,
+              ...(measureOpening === null ? [] : [measureOpening]),
             ]}
           >
             <VStack

@@ -1,0 +1,21 @@
+appId: dev.vespin.ios
+tags: [inbox]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000005?message=81e2a425-6d9f-4ab7-92df-00000000006c"
+- extendedWaitUntil:
+    visible: "Yes, but only while Maya is still a member.*"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "Done: .*Should it offer to ask Maya for a new one\\?"
+- takeScreenshot: thread-message-link

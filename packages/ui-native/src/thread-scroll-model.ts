@@ -20,6 +20,12 @@ export type ThreadPin = {
   readonly dragged: boolean;
 };
 
+type ThreadOpening = {
+  readonly at: string | undefined;
+  readonly anchor: ThreadAnchor;
+  readonly pin: ThreadPin;
+};
+
 type ScrolledAt = {
   readonly contentHeight: number;
   readonly contentOffsetY: number;
@@ -33,6 +39,19 @@ export function fromEndOf(at: ScrolledAt): number {
 
 export function openedPin(atEnd: boolean): ThreadPin {
   return { pinned: atEnd, before: undefined, dragged: false };
+}
+
+export function threadOpening(
+  messages: readonly { readonly id: string }[],
+  focusMessage: string | undefined,
+): ThreadOpening {
+  const at = messages.find((message) => message.id === focusMessage)?.id;
+
+  return {
+    at,
+    anchor: at === undefined ? THREAD_ANCHOR.BOTTOM : THREAD_ANCHOR.TOP,
+    pin: openedPin(focusMessage === undefined),
+  };
 }
 
 export function pinnedToEnd(): ThreadPin {
