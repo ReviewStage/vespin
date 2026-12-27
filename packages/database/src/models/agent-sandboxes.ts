@@ -53,6 +53,7 @@ import {
   type SessionSnapshotTake,
   type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
+import { deviceTakesVmRequests } from "./host-sandboxes.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -224,6 +225,7 @@ const findReleasable = SqlSchema.findAll({
                 isNotNull(hostSandboxTable.name),
                 isNull(device.removedAt),
                 gte(device.lastSeenAt, seenSince),
+                deviceTakesVmRequests,
               ),
             ),
           ),
