@@ -35,14 +35,12 @@ import { cornerDot } from "./interactions.js";
 import { TILE_DOT_SCALE } from "./mark-look.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LAYOUT_SIZE, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const SIDEBAR_TILE = LEAD_COLUMN.SIDEBAR;
-
-const NAME_MAX_WIDTH = LAYOUT_SIZE.NAME_MAX_WIDTH;
 
 const NAME_LINES = { STANDARD: 1, ACCESSIBILITY: 2 } as const;
 
@@ -144,7 +142,6 @@ function SwitcherFace({
   const tile = useScaledSize(SIDEBAR_TILE.mark);
   const column = useScaledSize(SIDEBAR_TILE.width);
   const chevron = useScaledSize(CHEVRON_SIZE);
-  const nameWidth = useScaledSize(NAME_MAX_WIDTH);
   const stacked = useAccessibilitySize();
 
   if (look === SWITCHER_LOOK.TILE) {
@@ -165,7 +162,6 @@ function SwitcherFace({
             font({ textStyle: TYPE_ROLE.SIDEBAR_TITLE, weight: "semibold" }),
             foregroundStyle(colors.TEXT),
             lineLimit(stacked ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
-            frame({ maxWidth: nameWidth, alignment: "leading" }),
           ]}
         >
           {chosen.name}

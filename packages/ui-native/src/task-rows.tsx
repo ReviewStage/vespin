@@ -1008,12 +1008,10 @@ type PlaceRowProps = {
   readonly symbol: Glyph;
   readonly label: string;
   readonly count?: number | undefined;
-  readonly face?: Face | undefined;
 };
 
-export function PlaceRow({ id, symbol, label, count, face }: PlaceRowProps) {
+export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
-  const faceSize = useScaledSize(MARK_SIZE.LEAD);
   const counted = count !== undefined && count > 0;
 
   return (
@@ -1028,11 +1026,7 @@ export function PlaceRow({ id, symbol, label, count, face }: PlaceRowProps) {
           unread={false}
           faded={false}
           lead={
-            face === undefined ? (
-              <LeadGlyph symbol={symbol} ink={colors.TEXT_MUTED} textStyle={TYPE_ROLE.ROW_TITLE} />
-            ) : (
-              <Avatar name={face.name} picture={face.picture} size={faceSize} />
-            )
+            <LeadGlyph symbol={symbol} ink={colors.TEXT_MUTED} textStyle={TYPE_ROLE.ROW_TITLE} />
           }
           title={label}
           ink={colors.TEXT_BODY}
