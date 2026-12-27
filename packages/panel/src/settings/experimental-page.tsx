@@ -16,12 +16,7 @@ import {
 } from "@repo/ui";
 import { FlaskConicalIcon } from "lucide-react";
 import type { EarlyAccessFeature } from "posthog-js/dist/module.no-external";
-import {
-  enrollInFeature,
-  useEarlyAccessFeatures,
-  useFeatureFlag,
-  useWantFlagClient,
-} from "../feature-flags.js";
+import { enrollInFeature, useEarlyAccessFeatures, useFeatureFlag } from "../feature-flags.js";
 import { useOpenFeedback } from "../open-feedback.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
@@ -64,7 +59,6 @@ function FeatureRow({
 }
 
 export function ExperimentalPage({ signedIn }: { signedIn: boolean }): React.JSX.Element {
-  useWantFlagClient();
   const { data: features = [], isLoading, isError } = useEarlyAccessFeatures();
 
   if (!signedIn) {

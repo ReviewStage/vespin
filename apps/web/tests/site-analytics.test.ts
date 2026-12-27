@@ -62,6 +62,7 @@ async function flagRequestBody(body: BodyInit | null | undefined): Promise<strin
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.stubEnv("VITE_POSTHOG_PROJECT_API_KEY", PROJECT_KEY);
+  vi.stubGlobal("WEB_DEPLOYMENT", "production");
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input), window.location.href);
 
