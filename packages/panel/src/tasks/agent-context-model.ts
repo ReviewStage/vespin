@@ -64,14 +64,6 @@ export function contextHint(context: AgentContext): string {
   return contextLevel(context) === CONTEXT_LEVEL.ROOM ? used : `${used}, near the limit`;
 }
 
-export function contextFullLine(context: AgentContext): string {
-  return `Context ${contextPercent(context)}% full`;
-}
-
-export function contextTotalLine(context: AgentContext): string {
-  return `${formatCompact(context.inputTokens)} / ${formatCompact(context.windowTokens)} tokens`;
-}
-
 export function contextRows(context: AgentContext, brief: AgentBrief | undefined): ContextRow[] {
   const { systemPromptTokens, toolDefinitionTokens, briefTokens } = context.estimated;
 
@@ -119,16 +111,6 @@ export function rowWidth(row: ContextRow, context: AgentContext): number {
 
 export function contextStats(context: AgentContext, now: number): ContextStat[] {
   const stats: ContextStat[] = [];
-
-  if (context.cachedInputTokens !== undefined) {
-    stats.push({ label: "Read from cache", value: formatCompact(context.cachedInputTokens) });
-  }
-
-  if (context.cacheWriteTokens !== undefined && context.cacheWriteTokens > 0) {
-    stats.push({ label: "Written to cache", value: formatCompact(context.cacheWriteTokens) });
-  }
-
-  stats.push({ label: "Last step's output", value: formatCompact(context.outputTokens) });
 
   const thresholdPercent = Math.round(
     (context.compactionThresholdTokens / context.windowTokens) * 100,

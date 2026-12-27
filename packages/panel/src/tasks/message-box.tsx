@@ -584,8 +584,7 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     const more = frame.current?.querySelector<HTMLElement>(".message-box-more") ?? null;
     const press = more?.querySelector<HTMLElement>("button") ?? null;
 
-    const returning =
-      !open && (document.activeElement?.closest(".ui-anchored-popover") ?? null) !== null;
+    const returning = !open && (document.activeElement?.closest(".ui-popover") ?? null) !== null;
 
     set(open);
 

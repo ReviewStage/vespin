@@ -5,6 +5,9 @@ import {
   COPY_LOOK,
   CopyButton,
   GAP,
+  HoverPopover,
+  HoverPopoverContent,
+  HoverPopoverTrigger,
   Inline,
   JUSTIFY,
   POPOVER_ALIGN,
@@ -80,6 +83,25 @@ function Hung({ look, label }: { look: PopoverPanelLook; label: string }): React
   );
 }
 
+function Hovered(): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  return (
+    <HoverPopover open={open} onOpenChange={setOpen}>
+      <HoverPopoverTrigger
+        ref={trigger}
+        render={<Button variant={BUTTON_VARIANT.OUTLINE}>Context usage</Button>}
+      />
+      <HoverPopoverContent label="Context usage" anchor={trigger}>
+        <div className="p-card-inset-snug">
+          <Text>62% of the context window is in use.</Text>
+        </div>
+      </HoverPopoverContent>
+    </HoverPopover>
+  );
+}
+
 function PopoverPanelsExample(): React.JSX.Element {
   return (
     <>
@@ -90,6 +112,9 @@ function PopoverPanelsExample(): React.JSX.Element {
             <Hung look={POPOVER_PANEL_LOOK.MENU} label="MCP servers" />
           </Inline>
         </div>
+      </CatalogSection>
+      <CatalogSection id="hover-popover" title="Opens on hover, focus stays where it was">
+        <Hovered />
       </CatalogSection>
       <CatalogSection id="popover-card-head" title="A card's head with a control of its own">
         <div className="catalog-popover">

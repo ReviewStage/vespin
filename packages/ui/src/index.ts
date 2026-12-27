@@ -198,6 +198,8 @@ export * from "./components/hold-press/hold-press.js";
 
 export * from "./components/hover-card/hover-card.js";
 
+export * from "./components/hover-popover/hover-popover.js";
+
 export * from "./components/icon-picker/icon-picker.js";
 
 export * from "./components/icon-picker/icon-picker-categories.js";
