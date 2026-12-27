@@ -4015,49 +4015,6 @@ it.effect(
 );
 
 it.effect(
-  "a message refused after its row reached a Manager's chat is drawn with why once the service takes the row back",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerChat.set(chatRows(3, 1));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      yield* settled;
-      const refusing = yield* Deferred.make<void>();
-      const refusal = { failure: AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED };
-      harness.answerChat(refusal, Deferred.await(refusing));
-
-      const sending = yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_SEND({
-          agentId: AGENT_ID,
-          clientKey: "key-message-4",
-          text: "Plan my week",
-        }),
-      );
-
-      const drawn = () => {
-        const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
-
-        return {
-          landed: chat?.messages.some((each) => each.clientKey === "key-message-4"),
-          sending: (chat?.sending ?? []).map(({ clientKey, refused }) => [clientKey, refused]),
-        };
-      };
-
-      harness.live.managerChat.set(chatRows(4, 1));
-      yield* nextPoll;
-      yield* Deferred.succeed(refusing, undefined);
-      yield* Fiber.join(sending);
-      yield* settled;
-      expect(drawn()).toEqual({ landed: true, sending: [] });
-
-      harness.live.managerChat.set(chatRows(3, 1));
-      yield* nextPoll;
-      expect(drawn()).toEqual({ landed: false, sending: [["key-message-4", refusal]] });
-    }),
-);
-
-it.effect(
   "a message refused after a Manager's chat read failed is drawn beside the read's failure",
   () =>
     Effect.gen(function* () {

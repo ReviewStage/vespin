@@ -16,7 +16,6 @@ import {
 } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGING,
@@ -188,27 +187,11 @@ const OVERLAY_OWNER = {
 
 const NOTHING_GONE: ReadonlySet<string> = new Set();
 
-function holdsRowOf(chat: AppManagerChat, message: ManagerChatSending): boolean {
-  return chat.messages.some((each) => each.clientKey === message.clientKey);
-}
-
-function takenBack({ refused }: ManagerChatSending): boolean {
-  return (
-    refused !== undefined &&
-    refused.failure !== AGENT_CALL_FAILURE.UNANSWERED &&
-    writeUntakenOf(refused.cause) === WRITE_UNTAKEN.REFUSED
-  );
-}
-
 const SENDING: OverlayKind<AppManagerChat, ManagerChatSending> = {
   key: (message) => message.clientKey,
   settledBy: (chat, message) =>
-    chat !== undefined && !takenBack(message) && holdsRowOf(chat, message),
-  lay: (chat, sending) => {
-    const unlanded = sending.filter((message) => !holdsRowOf(chat, message));
-
-    return unlanded.length === 0 ? chat : { ...chat, sending: unlanded };
-  },
+    chat?.messages.some((each) => each.clientKey === message.clientKey) === true,
+  lay: (chat, sending) => (sending.length === 0 ? chat : { ...chat, sending }),
 };
 
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
