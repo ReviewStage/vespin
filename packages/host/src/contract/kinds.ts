@@ -1,6 +1,5 @@
 export const ACCOUNT_ACT_KIND = {
   ACCOUNT_BEGIN_SIGN_IN: "account.beginSignIn",
-  ACCOUNT_SIGN_IN_AGAIN: "account.signInAgain",
   ACCOUNT_CANCEL_SIGN_IN: "account.cancelSignIn",
   ACCOUNT_SIGN_OUT: "account.signOut",
   ACCOUNT_DELETE: "account.delete",
@@ -22,6 +21,8 @@ export const ACCOUNT_ASK_ACT_KIND = {
   CHATGPT_DEVICE_START: "chatGpt.device.start",
   CHATGPT_DEVICE_WAIT: "chatGpt.device.wait",
   CHATGPT_DEVICE_CANCEL: "chatGpt.device.cancel",
+  CLAUDE_LOGIN_START: "claude.login.start",
+  CLAUDE_LOGIN_FINISH: "claude.login.finish",
   GEMINI_PLAN_START: "gemini.plan.start",
   GEMINI_PLAN_WAIT: "gemini.plan.wait",
   GEMINI_PLAN_CODE: "gemini.plan.code",
@@ -146,7 +147,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_PERMISSION_MODE: "agents.permissionMode",
   AGENTS_FACE: "agents.face",
   AGENTS_MANAGER_CHANGE: "agents.managerChange",
-  AGENTS_FOLLOWERS: "agents.followers",
   AGENTS_VIEWERS: "agents.viewers",
   AGENTS_MEMBERS: "agents.members",
   AGENTS_ADD_MEMBER: "agents.addMember",
@@ -580,7 +580,6 @@ export type ActUse = (typeof ACT_USE)[keyof typeof ACT_USE];
 
 export const PORT_ACT_USE = {
   ACCOUNT_BEGIN_SIGN_IN: ACT_USE.WRITE,
-  ACCOUNT_SIGN_IN_AGAIN: ACT_USE.WRITE,
   ACCOUNT_CANCEL_SIGN_IN: ACT_USE.WRITE,
   ACCOUNT_SIGN_OUT: ACT_USE.WRITE,
   ACCOUNT_DELETE: ACT_USE.WRITE,
@@ -600,6 +599,8 @@ export const PORT_ACT_USE = {
   CHATGPT_DEVICE_START: ACT_USE.WRITE,
   CHATGPT_DEVICE_WAIT: ACT_USE.WRITE,
   CHATGPT_DEVICE_CANCEL: ACT_USE.WRITE,
+  CLAUDE_LOGIN_START: ACT_USE.WRITE,
+  CLAUDE_LOGIN_FINISH: ACT_USE.WRITE,
   GEMINI_PLAN_START: ACT_USE.WRITE,
   GEMINI_PLAN_WAIT: ACT_USE.WRITE,
   GEMINI_PLAN_CODE: ACT_USE.WRITE,
@@ -709,7 +710,6 @@ export const PORT_ACT_USE = {
   AGENTS_PERMISSION_MODE: ACT_USE.WRITE,
   AGENTS_FACE: ACT_USE.WRITE,
   AGENTS_MANAGER_CHANGE: ACT_USE.WRITE,
-  AGENTS_FOLLOWERS: ACT_USE.FETCH,
   AGENTS_VIEWERS: ACT_USE.FETCH,
   AGENTS_MEMBERS: ACT_USE.FETCH,
   AGENTS_ADD_MEMBER: ACT_USE.WRITE,

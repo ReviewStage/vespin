@@ -63,6 +63,7 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import {
   AGENT_SANDBOX_BEAT_KIND,
@@ -111,7 +112,11 @@ import {
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
@@ -5110,6 +5115,91 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
         expect(placed.commands.map((command) => command.exitCode)).toEqual([null]);
+      }),
+  );
+
+  it.effect(
+    "a message its plan's limit refuses leaves a frozen runner's sandbox paused and its last use unchanged, and one after the reset wakes it",
+    () =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, sandboxes)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        expect.assert(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+
+        yield* runnerIdled({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 1,
+        }).pipe(Effect.provide(services(placed, sandboxes)));
+
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(3));
+
+        yield* Database.use((db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              limitResetsAt: new Date(resetsAt),
+            })
+            .where(eq(accountProviderKey.userId, userId)),
+        );
+
+        const standing = Effect.gen(function* () {
+          const rows = yield* Database.use((db) =>
+            db
+              .select({ usedAt: agentSandboxTable.usedAt })
+              .from(agentSandboxTable)
+              .where(eq(agentSandboxTable.agentId, agent.id))
+              .orderBy(asc(agentSandboxTable.sandboxName)),
+          );
+
+          return { rows, statuses: placed.sandboxes.map((each) => each.status) };
+        });
+
+        const idle = yield* standing;
+        yield* TestClock.adjust(Duration.hours(2));
+
+        const refused = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Read the checks."),
+        );
+
+        expect(refused).toMatchObject({
+          outcome: SESSION_SEND_OUTCOME.FAILED,
+          planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
+          planResetsAt: resetsAt,
+        });
+        expect(idle.statuses).toEqual([SANDBOX_STATUS.STOPPED]);
+        expect(yield* standing).toEqual(idle);
+
+        yield* TestClock.adjust(Duration.hours(2));
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Read the checks again."),
+        );
+
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        expect((yield* standing).statuses).toEqual([SANDBOX_STATUS.RUNNING]);
       }),
   );
 

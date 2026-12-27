@@ -318,7 +318,7 @@ function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   if (stated !== undefined) {
     return {
       status: PLAN_STATUS.LIMIT_REACHED,
-      keyResets: { kind: LIMIT_RESET.AFTER, after: stated },
+      keyResets: { kind: LIMIT_RESET.STATED, after: stated },
     };
   }
 

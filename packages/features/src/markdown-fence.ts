@@ -44,21 +44,6 @@ export function openFenceAt(text: string, offset: number): string | undefined {
   return open;
 }
 
-export function lineInFence(text: string, at: number): boolean {
-  let open: string | undefined;
-  let start = 0;
-
-  for (const line of text.split("\n")) {
-    const end = start + line.length;
-
-    if (at >= start && at <= end) return open !== undefined || fenceOpened(line) !== undefined;
-    open = fenceAfter(open, line);
-    start = end + 1;
-  }
-
-  return false;
-}
-
 function longestTicks(text: string): number {
   return Math.max(0, ...[...text.matchAll(BACKTICKS)].map(([run]) => run.length));
 }

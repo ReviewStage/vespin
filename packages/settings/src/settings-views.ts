@@ -82,6 +82,11 @@ export const TOUCH_GIT_FIELDS = [
   APP_SETTING_SCHEMA.commitAuthor.field,
 ] as const satisfies readonly AppSettingField[];
 
+export const TOUCH_PREFERENCE_FIELDS = [
+  APP_SETTING_SCHEMA.theme.field,
+  APP_SETTING_SCHEMA.pullRequestOpen.field,
+] as const satisfies readonly AppSettingField[];
+
 const FOLDED_PAGE = {
   APPEARANCE: "appearance",
   CLI: "cli",
@@ -268,6 +273,11 @@ export interface SettingsLink {
   readonly machineId?: string;
   readonly listed?: true;
 }
+
+export const GITHUB_TOKEN_LINK: SettingsLink = {
+  page: SETTINGS_VIEW.GIT,
+  section: SETTINGS_SECTION.GITHUB_TOKEN,
+};
 
 const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,

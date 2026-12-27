@@ -18,10 +18,9 @@ import {
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
   pastedKeyRejectionWords,
-  planDownWords,
   planFixAddsKey,
+  planLineWords,
   planProblemWords,
-  planStopWords,
   plansOf,
   signInFix,
   planStanding as standing,
@@ -31,11 +30,7 @@ import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import {
-  type PlanUsageMeters,
-  type PlanUsageRow,
-  planUsageMeters,
-} from "@repo/features/plan-usage-model";
+import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
 import {
   type AvailableConnection,
   apiKeyName,
@@ -48,7 +43,6 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_SCOPE,
-  PROVIDER_KEY_STATUS,
   type ProviderKeyRejection,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
@@ -90,9 +84,7 @@ import {
   MoreButton,
   moreLabel,
   OutsideLink,
-  PROGRESS_TONE,
   PROVIDER_MARK_SIZE,
-  type ProgressTone,
   ProviderMark,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
@@ -106,7 +98,6 @@ import {
   SettingsRow,
   SettingsRowAction,
   SettingsRowMark,
-  SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsSection,
@@ -117,6 +108,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
   TextField,
   Tooltip,
   useMenu,
@@ -154,6 +146,7 @@ import {
   useCopyConnections,
 } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
+import { ClaudeLogin } from "./claude-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
@@ -241,44 +234,8 @@ const KEY_REMOVE_REFUSED: ActionResult = {
   reason: WORDS.DELETE_KEY_FAILED,
 };
 
-interface PlanLine {
-  readonly words?: string;
-  readonly ok: boolean;
-  readonly usage?: PlanUsageMeters;
-  readonly meter?: { readonly value: number; readonly tone: ProgressTone };
-}
-
 function usageNeverRead(plan: SubscriptionKeySummary): boolean {
-  return (
-    plan.usageHeardAt === undefined &&
-    plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
-    standing(plan)
-  );
-}
-
-function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: number): PlanLine {
-  const usage = planUsageMeters(plan, now);
-
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED) {
-    return {
-      ok: false,
-      ...(usage === undefined
-        ? { meter: { value: 100, tone: PROGRESS_TONE.ATTENTION } }
-        : { usage }),
-    };
-  }
-
-  if (standing(plan)) {
-    const words = planStopWords(plan, now);
-
-    return {
-      ok: true,
-      ...(words === undefined ? undefined : { words }),
-      ...(usage === undefined ? undefined : { usage }),
-    };
-  }
-
-  return { words: planDownWords(provider, plan), ok: false };
+  return plan.usageHeardAt === undefined && standing(plan);
 }
 
 function State({
@@ -1058,10 +1015,9 @@ function AddPress({
 
 function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
   switch (provider) {
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return WORDS.REPLACE_TOKEN;
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return signInFix(plan);
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return WORDS.RECONNECT;
   }
@@ -1076,7 +1032,7 @@ interface PlanActs {
 const PLAN_ACTS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     renamed: true,
-    replace: WORDS.REPLACE_TOKEN,
+    replace: WORDS.RECONNECT,
     chatGpt: false,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
@@ -1119,6 +1075,38 @@ function PlanFix({
   );
 }
 
+function ClaudePlanSteps({
+  placement,
+  held,
+  onDone,
+}: {
+  placement: PlanPlacement;
+  held: boolean;
+  onDone: () => void;
+}): React.JSX.Element {
+  const [pasting, setPasting] = useState(false);
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      {pasting ? (
+        <CredentialConnectForm
+          kind={setupTokenPaste(placement)}
+          held={held}
+          onKept={onDone}
+          onEscape={onDone}
+        />
+      ) : (
+        <ClaudeLogin placement={placement} onDone={onDone} />
+      )}
+      <Caption>
+        <TextButton onClick={() => setPasting(!pasting)}>
+          {pasting ? WORDS.OR_SIGN_IN_CLAUDE : WORDS.OR_PASTE_SETUP_TOKEN}
+        </TextButton>
+      </Caption>
+    </Stack>
+  );
+}
+
 function PlanSteps({
   provider,
   placement,
@@ -1132,14 +1120,7 @@ function PlanSteps({
 }): React.JSX.Element {
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return (
-        <CredentialConnectForm
-          kind={setupTokenPaste(placement)}
-          held={held}
-          onKept={onDone}
-          onEscape={onDone}
-        />
-      );
+      return <ClaudePlanSteps placement={placement} held={held} onDone={onDone} />;
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return <ChatGptDeviceLogin add onConnected={onDone} />;
     case PROVIDER_KEY_PROVIDER.GOOGLE:
@@ -1180,7 +1161,9 @@ function PlanRow({
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
-  const line = planLine(provider, stop.shown, Date.now());
+  const now = Date.now();
+  const words = planLineWords(provider, stop.shown, now);
+  const usage = standing(plan) ? planUsageMeters(stop.shown, now) : undefined;
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
@@ -1243,18 +1226,12 @@ function PlanRow({
         }
         description={
           <>
-            {line.words === undefined ? null : <State ok={line.ok}>{line.words}</State>}
-            {line.usage !== undefined ? (
-              <SettingsRowUsage
-                rows={line.usage.rows}
-                heard={line.usage.updated}
-                alignWith={alignWith}
-              />
+            {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
+            {usage !== undefined ? (
+              <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
             ) : usagePending ? (
               <SettingsRowUsageSkeleton alignWith={alignWith} />
-            ) : line.meter === undefined ? null : (
-              <SettingsRowMeter value={line.meter.value} tone={line.meter.tone} />
-            )}
+            ) : null}
             {offer === undefined ? null : (
               <SettingsRowAction>
                 <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
@@ -1484,7 +1461,7 @@ function FoldedLine({
         return (
           <State
             key={credential.id}
-            ok={false}
+            ok={"plan" in credential && standing(credential.plan)}
             block
             subject={several ? credentialName(provider, credential, names) : undefined}
           >

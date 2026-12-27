@@ -159,6 +159,7 @@ import {
   requeueUntaken,
   startTurn,
   stopTurn,
+  type TurnHold,
 } from "./turn-state.js";
 
 function unknownOutcome(reason: string) {
@@ -445,6 +446,7 @@ const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
 export interface LineRefused {
   readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
+  readonly unwatched?: true;
 }
 
 export const LINE_WAITS_ON_DEVICE = "waits-on-device";
@@ -513,7 +515,7 @@ export interface StoreWriter {
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdTurn(
     target: ConversationTarget,
-    hold: { readonly turnId: string; readonly until: Date },
+    hold: TurnHold,
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdQueuedTurns(
     target: ConversationTarget,
@@ -2320,14 +2322,14 @@ const markLineWithdrawn = SqlSchema.void({
 function refusalKept(
   dispatched: Exclude<LineDispatched, typeof LINE_GATHERS>,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
-): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
+): { readonly turnId: string; readonly line: LineRefused } | undefined {
   if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
     return undefined;
   }
 
   if (claimed.adopted !== undefined || claimed.queuedTurnId === undefined) return undefined;
 
-  return { turnId: claimed.queuedTurnId, refused: dispatched.refused };
+  return { turnId: claimed.queuedTurnId, line: dispatched };
 }
 
 function recordedLine(
@@ -3078,7 +3080,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
   function refusedTurnEnded(
     target: ConversationTarget,
     turnId: string,
-    refused: LineRefused["refused"],
+    { refused, unwatched }: LineRefused,
   ): Write<boolean> {
     return Effect.gen(function* () {
       const ended = yield* locked<StoreWriteResult>(
@@ -3100,7 +3102,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
                 const at = context.settled.findIndex((each) => each.turnId === turnId);
                 const settled = context.settled[at];
 
-                if (settled !== undefined)
+                if (settled !== undefined && unwatched !== true)
                   context.settled[at] = { ...settled, handOverRefused: true };
               }),
           ),
@@ -3197,7 +3199,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       const kept =
         refusal !== undefined &&
-        (yield* refusedTurnEnded(target, refusal.turnId, refusal.refused).pipe(
+        (yield* refusedTurnEnded(target, refusal.turnId, refusal.line).pipe(
           Effect.tapCause(() =>
             Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
           ),
@@ -3337,7 +3339,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         Effect.map(
           heldPausing(
             context,
-            TURN_PAUSE.PLAN_LIMIT,
+            hold.onCap === true ? TURN_PAUSE.USAGE_CAP : TURN_PAUSE.PLAN_LIMIT,
             Effect.map(holdTurn(context.target, hold), (held) => (held ? [hold.turnId] : [])),
           ),
           (held) => Result.succeed(held.length > 0),

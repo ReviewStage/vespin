@@ -1,4 +1,4 @@
-import type { PlanUsageRow } from "@repo/features/plan-usage-model";
+import { type PlanUsageRow, percentWords } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
@@ -31,10 +31,6 @@ const WIDTHS = {
     bar: PROGRESS_WIDTH.FILL,
   },
 } as const satisfies Record<UsageMetersWidth, { grid: string; bar: string }>;
-
-function percentWords(usedPercent: number): string {
-  return `${String(Math.round(usedPercent))}%`;
-}
 
 function Cell({
   words,

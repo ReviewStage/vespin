@@ -1,11 +1,13 @@
 import { PRODUCT_SEARCH_SURFACE, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { integrationLines } from "@repo/features/integration-search";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
+import { LEAVE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
@@ -132,6 +134,12 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       page: SETTINGS_VIEW.ABOUT,
       haystack: ["changelog release notes version history what changed"],
     },
+    {
+      id: SETTINGS_SEARCH_ROW.IOS_APP,
+      label: `${PRODUCT_NAME} for iOS`,
+      page: SETTINGS_VIEW.ABOUT,
+      haystack: ["iphone mobile phone app testflight beta qr code download install"],
+    },
     ...(input.accountDrawn
       ? [
           {
@@ -142,9 +150,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           },
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
-            label: "GitHub personal access token",
-            page: SETTINGS_VIEW.ACCOUNT,
-            haystack: ["classic token PAT add manage"],
+            label: GITHUB_TOKEN_WORDS.LABEL,
+            page: SETTINGS_VIEW.GIT,
+            haystack: [GITHUB_TOKEN_WORDS.SEARCH],
           },
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
@@ -275,7 +283,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.workspace?.role === WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
-          label: "Workspace URL",
+          label: WORKSPACE_URL_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
           haystack: ["Change URL slug link address workspace"],
         }

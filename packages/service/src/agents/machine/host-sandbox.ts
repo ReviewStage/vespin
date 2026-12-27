@@ -1326,14 +1326,13 @@ export const hostVmSandbox: Effect.Effect<SandboxService, SandboxUnavailable, Sa
         );
   });
 
+const seenSince = (now: number) => new Date(now - MAC_PRESENCE.FRESH_MS);
+
 const machineOnline = (row: HostSandboxRow, now: number) =>
   Effect.map(
     hostMachineOf(row.userId, row.deviceId),
     Option.exists(
-      (machine) =>
-        now - machine.lastSeenAt.getTime() <= MAC_PRESENCE.FRESH_MS &&
-        !machine.refusesVms &&
-        machine.runsVms,
+      (machine) => machine.lastSeenAt >= seenSince(now) && !machine.refusesVms && machine.runsVms,
     ),
   );
 
@@ -1343,7 +1342,7 @@ export const stopIdleHostSandboxes = (
   Effect.gen(function* () {
     const sandbox = yield* hostVmSandbox;
     const before = new Date(now - IDLE_MS);
-    const idle = yield* idleHostSandboxes(before, IDLE_SWEEP.BATCH);
+    const idle = yield* idleHostSandboxes(before, seenSince(now), IDLE_SWEEP.BATCH);
     const claimed: HostSandboxRow[] = [];
 
     return yield* Effect.uninterruptibleMask((restore) =>
@@ -1352,10 +1351,8 @@ export const stopIdleHostSandboxes = (
           Effect.forEach(
             idle,
             (row) =>
-              Effect.gen(function* () {
-                if (!(yield* machineOnline(row, now))) return;
-
-                if (yield* claimedIdle(row, before)) claimed.push(row);
+              Effect.map(claimedIdle(row, before), (won) => {
+                if (won) claimed.push(row);
               }),
             { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
           ),
@@ -1414,6 +1411,8 @@ export const HOST_VM_IDLE_CHECK: DueCheckHandler = {
 
       if (Result.isFailure(read)) return read.failure;
 
+      if (!(yield* machineOnline(read.success, now))) return DUE_CHECK_SETTLED;
+
       if (yield* stoppedIfStillIdle(yield* hostVmSandbox, read.success, new Date(now - IDLE_MS))) {
         return DUE_CHECK_ACTED;
       }
@@ -1423,8 +1422,9 @@ export const HOST_VM_IDLE_CHECK: DueCheckHandler = {
       return Result.isFailure(after) ? after.failure : heldPastIdle(now);
     }),
   overdue: (now, graceMs, limit) =>
-    Effect.map(idleHostSandboxes(new Date(now - IDLE_MS - graceMs), limit), (rows) =>
-      rows.map((row) => ({ id: row.name, dueAt: idleDueAt(row.lastUsedAt) })),
+    Effect.map(
+      idleHostSandboxes(new Date(now - IDLE_MS - graceMs), seenSince(now), limit),
+      (rows) => rows.map((row) => ({ id: row.name, dueAt: idleDueAt(row.lastUsedAt) })),
     ),
 };
 

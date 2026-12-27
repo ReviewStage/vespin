@@ -1,16 +1,28 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import {
   PUSH_NOTIFICATIONS_STATE,
   PUSH_NOTIFICATIONS_TITLE,
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import type { Workspace } from "@repo/features/workspace-wire";
+import {
+  LEAVE_WORDS,
+  TRANSFER_WORDS,
+  WORKSPACE_DELETE_WORDS,
+  WORKSPACE_URL_WORDS,
+} from "@repo/features/workspace-settings-words";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { GITHUB_WAKES_LABEL, GITHUB_WAKES_SEARCH_WORDS, settingLabel } from "@repo/settings";
+import {
+  APP_SETTING_SCHEMA,
+  GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
+  settingLabel,
+} from "@repo/settings";
 import {
   type FoundSectionKey,
   SECTION,
@@ -25,6 +37,7 @@ import {
   type SettingsView,
   settingsPageFormerTitles,
   TOUCH_GIT_FIELDS,
+  TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +59,21 @@ const GIT_WORDS = [
   GITHUB_WAKES_SEARCH_WORDS,
 ];
 
+const PREFERENCE_WORDS = TOUCH_PREFERENCE_FIELDS.flatMap((field) => settingLabel(field) ?? []);
+
+const VOICE_WORDS = [APP_SETTING_SCHEMA.voice.field].flatMap((field) => settingLabel(field) ?? []);
+
 const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
+
+function ownedWords(workspace: Workspace | undefined): readonly string[] {
+  if (workspace === undefined) return [];
+
+  if (workspace.role !== WORKSPACE_ROLE.OWNER) return [LEAVE_WORDS.LABEL];
+
+  return workspace.personal === true
+    ? [WORKSPACE_URL_WORDS.LABEL]
+    : [WORKSPACE_URL_WORDS.LABEL, TRANSFER_WORDS.VERB, WORKSPACE_DELETE_WORDS.VERB];
+}
 
 interface PhonePage {
   readonly route: SettingsRoute;
@@ -85,16 +112,22 @@ const PHONE_PAGE = {
     symbol: GLYPH.PERSON,
     words: ["Sign out", "Delete account", "Share usage data"],
   },
+  [SETTINGS_VIEW.PREFERENCES]: {
+    route: SETTINGS_ROUTE.PREFERENCES,
+    symbol: GLYPH.OPTIONS,
+    words: PREFERENCE_WORDS,
+    testId: "settings-preferences",
+  },
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
     symbol: GLYPH.BRANCH,
-    words: GIT_WORDS,
+    words: [...GIT_WORDS, GITHUB_TOKEN_WORDS.LABEL, GITHUB_TOKEN_WORDS.SEARCH],
     testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Plans", "Default permissions", "Follow-up behavior"],
+    words: ["Plans", "Default permissions", "Follow-up behavior", ...VOICE_WORDS],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
@@ -128,9 +161,6 @@ const PHONE_PAGE = {
     words: [],
     testId: "settings-experimental",
   },
-  [SETTINGS_VIEW.PREFERENCES]: notYet(
-    "Theme and where pull requests open are set on the desktop and the web first; iOS follows as its own task",
-  ),
   [SETTINGS_VIEW.USAGE]: notYet(
     "Usage's charts are read on the desktop and the web first; iOS follows as its own task",
   ),
@@ -271,6 +301,7 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
         page.title,
         ...settingsPageFormerTitles(row),
         ...page.words,
+        ...(row === SETTINGS_VIEW.WORKSPACE ? ownedWords(chosen) : []),
         ...sections.flatMap((entry) =>
           entry.page === row ? [entry.label, ...entry.haystack] : [],
         ),

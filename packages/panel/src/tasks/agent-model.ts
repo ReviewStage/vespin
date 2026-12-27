@@ -34,12 +34,17 @@ import {
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
+import {
+  contextWindowsOf,
+  effortLabel,
+  SPEED_WORD,
+  windowLabel,
+  windowOf,
+} from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
-  type ContextWindows,
   type MacOffer,
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -48,7 +53,6 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
-import { formatCompact } from "@repo/features/number-format";
 import { plainWords } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -56,7 +60,7 @@ import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
-import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
+import { countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { Predicate } from "effect";
@@ -372,33 +376,6 @@ function choiceDetail(effort: string, speed: ModelSpeed, standardTokens?: number
   if (standardTokens !== undefined) words.push(windowLabel(standardTokens));
 
   return words.join(CHOICE_WORD_SEPARATOR);
-}
-
-export const CONTEXT_WORD = "Context";
-
-const WINDOW_CUT = { THOUSAND: 1_000, TENTH_OF_A_MILLION: 100_000, MILLION: 1_000_000 } as const;
-
-export function windowLabel(tokens: number): string {
-  const step = tokens >= WINDOW_CUT.MILLION ? WINDOW_CUT.TENTH_OF_A_MILLION : WINDOW_CUT.THOUSAND;
-
-  return formatCompact(Math.floor(tokens / step) * step);
-}
-
-function factorLabel(factor: number): string {
-  return `${Number(factor.toFixed(2))}×`;
-}
-
-export function longWindowNote(windows: ContextWindows): string {
-  const past = `On ${windowLabel(windows.longTokens)}, prompts over ${windowLabel(windows.standardTokens)} tokens cost`;
-  const parts: string[] = [];
-
-  if (windows.longInputPriceFactor !== undefined)
-    parts.push(`${factorLabel(windows.longInputPriceFactor)} for input`);
-
-  if (windows.longOutputPriceFactor !== undefined)
-    parts.push(`${factorLabel(windows.longOutputPriceFactor)} for output`);
-
-  return parts.length === 0 ? `${past} more.` : `${past} ${andList(parts)}.`;
 }
 
 export interface ChoiceWords {

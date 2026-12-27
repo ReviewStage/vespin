@@ -27,6 +27,7 @@ import type { McpConfirmation } from "./mcp-tools.js";
 export const CONNECTION_CONFIRM = {
   WITHIN: Duration.minutes(5),
   POLL: Duration.seconds(1),
+  MAX_READ_CHARS: APPROVAL_BOUNDS.MAX_TEXT_CHARS * 2,
 } as const;
 
 const CHOICE_OF_STATUS = {
@@ -53,11 +54,17 @@ export interface ConfirmedCall {
   readonly toolUseId: string | undefined;
 }
 
+function plainText(markdown: string): string {
+  const read = cutText(markdown, CONNECTION_CONFIRM.MAX_READ_CHARS);
+
+  return cutText(markdownPlainText(read), APPROVAL_BOUNDS.MAX_TEXT_CHARS);
+}
+
 function titleOf(call: ConfirmedCall, confirming: McpConfirmation): string {
   const asked =
     confirming.question ?? `${INTEGRATION_NAME[call.provider]} asks you to confirm this`;
 
-  return cutText(markdownPlainText(asked), APPROVAL_BOUNDS.MAX_TEXT_CHARS);
+  return plainText(asked);
 }
 
 function offeredStatus(status: ApprovalStatus, confirming: McpConfirmation): ApprovalStatus {
@@ -116,7 +123,7 @@ export function memberChoice(
       subagentId: null,
       toolName: mcpToolName(call.connectionName, call.tool),
       title: titleOf(call, confirming),
-      description: cutText(markdownPlainText(confirming.message), APPROVAL_BOUNDS.MAX_TEXT_CHARS),
+      description: plainText(confirming.message),
       input: keptApprovalInput(call.input),
       commandPrefix: null,
       connection: call.connectionName,

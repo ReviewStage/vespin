@@ -24,10 +24,11 @@ export {
   AskActs,
   HeadedAsk,
   OpenAskCard,
-  StepList,
 } from "./ask-card.js";
 
 export { AskNote } from "./ask-note.js";
+
+export { StepList } from "./ask-rows.js";
 
 export {
   ConfirmAsk,
@@ -269,7 +270,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
@@ -278,6 +279,7 @@ export {
   DATE_PICK_PART,
   DatePickRow,
   MenuPickRow,
+  SegmentedRow,
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
@@ -327,6 +329,8 @@ export {
 export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
+
+export { HostedCard } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -670,6 +674,7 @@ export {
   type MemberRowAct,
   MenuRow,
   type MenuRowAct,
+  MeterRow,
   NoteRow,
   type PersonPickOption,
   PersonPickRows,
@@ -916,7 +921,9 @@ export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { TranscriptWarmup } from "./transcript-warmup.js";
 
-export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+
+export type { UndeliveredLine } from "./undelivered-menu-model.js";
 
 export {
   ASYNC_ACTION_STAGE,

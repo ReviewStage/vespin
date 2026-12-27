@@ -39,6 +39,7 @@ import {
   type HostCapability,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
+  PULL_REQUEST_OPEN,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
@@ -83,6 +84,7 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { threadMissesReplies } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -265,6 +267,9 @@ export const selectListedThreads = (accountId: string) => (state: AppStateSnapsh
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
 
+export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.GITHUB_TOKEN][accountId];
+
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
   SERVICE_OFFLINE: "service-offline",
@@ -306,6 +311,10 @@ export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspa
 
 export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView | undefined =>
   state.settings === undefined ? undefined : appSettingsView(state.settings);
+
+export const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
+  selectSignedIn(state) !== undefined &&
+  selectAppSettingsView(state)?.pullRequestOpen === PULL_REQUEST_OPEN.GITHUB;
 
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);
@@ -1104,9 +1113,11 @@ function messageSliceRows(
   const rootRow = root === undefined ? undefined : own.find((row) => row.chatId === root);
   const shown = said.slice(0, limit);
   const oldest = shown.at(-1);
-  const held = said.filter((row) => row.seq !== UNSEQUENCED).length;
 
-  const more = root === undefined ? held > MESSAGES_PAGE : (rootRow?.thread?.count ?? 0) > held;
+  const more =
+    root === undefined
+      ? said.filter((row) => row.seq !== UNSEQUENCED).length > MESSAGES_PAGE
+      : threadMissesReplies(own, root);
 
   const hasOlder = said.length > limit || more;
 

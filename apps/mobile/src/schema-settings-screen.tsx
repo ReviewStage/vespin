@@ -1,8 +1,5 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
   type AppSettingField,
   type SettingSection,
@@ -24,10 +21,9 @@ import {
 } from "@repo/ui-native";
 import { actionRefused, type WireValue } from "@repo/wire";
 import { APP_SETTING_KIND, APP_TOGGLE_VALUE } from "@repo/wire/app-settings";
-import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useSettingsRowsInput } from "./settings-rows-input.js";
 import { useLatestWrites } from "./use-write.js";
 
 const NO_ROUNDS: ReadonlyMap<AppSettingField, number> = new Map();
@@ -49,8 +45,6 @@ export interface SchemaScreenSection {
   readonly look: SchemaSectionLook;
 }
 
-const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
-
 function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly SchemaRow[] {
   return settingRowsDrawnForPage(section.page, section.section, view).filter((row) =>
     section.fields.includes(row.field),
@@ -59,19 +53,19 @@ function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly
 
 export function SchemaSettingsScreen({
   sections,
+  top,
   children,
 }: {
   sections: readonly SchemaScreenSection[];
+  top?: ReactNode;
   children?: ReactNode;
 }): React.JSX.Element {
   const acts = useHostActs();
-  const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });
+  const view = useSettingsRowsInput();
   const setting = useLatestWrites<string, string>(rejectionWords);
   const [rounds, setRounds] = useState<ReadonlyMap<AppSettingField, number>>(NO_ROUNDS);
 
-  if (settings === undefined) {
+  if (view === undefined) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
@@ -82,12 +76,6 @@ export function SchemaSettingsScreen({
       </Screen>
     );
   }
-
-  const view: SettingsRowsInput = {
-    settings,
-    accountDrawn: account !== undefined && signedInAccountId(account) !== undefined,
-    capabilities,
-  };
 
   const store = (field: AppSettingField, token: string, value: WireValue | undefined) => {
     void setting
@@ -159,7 +147,8 @@ export function SchemaSettingsScreen({
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm>
+      <SettingsForm privateContent>
+        {top}
         {sections.map((section) =>
           section.look === SCHEMA_SECTION_LOOK.GROUPED
             ? grouped(section, rowsOf(section, view))

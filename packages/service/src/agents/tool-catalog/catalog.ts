@@ -54,6 +54,7 @@ import {
   LIST_MODELS_TOOL,
   LIST_TASKS_TOOL,
   READ_PAGE_TOOL,
+  RETIRED_START_KEYS,
   runArchiveAgent,
   runListAgents,
   runListModels,
@@ -130,9 +131,18 @@ import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-to
 import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
-import { runSendToUser, SEND_TO_USER_TOOL } from "../coder-host/send-to-user-tool.js";
+import {
+  RETIRED_SEND_KEYS,
+  runSendToUser,
+  SEND_TO_USER_TOOL,
+  withThreadNamed,
+} from "../coder-host/send-to-user-tool.js";
 import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
-import { runScheduleWakeup, SCHEDULE_WAKEUP_TOOL } from "../coder-host/wakeup-tool.js";
+import {
+  CLAUDE_CODE_KEYS,
+  runScheduleWakeup,
+  SCHEDULE_WAKEUP_TOOL,
+} from "../coder-host/wakeup-tool.js";
 import {
   COMPUTER_TOOL,
   computerScreenshot,
@@ -184,6 +194,7 @@ import {
 } from "../task-section-tools.js";
 import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "../task-tools.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
+import { RETIRED_LIST_KEYS } from "../workspace-agents.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
 import { runWorkspaceSetup, WORKSPACE_SETUP_TOOL } from "../workspace-setup-tool.js";
 import {
@@ -195,6 +206,7 @@ import {
   type ToolGate,
 } from "./gates.js";
 import { modelInputSchema } from "./model-input-schema.js";
+import { unknownKeysRefusal } from "./unknown-keys.js";
 
 type WorkspaceMcpToolResult = { readonly status?: string } & object;
 
@@ -256,6 +268,8 @@ export interface CatalogTool<Name extends string = string> {
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
   readonly refused?: (words: string) => WorkspaceMcpToolResult;
   readonly linkedKeys?: ReadonlySet<string>;
+  readonly refusedKeys?: readonly string[];
+  readonly renamed?: (input: UnparsedWireValue) => UnparsedWireValue;
   readonly variant?: (open: ReadonlySet<ToolGate>) => ToolSpec<string>;
 }
 
@@ -274,6 +288,8 @@ type Served = Pick<
   | "watched"
   | "refused"
   | "linkedKeys"
+  | "refusedKeys"
+  | "renamed"
   | "variant"
 >;
 
@@ -521,6 +537,8 @@ const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
 
 const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
 
+const keysOf = (retired: readonly { readonly key: string }[]) => retired.map(({ key }) => key);
+
 const BROWSER_GATES = [TOOL_GATE.TASK, TOOL_GATE.SANDBOX] as const;
 
 const SETUP_WRITE = { ...PUBLIC_ONLY, gates: [TOOL_GATE.SETUP_MANAGER] } as const satisfies Served;
@@ -598,12 +616,22 @@ const CATALOG = [
     { variant: (open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)) },
   ),
   agentTool(READ_PAGE_TOOL, runReadPage),
-  agentTool(START_AGENT_TOOL, runStartAgent, MANAGER_LOADED),
+  agentTool(START_AGENT_TOOL, runStartAgent, {
+    ...MANAGER_LOADED,
+    refusedKeys: keysOf(RETIRED_START_KEYS),
+  }),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
-  agentTool(LIST_AGENTS_TOOL, runListAgents, MANAGER_LOADED),
+  agentTool(LIST_AGENTS_TOOL, runListAgents, {
+    ...MANAGER_LOADED,
+    refusedKeys: keysOf(RETIRED_LIST_KEYS),
+  }),
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent, LOADED),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
-  agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, { ...LOADED, linkedKeys: SENT_TEXT }),
+  agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, {
+    ...LOADED,
+    linkedKeys: SENT_TEXT,
+    refusedKeys: ["message"],
+  }),
   agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
   agentTool(UPDATE_AGENT_TOOL, runUpdateAgent),
   agentTool(ARCHIVE_AGENT_TOOL, runArchiveAgent),
@@ -616,8 +644,8 @@ const CATALOG = [
   ),
   agentTool(LIST_TASKS_TOOL, runListTasks),
   agentTool(READ_TASK_TOOL, runReadTask, LOADED),
-  agentTool(CREATE_TASK_TOOL, runCreateTask),
-  agentTool(UPDATE_TASK_TOOL, runUpdateTask, LOADED),
+  agentTool(CREATE_TASK_TOOL, runCreateTask, { refusedKeys: ["plan", "relation"] }),
+  agentTool(UPDATE_TASK_TOOL, runUpdateTask, { ...LOADED, refusedKeys: ["archived"] }),
   agentTool(CREATE_SECTION_TOOL, runCreateSection),
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   agentTool(LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers),
@@ -688,10 +716,15 @@ const CATALOG = [
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
-  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
+  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, {
+    ...CODER_LOADED,
+    refusedKeys: keysOf(CLAUDE_CODE_KEYS),
+  }),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     linkedKeys: SENT_TEXT,
+    refusedKeys: RETIRED_SEND_KEYS,
+    renamed: withThreadNamed,
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
@@ -701,6 +734,7 @@ const CATALOG = [
   agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER], linkedKeys: SENT_TEXT }),
   agentTool(CREATE_MANAGER_TOOL, runCreateOrProposeManager, {
     ...PUBLIC_ONLY,
+    refusedKeys: ["message"],
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(SETTINGS_TOOL, runSettings, {
@@ -811,15 +845,20 @@ function answerOf(tool: CatalogTool, result: WorkspaceMcpToolResult): ToolCallAn
 export function callTool(
   admitted: AdmittedConversation,
   name: ServedTool,
-  input: UnparsedWireValue,
+  sent: UnparsedWireValue,
   context: WorkspaceMcpCallContext,
 ): Effect.Effect<ToolCallAnswer, StoreFailure, WorkspaceMcpToolServices> {
   const tool = TOOL_CATALOG.get(name);
 
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));
+  const input = tool.renamed?.(sent) ?? sent;
 
   return Effect.flatMap(standingOf(admitted), (standing) => {
-    const refusal = shutRefusal(tool, standing);
+    const { inputSchema } = tool.variant?.(standing.open) ?? { inputSchema: tool.input };
+
+    const refusal =
+      shutRefusal(tool, standing) ??
+      unknownKeysRefusal(tool.name, inputSchema, input, tool.refusedKeys);
 
     if (refusal !== undefined) {
       return Effect.succeed(answerOf(tool, refusalResult(tool, refusal)));

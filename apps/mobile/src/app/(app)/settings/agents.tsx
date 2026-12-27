@@ -1,21 +1,28 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
+import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
+  choiceOn,
+  contextWindowsOf,
   effortFor,
   effortsOf,
+  longWindowNote,
+  windowLabel,
+  windowOf,
   withoutPersistent,
 } from "@repo/features/model-effort";
-import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
+import {
+  pickedModelId,
+  readModelChoice,
+  speedOffer,
+  speedRead,
+  unlistedModel,
+} from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAccount,
-  selectAgentDefault,
-  selectAppSettingsView,
-} from "@repo/host/app-state-reads";
+import { selectAgentDefault } from "@repo/host/app-state-reads";
 import {
   AGENT_ENTER,
   AGENT_ENTER_TOUCH_DETAIL,
@@ -28,17 +35,20 @@ import {
   SETTINGS_PAGE,
   type SettingSection,
   type SettingsPage,
-  type SettingsRowsInput,
   settingFromOption,
   settingRowsForPage,
 } from "@repo/settings";
 import {
   ActionRow,
+  CHOICE_MARK,
   footerToneOf,
   GLYPH,
   ListSection,
   MenuPickRow,
   PERMISSION_MODE_GLYPH,
+  type PickOption,
+  PUSH_ROW_GOES,
+  PushRow,
   rejectionWords,
   SCREEN_GROUND,
   Screen,
@@ -49,11 +59,13 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { Fragment, useMemo, useState } from "react";
 import { ProvidersSection } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
+import { useSettingsRowsInput } from "../../../settings-rows-input.js";
 import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../../../tasks/use-start.js";
 import { useLatestWrites } from "../../../use-write.js";
@@ -100,6 +112,26 @@ function modeSymbol(field: AppSettingField, token: string) {
   return undefined;
 }
 
+function defaultModelOptions(
+  catalog: readonly CatalogModel[],
+  saved: string,
+): readonly PickOption[] {
+  const options = modelOptions(catalog);
+  const unlisted = unlistedModel(catalog, saved);
+
+  if (unlisted === undefined) return options;
+  const { id, label, provider } = unlisted;
+
+  return [
+    ...options,
+    {
+      id,
+      label,
+      ...(provider === undefined ? undefined : { lead: { kind: CHOICE_MARK.HARNESS, provider } }),
+    },
+  ];
+}
+
 function followsUp({ field }: SchemaRow): boolean {
   return field === APP_SETTING_SCHEMA.agentEnter.field;
 }
@@ -110,10 +142,9 @@ function touchDetailOf({ entry, control }: SchemaRow): string | undefined {
     : AGENT_ENTER_TOUCH_DETAIL[isAgentEnter(control.value) ? control.value : AGENT_ENTER.STEER];
 }
 
-const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
-
 export default function AgentsScreen() {
   const acts = useHostActs();
+  const router = useRouter();
   const sample = useVoiceSample();
   const calling = useCallStands();
   const listed = useModelCatalog()?.models ?? NO_MODELS;
@@ -126,9 +157,7 @@ export default function AgentsScreen() {
     select: selectAgentDefault(preferencesWorkspace),
   });
 
-  const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
-  const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const view = useSettingsRowsInput();
   const write = useLatestWrites<string, ModelChoice | undefined>(rejectionWords);
   const setting = useLatestWrites<string, string>(rejectionWords);
   const [defaultRound, setDefaultRound] = useState(0);
@@ -138,14 +167,7 @@ export default function AgentsScreen() {
 
   const standard = current === undefined ? undefined : readModelChoice(catalog, current.model).base;
 
-  const view: SettingsRowsInput | undefined =
-    settings === undefined
-      ? undefined
-      : {
-          settings,
-          accountDrawn: account !== undefined && signedInAccountId(account) !== undefined,
-          capabilities,
-        };
+  const windows = current === undefined ? undefined : contextWindowsOf(catalog, current.model);
 
   const latest = (): ModelChoice | undefined =>
     write.newest(ACT_KIND.AGENTS_DEFAULT_WRITE, current);
@@ -203,7 +225,7 @@ export default function AgentsScreen() {
         );
 
   const voiceRows = rowsOf(SCHEMA_GROUP.VOICE);
-  const voice = settings?.voice ?? DEFAULT_LIVE_VOICE;
+  const voice = view?.settings.voice ?? DEFAULT_LIVE_VOICE;
   const managerRows = rowsOf(SCHEMA_GROUP.MANAGERS);
   const preferenceGroup = rowsOf(SCHEMA_GROUP.PREFERENCES);
   const followUpRows = preferenceGroup.filter(followsUp);
@@ -238,14 +260,17 @@ export default function AgentsScreen() {
         {current === undefined && preferenceRows.length === 0 ? null : (
           <ListSection
             title={DEFAULT_WORDS.PREFERENCES}
-            footer={refusalOf(preferenceRows, write.said) ?? preferenceRows[0]?.entry.detail}
+            footer={
+              refusalOf(preferenceRows, write.said) ??
+              (windows === undefined ? undefined : longWindowNote(windows))
+            }
             footerTone={footerToneOf(refusalOf(preferenceRows, write.said))}
           >
             {current === undefined || standard === undefined ? null : (
               <Fragment key={defaultRound}>
                 <MenuPickRow
                   label={DEFAULT_WORDS.MODEL}
-                  options={modelOptions(catalog)}
+                  options={defaultModelOptions(catalog, standard)}
                   picked={standard}
                   onPick={(id) => {
                     const now = latest();
@@ -278,6 +303,33 @@ export default function AgentsScreen() {
                   />
                 )}
                 {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
+                {windows === undefined ? null : (
+                  <MenuPickRow
+                    label={CONTEXT_WORD}
+                    options={[
+                      {
+                        id: CONTEXT_WINDOW.STANDARD,
+                        label: windowLabel(windows.standardTokens),
+                      },
+                      { id: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
+                    ]}
+                    picked={windowOf(catalog, current)}
+                    onPick={(id) => {
+                      const now = latest();
+
+                      if (now === undefined || id === windowOf(catalog, now)) return;
+                      choose(
+                        choiceOn(
+                          catalog,
+                          now,
+                          id === CONTEXT_WINDOW.STANDARD
+                            ? CONTEXT_WINDOW.STANDARD
+                            : CONTEXT_WINDOW.LONG,
+                        ),
+                      );
+                    }}
+                  />
+                )}
               </Fragment>
             )}
             {preferenceRows.map(pickRow)}
@@ -294,13 +346,14 @@ export default function AgentsScreen() {
         ))}
         <ProvidersSection route={SETTINGS_ROUTE.PROVIDER} />
         {voiceRows.map((row) => (
-          <ListSection
-            key={row.entry.id}
-            title={DEFAULT_WORDS.VOICE}
-            footer={refusalOf([row])}
-            footerTone={footerToneOf(refusalOf([row]))}
-          >
-            {pickRow(row)}
+          <ListSection key={row.entry.id} title={DEFAULT_WORDS.VOICE}>
+            <PushRow
+              label={row.entry.label}
+              detail={row.control?.options.find(({ value }) => value === row.control?.value)?.label}
+              goes={PUSH_ROW_GOES.PAGE}
+              onPress={() => router.push(SETTINGS_ROUTE.VOICE)}
+              testId="settings-voice"
+            />
             <ActionRow
               label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
               symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}

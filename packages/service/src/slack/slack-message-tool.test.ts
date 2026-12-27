@@ -9,6 +9,7 @@ import { keepConversationPictures } from "@repo/database/models/conversation-pic
 import { managerChatIdsOf, readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import {
   linkSlackInstallation,
+  recordSlackAgentThread,
   slackThreadOfChatRoot,
 } from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -16,7 +17,7 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -206,7 +207,12 @@ const sentToSlack = (agent: Agent, recording: Uint8Array) =>
 
     const answer = yield* runSendSlackMessage(
       { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-      unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
+      unparsedWire({
+        text: "Here it is.",
+        channel: CHANNEL,
+        thread: "new",
+        files: [RECORDING_PATH],
+      }),
       recordingSandbox(store, recording),
     ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
@@ -252,7 +258,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       const send = runSendSlackMessage(
         { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-        unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
+        unparsedWire({
+          text: "Here it is.",
+          channel: CHANNEL,
+          thread: "new",
+          files: [RECORDING_PATH],
+        }),
         recordingSandbox(store, mp4Bytes(4, 3)),
       ).pipe(Effect.provideService(SlackBot, slackBotOver(undefined)), Effect.provide(store.layer));
 
@@ -281,7 +292,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       const sendOver = (slack: SlackWebApi | undefined) =>
         runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey },
-          unparsedWire({ text: "Here it is.", channel: CHANNEL }),
+          unparsedWire({ text: "Here it is.", channel: CHANNEL, thread: "new" }),
           recordingSandbox(store, mp4Bytes(4, 3)),
         ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)), Effect.provide(store.layer));
 
@@ -389,7 +400,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
         const markedAnswer = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-          unparsedWire({ text: "Checkout demo.", channel: CHANNEL, files: [webmPath] }),
+          unparsedWire({
+            text: "Checkout demo.",
+            channel: CHANNEL,
+            thread: "new",
+            files: [webmPath],
+          }),
           markedSandbox,
         ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
@@ -411,7 +427,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
         const unmarkedAnswer = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: agentNoMarks }, clientKey: randomUUID() },
-          unparsedWire({ text: "Plain clip.", channel: CHANNEL, files: [webmPath] }),
+          unparsedWire({ text: "Plain clip.", channel: CHANNEL, thread: "new", files: [webmPath] }),
           unmarkedSandbox,
         ).pipe(Effect.provideService(SlackBot, unmarked.bot), Effect.provide(store.layer));
 
@@ -480,6 +496,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         unparsedWire({
           text: "Before vs after on the invite fix.",
           channel: CHANNEL,
+          thread: "new",
           comparisons: [
             {
               before: beforePath,
@@ -498,6 +515,83 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       assert.deepEqual(uploadedNames, ["after.mp4"]);
       assert.deepEqual(uploadedBytes, [burnedPairMp4]);
     }),
+  );
+});
+
+it.layer(getTestDB())("send_slack_message's thread", (it) => {
+  const REQUIRED =
+    'Not sent: thread is required with channel or member: pass the ts of a message to reply under, or "new" to post at the top level of that channel or DM.';
+
+  it.effect.each([
+    { name: "a channel and no thread", input: { channel: CHANNEL }, reason: REQUIRED },
+    { name: "a member and no thread", input: { member: "someone" }, reason: REQUIRED },
+    {
+      name: "a channel and a blank thread",
+      input: { channel: CHANNEL, thread: " " },
+      reason: REQUIRED,
+    },
+    {
+      name: '"new" and no place',
+      input: { thread: "new" },
+      reason:
+        'Not sent: thread "new" needs a channel or a member to post in: name one, or leave thread out to reply in your own Slack thread.',
+    },
+  ])("a call with $name is refused with what to pass, and never reaches Slack", (each) =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.CODER);
+
+      const answer = yield* runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+        unparsedWire({ text: "Shipped.", ...each.input }),
+        () => Promise.reject(new Error("the sandbox was opened")),
+      ).pipe(
+        Effect.provideService(
+          SlackBot,
+          slackBotOver(() => Effect.die("Slack was called")),
+        ),
+      );
+
+      expect(answer).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: each.reason });
+    }),
+  );
+
+  it.effect(
+    '"new" posts at the top of the channel, a ts under that message, and no thread or place in the agent\'s own thread',
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent(AGENT_KIND.CODER);
+        const posts: unknown[] = [];
+        yield* recordSlackAgentThread({
+          organizationId: agent.organizationId,
+          channelId: CHANNEL,
+          threadTs: "1700000000.000005",
+          agentId: agent.id,
+          userId: agent.userId,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "chat.postMessage") posts.push(args.thread_ts);
+
+          return slackWithChannel(method, args);
+        };
+
+        for (const input of [
+          { channel: CHANNEL, thread: "new" },
+          { channel: CHANNEL, thread: "1700000000.000009" },
+          {},
+        ]) {
+          const answer = yield* runSendSlackMessage(
+            { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+            unparsedWire({ text: "Shipped.", ...input }),
+            () => Promise.reject(new Error("the sandbox was opened")),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+          expect(answer.status, JSON.stringify(answer)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        }
+
+        expect(posts).toEqual([undefined, "1700000000.000009", "1700000000.000005"]);
+      }),
   );
 });
 
@@ -524,7 +618,7 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
 
       const answer = yield* runSendSlackMessage(
         { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
-        unparsedWire({ member: manager.userId, text: "Pricing ships Friday." }),
+        unparsedWire({ member: manager.userId, thread: "new", text: "Pricing ships Friday." }),
         () => Promise.reject(new Error("the sandbox was opened")),
       ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
 
@@ -539,7 +633,7 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
 
       const answer = yield* runSendSlackMessage(
         { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
-        unparsedWire({ text: "Shipped.", channel: CHANNEL }),
+        unparsedWire({ text: "Shipped.", channel: CHANNEL, thread: "new" }),
         () => Promise.reject(new Error("the sandbox was opened")),
       ).pipe(Effect.provideService(SlackBot, slackBotOver(slackWithChannel)));
 
@@ -588,7 +682,7 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
 
           return runSendSlackMessage(
             { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey },
-            unparsedWire({ member: manager.userId, ...input }),
+            unparsedWire({ member: manager.userId, thread: "new", ...input }),
             () => Promise.reject(new Error("the sandbox was opened")),
           ).pipe(
             Effect.provideService(SlackBot, slackBotOver(slack)),
@@ -758,7 +852,7 @@ const sentKept = (caller: Agent, store: MemoryBlobStore, input: KeptInput) =>
 
     const answer = yield* runSendSlackMessage(
       { caller: { kind: AGENT_CALLER.AGENT, agent: caller }, clientKey: randomUUID() },
-      unparsedWire({ text: "The invite flow.", channel: CHANNEL, ...input }),
+      unparsedWire({ text: "The invite flow.", channel: CHANNEL, thread: "new", ...input }),
       keptBurnSandbox(store, seen),
     ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
@@ -907,7 +1001,7 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           Effect.flatMap(openAgent(kind), (agent) =>
             runSendSlackMessage(
               { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-              unparsedWire({ text: "0.24 is out.", channel: "feedback" }),
+              unparsedWire({ text: "0.24 is out.", channel: "feedback", thread: "new" }),
               recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
             ),
           ).pipe(

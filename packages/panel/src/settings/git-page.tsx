@@ -1,4 +1,8 @@
-import type { ACCOUNT_STATUS, AccountSnapshot } from "@repo/credentials/snapshot";
+import {
+  type ACCOUNT_STATUS,
+  type AccountSnapshot,
+  signedInAccountId,
+} from "@repo/credentials/snapshot";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
@@ -11,6 +15,7 @@ import {
 import { SettingsSection } from "@repo/ui";
 import { ACTOR_KIND, type Actor, accountActor } from "../actor-model.js";
 import { ActorStack } from "../actor-ref.js";
+import { GitHubTokenRow } from "./github-token-row.js";
 import { GitHubWakesRow } from "./github-wakes-row.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 
@@ -39,6 +44,7 @@ export function GitPage({
 
   return (
     <SettingsSection>
+      <GitHubTokenRow key={account.id} accountId={signedInAccountId(account)} />
       <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.GIT} view={view} faces={faces} />
       <GitHubWakesRow view={view} />
     </SettingsSection>

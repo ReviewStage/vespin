@@ -96,11 +96,13 @@ export const MEMORY_SAVED_WORDS = {
   VIA: "via",
 } as const;
 
+export const MEMORY_KEEPER_FIELD = "Saved by";
+
 export function recallsText(recalls: number): string {
   return countWords(recalls, { one: "recall", many: "recalls" }, { grouped: true });
 }
 
-export function memoriesByUse(memories: readonly MemorySummary[]): readonly MemorySummary[] {
+function memoriesByUse(memories: readonly MemorySummary[]): readonly MemorySummary[] {
   return [...memories].sort(
     (one, other) => other.recalls30d - one.recalls30d || other.updatedAt - one.updatedAt,
   );
