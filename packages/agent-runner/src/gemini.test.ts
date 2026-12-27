@@ -1878,6 +1878,7 @@ it.effect.each<{
   { name: "parallel turns are off", forks: [[FORK_TURN]], config: SERIAL_CONFIG },
   { name: "agy refuses the fork", forks: [], asked: 1 },
   { name: "the fork fails", forks: [[{ error: NO_ANSWER }]], asked: 1 },
+  { name: "agy cancels the fork", forks: [[{ stopReason: "cancelled" }]], asked: 1 },
   { name: "the Manager is on a plan", forks: [[FORK_TURN]], config: PLAN_CONFIG },
   { name: "the Manager asks before it acts", forks: [[FORK_TURN]], config: ASKING_CONFIG },
   { name: "the message names no thread", forks: [[FORK_TURN]], thread: "" },

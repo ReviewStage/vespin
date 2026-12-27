@@ -372,6 +372,7 @@ interface PromptOutcome {
 interface ForkPrompt {
   readonly heard: Heard;
   readonly outgoing: Outgoing;
+  stopping: boolean;
 }
 
 interface Fork {
@@ -1061,7 +1062,7 @@ const promptFork = Effect.fn("agent-runner/acp/promptFork")(function* (
   outgoing: Outgoing,
 ) {
   yield* launch.queue.accept(outgoing.lines, undefined);
-  const prompt: ForkPrompt = { heard: yield* freshHeard, outgoing };
+  const prompt: ForkPrompt = { heard: yield* freshHeard, outgoing, stopping: false };
   fork.running = prompt;
 
   const ended = (outcome: PromptOutcome): Signal => ({
@@ -1177,7 +1178,10 @@ const cancelForks = Effect.fn("agent-runner/acp/cancelForks")(function* (launch:
     for (const outgoing of fork.waiting) launch.queue.hold(outgoing);
     fork.waiting = [];
 
-    if (fork.running !== undefined) yield* fork.session.cancel;
+    if (fork.running !== undefined) {
+      fork.running.stopping = true;
+      yield* fork.session.cancel;
+    }
   }
 });
 
@@ -1199,6 +1203,10 @@ const handToMain = Effect.fn("agent-runner/acp/handToMain")(function* (
   return undefined;
 });
 
+function canceledUnasked({ harness }: AcpLaunch, { stopping }: ForkPrompt): string | undefined {
+  return stopping ? undefined : `${harness.name} canceled the turn`;
+}
+
 const takeForkEnded = Effect.fn("agent-runner/acp/takeForkEnded")(function* (
   launch: AcpLaunch,
   { fork, prompt, outcome }: Extract<Signal, { kind: typeof SIGNAL.FORK_ENDED }>,
@@ -1215,7 +1223,7 @@ const takeForkEnded = Effect.fn("agent-runner/acp/takeForkEnded")(function* (
   const error =
     outcome.error ??
     (outcome.stopReason === STOP_CANCELED
-      ? undefined
+      ? canceledUnasked(launch, prompt)
       : launch.harness.errorSaid(prompt.heard.said));
 
   if (error !== undefined) {
