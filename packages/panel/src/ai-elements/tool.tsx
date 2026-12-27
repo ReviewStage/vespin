@@ -15,8 +15,12 @@ import {
   CARD_LOOK,
   CARD_PADDING,
   Card,
-  CODE_CARD_TITLE,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCode,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
   cn,
   GlyphSlot,
   NOTE_LINE_LOOK,
@@ -222,6 +226,34 @@ export function ToolContent({
 
 export type ToolMarkdown = (text: string) => ReactNode;
 
+function ToolCodeBlock({
+  title,
+  code,
+  copied,
+  rows,
+  ...data
+}: {
+  title: string;
+  code: string;
+  copied: string;
+  rows?: readonly CodeRow[] | undefined;
+  [data: `data-${string}`]: string;
+}): ReactNode {
+  return (
+    <CodeBlock {...data}>
+      <CodeBlockHeader>
+        <CodeBlockTitle>{title}</CodeBlockTitle>
+        {copied === "" ? null : (
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={copied} copy={copyThroughShell} />
+          </CodeBlockActions>
+        )}
+      </CodeBlockHeader>
+      <CodeBlockCode code={code} rows={rows} />
+    </CodeBlock>
+  );
+}
+
 function BlockCard({
   block,
   title,
@@ -244,14 +276,12 @@ function BlockCard({
   const isCommand = block.kind === TOOL_BLOCK.COMMAND;
 
   return (
-    <CodeCard
+    <ToolCodeBlock
       title={title}
-      titleIs={CODE_CARD_TITLE.WORDS}
       code={isCommand ? `${COMMAND_PROMPT}${block.text}` : block.text}
-      copied={block.text === "" ? undefined : block.text}
+      copied={block.text}
       rows={block.kind === TOOL_BLOCK.PATCH ? block.text.split("\n").map(patchRow) : undefined}
-      data={{ [data]: "" }}
-      copy={copyThroughShell}
+      {...{ [data]: "" }}
     />
   );
 }
@@ -325,13 +355,11 @@ export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): Re
   );
 
   return (
-    <CodeCard
+    <ToolCodeBlock
       title={BLOCK_TITLE.TERMINAL}
-      titleIs={CODE_CARD_TITLE.WORDS}
       code={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
-      copied={input.text === "" ? undefined : input.text}
-      data={{ "data-tool-terminal": "" }}
-      copy={copyThroughShell}
+      copied={input.text}
+      data-tool-terminal=""
     />
   );
 }
