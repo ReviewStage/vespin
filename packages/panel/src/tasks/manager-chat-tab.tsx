@@ -3,6 +3,7 @@ import { endLineReason } from "@repo/features/agent-continue-model";
 import { continuedEndLine, endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
+import { usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
 import { turnUnderWay } from "@repo/features/agent-status";
 import {
@@ -238,7 +239,7 @@ import {
   useLineRemedies,
   useSentLineMarks,
 } from "./undelivered-mark.js";
-import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageHoldDock } from "./usage-hold.js";
 import {
   fileUrl,
   type MessageSender,

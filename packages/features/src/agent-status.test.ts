@@ -9,6 +9,7 @@ import {
   listedAgentOfPage,
   MANAGER_ROLE,
 } from "./agent-wire.js";
+import { GLYPH_STATE, shownGlyphState } from "./glyph-state.js";
 import { listedAgentOf, type TaskListLiveRows } from "./task-list-live.js";
 
 describe("offersStop and turnUnderWay", () => {
@@ -86,7 +87,12 @@ describe("a listed agent whose turn waits out a usage limit", () => {
   const read = (turn: TaskListLiveRows["agents"][number]) => {
     const agent = listedAgentOf(turn, false, undefined);
 
-    return { status: agent.status, stops: offersStop(agent), hold: usageHoldOf(agent.turn) };
+    return {
+      status: agent.status,
+      stops: offersStop(agent),
+      hold: usageHoldOf(agent.turn),
+      glyph: shownGlyphState(agent),
+    };
   };
 
   it("reads a paused turn as it reads a running one that waits", () => {
@@ -94,6 +100,7 @@ describe("a listed agent whose turn waits out a usage limit", () => {
       status: AGENT_STATUS.RUNNING,
       stops: true,
       hold: { resetsAt: 60_000, onCap: false },
+      glyph: GLYPH_STATE.REST,
     };
 
     expect(read(row(TURN_STATUS.RUNNING))).toEqual(held);

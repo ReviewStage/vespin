@@ -42,7 +42,11 @@ import {
 } from "@repo/features/agent-parts";
 import type { QueuedMessage } from "@repo/features/agent-queue-wire";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
-import { noticeHarnessOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
+import {
+  noticeHarnessOf,
+  usageLimitAgentOf,
+  usagePayingHarness,
+} from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
 import {
   agentAtWork,
@@ -424,7 +428,7 @@ import {
   useUndeliveredLines,
   useUnsentLines,
 } from "./undelivered-mark.js";
-import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageHoldDock } from "./usage-hold.js";
 import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";

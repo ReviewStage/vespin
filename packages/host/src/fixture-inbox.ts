@@ -391,7 +391,11 @@ import {
   fixtureTodosTranscript,
 } from "./fixture-todos-agent.js";
 import {
+  FIXTURE_LIMITED_MANAGER_ID,
   FIXTURE_USAGE_LIMIT_AGENT_ID,
+  fixtureLimitedManager,
+  fixtureLimitedManagerChat,
+  fixtureLimitedManagerTranscript,
   fixtureUsageLimitAgent,
   fixtureUsageLimitTranscript,
 } from "./fixture-usage-limit-agent.js";
@@ -443,6 +447,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_MANAGER_ASKED,
+  RUN_PROFILE.INBOX_MANAGER_LIMIT,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
@@ -1798,6 +1803,11 @@ const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent(
   LANDED,
 );
 
+const LIMITED_MANAGER = fixtureLimitedManager(
+  agentOn(FIXTURE_LIMITED_MANAGER_ID, "", "", AGENT_STATUS.RUNNING, 30 * MINUTE),
+  LANDED,
+);
+
 const THINKING_AGENT_AGO = 2 * DAY;
 
 const THINKING_AGENT = fixtureThinkingAgent(
@@ -3000,6 +3010,13 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: agent.createdAt,
   }));
 
+  const limitedAgents =
+    profile === RUN_PROFILE.INBOX_MANAGER_LIMIT
+      ? [LIMITED_MANAGER, { ...USAGE_LIMIT_AGENT, startedByAgentId: LIMITED_MANAGER.id }].map(
+          (agent) => ({ ...agent, workspaceId: FIXTURE_IDS.WORKSPACE, repository: null }),
+        )
+      : [];
+
   const failedAgent = {
     ...FAILED_ALERTS_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -3035,6 +3052,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       manager,
       chiefOfStaff,
       ...placedManagers,
+      ...limitedAgents,
       failedAgent,
       flakeCheckAgent,
       ...SWEEP_AGENTS.map((agent) => ({
@@ -3644,6 +3662,10 @@ const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
+
+const LIMITED_MANAGER_TRANSCRIPT = fixtureLimitedManagerTranscript(LANDED, DEAN);
+
+const LIMITED_MANAGER_CHAT = fixtureLimitedManagerChat(LANDED, DEAN);
 
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
@@ -4500,6 +4522,10 @@ function stagedTranscripts(
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
     },
+    [FIXTURE_LIMITED_MANAGER_ID]: {
+      ...held[FIXTURE_LIMITED_MANAGER_ID],
+      [OWN_TRANSCRIPT]: { rows: LIMITED_MANAGER_TRANSCRIPT },
+    },
     [FIXTURE_THINKING_AGENT_ID]: {
       ...held[FIXTURE_THINKING_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: THINKING_TRANSCRIPT },
@@ -5264,6 +5290,7 @@ function stagedInboxAppState(
             : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
+      [FIXTURE_LIMITED_MANAGER_ID]: { rows: LIMITED_MANAGER_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
@@ -6221,6 +6248,7 @@ function stagedAgents(): readonly AgentSummary[] {
     STEERED_AGENT,
     NOTICES_AGENT,
     USAGE_LIMIT_AGENT,
+    LIMITED_MANAGER,
     THINKING_AGENT,
     TODOS_AGENT,
     ORCHESTRATOR,
