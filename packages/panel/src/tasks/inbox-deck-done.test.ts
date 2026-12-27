@@ -17,7 +17,9 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { expect, test } from "vitest";
 import {
   type DeckDoneDoors,
@@ -236,6 +238,85 @@ test("Later on a card sets its open ask aside and takes the card off the deck", 
   expect(deckView(deck, cards, DECK_START, NOW).remaining).toEqual([]);
 });
 
+const MANAGER_THREAD: ManagerThreadView = {
+  agentId: "manager",
+  rootId: "root",
+  rootSeq: 1,
+  latestSeq: 1,
+  replyCount: 0,
+  managerTitle: "Release manager",
+  managerFace: null,
+  lastActivityAt: 20,
+  doneThrough: null,
+  unread: false,
+  readThrough: null,
+  markedUnread: false,
+  remindAt: null,
+  remindThrough: null,
+  root: {
+    id: "root",
+    agentId: "manager",
+    seq: 1,
+    clientKey: "root",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    text: "Two asks.",
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: 1,
+    editedAt: null,
+  },
+  replies: [],
+  askedEarlier: [],
+};
+
+test("Done on a Manager thread whose reminder is due ends the reminder", () => {
+  const [card] = deckCards(
+    inboxFeedEntries({
+      groups: [{ holder: HOLDER, items: [] }],
+      threads: [{ ...MANAGER_THREAD, readThrough: NOW, remindAt: NOW - 1 }],
+      agents: [],
+      readerId: "user-reader",
+      now: NOW,
+    }),
+  );
+
+  if (card === undefined) throw new Error("the due reminder was not dealt");
+  const cleared: boolean[] = [];
+
+  finishDeckCard(card, {
+    resolve: unasked,
+    marks: MARKS,
+    acts: {
+      ...ACTS,
+      clearDue: (owns) => () =>
+        cleared.push(
+          owns({
+            kind: LATER_SUBJECT.MESSAGE,
+            messageId: "message",
+            agentId: MANAGER_THREAD.agentId,
+            chatId: MANAGER_THREAD.rootId,
+            threadRoot: null,
+            itemId: null,
+            taskId: null,
+            title: null,
+            authorUserId: null,
+            authorName: null,
+            preview: "",
+            sentAt: 1,
+          }),
+        ),
+    },
+    onDeck: () => {},
+  });
+
+  expect(cleared).toEqual([true]);
+});
+
 test("Later on a Manager thread sets aside its open ask, not a newer closed one", () => {
   const closed: InboxRow = {
     ...OPEN_ASK,
@@ -250,41 +331,7 @@ test("Later on a Manager thread sets aside its open ask, not a newer closed one"
     activityAt: 20,
     unread: false,
     due: false,
-    thread: {
-      agentId: "manager",
-      rootId: "root",
-      rootSeq: 1,
-      latestSeq: 1,
-      replyCount: 0,
-      managerTitle: "Release manager",
-      managerFace: null,
-      lastActivityAt: 20,
-      doneThrough: null,
-      unread: false,
-      readThrough: null,
-      markedUnread: false,
-      remindAt: null,
-      remindThrough: null,
-      root: {
-        id: "root",
-        agentId: "manager",
-        seq: 1,
-        clientKey: "root",
-        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-        authorUserId: null,
-        authorName: "Release manager",
-        text: "Two asks.",
-        attachments: [],
-        threadRoot: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        createdAt: 1,
-        editedAt: null,
-      },
-      replies: [],
-      askedEarlier: [],
-    },
+    thread: MANAGER_THREAD,
     asks: [
       { holder: HOLDER, item: OPEN_ASK },
       { holder: HOLDER, item: closed },
