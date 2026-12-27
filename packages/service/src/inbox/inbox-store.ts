@@ -1,5 +1,5 @@
 import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-statement";
-import { MemberDatabaseSchema } from "@repo/database/core/member-database";
+import { MemberDatabaseSchema, ScopedDatabaseSchema } from "@repo/database/core/member-database";
 import {
   Database,
   type DatabaseClient,
@@ -8,7 +8,12 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
-import { type MemberDatabase, memberDb, scopedDb } from "@repo/database/core/scoped-db";
+import {
+  type MemberDatabase,
+  memberDb,
+  type ScopedDatabase,
+  scopedDb,
+} from "@repo/database/core/scoped-db";
 import { CURRENT_TXID } from "@repo/database/core/txid";
 import { AGENT_SHOWN_NAME, containing } from "@repo/database/models/agent-store";
 import { deletingAttachments } from "@repo/database/models/attachment-blob-tombstones";
@@ -4907,7 +4912,7 @@ const findOwnMessage = SqlSchema.findOneOption({
 
 const findChatAnswers = SqlSchema.findAll({
   Request: Schema.Struct({
-    db: MemberDatabaseSchema,
+    db: ScopedDatabaseSchema,
     agentId: Schema.String,
     messageIds: Schema.Array(Schema.String),
   }),
@@ -4942,7 +4947,7 @@ export interface ChatAnswer {
 }
 
 export function readChatAnswers(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   messageIds: readonly string[],
 ): InboxStoreEffect<ReadonlyMap<string, ChatAnswer>> {

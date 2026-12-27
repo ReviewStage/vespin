@@ -30,9 +30,9 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { MemberDatabaseSchema } from "../core/member-database.js";
+import { MemberDatabaseSchema, ScopedDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
-import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
+import { type MemberDatabase, memberDb, type ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
@@ -169,8 +169,14 @@ const MESSAGE_COLUMNS = {
 
 const ChatKeySchema = Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String });
 
+const ChatReadKeySchema = Schema.Struct({ db: ScopedDatabaseSchema, agentId: Schema.String });
+
+function inChats(...where: (SQL | undefined)[]) {
+  return and(eq(agentTable.kind, AGENT_KIND.MANAGER), ...where);
+}
+
 function ofChat(agentId: string, ...rest: (SQL | undefined)[]) {
-  return and(eq(chatColumns.agentId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER), ...rest);
+  return inChats(eq(chatColumns.agentId, agentId), ...rest);
 }
 
 const lockChat = SqlSchema.findOneOption({
@@ -225,7 +231,7 @@ const findChatOfConversation = SqlSchema.findOneOption({
 
 const findMessages = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...ChatKeySchema.fields,
+    ...ChatReadKeySchema.fields,
     ids: Schema.optionalKey(Schema.Array(Schema.String)),
     clientKey: Schema.optionalKey(Schema.String),
     inboxMessageId: Schema.optionalKey(Schema.String),
@@ -1041,7 +1047,7 @@ export function settleManagerChatLines(agentId: string): AgentStoreEffect<void> 
 }
 
 export function readManagerChatMessage(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   id: string,
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
@@ -1166,7 +1172,10 @@ export function readManagerChatPage(
 export interface ManagerChatQuery {
   readonly top?: boolean;
   readonly threadRoot?: string;
-  readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
+  readonly from?:
+    | { readonly manager: true }
+    | { readonly manager: false; readonly name: string }
+    | { readonly manager?: never; readonly name: string };
   readonly words?: readonly string[];
   readonly takenBy?: string;
   readonly writtenIn?: string;
@@ -1179,9 +1188,18 @@ export interface ManagerChatQuery {
   readonly limit: number;
 }
 
+const ChatFoundSchema = Schema.Struct({
+  ...ManagerChatMessageSchema.fields,
+  agentId: Schema.String,
+});
+
+export type ManagerChatFound = typeof ChatFoundSchema.Type;
+
 const findQueried = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...ChatKeySchema.fields,
+    db: ScopedDatabaseSchema,
+    agentId: Schema.optionalKey(Schema.String),
+    workspaceId: Schema.optionalKey(Schema.String),
     top: Schema.optionalKey(Schema.Boolean),
     threadRoot: Schema.optionalKey(Schema.String),
     manager: Schema.optionalKey(Schema.Boolean),
@@ -1197,17 +1215,18 @@ const findQueried = SqlSchema.findAll({
     offset: Schema.optionalKey(Schema.Number),
     limit: Schema.Number,
   }),
-  Result: ManagerChatMessageSchema,
+  Result: ChatFoundSchema,
   execute: (query) => {
-    const { db, agentId } = query;
+    const { db, agentId, workspaceId } = query;
 
     const atTop = isNull(chatColumns.threadRoot);
 
     return db
       .selectAgents(
-        MESSAGE_COLUMNS,
-        ofChat(
-          agentId,
+        { ...MESSAGE_COLUMNS, agentId: chatColumns.agentId },
+        inChats(
+          agentId === undefined ? undefined : eq(chatColumns.agentId, agentId),
+          workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
           query.top === undefined
             ? undefined
             : query.top
@@ -1252,25 +1271,29 @@ const findQueried = SqlSchema.findAll({
   },
 });
 
+function queried({ from, words, oldestFirst, ...rest }: ManagerChatQuery) {
+  return {
+    ...rest,
+    ...from,
+    words: [...(words ?? [])],
+    oldestFirst: oldestFirst === true,
+  };
+}
+
 export function queryManagerChat(
   db: MemberDatabase,
   agentId: string,
   query: ManagerChatQuery,
-): AgentStoreEffect<readonly ManagerChatMessage[]> {
-  const { from, words, oldestFirst, ...rest } = query;
+): AgentStoreEffect<readonly ManagerChatFound[]> {
+  return findQueried({ db, agentId, ...queried(query) });
+}
 
-  return findQueried({
-    db,
-    agentId,
-    ...rest,
-    ...(from === undefined
-      ? undefined
-      : from.manager
-        ? { manager: true }
-        : { manager: false, name: from.name }),
-    words: [...(words ?? [])],
-    oldestFirst: oldestFirst === true,
-  });
+export function queryWorkspaceChats(
+  db: ScopedDatabase,
+  chats: { readonly workspaceId: string; readonly agentId?: string },
+  query: ManagerChatQuery,
+): AgentStoreEffect<readonly ManagerChatFound[]> {
+  return findQueried({ db, ...chats, ...queried(query) });
 }
 
 export interface ManagerChatReplies {
@@ -1279,7 +1302,7 @@ export interface ManagerChatReplies {
 }
 
 const findReplyCounts = SqlSchema.findAll({
-  Request: Schema.Struct({ ...ChatKeySchema.fields, roots: Schema.Array(Schema.String) }),
+  Request: Schema.Struct({ ...ChatReadKeySchema.fields, roots: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
     root: Schema.String,
     count: Schema.Number,
@@ -1300,7 +1323,7 @@ const findReplyCounts = SqlSchema.findAll({
 });
 
 export function readManagerChatReplies(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   roots: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, ManagerChatReplies>> {
@@ -1313,7 +1336,7 @@ export function readManagerChatReplies(
 }
 
 export function readManagerChatThread(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   root: string,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {
