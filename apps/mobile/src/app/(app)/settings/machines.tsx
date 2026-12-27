@@ -2,12 +2,17 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import { listedMachineOf, machineName } from "@repo/features/machine-name";
-import { MACHINE_SETTINGS_WORDS, MACHINES_WORDS } from "@repo/features/machines-settings-words";
+import {
+  ADD_MACHINE_WORDS,
+  MACHINE_SETTINGS_WORDS,
+  MACHINES_WORDS,
+} from "@repo/features/machines-settings-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
+  ActionRow,
   BUZZ,
   EmptyState,
   GLYPH,
@@ -109,6 +114,8 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
       console.error("Failed to refetch machine settings.", cause),
     );
 
+  const add = () => router.push(SETTINGS_ROUTE.MACHINE_ADD);
+
   const body =
     listed === undefined || (listed.length === 0 && !settled) ? (
       hostsStanding === HELD_STANDING.NEVER_FAILED ? (
@@ -117,7 +124,11 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
         <EmptyState title={READ_WORDS.READING} symbol={GLYPH.HOST} loading />
       )
     ) : listed.length === 0 && !settingsFailed ? (
-      <EmptyState title={MACHINES_WORDS.NONE} symbol={GLYPH.HOST} />
+      <EmptyState
+        title={MACHINES_WORDS.NONE}
+        symbol={GLYPH.HOST}
+        action={{ label: ADD_MACHINE_WORDS.TITLE, onPress: add }}
+      />
     ) : (
       <SettingsForm>
         {settingsFailed ? (
@@ -141,6 +152,7 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
               }
             />
           ))}
+          <ActionRow label={ADD_MACHINE_WORDS.TITLE} symbol={GLYPH.ADD} onPress={add} />
         </ListSection>
       </SettingsForm>
     );

@@ -148,7 +148,7 @@ function Pairing({ code }: { readonly code: string }) {
 
         setAfterPress({ kind: PAIRING_STANDING.CONNECTED, box });
 
-        if (standing.current && navigation.isFocused()) router.replace(SETTINGS_ROUTE.MACHINES);
+        if (standing.current && navigation.isFocused()) router.dismissTo(SETTINGS_ROUTE.MACHINES);
       });
   };
 

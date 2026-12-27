@@ -2357,6 +2357,8 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
   },
 ];
 
+const INSTALL_SCRIPT_URL = "https://vespin.dev/install.sh";
+
 const PENDING_PAIRING_CODE = "BCDFGHJK";
 
 const PENDING_PAIRING: HostPairingAnswer = {
@@ -2370,6 +2372,13 @@ const PENDING_PAIRING: HostPairingAnswer = {
 function pairingAnswer<Answer>(code: string, answer: Answer) {
   return code === PENDING_PAIRING_CODE ? answer : { failure: HOST_PAIRING_CALL_FAILURE.NOT_FOUND };
 }
+
+const PAIRED_HOST: HostLine = {
+  id: "00000000-0000-4000-8000-0000000000a1",
+  name: PENDING_PAIRING.name,
+  platform: DEVICE_PLATFORM.DARWIN,
+  calledIn: false,
+};
 
 const HOSTS: readonly HostLine[] = [
   {
@@ -5281,7 +5290,7 @@ function stagedInboxAppState(
     },
     [LIVE_READ.HOSTS]: {
       [DEAN.userId]: {
-        rows: { hosts: HOSTS, installScriptUrl: "https://vespin.dev/install-host.sh" },
+        rows: { hosts: HOSTS, installScriptUrl: INSTALL_SCRIPT_URL },
       },
     },
     [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows: MACHINES } },
@@ -5914,6 +5923,12 @@ export function defaultMachineAppState(
   const rows = MACHINES.map((machine) => ({ ...machine, isDefault: machine.id === defaultId }));
 
   return { ...state, [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows } } };
+}
+
+export function pairedHostAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const rows = { hosts: [...HOSTS, PAIRED_HOST], installScriptUrl: INSTALL_SCRIPT_URL };
+
+  return { ...state, [LIVE_READ.HOSTS]: { [DEAN.userId]: { rows } } };
 }
 
 export function machineAskAppState(
@@ -7047,8 +7062,7 @@ const ANSWERS: StagedAnswers = {
     note === undefined ? { decision } : { decision, note },
   [ACT_KIND.MACHINES_CHANGE]: () => ({ done: true as const }),
   [ACT_KIND.HOSTS_PAIRING_READ]: ({ code }) => pairingAnswer(code, PENDING_PAIRING),
-  [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) =>
-    pairingAnswer(code, { deviceId: "00000000-0000-4000-8000-0000000000a1" }),
+  [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) => pairingAnswer(code, { deviceId: PAIRED_HOST.id }),
   [ACT_KIND.HOSTS_PAIRING_DENY]: ({ code }) => pairingAnswer(code, { done: true as const }),
   [ACT_KIND.INTEGRATIONS_RENAME]: ({ provider, connection, label }) => ({
     account: { provider, connection, label, status: INTEGRATION_STATUS.CONNECTED },

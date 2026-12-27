@@ -1,6 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { CUSTOM_MCP_SECTION_HEAD } from "@repo/features/integration-settings-words";
-import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
+import { ADD_MACHINE_WORDS, MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { MEMORY_GROUP } from "@repo/features/memory-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -370,7 +370,7 @@ export const SETTINGS_SECTIONS = {
   [SECTION.ADD_HOSTS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.HOSTS,
-    head: "Add a machine",
+    head: ADD_MACHINE_WORDS.TITLE,
     words: "machines machine hosts host server linux mac install vespin-host",
     drawn: accountDrawn,
   },

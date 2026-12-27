@@ -35,3 +35,29 @@ tags: [settings]
     env:
       QUESTION: "Remove build-box?"
 - assertVisible: "Remove this machine"
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Add a machine"
+- waitForAnimationToEnd
+- assertVisible: "curl -fsSL https://vespin.dev/install.sh | sh"
+- assertVisible: "Copy command"
+- assertVisible: "Share command"
+- assertVisible: "Waiting for a machine to connect"
+- takeScreenshot: settings-machine-add
+- tapOn:
+    id: "machine-add-code"
+- inputText: "bcdf-ghjk"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Connect Dean's Mac mini?"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: settings-machine-add-approve
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Commands run on.*"
+    timeout: 5000
+- assertVisible: "Dean's Mac mini"
+- waitForAnimationToEnd
+- takeScreenshot: settings-machine-added

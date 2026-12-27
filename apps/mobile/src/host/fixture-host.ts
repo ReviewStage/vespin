@@ -111,6 +111,7 @@ import {
   olderPageAppState,
   type PostedComments,
   type PullRequestMoves,
+  pairedHostAppState,
   postedCommentOf,
   pullRequestChipsAppState,
   pullRequestMovedBy,
@@ -318,6 +319,8 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
 const DEFAULT_MACHINE = new WeakMap<object, string>();
+
+const HOST_PAIRED = new WeakSet<object>();
 
 const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
@@ -1088,9 +1091,11 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   const machined =
     defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
 
+  const paired = HOST_PAIRED.has(state) ? pairedHostAppState(machined) : machined;
+
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : machined;
+    ? machineAskAppState(paired, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : paired;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -1632,6 +1637,18 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepPairedHost(
+  state: FixtureState,
+  act: PortActCall,
+  answer: PortActResult<PortActKind>,
+): void {
+  if (act.kind !== ACT_KIND.HOSTS_PAIRING_APPROVE) return;
+
+  if (Predicate.isObject(answer) && "failure" in answer) return;
+  HOST_PAIRED.add(state);
+  stageFixture(state);
+}
+
 function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
   DEFAULT_MACHINE.set(state, act.payload.id);
@@ -1981,6 +1998,7 @@ export function fixtureActs(
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
         keepDefaultMachine(state, act);
+        keepPairedHost(state, act, staged.answer);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

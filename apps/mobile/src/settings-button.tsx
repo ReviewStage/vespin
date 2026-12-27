@@ -33,6 +33,7 @@ export const SETTINGS_ROUTE = {
   INTEGRATION: "/settings/integration",
   MACHINES: "/settings/machines",
   MACHINE: "/settings/machine",
+  MACHINE_ADD: "/settings/machine-add",
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",
   MCP_APP: "/settings/mcp-app",
