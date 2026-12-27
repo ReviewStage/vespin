@@ -159,6 +159,12 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["agentTools.inbox_read_thread.threadId", [ITEMS, CHATS]],
   ["agentTools.inbox_withdraw_ask.key", [["inbox_item", "key"]]],
   ["agentTools.message_id", [CHATS]],
+  ["agentTools.start_agent.taskId", [["agent", "task_id"]]],
+  ["agentTools.start_agent.agentId", [["inbox_item", "agent_id"]]],
+  ["agentTools.start_agent.messageId", [["messages", "id"]]],
+  ["agentTools.start_agent.fromMessage", [CHATS]],
+  ["agentTools.start_agent.images", [PICTURES]],
+  ["agentTools.start_agent.device", [["device", "name"]]],
 ]);
 
 const ID_OF_NOTHING = "0f0e0d0c-0b0a-4908-8706-050403020103";
