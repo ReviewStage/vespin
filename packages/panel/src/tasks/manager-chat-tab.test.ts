@@ -324,7 +324,7 @@ async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
   );
   await settle();
 
-  return { text: container.textContent ?? "", gone, marked };
+  return { container, text: container.textContent ?? "", gone, marked };
 }
 
 test("a thread opened under sync-messages draws its root and replies from the device's read of that thread, though the chat's window doesn't hold its root", async () => {
@@ -461,6 +461,64 @@ test.each<{ held: string; count: number | null; replies: readonly Message[]; ear
     expect(text.includes(EARLIER_MESSAGES)).toBe(earlier);
   },
 );
+
+async function reachEarlier(container: HTMLElement): Promise<void> {
+  const log = container.querySelector("[role='log']") ?? assert.fail("the thread's log stands");
+
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+  });
+  await settle();
+}
+
+const LONG_THREAD_ROOT = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+  text: "Cut the release tonight?",
+  thread: { count: 60, lastAt: null, repliers: [], asked: [] },
+});
+
+const LONG_THREAD = {
+  a1b2c3d4: { rows: [kept("reply-61", "c61", 61, THREAD_REPLY), LONG_THREAD_ROOT] },
+};
+
+test("reaching Earlier messages in a device's thread reads its older replies from the device's pool, and the line goes once the pool holds the thread's start", async () => {
+  const { container, text } = await threadOnDevice([LONG_THREAD_ROOT], LONG_THREAD);
+  expect(text).toContain(EARLIER_MESSAGES);
+
+  const pooled = vi.fn<FakeActPort[typeof ACT_KIND.POOL_THREAD_OLDER]>(() =>
+    Promise.resolve({ more: false }),
+  );
+  const live = vi.fn(() => Promise.resolve({ landed: true }));
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.POOL_THREAD_OLDER]: pooled,
+    [ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: live,
+  });
+
+  await reachEarlier(container);
+
+  expect(pooled.mock.calls.map(([asked]) => asked)).toEqual([
+    { agentId: MANAGER, root: "a1b2c3d4" },
+  ]);
+  expect(live).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain(EARLIER_MESSAGES);
+});
+
+test("a device's thread whose older replies could not be read says so, and its retry reads the pool again", async () => {
+  const { container } = await threadOnDevice([LONG_THREAD_ROOT], LONG_THREAD);
+  const pooled = vi.fn(() => Promise.reject(new Error("offline")));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.POOL_THREAD_OLDER]: pooled });
+
+  await reachEarlier(container);
+
+  const retry = [...container.querySelectorAll("button")].find((button) =>
+    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
+  );
+
+  assert.ok(retry !== undefined, container.innerHTML);
+  await act(async () => retry.click());
+  await settle();
+
+  expect(pooled).toHaveBeenCalledTimes(2);
+});
 
 test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
   const painted = await threadOnDevice([], { a1b2c3d4: { rows: [], kept: true } });
