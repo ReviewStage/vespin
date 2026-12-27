@@ -34,7 +34,7 @@ import { cutText, isUuid, type Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
-import { type AgentViewer, answerableAgents, viewerDb } from "./answer-reach.js";
+import { type AgentViewer, agentViewer, answerableAgents, viewerDb } from "./answer-reach.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { transcriptMessagesOf } from "./coder-host/transcript.js";
 import { workspaceAgent } from "./workspace-agents.js";
@@ -267,6 +267,39 @@ export function keepForwardedCopies(
   forwarded: readonly MessageRead[],
 ) {
   return forwardedKept(sender, holder, messageId, forwarded).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.ignore,
+  );
+}
+
+const linkedKept = Effect.fnUntraced(function* (
+  holder: Agent,
+  messageId: string,
+  text: string,
+  forwarded: readonly MessageRead[],
+) {
+  const viewer = agentViewer(holder);
+  const reader = { userId: holder.userId, workspaceId: holder.organizationId, viewer };
+
+  const keys = messageLinksIn(text).filter(
+    (linked) =>
+      !forwarded.some(
+        ({ key }) => key.agentId === linked.agentId && key.messageId === linked.messageId,
+      ),
+  );
+
+  const read = yield* Effect.forEach(keys, (key) => readMessageAs(reader, key));
+
+  yield* forwardedKept(viewer, holder, messageId, Arr.getSomes(read));
+});
+
+export function keepLinkedCopies(
+  holder: Agent,
+  messageId: string,
+  text: string,
+  forwarded: readonly MessageRead[],
+) {
+  return linkedKept(holder, messageId, text, forwarded).pipe(
     Effect.tapError(logStoreFailure),
     Effect.ignore,
   );
