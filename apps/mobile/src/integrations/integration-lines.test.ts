@@ -89,3 +89,12 @@ test("an app's row says which account's sign-in did not finish", () => {
     { text: expect.stringMatching(/^Personal: Sign-in/) },
   ]);
 });
+
+test("an app's row warns of a failed sign-in to an account not connected yet", () => {
+  expect(
+    notionWords(INTEGRATION_STATUS.DISCONNECTED, { signIn: { kind: SIGN_IN.FAILED, since: 0 } }),
+  ).toEqual({
+    lines: [{ text: "Relay" }, { text: "Pages, databases, and comments" }],
+    warning: expect.stringMatching(/^Personal: /),
+  });
+});

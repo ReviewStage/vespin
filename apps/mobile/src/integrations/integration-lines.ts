@@ -51,15 +51,14 @@ export function appWords(
   statuses: Statuses,
   refusals: ReadonlyMap<string, string>,
 ): AppWords {
-  const held = heldRows(rows, statuses);
-  const names = held.flatMap((row) => row.accountName ?? []);
+  const names = heldRows(rows, statuses).flatMap((row) => row.accountName ?? []);
   const purpose = INTEGRATION_PURPOSE[provider];
 
-  const standing = held.flatMap((row) => {
-    const line = rowLines(row, undefined)[0];
+  const standing = rows.flatMap((row) => {
+    const line = row.kind === SERVER_ROW.CONNECT ? undefined : rowLines(row, undefined)[0];
 
     if (line === undefined) return [];
-    const owner = held.length > 1 ? row.accountName : undefined;
+    const owner = rows.length > 1 ? row.accountName : undefined;
 
     return [owner === undefined ? line : { ...line, text: `${owner}: ${line.text}` }];
   });
