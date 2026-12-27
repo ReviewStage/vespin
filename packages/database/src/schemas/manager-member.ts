@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { MANAGER_MEMBER_ROLE, type ManagerMemberRole } from "../storage-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
@@ -20,5 +21,6 @@ export const managerMember = pgTable(
   (table) => [
     primaryKey({ columns: [table.agentId, table.userId] }),
     index("manager_member_user").on(table.userId, table.agentId),
+    index("manager_member_added_by").on(table.addedBy).where(sql`${table.addedBy} is not null`),
   ],
 );

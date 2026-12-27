@@ -42,6 +42,7 @@ export const deviceAgentLine = pgTable(
     index("device_agent_line_open_launch")
       .on(table.deviceId, table.seq)
       .where(sql`${table.kind} = 'launch' and ${table.settledAt} is null`),
+    index("device_agent_line_device_id").on(table.deviceId),
   ],
 );
 
@@ -70,6 +71,8 @@ export const deviceAgentRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("device_agent_request_user_created").on(table.userId, table.createdAt),
+    index("device_agent_request_agent_id").on(table.agentId),
+    index("device_agent_request_device_id").on(table.deviceId),
   ],
 );
 
@@ -96,5 +99,6 @@ export const sandboxRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("sandbox_request_user_created").on(table.userId, table.createdAt),
+    index("sandbox_request_device_id").on(table.deviceId),
   ],
 );

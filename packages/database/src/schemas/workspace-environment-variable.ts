@@ -1,4 +1,5 @@
-import { boolean, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -21,5 +22,11 @@ export const workspaceEnvironmentVariable = pgTable(
   },
   (table) => [
     uniqueIndex("workspace_environment_variable_name").on(table.organizationId, table.name),
+    index("workspace_environment_variable_created_by")
+      .on(table.createdBy)
+      .where(sql`${table.createdBy} is not null`),
+    index("workspace_environment_variable_updated_by")
+      .on(table.updatedBy)
+      .where(sql`${table.updatedBy} is not null`),
   ],
 );

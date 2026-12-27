@@ -35,6 +35,8 @@ export const machineCommand = pgTable(
       "machine_command_recording_bound",
       sql`${table.recording} is null or octet_length(${table.recording}) <= ${bound(COMPUTER_RECORDING_BOUNDS.MAX_BYTES)}`,
     ),
+    index("machine_command_agent_id").on(table.agentId).where(sql`${table.agentId} is not null`),
+    index("machine_command_device_id").on(table.deviceId).where(sql`${table.deviceId} is not null`),
   ],
 );
 
