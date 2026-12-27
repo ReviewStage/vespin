@@ -347,37 +347,13 @@ func treeHasPreview(_ json: String) -> Bool {
   readTree(json, as: RowMenuData.self)?.preview != nil
 }
 
-private let liftShare: CGFloat = 0.5
-
-private let liftLeast: CGFloat = 160
-
-func liftRoom() -> CGFloat {
-  let window = UIApplication.shared.connectedScenes
-    .compactMap { $0 as? UIWindowScene }
-    .flatMap { $0.windows }
-    .first { $0.isKeyWindow }
-  guard let window else { return .greatestFiniteMagnitude }
-  let inside = window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom
-  return max(inside * liftShare, liftLeast)
-}
-
-private struct LiftedCard: Shape {
-  let cornerRadius: CGFloat
-  let cap: CGFloat
-
-  func path(in rect: CGRect) -> Path {
-    let shown = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.height, cap))
-    return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: shown)
-  }
-}
-
 private struct LiftedCardShape: ViewModifier {
   let card: Double
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if card > 0 {
-      content.contentShape(.contextMenuPreview, LiftedCard(cornerRadius: card, cap: liftRoom()))
+      content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: card, style: .continuous))
     } else {
       content
     }
