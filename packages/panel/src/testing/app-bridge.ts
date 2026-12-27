@@ -205,6 +205,7 @@ export function fakeActPort(procedures: Partial<FakeActPort>): void {
     [AUTOMATION_ACT_KIND.AUTOMATIONS_RETRY]: () => Promise.resolve(),
     [TASKS_ACT_KIND.TASKS_REPOSITORIES_RETRY]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.MEMORIES_RETRY]: () => Promise.resolve(),
+    [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_RETRY]: () => Promise.resolve(),
     [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_RETRY]: () => Promise.resolve(),
     [AGENT_ACT_KIND.AGENTS_PULL_REQUEST_RETRY]: () => Promise.resolve(),
     [WORKSPACE_ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]: () => Promise.resolve(),

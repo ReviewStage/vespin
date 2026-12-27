@@ -18,7 +18,7 @@ import type { Actor } from "../actor-model.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
 import { choiceLabel, providerOf } from "./agent-model.js";
-import { payerLastLine, usePayerPlan } from "./agent-payer.js";
+import { payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 import { ModelLabel } from "./model-label.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";
 import type { AgentModelControl } from "./use-agent-model.js";
@@ -95,6 +95,7 @@ export function AgentModelChip({
         : runtimeModels(models, model.runtime, paidBy);
 
   const plan = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
+  usePlanUsageReread(open);
 
   useEffect(() => {
     if (asked !== undefined && asked > 0) setOpen(true);

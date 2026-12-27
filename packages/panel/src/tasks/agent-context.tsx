@@ -36,7 +36,7 @@ import {
   rowCount,
   rowWidth,
 } from "./agent-context-model.js";
-import { PayerLimits, usePayerPlan } from "./agent-payer.js";
+import { PayerLimits, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 
 export const USAGE_LABEL = "Usage";
 
@@ -94,6 +94,7 @@ function ContextBody({
   });
 
   const paidFrom = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
+  usePlanUsageReread(true);
   const paid = agentPayerParts(paying.payer, spender?.provider, usage?.costUsd, paidFrom?.words);
 
   return (
