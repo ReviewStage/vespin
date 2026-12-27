@@ -1,5 +1,5 @@
 appId: dev.vespin.ios
-tags: [smoke, navigation]
+tags: [smoke, navigation, agents, messages, manager-chat]
 ---
 - launchApp:
     clearState: true

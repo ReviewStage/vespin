@@ -1,4 +1,4 @@
-import { selectQueuedMessageSends } from "@repo/host/app-state-reads";
+import { selectInboxStarts, selectQueuedMessageSends } from "@repo/host/app-state-reads";
 import { useServiceReached } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -12,10 +12,23 @@ export const clientKeyOf = (line: { readonly clientKey: string }): string => lin
 
 export const lineIdOf = (line: { readonly id: string }): string => line.id;
 
-export function useQueuedSend(): (key: string) => boolean {
+function useQueuedSend(): (key: string) => boolean {
   const { data: queued } = useQuery({ ...appStateQuery, select: selectQueuedMessageSends });
 
   return useCallback((key) => queued?.some((send) => send.key === key) === true, [queued]);
+}
+
+export function useWaitingReply(): (messageId: string) => boolean {
+  const reached = useServiceReached();
+  const queued = useQueuedSend();
+  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+
+  return useCallback(
+    (messageId) =>
+      queued(messageId) ||
+      (!reached && data?.starts.some((start) => start.key === messageId) === true),
+    [reached, queued, data],
+  );
 }
 
 export function useWaitingSend<Line extends SendingLine>(
