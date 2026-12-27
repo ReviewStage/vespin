@@ -133,6 +133,8 @@ function ChangedFilesTree({
   label,
   files,
   current,
+  closed,
+  onClosed,
   threads,
   viewed,
   onViewed,
@@ -141,10 +143,11 @@ function ChangedFilesTree({
   label: string;
   files: readonly AgentChangedFile[];
   current: string;
+  closed: ReadonlySet<string>;
+  onClosed: (closed: ReadonlySet<string>) => void;
   onOpen: (path: string, newTab: boolean) => void;
 } & FileMarks): React.JSX.Element {
   const box = useRef<HTMLElement>(null);
-  const [closed, setClosed] = useState(NONE_CLOSED);
   const nodes = useMemo(() => changedTree(files), [files]);
   const folders = useMemo(() => changedFolderPaths(nodes), [nodes]);
 
@@ -171,7 +174,7 @@ function ChangedFilesTree({
         label={label}
         expanded={expanded}
         onExpandedChange={(next) =>
-          setClosed(new Set(folders.filter((folder) => !next.has(folder))))
+          onClosed(new Set(folders.filter((folder) => !next.has(folder))))
         }
         selectedPath={current}
         onSelect={onOpen}
@@ -204,16 +207,21 @@ export function ChangedFilesPane({
   reading?: number | undefined;
 }): React.JSX.Element {
   const counts = useMemo(() => threadCounts(threads), [threads]);
+  const query = search.query.trim();
+  const [closed, setClosed] = useState(NONE_CLOSED);
+  const [found, setFound] = useState({ query, closed: NONE_CLOSED });
+  const foundClosed = found.query === query ? found.closed : NONE_CLOSED;
 
   const tree =
     files.length === 0 ? (
       <NoteLine look={NOTE_LINE_LOOK.LIST}>{TREE_WORDS.NO_MATCH}</NoteLine>
     ) : (
       <ChangedFilesTree
-        key={search.query.trim()}
         label={frame.label}
         files={files}
         current={current}
+        closed={query === "" ? closed : foundClosed}
+        onClosed={query === "" ? setClosed : (next) => setFound({ query, closed: next })}
         threads={counts}
         viewed={viewed}
         onViewed={onViewed}
