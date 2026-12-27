@@ -203,7 +203,7 @@ const IOS = {
     "iOS follows each open task's description by its id (TASKS_HELD_FOLLOW), so it has no one active task to select or leave",
   ),
   CLOUD_SCRIPTS: byDesign(
-    "iOS's Cloud environment reads the install and setup scripts whole; writing a script, and a repository's run actions, stay on the desktop and the web",
+    "iOS's Cloud environment opens the install script and each repository's setup script on a read-only page; writing a script, and a repository's run actions, stay on the desktop and the web",
   ),
   CODE_COLOR: byDesign(
     "iOS's host colors no code (compose-mobile.ts answers plainCodeLines), so a fenced block draws plain in mono",
