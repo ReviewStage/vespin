@@ -161,6 +161,7 @@ export function NativeManagerFace({
 
     return (
       <View
+        accessibilityElementsHidden
         style={[
           styles.centered,
           {
