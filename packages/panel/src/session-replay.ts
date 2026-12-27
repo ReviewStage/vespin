@@ -8,6 +8,7 @@ import { opensWithheldSheet, REPLAY_PRIVATE } from "@repo/ui/session-replay-mark
 import { isRecord, isWireArray, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
 import type { PostHog, Properties } from "posthog-js/dist/module.no-external";
 import type { BundleImporter } from "./bundle-loader.js";
+import { type FlagClient, installFlagClient } from "./feature-flags.js";
 import { sessionRecorderLoaded } from "./session-recorder/contract.js";
 
 const WORKSPACE_GROUP_TYPE = "workspace";
@@ -114,22 +115,28 @@ declare global {
   }
 }
 
+const PERSISTENCE = {
+  SHARING: "localStorage+cookie",
+  NOT_SHARING: "memory",
+} as const;
+
 type ReplayClient = {
   readonly init: (...args: Parameters<PostHog["init"]>) => void;
-} & Pick<
-  PostHog,
-  | "capture"
-  | "group"
-  | "identify"
-  | "opt_in_capturing"
-  | "opt_out_capturing"
-  | "reset"
-  | "resetGroups"
-  | "setPersonProperties"
-  | "startSessionRecording"
-  | "stopSessionRecording"
-  | "unsetPersonProperties"
->;
+} & FlagClient &
+  Pick<
+    PostHog,
+    | "capture"
+    | "group"
+    | "identify"
+    | "reset"
+    | "resetGroups"
+    | "resetPersonPropertiesForFlags"
+    | "set_config"
+    | "setPersonProperties"
+    | "startSessionRecording"
+    | "stopSessionRecording"
+    | "unsetPersonProperties"
+  >;
 
 export interface SessionReplayShell {
   readonly platform: ProductPlatform;
@@ -273,6 +280,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   let client: ReplayClient | undefined;
   let latest: SignedInBootstrap | undefined;
   let identified: SignedInBootstrap | undefined;
+  let capturing: boolean | undefined;
   let grouped: string | undefined;
   let sharing = true;
   let waiting: ProductEvent[] = [];
@@ -290,11 +298,23 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     else posthog.group(WORKSPACE_GROUP_TYPE, workspaceId);
   };
 
+  const followConsent = (posthog: ReplayClient, { permitted }: SignedInBootstrap): void => {
+    capturing = permitted;
+    posthog.set_config({
+      persistence: permitted ? PERSISTENCE.SHARING : PERSISTENCE.NOT_SHARING,
+    });
+
+    if (permitted) optIn(posthog);
+    else posthog.opt_out_capturing();
+  };
+
   const followAccount = (posthog: ReplayClient, bootstrap: SignedInBootstrap): void => {
     const before = identified;
     identified = bootstrap;
 
-    if (before?.accountId === bootstrap.accountId) {
+    if (before?.accountId === bootstrap.accountId && capturing === bootstrap.permitted) {
+      if (!bootstrap.permitted) return;
+
       if (before.name !== bootstrap.name || before.email !== bootstrap.email) {
         if (before.name && !bootstrap.name) posthog.unsetPersonProperties(["name"]);
         posthog.setPersonProperties(personProperties(bootstrap, shell.platform));
@@ -304,11 +324,16 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     }
 
     if (before !== undefined) {
+      if (!bootstrap.permitted) posthog.stopSessionRecording();
       posthog.reset();
       grouped = undefined;
     }
 
-    posthog.identify(bootstrap.accountId, personProperties(bootstrap, shell.platform));
+    followConsent(posthog, bootstrap);
+
+    if (bootstrap.permitted) {
+      posthog.identify(bootstrap.accountId, personProperties(bootstrap, shell.platform));
+    } else posthog.identify(bootstrap.accountId);
   };
 
   const follow = (posthog: ReplayClient, bootstrap: SignedInBootstrap): void => {
@@ -327,12 +352,17 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     for (const event of held) send(posthog, event);
   };
 
-  const record = (posthog: ReplayClient, key: string, bootstrap: SignedInBootstrap): void => {
+  const run = (posthog: ReplayClient, bootstrap: SignedInBootstrap): void => {
+    follow(posthog, bootstrap);
+
+    if (!bootstrap.permitted) return;
+    sendWaiting(posthog);
+    posthog.startSessionRecording();
+  };
+
+  const open = (posthog: ReplayClient, key: string, bootstrap: SignedInBootstrap): void => {
     if (initialized) {
-      optIn(posthog);
-      follow(posthog, bootstrap);
-      sendWaiting(posthog);
-      posthog.startSessionRecording();
+      run(posthog, bootstrap);
 
       return;
     }
@@ -350,6 +380,9 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
       save_referrer: false,
       ...SESSION_REPLAY_PRIVACY,
       person_profiles: "always",
+      persistence: bootstrap.permitted ? PERSISTENCE.SHARING : PERSISTENCE.NOT_SHARING,
+      opt_out_capturing_by_default: !bootstrap.permitted,
+      disable_session_recording: !bootstrap.permitted,
       ...(shell.loaded === undefined ? undefined : { loaded: shell.loaded }),
       ...(shell.consentName === undefined
         ? undefined
@@ -372,14 +405,15 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
         };
       },
     });
-    optIn(posthog);
-    follow(posthog, bootstrap);
-    sendWaiting(posthog);
+    posthog.resetPersonPropertiesForFlags(false);
+    run(posthog, bootstrap);
+    installFlagClient(posthog);
   };
 
-  const loadRecording = (key: string, importRecorder: BundleImporter<unknown>): void => {
+  const load = (key: string, importRecorder: BundleImporter<unknown>): void => {
     if (loading) return;
     loading = true;
+    const recording = latest?.permitted === true;
 
     const failed = () => {
       loading = false;
@@ -387,7 +421,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     };
 
     const loadClient = () => {
-      if (!sessionRecorderLoaded()) {
+      if (recording && !sessionRecorderLoaded()) {
         failed();
 
         return;
@@ -397,11 +431,22 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
         loading = false;
         client = loaded;
 
-        if (started && latest) record(client, key, latest);
+        if (started && latest) enter(client, key, latest, importRecorder);
       }, failed);
     };
 
-    void importRecorder().then(loadClient, failed);
+    if (recording) void importRecorder().then(loadClient, failed);
+    else loadClient();
+  };
+
+  const enter = (
+    posthog: ReplayClient,
+    key: string,
+    bootstrap: SignedInBootstrap,
+    importRecorder: BundleImporter<unknown>,
+  ): void => {
+    if (bootstrap.permitted && !sessionRecorderLoaded()) load(key, importRecorder);
+    else open(posthog, key, bootstrap);
   };
 
   const start = (bootstrap: SignedInBootstrap, importRecorder: BundleImporter<unknown>) => {
@@ -410,8 +455,8 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     if (!key) return;
     started = true;
 
-    if (client !== undefined) record(client, key, bootstrap);
-    else loadRecording(key, importRecorder);
+    if (client !== undefined) enter(client, key, bootstrap, importRecorder);
+    else load(key, importRecorder);
   };
 
   const stop = (): void => {
@@ -433,7 +478,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     waitingUnder = bootstrap.accountId;
 
     if (!sharing || leftAccount) waiting = [];
-    const wanted = bootstrap.permitted ? signedIn(bootstrap) : undefined;
+    const wanted = bootstrap.flags ? signedIn(bootstrap) : undefined;
 
     if (wanted === undefined) {
       if (started) stop();
@@ -441,9 +486,10 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
       return;
     }
 
+    const turned = latest?.permitted !== wanted.permitted;
     latest = wanted;
 
-    if (!started) {
+    if (!started || turned) {
       start(wanted, importRecorder);
 
       return;
@@ -455,7 +501,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   const capture: CaptureProductEvent = (event) => {
     if (!sharing) return;
 
-    if (started && initialized && client !== undefined) send(client, event);
+    if (started && initialized && capturing && client !== undefined) send(client, event);
     else if (waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
   };
 

@@ -60,6 +60,7 @@ export const workspaceSlugSet = Effect.fn("web/workspaceSlugSet")(function* (
   );
 
   if (!set) return yield* Effect.fail(SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.TAKEN]);
+  yield* workspaceRenamed(db.userId, workspaceId);
   yield* settleWorkspaceSetupAsks(db.userId, workspaceId, SETTINGS_SEARCH_ROW.WORKSPACE_SLUG);
 
   return yield* workspaceNow(db, workspaceId);

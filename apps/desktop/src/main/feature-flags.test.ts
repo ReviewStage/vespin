@@ -36,6 +36,7 @@ function clientLeftAs(distinctId: string) {
       identity = "anonymous";
       calls.push("reset");
     },
+    group: async (type: string, key: string | number) => void calls.push(`group ${type} ${key}`),
     optIn: async () => void calls.push("optIn"),
     optOut: async () => void calls.push("optOut"),
     setPersonPropertiesForFlags: async (properties: Record<string, JsonType>) =>
@@ -43,39 +44,51 @@ function clientLeftAs(distinctId: string) {
   };
 }
 
-it.effect("PostHog follows the signed-in account and whether it shares usage data", () =>
-  Effect.gen(function* () {
-    const client = clientLeftAs("user-1");
+it.effect(
+  "PostHog follows the signed-in account, its workspace, and whether it shares usage data",
+  () =>
+    Effect.gen(function* () {
+      const client = clientLeftAs("user-1");
 
-    yield* followAccountInPostHog(
-      client,
-      config,
-      Stream.make(
-        { accountId: undefined, sharing: undefined },
-        { accountId: "user-1", sharing: true },
-        { accountId: "user-1", sharing: false },
-        { accountId: "user-2", sharing: false },
-        { accountId: undefined, sharing: false },
-      ),
-    );
+      yield* followAccountInPostHog(
+        client,
+        config,
+        Stream.make(
+          { accountId: undefined, sharing: undefined, workspaceId: undefined },
+          { accountId: "user-1", sharing: true, workspaceId: undefined },
+          { accountId: "user-1", sharing: true, workspaceId: "workspace-1" },
+          { accountId: "user-1", sharing: true, workspaceId: "workspace-1" },
+          { accountId: "user-1", sharing: true, workspaceId: "workspace-2" },
+          { accountId: "user-1", sharing: false, workspaceId: "workspace-2" },
+          { accountId: "user-1", sharing: true, workspaceId: "workspace-2" },
+          { accountId: "user-2", sharing: true, workspaceId: "workspace-2" },
+          { accountId: undefined, sharing: true, workspaceId: undefined },
+        ),
+      );
 
-    assert.deepEqual(client.calls, [
-      "optIn",
-      "identify user-1",
-      `flags for ${FLAG_PROPERTIES}`,
-      "optOut",
-      "reset",
-      "identify user-2",
-      `flags for ${FLAG_PROPERTIES}`,
-      "reset",
-    ]);
-  }),
+      assert.deepEqual(client.calls, [
+        "optIn",
+        "identify user-1",
+        `flags for ${FLAG_PROPERTIES}`,
+        "group workspace workspace-1",
+        "group workspace workspace-2",
+        "optOut",
+        "group workspace workspace-2",
+        "optIn",
+        "group workspace workspace-2",
+        "reset",
+        "identify user-2",
+        `flags for ${FLAG_PROPERTIES}`,
+        "group workspace workspace-2",
+        "reset",
+      ]);
+    }),
 );
 
 it.effect("an account that is not the one the last run left starts from a reset", () =>
   Effect.gen(function* () {
     const client = clientLeftAs("user-1");
-    const member = { accountId: "user-2", sharing: undefined };
+    const member = { accountId: "user-2", sharing: undefined, workspaceId: undefined };
     yield* followAccountInPostHog(client, config, Stream.make(member));
     assert.deepEqual(client.calls.slice(0, 2), ["reset", "identify user-2"]);
   }),
@@ -107,7 +120,7 @@ it.effect("a client that cannot open leaves the launch without one", () =>
 it.effect("a step PostHog refused is taken again at the next change", () =>
   Effect.gen(function* () {
     const client = clientLeftAs("anonymous");
-    const member = { accountId: "user-1", sharing: undefined };
+    const member = { accountId: "user-1", sharing: undefined, workspaceId: undefined };
     let refusals = 1;
 
     const refusing = {

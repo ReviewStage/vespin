@@ -123,7 +123,7 @@ function lazySessionReplay(): SessionReplay {
 
   return {
     apply: (bootstrap) => {
-      if (recording === undefined && !bootstrap.permitted) return;
+      if (recording === undefined && !bootstrap.flags) return;
       withRecording((replay) => replay.apply(bootstrap));
     },
     capture: (event) => withRecording((replay) => replay.capture(event)),

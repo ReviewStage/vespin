@@ -15,7 +15,6 @@ import type { ConnectClientEvent } from "openai/resources/live/sideband/sideband
 import { SidebandWS } from "openai/resources/live/sideband/ws";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "../core.js";
 import { liveClient } from "./live-session.js";
-import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 
 export const LIVE_SIDEBAND_EVENT = {
   CLOSED: "session.closed",
@@ -31,8 +30,6 @@ export const LIVE_SIDEBAND_EVENT = {
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
 const PASSING_REFUSALS: ReadonlySet<number> = new Set([408, 429]);
-
-const UNAVAILABLE_STATUS = 503;
 
 const VIDEO_EVENT = /\.video\./u;
 
@@ -52,7 +49,7 @@ export interface LiveEvent {
 type SidebandMessage =
   ReturnType<SidebandWS["stream"]> extends AsyncIterable<infer Message> ? Message : never;
 
-interface LiveSideband {
+export interface LiveSideband {
   readonly events: Stream.Stream<LiveEvent>;
   readonly send: (event: ConnectClientEvent) => Effect.Effect<void>;
 }
@@ -68,11 +65,7 @@ interface LiveSidebandsService {
   ) => Effect.Effect<LiveSideband, SidebandRefused, Scope.Scope>;
 }
 
-export function sessionGone(refused: SidebandRefused, delivery: number): boolean {
-  const { status } = refused;
-
-  if (status === UNAVAILABLE_STATUS) return delivery >= VOICE_CALL_LEASE.UNAVAILABLE_DELIVERIES;
-
+export function sessionGone({ status }: SidebandRefused): boolean {
   return status !== undefined && status >= 400 && status < 500 && !PASSING_REFUSALS.has(status);
 }
 

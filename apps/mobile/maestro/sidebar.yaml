@@ -53,6 +53,9 @@ onFlowComplete:
           id: "task-row"
           text: "Chief of Staff"
       - assertVisible: "Pinned(, [0-9]+)?"
+      - assertVisible:
+          id: "sidebar-account"
+          text: "Dean Stratakos"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-landscape
       - tapOn:
@@ -74,18 +77,12 @@ onFlowComplete:
             ROW: "Release manager"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-managers
-      - runFlow:
-          file: subflows/tree-row.yaml
-          env:
-            ROW: "Settings"
-            ROW_ID: "place-row"
-      - assertVisible:
-          id: "place-row"
-          text: "Dean Stratakos"
-      - takeScreenshot: sidebar-foot
-      - tapOn:
+      - assertNotVisible:
           id: "place-row"
           text: "Settings"
+      - tapOn:
+          id: "sidebar-account"
+          text: "Dean Stratakos"
       - extendedWaitUntil:
           visible:
             id: "settings-.*"
@@ -96,17 +93,6 @@ onFlowComplete:
       - extendedWaitUntil:
           notVisible:
             id: "settings-.*"
-          timeout: 5000
-      - tapOn:
-          id: "place-row"
-          text: "Dean Stratakos"
-      - extendedWaitUntil:
-          visible: ".*Signed in with GitHub.*"
-          timeout: 10000
-      - runFlow:
-          file: subflows/close-sheet.yaml
-      - extendedWaitUntil:
-          notVisible: ".*Signed in with GitHub.*"
           timeout: 5000
       - runFlow:
           file: subflows/tree-row.yaml

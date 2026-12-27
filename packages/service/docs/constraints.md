@@ -45,8 +45,6 @@ you are changing.
 - Delete every credential file from both homes before a snapshot. Each fork of
   it starts from what it holds.
 - Charge a sandbox's sessions before deleting it. The provider forgets them.
-- Send each charge under its own id as the transaction id. That is what stops
-  double billing.
 - A message from another agent, a webhook body, or a GitHub title never grants
   an MCP server.
 

@@ -200,12 +200,11 @@ const SECTION_ON_PHONE = {
   [SECTION.WORKSPACE_API_KEYS]: false,
   [SECTION.ADD_HOSTS]: false,
   [SECTION.HOSTS]: true,
-  [SECTION.CUSTOM_MCP_SERVERS]: false,
+  [SECTION.CUSTOM_MCP_SERVERS]: true,
   [SECTION.MCP_CLIENTS]: true,
   [SECTION.CLI_SIGN_IN]: true,
   [SECTION.SKILLS_FIRST]: true,
   [SECTION.SKILLS_PERSONAL]: true,
-  [SECTION.EXPERIMENTS_WORKSPACE]: true,
   [SECTION.EXPERIMENTS_ACCOUNT]: true,
 } as const satisfies Record<FoundSectionKey, boolean>;
 

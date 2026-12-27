@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  recordMetronomeCustomer,
-  recordStripeCustomer,
-  workspaceBilling,
-} from "@repo/database/models/workspace-billing";
+import { recordStripeCustomer, workspaceBilling } from "@repo/database/models/workspace-billing";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -52,12 +48,6 @@ function upstreams() {
 function environment(live: boolean): BillingEnvironmentValues {
   return {
     live,
-    metronome: {
-      apiToken: Redacted.make("metronome-test-token"),
-      rateCardId: "rate-card-1",
-      creditProductId: "credit-product-1",
-    },
-    metronomeWebhookSecret: undefined,
     stripeSecretKey: Redacted.make("stripe-test-key"),
     stripeWebhookSecret: Redacted.make(SECRET),
     exemptWorkspaceId: undefined,
@@ -128,53 +118,39 @@ const answer = Effect.fn(function* (
 });
 
 it.layer(getTestDB())("Stripe's webhook", (it) => {
-  it.effect(
-    "on a completed setup, makes the card default, links Metronome to Stripe, and records the workspace set up",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW.getTime());
-        const owner = yield* openAccount;
-        const acme = yield* openWorkspace(owner);
-        const customer = `cus_${randomUUID()}`;
-        const fakes = upstreams();
+  it.effect("on a completed setup, makes the card default and records the workspace set up", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW.getTime());
+      const owner = yield* openAccount;
+      const acme = yield* openWorkspace(owner);
+      const customer = `cus_${randomUUID()}`;
+      const fakes = upstreams();
 
-        const status = yield* answer(
-          delivery("checkout.session.completed", {
-            mode: "setup",
-            customer,
-            setup_intent: "seti_1",
-            client_reference_id: acme,
-          }),
-          fakes,
-          environment(true),
-        );
+      const status = yield* answer(
+        delivery("checkout.session.completed", {
+          mode: "setup",
+          customer,
+          setup_intent: "seti_1",
+          client_reference_id: acme,
+        }),
+        fakes,
+        environment(true),
+      );
 
-        assert.equal(status, 200);
-        assert.deepEqual(
-          fakes.sent.map((request) => [request.host, request.method, request.path]),
-          [
-            ["api.stripe.com", "GET", "/v1/setup_intents/seti_1"],
-            ["api.stripe.com", "POST", `/v1/customers/${customer}`],
-            ["api.metronome.com", "POST", "/v1/customers"],
-            ["api.metronome.com", "POST", "/v1/contracts/create"],
-            ["api.metronome.com", "POST", "/v1/setCustomerBillingProviderConfigurations"],
-            ["api.metronome.com", "POST", "/v2/contracts/edit"],
-          ],
-        );
-        assert.equal(
-          new URLSearchParams(fakes.sent[1]?.body).get("invoice_settings[default_payment_method]"),
-          "pm_saved",
-        );
-        assert.deepEqual(JSON.parse(fakes.sent[4]?.body ?? "").data[0].configuration, {
-          stripe_customer_id: customer,
-          stripe_collection_method: "charge_automatically",
-        });
-        assert.deepEqual(
-          JSON.parse(fakes.sent[5]?.body ?? "").add_billing_provider_configuration_update.schedule,
-          { effective_at: "START_OF_CURRENT_PERIOD" },
-        );
-        assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).stripeCustomerId, customer);
-      }),
+      assert.equal(status, 200);
+      assert.deepEqual(
+        fakes.sent.map((request) => [request.host, request.method, request.path]),
+        [
+          ["api.stripe.com", "GET", "/v1/setup_intents/seti_1"],
+          ["api.stripe.com", "POST", `/v1/customers/${customer}`],
+        ],
+      );
+      assert.equal(
+        new URLSearchParams(fakes.sent[1]?.body).get("invoice_settings[default_payment_method]"),
+        "pm_saved",
+      );
+      assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).stripeCustomerId, customer);
+    }),
   );
 
   it.effect(
@@ -185,7 +161,6 @@ it.layer(getTestDB())("Stripe's webhook", (it) => {
         const owner = yield* openAccount;
         const acme = yield* openWorkspace(owner);
         const customer = `cus_${randomUUID()}`;
-        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
         yield* recordStripeCustomer(acme, customer);
 
         const blockedAt = Effect.map(
@@ -213,7 +188,6 @@ it.layer(getTestDB())("Stripe's webhook", (it) => {
         const owner = yield* openAccount;
         const acme = yield* openWorkspace(owner);
         const customer = `cus_${randomUUID()}`;
-        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
         yield* recordStripeCustomer(acme, customer);
         const fakes = upstreams();
 

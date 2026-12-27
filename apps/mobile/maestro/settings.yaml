@@ -78,6 +78,15 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 800
+      - waitForAnimationToEnd
 - assertVisible:
     id: "settings-notifications"
     text: "Notifications.*"
@@ -101,21 +110,9 @@ env:
     id: "settings-notifications"
     text: "Notifications.*"
 - assertVisible: ".*Always"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-about"
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-about"
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
 - tapOn:
     id: "settings-about"
 - waitForAnimationToEnd
@@ -388,7 +385,7 @@ env:
 - assertVisible: "Add"
 - tapOn:
     id: "github-wake-comment"
-    point: "84%, 50%"
+    point: "90%, 50%"
 - assertVisible:
     id: "github-wake-comment"
     checked: false

@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readRoundState, writeRoundState } from "@repo/database/models/chief-of-staff-rounds";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
@@ -8,14 +7,14 @@ import { stampMessaged, stampPresence } from "@repo/database/models/presence-sto
 import { storeWriter } from "@repo/database/models/writer";
 import { getTestDB, openAccount, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import {
   chiefOfStaffRoundRebooked,
-  chiefOfStaffRoundsArmed,
   chiefOfStaffRoundsMemberMessaged,
   ROUNDS_WELCOME_BACK,
 } from "./chief-of-staff-round-clock.js";
@@ -28,7 +27,9 @@ import { canceledTurn } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { SESSION_CANCEL_OUTCOME } from "./sessions/agent-sessions.js";
 
-const services = Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer);
+const services = Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer, posthogConfigured);
+
+const roundsTurned = posthogServing(FEATURE_FLAG.CHIEF_OF_STAFF_ROUNDS);
 
 const MONDAY_SEVEN_AM_NEW_YORK = Date.parse("2026-12-14T12:00:00Z");
 
@@ -44,16 +45,11 @@ const memberWithRounds = (on = true) =>
     const userId = yield* openAccount;
     const workspaceId = yield* openWorkspace(userId);
     yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
-
-    if (on) {
-      yield* writeAccountPreferences(yield* memberDb(userId), {
-        experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
-      });
-    }
+    roundsTurned(userId, on);
 
     const chief = yield* openChiefOfStaff(userId, workspaceId);
     yield* stampPresence(userId);
-    yield* chiefOfStaffRoundsArmed(userId);
+    yield* chiefOfStaffRoundsMemberMessaged(userId);
 
     return { userId, chief };
   });

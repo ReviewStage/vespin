@@ -1,12 +1,7 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { SIGNED_OUT_WORDS } from "@repo/features/words";
-import {
-  HOST_CAPABILITY,
-  type HostCapability,
-  LISTED_EXPERIMENTS,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type {
   MicrophoneControl,
   NotificationsControl,
@@ -77,7 +72,6 @@ export function SettingsPanel({
   const shown = workspace ? shownWorkspace(workspace) : undefined;
   const billing = useBillingShown(shown);
   const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
-  const experiments = panelView?.settings.experiments ?? NO_EXPERIMENTS;
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
@@ -205,15 +199,7 @@ export function SettingsPanel({
         />
       ) : null}
 
-      {view === SETTINGS_VIEW.EXPERIMENTAL ? (
-        <ExperimentalPage
-          entries={LISTED_EXPERIMENTS}
-          experiments={experiments}
-          signedIn={signedIn}
-          workspace={workspace ? shownWorkspace(workspace) : undefined}
-          readerId={signedIn ? account.id : undefined}
-        />
-      ) : null}
+      {view === SETTINGS_VIEW.EXPERIMENTAL ? <ExperimentalPage signedIn={signedIn} /> : null}
 
       {view === SETTINGS_VIEW.ABOUT ? (
         <UpdatesSection

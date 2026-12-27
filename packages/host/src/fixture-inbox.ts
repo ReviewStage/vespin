@@ -302,6 +302,7 @@ import {
   fixtureStreamedManager,
   MESSAGING_AGENT,
 } from "./fixture-agent-transcript.js";
+import { customMcpActAnswer } from "./fixture-custom-mcp.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
@@ -7843,7 +7844,7 @@ export function inboxActAnswer(
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
-  if (answer === undefined) return undefined;
+  if (answer === undefined) return customMcpActAnswer(kind, payload);
 
   return { answer: answer(payload) };
 }

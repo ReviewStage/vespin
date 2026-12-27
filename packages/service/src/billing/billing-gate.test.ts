@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { recordUsageCharges } from "@repo/database/models/usage-charges";
 import {
-  recordMetronomeCustomer,
   recordStripeCustomer,
   setStripeCustomerBlocked,
 } from "@repo/database/models/workspace-billing";
@@ -32,8 +31,6 @@ const openAccount = Effect.gen(function* () {
 function environment(live: boolean, exemptWorkspaceId?: string): Layer.Layer<BillingEnvironment> {
   return Layer.succeed(BillingEnvironment, {
     live,
-    metronome: undefined,
-    metronomeWebhookSecret: undefined,
     stripeSecretKey: undefined,
     stripeWebhookSecret: undefined,
     exemptWorkspaceId,
@@ -79,7 +76,6 @@ it.layer(getTestDB())("the billing gate on cloud starts", (it) => {
 
         yield* TestClock.setTime(NOW);
         const stripeCustomer = `cus_${randomUUID()}`;
-        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
         yield* recordStripeCustomer(acme, stripeCustomer);
 
         assert.equal(yield* gateOf(ada, acme, live), undefined);

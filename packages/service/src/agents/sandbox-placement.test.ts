@@ -2,27 +2,20 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { workspaceSandboxProvider } from "@repo/database/schemas/workspace-sandbox-provider";
-import {
-  getTestDB,
-  openAccount,
-  openAgentOnOwnTask,
-  openWorkspace,
-  WORKSPACE_ROLE,
-  workspaceDb,
-} from "@repo/database/testing";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { SANDBOX_PLACEMENT, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
 import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Layer } from "effect";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import {
   agentSandboxPlaced,
   agentSandboxPlacement,
@@ -72,17 +65,14 @@ const openPlacedWorkspace = Effect.gen(function* () {
   const userId = yield* openAccount;
   const workspace = yield* openWorkspace(userId);
 
-  return { userId, workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
+  return { workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
 });
 
-const instaboxTurned = (userId: string, workspace: string, on: boolean) =>
-  Effect.flatMap(workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER), (db) =>
-    setWorkspaceExperiment(db, { experiment: EXPERIMENT.SANDBOX_INSTABOX, on }),
-  );
+const instaboxTurned = posthogServing(FEATURE_FLAG.SANDBOX_INSTABOX);
 
-it.layer(getTestDB())("an agent's sandbox placement", (it) => {
+it.layer(Layer.merge(getTestDB(), posthogConfigured))("an agent's sandbox placement", (it) => {
   it.effect(
-    "places a workspace's new cloud agents on Instabox while its experiment is on, keeps placed agents where they are, and leaves other workspaces on the deployment's default",
+    "places a workspace's new cloud agents on Instabox while its flag is on, keeps placed agents where they are, and leaves other workspaces on the deployment's default",
     () =>
       Effect.gen(function* () {
         const trying = yield* openPlacedWorkspace;
@@ -90,14 +80,13 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
         const before = yield* trying.agent();
         const placedBefore = yield* placedUnder(WITH_INSTABOX, before);
 
-        yield* instaboxTurned(other.userId, other.workspace, false);
-        yield* instaboxTurned(trying.userId, trying.workspace, true);
+        instaboxTurned(trying.workspace, true);
 
         const fresh = yield* placedUnder(WITH_INSTABOX, yield* trying.agent());
         const elsewhere = yield* placedUnder(WITH_INSTABOX, yield* other.agent());
         const placedAfter = yield* placedUnder(WITH_INSTABOX, before);
 
-        yield* instaboxTurned(trying.userId, trying.workspace, false);
+        instaboxTurned(trying.workspace, false);
         const afterOff = yield* placedUnder(WITH_INSTABOX, yield* trying.agent());
 
         expect(
@@ -116,8 +105,8 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
     "places a workspace trying Instabox on the deployment's default where the deployment runs no Instabox",
     () =>
       Effect.gen(function* () {
-        const { userId, workspace, agent } = yield* openPlacedWorkspace;
-        yield* instaboxTurned(userId, workspace, true);
+        const { workspace, agent } = yield* openPlacedWorkspace;
+        instaboxTurned(workspace, true);
 
         const placed = yield* placedUnder(DEFAULT_VERCEL, yield* agent());
 

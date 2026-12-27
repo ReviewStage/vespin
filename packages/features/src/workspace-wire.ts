@@ -31,7 +31,6 @@ export {
   WORKSPACE_PHOTO_BOUNDS,
   WORKSPACE_ROLE,
   type Workspace,
-  type WorkspaceExperimentChoice,
   type WorkspaceGithubInstallation,
   type WorkspaceMachine,
   type WorkspaceMachinesAnswer,

@@ -29,6 +29,10 @@ interface Unwatched {
 
 const UNWATCHED: readonly Unwatched[] = [
   {
+    tables: ["message_part"],
+    because: "a part is written in the transaction that moves its message's revision",
+  },
+  {
     tables: ["origin"],
     because: "an origin is written once, before the origin_link that brings it into a read",
   },

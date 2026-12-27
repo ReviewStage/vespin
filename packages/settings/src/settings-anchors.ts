@@ -48,7 +48,6 @@ export const SETTINGS_SEARCH_ROW = {
   SKILLS_PERSONAL: "skills-personal",
   WORKSPACE_RENAME: "workspace-rename",
   WORKSPACE_SLUG: "workspace-slug",
-  EXPERIMENTS_WORKSPACE: "experiments-workspace",
   EXPERIMENTS_ACCOUNT: "experiments-account",
   BILLING_USAGE: "billing-usage",
   BILLING_MEMBERS: "billing-members",
@@ -73,8 +72,6 @@ export const SETTINGS_SEARCH_ROW = {
 export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
   [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
-  [EXPERIMENT.SANDBOX_INSTABOX]: "experiment-sandbox-instabox",
-  [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: "experiment-chief-of-staff-rounds",
   [EXPERIMENT.SUGGESTED_REPLIES]: "experiment-suggested-replies",
   ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;

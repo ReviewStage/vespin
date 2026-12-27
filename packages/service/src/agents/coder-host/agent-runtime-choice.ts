@@ -372,10 +372,9 @@ function previewRefusal(
 
 type RuntimeChoiceFailure = StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable;
 
-type PlacedAgent = SandboxedAgent &
-  Partial<Pick<Agent, "kind" | "credentialSource">> & {
-    readonly deviceId?: string | null | undefined;
-  };
+type AgentStanding = SandboxedAgent & { readonly deviceId?: string | null | undefined };
+
+type PlacedAgent = AgentStanding & Partial<Pick<Agent, "kind" | "credentialSource">>;
 
 const providerRuntimeChoice = Effect.fnUntraced(function* (
   userId: string,
@@ -635,7 +634,7 @@ export const hostMeets = (userId: string, place: AgentMachinePlace, floor: strin
 
 export const keyReachOf = (
   userId: string,
-  agent: PlacedAgent,
+  agent: AgentStanding,
 ): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
   if (runsOnHostVm(agent)) {
     return Effect.map(
@@ -669,6 +668,23 @@ const keysOf = (provider: ModelProvider, rows: AccountKeyRows): readonly Provide
     .filter((row) => row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === provider)
     .toSorted(byPlace);
 
+function usableKeys(
+  userId: string,
+  provider: ModelProvider,
+  reach: KeyReach,
+  keyRing: Redacted.Redacted | undefined,
+  rows: AccountKeyRows,
+): readonly ProviderKeyRow[] {
+  const reached = keysOf(provider, rows).filter(keyReachedFrom(reach));
+  const ring = parseKeyRing(keyRing);
+
+  const readable = Result.isFailure(ring)
+    ? []
+    : reached.filter((row) => Result.isSuccess(openStoredProviderKey(ring.success, userId, row)));
+
+  return readable.length > 0 ? readable : reached;
+}
+
 const payersOf = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -695,14 +711,8 @@ const payersOf = Effect.fnUntraced(function* (
   const kept = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
   const offering = kept.filter((row) => model === undefined || planOffers(row, model));
 
-  const reached = keysOf(provider, rows).filter(keyReachedFrom(reach));
-  const ring = parseKeyRing(environment?.providerKeyEncryptionKeys);
+  const keys = usableKeys(userId, provider, reach, environment?.providerKeyEncryptionKeys, rows);
 
-  const readable = Result.isFailure(ring)
-    ? []
-    : reached.filter((row) => Result.isSuccess(openStoredProviderKey(ring.success, userId, row)));
-
-  const keys = readable.length > 0 ? readable : reached;
   const plans = offering.length > 0 || keys.length > 0 ? offering : kept;
   const ordered = [...plans, ...keys].toSorted(byPlace);
 
@@ -741,7 +751,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   provider: ModelProvider,
-  reach: KeyReach = KEY_REACH.CLOUD,
+  reach: KeyReach,
   lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
   model?: string,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
@@ -903,6 +913,7 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   provider: ModelProvider,
+  reach: KeyReach,
   limitedSubscriptionId: string | undefined,
   lookup: ApiKeyLookup,
   model: string,
@@ -911,7 +922,7 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
     userId,
     workspaceId,
     provider,
-    KEY_REACH.CLOUD,
+    reach,
     lookup,
     model,
   );
@@ -1097,7 +1108,7 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id" | "organizationId" | "model"> &
+  agent: Pick<Agent, "id" | "deviceId" | "organizationId" | "model"> &
     Partial<Pick<Agent, "kind" | "credentialSource">> &
     SandboxedAgent,
   provider: ModelProvider,
@@ -1126,11 +1137,13 @@ export const planStandsAhead = <E, R>(
     const roomOrSoonest = (refused: LaunchRefused) =>
       Effect.gen(function* () {
         const { subscriptionId } = recorded;
+        const reach = yield* keyReachOf(userId, agent);
 
         const room = yield* roomAfterLimit(
           userId,
           workspaceId,
           provider,
+          reach,
           subscriptionId,
           lookup,
           agent.model,
@@ -1144,7 +1157,7 @@ export const planStandsAhead = <E, R>(
           userId,
           workspaceId,
           provider,
-          KEY_REACH.CLOUD,
+          reach,
           lookup,
           agent.model,
         );
@@ -1217,6 +1230,9 @@ const PAYER_KIND = {
 
 export type PayerKind = (typeof PAYER_KIND)[keyof typeof PAYER_KIND];
 
+const payerKindOf = (row: ProviderKeyRow): PayerKind =>
+  row.kind === PROVIDER_KEY_KIND.API_KEY ? PAYER_KIND.API_KEY : PAYER_KIND.SUBSCRIPTION;
+
 export interface ProviderPayers {
   readonly kinds: readonly PayerKind[];
   readonly planOffers: (model: string) => boolean;
@@ -1230,18 +1246,21 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   const rows = yield* keyRowsOf(userId, workspaceId, read);
   const environment = yield* deploymentEnvironment;
   const ring = environment?.providerKeyEncryptionKeys;
+  const now = yield* Clock.currentTimeMillis;
   const payers = new Map<ModelProvider, ProviderPayers>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
     const plans = keptPlans(userId, provider, ring, rows);
 
+    const keys = usableKeys(userId, provider, KEY_REACH.CLOUD, ring, rows).filter((row) =>
+      hasRoom(row, now),
+    );
+
+    const ordered = [...plans, ...keys].toSorted(byPlace).map(payerKindOf);
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 
     payers.set(provider, {
-      kinds: [
-        ...(plans.length > 0 ? [PAYER_KIND.SUBSCRIPTION] : []),
-        ...(key ? [PAYER_KIND.API_KEY] : []),
-      ],
+      kinds: [...new Set([...ordered, ...(key ? [PAYER_KIND.API_KEY] : [])])],
       planOffers: (model) => plans.some((row) => planOffers(row, model)),
     });
   }

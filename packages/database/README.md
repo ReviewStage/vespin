@@ -8,6 +8,7 @@ The hosted store's schema, queries, and migrations.
 | `pnpm db:generate --custom --name=<what_it_does>` | Write an empty one for SQL by hand |
 | `pnpm --filter @repo/database check:migrations` | Refuse two branches' migrations that do not commute |
 | `pnpm --filter @repo/web db:migrate` | Apply what a database has not recorded, on `DATABASE_URL_UNPOOLED` |
+| `pnpm --filter @repo/web message-parts:backfill --write` | Copy messages stored before `message_part` into it, then count what still differs; without `--write`, only count |
 | `pnpm --filter @repo/database sync:render <migration> <table>…` | Write synced tables' triggers into a migration |
 
 - Commit a generated folder with the code that needs it. Where

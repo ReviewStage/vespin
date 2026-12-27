@@ -22,10 +22,11 @@ To rotate, put the new version first and keep the old one
 CRON_SECRET=<the deployment's own> scripts/rewrap-provider-keys.sh https://vespin.dev
 ```
 
-**Do not drop the old version afterwards.** The rewrap moves provider keys and
-GitHub personal tokens alone. Environment variables, custom MCP credentials,
-and every Slack token and secret stay sealed under the version they were saved
-with, and removing it makes them unopenable.
+Run it until it answers with nothing moved, changed, or unreadable. A row
+counted unreadable did not open under any listed version and has to be saved
+again. Two days later, drop the old version and redeploy: the rewrap leaves
+out the kinds marked `SHORT_LIVED` in `src/accounts/provider-key-rewrap.ts`,
+which are read for at most 26 hours.
 
 A Preview's database is a copy of production's, so production's keys read as
 unreadable there. Give each `PREVIEW_*_API_KEY` a key of its own with a low

@@ -71,6 +71,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     query: `${DISPATCH_QUERY.PATH}=pull-requests/chapters`,
   },
   {
+    src: "/api/voice/session",
+    route: "voice/session",
+    query: `${DISPATCH_QUERY.PATH}=voice/session`,
+  },
+  {
     src: "/api/inbox/([^/]+)/attachments/([^/]+)",
     route: "inbox/attachment",
     query: "id=$1&attachment=$2",

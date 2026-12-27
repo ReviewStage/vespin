@@ -72,7 +72,7 @@ const GZIP_MAGIC = "\u001f\u008b";
 const PERSON = { name: "Ada Lovelace", email: "ada@app.test" } as const;
 
 function bootstrap(permitted: boolean, accountId = "user-1"): SessionReplayBootstrap {
-  return { permitted, appVersion: "1.2.3", packaged: true, accountId, ...PERSON };
+  return { permitted, flags: permitted, appVersion: "1.2.3", packaged: true, accountId, ...PERSON };
 }
 
 function drawPage(): void {
@@ -276,7 +276,10 @@ test("a product event waits for the signed-in member, carries their workspace an
 
   desktopReplay.apply(bootstrap(false), importRecorder);
   count();
-  desktopReplay.apply({ permitted: true, appVersion: "1.2.3", packaged: true }, importRecorder);
+  desktopReplay.apply(
+    { permitted: true, flags: true, appVersion: "1.2.3", packaged: true },
+    importRecorder,
+  );
   count();
   assert.equal(counted().length, 0);
 

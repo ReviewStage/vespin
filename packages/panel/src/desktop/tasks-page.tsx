@@ -1,6 +1,6 @@
 import {
   filteredFields,
-  showsSettledInFull,
+  settledMillisPaged,
   TASKS_PAGE_VIEW,
   type TasksDisplay,
   type TasksPageView,
@@ -72,7 +72,7 @@ export function TasksPage({
 
   const settled = useSettledPages(
     workspaceId,
-    tasks.shown && tasks.listRead && showsSettledInFull(filter, display),
+    tasks.shown && tasks.listRead ? settledMillisPaged(filter, display) : undefined,
   );
 
   const shared = (tasks.workspace?.memberCount ?? 1) > 1;

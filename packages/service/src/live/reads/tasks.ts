@@ -1,4 +1,4 @@
-import { liveKeysIn } from "@repo/database/core/live-statement";
+import { livePageKeysIn } from "@repo/database/core/live-statement";
 import { readTasksRunsOn } from "@repo/database/models/task-store";
 import { workspacesWithTasks } from "@repo/database/models/workspace-store";
 import { agentPin, taskPin } from "@repo/database/schemas";
@@ -42,7 +42,7 @@ import {
 const TASKS_A_PAGE = 80;
 
 function agentsOfPage({ keys, first }: LivePage) {
-  return or(liveKeysIn(agentTable.taskId, keys), first ? isNull(agentTable.taskId) : undefined);
+  return or(livePageKeysIn(agentTable.taskId, keys), first ? isNull(agentTable.taskId) : undefined);
 }
 
 export const tasksServed = serve(
@@ -59,7 +59,7 @@ export const tasksServed = serve(
           and(
             liveSince === undefined ? undefined : liveTaskOf(userId, liveSince),
             moved === undefined ? undefined : movedPlans(moved),
-            page === undefined ? undefined : liveKeysIn(task.id, page.keys),
+            page === undefined ? undefined : livePageKeysIn(task.id, page.keys),
           ),
         ),
         agents: agentsStatement(

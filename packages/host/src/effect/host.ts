@@ -79,6 +79,8 @@ export interface HostAssembly {
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   readonly queuedWrites: Effect.Effect<number | undefined>;
   readonly callService: CallService;
+  readonly shownWorkspace: () => Effect.Effect<string | undefined>;
+  readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;
   readonly fixtureInbox?: Effect.Effect<FixtureInboxStore, never, Scope.Scope>;

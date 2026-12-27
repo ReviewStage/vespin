@@ -89,8 +89,6 @@ export type SectionDeclaration = HeadSection | RowsSection | PageSection;
 
 const CLOUD_WORDS = "cloud sandbox";
 
-const EXPERIMENTS_WORKSPACE_LABEL = EXPERIMENTAL_WORDS.WORKSPACE_TITLE;
-
 function workspaceShown(input: SettingsSectionInput): boolean {
   return input.workspace !== undefined;
 }
@@ -150,7 +148,6 @@ export const SECTION = {
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
   MEMORY_PINNED: "memory-pinned",
   MEMORY_OTHER: "memory-other",
-  EXPERIMENTS_WORKSPACE: SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
   EXPERIMENTS_ACCOUNT: SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
   PREFERENCES_GENERAL: "preferences-general",
   PRIVACY: "privacy",
@@ -443,16 +440,6 @@ export const SETTINGS_SECTIONS = {
   [SECTION.MEMORY_OTHER]: {
     found: SECTION_FOUND.PAGE,
     head: MEMORY_GROUP.OTHER,
-  },
-  [SECTION.EXPERIMENTS_WORKSPACE]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.EXPERIMENTAL,
-    headFor: (workspace) => ({
-      text: `${EXPERIMENTS_WORKSPACE_LABEL}${workspace.name}`,
-      maskedFrom: EXPERIMENTS_WORKSPACE_LABEL.length,
-    }),
-    words: "workspace team everyone members admins experiments",
-    drawn: (input) => input.accountDrawn && workspaceShown(input),
   },
   [SECTION.EXPERIMENTS_ACCOUNT]: {
     found: SECTION_FOUND.HEAD,

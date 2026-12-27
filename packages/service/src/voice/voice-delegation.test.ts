@@ -27,10 +27,7 @@ const delegated = (id: string) => live({ type: "session.delegation.created", del
 const outputsOf = (inputs: readonly VoiceInput[], agentWorking = false) =>
   voiceDelegations(Stream.fromIterable(inputs), {
     agentWorking,
-    answering: null,
     lineId: (eventId) => `line_${eventId}`,
-    lines: [],
-    delegations: new Set(),
   }).pipe(
     Stream.filter((output) => output.kind !== VOICE_OUTPUT.RECORD),
     Stream.runCollect,

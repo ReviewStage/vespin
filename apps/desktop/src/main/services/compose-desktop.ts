@@ -214,14 +214,21 @@ export function composeDesktop(
       yield* followUsageDataInReports(state);
 
       if (posthog !== undefined) {
+        const workspaceShown = yield* host.workspaceShown;
+
         yield* Effect.forkScoped(
           followAccountInPostHog(
             posthog,
             config,
-            Stream.map(state.changes, (document) => ({
-              accountId: signedInAccountId(document.account),
-              sharing: sharesUsageData(document),
-            })),
+            Stream.merge(state.changes, workspaceShown).pipe(
+              Stream.mapEffect(() =>
+                Effect.map(host.shownWorkspace(), (workspaceId) => ({
+                  accountId: signedInAccountId(state.snapshot().account),
+                  sharing: sharesUsageData(state.snapshot()),
+                  workspaceId,
+                })),
+              ),
+            ),
           ),
         );
       }

@@ -50,11 +50,11 @@ test("the web app continues the visit the marketing site began, counts nothing f
   const sent: CaptureResult[] = [];
   app.on("eventCaptured", (event) => sent.push(event));
   const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
-  replay.apply({ ...signedIn, accountId: "user-0", permitted: true });
+  replay.apply({ ...signedIn, accountId: "user-0", permitted: true, flags: true });
   replay.capture({ name: PRODUCT_EVENT.ACCOUNT_ACTION, at: Date.now(), properties: {} });
-  replay.apply({ appVersion: "0.0.0", packaged: true, permitted: true });
+  replay.apply({ appVersion: "0.0.0", packaged: true, permitted: true, flags: true });
   replay.capture({ name: PRODUCT_EVENT.ACCOUNT_SIGN_IN, at: Date.now(), properties: {} });
-  replay.apply({ ...signedIn, permitted: true });
+  replay.apply({ ...signedIn, permitted: true, flags: true });
   await vi.waitFor(() => expect(app.sessionRecordingStarted()).toBe(true));
 
   const identify = sent.find((event) => event.event === "$identify");
@@ -69,7 +69,7 @@ test("the web app continues the visit the marketing site began, counts nothing f
   const unheard = vi.spyOn(window, "removeEventListener");
   expect(sent.some((event) => event.event === PRODUCT_EVENT.ACCOUNT_ACTION)).toBe(false);
 
-  replay.apply({ ...signedIn, permitted: false });
+  replay.apply({ ...signedIn, permitted: false, flags: false });
   expect(app.has_opted_out_capturing()).toBe(true);
   expect(site.has_opted_out_capturing()).toBe(false);
   await vi.waitFor(() =>

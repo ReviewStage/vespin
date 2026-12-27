@@ -44,7 +44,6 @@ import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
 import { linearAppFromEnvironment } from "./triggers/linear/linear-app-config.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
-import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
 const webConfigProvider = ConfigProvider.layer(Effect.sync(() => ConfigProvider.fromEnv()));
 
@@ -71,9 +70,7 @@ const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transpo
 const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
 
 const usageQueues = usageQueuesFromEnvironment.pipe(
-  Layer.provide(
-    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
-  ),
+  Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
 );
 
 export const webServices = Layer.mergeAll(
@@ -82,7 +79,7 @@ export const webServices = Layer.mergeAll(
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
   sandboxSessionsHanded,
   endedSessionsChargedOnDelete.pipe(
-    Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
+    Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
   ),
   usageQueues,
   FetchHttpClient.layer,
@@ -130,7 +127,6 @@ export const webServices = Layer.mergeAll(
   baseSnapshotBuildsFromEnvironment,
   githubDeliveryReadsFromEnvironment,
   slackInboundFromEnvironment,
-  voiceCallLeasesFromEnvironment,
   modelCatalogLayer,
   cursorModelCatalogLayer.pipe(
     Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment)),

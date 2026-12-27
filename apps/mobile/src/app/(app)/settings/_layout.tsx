@@ -158,6 +158,7 @@ export default function SettingsLayout() {
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.CONNECTED_ACCOUNTS] }}
           />
           <Stack.Screen name="integration" />
+          <Stack.Screen name="custom-mcp-server" />
           <Stack.Screen
             name="machines"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS] }}

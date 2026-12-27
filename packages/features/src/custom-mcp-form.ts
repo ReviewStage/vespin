@@ -1,7 +1,9 @@
+import { Schema } from "effect";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_BOUNDS,
+  CUSTOM_MCP_STATUS,
   type CustomMcpAddFailure,
   type CustomMcpAddRequest,
   type CustomMcpAuth,
@@ -15,11 +17,10 @@ import {
   customMcpReconnectRequestSchema,
   customMcpUrlSchema,
   sameCustomMcpOrigin,
-} from "@repo/features/custom-mcp-wire";
-import { CUSTOM_MCP_SECTION_HEAD } from "@repo/features/integration-settings-words";
-import { PRODUCT_NAME } from "@repo/features/product-name";
-import { noneYetWords } from "@repo/features/words";
-import { Schema } from "effect";
+} from "./custom-mcp-wire.js";
+import { CUSTOM_MCP_SECTION_HEAD } from "./integration-settings-words.js";
+import { PRODUCT_NAME } from "./product-name.js";
+import { noneYetWords } from "./words.js";
 
 export const CUSTOM_MCP_WORDS = {
   SECTION: CUSTOM_MCP_SECTION_HEAD,
@@ -344,8 +345,21 @@ export function signInRefusal(reason: CustomMcpAddFailure): string {
   }
 }
 
-export function toolCount(tools: number): string {
+function toolCount(tools: number): string {
   return tools === 1 ? "1 tool" : `${tools} tools`;
+}
+
+export function serverState(server: CustomMcpServer): string {
+  switch (server.status) {
+    case CUSTOM_MCP_STATUS.CONNECTED:
+      return toolCount(server.tools);
+    case CUSTOM_MCP_STATUS.SIGN_IN:
+      return CUSTOM_MCP_WORDS.WAITING_SIGN_IN;
+    case CUSTOM_MCP_STATUS.EXPIRED:
+      return CUSTOM_MCP_WORDS.EXPIRED;
+    case CUSTOM_MCP_STATUS.DRAFT:
+      return CUSTOM_MCP_WORDS.DRAFTED;
+  }
 }
 
 export function removeQuestion(name: string) {
