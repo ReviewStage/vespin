@@ -57,6 +57,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  type Dispatch,
+  type SetStateAction,
   useCallback,
   useEffect,
   useId,
@@ -429,6 +431,8 @@ interface Pending {
   readonly place: Place;
 }
 
+type PortPresses = readonly [readonly Pending[], Dispatch<SetStateAction<readonly Pending[]>>];
+
 function Lit({
   on,
   label,
@@ -480,12 +484,13 @@ function PortsBody({
   agentId,
   offered,
   view,
+  presses: [pending, setPending],
 }: {
   agentId: string;
   offered: boolean;
   view: PlugPorts;
+  presses: PortPresses;
 }): React.JSX.Element {
-  const [pending, setPending] = useState<readonly Pending[]>([]);
   const copy = useCopyToast();
   const { shared } = view;
   const rows = portRows(view);
@@ -636,6 +641,7 @@ function PortsBody({
 }
 
 function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
+  const presses = useState<readonly Pending[]>([]);
   const [open, setOpen] = useState(false);
   const { cloud, offered, forwarded, view } = usePlugPorts(agent, open, true);
   const [kept, setKept] = useState(false);
@@ -712,7 +718,7 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
         >
           <div className={PORTS_BODY}>
             <MenuSection heading={WORDS.PORTS}>
-              <PortsBody agentId={agent.id} offered={offered} view={view} />
+              <PortsBody agentId={agent.id} offered={offered} view={view} presses={presses} />
             </MenuSection>
           </div>
         </PopoverPanel>
@@ -750,9 +756,11 @@ export function ForwardChip({
 
 function PortsMenuPanel({
   agent,
+  presses,
   onBack,
 }: {
   agent: PlugAgent;
+  presses: PortPresses;
   onBack: () => void;
 }): React.JSX.Element {
   const { offered, view } = usePlugPorts(agent, true, true);
@@ -768,7 +776,7 @@ function PortsMenuPanel({
       onLeave={() => undefined}
     >
       <div className={PORTS_BODY}>
-        <PortsBody agentId={agent.id} offered={offered} view={view} />
+        <PortsBody agentId={agent.id} offered={offered} view={view} presses={presses} />
       </div>
     </PopoverPanel>
   );
@@ -785,6 +793,7 @@ export function usePortsMenuEntry(
   agent: ForwardAgent | undefined,
   own: boolean,
 ): MenuEntry | undefined {
+  const [pending, setPending] = useState<readonly Pending[]>([]);
   const unavailable = agent?.portsUnavailable === true;
   const read = agent === undefined || unavailable ? NO_PORTS_AGENT : agent;
   const { cloud, view } = usePlugPorts(read, false, true);
@@ -809,7 +818,9 @@ export function usePortsMenuEntry(
 
     return {
       ...row,
-      panel: ({ back }: MenuPanelDoors) => <PortsMenuPanel agent={read} onBack={back} />,
+      panel: ({ back }: MenuPanelDoors) => (
+        <PortsMenuPanel agent={read} presses={[pending, setPending]} onBack={back} />
+      ),
     };
-  }, [unavailable, manager, macName, shown, read]);
+  }, [unavailable, manager, macName, shown, read, pending]);
 }

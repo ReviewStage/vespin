@@ -249,8 +249,6 @@ test("a phone's box draws Call where Send goes until words are typed, and holds 
           { value: SHELL_ROOM.NARROW },
           createElement(Composer, {
             idle: createElement("button", { type: "button", "aria-label": "Call" }),
-            tools: () =>
-              createElement("button", { type: "button", "aria-label": "Machine: Cloud" }),
             toolRows: [{ label: "Machine", onSelect: () => undefined }],
             context: {
               windowTokens: 200_000,
@@ -270,6 +268,13 @@ test("a phone's box draws Call where Send goes until words are typed, and holds 
     [...container.querySelectorAll("form button")].map((each) => each.getAttribute("aria-label"));
 
   expect(controls()).toEqual(["Add files and more", "Dictate", "Call"]);
+
+  act(() => {
+    composerEditor(container).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(ghostText(container)).toBe(SUGGESTION.text);
 
   typeInComposer(container, "Hold");
   expect(controls()).toEqual(["Add files and more", "Dictate", "Send"]);

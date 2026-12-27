@@ -538,6 +538,8 @@ export function AgentComposer({
 
     if (unpaid !== undefined) return setUnpaidAsked(true);
 
+    if (answer === undefined && empty) return;
+
     if (editingQueued) return sentBy(queueing.onSave);
 
     if (queuesNow) return sentBy(queueing.onQueue);
@@ -579,12 +581,7 @@ export function AgentComposer({
           : undefined;
 
   const narrowTools = box.folds(FOLD_WIDTH.TOOLS);
-  const tucksTools = pill && toolRows !== undefined;
-
-  const toolsDrawn = useMemo(
-    () => (tucksTools ? undefined : tools?.(narrowTools)),
-    [tucksTools, tools, narrowTools],
-  );
+  const toolsDrawn = useMemo(() => tools?.(narrowTools), [tools, narrowTools]);
 
   const narrowModel = box.folds(FOLD_WIDTH.MODEL);
 
@@ -629,7 +626,7 @@ export function AgentComposer({
     () => [
       ...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]),
       ...plus,
-      ...(pill ? (toolRows ?? []) : []),
+      ...(toolRows ?? []),
       ...(pill && context !== undefined ? [usageMenuPanel(context, brief, spending)] : []),
     ],
     [servers, statuses, plus, pill, toolRows, context, brief, spending],

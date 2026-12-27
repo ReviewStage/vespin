@@ -34,7 +34,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInDemo } from "../demo-invite.js";
@@ -42,7 +42,11 @@ import { presenceStanding, useDevicePresence } from "../device-presence.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { MachineValue, type ReachableMachines, useReachableMachines } from "./agent-machines.js";
-import { type AgentSandboxReset, useAgentSandboxReset } from "./agent-sandbox-reset.js";
+import {
+  SANDBOX_RESET_ROW,
+  type SandboxResetDoor,
+  useAgentSandboxReset,
+} from "./agent-sandbox-reset.js";
 import { DeviceGlyph, DeviceStandingGlyph } from "./runs-on.js";
 import {
   SANDBOX_STATE_WORDS,
@@ -84,12 +88,12 @@ const RUNS_IN_ROW = "runs-in";
 function placeMenu(
   runsIn: MenuRow,
   reachable: ReachableMachines | undefined,
-  reset?: AgentSandboxReset,
+  onReset?: () => void,
 ): ChipPopoverMenu {
-  const own = reset === undefined ? [runsIn] : [runsIn, reset.row];
+  const own = onReset === undefined ? [runsIn] : [runsIn, SANDBOX_RESET_ROW];
 
   const onPick = (id: string) => {
-    if (id === reset?.row.id) reset.ask();
+    if (id === SANDBOX_RESET_ROW.id) onReset?.();
     else reachable?.onPick(id);
   };
 
@@ -98,7 +102,7 @@ function placeMenu(
       rows: own,
       search: ROW_SEARCH,
       noMatch: RUNS_ON_WORDS.NO_MATCH,
-      onPick: reset === undefined ? undefined : onPick,
+      onPick: onReset === undefined ? undefined : onPick,
     };
   }
 
@@ -148,10 +152,13 @@ type UseCloudPlaceResult = {
   state: ReturnType<typeof useSandboxState>;
   facts: readonly ChipPopoverFact[];
   menu: ChipPopoverMenu;
-  dialog: ReactNode;
 };
 
-function useCloudPlace(agent: PlacedAgent, folds: boolean): UseCloudPlaceResult {
+function useCloudPlace(
+  agent: PlacedAgent,
+  folds: boolean,
+  onReset: () => void,
+): UseCloudPlaceResult {
   const state = useSandboxState(agent.sandbox);
 
   const runsIn = runsInRow(
@@ -162,20 +169,19 @@ function useCloudPlace(agent: PlacedAgent, folds: boolean): UseCloudPlaceResult 
   );
 
   const reachable = useReachableMachines(agent.id, folds);
-  const reset = useAgentSandboxReset(agent.id);
   const inDemo = useInDemo();
   const resets = offersSandboxReset(agent) && !inDemo;
 
   return {
     state,
     facts: cloudFacts(state, agent.sandboxVcpus),
-    menu: placeMenu(runsIn, reachable, resets ? reset : undefined),
-    dialog: reset.dialog,
+    menu: placeMenu(runsIn, reachable, resets ? onReset : undefined),
   };
 }
 
 function CloudChip({ agent, narrow }: { agent: PlacedAgent; narrow: boolean }): React.JSX.Element {
-  const { state, facts, menu, dialog } = useCloudPlace(agent, true);
+  const { ask, dialog } = useAgentSandboxReset(agent.id);
+  const { state, facts, menu } = useCloudPlace(agent, true, ask);
 
   return (
     <>
@@ -366,17 +372,16 @@ function MacChip({
 function CloudMenuPanel({
   agent,
   onBack,
+  onReset,
 }: {
   agent: PlacedAgent;
   onBack: () => void;
+  onReset: () => void;
 }): React.JSX.Element {
-  const { facts, menu, dialog } = useCloudPlace(agent, false);
+  const { facts, menu } = useCloudPlace(agent, false, onReset);
 
   return (
-    <>
-      <ChipPopoverMenuPanel title={PLACE_WORDS.TITLE} facts={facts} menu={menu} onBack={onBack} />
-      {dialog}
-    </>
+    <ChipPopoverMenuPanel title={PLACE_WORDS.TITLE} facts={facts} menu={menu} onBack={onBack} />
   );
 }
 
@@ -419,14 +424,26 @@ function MacGlyph({
   return useMacPlace(mac, owner).glyph;
 }
 
-export function placeMenuPanel(agent: PlacedAgent): MenuPanel | undefined {
+export function placeMenuPanel(
+  agent: PlacedAgent,
+  resetDoor: RefObject<SandboxResetDoor | null>,
+): MenuPanel | undefined {
   const { mac, startedBy: owner } = agent;
 
   if (agent.machine !== AGENT_MACHINE.DEVICE) {
     return {
       label: RUNS_ON_WORDS.LABEL,
       icon: <CloudGlyph sandbox={agent.sandbox} />,
-      panel: ({ back }) => <CloudMenuPanel agent={agent} onBack={back} />,
+      panel: ({ back, close }) => (
+        <CloudMenuPanel
+          agent={agent}
+          onBack={back}
+          onReset={() => {
+            close();
+            resetDoor.current?.ask();
+          }}
+        />
+      ),
     };
   }
 
