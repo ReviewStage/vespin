@@ -101,7 +101,6 @@ export function MenuTab({
               ROW_RUN.ALONG,
             )}
             onClose={menu.close}
-            replayUnmasked
           />
         )
       }

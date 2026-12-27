@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { selfScope } from "@repo/database/core/scope";
 import { accountSound, accountSoundChoice } from "@repo/database/schemas/account-sound";
 import { accountPreference, workspaceMemberPreference } from "@repo/database/schemas/preferences";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -10,17 +11,20 @@ import {
 } from "@repo/database/sync/tables";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { and, eq, sql } from "drizzle-orm";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
+  scope: { of: LIVE_SCOPE.SELF },
   reads: [
     accountPreferenceSync,
     workspaceMemberPreferenceSync,
     accountSoundSync,
     accountSoundChoiceSync,
   ],
+  look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId, workspaceId }) => ({
+  statements: ({ userId, workspaceId }, viewer) => ({
     preferences: liveRowsStatement(
       ACCOUNT_PREFERENCES_READ.parts.preferences,
       {
@@ -52,7 +56,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
               ),
             ),
           )
-          .where(eq(accountPreference.userId, userId)),
+          .where(selfScope(viewer, accountPreference.userId)),
     ),
     sounds: liveRowsStatement(
       ACCOUNT_PREFERENCES_READ.parts.sounds,
@@ -62,7 +66,10 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
         instants: { createdAt: accountSound.createdAt },
       },
       (selection) =>
-        queryBuilder.select(selection).from(accountSound).where(eq(accountSound.userId, userId)),
+        queryBuilder
+          .select(selection)
+          .from(accountSound)
+          .where(selfScope(viewer, accountSound.userId)),
     ),
     soundChoices: liveRowsStatement(
       ACCOUNT_PREFERENCES_READ.parts.soundChoices,
@@ -74,7 +81,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
         queryBuilder
           .select(selection)
           .from(accountSoundChoice)
-          .where(eq(accountSoundChoice.userId, userId)),
+          .where(selfScope(viewer, accountSoundChoice.userId)),
     ),
   }),
 });

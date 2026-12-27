@@ -2,13 +2,27 @@
 
 @import "@repo/ui/tokens.css";
 @import "@repo/ui/styles.css";
-@import "@repo/ui/landing.css";
+@import "@repo/panel/harness-mark.css";
+@import "@repo/panel/task-marks.css";
+@import "@repo/panel/manager-face.css";
+@import "./landing/public-page.css";
+@import "./landing/landing.css";
 @import "@repo/ui/tailwind/sources.css";
 @import "@repo/ui/tailwind/theme.css";
 
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
+
+@source "../../../packages/panel/src/auth-page/";
+@source "../../../packages/panel/src/entities/task-marks.tsx";
+@source "../../../packages/panel/src/feed-card.tsx";
+@source "../../../packages/panel/src/harness-mark.tsx";
+@source "../../../packages/panel/src/icon-picker/icon-picker-glyphs.tsx";
+@source "../../../packages/panel/src/manager-face/manager-face.tsx";
+@source "../../../packages/panel/src/tasks/channel-message.tsx";
+@source "../../../packages/panel/src/tasks/edit-history.tsx";
+@source "../../../packages/panel/src/tasks/reminder-mark.tsx";
 
 @theme inline {
   --radius-sm: var(--ui-radius-6);

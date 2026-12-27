@@ -1,20 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
+import { actOnCommentThread } from "@repo/database/models/comment-threads";
 import {
-  actOnCommentThread,
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentWriterRef,
   readPageCommentThreads,
   startPageCommentThread,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import { taskSync } from "@repo/database/sync/tables";
 import {
+  createTask,
   expectTopicsFire,
   getTestDB,
   joinWorkspace,
@@ -36,8 +36,8 @@ import {
 } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import type { SyncMoved } from "../../sync/live-query.js";
+import { runLive } from "../../testing/live-statement.js";
 import { pageCommentsRead } from "./page-comments.js";
 
 const member = (userId: string): DescriptionCommentWriterRef => ({
@@ -71,9 +71,6 @@ const startedOn = (userId: string, pageId: string, words: string) =>
       return outcome.answer.thread.id;
     },
   );
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const liveThreadsOf = (userId: string, id: string) =>
   Effect.gen(function* () {
@@ -120,10 +117,10 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
         yield* startedOn(owner, other, "Another page.");
 
         expect(yield* pageCommentsRead.topics({ userId: teammate, id: page })).toEqual(
-          expect.arrayContaining([onPage, [TOPIC.ACCOUNT, teammate]]),
+          expect.arrayContaining([onPage, [TOPIC.ACCOUNT, teammate], [TOPIC.AGENT, manager.id]]),
         );
         expect(yield* liveThreadsOf(teammate, page)).toEqual(
-          Option.getOrThrow(yield* readPageCommentThreads(teammate, page)),
+          Option.getOrThrow(yield* readPageCommentThreads(yield* memberDb(teammate), page)),
         );
         expect(
           (yield* liveThreadsOf(teammate, page)).flatMap((thread) =>
@@ -131,7 +128,9 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
           ),
         ).toEqual(["Why three steps?", "One per region."]);
         expect(yield* liveThreadsOf(outsider, page)).toEqual([]);
-        expect(Option.isNone(yield* readPageCommentThreads(outsider, page))).toBe(true);
+        expect(Option.isNone(yield* readPageCommentThreads(yield* memberDb(outsider), page))).toBe(
+          true,
+        );
       }),
   );
 
@@ -153,7 +152,7 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
         ]),
       );
       expect(yield* liveThreadsOf(owner, page)).toEqual(
-        Option.getOrThrow(yield* readPageCommentThreads(owner, page)),
+        Option.getOrThrow(yield* readPageCommentThreads(yield* memberDb(owner), page)),
       );
       expect((yield* liveThreadsOf(owner, page)).length).toBe(1);
       expect(yield* liveThreadsOf(outsider, page)).toEqual([]);

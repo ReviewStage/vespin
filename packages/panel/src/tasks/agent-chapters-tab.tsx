@@ -1,3 +1,4 @@
+import { apiKeyWords } from "@repo/features/agent-payer-model";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import { CHANGES_WORDS } from "@repo/features/changed-files";
 import { chaptersProviderOf } from "@repo/features/chapters-model-choice";
@@ -25,9 +26,15 @@ import {
 } from "@repo/features/pull-request-chapters-shown";
 import type { ChaptersRunsOn } from "@repo/features/pull-request-chapters-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { CHAPTERS_KEY, CHAPTERS_SHORTCUTS, chaptersKeyFor } from "@repo/settings/shortcuts";
+import {
+  CHAPTERS_KEY,
+  CHAPTERS_SHORTCUTS,
+  chaptersKeyFor,
+  shortcutKeys,
+} from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
@@ -45,7 +52,6 @@ import {
   FILL_FLOW,
   Fill,
   GAP,
-  HarnessMark,
   HoverCard,
   HoverCardHead,
   HoverCardNote,
@@ -89,14 +95,13 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   Tooltip,
   useMenu,
   VisuallyHidden,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
@@ -104,8 +109,10 @@ import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { failureShown, unreadShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { SettingsPageLink } from "../open-settings.js";
 import { refusalToast } from "../settings/row-write.js";
+import { Time } from "../time.js";
 import {
   AgentChangesTab,
   type ChangesBarHost,
@@ -115,7 +122,6 @@ import {
   type FileReveal,
   type LineComments,
 } from "./agent-changes-tab.js";
-import { apiKeyWords } from "./agent-model.js";
 import { typingInto } from "./changes-list.js";
 import {
   chapterMarks,
@@ -376,7 +382,6 @@ function NoChaptersYet({
       </EmptyState>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={CHAPTERS_WORDS.PICK_MODEL}
           menu={menu.drawn}
           groups={[
@@ -555,7 +560,7 @@ function ChapterRail({
             title={
               <>
                 <VisuallyHidden>{CHAPTERS_WORDS.place(index + 1)}</VisuallyHidden>
-                {title}
+                <ReplayPrivate>{title}</ReplayPrivate>
                 {risk === null ? null : (
                   <VisuallyHidden>{`, ${CHAPTER_RISK_WORDS[risk]}`}</VisuallyHidden>
                 )}
@@ -662,7 +667,6 @@ const NO_THREADS: ChangesThreads = { list: [], draw: () => null };
 function ChaptersReading({
   source,
   shown,
-  repository,
   tree,
   chapters,
   model,
@@ -676,7 +680,6 @@ function ChaptersReading({
 }: {
   source: PullRequestSource;
   shown: boolean;
-  repository: string | null;
   tree: TreeShown;
   chapters: readonly Chapter[];
   model: string;
@@ -849,6 +852,7 @@ function ChaptersReading({
               />
             }
             title={chapter.title}
+            titleReplayMasked
             detail={
               chapter.risk === null ? undefined : (
                 <span className="chapter-risk flex">
@@ -861,7 +865,7 @@ function ChaptersReading({
                 {marks === undefined ? null : (
                   <Tooltip
                     label={done ? CHAPTERS_WORDS.UNMARK_VIEWED : CHAPTERS_WORDS.MARK_VIEWED}
-                    chord={CHAPTERS_SHORTCUTS[CHAPTERS_KEY.MARK_CHAPTER_VIEWED].chord}
+                    keys={shortcutKeys(CHAPTERS_SHORTCUTS[CHAPTERS_KEY.MARK_CHAPTER_VIEWED].chord)}
                     fixedCopy
                   >
                     <span className="chapter-viewed me-control-gap flex items-center whitespace-nowrap text-caption-inline text-muted-foreground tabular-nums">
@@ -877,13 +881,13 @@ function ChaptersReading({
                   previous={{
                     label: CHAPTERS_WORDS.PREVIOUS,
                     hint: CHAPTERS_WORDS.stepTo(CHAPTERS_WORDS.PREVIOUS, previous),
-                    chord: CHAPTERS_SHORTCUTS[CHAPTERS_KEY.PREVIOUS_CHAPTER].chord,
+                    keys: shortcutKeys(CHAPTERS_SHORTCUTS[CHAPTERS_KEY.PREVIOUS_CHAPTER].chord),
                     onStep: previous === undefined ? undefined : () => step(-1),
                   }}
                   next={{
                     label: CHAPTERS_WORDS.NEXT,
                     hint: CHAPTERS_WORDS.stepTo(CHAPTERS_WORDS.NEXT, next),
-                    chord: CHAPTERS_SHORTCUTS[CHAPTERS_KEY.NEXT_CHAPTER].chord,
+                    keys: shortcutKeys(CHAPTERS_SHORTCUTS[CHAPTERS_KEY.NEXT_CHAPTER].chord),
                     onStep: next === undefined ? undefined : () => step(1),
                   }}
                 />
@@ -960,7 +964,6 @@ function ChaptersReading({
               key={row.key}
               source={source}
               shown={shown}
-              repository={repository}
               tree={filesTree}
               threads={chapterThreads}
               lineComments={lineComments}
@@ -1034,7 +1037,6 @@ function chaptersState(
 export function AgentChaptersTab({
   source,
   shown,
-  repository,
   tree,
   chapters,
   changes,
@@ -1043,7 +1045,6 @@ export function AgentChaptersTab({
 }: {
   source: PullRequestSource;
   shown: boolean;
-  repository: string | null;
   tree: TreeShown;
   chapters: ChaptersRead;
   changes: ChangesReads;
@@ -1086,7 +1087,6 @@ export function AgentChaptersTab({
     <ChaptersReading
       source={source}
       shown={shown}
-      repository={repository}
       tree={tree}
       chapters={state.chapters}
       model={state.model}

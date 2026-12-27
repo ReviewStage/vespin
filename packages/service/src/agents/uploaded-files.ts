@@ -20,7 +20,8 @@ import { landedClientUpload } from "../storage/client-uploads.js";
 const UPLOAD_REFUSAL = {
   NOT_LANDED:
     "A member's uploaded file was not found where its token names, or its token is not theirs.",
-  NOT_MEDIA: "A member's uploaded file is not a video or an audio clip its conversation can keep.",
+  NOT_MEDIA:
+    "A member's uploaded file is not an image, video, or audio clip its conversation can keep.",
   UNKEYED: "A member's uploaded file cannot be checked without the session secret.",
 } as const;
 

@@ -1,7 +1,6 @@
-import { backToWords } from "@repo/features/words";
-import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import { useMemo } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import {
   BUTTON_VARIANT,
   ButtonLink,
@@ -21,14 +20,12 @@ export const BACK_BUTTON_LOOK = {
 
 export type BackButtonLook = (typeof BACK_BUTTON_LOOK)[keyof typeof BACK_BUTTON_LOOK];
 
-export const NO_BACK_KEY = null;
-
 export function BackButton({
   look = BACK_BUTTON_LOOK.HEADER,
   label,
   place,
   name,
-  command: named = APP_COMMAND.BACK,
+  keys,
   keepFocus,
   tabbable,
   onBack,
@@ -37,29 +34,28 @@ export function BackButton({
   label: string;
   place: string;
   name?: string | undefined;
-  command?: KeyedCommand | typeof NO_BACK_KEY | undefined;
+  keys: ShortcutKeys | undefined;
   keepFocus?: boolean | undefined;
   tabbable?: boolean | undefined;
   onBack: () => void;
 }): React.JSX.Element {
-  const hint = backToWords(place);
-  const command = named ?? undefined;
+  const hint = `Back to ${place}`;
 
   const WayBackHint = useMemo<FoldingButtonHint>(
     () =>
       function WayBackHint({ children }) {
         return (
-          <Tooltip label={hint} command={command}>
+          <Tooltip label={hint} keys={keys}>
             {children}
           </Tooltip>
         );
       },
-    [hint, command],
+    [hint, keys],
   );
 
   if (look === BACK_BUTTON_LOOK.GLYPH) {
     return (
-      <Tooltip label={hint} command={command}>
+      <Tooltip label={hint} keys={keys}>
         <IconButton
           icon={<GLYPH.BACK />}
           label={name ?? label}
@@ -73,7 +69,7 @@ export function BackButton({
 
   if (look === BACK_BUTTON_LOOK.COLUMN) {
     return (
-      <Tooltip label={hint} command={command}>
+      <Tooltip label={hint} keys={keys}>
         <NavItem icon={<GLYPH.BACK />} keepFocus={keepFocus} onClick={onBack}>
           {label}
         </NavItem>

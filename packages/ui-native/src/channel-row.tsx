@@ -20,6 +20,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
+import { Lifted, useReplyLift } from "./transcript-arrivals.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
 const REPLIER_FACES = 3;
@@ -32,7 +33,7 @@ const styles = StyleSheet.create({
     gap: GLYPH_GAP.ROW,
     minHeight: MESSAGE_FOOT.REPLIES_HEIGHT,
   },
-  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
+  summaryWords: { flexShrink: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   summaryCount: { fontWeight: "600" },
   faces: { flexDirection: "row", gap: MESSAGE_FOOT.FACE_GAP },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
@@ -73,18 +74,24 @@ export function ThreadReplies({
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
   const glyphSize = useScaledSize(ROLE_SIZE.TIME);
+  const dotSize = useScaledSize(MARK_SIZE.UNREAD);
   const large = useAccessibilitySize();
   const reason = shownReason(thread, said);
+  const lift = useReplyLift(thread);
   const showDraft = drafted && !open;
+  const showUnread = thread.unread && !open;
 
   if (thread.replies === 0 && !showDraft) return null;
 
   const words = threadButtonWords(thread.replies, drafted, open);
   const pencil = showDraft && thread.replies === 0;
 
-  const heard = [pencil ? CHAT_THREAD_WORDS.REPLY : undefined, words, reason?.words].filter(
-    (part) => part !== undefined,
-  );
+  const heard = [
+    pencil ? CHAT_THREAD_WORDS.REPLY : undefined,
+    words,
+    reason?.words,
+    showUnread ? CHAT_THREAD_WORDS.UNREAD : undefined,
+  ].filter((part) => part !== undefined);
 
   return (
     <Press
@@ -93,35 +100,47 @@ export function ThreadReplies({
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
-      <View style={styles.summaryLine}>
-        {thread.repliers.length === 0 ? null : (
-          <View style={styles.faces}>
-            {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
-              <SenderFace
-                key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
-                sender={sender}
-                faces={faces}
-                size={faceSize}
-              />
-            ))}
-          </View>
-        )}
-        {pencil ? (
-          <SymbolView
-            name={glyphSymbol(CALL_GLYPH.EDIT)}
-            size={glyphSize}
-            tintColor={colors.ACCENT_TEXT}
-            accessibilityElementsHidden
-          />
-        ) : null}
-        <Text
-          numberOfLines={large ? undefined : 1}
-          style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
-        >
-          <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{words}</Text>
-          {reason === undefined ? null : <MetaReason reason={reason} />}
-        </Text>
-      </View>
+      <Lifted lift={lift}>
+        <View style={styles.summaryLine}>
+          {thread.repliers.length === 0 ? null : (
+            <View style={styles.faces}>
+              {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
+                <SenderFace
+                  key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
+                  sender={sender}
+                  faces={faces}
+                  size={faceSize}
+                />
+              ))}
+            </View>
+          )}
+          {pencil ? (
+            <SymbolView
+              name={glyphSymbol(CALL_GLYPH.EDIT)}
+              size={glyphSize}
+              tintColor={colors.ACCENT_TEXT}
+              accessibilityElementsHidden
+            />
+          ) : null}
+          <Text
+            numberOfLines={large ? undefined : 1}
+            style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
+          >
+            <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{words}</Text>
+            {reason === undefined ? null : <MetaReason reason={reason} />}
+          </Text>
+          {showUnread ? (
+            <View
+              style={{
+                width: dotSize,
+                height: dotSize,
+                borderRadius: dotSize / 2,
+                backgroundColor: colors.WORKING,
+              }}
+            />
+          ) : null}
+        </View>
+      </Lifted>
     </Press>
   );
 }

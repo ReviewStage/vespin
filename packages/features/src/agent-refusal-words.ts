@@ -20,7 +20,7 @@ import {
 } from "./device-agent-wire.js";
 import { devicePlatformOf } from "./device-platform.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
-import { planPayerOf } from "./harness-spec.js";
+import { planPayerOf, providerOfRuntime } from "./harness-spec.js";
 import { MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-reach-wire.js";
@@ -82,6 +82,8 @@ export const DELETE_FAILED = "The agent could not be deleted. Try again.";
 
 export const CLEAR_FAILED = "A new session could not be started. Try again once the agent is idle.";
 
+export const SANDBOX_RESET_FAILED = "The sandbox could not be reset. Try again.";
+
 export const STOP_NOTHING_YET = "There's nothing to stop yet. Try again once the agent is working.";
 
 export interface RefusedCall {
@@ -124,7 +126,7 @@ function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.CODEX:
       return `${name} can't run Codex agents yet. Wait for its Codex download to finish, choose a Claude model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.CURSOR:
-      return `${name} can't run Cursor agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
+      return `${name} can't run Grok Build agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.NO_HARNESS:
       return `${name} can't run this model's agents. Choose a model it runs, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PREPARING:
@@ -569,24 +571,21 @@ function unreachedFailure(
       };
     case REPOSITORY_UNREACHED.OTHER_OWNER:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text:
           unreached.connectedTo === undefined
             ? `${repository} isn't under the GitHub account this workspace is connected to.`
             : `${repository} isn't under ${unreached.connectedTo}, the GitHub account this workspace is connected to.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.GONE:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text: `${repository} was renamed, transferred, or deleted on GitHub.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.UNCHECKED:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text: `${repository} is unchecked in this workspace's GitHub repositories, so ${PRODUCT_NAME} cannot reach it.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.OTHER_WORKSPACE:
       return {
@@ -682,10 +681,11 @@ export function messageRefusalWords(
 ): string {
   const payer = planPayerOf(agent?.runtime);
   const starter = teammateStarter(agent?.startedBy, readerId);
+  const named = { ...refused, provider: refused.provider ?? providerOfRuntime(agent?.runtime) };
 
-  const note = messageRefusalNote(refused, agent?.taskId ?? null, payer, starter);
+  const note = messageRefusalNote(named, agent?.taskId ?? null, payer, starter);
 
-  return wordsAlone(refused, note, ACTION.MESSAGE);
+  return wordsAlone(named, note, ACTION.MESSAGE);
 }
 
 function messageNoteWords(failure: AgentCallFailure): string {

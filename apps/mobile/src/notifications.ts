@@ -1,11 +1,18 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
+  PRODUCT_PUSH_KIND,
+  PRODUCT_SURFACE_EVENT,
+  type ProductPushKind,
+} from "@repo/features/analytics";
+import {
   INBOX_PUSH_ACTION,
   INBOX_PUSH_PRESS,
+  type InboxPush,
   type InboxPushPress,
   inboxPushOfRequest,
   inboxPushResponseOf,
   PUSH_CATEGORY,
+  PUSH_KIND,
 } from "@repo/features/inbox-push-wire";
 import { NOT_RESOLVED } from "@repo/features/inbox-write-words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -23,9 +30,10 @@ import {
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { useHostActs } from "./host/host-provider.js";
+import { useHostActs, useHostCount } from "./host/host-provider.js";
+import { refusedWords } from "./inbox/inbox-sends.js";
 import { useOnTabHeld } from "./inbox/use-held-route.js";
-import { pressFromNotification, refusedWords } from "./inbox/use-thread-answer.js";
+import { pressFromNotification } from "./inbox/use-thread-answer.js";
 import { foregroundNotificationBehavior } from "./notification-behavior.js";
 import { ON_TAB_ANCHORED } from "./open-link.js";
 import { useWrite } from "./use-write.js";
@@ -59,20 +67,23 @@ const REMINDER_DONE_ACTION: NotificationAction = {
   options: { opensAppToForeground: true },
 };
 
-const NOTIFICATION_CATEGORIES: readonly {
-  readonly id: string;
-  readonly actions: NotificationAction[];
-  readonly label: string;
-}[] = [
-  { id: PUSH_CATEGORY.REPLY, actions: [REPLY_ACTION], label: "reply" },
-  { id: PUSH_CATEGORY.POST, actions: [MARK_DONE_ACTION, REPLY_ACTION], label: "post" },
-  { id: PUSH_CATEGORY.DECIDE, actions: [], label: "decide" },
-  {
-    id: PUSH_CATEGORY.REMINDER,
-    actions: [REMINDER_SNOOZE_1H_ACTION, REMINDER_DONE_ACTION],
-    label: "reminder",
-  },
-];
+const CATEGORY_ACTIONS: Record<
+  (typeof PUSH_CATEGORY)[keyof typeof PUSH_CATEGORY],
+  NotificationAction[]
+> = {
+  [PUSH_CATEGORY.REPLY]: [REPLY_ACTION],
+  [PUSH_CATEGORY.POST]: [MARK_DONE_ACTION, REPLY_ACTION],
+  [PUSH_CATEGORY.DECIDE]: [],
+  [PUSH_CATEGORY.REMINDER]: [REMINDER_SNOOZE_1H_ACTION, REMINDER_DONE_ACTION],
+  [PUSH_CATEGORY.RUN_FAILED]: [],
+};
+
+const PUSH_KIND_COUNTED = {
+  [PUSH_KIND.ASK]: PRODUCT_PUSH_KIND.ASK,
+  [PUSH_KIND.POST]: PRODUCT_PUSH_KIND.POST,
+  [PUSH_KIND.RUN_FAILED]: PRODUCT_PUSH_KIND.RUN_FAILED,
+  [PUSH_KIND.REMINDER]: PRODUCT_PUSH_KIND.REMINDER,
+} as const satisfies Record<Exclude<InboxPush["kind"], typeof PUSH_KIND.SETTLED>, ProductPushKind>;
 
 setNotificationHandler({
   handleNotification: () => Promise.resolve(foregroundNotificationBehavior(AppState.currentState)),
@@ -83,19 +94,17 @@ export function useInboxNotifications(signedIn: boolean): void {
   const onTab = useOnTabHeld();
   const acts = useHostActs();
   const write = useWrite();
+  const count = useHostCount();
   const response = useLastNotificationResponse();
 
   useEffect(() => {
-    void NOTIFICATION_CATEGORIES.reduce(
-      (chain, category) =>
+    void Object.entries(CATEGORY_ACTIONS).reduce(
+      (chain, [category, actions]) =>
         chain.then(() =>
-          setNotificationCategoryAsync(category.id, category.actions).then(
+          setNotificationCategoryAsync(category, actions).then(
             () => undefined,
             (cause: unknown) =>
-              console.error(
-                `The ${category.label}'s notification category was not registered.`,
-                cause,
-              ),
+              console.error(`The notification category ${category} was not registered.`, cause),
           ),
         ),
       Promise.resolve(),
@@ -106,12 +115,17 @@ export function useInboxNotifications(signedIn: boolean): void {
     if (!signedIn || response === undefined || response === null) return;
     clearLastNotificationResponse();
 
-    const opened = inboxPushResponseOf(inboxPushOfRequest(response.notification.request), {
+    const push = inboxPushOfRequest(response.notification.request);
+
+    if (push === undefined || push.kind === PUSH_KIND.SETTLED) return;
+
+    const opened = inboxPushResponseOf(push, {
       actionId: response.actionIdentifier,
       ...(response.userText === undefined ? undefined : { text: response.userText }),
     });
 
     if (opened === undefined) return;
+    count(PRODUCT_SURFACE_EVENT.PUSH_OPEN, { push_kind: PUSH_KIND_COUNTED[push.kind] });
 
     const handlePress = (press: InboxPushPress) => {
       switch (press.kind) {
@@ -181,7 +195,7 @@ export function useInboxNotifications(signedIn: boolean): void {
     if (opened.press !== undefined) handlePress(opened.press);
 
     if (opened.route !== undefined) router.push(onTab(opened.route), ON_TAB_ANCHORED);
-  }, [signedIn, response, router, onTab, acts, write]);
+  }, [signedIn, response, router, onTab, acts, write, count]);
 }
 
 export function clearAccountNotifications(): Promise<void> {

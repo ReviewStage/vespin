@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   agentQueueNow,
   pauseAgentQueue,
@@ -9,7 +10,6 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
-  type AutomationRunOutcome,
   attachRunAgent,
   automationRunsOn,
   claimAutomationRun,
@@ -21,36 +21,56 @@ import {
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
+import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+  recordSlackChatMessage,
+} from "@repo/database/models/slack-installation-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { turns } from "@repo/database/schemas/storage";
+import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  madeManagerInPlace,
+  openRunningTurn,
   openWorkspace,
   startTask,
+  type TestLineSender,
+  takeChatLine,
+  updateTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
-  AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_PAYER,
   agentAnswerSchema,
   agentMessagesAnswerSchema,
 } from "@repo/features/agent-wire";
@@ -68,10 +88,10 @@ import {
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import {
-  INBOX_APPROVAL_OPTION,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
+  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   inboxAnswerSchema,
@@ -83,17 +103,24 @@ import {
   inboxTakenBackSchema,
   SETUP_CARD,
   setupSettleRefusal,
+  threadLineWords,
 } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
-  PRIVATE_PROPOSAL_API_VERSION,
   PROPOSAL_SETUP_KEY,
   type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
@@ -102,9 +129,16 @@ import {
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { APP_SETTING_SCHEMA, EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import {
+  APP_SETTING_SCHEMA,
+  EXPERIMENT,
+  SETTING_TIER,
+  SOUND_WHEN,
+  WORKING_STYLE,
+} from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import type { WireBoundaryInput, WireValue } from "@repo/wire";
+import { THREAD_LINE_EVENT, TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
   Cause,
@@ -115,6 +149,7 @@ import {
   Effect,
   Layer,
   Option,
+  Redacted,
   Result,
   Schema,
 } from "effect";
@@ -127,11 +162,26 @@ import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import {
+  answerInboxAsk,
+  editInboxMessage,
+  INBOX_MESSAGE_EDIT,
+  postInboxThread,
+  readOpenAsk,
+  undoInboxMessageEdit,
+} from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import { confirmedSetupWrite } from "../inbox/setup-confirms.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
+import { listIntegrationToolsAsMember } from "../member-mcp/integrations.js";
 import type { WebServices } from "../runtime.js";
+import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
+import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
+import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -159,9 +209,19 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
-import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import { openGithubUser } from "../testing/github-app-fake.js";
+import {
+  CONNECTOR_ASKED_NOTHING,
+  firstIntegrationAccount,
+  integrationConnectOf,
+} from "../testing/integration-connect.js";
+import {
+  LINEAR_AND_NOTION_CONNECT,
+  linearServer,
+  linearTokenOf,
+} from "../testing/integration-mcp-fake.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
-import { runSaveOrProposeAutomation } from "./automation-tools.js";
+import { AUTOMATION_TOOL_REFUSAL, runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
@@ -171,10 +231,20 @@ import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
 import { runWorkspaceSetup } from "./workspace-setup-tool.js";
 
+const LINEAR = INTEGRATION_PROVIDER.LINEAR;
+
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
     setting: Schema.Struct({
       value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+    }),
+  }),
+);
+
+const readPlans = Schema.decodeUnknownSync(
+  Schema.Struct({
+    setting: Schema.Struct({
+      value: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
     }),
   }),
 );
@@ -231,11 +301,11 @@ function managerCall(manager: Agent): AgentCall {
 }
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
-  const openInbox = (agentSessions = fakeAgentSessions(), titleModel?: InboxTitleModelOf) =>
+  const openInbox = (agentSessions = fakeAgentSessions(), slack?: SlackWebApi) =>
     Effect.gen(function* () {
       const opened = yield* openTask({
         agentSessions,
-        ...(titleModel === undefined ? undefined : { titleModel }),
+        ...(slack === undefined ? undefined : { slack }),
       });
 
       const { agent, target } = yield* startedAgent(opened.owner, opened.task.id, opened.ask);
@@ -246,19 +316,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const post = (value: ThreadPost, pictures?: Parameters<typeof postInboxThread>[2]) =>
         postInboxThread(owned, value, pictures).pipe(Effect.provide(opened.blobs.layer));
 
-      const read = (after?: string) =>
+      const read = () =>
         Effect.map(
-          opened.ask(
-            request(TASK_INBOX, opened.owner, {
-              id: opened.task.id,
-              ...(after === undefined ? undefined : { after }),
-            }),
-          ),
+          opened.ask(request(TASK_INBOX, opened.owner, { id: opened.task.id })),
           (answered) => readAnswer(inboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
         );
-
-      const answer = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
-        opened.ask(request(INBOX_ITEM, bearer, { method: "POST", id: itemId, body }));
 
       const close = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
         opened.ask(request(INBOX_CLOSE, bearer, { method: "POST", id: itemId, body }));
@@ -297,11 +359,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       return {
         ...opened,
         agent,
-        target,
-        sessionId,
         post,
         read,
-        answer,
         close,
         takeBack,
         waiting,
@@ -328,7 +387,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           repository: RELAY_FULL_NAME,
         });
 
-        yield* saveDescriptionText(owner, second.id, SAVED);
+        yield* saveDescriptionText(yield* memberDb(owner), second.id, SAVED);
         const secondAgent = (yield* startedAgent(owner, second.id, ask)).agent;
 
         const onSecond = (value: ThreadPost) =>
@@ -339,7 +398,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.ok(Result.isSuccess(settled));
         assert.ok(
           Option.isSome(
-            yield* answerInboxAsk(owner, settled.success.id, {
+            yield* answerInboxAsk(yield* memberDb(owner), settled.success.id, {
               answers: { ask: openAskOf(settled.success), reply: INBOX_REPLY.ANSWERED },
               text: "Done.",
               clientKey: randomUUID(),
@@ -682,7 +741,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { owner, other, task, agent, ask, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: task.workspaceId,
             repositories: task.repository === null ? [] : [task.repository],
             name: "Nightly flaky-test sweep",
@@ -745,14 +804,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           );
         });
 
-        const runSettled = (outcome: AutomationRunOutcome) =>
-          Effect.gen(function* () {
-            const next = yield* fired;
-            yield* settleAutomationRun(next.id, outcome);
-
-            return next;
-          });
-
         const claimed = yield* fired;
         assert.equal(yield* claimAutomationRun(claimed.id), true);
         assert.deepEqual(
@@ -774,7 +825,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           "deleting the later run's agent leaves the failure cleared",
         );
 
-        const again = yield* runSettled({
+        const again = yield* fired;
+        yield* settleAutomationRun(again.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
           reason: AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE,
         });
@@ -786,10 +838,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const overtaken = yield* fired;
 
-        const newer = yield* runSettled({
-          status: AUTOMATION_RUN_STATUS.STARTED,
-          agentId: agent.id,
-        });
+        const newer = yield* fired;
+        assert.equal(yield* claimAutomationRun(newer.id), true);
+        assert.equal(yield* attachRunAgent(newer.id, agent.id), true);
 
         yield* TestClock.adjust("1 minute");
 
@@ -821,18 +872,18 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     },
   } as const;
 
-  const askedOnManagerChat = (agentSessions: ReturnType<typeof fakeAgentSessions>) =>
+  const askedOnManagerChat = (
+    agentSessions: ReturnType<typeof fakeAgentSessions>,
+    slack?: SlackWebApi,
+  ) =>
     Effect.gen(function* () {
-      const inbox = yield* openInbox(agentSessions);
+      const inbox = yield* openInbox(agentSessions, slack);
       const { owner, agent, post } = inbox;
       const db = yield* Database;
 
-      yield* db
-        .update(agentTable)
-        .set({ kind: AGENT_KIND.MANAGER })
-        .where(eq(agentTable.id, agent.id));
+      yield* madeManagerInPlace(agent.id);
 
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
         id: "a1b2c3d4",
         clientKey: randomUUID(),
@@ -869,7 +920,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       });
 
       assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-      const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+      const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
       const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
       assert.ok(said !== undefined, JSON.stringify(thread));
 
@@ -1023,7 +1074,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const asked = yield* post({ ...CONNECT_GMAIL, needsReply: true });
         assert.ok(Result.isSuccess(asked));
         const itemId = asked.success.id;
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
         const services = yield* run(Effect.context<WebServices>());
 
         const answer = {
@@ -1035,9 +1086,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         };
 
         const sent = Effect.provideContext(
-          answeredAsMember(storeWriter({ tools: CODER_TOOL_SET }), owner, itemId, answer).pipe(
-            Effect.ignore,
-          ),
+          answeredAsMember(
+            storeWriter({ tools: CODER_TOOL_SET }),
+            yield* memberDb(owner),
+            itemId,
+            answer,
+          ).pipe(Effect.ignore),
           Context.omit(NativeAgentSessions)(services),
         );
 
@@ -1128,10 +1182,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const write = (workspaceId: string) =>
           run(
-            writeOwnPreferences(accountProcedureSeams(), owner, {
-              workspaceId,
-              workingStyle: WORKING_STYLE.AUTONOMOUS,
-            }),
+            Effect.flatMap(memberDb(owner), (db) =>
+              writeOwnPreferences(accountProcedureSeams(), db, {
+                workspaceId,
+                workingStyle: WORKING_STYLE.AUTONOMOUS,
+              }),
+            ),
           );
 
         yield* write(yield* openWorkspace(owner));
@@ -1172,7 +1228,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           text: "",
           clientKey: randomUUID(),
           answers: {
-            ask: Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id,
+            ask: Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id,
             reply: INBOX_REPLY.APPROVED,
           },
         });
@@ -1251,7 +1307,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const pressedSubject = randomUUID();
         const pressedItem = yield* proposed(PROPOSAL_SETUP_KEY.AUTOMATION, pressedSubject);
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, pressedItem)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), pressedItem)).id;
 
         const pressed = yield* message(pressedItem, {
           text: "",
@@ -1270,7 +1326,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           text: "",
           clientKey: randomUUID(),
           answers: {
-            ask: Option.getOrThrow(yield* readOpenAsk(owner, webhookItem)).id,
+            ask: Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), webhookItem)).id,
             reply: INBOX_REPLY.APPROVED,
           },
         });
@@ -1292,7 +1348,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           }),
         );
 
-        const madeOnPress = yield* readAutomation(owner, pressedSubject);
+        const madeOnPress = yield* readAutomation(yield* memberDb(owner), pressedSubject);
 
         assert.deepEqual(
           {
@@ -1301,7 +1357,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             webhook: [
               webhookPressed.status,
               yield* statusOf(webhookItem),
-              Option.isSome(yield* readAutomation(owner, webhookSubject)),
+              Option.isSome(yield* readAutomation(yield* memberDb(owner), webhookSubject)),
             ],
             edited: [before, made.status, yield* statusOf(editedItem)],
           },
@@ -1375,7 +1431,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             );
 
             return Option.map(
-              yield* readAutomation(owner, readMade(made.body).automation.id),
+              yield* readAutomation(yield* memberDb(owner), readMade(made.body).automation.id),
               automationRunsOn,
             );
           });
@@ -1400,7 +1456,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const asked = yield* askedOnManagerChat(fakeAgentSessions());
       const { owner, agent, post, read } = asked;
 
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
         id: "b2c3d4e5",
         clientKey: randomUUID(),
@@ -1445,6 +1501,38 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
         assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+      }),
+  );
+
+  it.effect(
+    "a Manager hears which chat message an ask stands on in the header of its answer and of a reply, never among the member's words",
+    () =>
+      Effect.gen(function* () {
+        const { post, message, transcript } = yield* askedOnManagerChat(fakeAgentSessions());
+        const { key } = APP_ICON_ASK;
+        const asked = yield* post({ ...CONNECT_GMAIL, key });
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+
+        yield* message(id, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: openAskOf(asked.success), reply: INBOX_REPLY.DECLINED },
+        });
+        yield* message(id, { text: "Maybe later.", clientKey: randomUUID() });
+
+        const { lines } = yield* transcript();
+        const answer = lines.find((line) => line?.includes("Thread answer on")) ?? "";
+        const reply = lines.find((line) => line?.includes("Thread message on")) ?? "";
+        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread ${key}):`;
+
+        assert.ok(answer.includes(noted), answer);
+        assert.ok(reply.includes(noted), reply);
+        assert.match(
+          threadLineWords(answer, THREAD_LINE_EVENT.ANSWER),
+          /^[^:]+ chose Not now, so nothing changed\.$/u,
+        );
+        assert.equal(threadLineWords(reply, THREAD_LINE_EVENT.MESSAGE), "Maybe later.");
       }),
   );
 
@@ -1562,7 +1650,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const closed = yield* ask(new Request(closing, { headers }));
 
         assert.equal(closed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(closed.body));
-        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
         assert.ok(said !== undefined, JSON.stringify(thread));
 
@@ -1579,12 +1667,208 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
 
         yield* post(APP_ICON_ASK);
-        const asked = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const asked = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         assert.deepEqual(
           asked.filter((message) => message.id === said.id),
           [],
           "a resolve the ask was asked again after leaves no empty row behind",
         );
+      }),
+  );
+
+  it.effect(
+    "a member's edit of their resolve without an answer to a pick answers the ask, and tells the Manager; an edit undone leaves the resolve as it stood",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, item, askId, db, read } =
+          yield* askedOnManagerChat(agentSessions);
+
+        const closing = request(INBOX_CLOSE, owner, {
+          method: "POST",
+          id: item.id,
+          body: { revision: item.revision, clientKey: randomUUID() },
+        });
+
+        const headers = new Headers(closing.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
+        yield* ask(new Request(closing, { headers }));
+
+        const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
+        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+        assert.ok(said !== undefined, JSON.stringify(thread));
+
+        const standing = Effect.gen(function* () {
+          const [row] = yield* db
+            .select({ answers: inboxMessage.answers })
+            .from(inboxMessage)
+            .where(eq(inboxMessage.id, said.inboxMessageId ?? ""));
+
+          const found = (yield* read()).items.find((each) => each.id === item.id);
+
+          return {
+            item: found?.status,
+            settledAt: found?.settledAt,
+            ask: found?.thread?.find((each) => each.id === askId)?.ask,
+            choices: row?.answers?.choices,
+          };
+        });
+
+        const answers = { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] };
+        const resolved = yield* standing;
+
+        const undone = yield* editInboxMessage(yield* memberDb(owner), {
+          agentId: agent.id,
+          messageId: said.inboxMessageId ?? "",
+          text: "",
+          answers,
+        });
+
+        assert.ok(Option.isSome(undone) && undone.value.outcome === INBOX_MESSAGE_EDIT.CHANGED);
+        yield* undoInboxMessageEdit(undone.value);
+        assert.deepEqual(yield* standing, resolved);
+
+        const edited = yield* ask(
+          request(chatMessagePath(said.id), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: {
+              text: "",
+              clientKey: randomUUID(),
+              answers,
+            },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          true,
+        );
+
+        const answered = yield* standing;
+
+        assert.deepEqual(
+          [answered.item, answered.ask?.status, answered.choices],
+          [INBOX_STATUS.ANSWERED, INBOX_ASK_STATUS.ANSWERED, ["Approve the icon"]],
+        );
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
+        assert.ok(heard.includes("Before:\\nResolved without an answer."), heard);
+        assert.ok(heard.includes('After:\\nChose \\"Approve the icon\\".'), heard);
+      }),
+  );
+
+  it.effect(
+    "a resolve edited to a pick posts the answer, as the member who connected Slack, to the ask's Slack thread",
+    () =>
+      Effect.gen(function* () {
+        const posted: Readonly<Record<string, string>>[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "chat.postMessage") posted.push(args);
+
+          return Effect.succeed({
+            ok: true,
+            team_id: "T0001",
+            user_id: "U0OWNER",
+            channel: "C0001",
+            ts: "1700000000.000300",
+          });
+        };
+
+        const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
+          fakeAgentSessions(),
+          slack,
+        );
+
+        const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
+          agentId: agent.id,
+          id: "f0f0f0f0",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Draw the icon.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          teamUrl: "https://team.slack.com/",
+          userId: owner,
+        });
+
+        const slackSignIn = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(
+          slackSignIn,
+          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
+          `s-${owner}`,
+        );
+        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
+        yield* recordSlackAgentThread({
+          ...thread,
+          agentId: agent.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
+        yield* recordSlackChatMessage({
+          organizationId,
+          agentId: agent.id,
+          chatId: "a1b2c3d4",
+          channelId: thread.channelId,
+          ts: "1700000000.000200",
+          direct: false,
+        });
+        yield* db
+          .update(inboxMessage)
+          .set({ threadRoot: "f0f0f0f0" })
+          .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
+
+        yield* close(item.id, {
+          revision: item.revision,
+          clientKey: randomUUID(),
+          text: "Handled it myself.",
+        });
+
+        const [note] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(
+            and(
+              eq(inboxMessage.itemId, item.id),
+              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            ),
+          );
+
+        expect(posted).toEqual([]);
+
+        yield* ask(
+          request(chatMessagePath(note?.id ?? ""), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: {
+              text: "Handled it myself.",
+              clientKey: randomUUID(),
+              answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+            },
+          }),
+        );
+
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
+        expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
       }),
   );
 
@@ -1715,7 +1999,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
 
         assert.equal(withdrawn.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(withdrawn));
-        const thread = yield* readManagerChatThread(owner, agent.id, APP_ICON_ASK.key);
+
+        const thread = yield* readManagerChatThread(
+          yield* memberDb(owner),
+          agent.id,
+          APP_ICON_ASK.key,
+        );
 
         assert.deepEqual(
           thread.map((message) => ({
@@ -1772,10 +2061,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             body: "![The landing page](shots/landing.png)",
             ask: {
               type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
+              options: [{ label: "Approve" }, { label: "Decline" }],
             },
           },
           [
@@ -1955,13 +2241,35 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  it.effect("a delivered close stays closed when its retry cannot reach the agent", () =>
+    Effect.gen(function* () {
+      const { owner, task, agent, post, read, close } = yield* openInbox();
+      const posted = yield* post(QUESTION);
+      assert.ok(Result.isSuccess(posted));
+      const { id, revision } = posted.success;
+      const sent = { revision, clientKey: randomUUID(), text: "Not needed now." };
+
+      const delivered = yield* close(id, sent);
+      yield* agentPaidBy(agent.id, AGENT_PAYER.API_KEY, null);
+      yield* removeProviderKey(
+        yield* memberDb(owner),
+        task.workspaceId,
+        PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        PROVIDER_KEY_KIND.API_KEY,
+      );
+      const retried = yield* close(id, sent);
+
+      assert.equal(delivered.status, HOSTED_HTTP_STATUS.OK);
+      assert.equal(retried.status, HOSTED_HTTP_STATUS.CONFLICT);
+      const standing = (yield* read()).items.find((item) => item.id === id);
+      assert.equal(standing?.status, INBOX_STATUS.CLOSED);
+    }),
+  );
+
   const managerOpened = Effect.gen(function* () {
     const inbox = yield* openInbox();
     const db = yield* Database;
-    yield* db
-      .update(agentTable)
-      .set({ kind: AGENT_KIND.MANAGER })
-      .where(eq(agentTable.id, inbox.agent.id));
+    yield* madeManagerInPlace(inbox.agent.id);
     const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
 
     const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
@@ -2051,7 +2359,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .where(eq(inboxItem.agentId, manager.id));
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
-      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+      const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
 
       const pressed = yield* message(itemId, {
         text: "",
@@ -2065,7 +2373,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         {
           pressed: pressed.status === HOSTED_HTTP_STATUS.OK,
           value: yield* settingNow(row.key),
-          open: Option.isSome(yield* readOpenAsk(owner, itemId)),
+          open: Option.isSome(yield* readOpenAsk(yield* memberDb(owner), itemId)),
           heard,
         },
         row.taken
@@ -2073,6 +2381,218 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           : { pressed: true, value: row.to, open: false, heard: true },
       );
     }),
+  );
+
+  it.effect(
+    "a turn with several causes still posts a setting's card, which names none to pick",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, settings } = yield* managerOpened;
+
+        const turnId = yield* openRunningTurn(
+          { userId: owner, conversationId: manager.conversationId },
+          [],
+        );
+
+        yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId });
+        yield* takeChatLine(manager, { member: owner, chatId: "b2b2b2b2", turnId });
+
+        const set = yield* settings({
+          action: "set",
+          key: "agentPermissionMode",
+          value: AGENT_PERMISSION_MODE.AUTO,
+        });
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        expect(set.status, JSON.stringify(set)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(cards.length).toBe(1);
+      }),
+  );
+
+  it.effect("machine commands read each of the member's own machines at its mode now", () =>
+    Effect.gen(function* () {
+      const { owner, other, task, settings } = yield* managerOpened;
+      yield* joinWorkspace(task.workspaceId, other);
+      const id = randomUUID();
+      yield* registerDevice(owner, { id, name: "Laptop", ...DEVICE_LAYOUT });
+      yield* registerDevice(other, { id: randomUUID(), name: "Theirs", ...DEVICE_LAYOUT });
+
+      for (const commandMode of [MACHINE_COMMAND_MODE.ASK, MACHINE_COMMAND_MODE.ALWAYS]) {
+        yield* saveCommandDeviceSettings(yield* memberDb(owner), id, {
+          commandMode,
+          alwaysAllowedApps: [],
+        });
+
+        expect(
+          yield* settings({ action: "get", key: SETTINGS_SEARCH_ROW.MACHINE_COMMANDS }),
+        ).toMatchObject({ setting: { machines: [{ id, name: "Laptop", commandMode }] } });
+      }
+    }),
+  );
+
+  it.effect(
+    "Machine commands changes on one Mac, by its owner's Change alone, and another account neither reads nor changes it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, manager, db, message, settings, run, ask } =
+          yield* managerOpened;
+
+        const key = SETTINGS_SEARCH_ROW.MACHINE_COMMANDS;
+        const { ASK, ALWAYS, NEVER } = MACHINE_COMMAND_MODE;
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const machineOf = (userId: string, name: string, model?: string) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            yield* registerDevice(userId, { id, name, ...DEVICE_LAYOUT });
+            yield* db
+              .update(device)
+              .set({ model: model ?? null })
+              .where(eq(device.id, id));
+            yield* saveCommandDeviceSettings(yield* memberDb(userId), id, {
+              commandMode: ASK,
+              alwaysAllowedApps: [],
+            });
+
+            return id;
+          });
+
+        const set = (machine?: string, value: string = ALWAYS) =>
+          settings(
+            machine === undefined
+              ? { action: "set", key, value }
+              : { action: "set", key, value, machine },
+          );
+
+        const without = yield* set();
+        const studio = yield* machineOf(owner, "Studio");
+        const theirs = yield* machineOf(other, "Theirs");
+        const already = yield* set(undefined, ASK);
+        const laptop = yield* machineOf(owner, "Laptop");
+        const unnamed = yield* set();
+        const reached = yield* set(theirs);
+        const untaken = yield* set(studio, "sometimes");
+
+        for (const refused of [without, unnamed, reached, untaken]) {
+          assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+        }
+
+        assert.ok(
+          JSON.stringify(already).includes("Terminal commands on Studio is Ask every time"),
+        );
+        assert.ok(JSON.stringify(unnamed).includes(laptop));
+        assert.ok(!JSON.stringify([unnamed, reached]).includes("Theirs"));
+
+        const modes = Effect.map(commandMachinesOf([owner, other]), (machines) =>
+          Object.fromEntries(machines.map((each) => [each.name, each.commandMode])),
+        );
+
+        const openAsks = Effect.gen(function* () {
+          const items = yield* db
+            .select({ id: inboxItem.id })
+            .from(inboxItem)
+            .where(eq(inboxItem.agentId, manager.id));
+
+          const asks = yield* Effect.forEach(items, ({ id }) =>
+            Effect.map(
+              Effect.flatMap(memberDb(owner), (own) => readOpenAsk(own, id)),
+              (found) =>
+                Option.toArray(found).flatMap(({ id: askId, ask }) =>
+                  ask.type === INBOX_ASK.SETUP ? [{ itemId: id, askId, ask }] : [],
+                ),
+            ),
+          );
+
+          return asks.flat();
+        });
+
+        yield* set("studio");
+        yield* set(laptop);
+        const posted = yield* openAsks;
+        const card = posted.find(({ ask }) => ask.subject === studio) ?? assert.fail("no card");
+
+        assert.equal(posted.length, 2);
+        assert.equal(card.ask.title, "Terminal commands on Studio");
+        assert.deepEqual(card.ask.change, { from: ASK, to: ALWAYS });
+        assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
+
+        const press = (bearer: string) =>
+          message(
+            card.itemId,
+            {
+              text: "",
+              clientKey: randomUUID(),
+              answers: { ask: card.askId, reply: INBOX_REPLY.APPROVED },
+            },
+            bearer,
+          );
+
+        const pressedByOther = yield* press(other);
+        assert.notEqual(pressedByOther.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
+
+        const confirmedByOther = yield* Effect.result(
+          run(
+            Effect.flatten(
+              confirmedSetupWrite(other, manager.id, card.ask, {
+                ask: card.askId,
+                reply: INBOX_REPLY.APPROVED,
+              }),
+            ),
+          ),
+        );
+
+        assert.ok(Result.isFailure(confirmedByOther));
+        assert.equal(confirmedByOther.failure.error, HOSTED_API_ERROR.NOT_FOUND);
+        assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
+
+        yield* set(studio, ALWAYS);
+        yield* set(studio, NEVER);
+        assert.equal((yield* press(owner)).status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* modes, { Studio: ALWAYS, Laptop: ASK, Theirs: ASK });
+        assert.deepEqual(
+          new Set((yield* openAsks).map(({ ask }) => `${ask.subject} ${ask.change?.to}`)),
+          new Set([`${laptop} ${ALWAYS}`, `${studio} ${NEVER}`]),
+          "the applied mode's cards settle; the other Mac's and the other mode's still wait",
+        );
+
+        const changed = yield* ask(
+          request(HOSTED_SERVICE_PATH.MACHINE_CHANGE, owner, {
+            method: "POST",
+            body: { id: laptop, commandMode: ALWAYS },
+          }),
+        );
+
+        assert.equal(changed.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(
+          (yield* openAsks).map(({ ask: open }) => open.subject),
+          [studio],
+          "a change in Settings settles that Mac's card alone",
+        );
+
+        const synced = yield* ask(
+          request(HOSTED_SERVICE_PATH.MACHINE_COMMAND_DEVICE_SETTINGS, owner, {
+            method: "POST",
+            body: { deviceId: studio, settings: { commandMode: NEVER, alwaysAllowedApps: [] } },
+          }),
+        );
+
+        assert.equal(synced.status, HOSTED_HTTP_STATUS.OK, "the Mac syncs a mode picked on it");
+        assert.deepEqual(yield* openAsks, []);
+
+        const twin = yield* machineOf(owner, "Laptop", "MacBook Air");
+        assert.equal((yield* set("laptop")).status, ACTION_RESULT_STATUS.REJECTED);
+        yield* set("Laptop · MacBook Air");
+        assert.equal(
+          (yield* openAsks).find(({ ask }) => ask.subject === twin)?.ask.title,
+          "Terminal commands on Laptop · MacBook Air",
+          "Macs of one name are told apart by model",
+        );
+      }),
   );
 
   it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>
@@ -2087,7 +2607,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .where(eq(inboxItem.agentId, manager.id));
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
-      const { ask } = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+      const { ask } = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
 
       assert.deepEqual(ask.type === INBOX_ASK.SETUP ? ask.destination : undefined, {
         page: "environment",
@@ -2101,7 +2621,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, db, message, run, transcript } = yield* managerOpened;
 
-      const installed = yield* installSkill(owner, {
+      const installed = yield* installSkill(yield* memberDb(owner), {
         owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
         name: "release-notes",
         description: "Does release notes.",
@@ -2138,7 +2658,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .where(eq(inboxItem.agentId, manager.id));
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
-      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+      const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
       yield* queueAgentMessage(owner, manager.id, { id: randomUUID(), text: "Then tidy up." });
       yield* pauseAgentQueue(manager.id, QUEUE_PAUSE.STOPPED);
       const pausedBefore = (yield* agentQueueNow(manager.id)).paused?.because;
@@ -2166,6 +2686,92 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         },
       );
     }),
+  );
+
+  it.effect(
+    "saving an automation on Slack channels is refused until the workspace connects Slack, and saving or resuming one joins the bot to a public one and says which need an invite",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, run } = yield* managerOpened;
+        const joined: (string | undefined)[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "conversations.join") {
+            joined.push(args.channel);
+
+            return Effect.succeed({ ok: true });
+          }
+
+          return method === "conversations.list"
+            ? Effect.succeed({
+                ok: true,
+                channels: [
+                  { id: "C0001", name: "release", is_member: true },
+                  { id: "C0002", name: "feedback", is_member: false },
+                  { id: "G0001", name: "founders", is_member: true, is_private: true },
+                ],
+              })
+            : Effect.fail(new SlackBotFailure({ method }));
+        };
+
+        const save = run(
+          runSaveOrProposeAutomation(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({
+              name: "Feedback triage",
+              prompt: "Triage the post.",
+              trigger: {
+                kind: AUTOMATION_TRIGGER.INTEGRATION,
+                provider: "slack",
+                event: "message-posted",
+                filters: { channel: ["#release", "#Feedback", "founders", "elsewhere"] },
+              },
+              repositories: [],
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: AGENT_DEFAULT_CHOICE.effort,
+              scope: AUTOMATION_SCOPE.PERSONAL,
+              archiveSuccessful: false,
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+            }),
+            () => assert.fail("the sandbox was opened"),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
+        );
+
+        expect(yield* save).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: AUTOMATION_TOOL_REFUSAL.SLACK_TRIGGER_NOT_CONNECTED,
+        });
+
+        yield* linkSlackInstallation({
+          organizationId: manager.organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          teamUrl: "https://team.slack.com/",
+          userId: owner,
+        });
+
+        const saved = yield* save;
+
+        expect(saved).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          slackChannels: [
+            { channel: "#release", status: "joined" },
+            { channel: "#Feedback", status: "joined" },
+            { channel: "founders", status: "needs-invite" },
+            { channel: "elsewhere", status: "needs-invite" },
+          ],
+        });
+        expect(joined).toEqual(["C0002"]);
+
+        yield* run(
+          runSaveOrProposeAutomation(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({ automationId: readMade(saved).automation.id, enabled: true }),
+            () => assert.fail("the sandbox was opened"),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
+        );
+        expect(joined).toEqual(["C0002", "C0002"]);
+      }),
   );
 
   it.effect(
@@ -2221,7 +2827,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             refused: refused.map((answer) => answer.status),
             cards: cardsBefore.length,
-            made: (yield* listAutomations(owner)).length,
+            made: (yield* listAutomations(yield* memberDb(owner))).length,
           },
           {
             refused: [ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.REJECTED],
@@ -2240,10 +2846,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const itemId = items[0]?.id ?? assert.fail("no card was posted");
-        const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+        const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
         assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
         const subject = open.ask.subject;
-        const before = Option.isSome(yield* readAutomation(owner, subject));
+        const before = Option.isSome(yield* readAutomation(yield* memberDb(owner), subject));
 
         const pressed = yield* message(itemId, {
           text: "",
@@ -2259,7 +2865,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             facts: open.ask.facts,
             before,
             pressed: pressed.status,
-            made: Option.map(yield* readAutomation(owner, subject), (one) => one.name),
+            made: Option.map(
+              yield* readAutomation(yield* memberDb(owner), subject),
+              (one) => one.name,
+            ),
           },
           {
             key: PROPOSAL_SETUP_KEY.AUTOMATION,
@@ -2298,7 +2907,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const managerCard = cards.find((card) => card.id !== itemId) ?? assert.fail("no card");
-        const asked = Option.getOrThrow(yield* readOpenAsk(owner, managerCard.id)).ask;
+
+        const asked = Option.getOrThrow(
+          yield* readOpenAsk(yield* memberDb(owner), managerCard.id),
+        ).ask;
+
         assert.ok(asked.type === INBOX_ASK.SETUP);
 
         assert.deepEqual(
@@ -2314,7 +2927,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, or edits it on a build that cannot read its privacy, but not when they make it public",
+    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, but not when they make it public",
     () =>
       Effect.gen(function* () {
         const { owner, other, manager, db, ask, message, run } = yield* managerOpened;
@@ -2345,7 +2958,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
               );
 
             const itemId = cards[0]?.id ?? assert.fail("no card was posted");
-            const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+            const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
             assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
 
             return { itemId, askId: open.id, subject: open.ask.subject, asked: open.ask };
@@ -2370,56 +2983,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.equal(approved.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(approved.body));
         assert.deepEqual(yield* membersOf(pressed.subject), both);
 
-        const createdFrom = (
-          name: string,
-          apiVersion: number,
-          subject: string,
-          workspaceId = manager.organizationId,
-          idempotencyKey: string = randomUUID(),
-        ) => {
+        const createdFrom = (name: string, subject: string) => {
           const creating = request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
             method: "POST",
             body: {
               ...choice,
               name,
               runsOn: { machine: AGENT_MACHINE.VERCEL },
-              idempotencyKey,
-              workspaceId,
+              idempotencyKey: randomUUID(),
+              workspaceId: manager.organizationId,
               proposal: subject,
             },
           });
 
           const headers = new Headers(creating.headers);
           headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.24.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
+          headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
 
           return ask(new Request(creating, { headers }));
         };
 
-        const edited = (name: string, apiVersion: number) =>
+        const edited = (name: string) =>
           Effect.gen(function* () {
             const { subject } = yield* proposed(name);
-            const made = yield* createdFrom(name, apiVersion, subject);
+            const made = yield* createdFrom(name, subject);
             const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, made);
 
             return yield* membersOf(agent.id);
           });
 
-        assert.deepEqual(yield* edited("Raise", PRIVATE_PROPOSAL_API_VERSION - 1), both);
-        assert.deepEqual(yield* edited("Hiring", PRIVATE_PROPOSAL_API_VERSION), []);
-
-        const older = PRIVATE_PROPOSAL_API_VERSION - 1;
-        const { subject } = yield* proposed("Board");
-        const elsewhere = yield* openWorkspace(owner);
-        const misplaced = yield* createdFrom("Board", older, subject, elsewhere);
-        assert.equal(misplaced.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-
-        const key = randomUUID();
-        const first = yield* createdFrom("Board", older, subject, undefined, key);
-        const again = yield* createdFrom("Board", older, subject, undefined, key);
-        const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, first);
-        const { agent: same } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.OK, again);
-        assert.deepEqual([same.id, yield* membersOf(agent.id)], [agent.id, both]);
+        assert.deepEqual(yield* edited("Hiring"), []);
       }),
   );
 
@@ -2457,7 +3050,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const itemId = items[0]?.id ?? assert.fail("no card was posted");
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
 
         const pressed = yield* message(itemId, {
           text: "",
@@ -2477,21 +3070,53 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  it.effect("the setup tool answers the integration tools the member's own MCP already read", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+      const account = { organizationId: manager.organizationId, userId: owner };
+      const state = randomUUID();
+      yield* beginIntegrationSignIn(account, firstIntegrationAccount(owner, LINEAR), state);
+      yield* completeIntegrationSignIn(account, LINEAR, state);
+
+      const read = yield* run(
+        listIntegrationToolsAsMember(account, LINEAR, LINEAR).pipe(
+          Effect.provide([
+            LINEAR_AND_NOTION_CONNECT,
+            linearServer(linearTokenOf(owner), { calls: [], bearers: [] }),
+          ]),
+        ),
+      );
+
+      const listed = yield* run(
+        runWorkspaceSetup(
+          managerCall(manager),
+          unparsedWire({ action: "list", subject: "integration-tools", id: LINEAR }),
+          () => assert.fail("the sandbox was opened"),
+        ).pipe(Effect.provide([LINEAR_AND_NOTION_CONNECT, noNetwork])),
+      );
+
+      expect(read).toHaveProperty("tools.0.name");
+      expect(listed).toMatchObject(read);
+    }),
+  );
+
   it.effect("the setup tool's server list never hands the model a server's address", () =>
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer({
-        id: randomUUID(),
-        userId: owner,
-        name: "Docs",
-        url: "https://mcp.example.com/sse?key=held-in-the-address",
-        auth: CUSTOM_MCP_AUTH.NONE,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: undefined,
-        tools: [],
-        at: new Date(0),
-      });
+      yield* addCustomMcpServer(
+        { organizationId: manager.organizationId, userId: owner },
+        {
+          id: randomUUID(),
+          name: "Docs",
+          url: "https://mcp.example.com/sse?key=held-in-the-address",
+          auth: CUSTOM_MCP_AUTH.NONE,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: undefined,
+          tools: [],
+          at: new Date(0),
+        },
+      );
 
       const listed = JSON.stringify(
         yield* run(
@@ -2634,6 +3259,224 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
+    "plan usage answers a Manager and a coding agent the member's own plans, refreshed where it can be, and nothing of their credentials",
+    () =>
+      Effect.gen(function* () {
+        const inbox = yield* openInbox();
+        const { owner } = inbox;
+        const agent = Option.getOrThrow(yield* readAgent(owner, inbox.agent.id));
+        const workspaceId = agent.organizationId;
+        const db = yield* Database;
+        const other = yield* openGithubUser();
+        yield* joinWorkspace(workspaceId, other);
+        const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+        const heardAt = new Date(now - Duration.toMillis(Duration.hours(1)));
+
+        const savePlan = (userId: string, label: string, forAgents = true) =>
+          Effect.gen(function* () {
+            const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+            const kind = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
+            const key = Redacted.make(`sk-ant-oat01-${label}-secret`);
+            yield* saveProviderKey({
+              userId,
+              workspaceId,
+              provider,
+              kind,
+              sealed: sealProviderKey(ring, { userId, provider, kind }, key),
+              hint: `hint-of-${label}`,
+              fastAccess: null,
+              now: heardAt,
+              placement: { add: true, label },
+            });
+            yield* db
+              .update(accountProviderKey)
+              .set({
+                accountEmail: `${label}@plans.test`,
+                forAgents,
+                usageWindows: [{ usedPercent: 40, windowMins: 300, resetsAt }],
+                usageHeardAt: heardAt,
+                stopAtPercent: 80,
+                resetCredits: { count: 2, credits: [{ id: `credit-of-${label}` }] },
+              })
+              .where(
+                and(eq(accountProviderKey.userId, userId), eq(accountProviderKey.label, label)),
+              );
+          });
+
+        yield* savePlan(owner, "answered");
+        yield* savePlan(owner, "unreachable");
+        yield* savePlan(owner, "withheld", false);
+        yield* savePlan(other, "theirs");
+
+        const network = recordingHttpClient((request) =>
+          request.authorization?.includes("-unreachable-") === false
+            ? new Response("{}", {
+                status: HTTP_STATUS.OK,
+                headers: {
+                  "anthropic-ratelimit-unified-5h-utilization": "0.5",
+                  "anthropic-ratelimit-unified-5h-reset": String(resetsAt / 1000),
+                },
+              })
+            : new Response("", { status: HTTP_STATUS.SERVER_ERROR }),
+        );
+
+        const settings = (caller: Agent, input: WireBoundaryInput) =>
+          inbox.run(
+            runSettings(managerCall(caller), unparsedWire(input), () =>
+              assert.fail("the sandbox was opened"),
+            ).pipe(Effect.provide([OFFERED_EVERY_ACCOUNT, network.layer])),
+          );
+
+        const key = SETTINGS_SEARCH_ROW.PLAN_USAGE;
+        const row = { key, label: "Plan usage", page: "Agents", tier: SETTING_TIER.NEVER };
+        const got = yield* settings(agent, { action: "get", key });
+        const { value } = readPlans(got).setting;
+
+        const plan = (label: string, usedPercent: number, usageHeardAt: number) => ({
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          label,
+          accountEmail: `${label}@plans.test`,
+          status: PROVIDER_KEY_STATUS.VERIFIED,
+          forAgents: true,
+          stopAtPercent: 80,
+          usageWindows: [
+            { usedPercent, windowMins: 300, resetsAt: new Date(resetsAt).toISOString() },
+          ],
+          usageHeardAt: new Date(usageHeardAt).toISOString(),
+          resetCredits: 2,
+        });
+
+        expect(
+          value.filter((each) => each.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+        ).toStrictEqual([
+          plan("answered", 50, now),
+          { ...plan("unreachable", 40, heardAt.getTime()), status: PROVIDER_KEY_STATUS.UNVERIFIED },
+          {
+            ...plan("withheld", 40, heardAt.getTime()),
+            status: PROVIDER_KEY_STATUS.UNVERIFIED,
+            forAgents: false,
+          },
+        ]);
+
+        const said = JSON.stringify(got);
+
+        const rows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(eq(accountProviderKey.organizationId, workspaceId));
+
+        const secrets = rows.flatMap((each) => [each.sealedKey, each.sealedDataKey, each.hint]);
+        expect(secrets.filter((secret) => said.includes(secret))).toEqual([]);
+        expect(said).not.toMatch(/sealed|keyVersion|hint|secret|credit-of-|theirs/u);
+
+        assert.deepEqual(yield* settings(agent, { action: "list" }), {
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          settings: [row],
+        });
+
+        const refused = yield* settings(agent, { action: "get", key: "soundWhen" });
+        assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+        const unset = yield* settings(agent, { action: "set", key: "soundWhen", value: "always" });
+        assert.equal(unset.status, ACTION_RESULT_STATUS.REJECTED);
+
+        yield* madeManagerInPlace(agent.id);
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        assert.deepEqual(
+          readPlans(yield* settings(manager, { action: "get", key })).setting.value,
+          value,
+        );
+        expect(yield* settings(manager, { action: "list" })).toMatchObject({
+          settings: expect.arrayContaining([row, expect.objectContaining({ key: "soundWhen" })]),
+        });
+
+        const seenIn = (caller: Agent, askers: readonly TestLineSender[]) =>
+          Effect.gen(function* () {
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.SETTLED, startedAt: new Date(0), queuedAt: new Date(0) })
+              .where(eq(turns.conversationId, caller.conversationId));
+            yield* openRunningTurn(
+              { userId: caller.userId, conversationId: caller.conversationId },
+              askers,
+            );
+            const answered = yield* settings(caller, { action: "get", key });
+
+            return answered.status === ACTION_RESULT_STATUS.ACCEPTED
+              ? readPlans(answered).setting.value.flatMap((each) => each.label ?? [])
+              : answered.status;
+          });
+
+        const theirs = { member: other };
+        const own = { member: owner };
+
+        for (const caller of [agent, manager]) {
+          expect({
+            teammate: yield* seenIn(caller, [theirs]),
+            owner: yield* seenIn(caller, [own, own]),
+            joined: yield* seenIn(caller, [own, theirs]),
+            slackGuest: yield* seenIn(caller, [{ slack: "Hunter" }]),
+            nobody: yield* seenIn(caller, []),
+          }).toEqual({
+            teammate: ["theirs"],
+            owner: ["answered", "unreachable", "withheld"],
+            joined: ACTION_RESULT_STATUS.REJECTED,
+            slackGuest: ACTION_RESULT_STATUS.REJECTED,
+            nobody: ["answered", "unreachable", "withheld"],
+          });
+        }
+
+        const seenWithNextQueued = (asker: readonly TestLineSender[]) =>
+          Effect.gen(function* () {
+            yield* seenIn(manager, asker);
+
+            const next = yield* openRunningTurn(
+              { userId: manager.userId, conversationId: manager.conversationId },
+              [theirs],
+            );
+
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.QUEUED, startedAt: null })
+              .where(eq(turns.id, next));
+
+            return (yield* settings(manager, { action: "get", key })).status;
+          });
+
+        expect([
+          yield* seenWithNextQueued([own]),
+          yield* seenWithNextQueued([]),
+          yield* seenWithNextQueued([theirs]),
+        ]).toEqual([
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.ACCEPTED,
+        ]);
+
+        yield* takeChatLine(manager, { member: other, chatId: "a1a1a1a1", turnId: null });
+
+        const asked = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "a1a1a1a1" },
+          requesterUserId: other,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId: asked, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+        expect(yield* seenIn(agent, [{ agent: manager.id }])).toEqual(["theirs"]);
+
+        for (const caller of [agent, manager]) {
+          const set = yield* settings(caller, { action: "set", key, value: true });
+          assert.equal(set.status, ACTION_RESULT_STATUS.REJECTED);
+          assert.equal(readSetup(set).setup.kind, SETUP_RESULT.CANT);
+          expect(set).toMatchObject({ reason: expect.stringContaining("Settings › Agents") });
+        }
+      }),
+  );
+
+  it.effect(
     "loosening workingStyle posts a confirm card, while tightening applies at once with Done",
     () =>
       Effect.gen(function* () {
@@ -2656,7 +3499,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const itemId = items[0]?.id ?? assert.fail("no confirm card was posted");
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
 
         const approved = yield* message(itemId, {
           text: "",

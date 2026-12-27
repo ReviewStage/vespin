@@ -9,6 +9,7 @@ import type { GatewayService } from "../service.js";
 import {
   AppIdentity,
   Environment,
+  ExternalOpener,
   type HostSeamTags,
   IdSource,
   Reporter,
@@ -24,22 +25,13 @@ export interface LateService<A> {
 }
 
 export const lateService = <A>(): Effect.Effect<LateService<A>> =>
-  Effect.map(Deferred.make<A>(), (deferred) => {
-    let held: Option.Option<A> = Option.none();
-
-    return {
-      value: Deferred.await(deferred),
-      set: (value) =>
-        Effect.sync(() => {
-          if (Option.isSome(held)) return false;
-          held = Option.some(value);
-          Deferred.doneUnsafe(deferred, Effect.succeed(value));
-
-          return true;
-        }),
-      peek: Effect.sync(() => held),
-    };
-  });
+  Effect.map(Deferred.make<A>(), (deferred) => ({
+    value: Deferred.await(deferred),
+    set: (value) => Deferred.succeed(deferred, value),
+    peek: Effect.flatMap(Deferred.isDone(deferred), (done) =>
+      done ? Effect.asSome(Deferred.await(deferred)) : Effect.succeedNone,
+    ),
+  }));
 
 const kernelEmit = /* @__PURE__ */ Effect.fnUntraced(function* (
   service: LateService<GatewayService>,
@@ -90,6 +82,7 @@ const kernelLayer = Layer.effect(
     const runMode = yield* RunMode;
     const identity = yield* AppIdentity;
     const idSource = yield* IdSource;
+    const opener = yield* ExternalOpener;
     const reporter = yield* Reporter;
     const service = yield* HostService;
     const override = yield* accountBaseUrlOverride;
@@ -109,6 +102,7 @@ const kernelLayer = Layer.effect(
       createId: idSource.create,
       report: reporter.report,
       emit,
+      openExternal: opener.open,
     });
   }),
 );

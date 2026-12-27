@@ -1,21 +1,24 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type AgentPullRequestRow,
   readAgentPullRequests,
   readTaskPullRequests,
 } from "@repo/database/models/agent-pull-requests";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
-  type AgentRepositoryEntry,
-  readAgentRepositories,
-} from "@repo/database/models/agent-repositories";
-import type { Agent, WithRepository } from "@repo/database/models/agent-store";
+  ATTACHMENT_BODY,
+  type PostableMedia,
+  postableMedia,
+} from "@repo/database/models/attachment-body";
 import { readShownWorkspacePicture } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   CONVERSATION_MEDIA_TYPE,
-  type ConversationMediaType,
   isAudioType,
+  isVideoType,
   MEDIA_EXTENSION,
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -33,6 +36,7 @@ import {
   isWireString,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
+  sameRepository,
   sha256Hex,
   type UnparsedWireValue,
 } from "@repo/wire";
@@ -46,7 +50,7 @@ import {
   PublicBlobStore,
   type PublicBlobStoreValues,
 } from "../../storage/blob-store.js";
-import type { RenderedComparison } from "../machine/agent-machine.js";
+import type { SessionMachine } from "../machine/agent-machine.js";
 import {
   formatComparisonEvidenceBlock,
   formatRecordingEvidenceBlock,
@@ -55,7 +59,7 @@ import {
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { chosenExtra, listedRepositories } from "./pull-request.js";
+import { ownRepository, unreachedWords } from "./pull-request.js";
 import { closingReferences, plainReference } from "./pull-request-closing.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
 import { ASSETS_BRANCH } from "./repository-media.js";
@@ -85,7 +89,7 @@ const PICTURE_ID = Schema.String.check(Schema.isPattern(LOWERCASE_UUID_PATTERN))
 const evidenceInputSchema = Schema.Struct({
   repository: describeWire(
     githubRepositoryFullNameSchema,
-    "The repository the pull request is in, as owner/name: your own, or another you work in beside it.",
+    "The repository the pull request is in, as owner/name: your own, or another your workspace connects.",
   ),
   number: describeWire(Schema.Int.check(Schema.isGreaterThan(0)), "The pull request's number."),
   lines: describeWire(
@@ -277,6 +281,24 @@ function slugOf(caption: string): string {
   return slug === "" ? "picture" : slug;
 }
 
+function postedMedia(
+  index: number,
+  caption: string,
+  bytes: Uint8Array,
+  contentType: string,
+  extension: string,
+): PostedMedia {
+  const slug = slugOf(caption);
+  const hash = sha256Hex(bytes).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
+  return {
+    bytes,
+    contentType,
+    name: `${index + 1}-${slug}-${hash}.${extension}`,
+    blobName: `${slug}.${hash}.${extension}`,
+  };
+}
+
 function unmarked(text: string): string {
   let rest = text.replace(/\s*\n\s*/gu, " ");
 
@@ -380,62 +402,48 @@ function withEvidence(body: string, section: string): string {
     : footed;
 }
 
+const renderedOr = <Rendered>(
+  door: InboxSandboxDoor | undefined,
+  render: (sandbox: Awaited<ReturnType<InboxSandboxDoor>>) => Promise<Rendered | undefined>,
+  warning: string,
+): Effect.Effect<Rendered | undefined> =>
+  door === undefined
+    ? Effect.succeed(undefined)
+    : Effect.tryPromise(async () => render(await door())).pipe(
+        Effect.tapError(() => Effect.logWarning(warning)),
+        Effect.catch(() => Effect.succeed(undefined)),
+      );
+
 const renderedGifOf = (
   door: InboxSandboxDoor | undefined,
-  bytes: Uint8Array,
-  extension: string,
-  marks: readonly RecordingMark[],
-): Effect.Effect<Uint8Array | undefined> => {
-  if (door === undefined) return Effect.succeed(undefined);
+  options: Parameters<SessionMachine["renderRecordingGif"]>[0],
+) =>
+  renderedOr(
+    door,
+    async (sandbox) => {
+      const gif = await sandbox.renderRecordingGif?.(options);
 
-  return Effect.tryPromise(async () => {
-    const sandbox = await door();
-    const render = sandbox.renderRecordingGif;
-
-    if (render === undefined) return undefined;
-    const gif = await render({ bytes, extension, marks });
-
-    return gif !== null && gif.byteLength > 0 ? gif : undefined;
-  }).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning(
-        "A pull request recording's animated GIF was not rendered; using fallback.",
-      ),
-    ),
-    Effect.catch(() => Effect.succeed(undefined)),
+      return gif && gif.byteLength > 0 ? gif : undefined;
+    },
+    "A pull request recording's animated GIF was not rendered; using fallback.",
   );
-};
 
 const renderedComparisonOf = (
   door: InboxSandboxDoor | undefined,
-  options: {
-    readonly beforeBytes: Uint8Array;
-    readonly beforeExtension: string;
-    readonly beforeMarks: readonly RecordingMark[];
-    readonly afterBytes: Uint8Array;
-    readonly afterExtension: string;
-    readonly afterMarks: readonly RecordingMark[];
-    readonly beforeLabel?: string | undefined;
-    readonly afterLabel?: string | undefined;
-  },
-): Effect.Effect<RenderedComparison | undefined> => {
-  if (door === undefined) return Effect.succeed(undefined);
+  options: Parameters<SessionMachine["renderComparison"]>[0],
+) =>
+  renderedOr(
+    door,
+    async (sandbox) => {
+      const rendered = await sandbox.renderComparison?.(options);
 
-  return Effect.tryPromise(async () => {
-    const sandbox = await door();
-    const render = sandbox.renderComparison;
-
-    if (render === undefined) return undefined;
-    const rendered = await render(options);
-
-    return rendered !== null && rendered.video.byteLength > 0 ? rendered : undefined;
-  }).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning("A pull request comparison recording was not rendered; using fallback."),
-    ),
-    Effect.catch(() => Effect.succeed(undefined)),
+      return rendered && rendered.video.byteLength > 0 ? rendered : undefined;
+    },
+    "A pull request comparison recording was not rendered; using fallback.",
   );
-};
+
+const postedBytes = (posted: PostableMedia) =>
+  attachmentBytes({ kind: ATTACHMENT_BODY.STORED, blobKey: posted.blobKey });
 
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
   reader: { readonly userId: string; readonly organizationId: string },
@@ -452,17 +460,17 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const shown = yield* readShownWorkspacePicture(reader, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone, marks, shownBy, messageId } = shown.value;
+    const { contentType, stored, marks, shownBy, messageId } = shown.value;
     const place = { shownBy, messageId };
-    const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
-    const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
+    const posted = postableMedia(contentType, stored);
+    const type = posted.contentType;
 
     if (isAudioType(type)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.id}`);
-    const bytes = yield* attachmentBytes(recording ? phone : body);
+    const bytes = yield* postedBytes(posted);
 
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
     const extension = MEDIA_EXTENSION[type];
-    const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
+    const isVideo = isVideoType(type);
 
     if (each.before_id !== undefined && !isVideo) {
       return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.id}`);
@@ -474,26 +482,16 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       if (Option.isNone(shownBefore))
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
 
-      const beforeRec =
-        shownBefore.value.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
-        shownBefore.value.phone !== undefined;
-
-      const beforeType: ConversationMediaType = beforeRec
-        ? CONVERSATION_MEDIA_TYPE.MP4
-        : shownBefore.value.contentType;
+      const beforePosted = postableMedia(shownBefore.value.contentType, shownBefore.value.stored);
+      const beforeType = beforePosted.contentType;
 
       if (isAudioType(beforeType)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.before_id}`);
 
-      if (
-        beforeType !== CONVERSATION_MEDIA_TYPE.MP4 &&
-        beforeType !== CONVERSATION_MEDIA_TYPE.WEBM
-      ) {
+      if (!isVideoType(beforeType)) {
         return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.before_id}`);
       }
 
-      const beforeBytes = yield* attachmentBytes(
-        beforeRec ? shownBefore.value.phone : shownBefore.value.body,
-      );
+      const beforeBytes = yield* postedBytes(beforePosted);
 
       if (Option.isNone(beforeBytes)) {
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
@@ -520,46 +518,24 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
       if (rendered !== undefined) {
         const { video, preview } = rendered;
-        const slug = slugOf(each.caption);
-        const named = `${index + 1}-${slug}`;
-        const videoHash = sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
-        const previewHash =
-          preview === undefined
-            ? undefined
-            : sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
 
         files.push({
-          bytes: video,
-          contentType: CONVERSATION_MEDIA_TYPE.MP4,
-          name: `${named}-${videoHash}.mp4`,
-          blobName: `${slug}.${videoHash}.mp4`,
+          ...postedMedia(index, each.caption, video, CONVERSATION_MEDIA_TYPE.MP4, "mp4"),
           drawn: DRAWN.RECORDING,
           caption: each.caption,
           place,
           marks,
           comparison,
           preview:
-            preview === undefined || previewHash === undefined
+            preview === undefined
               ? undefined
-              : {
-                  bytes: preview,
-                  contentType: GIF_MEDIA_TYPE,
-                  name: `${named}-${previewHash}.gif`,
-                  blobName: `${slug}.${previewHash}.gif`,
-                },
+              : postedMedia(index, each.caption, preview, GIF_MEDIA_TYPE, "gif"),
         });
         continue;
       }
 
-      const fallbackSlug = slugOf(each.caption);
-      const fallbackHash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
       files.push({
-        bytes: bytes.value,
-        contentType: type,
-        name: `${index + 1}-${fallbackSlug}-${fallbackHash}.${extension}`,
-        blobName: `${fallbackSlug}.${fallbackHash}.${extension}`,
+        ...postedMedia(index, each.caption, bytes.value, type, extension),
         drawn: DRAWN.RECORDING,
         caption: each.caption,
         place,
@@ -570,17 +546,15 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     }
 
     if (isVideo) {
-      const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);
+      const gif = yield* renderedGifOf(sandbox, {
+        bytes: bytes.value,
+        extension,
+        marks: marks ?? [],
+      });
 
       if (gif !== undefined) {
-        const slug = slugOf(each.caption);
-        const hash = sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
         files.push({
-          bytes: gif,
-          contentType: GIF_MEDIA_TYPE,
-          name: `${index + 1}-${slug}-${hash}.gif`,
-          blobName: `${slug}.${hash}.gif`,
+          ...postedMedia(index, each.caption, gif, GIF_MEDIA_TYPE, "gif"),
           drawn: DRAWN.RECORDING_GIF,
           caption: each.caption,
           place,
@@ -590,14 +564,8 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       }
     }
 
-    const slug = slugOf(each.caption);
-    const hash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
     files.push({
-      bytes: bytes.value,
-      contentType: type,
-      name: `${index + 1}-${slug}-${hash}.${extension}`,
-      blobName: `${slug}.${hash}.${extension}`,
+      ...postedMedia(index, each.caption, bytes.value, type, extension),
       drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
       place,
@@ -855,14 +823,16 @@ const writeDescription = /* @__PURE__ */ Effect.fn("web/evidenceDescription")(fu
 
 const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   input: EvidenceInput,
-  extra: AgentRepositoryEntry | undefined,
   sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
-  const minted = yield* Effect.result(agentRepositoryToken(target, agent, extra?.repository));
+  const minted = yield* Effect.result(agentRepositoryToken(target, agent, input.repository));
 
-  if (Result.isFailure(minted)) return evidenceRejected(`Not written: ${minted.failure.reason}`);
+  if (Result.isFailure(minted)) {
+    return evidenceRejected(`Not written: ${unreachedWords(minted.failure, input.repository)}`);
+  }
+
   const { bearer, fullName } = minted.success;
   const read = yield* Effect.result(readPullRequest(bearer, fullName, input.number));
 
@@ -870,18 +840,30 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Option.isNone(read.success)) return evidenceRejected(EVIDENCE_WORDS.NO_PULL_REQUEST);
 
+  const db = yield* memberDb(target.userId);
+
   const linked = yield* Effect.result(
     Effect.tapError(
       agent.taskId === null
-        ? readAgentPullRequests(target.userId, agent.id)
-        : readTaskPullRequests(target.userId, agent.taskId),
+        ? readAgentPullRequests(db, agent.id)
+        : readTaskPullRequests(db, agent.taskId),
       logStoreFailure,
     ),
   );
 
   if (Result.isFailure(linked)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
 
-  const branch = extra === undefined ? agent.branch : extra.headBranch;
+  const repositories = yield* Effect.result(
+    Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
+  );
+
+  if (Result.isFailure(repositories)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
+
+  const branch = ownRepository(agent, input.repository, fullName)
+    ? agent.branch
+    : (repositories.success.find((each) => sameRepository(each.repository, fullName))?.headBranch ??
+      null);
+
   const asked = { fullName, number: input.number };
 
   if (!isOwnPullRequest(read.success.value, asked, branch, linked.success)) {
@@ -961,7 +943,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRequestEvidence")(
   function* (
     target: ConversationTarget,
-    agent: WithRepository<Agent>,
+    agent: Agent,
     input: UnparsedWireValue,
     sandbox?: InboxSandboxDoor,
   ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
@@ -972,19 +954,6 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
 
     if (closing !== undefined) return evidenceRejected(closing);
 
-    const repositories = yield* Effect.result(
-      Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
-    );
-
-    if (Result.isFailure(repositories)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
-    const chosen = chosenExtra(read.success.repository, repositories.success);
-
-    if (Result.isFailure(chosen)) {
-      return evidenceRejected(
-        `Not written: name the repository as one you work in: ${listedRepositories(repositories.success)}.`,
-      );
-    }
-
-    return yield* writeEvidence(target, agent, read.success, chosen.success, sandbox);
+    return yield* writeEvidence(target, agent, read.success, sandbox);
   },
 );

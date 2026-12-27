@@ -1,3 +1,4 @@
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -9,6 +10,7 @@ import {
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const SENT_AT = Date.UTC(2026, 11, 11, 17, 0);
 
@@ -26,7 +28,7 @@ function MessageQuotes(): React.JSX.Element {
             <MessageQuoteCard
               face={<Avatar name="Max Beato" size={AVATAR_SIZE.CARD} />}
               name="Max Beato"
-              at={SENT_AT}
+              time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
               source="Chat with Website Manager"
               words={SHORT}
               onOpen={() => undefined}
@@ -36,7 +38,7 @@ function MessageQuotes(): React.JSX.Element {
             <MessageQuoteCard
               face={<Avatar name="Website Manager" size={AVATAR_SIZE.CARD} />}
               name="Website Manager"
-              at={SENT_AT}
+              time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
               source="Thread: Switch production domains"
               words={LONG}
               onOpen={() => undefined}

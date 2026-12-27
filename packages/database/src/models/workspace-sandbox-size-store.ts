@@ -3,6 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
 import { workspaceSandboxSize as size } from "../schemas/workspace-sandbox-size.js";
 
 type SizeEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -65,9 +66,9 @@ export function workspaceSandboxVcpusOf(
 }
 
 export function setWorkspaceSandboxVcpus(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   vcpus: SandboxVcpus,
   now: Date,
 ): SizeEffect<void> {
-  return upsertVcpus({ organizationId, vcpus, now });
+  return upsertVcpus({ organizationId: db.workspace.id, vcpus, now });
 }

@@ -1,7 +1,11 @@
-import { optionalReadingUnknown } from "@repo/wire";
+import type { managerChatReadingQuerySchema } from "@repo/wire/messages";
 import { Schema as EffectSchema, Option } from "effect";
-import { inboxReadAskSchema } from "./inbox-wire.js";
-import { countedNumber } from "./service-wire.js";
+
+export {
+  type ManagerChatReadingAnswer,
+  type ManagerChatReadingMessage,
+  managerChatReadingAnswerSchema,
+} from "@repo/wire/messages";
 
 export const MANAGER_CHAT_READING_BOUNDS = {
   DEFAULT_LIMIT: 20,
@@ -23,50 +27,6 @@ export const managerChatReadingIdSchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(MANAGER_CHAT_READING_BOUNDS.MAX_ID_CHARS),
 );
-
-export const managerChatReadingQuerySchema = EffectSchema.Struct({
-  threadRoot: EffectSchema.optionalKey(EffectSchema.String),
-  cursor: EffectSchema.optionalKey(EffectSchema.String),
-  limit: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-const managerChatReadingAskSchema = EffectSchema.Struct({
-  threadId: EffectSchema.String,
-  open: EffectSchema.Boolean,
-  askId: EffectSchema.optionalKey(EffectSchema.String),
-  waitsOnYou: EffectSchema.optionalKey(EffectSchema.Boolean),
-  waitsOn: EffectSchema.optionalKey(EffectSchema.String),
-  ask: optionalReadingUnknown(inboxReadAskSchema),
-  answer: EffectSchema.optionalKey(EffectSchema.String),
-  answeredBy: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-const managerChatReadingMessageSchema = EffectSchema.Struct({
-  id: EffectSchema.String,
-  fromManager: EffectSchema.Boolean,
-  from: EffectSchema.String,
-  fromUserId: EffectSchema.optionalKey(EffectSchema.String),
-  text: EffectSchema.String,
-  at: EffectSchema.String,
-  editedAt: EffectSchema.optionalKey(EffectSchema.String),
-  threadRoot: EffectSchema.optionalKey(EffectSchema.String),
-  replyCount: EffectSchema.optionalKey(countedNumber),
-  latestReplyAt: EffectSchema.optionalKey(EffectSchema.String),
-  files: EffectSchema.optionalKey(countedNumber),
-  answer: EffectSchema.optionalKey(EffectSchema.String),
-  ask: EffectSchema.optionalKey(managerChatReadingAskSchema),
-});
-
-export type ManagerChatReadingMessage = typeof managerChatReadingMessageSchema.Type;
-
-export const managerChatReadingAnswerSchema = EffectSchema.Struct({
-  agentId: EffectSchema.String,
-  root: EffectSchema.optionalKey(managerChatReadingMessageSchema),
-  messages: EffectSchema.Array(managerChatReadingMessageSchema),
-  nextCursor: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type ManagerChatReadingAnswer = typeof managerChatReadingAnswerSchema.Type;
 
 export interface ManagerChatReadingAsked {
   readonly threadRoot?: string;

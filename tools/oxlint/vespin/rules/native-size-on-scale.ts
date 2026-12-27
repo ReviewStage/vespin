@@ -1,7 +1,7 @@
 import type { ESTree, Scope, Variable } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { attributeName, calleeName } from "../shared/jsx.ts";
+import { attributeName, calleeName, keyName } from "../shared/jsx.ts";
 import {
   isNativeStyleSource,
   SIZE_CALLS,
@@ -27,14 +27,6 @@ function unwrapped(node: ESTree.Node): ESTree.Node {
     return unwrapped(node.expression);
   }
   return node;
-}
-
-function keyName(property: Pick<ESTree.ObjectProperty, "computed" | "key">): string | undefined {
-  if (property.computed) return undefined;
-  if (property.key.type === "Identifier") return property.key.name;
-  return property.key.type === "Literal" && typeof property.key.value === "string"
-    ? property.key.value
-    : undefined;
 }
 
 function propertyOf(object: ESTree.Node, name: string): ESTree.Node | undefined {

@@ -13,6 +13,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   type AgentChangesPeople,
+  type AgentCredentialSource,
   type AgentPullRequest,
   type AgentRunsOnRequest,
   type AgentSummary,
@@ -39,6 +40,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { listenToGroups, type RowHeard, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { STATUS_TONE } from "@repo/ui";
@@ -54,7 +56,7 @@ import {
 } from "@tanstack/react-query";
 import { Duration, Effect } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useOfferedModels } from "../account-choices.js";
+import { useOfferedModels, useOfferedModelsQuery } from "../account-choices.js";
 import {
   type ActedResult,
   type ActResult,
@@ -74,7 +76,7 @@ import {
   useNewAgentDraft,
 } from "../composer-drafts.js";
 import type { ShownFailure } from "../failure-report.js";
-import { modelsRetryMutation } from "../live-reads.js";
+import { retryLiveRead } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import type { RenameTerms } from "../rename-write.js";
@@ -93,7 +95,6 @@ import {
   pressRows,
   ROW_WRITE,
   type RowDoors,
-  TOAST_ONLY_UNDO,
   toastOnlyUndo,
   withdrawUndo,
 } from "../undo-stack.js";
@@ -114,7 +115,8 @@ import {
   agentPageQueryOptions,
   repositorySkillsQueryOptions,
 } from "./agent-reads.js";
-import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
+import type { HeldStart } from "./manager-agent-start.js";
+import { type BoxHeld, type HeldUpdate, heldUpdateOver, joinedAhead } from "./refused-send.js";
 import { keptSkills } from "./repository-skills.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
@@ -660,6 +662,32 @@ export interface HeldPeople {
   readonly people: AgentChangesPeople;
 }
 
+interface DraftAgentStart {
+  readonly draftId: string;
+  readonly choice: ModelChoice | undefined;
+  readonly disabledServers?: readonly string[] | undefined;
+  readonly runsOn?: AgentRunsOnRequest | undefined;
+  readonly permissionMode?: AgentPermissionMode | undefined;
+}
+
+/** @public */
+export interface PromptAgentStart extends DraftAgentStart {
+  readonly prompt: string;
+  readonly attachments: readonly MessageAttachment[];
+}
+
+/** @public */
+export interface BlankAgentStart extends DraftAgentStart {
+  readonly call: CallWhenStarted;
+}
+
+/** @public */
+export interface ForkAgentStart extends DraftAgentStart {
+  readonly fork: AgentFork;
+  readonly words: string;
+  readonly attachments: readonly MessageAttachment[];
+}
+
 export interface AgentsControl {
   me: string | undefined;
   agents: readonly AgentSummary[] | undefined;
@@ -687,36 +715,11 @@ export interface AgentsControl {
     >,
   ) => void;
   onHandDraft: (taskId: string, handed: HandedDraft) => void;
-  onTaskStarted: (taskId: string, agent: AgentSummary) => void;
   onDraftHeld: HeldUpdate;
   onDiscardDraft: (draftId: string) => void;
-  startPrompt: (
-    draftId: string,
-    prompt: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ) => Promise<StartFailure | undefined>;
-  startBlank: (
-    draftId: string,
-    choice: ModelChoice | undefined,
-    disabledServers: readonly string[] | undefined,
-    runsOn: AgentRunsOnRequest | undefined,
-    permissionMode: AgentPermissionMode | undefined,
-    call: CallWhenStarted,
-  ) => Promise<StartFailure | undefined>;
-  startFork: (
-    draftId: string,
-    fork: AgentFork,
-    words: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ) => Promise<StartFailure | undefined>;
+  startPrompt: (start: PromptAgentStart) => Promise<StartFailure | undefined>;
+  startBlank: (start: BlankAgentStart) => Promise<StartFailure | undefined>;
+  startFork: (start: ForkAgentStart) => Promise<StartFailure | undefined>;
   continueAgent: AgentContinuer | undefined;
   start: {
     available: boolean;
@@ -735,6 +738,10 @@ export interface AgentsControl {
   onPermissionMode: PermissionModeWriter;
   onFace: (agentId: string, face: ManagerFace) => Promise<AgentActAnswer>;
   onInstructions: (agentId: string, instructions: string) => Promise<AgentActAnswer>;
+  onCredentialSource: (
+    agentId: string,
+    credentialSource: AgentCredentialSource,
+  ) => Promise<AgentActAnswer>;
   onAnswerApproval: ApprovalAnswerWriter;
   onOpenIntegrations: () => void;
   onOpenApiKeys: (provider: ModelProvider | undefined) => void;
@@ -825,7 +832,7 @@ function runsOnOf(runsOn: AgentRunsOnRequest | undefined): {
   return runsOn === undefined ? {} : { runsOn };
 }
 
-const NOTHING_CARRIED: Pick<Draft, "text" | "attachments"> = { text: "", attachments: [] };
+const NOTHING_CARRIED: BoxHeld = { text: "", attachments: [] };
 
 /** @public */
 export interface StartingAgent {
@@ -894,7 +901,6 @@ function holdsWords(draft: AgentDraft, words: ClosedDraft["words"]): boolean {
 
 const DRAFT_CLOSING = {
   words: DRAFT_CLOSED,
-  unmasked: () => true,
   act: ({ letGo }, { choices }) => letGo(choices.id),
   undo: ({ restore }, closed) => restore(closed),
   holds: ({ taskId, draft }, { on, choices }) => on === taskId && draft?.id !== choices.id,
@@ -1011,8 +1017,8 @@ export function useAgents(input: {
 
   const { mutateAsync: sendFace } = useMutationCalls(actMutation(ACT_KIND.AGENTS_FACE));
 
-  const { mutateAsync: sendInstructions } = useMutationCalls(
-    actMutation(ACT_KIND.AGENTS_INSTRUCTIONS),
+  const { mutateAsync: sendManagerChange } = useMutationCalls(
+    actMutation(ACT_KIND.AGENTS_MANAGER_CHANGE),
   );
 
   const { mutateAsync: sendApprovalAnswer } = useMutationCalls(
@@ -1031,7 +1037,12 @@ export function useAgents(input: {
 
   const archiving = useIsMutating({ mutationKey: [ROW_WRITE.AGENT_ARCHIVE.kind] }) > 0;
   const mintKey = input.mintKey ?? (() => crypto.randomUUID());
-  const offered = useOfferedModels();
+  const { held: offered } = useOfferedModels();
+  const modelsQuery = useOfferedModelsQuery();
+  const modelsAsked = useRef(modelsQuery);
+  modelsAsked.current = modelsQuery;
+  const offeredModels = heldValue(offered);
+  const offeredFailed = offered.standing === HELD_STANDING.NEVER_FAILED;
 
   const [modelsRead, setModelsRead] = useState<ModelsRead>({
     state: MODELS_READ.UNREAD,
@@ -1050,6 +1061,7 @@ export function useAgents(input: {
   );
 
   const pending = useRef<PendingStart | undefined>(undefined);
+  const heldBlank = useRef<HeldStart | undefined>(undefined);
 
   const [pressed, setPressed] = useState<{ taskId: string; starting: StartingAgent } | undefined>(
     undefined,
@@ -1061,7 +1073,6 @@ export function useAgents(input: {
   const failed = useCallback(
     (words: string, failure: ShownFailure) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.DANGER,
         failure,
@@ -1072,7 +1083,6 @@ export function useAgents(input: {
   const limitReached = useCallback(
     (words: string) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.ATTENTION,
         glyph: GLYPH.TIME,
@@ -1087,7 +1097,13 @@ export function useAgents(input: {
   const held = taskId !== undefined && started?.taskId === taskId ? seed : undefined;
   const collections = useTaskListCollections();
   const places = useAgentPlaces(collections, taskId);
-  const standing = useStanding<AgentPlace>(taskId, input.agentsFollowed ? places : undefined, held);
+  const listed = input.agentsFollowed ? places : undefined;
+
+  if (started !== undefined && listed?.some((agent) => agent.id === started.agent.id) === true) {
+    setStarted(undefined);
+  }
+
+  const standing = useStanding<AgentPlace>(taskId, listed, held);
 
   const pullRequestNow = useCallback(
     (agentId: string) => collections.agentPullRequests.get(agentId)?.pullRequest,
@@ -1152,7 +1168,6 @@ export function useAgents(input: {
   }, []);
 
   const [modelsLanded, setModelsLanded] = useState(0);
-  const { mutateAsync: retryModels } = useMutationCalls(modelsRetryMutation());
   const stopModelsRead = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => () => stopModelsRead.current?.(), []);
@@ -1167,7 +1182,7 @@ export function useAgents(input: {
       Effect.all(
         [
           Effect.promise(() =>
-            retryModels().then(
+            retryLiveRead(modelsAsked.current).then(
               () => true,
               () => false,
             ),
@@ -1187,14 +1202,14 @@ export function useAgents(input: {
         { concurrency: "unbounded", discard: true },
       ),
     );
-  }, [retryModels, settleModels]);
+  }, [settleModels]);
 
   useEffect(() => {
     if (modelsLanded === 0) return;
 
-    if (offered.data !== undefined) settleModels(modelsLanded, MODELS_READ.READ);
-    else if (offered.isError) settleModels(modelsLanded, MODELS_READ.FAILED);
-  }, [modelsLanded, offered.data, offered.isError, settleModels]);
+    if (offeredModels !== undefined) settleModels(modelsLanded, MODELS_READ.READ);
+    else if (offeredFailed) settleModels(modelsLanded, MODELS_READ.FAILED);
+  }, [modelsLanded, offeredModels, offeredFailed, settleModels]);
 
   const askStart = (
     on: string,
@@ -1205,8 +1220,9 @@ export function useAgents(input: {
     return sendStart({ ...where, ...asked }).catch(agentUnreached);
   };
 
-  const landed = (on: string, agent: Pick<AgentSummary, "id">) => {
+  const landed = (on: string, agent: AgentSummary) => {
     if (latest.current.taskId !== on) return;
+    setStarted({ taskId: on, agent });
     latest.current.onStarted(agent.id);
   };
 
@@ -1347,17 +1363,21 @@ export function useAgents(input: {
     on: string,
     id: string,
     fork: AgentFork | undefined,
-    carried: Pick<Draft, "text" | "attachments"> = NOTHING_CARRIED,
+    carried: BoxHeld = NOTHING_CARRIED,
   ) => {
-    const text = [draft?.prompt ?? "", carried.text].filter((each) => each !== "").join("\n\n");
-    const attachments = [...(draft?.attachments ?? []), ...carried.attachments];
+    const standing =
+      draft === undefined
+        ? NOTHING_CARRIED
+        : { text: draft.prompt, attachments: draft.attachments };
+
+    const moved = joinedAhead(standing, carried);
 
     if (draft !== undefined) {
       const was = draft.id;
       writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === was);
     }
 
-    writer.update(wordsPlace(on, id, fork), (kept) => ({ ...kept, text, attachments }));
+    writer.update(wordsPlace(on, id, fork), (kept) => ({ ...kept, ...moved }));
   };
 
   const onForkDraft = (fork: AgentFork): string => {
@@ -1465,10 +1485,6 @@ export function useAgents(input: {
     });
   };
 
-  const onTaskStarted = (on: string, agent: AgentSummary) => {
-    setStarted({ taskId: on, agent });
-  };
-
   const onDraftHeld = heldUpdateOver(writeWords);
 
   const onDiscardDraft = (draftId: string) => {
@@ -1525,15 +1541,21 @@ export function useAgents(input: {
   const draftDoors = useRef<DraftDoors>({ taskId, draft, letGo, restore: restoreDraft });
   draftDoors.current = { taskId, draft, letGo, restore: restoreDraft };
 
-  const startPrompt = async (
-    draftId: string,
-    prompt: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ): Promise<StartFailure | undefined> => {
+  const landDraft = (on: string, draftId: string, agent: AgentSummary) => {
+    dropHeld(on, draftId);
+    writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
+    landed(on, agent);
+  };
+
+  const startPrompt = async ({
+    draftId,
+    prompt,
+    choice,
+    attachments,
+    disabledServers,
+    runsOn,
+    permissionMode,
+  }: PromptAgentStart): Promise<StartFailure | undefined> => {
     if (taskId === undefined) return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
 
     const answer = await askStart(taskId, {
@@ -1547,35 +1569,47 @@ export function useAgents(input: {
     });
 
     if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
-    dropHeld(taskId, draftId);
-    writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
-    landed(taskId, answer.agent);
+    landDraft(taskId, draftId, answer.agent);
 
     return undefined;
   };
 
-  const startBlank = async (
-    draftId: string,
-    choice: ModelChoice | undefined,
-    disabledServers: readonly string[] | undefined,
-    runsOn: AgentRunsOnRequest | undefined,
-    permissionMode: AgentPermissionMode | undefined,
-    call: CallWhenStarted,
-  ): Promise<StartFailure | undefined> => {
+  const startBlank = async ({
+    draftId,
+    choice,
+    disabledServers,
+    runsOn,
+    permissionMode,
+    call,
+  }: BlankAgentStart): Promise<StartFailure | undefined> => {
     if (taskId === undefined) {
       call(undefined);
 
       return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
     }
 
-    const answer = await askStart(taskId, {
-      idempotencyKey: crypto.randomUUID(),
+    const request = {
       blank: true,
       ...serversOf(disabledServers),
       ...(choice === undefined ? undefined : choiceRequest(choice)),
       ...runsOnOf(runsOn),
       ...pickedModeOf(permissionMode),
-    });
+    };
+
+    const sentRequest = JSON.stringify({ taskId, draftId, request });
+
+    const held =
+      heldBlank.current?.sentRequest === sentRequest
+        ? heldBlank.current
+        : { sentRequest, key: mintKey() };
+
+    heldBlank.current = held;
+
+    const answer = await askStart(taskId, { idempotencyKey: held.key, ...request });
+
+    const unanswered = "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
+
+    if (!unanswered && heldBlank.current === held) heldBlank.current = undefined;
 
     if ("failure" in answer) {
       call(undefined);
@@ -1583,43 +1617,19 @@ export function useAgents(input: {
       return { ...startRefusalNote(answer, taskId), cause: answer };
     }
 
-    dropHeld(taskId, draftId);
-    writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
-    landed(taskId, answer.agent);
+    landDraft(taskId, draftId, answer.agent);
     call({ agentId: answer.agent.id, taskId });
 
     return undefined;
   };
 
-  const startFork = async (
-    draftId: string,
-    fork: AgentFork,
-    words: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ): Promise<StartFailure | undefined> => {
+  const startFork = async (start: ForkAgentStart): Promise<StartFailure | undefined> => {
     if (taskId === undefined) return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
 
-    const asked = forkStart({
-      draftId,
-      fork,
-      words,
-      attachments,
-      choice,
-      disabledServers,
-      runsOn,
-      permissionMode,
-    });
+    const answer = await askStart(taskId, forkStart(start));
 
-    const answer = await askStart(taskId, asked);
-
-    if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
-    dropHeld(taskId, draftId);
-    writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);
-    landed(taskId, answer.agent);
+    if ("failure" in answer) return startRefusalOf(answer, taskId, start.attachments);
+    landDraft(taskId, start.draftId, answer.agent);
 
     return undefined;
   };
@@ -1639,7 +1649,6 @@ export function useAgents(input: {
 
     if (agentAtWork(answer.agent.status)) {
       toast({
-        replayUnmasked: true,
         words: STOP_NOTHING_YET,
         tone: STATUS_TONE.ATTENTION,
       });
@@ -1718,8 +1727,14 @@ export function useAgents(input: {
 
   const onInstructions = useCallback(
     (agentId: string, instructions: string) =>
-      sendInstructions({ agentId, instructions }).catch(agentUnreached),
-    [sendInstructions],
+      sendManagerChange({ agentId, instructions }).catch(agentUnreached),
+    [sendManagerChange],
+  );
+
+  const onCredentialSource = useCallback(
+    (agentId: string, credentialSource: AgentCredentialSource) =>
+      sendManagerChange({ agentId, credentialSource }).catch(agentUnreached),
+    [sendManagerChange],
   );
 
   const onAnswerApproval = useCallback<ApprovalAnswerWriter>(
@@ -1827,7 +1842,7 @@ export function useAgents(input: {
 
     const said =
       asked || !drawn
-        ? toastOnlyUndo(TOAST_ONLY_UNDO.AGENT_ARCHIVE, done, unarchive)
+        ? toastOnlyUndo(done, unarchive)
         : pressed.keep(done, (id) => kept.includes(id));
 
     const one = kept.length === 1 ? listedNow().find((agent) => agent.id === kept[0]) : undefined;
@@ -1959,17 +1974,16 @@ export function useAgents(input: {
     onDropFork,
     onDraftChange,
     onHandDraft,
-    onTaskStarted,
     onDraftHeld,
     onDiscardDraft,
     startPrompt: steadyStartPrompt,
     startFork: steadyStartFork,
     startBlank: steadyStartBlank,
     onRetryList,
-    models: offered.data?.models,
-    modelsFailed: offered.isError || modelsRead.state === MODELS_READ.FAILED,
-    macs: offered.data === undefined ? undefined : (offered.data.macs ?? []),
-    teammateMacs: offered.data?.teammateMacs,
+    models: offeredModels?.models,
+    modelsFailed: offeredFailed || modelsRead.state === MODELS_READ.FAILED,
+    macs: offeredModels === undefined ? undefined : (offeredModels.macs ?? []),
+    teammateMacs: offeredModels?.teammateMacs,
     readModels,
     continueAgent: taskId === undefined ? undefined : steadyContinueAgent,
     start: {
@@ -1989,6 +2003,7 @@ export function useAgents(input: {
     onPermissionMode,
     onFace,
     onInstructions,
+    onCredentialSource,
     onAnswerApproval,
     onOpenIntegrations: () => latest.current.onOpenIntegrations(),
     me: input.me,

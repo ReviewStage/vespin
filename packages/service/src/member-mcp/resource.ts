@@ -1,4 +1,3 @@
-import type { OAuthResourceInput } from "@better-auth/oauth-provider";
 import { MCP_ACCESS_TOKEN_MINUTES } from "@repo/features/mcp-client-wire";
 import { MCP_SERVER_PATH } from "@repo/features/mcp-connect";
 import { OAUTH_SCOPE } from "@repo/features/oauth-consent";
@@ -20,16 +19,6 @@ export function memberMcpResourceUrl(baseURL: string): string {
   return `${baseURL}${MEMBER_MCP_PATH}`;
 }
 
-function memberMcpResource(baseURL: string): OAuthResourceInput {
-  return {
-    identifier: memberMcpResourceUrl(baseURL),
-    name: `${PRODUCT_NAME} MCP`,
-    accessTokenTtl: MEMBER_MCP_TOKEN_TTL.ACCESS,
-    refreshTokenTtl: MEMBER_MCP_TOKEN_TTL.REFRESH,
-    allowedScopes: Object.values(MEMBER_MCP_SCOPE),
-  };
-}
-
 export interface OAuthResourceRecord {
   readonly id: string;
   readonly identifier: string;
@@ -45,12 +34,12 @@ export interface OAuthResourceRecord {
 }
 
 export function oauthResourceRecord(baseURL: string, now: Date): OAuthResourceRecord {
-  const resource = memberMcpResource(baseURL);
+  const identifier = memberMcpResourceUrl(baseURL);
 
   return {
-    id: resource.identifier,
-    identifier: resource.identifier,
-    name: resource.name ?? resource.identifier,
+    id: identifier,
+    identifier,
+    name: `${PRODUCT_NAME} MCP`,
     accessTokenTtl: MEMBER_MCP_TOKEN_TTL.ACCESS,
     refreshTokenTtl: MEMBER_MCP_TOKEN_TTL.REFRESH,
     allowedScopes: Object.values(MEMBER_MCP_SCOPE),

@@ -15,7 +15,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
+import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
@@ -36,6 +36,7 @@ import {
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SecretField,
+  Select,
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsSection,
@@ -49,12 +50,13 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { copyThroughShell } from "../copy-feedback.js";
 import { customMcpServersQuery } from "../custom-mcp-reads.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, failureShown, refusedShown } from "../failure-report.js";
@@ -88,7 +90,7 @@ import {
 } from "./custom-mcp-form.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { Picker } from "./picker-row.js";
+import { FIELD_WIDTH } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const SAVE_CHORD: ShortcutChord = { key: SHORTCUT_KEY.ENTER };
@@ -118,7 +120,7 @@ function FormRefusal({ words }: { words: string }): React.JSX.Element {
 
   return (
     <SettingsRowStateLine block state={SETTINGS_ROW_STATE.ATTENTION}>
-      <ReplayMask>{words}</ReplayMask>
+      <ReplayPrivate>{words}</ReplayPrivate>
     </SettingsRowStateLine>
   );
 }
@@ -149,7 +151,15 @@ interface Saving {
   readonly save: Save | undefined;
 }
 
-function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Saving {
+function inWorkspace(workspaceId: string | undefined) {
+  return workspaceId === undefined ? {} : { workspaceId };
+}
+
+function useSave(
+  form: CustomMcpForm,
+  edited: CustomMcpServer | undefined,
+  workspaceId: string | undefined,
+): Saving {
   const adding = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_ADD));
   const updating = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE));
   const busy = adding.isPending || updating.isPending;
@@ -159,7 +169,10 @@ function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Savi
 
     return {
       busy,
-      save: request && { auth: request.auth, send: () => adding.mutateAsync(request) },
+      save: request && {
+        auth: request.auth,
+        send: () => adding.mutateAsync({ ...request, ...inWorkspace(workspaceId) }),
+      },
     };
   }
 
@@ -167,11 +180,15 @@ function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Savi
 
   return {
     busy,
-    save: request && { auth: form.auth, send: () => updating.mutateAsync(request) },
+    save: request && {
+      auth: form.auth,
+      send: () => updating.mutateAsync({ ...request, ...inWorkspace(workspaceId) }),
+    },
   };
 }
 
 function McpServerDialog({
+  workspaceId,
   open,
   drafted,
   edited,
@@ -180,6 +197,7 @@ function McpServerDialog({
   onClose,
   onExited,
 }: {
+  workspaceId: string | undefined;
   open: boolean;
   drafted: CustomMcpServer | undefined;
   edited: CustomMcpServer | undefined;
@@ -199,7 +217,7 @@ function McpServerDialog({
 
   const nameField = useRef<HTMLInputElement | null>(null);
   const sending = useRef(false);
-  const { busy, save: ready } = useSave(form, edited);
+  const { busy, save: ready } = useSave(form, edited, workspaceId);
 
   const failure =
     edited === undefined
@@ -262,13 +280,11 @@ function McpServerDialog({
   const header = form.auth === CUSTOM_MCP_AUTH.HEADER;
   const oauth = form.auth === CUSTOM_MCP_AUTH.OAUTH;
   const clientRefused = refusal?.field === CUSTOM_MCP_FIELD.CLIENT_ID;
-  const auth = CUSTOM_MCP_AUTH_OPTIONS.find((option) => option.value === form.auth);
 
   return (
     <Dialog
       open={open}
       title={edited === undefined ? CUSTOM_MCP_WORDS.ADD : editTitle(edited.name)}
-      replayUnmasked
       titleReplayMasked={edited !== undefined}
       busy={busy}
       holding={formHeld(form, opened)}
@@ -284,7 +300,7 @@ function McpServerDialog({
             running: CUSTOM_MCP_WORDS.CONNECTING,
             busy,
             disabled: ready === undefined,
-            chord: SAVE_CHORD,
+            keys: shortcutKeys(SAVE_CHORD),
             onPress: save,
           }}
         />
@@ -323,6 +339,8 @@ function McpServerDialog({
               spellCheck={false}
               disabled={busy}
               placeholder={CUSTOM_MCP_WORDS.URL_PLACEHOLDER}
+              clearable
+              copy={copyThroughShell}
               onEnter={save}
               onChange={(url) => change({ url })}
             />
@@ -333,21 +351,15 @@ function McpServerDialog({
           error={fieldError(CUSTOM_MCP_FIELD.AUTH, refusal, undefined)}
         >
           {(field) => (
-            <Picker
-              label={CUSTOM_MCP_WORDS.AUTH}
-              describedBy={field["aria-describedby"]}
-              invalid={field["aria-invalid"]}
-              width={CHIP_WIDTH.FILL}
-              replayUnmasked
+            <Select
+              aria-label={CUSTOM_MCP_WORDS.AUTH}
+              aria-describedby={field["aria-describedby"]}
+              aria-invalid={field["aria-invalid"]}
+              className={FIELD_WIDTH[CHIP_WIDTH.FILL]}
               disabled={busy}
               value={form.auth}
-              valueLabel={auth?.label ?? form.auth}
-              rows={CUSTOM_MCP_AUTH_OPTIONS.map((option) => ({
-                id: option.value,
-                label: option.label,
-              }))}
-              noMatch=""
-              onPick={(id) => {
+              options={CUSTOM_MCP_AUTH_OPTIONS}
+              onChange={(id) => {
                 const picked = CUSTOM_MCP_AUTH_OPTIONS.find((option) => option.value === id);
 
                 if (picked !== undefined) change({ auth: picked.value satisfies CustomMcpAuth });
@@ -391,9 +403,7 @@ function McpServerDialog({
         ) : null}
         {oauth ? (
           <Disclosure open={advanced || clientRefused} onOpenChange={setAdvanced}>
-            <DisclosureSummary>
-              <ReplayUnmask>{CUSTOM_MCP_WORDS.ADVANCED}</ReplayUnmask>
-            </DisclosureSummary>
+            <DisclosureSummary>{CUSTOM_MCP_WORDS.ADVANCED}</DisclosureSummary>
             <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
               <Stack gap={GAP.FIELD}>
                 <FormField
@@ -452,7 +462,7 @@ interface SignIn {
   readonly error: ShownError | undefined;
 }
 
-function useSignIn(server: CustomMcpServer): SignIn {
+function useSignIn(server: CustomMcpServer, workspaceId: string | undefined): SignIn {
   const signing = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN));
   const [error, setError] = useState<ShownError | undefined>(undefined);
 
@@ -464,7 +474,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
 
   const signIn = () => {
     setError(undefined);
-    signing.mutateAsync({ name: server.name }).then(
+    signing.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then(
       (answer) => {
         if (!("failure" in answer) && answer.started) return;
 
@@ -495,7 +505,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
         busyLabel={CUSTOM_MCP_WORDS.SIGN_IN}
         onClick={signIn}
       >
-        <ReplayUnmask>{CUSTOM_MCP_WORDS.SIGN_IN}</ReplayUnmask>
+        {CUSTOM_MCP_WORDS.SIGN_IN}
       </Button>
     ),
     error: replayMaskedError(error),
@@ -514,7 +524,7 @@ function rowControl(
       return {
         control: (
           <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onSetUp}>
-            <ReplayUnmask>{CUSTOM_MCP_WORDS.SET_UP}</ReplayUnmask>
+            {CUSTOM_MCP_WORDS.SET_UP}
           </Button>
         ),
         error: undefined,
@@ -526,18 +536,20 @@ function rowControl(
 }
 
 function ServerRow({
+  workspaceId,
   server,
   onSetUp,
   onEdit,
   onRemoved,
 }: {
+  workspaceId: string | undefined;
   server: CustomMcpServer;
   onSetUp: (server: CustomMcpServer) => void;
   onEdit: (server: CustomMcpServer) => void;
   onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
   const removal = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE));
-  const signIn = useSignIn(server);
+  const signIn = useSignIn(server, workspaceId);
   const control = rowControl(server, signIn, () => onSetUp(server));
 
   const refused: ActionResult = {
@@ -547,7 +559,7 @@ function ServerRow({
 
   const confirmAct = useConfirmAct(removal, {
     send: () =>
-      removal.mutateAsync({ name: server.name }).then((answer) => {
+      removal.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then((answer) => {
         if (!("failure" in answer)) onRemoved(answer);
       }),
     answered: (answer: CustomMcpServersView): ActionResult =>
@@ -556,7 +568,6 @@ function ServerRow({
   });
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.CUSTOM_MCP_SERVER_REMOVE),
   );
@@ -588,11 +599,11 @@ function ServerRow({
               <EntityGlyph kind={ENTITY_KIND.SERVER} />
             </SettingsRowMark>
           ),
-          label: <ReplayMask>{server.name}</ReplayMask>,
+          label: <ReplayPrivate>{server.name}</ReplayPrivate>,
           description: (
             <>
-              <ReplayMask>{server.url}</ReplayMask>
-              <ReplayUnmask>{` · ${serverState(server)}`}</ReplayUnmask>
+              <ReplayPrivate>{server.url}</ReplayPrivate>
+              {` · ${serverState(server)}`}
             </>
           ),
           control: control.control,
@@ -605,7 +616,6 @@ function ServerRow({
         question={{
           ...removeQuestion(server.name),
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       />
@@ -618,9 +628,13 @@ interface Opening {
   readonly edited?: CustomMcpServer;
 }
 
-export function CustomMcpServersSection(): React.JSX.Element {
+export function CustomMcpServersSection({
+  workspaceId,
+}: {
+  workspaceId: string | undefined;
+}): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const query = customMcpServersQuery(accountId);
+  const query = customMcpServersQuery(accountId, workspaceId);
   const read = useQuery(query);
   const client = useQueryClient();
   const [shown, setShown] = useState(false);
@@ -659,7 +673,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
       empty={servers?.length === 0 ? CUSTOM_MCP_WORDS.NONE : undefined}
       action={
         <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.ADD />} onClick={() => open({})}>
-          <ReplayUnmask>{CUSTOM_MCP_WORDS.ADD}</ReplayUnmask>
+          {CUSTOM_MCP_WORDS.ADD}
         </Button>
       }
     >
@@ -674,6 +688,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
         servers.map((server) => (
           <ServerRow
             key={server.name}
+            workspaceId={workspaceId}
             server={server}
             onSetUp={(drafted) => open({ drafted })}
             onEdit={(edited) => open({ edited })}
@@ -683,6 +698,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
       )}
       {drawn ? (
         <McpServerDialog
+          workspaceId={workspaceId}
           key={(opening.edited ?? opening.drafted)?.name ?? ""}
           open={shown}
           drafted={opening.drafted}
@@ -693,7 +709,6 @@ export function CustomMcpServersSection(): React.JSX.Element {
             toast({
               words: CUSTOM_MCP_WORDS.NOT_OPENED,
               tone: STATUS_TONE.DANGER,
-              replayUnmasked: true,
               failure: {
                 surface:
                   opening.edited === undefined

@@ -80,8 +80,7 @@ export function useSetupAgentStart(workspaceId: string): SetupAgentStart {
           toast({
             words: AGENT_STARTED,
             tone: STATUS_TONE.COMPLETE,
-            replayUnmasked: true,
-            action: { label: OPEN_STARTED, replayUnmasked: true, onPress: open },
+            action: { label: OPEN_STARTED, onPress: open },
           });
         }
 
@@ -94,8 +93,7 @@ export function useSetupAgentStart(workspaceId: string): SetupAgentStart {
       toast({
         words: AGENT_NOT_STARTED,
         tone: STATUS_TONE.ATTENTION,
-        replayUnmasked: true,
-        action: { label: OPEN_STARTED, replayUnmasked: true, onPress: openTask },
+        action: { label: OPEN_STARTED, onPress: openTask },
       });
     },
     onError: (cause) =>

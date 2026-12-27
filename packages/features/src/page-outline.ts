@@ -69,10 +69,6 @@ export const pageOutlineAnswerSchema = EffectSchema.Union([
   }),
 ]);
 
-export function hasPageOutline(headings: readonly PageOutlineHeading[]): boolean {
-  return headings.length > 0;
-}
-
 export const PAGE_OUTLINE_SCRIPT = `(() => {
   "use strict";
   const TYPE = ${JSON.stringify(PAGE_OUTLINE_TYPE)};

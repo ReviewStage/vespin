@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -9,8 +10,7 @@ import { Clock, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { agentToolRejected, orStoreRefusal } from "./agent-tools.js";
 import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
-import { macConnectNeed } from "./machine-command.js";
-import { defaultMachinesOf, macConnectWords } from "./machine-routing.js";
+import { defaultMachinesOf, macConnectNeedOf, macConnectWords } from "./machine-routing.js";
 
 const MACHINE_KIND = {
   MAC: "mac",
@@ -43,7 +43,8 @@ export const LIST_MACHINES_TOOL = {
     "none, and those of followers of your task, or of you where you are a Manager, who let its " +
     "agents use theirs), by id, name, and owner, " +
     "with whether it is online, its command mode (never, ask, or always), and whether it lets " +
-    "agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as " +
+    "agents use its apps (on, off, or decided-on-the-mac). A member can change these in Settings " +
+    "at any time, so list again right before you ask one to change them. Pass a machine's id or name as " +
     "`machine` to those tools to run there, as their `machine` says. Where your task's assignee or starter has no Mac connected at " +
     "all, connectMac names them and says what they need; carry on with what you can do " +
     "without their Mac.",
@@ -64,7 +65,7 @@ function computerUseOf(switched: boolean | null) {
 
 const runsOnOf = (userId: string) =>
   Effect.gen(function* () {
-    const devices = yield* devicesSeenSince(userId, new Date(0));
+    const devices = yield* devicesSeenSince(yield* memberDb(userId), new Date(0));
     const now = yield* Clock.currentTimeMillis;
 
     return [
@@ -121,7 +122,7 @@ export function runAgentListMachines(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const need = yield* macConnectNeed(target);
+      const need = yield* macConnectNeedOf(target);
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,

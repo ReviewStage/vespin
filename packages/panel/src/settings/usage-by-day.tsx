@@ -1,6 +1,6 @@
 import type { BillingDailyUsageAnswer } from "@repo/features/billing-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
-import { formatMonth } from "@repo/features/time-format";
+import { formatMonth, formatTooltipDay } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import {
   GAP,
@@ -18,7 +18,7 @@ import {
 } from "@repo/ui";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { barTopRadius } from "../admin/charts/bar-radius.js";
 import { ChartEmpty, PlotBox, SeriesLegend } from "../admin/charts/chart-frame.js";
@@ -144,7 +144,6 @@ function MonthSelectRow({
   return (
     <SelectRow
       label={WORDS.MONTH}
-      labelReplayUnmasked
       value={month}
       options={months.map((each) => ({ value: each, label: formatMonth(each) }))}
       parse={(raw) => months.find((each) => each === raw)}
@@ -189,9 +188,10 @@ export function DayStackChart({
   );
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <Stack gap={GAP.FIELD}>
         <DailyBars
+          dayText={formatTooltipDay}
           config={config}
           data={chartRows(days, entries, series)}
           series={series}
@@ -208,7 +208,7 @@ export function DayStackChart({
           />
         </Text>
       </Stack>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 

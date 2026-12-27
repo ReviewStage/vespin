@@ -14,13 +14,19 @@ import { type AskedRows, askedRows } from "@repo/host/task-list-row-readers";
 import {
   type AgentWindow,
   agentWindowWhere,
+  managerAskedForAgent,
+  managerAskedForTask,
   newestTaskFirst,
   parentOfTask,
+  placeOfPullRequest,
+  starterOfAgent,
   TASK_WINDOW,
   type TaskWindow,
   taskOfAgent,
   taskOfPullRequest,
   taskWindowWhere,
+  workspaceOfAgent,
+  workspaceOfManager,
   workspaceOfTask,
 } from "@repo/host/task-list-windows";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
@@ -76,6 +82,51 @@ function useCopiedAgents(window: AgentWindow | undefined): ReadWindow<ListedAgen
           .where(({ agent }) => agentWindowWhere(agent, window))
           .orderBy(({ agent }) => agent.createdAt)
           .orderBy(({ agent }) => agent.id, { stringSort: "lexical" }),
+  );
+}
+
+const READING: ReadWindow<never> = { status: WINDOW_READ.READING };
+
+function useAgentsInGroup(
+  groupOf: (agent: ListedAgent) => string | undefined,
+  group: string | undefined,
+): ReadWindow<ListedAgent> {
+  const { agents } = useTaskListCollections();
+  const asked = group === undefined ? NO_IDS : [group];
+  const read = useTaskListGroupsRead(agents, groupOf, asked, oldestAgentFirst);
+
+  return group === undefined ? READING : read;
+}
+
+export function useTasksAskedByManager(managerId: string | undefined): readonly TaskSummary[] {
+  const { tasks } = useTaskListCollections();
+  const asked = managerId === undefined ? NO_IDS : [managerId];
+
+  return windowRows(useTaskListGroupsRead(tasks, managerAskedForTask, asked, newestTaskFirst));
+}
+
+export function useAgentsAskedByManager(managerId: string | undefined): readonly ListedAgent[] {
+  return windowRows(useAgentsInGroup(managerAskedForAgent, managerId));
+}
+
+export function useAgentsStartedBy(agentId: string): readonly ListedAgent[] {
+  return windowRows(useAgentsInGroup(starterOfAgent, agentId));
+}
+
+export function useWorkspaceAgents(workspaceId: string | undefined): readonly ListedAgent[] {
+  return windowRows(useAgentsInGroup(workspaceOfAgent, workspaceId));
+}
+
+export function useManagersRead(workspaceId: string | undefined): ReadWindow<ListedAgent> {
+  return useAgentsInGroup(workspaceOfManager, workspaceId);
+}
+
+export function useAgentPullRequestsAt(place: string | undefined): readonly ListedPullRequest[] {
+  const { agentPullRequests } = useTaskListCollections();
+  const asked = place === undefined ? NO_IDS : [place];
+
+  return windowRows(
+    useTaskListGroupsRead(agentPullRequests, placeOfPullRequest, asked, byAgentOfPullRequest),
   );
 }
 

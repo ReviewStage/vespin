@@ -1,4 +1,5 @@
 import "../src/app/app.css";
+import { MessageContent } from "@repo/panel/ai-elements/message";
 import {
   BANNER_LOOK,
   Banner,
@@ -49,7 +50,7 @@ function edge(column: HTMLElement, selector: string, side: "left" | "right"): nu
   );
 }
 
-const connect = h(Button, { variant: BUTTON_VARIANT.OUTLINE, children: "Connect Cursor" });
+const connect = h(Button, { variant: BUTTON_VARIANT.OUTLINE, children: "Connect Grok Build" });
 
 test.each([
   ["on one line", "Failed: your API key was refused or cannot be read", COLUMN_WIDTH],
@@ -75,7 +76,7 @@ test("every bar over the composer starts its glyph and ends its action on the sa
       look: BANNER_LOOK.INSET,
       glyph: h(GLYPH.OFFLINE),
       actions: connect,
-      children: "Connect Cursor to run this model",
+      children: "Connect Grok Build to run this model",
     }),
   };
 
@@ -122,7 +123,11 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
             h(
               "div",
               { className: "agent-log-row" },
-              h("section", { className: "agent-log-box" }, "Usage limit"),
+              h(
+                MessageContent,
+                null,
+                h("section", { className: "agent-log-box" }, "Connection lost"),
+              ),
             ),
           ),
           h(
@@ -143,4 +148,10 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
   expect(edge(pane, "button", "right")).toBe(outer.right + CONTENT_INSET);
   expect(edge(pane, "section", "left")).toBe(outer.left);
   expect(edge(pane, "section", "right")).toBe(outer.right);
+
+  const card = pane.querySelector("section");
+  card?.scrollIntoView();
+  const box = card?.getBoundingClientRect() ?? new DOMRect();
+
+  expect(document.elementFromPoint(box.left + 1, box.top + box.height / 2)).toBe(card);
 });

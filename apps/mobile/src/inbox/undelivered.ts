@@ -11,7 +11,7 @@ import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Predicate, Schema } from "effect";
 import { useMemo } from "react";
 import { Settings } from "react-native";
-import { type KeptUndeliveredFiles, keepUndeliveredFiles } from "../kept-draft-files.js";
+import { draftStores, type KeptUndeliveredFiles } from "../kept-draft-files.js";
 
 const UNDELIVERED_KEY = "inboxUndelivered";
 
@@ -55,12 +55,17 @@ export function keepUndelivered(accountId: string, line: UndeliveredReply): void
       ? [...lines, { accountId, line }]
       : lines.map((each, index) => (index === at ? { accountId, line } : each)),
   );
-  keepUndeliveredFiles(line.key, line.attachments, line.at);
+  draftStores().undelivered.write(
+    line.key,
+    line.attachments.length === 0
+      ? undefined
+      : { key: line.key, files: line.attachments, at: line.at },
+  );
 }
 
 export function dropUndelivered(key: string): void {
   const lines = held.read();
-  keepUndeliveredFiles(key, [], 0);
+  draftStores().undelivered.write(key, undefined);
 
   if (!lines.some((each) => each.line.key === key)) return;
   keep(lines.filter((each) => each.line.key !== key));
@@ -93,7 +98,7 @@ export function restoreUndeliveredFiles(
   if (changed) held.set(next);
 
   for (const entry of kept) {
-    if (!standingKeys.has(entry.key)) keepUndeliveredFiles(entry.key, [], 0);
+    if (!standingKeys.has(entry.key)) draftStores().undelivered.write(entry.key, undefined);
   }
 }
 
@@ -113,7 +118,7 @@ export function settleUndelivered(items: readonly Pick<InboxItem, "id" | "thread
 
   if (settled.size === 0) return;
 
-  for (const key of settled) keepUndeliveredFiles(key, [], 0);
+  for (const key of settled) draftStores().undelivered.write(key, undefined);
   keep(lines.filter((each) => !settled.has(each.line.key)));
 }
 

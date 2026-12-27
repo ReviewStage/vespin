@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readConversationPictureHashes } from "@repo/database/models/conversation-pictures";
 import {
@@ -30,11 +31,7 @@ import { describeWire } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import {
-  type ChatAnswer,
-  type InboxBodyPicture,
-  readChatAnswers,
-} from "../../inbox/inbox-store.js";
+import { type InboxBodyPicture, readChatAnswers } from "../../inbox/inbox-store.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import {
   editChatReplyInSlack,
@@ -47,7 +44,7 @@ import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.j
 import { reactionNamed } from "../reaction-emoji.js";
 import { bodyFiles, type EmbedTerms, unclosedEmbedRefusal } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { chatAnswerWords } from "./manager-chat-line.js";
+import { chatAnswerOf } from "./manager-chat-line.js";
 import { posterOf } from "./send-to-user-tool.js";
 
 const EDIT_CHAT_CHARS = 8_000;
@@ -214,7 +211,7 @@ export const READ_CHAT_THREAD_TOOL = {
   name: AGENT_TOOL.READ_CHAT_THREAD,
   description:
     "Read a thread of your chat: its parent message and all replies, oldest first. Use " +
-    "chat_read_messages or chat_search to find message ids. Use chat_send with thread_ts to " +
+    "chat_read_messages or chat_search to find message ids. Use chat_send with thread to " +
     "reply to a thread.",
   inputSchema: READ_THREAD_INPUT,
 } as const;
@@ -301,7 +298,7 @@ function shown(
   answer: string | undefined,
 ): WireRecord {
   const from = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? YOU : message.authorName;
-  const thread = message.threadRoot === null ? undefined : { thread_ts: message.threadRoot };
+  const thread = message.threadRoot === null ? undefined : { thread: message.threadRoot };
 
   const concise = {
     message_id: message.id,
@@ -343,10 +340,17 @@ function cursorOf(cursor: string | undefined): Result.Result<number, string> {
     : Result.fail(CHAT_REFUSAL.BAD_CURSOR);
 }
 
-function windowOf(
+function pageAsked(
   oldest: string | undefined,
   latest: string | undefined,
-): Result.Result<{ readonly after?: Date; readonly before?: Date }, string> {
+  cursor: string | undefined,
+): Result.Result<
+  {
+    readonly from: number;
+    readonly window: { readonly sentAfter?: Date; readonly sentBefore?: Date };
+  },
+  string
+> {
   const after = timeOf("oldest", oldest);
 
   if (Result.isFailure(after)) return Result.fail(after.failure);
@@ -354,10 +358,13 @@ function windowOf(
 
   if (Result.isFailure(before)) return Result.fail(before.failure);
 
-  return Result.succeed({
-    ...(after.success === undefined ? undefined : { after: after.success }),
-    ...(before.success === undefined ? undefined : { before: before.success }),
-  });
+  return Result.map(cursorOf(cursor), (from) => ({
+    from,
+    window: {
+      ...(after.success === undefined ? undefined : { sentAfter: after.success }),
+      ...(before.success === undefined ? undefined : { sentBefore: before.success }),
+    },
+  }));
 }
 
 function readChatWith<Input, Requires = DatabaseServices>(
@@ -379,15 +386,6 @@ function readChatWith<Input, Requires = DatabaseServices>(
   );
 }
 
-function answerOf(
-  message: ManagerChatMessage,
-  answers: ReadonlyMap<string, ChatAnswer>,
-): string | undefined {
-  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
-
-  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
-}
-
 const answered = (
   owner: ChatOwner,
   messages: readonly ManagerChatMessage[],
@@ -397,21 +395,25 @@ const answered = (
   Effect.map(
     Effect.all(
       {
-        replies: readManagerChatReplies(
-          owner.userId,
-          owner.agentId,
-          messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
+        replies: Effect.flatMap(memberDb(owner.userId), (db) =>
+          readManagerChatReplies(
+            db,
+            owner.agentId,
+            messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
+          ),
         ),
         reactions: readManagerChatReactions(
           owner.userId,
           owner.agentId,
           messages.map((message) => message.id),
         ),
-        answers: readChatAnswers(
-          owner.userId,
-          owner.agentId,
-          messages.flatMap((message) =>
-            message.inboxMessageId === null ? [] : [message.inboxMessageId],
+        answers: Effect.flatMap(memberDb(owner.userId), (db) =>
+          readChatAnswers(
+            db,
+            owner.agentId,
+            messages.flatMap((message) =>
+              message.inboxMessageId === null ? [] : [message.inboxMessageId],
+            ),
           ),
         ),
       },
@@ -425,7 +427,7 @@ const answered = (
           format,
           replies.get(message.id),
           reactions.get(message.id),
-          answerOf(message, answers),
+          chatAnswerOf(message, answers),
         ),
       ),
       ...(next === undefined ? undefined : { next_cursor: next }),
@@ -437,24 +439,21 @@ export function runReadChatMessages(
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return readChatWith(call, input, Schema.decodeUnknownResult(READ_CHAT_INPUT), (owner, read) => {
-    const window = windowOf(read.oldest, read.latest);
-    const from = cursorOf(read.cursor);
+    const asked = pageAsked(read.oldest, read.latest, read.cursor);
 
-    if (Result.isFailure(window)) return Effect.succeed(agentToolRejected(window.failure));
-
-    if (Result.isFailure(from)) return Effect.succeed(agentToolRejected(from.failure));
+    if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
+    const { from, window } = asked.success;
     const limit = read.limit ?? CHAT_LIMIT.DEFAULT;
 
     return Effect.flatMap(
-      queryManagerChat(owner.userId, owner.agentId, {
-        top: true,
-        ...(window.success.after === undefined ? undefined : { sentAfter: window.success.after }),
-        ...(window.success.before === undefined
-          ? undefined
-          : { sentBefore: window.success.before }),
-        ...(from.success === 0 ? undefined : { beforeSeq: from.success }),
-        limit,
-      }),
+      Effect.flatMap(memberDb(owner.userId), (db) =>
+        queryManagerChat(db, owner.agentId, {
+          top: true,
+          ...window,
+          ...(from === 0 ? undefined : { beforeSeq: from }),
+          limit,
+        }),
+      ),
       (messages) => {
         const last = messages.at(-1);
         const next = messages.length === limit && last !== undefined ? String(last.seq) : undefined;
@@ -470,36 +469,44 @@ export function runReadChatThread(
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return readChatWith(call, input, Schema.decodeUnknownResult(READ_THREAD_INPUT), (owner, read) => {
-    const window = windowOf(read.oldest, read.latest);
-    const from = cursorOf(read.cursor);
+    const asked = pageAsked(read.oldest, read.latest, read.cursor);
 
-    if (Result.isFailure(window)) return Effect.succeed(agentToolRejected(window.failure));
-
-    if (Result.isFailure(from)) return Effect.succeed(agentToolRejected(from.failure));
+    if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
+    const { from, window } = asked.success;
 
     return Effect.gen(function* () {
-      const named = yield* readManagerChatMessage(owner.userId, owner.agentId, read.message_id);
+      const named = yield* readManagerChatMessage(
+        yield* memberDb(owner.userId),
+        owner.agentId,
+        read.message_id,
+      );
 
       if (Option.isNone(named)) return agentToolRejected(CHAT_REFUSAL.UNKNOWN(read.message_id));
       const root = named.value.threadRoot ?? named.value.id;
-      const [parent, ...replies] = yield* readManagerChatThread(owner.userId, owner.agentId, root);
-      const { after, before } = window.success;
+
+      const [parent, ...replies] = yield* readManagerChatThread(
+        yield* memberDb(owner.userId),
+        owner.agentId,
+        root,
+      );
+
+      const { sentAfter, sentBefore } = window;
 
       const inWindow = replies.filter(
         (reply) =>
-          (after === undefined || reply.createdAt >= after) &&
-          (before === undefined || reply.createdAt <= before),
+          (sentAfter === undefined || reply.createdAt >= sentAfter) &&
+          (sentBefore === undefined || reply.createdAt <= sentBefore),
       );
 
       const limit = read.limit ?? CHAT_LIMIT.DEFAULT;
-      const page = inWindow.slice(from.success, from.success + limit);
-      const more = from.success + limit < inWindow.length;
+      const page = inWindow.slice(from, from + limit);
+      const more = from + limit < inWindow.length;
 
       return yield* answered(
         owner,
-        [...(parent === undefined || from.success > 0 ? [] : [parent]), ...page],
+        [...(parent === undefined || from > 0 ? [] : [parent]), ...page],
         read.response_format,
-        more ? String(from.success + limit) : undefined,
+        more ? String(from + limit) : undefined,
       );
     });
   });
@@ -517,12 +524,10 @@ export function runSearchChat(
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return readChatWith(call, input, Schema.decodeUnknownResult(SEARCH_CHAT_INPUT), (owner, read) => {
     const filters = read.filters ?? {};
-    const window = windowOf(filters.after, filters.before);
-    const from = cursorOf(read.cursor);
+    const asked = pageAsked(filters.after, filters.before, read.cursor);
 
-    if (Result.isFailure(window)) return Effect.succeed(agentToolRejected(window.failure));
-
-    if (Result.isFailure(from)) return Effect.succeed(agentToolRejected(from.failure));
+    if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
+    const { from, window } = asked.success;
 
     const keywords = (read.keywords ?? "")
       .toLowerCase()
@@ -544,42 +549,40 @@ export function runSearchChat(
       words: keywords,
       ...(sender === undefined ? undefined : { from: sender }),
       ...(filters.is_thread === undefined ? undefined : { top: !filters.is_thread }),
-      ...(window.success.after === undefined ? undefined : { sentAfter: window.success.after }),
-      ...(window.success.before === undefined ? undefined : { sentBefore: window.success.before }),
+      ...window,
     };
 
     if (read.sort === SEARCH_SORT.TIMESTAMP || keywords.length === 0) {
       return Effect.flatMap(
-        queryManagerChat(owner.userId, owner.agentId, {
-          ...filtered,
-          offset: from.success,
-          limit: limit + 1,
-        }),
+        Effect.flatMap(memberDb(owner.userId), (db) =>
+          queryManagerChat(db, owner.agentId, {
+            ...filtered,
+            offset: from,
+            limit: limit + 1,
+          }),
+        ),
         (found) =>
           answered(
             owner,
             found.slice(0, limit),
             read.response_format,
-            found.length > limit ? String(from.success + limit) : undefined,
+            found.length > limit ? String(from + limit) : undefined,
           ),
       );
     }
 
     return Effect.flatMap(
-      queryManagerChat(owner.userId, owner.agentId, { ...filtered, limit: SEARCH_POOL + 1 }),
+      Effect.flatMap(memberDb(owner.userId), (db) =>
+        queryManagerChat(db, owner.agentId, { ...filtered, limit: SEARCH_POOL + 1 }),
+      ),
       (found) => {
         const pool = found.slice(0, SEARCH_POOL);
         const ranked = pool.toSorted((a, b) => scoreOf(b, keywords) - scoreOf(a, keywords));
-        const page = ranked.slice(from.success, from.success + limit);
-        const more = from.success + limit < ranked.length;
+        const page = ranked.slice(from, from + limit);
+        const more = from + limit < ranked.length;
 
         return Effect.map(
-          answered(
-            owner,
-            page,
-            read.response_format,
-            more ? String(from.success + limit) : undefined,
-          ),
+          answered(owner, page, read.response_format, more ? String(from + limit) : undefined),
           (answer): WireRecord =>
             found.length > SEARCH_POOL ? { ...answer, note: SEARCH_POOL_NOTE } : answer,
         );
@@ -695,7 +698,11 @@ export function runEditChat(
 ): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
     Effect.gen(function* () {
-      const standing = yield* readManagerChatMessage(owner.userId, owner.agentId, edit.message_id);
+      const standing = yield* readManagerChatMessage(
+        yield* memberDb(owner.userId),
+        owner.agentId,
+        edit.message_id,
+      );
 
       const words = Option.isSome(standing)
         ? yield* editWords(owner.manager, standing.value, edit.text, sandbox)

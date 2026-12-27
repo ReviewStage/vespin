@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, it } from "@effect/vitest";
 import { ORPCError } from "@orpc/client";
-import { TASK_CALL_FAILURE, type TasksGitHubPageAnswer } from "@repo/features/tasks-view";
 import { Effect } from "effect";
 import {
   ACT_ERROR,
@@ -49,34 +48,19 @@ afterEach(() => {
   for (const port of ports.splice(0)) port.close();
 });
 
-type Script = { connectPage: string | undefined };
-
-function windowPort(
-  actor: ActSender,
-  options: { trusted?: boolean; serviceBaseUrl?: string } = {},
-) {
+function windowPort(actor: ActSender, options: { trusted?: boolean } = {}) {
   const asked: string[] = [];
   const browsed: string[] = [];
-  const script: Script = { connectPage: CONNECT_PAGE };
-
-  const ask = <A>(line: string, answer: () => A) =>
-    Effect.sync(() => {
-      asked.push(line);
-
-      return answer();
-    });
 
   const port = testActPort(
     tasksProcedures({
       acts: {
         GITHUB_CONNECT: () =>
-          ask(
-            "github-connect",
-            (): TasksGitHubPageAnswer =>
-              script.connectPage === undefined
-                ? { failure: TASK_CALL_FAILURE.UNANSWERED }
-                : { url: script.connectPage },
-          ),
+          Effect.sync(() => {
+            asked.push("github-connect");
+
+            return { url: CONNECT_PAGE };
+          }),
       },
       colorCode: highlightSnippet,
       openExternal: (url) => {
@@ -84,14 +68,14 @@ function windowPort(
 
         return Promise.resolve();
       },
-      serviceBaseUrl: options.serviceBaseUrl ?? SERVICE,
+      serviceBaseUrl: SERVICE,
     }),
   );
 
   ports.push(port);
   const client = port.as(actor, options);
 
-  return { client, asked, browsed, script };
+  return { client, asked, browsed };
 }
 
 type PortCall = (payload: PortActPayload<PortActKind>) => Promise<PortActResult<PortActKind>>;

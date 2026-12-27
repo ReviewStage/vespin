@@ -14,6 +14,7 @@ import { newestToastSays } from "../testing/toast.js";
 import { forgetToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
 import { PagePane } from "./page-pane.js";
+import { askPageVersion } from "./page-section-ask.js";
 
 const PLACE = { taskId: "task-1" };
 
@@ -111,4 +112,27 @@ test("A download whose source cannot be read says so and saves nothing", async (
   await press("Download HTML");
   expect(newestToastSays()).toContain("Couldn't load the page's source.");
   expect(saved).toEqual([]);
+});
+
+test("A page opened at an earlier version never loads the latest one first, and stays at that version", async () => {
+  const observer = new MutationObserver(() => undefined);
+  observer.observe(document.body, {
+    subtree: true,
+    attributeFilter: ["src"],
+    attributeOldValue: true,
+  });
+  const loadedFirst: (string | null)[] = [];
+
+  const keep = (records: MutationRecord[]) =>
+    loadedFirst.push(...records.map((record) => record.oldValue));
+
+  askPageVersion(PAGE.id, 1);
+  const mounting = mountPage();
+  keep(observer.takeRecords());
+  await mounting;
+  keep(observer.takeRecords());
+  observer.disconnect();
+
+  expect(loadedFirst).toEqual([]);
+  expect(document.querySelector("iframe")?.getAttribute("src")).toMatch(/\/1$/);
 });

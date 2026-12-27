@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { listOAuthGrants, revokeOAuthClient } from "@repo/database/models/oauth-grants";
 import type { McpClient, McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import { Effect } from "effect";
@@ -9,11 +10,11 @@ const FIRST_PARTY_CLIENTS: readonly string[] = [DESKTOP_OAUTH_CLIENT.id, IOS_OAU
 const TOKEN_LISTED_CLIENTS: readonly string[] = [CLI_OAUTH_CLIENT.id];
 
 export const mcpClientsRead = Effect.fn("web/mcpClientsRead")(function* (
-  userId: string,
+  db: MemberDatabase,
   serverUrl: string,
 ) {
   const grants = yield* hostedStoreOrUnavailable(
-    listOAuthGrants(userId, { except: FIRST_PARTY_CLIENTS, tokenOnly: TOKEN_LISTED_CLIENTS }),
+    listOAuthGrants(db, { except: FIRST_PARTY_CLIENTS, tokenOnly: TOKEN_LISTED_CLIENTS }),
   );
 
   return {
@@ -31,13 +32,13 @@ export const mcpClientsRead = Effect.fn("web/mcpClientsRead")(function* (
 });
 
 export const mcpClientRevoke = Effect.fn("web/mcpClientRevoke")(function* (
-  userId: string,
+  db: MemberDatabase,
   clientId: string,
   serverUrl: string,
 ) {
   if (!FIRST_PARTY_CLIENTS.includes(clientId)) {
-    yield* hostedStoreOrUnavailable(revokeOAuthClient(userId, clientId));
+    yield* hostedStoreOrUnavailable(revokeOAuthClient(db, clientId));
   }
 
-  return yield* mcpClientsRead(userId, serverUrl);
+  return yield* mcpClientsRead(db, serverUrl);
 });

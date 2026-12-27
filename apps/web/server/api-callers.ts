@@ -6,7 +6,7 @@ import { walkProcedureContractsSync } from "@orpc/server";
 import { hostedContract } from "@repo/features/contract";
 import ts from "@typescript/typescript6";
 import { Option, Predicate, Schema } from "effect";
-import { functionAliasPath, HAND_WRITTEN_FUNCTIONS } from "./build-output.js";
+import { functionAliasPath } from "./build-output.js";
 import { functionPublicPath, webFunctions } from "./function-layout.js";
 import { ORPC_FALLBACK_SRC, type Rewrite, readApiRewritesTable } from "./function-rewrites.js";
 
@@ -113,6 +113,10 @@ const SMOLVM_LOCAL_API = "/api/v1/";
 
 const FOREIGN_API_PREFIXES: readonly string[] = [SMOLVM_LOCAL_API];
 const RELATIVE_PATH_START = "api/";
+
+const UNSERVED_DECLARATIONS: ReadonlySet<string> = new Set([
+  "packages/wire/src/thread/operations.ts",
+]);
 
 const PATH_END = /[?#\s"'`<>()\\]/u;
 
@@ -621,10 +625,31 @@ function resolveCallers(
 async function buildOutputAliases(web: string): Promise<readonly string[]> {
   const standalone = (await webFunctions(web)).filter((definition) => !definition.dispatches);
 
-  return [
-    ...standalone.map((definition) => `/${functionAliasPath(functionPublicPath(definition))}`),
-    ...HAND_WRITTEN_FUNCTIONS.map((fn) => `/${functionAliasPath(fn.path)}`),
-  ].sort();
+  return standalone
+    .map((definition) => `/${functionAliasPath(functionPublicPath(definition))}`)
+    .sort();
+}
+
+function withoutUnservedDeclarations(callers: ResolvedCallers): ResolvedCallers {
+  const declaresUnserved = (site: CallerSite) => UNSERVED_DECLARATIONS.has(site.file);
+
+  const served = callers.resolved.flatMap(({ caller }) => caller.sites.filter(declaresUnserved));
+
+  if (served.length > 0) {
+    throw new Error(
+      `${served.map((site) => `${site.file}:${site.line}`).join(", ")} declares a path that is served now; take the file out of UNSERVED_DECLARATIONS`,
+    );
+  }
+
+  return {
+    resolved: callers.resolved,
+    refused: callers.refused.flatMap((refusal) => {
+      if (refusal.reason !== REFUSAL.NO_ROUTE) return [refusal];
+      const sites = refusal.sites.filter((site) => !declaresUnserved(site));
+
+      return sites.length === 0 ? [] : [{ ...refusal, sites }];
+    }),
+  };
 }
 
 export async function checkApiCallers(input: {
@@ -643,11 +668,8 @@ export async function checkApiCallers(input: {
   const sites = [...scan.sites, ...evaluated.sites];
   const ownSites = sites.filter((site) => !isForeign(site.token));
 
-  const { resolved, refused } = resolveCallers(
-    ownSites,
-    rewrites,
-    hostedProcedureRoutes(),
-    aliases,
+  const { resolved, refused } = withoutUnservedDeclarations(
+    resolveCallers(ownSites, rewrites, hostedProcedureRoutes(), aliases),
   );
 
   return {

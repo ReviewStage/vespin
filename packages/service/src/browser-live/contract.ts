@@ -4,7 +4,7 @@ import type { Effect, Option, Scope } from "effect";
 import type { BrowserUnreachable } from "../agents/browser/agent-browser.js";
 import type { CdpSession } from "../agents/browser/browser-cdp.js";
 import type { ServerAgentTool } from "../events/server-events.js";
-import type { RelaySocket } from "../terminal/relay.js";
+import type { RelaySocket } from "../http/relay-socket.js";
 
 export interface BrowserLiveViewer extends RelaySocket {
   readonly buffered: Effect.Effect<number>;

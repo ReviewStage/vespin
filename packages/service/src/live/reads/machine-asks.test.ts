@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice } from "@repo/database/models/device-store";
 import { answerMachineAsk, postMachineAsk } from "@repo/database/models/machine-command-ask-store";
 import {
   claimMachineCommand,
   queueMachineCommand,
 } from "@repo/database/models/machine-command-store";
-import { user } from "@repo/database/schemas/auth";
-import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openAccount } from "@repo/database/testing";
 import { MACHINE_ASKS_READ, machineAsksOfLiveRows } from "@repo/features/machine-ask-live";
 import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
@@ -29,9 +28,7 @@ const liveAsksOf = (userId: string) =>
   });
 
 const askingAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+  const userId = yield* openAccount;
   const deviceId = randomUUID();
   yield* registerDevice(userId, { id: deviceId, name: "Laptop", ...DEVICE_LAYOUT });
   const since = new Date(yield* Clock.currentTimeMillis);
@@ -43,8 +40,14 @@ const askingAccount = Effect.gen(function* () {
     deviceId,
   );
 
-  yield* claimMachineCommand(userId, id, since, [MACHINE_COMMAND_KIND.SHELL], deviceId);
-  yield* postMachineAsk(userId, {
+  yield* claimMachineCommand(
+    yield* memberDb(userId),
+    id,
+    since,
+    [MACHINE_COMMAND_KIND.SHELL],
+    deviceId,
+  );
+  yield* postMachineAsk(yield* memberDb(userId), {
     id,
     deviceId,
     subject: { command: "git push" },
@@ -60,7 +63,7 @@ it.layer(getTestDB())("the account's machine asks' live read", (it) => {
       const owner = yield* askingAccount;
       const teammate = yield* askingAccount;
 
-      yield* answerMachineAsk(owner.userId, {
+      yield* answerMachineAsk(yield* memberDb(owner.userId), {
         id: owner.id,
         decision: MACHINE_ASK_DECISION.DENY,
         note: "Not on main",

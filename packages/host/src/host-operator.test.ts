@@ -1,5 +1,5 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
-import { GATEWAY_CLIENT_ROLE, GATEWAY_EVENT, GATEWAY_METHOD, gatewayHost } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD, gatewayHost } from "@repo/gateway";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { expect, it } from "vitest";
@@ -12,7 +12,6 @@ function operatorOver(account: WireValue) {
 
   const gateway = gatewayHost({
     methods: { [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () => Effect.succeed({ account }) },
-    client: { clientId: "operator", role: GATEWAY_CLIENT_ROLE.OPERATOR },
   });
 
   const operator = createHostOperator({
@@ -26,7 +25,7 @@ function operatorOver(account: WireValue) {
 it("an event told in another shape is reported and never heard, and the next is heard as the same object", () => {
   const { gateway, operator, reported } = operatorOver(SIGNED_OUT);
   const heard: AccountSnapshot[] = [];
-  operator.onAccountChanged((account) => heard.push(account));
+  operator.on(GATEWAY_EVENT.ACCOUNT_CHANGED, (account) => heard.push(account));
 
   gateway.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, { status: "elsewhere" });
   gateway.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, SIGNED_OUT);

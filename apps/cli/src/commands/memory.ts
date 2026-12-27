@@ -1,8 +1,7 @@
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, readInput } from "../output.js";
+import { answer, columns, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -105,19 +104,13 @@ const saveCommand = Command.make(
   ({ words, input, replaces }) =>
     Effect.gen(function* () {
       if (Option.isSome(input) && words.length > 0) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Give the memory as words or with -F, not both.",
-        });
+        return yield* usage("Give the memory as words or with -F, not both.");
       }
 
       const text = (Option.isSome(input) ? yield* readInput(input.value) : words.join(" ")).trim();
 
       if (text === "") {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Give the memory as words or with -F.",
-        });
+        return yield* usage("Give the memory as words or with -F.");
       }
 
       const { workspace } = yield* resolveWorkspace;

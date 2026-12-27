@@ -16,7 +16,7 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot-contract.js";
 import { memberOfSlackUser, memberSlackId } from "./slack-bot-members.js";
-import { contentArgs, type SlackVoice, sentMessage } from "./slack-bot-messages.js";
+import { contentArgs, sentMessage } from "./slack-bot-messages.js";
 import {
   latestInThread,
   RepliesSchema,
@@ -98,6 +98,9 @@ const ChannelsSchema = Schema.Struct({
       topic: Schema.optional(Schema.Struct({ value: Schema.optional(Schema.String) })),
     }),
   ),
+  response_metadata: Schema.optional(
+    Schema.Struct({ next_cursor: Schema.optional(Schema.String) }),
+  ),
 });
 
 const ChannelInfoSchema = Schema.Struct({ channel: Schema.Struct({ name: Schema.String }) });
@@ -126,11 +129,38 @@ function succeeded(what: string) {
     );
 }
 
+const listedChannels = Effect.fnUntraced(function* (api: SlackWebApi) {
+  const channels: SlackChannel[] = [];
+  let cursor: string | undefined;
+
+  do {
+    const answer = yield* api(SLACK_METHOD.CONVERSATIONS_LIST, {
+      types: CHANNEL_TYPES,
+      exclude_archived: "true",
+      limit: CHANNELS_READ,
+      ...(cursor === undefined ? undefined : { cursor }),
+    }).pipe(Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_LIST, ChannelsSchema)));
+
+    for (const channel of answer.channels) {
+      channels.push({
+        id: channel.id,
+        name: channel.name,
+        private: channel.is_private === true,
+        member: channel.is_member === true,
+        topic: channel.topic?.value ?? "",
+      });
+    }
+
+    cursor = answer.response_metadata?.next_cursor || undefined;
+  } while (cursor !== undefined);
+
+  return channels;
+});
+
 export function slackWorkspaceBotOver(
   organizationId: string,
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
-  customizes = true,
   ownFace?: string,
 ): SlackWorkspaceBot {
   if (api === undefined) {
@@ -167,7 +197,11 @@ export function slackWorkspaceBotOver(
     };
   }
 
-  const voice: SlackVoice = { customizes, ownFace };
+  const userInfo = (slackUserId: string) =>
+    api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+      Effect.flatMap(readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)),
+      Effect.map(({ user }) => user),
+    );
 
   return {
     connected: true,
@@ -202,25 +236,19 @@ export function slackWorkspaceBotOver(
 
         const place = { channel: opened.channel.id, threadTs };
 
-        return Option.some(yield* sentMessage(api, transfer, place, content, voice));
+        return Option.some(yield* sentMessage(api, transfer, place, content, ownFace));
       }),
     memberOf: (teamId, slackUserId) => memberOfSlackUser(api, organizationId, teamId, slackUserId),
     update: (channel, ts, content) =>
-      api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }).pipe(
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.as(
-            Effect.logWarning("The Slack bot could not update a message", cause.message),
-            false,
-          ),
-        ),
+      succeeded("update a message")(
+        api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }),
       ),
     post: (channel, content) =>
-      sentMessage(api, transfer, { channel, threadTs: undefined }, content, voice).pipe(
+      sentMessage(api, transfer, { channel, threadTs: undefined }, content, ownFace).pipe(
         Effect.map(Option.some),
       ),
     reply: (channel, threadTs, content) =>
-      sentMessage(api, transfer, { channel, threadTs }, content, voice).pipe(
+      sentMessage(api, transfer, { channel, threadTs }, content, ownFace).pipe(
         Effect.map(Option.some),
       ),
     threadMessages: (channel, threadTs) =>
@@ -251,17 +279,8 @@ export function slackWorkspaceBotOver(
         return yield* memberSlackId(api, organizationId, installation.value.teamId, userId);
       }),
     userName: (slackUserId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map(({ user }) =>
-          firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
-        ),
-      ),
-    userCard: (slackUserId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map(({ user }) => cardOf(user)),
-      ),
+      Effect.map(userInfo(slackUserId), (user) => Option.map(cardOf(user), ({ name }) => name)),
+    userCard: (slackUserId) => Effect.map(userInfo(slackUserId), cardOf),
     message: (channel, ts) =>
       api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
         channel,
@@ -294,17 +313,17 @@ export function slackWorkspaceBotOver(
           readAnswer(SLACK_METHOD.CHAT_GET_PERMALINK, PermalinkSchema)(answer),
         ),
         Effect.map((answer) => Option.some(answer.permalink)),
+        Effect.catch((cause) =>
+          Effect.as(
+            Effect.logWarning("The Slack bot could not read a message's link", cause.message),
+            Option.none<string>(),
+          ),
+        ),
       ),
     userEmail: (slackUserId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
-      ),
+      Effect.map(userInfo(slackUserId), (user) => Option.fromNullishOr(user.profile?.email)),
     teammate: (slackUserId, teamId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map((answer) => teammateOf(answer.user, teamId)),
-      ),
+      Effect.map(userInfo(slackUserId), (user) => teammateOf(user, teamId)),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
         Effect.flatMap((answer) =>
@@ -320,48 +339,11 @@ export function slackWorkspaceBotOver(
         (answer) => new Map(answer.usergroups.map((group) => [group.id, group.handle] as const)),
       ),
     ),
-    channels: api(SLACK_METHOD.CONVERSATIONS_LIST, {
-      types: CHANNEL_TYPES,
-      exclude_archived: "true",
-      limit: CHANNELS_READ,
-    }).pipe(
-      Effect.flatMap((answer) =>
-        readAnswer(SLACK_METHOD.CONVERSATIONS_LIST, ChannelsSchema)(answer),
-      ),
-      Effect.map((answer) =>
-        Option.some(
-          answer.channels.map(
-            (channel): SlackChannel => ({
-              id: channel.id,
-              name: channel.name,
-              private: channel.is_private === true,
-              member: channel.is_member === true,
-              topic: channel.topic?.value ?? "",
-            }),
-          ),
-        ),
-      ),
-    ),
+    channels: Effect.map(listedChannels(api), Option.some),
     join: (channel) =>
-      api(SLACK_METHOD.CONVERSATIONS_JOIN, { channel }).pipe(
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.as(
-            Effect.logWarning("The Slack bot could not join a channel", cause.message),
-            false,
-          ),
-        ),
-      ),
+      succeeded("join a channel")(api(SLACK_METHOD.CONVERSATIONS_JOIN, { channel })),
     leave: (channel) =>
-      api(SLACK_METHOD.CONVERSATIONS_LEAVE, { channel }).pipe(
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.as(
-            Effect.logWarning("The Slack bot could not leave a channel", cause.message),
-            false,
-          ),
-        ),
-      ),
+      succeeded("leave a channel")(api(SLACK_METHOD.CONVERSATIONS_LEAVE, { channel })),
     react: (channel, ts, emoji) =>
       api(SLACK_METHOD.REACTIONS_ADD, { channel, timestamp: ts, name: emoji }).pipe(
         Effect.as(true),
@@ -410,10 +392,8 @@ export function slackWorkspaceBotOver(
       transfer === undefined
         ? Effect.succeedNone
         : Effect.scoped(
-            Effect.flatMap(transfer.open(url, maxBytes).pipe(Effect.map(Option.some)), (opened) =>
-              Option.isNone(opened)
-                ? Effect.succeedNone
-                : Effect.map(into(opened.value), Option.some),
+            Effect.flatMap(transfer.open(url, maxBytes), (opened) =>
+              Effect.map(into(opened), Option.some),
             ),
           ),
   };

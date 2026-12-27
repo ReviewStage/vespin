@@ -1,7 +1,5 @@
 import { type Baseline, readBaseline } from "./baseline.ts";
 
-export const PRESS_LISTENER_GUARD_RULE = "vespin/no-document-press-listener";
-
 export const PRESS_EVENTS: ReadonlySet<string> = new Set([
   "pointerdown",
   "mousedown",

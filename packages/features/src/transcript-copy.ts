@@ -25,7 +25,7 @@ import {
 } from "./agent-wire.js";
 import { threadLineTitle, threadLineWords } from "./inbox-wire.js";
 import type { IntegrationProvider } from "./integration-wire.js";
-import { fencedBlock } from "./markdown-fence.js";
+import { codeSpan, fencedBlock } from "./markdown-fence.js";
 import { cardTitle, plainWords } from "./plain-words.js";
 import {
   leftOutLine,
@@ -36,7 +36,7 @@ import {
   summaryLine,
 } from "./replay-card-model.js";
 import { blockSays, bodyWords, TOOL_BLOCK, type ToolBlock } from "./tool-call-block.js";
-import { delegationView, toolCallView } from "./tool-call-model.js";
+import { callDescription, delegationView, toolCallView } from "./tool-call-model.js";
 import {
   agentMessageOf,
   COMMENT_LINE_LEAD,
@@ -197,17 +197,18 @@ function agentBlock(part: AgentPart): CopiedBlock[] {
   }
 
   const view = toolCallView(part);
-  const { input, output, subject, description, server, provider, account } = view;
+  const { input, output, subject } = view;
+  const served = "server" in view ? view : undefined;
 
   return [
     {
       kind: COPIED_BLOCK.CALL,
       call: view.kind,
       subject,
-      description,
-      server,
-      provider,
-      account,
+      description: callDescription(view),
+      server: served?.server,
+      provider: served?.provider,
+      account: served?.account,
       input,
       output,
       error,
@@ -360,17 +361,6 @@ export function agentTranscript(input: {
   };
 }
 
-function longestTicks(text: string): number {
-  return Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
-}
-
-function inlineCode(text: string): string {
-  const ticks = "`".repeat(longestTicks(text) + 1);
-  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
-
-  return `${ticks}${pad}${text}${pad}${ticks}`;
-}
-
 function fenced(text: string, language: string): string {
   return fencedBlock(text.trimEnd(), language);
 }
@@ -406,7 +396,7 @@ function callSaid(call: CopiedCall, styled: (verb: string) => string) {
 
   if (subject === "") return styled(verb).replace(/:$/u, "");
 
-  return `${styled(verb)}${joiner}${code ? inlineCode(subject) : subject}`;
+  return `${styled(verb)}${joiner}${code ? codeSpan(subject) : subject}`;
 }
 
 function conciseTurn(turn: CopiedTurn): string[] {

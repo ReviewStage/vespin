@@ -6,6 +6,7 @@ import {
   type LiveSocketAsk,
   liveSocketAskSchema,
 } from "@repo/features/live-wire";
+import { failureKind } from "@repo/runtime/effect";
 import { readEither } from "@repo/wire/effect";
 import { type Cause, type Context, Effect, FiberSet, Option, Result, type Scope } from "effect";
 import { CREDENTIAL_HEADER } from "../auth/session-credential.js";
@@ -52,7 +53,7 @@ function askHeaders(credential: RelayCredential, named: URLSearchParams): Header
   return headers;
 }
 
-interface AdmittedUpgrade {
+interface AskedUpgrade {
   readonly credential: RelayCredential;
   readonly named: URLSearchParams;
 }
@@ -79,6 +80,12 @@ function answerAsk(
 
     return { id: ask.id, status: response.status, body: await response.text() };
   }).pipe(
+    Effect.tapError((failure) =>
+      Effect.logError("a live socket ask failed", {
+        path: ask.path.split("?")[0],
+        kind: failureKind(failure.cause),
+      }),
+    ),
     Effect.orElseSucceed(() => ({
       id: ask.id,
       status: HOSTED_HTTP_STATUS.INTERNAL_ERROR,
@@ -121,7 +128,7 @@ function admitLiveSocketUpgrade(
   url: string | undefined,
   headers: IncomingHttpHeaders,
   ownOrigins: ReadonlySet<string>,
-): { readonly status: number } | AdmittedUpgrade {
+): { readonly status: number } | AskedUpgrade {
   const address = relayRequestUrl(url);
 
   if (address === null || address.pathname !== LIVE_SOCKET.PATH) {
@@ -161,11 +168,11 @@ export function standLiveSocket(
       server: options.server,
       sockets: { maxPayload: MAXIMUM_FRAME_BYTES, perMessageDeflate: true },
       admit: (request) => admitLiveSocketUpgrade(request.url, request.headers, options.ownOrigins),
-      accept: (admitted): Effect.Effect<{ readonly status: number } | AdmittedUpgrade> =>
-        Effect.match(options.resolveUserId(admitted.credential), {
+      accept: (asked): Effect.Effect<{ readonly status: number } | AskedUpgrade> =>
+        Effect.match(options.resolveUserId(asked.credential), {
           onFailure: () => ({ status: RELAY_UPGRADE_STATUS.SERVICE_UNAVAILABLE }),
           onSuccess: (account) =>
-            Option.isNone(account) ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED } : admitted,
+            Option.isNone(account) ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED } : asked,
         }),
       relay: (admitted, socket) =>
         answerLiveSocket(socket, admitted.credential, answerer, admitted.named),

@@ -26,7 +26,6 @@ const NO_WORKSPACES: readonly Workspace[] = [];
 
 export interface QuickAddInto {
   readonly standing?: TaskStanding;
-  readonly repository?: string;
   readonly parentTaskId?: string;
 }
 
@@ -54,7 +53,6 @@ export function useQuickAddStart(workspaceId: string | undefined): QuickAddStart
     (name, into) =>
       sendTaskStart({
         name,
-        ...(into.repository === undefined ? undefined : { repository: into.repository }),
         ...(into.parentTaskId === undefined ? undefined : { parentTaskId: into.parentTaskId }),
         ...(workspaceId === undefined ? undefined : { workspaceId }),
         ...startingStanding(into.standing),

@@ -1,50 +1,18 @@
 import { Database } from "@repo/database/core/query";
-import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
-import { invitation, member, organization, user } from "@repo/database/schemas/auth";
+import {
+  invitationOfId,
+  invitationRoleOf,
+  isPendingInvitation,
+} from "@repo/database/models/invitation-store";
+import { member, user } from "@repo/database/schemas/auth";
 import {
   INVITATION_OFFER_REFUSAL,
-  INVITATION_ROLE,
   type InvitationOfferAnswer,
-  type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { workspaceMarkUrl } from "./workspace-logo.js";
-
-const PENDING = "pending";
-
-const findInvitation = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({
-    id: Schema.String,
-    email: Schema.String,
-    role: Schema.NullOr(Schema.String),
-    status: Schema.String,
-    expiresAt: Schema.Date,
-    organizationId: Schema.String,
-    inviterId: Schema.String,
-    workspaceName: Schema.String,
-  }),
-  execute: (id) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: invitation.id,
-          email: invitation.email,
-          role: invitation.role,
-          status: invitation.status,
-          expiresAt: invitation.expiresAt,
-          organizationId: invitation.organizationId,
-          inviterId: invitation.inviterId,
-          workspaceName: WORKSPACE_NAME,
-        })
-        .from(invitation)
-        .innerJoin(organization, eq(organization.id, invitation.organizationId))
-        .where(eq(invitation.id, id))
-        .limit(1),
-    ),
-});
 
 const findAddress = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -73,10 +41,6 @@ const findMember = SqlSchema.findOneOption({
     ),
 });
 
-function roleOfRow(role: string | null): WorkspaceInvitation["role"] {
-  return role === INVITATION_ROLE.ADMIN ? INVITATION_ROLE.ADMIN : INVITATION_ROLE.MEMBER;
-}
-
 function withPicture<Face extends object>(face: Face, pictureUrl: string | undefined) {
   return pictureUrl === undefined ? face : { ...face, pictureUrl };
 }
@@ -87,7 +51,7 @@ export const invitationOffer = Effect.fn("web/invitationOffer")(function* (
   now: number,
   origin: string,
 ) {
-  const found = yield* findInvitation(id);
+  const found = yield* invitationOfId(id);
 
   if (Option.isSome(found)) {
     const joined = yield* findMember({
@@ -104,11 +68,7 @@ export const invitationOffer = Effect.fn("web/invitationOffer")(function* (
     }
   }
 
-  if (
-    Option.isNone(found) ||
-    found.value.status !== PENDING ||
-    found.value.expiresAt.getTime() <= now
-  ) {
+  if (Option.isNone(found) || !isPendingInvitation(found.value, now)) {
     return { refused: INVITATION_OFFER_REFUSAL.SPENT } satisfies InvitationOfferAnswer;
   }
 
@@ -131,7 +91,7 @@ export const invitationOffer = Effect.fn("web/invitationOffer")(function* (
   const pictureUrl = yield* workspaceMarkUrl(origin, offered.organizationId);
 
   const offer = withPicture(
-    { id: offered.id, workspaceName: offered.workspaceName, role: roleOfRow(offered.role) },
+    { id: offered.id, workspaceName: offered.workspaceName, role: invitationRoleOf(offered.role) },
     pictureUrl,
   );
 

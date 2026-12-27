@@ -1,33 +1,41 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import {
   agentShellPlace,
+  offersRunActions,
   primaryRunAction,
   RUN_ACTION_WORDS,
-  repositoryRunActions,
+  type RunActionGroup,
+  runActionGroups,
   runActionMenuLabel,
   runActionPressWords,
+  runActionsBeside,
   sandboxStopped,
 } from "@repo/features/run-actions-model";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import {
   RUN_ACTION_PLACE,
   type RunAction,
-  runActionsIn,
+  type RunActionPlace,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Badge, PlayIcon, SplitButton, STATUS_TONE, useKeptShownWhile, useMenu } from "@repo/ui";
+import { Badge, PlayIcon, SplitButton, useKeptShownWhile, useMenu } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { askAct } from "../act.js";
+import { askAct, toastFailure } from "../act.js";
 import { useAppCommand } from "../app-commands.js";
-import { ActionMenu, type MenuAction, type MenuSubmenu } from "../desktop/action-menu.js";
+import {
+  ActionMenu,
+  type MenuAction,
+  type MenuPage,
+  type MenuSubmenu,
+} from "../desktop/action-menu.js";
 import type { ShownShell } from "../desktop/agent-actions.js";
-import { sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
+import { repositoryListsQuery, sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useOpenSettings } from "../open-settings.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -38,7 +46,6 @@ import {
   useShortcutTarget,
 } from "../shortcut-target.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { showToast } from "../toast.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
@@ -54,42 +61,50 @@ const WORDS = {
 
 const RUN_KEYS = [APP_COMMAND.RUN_ACTION] as const;
 
-function useRepositoryRunActions(agentId: string, reached: boolean) {
-  const place = useRunPlace(agentId);
-  const repository = place?.repository ?? null;
-  const asks = reached && repository !== null && place !== undefined;
-  const setup = heldValue(useHeld(sandboxSetupHeldQuery(asks ? place?.workspaceId : undefined)));
-  const actions = asks ? repositoryRunActions(setup?.runActions, repository) : [];
+const NO_GROUPS: readonly RunActionGroup[] = [];
 
-  return { place, actions, read: setup !== undefined };
+function useRepositoryRunActions(agentId: string, reached: boolean, runsIn: RunActionPlace) {
+  const place = useRunPlace(agentId);
+  const own = place?.repository ?? null;
+
+  const workspaceId =
+    reached && place !== undefined && offersRunActions(place) ? place.workspaceId : undefined;
+
+  const setup = heldValue(useHeld(sandboxSetupHeldQuery(workspaceId)));
+  const lists = setup?.runActions;
+
+  const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
+
+  const beside = (named || runsIn === RUN_ACTION_PLACE.CLOUD) && runActionsBeside(lists, own);
+
+  const listing = useHeld(repositoryListsQuery(beside ? workspaceId : undefined));
+  const listed = heldValue(listing)?.repositories;
+  const connected = beside ? (listed ?? []).map((each) => each.fullName) : [];
+
+  const listingSettled =
+    !beside || listed !== undefined || listing.standing === HELD_STANDING.NEVER_FAILED;
+
+  return {
+    place,
+    named,
+    groups:
+      workspaceId === undefined
+        ? NO_GROUPS
+        : runActionGroups({ lists, own, connected, place: runsIn }),
+    read: setup !== undefined && listingSettled,
+  };
 }
 
 function useRunPlace(agentId: string) {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
   const workspaceId = listed?.workspaceId;
-  const repository = listed?.repository;
+  const repository = listed?.repository ?? null;
+  const kind = listed?.kind;
 
   return useMemo(
-    () => (workspaceId === undefined ? undefined : { workspaceId, repository }),
-    [workspaceId, repository],
+    () => (workspaceId === undefined ? undefined : { workspaceId, repository, kind }),
+    [workspaceId, repository, kind],
   );
-}
-
-function pressFailed(
-  kind:
-    | typeof ACT_KIND.AGENTS_RUN_ACTION
-    | typeof ACT_KIND.AGENTS_RUN_ACTION_STOP
-    | typeof ACT_KIND.MAC_SHELL_RUN_ACTION
-    | typeof ACT_KIND.MAC_SHELL_STOP_ACTION,
-  agentId: string,
-  cause: unknown,
-  words: string,
-): void {
-  showToast({
-    words,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, act: kind, cause, about: failureAboutOf({ agentId }) },
-  });
 }
 
 async function runAction(
@@ -102,13 +117,21 @@ async function runAction(
   if (stopped) await askAct(ACT_KIND.TERMINAL_RESUME, { agentId }).catch(() => undefined);
 
   const answer = await askAct(ACT_KIND.AGENTS_RUN_ACTION, { agentId, actionId: action.id }).catch(
-    (cause: unknown) => ({ failure: cause }),
+    (cause: unknown) => ({ cause }),
   );
 
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.AGENT_SHELLS, agentId] });
 
   if ("terminal" in answer) onShowShell?.({ ...answer.terminal, action: heldOf(action) });
-  else pressFailed(ACT_KIND.AGENTS_RUN_ACTION, agentId, answer, WORDS.NOT_RUN);
+  else {
+    toastFailure({
+      words: WORDS.NOT_RUN,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.AGENTS_RUN_ACTION,
+      cause: answer,
+      about: failureAboutOf({ agentId }),
+    });
+  }
 }
 
 function heldOf(action: HeldAction): HeldAction {
@@ -118,22 +141,32 @@ function heldOf(action: HeldAction): HeldAction {
 async function runLocalAction(
   queries: QueryClient,
   agentId: string,
+  group: Pick<RunActionGroup, "repository" | "own"> | undefined,
   action: RunAction,
   onShowShell: ((terminal: ShownShell) => void) | undefined,
 ): Promise<void> {
   const answer = await askAct(ACT_KIND.MAC_SHELL_RUN_ACTION, {
     agentId,
     actionId: action.id,
+    ...(group !== undefined && { repository: group.repository, own: group.own }),
     title: action.label,
     command: action.command,
-  }).catch((cause: unknown) => ({ failure: cause }));
+  }).catch((cause: unknown) => ({ cause }));
 
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId] });
 
   if ("terminal" in answer) {
     const { id, title } = answer.terminal;
     onShowShell?.({ id, title, action: heldOf(action), kind: TERMINAL_KIND.LOCAL });
-  } else pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, answer.failure, WORDS.NOT_RUN);
+  } else {
+    toastFailure({
+      words: WORDS.NOT_RUN,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.MAC_SHELL_RUN_ACTION,
+      cause: answer.cause,
+      about: failureAboutOf({ agentId }),
+    });
+  }
 }
 
 async function stopLocalAction(
@@ -152,7 +185,13 @@ async function stopLocalAction(
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId] });
 
   if (failure === undefined) return true;
-  pressFailed(ACT_KIND.MAC_SHELL_STOP_ACTION, agentId, failure.cause, WORDS.NOT_STOPPED);
+  toastFailure({
+    words: WORDS.NOT_STOPPED,
+    surface: FAILURE_SURFACE.ACT,
+    act: ACT_KIND.MAC_SHELL_STOP_ACTION,
+    cause: failure.cause,
+    about: failureAboutOf({ agentId }),
+  });
 
   return false;
 }
@@ -165,7 +204,7 @@ async function stopAction(
   const answer = await askAct(ACT_KIND.AGENTS_RUN_ACTION_STOP, {
     agentId,
     actionId: action.id,
-  }).catch((cause: unknown) => ({ failure: cause }));
+  }).catch((cause: unknown) => ({ cause }));
 
   if ("terminals" in answer) {
     queries.setQueryData([QUERY_ROOT.AGENT_SHELLS, agentId], answer);
@@ -173,7 +212,13 @@ async function stopAction(
     return true;
   }
 
-  pressFailed(ACT_KIND.AGENTS_RUN_ACTION_STOP, agentId, answer, WORDS.NOT_STOPPED);
+  toastFailure({
+    words: WORDS.NOT_STOPPED,
+    surface: FAILURE_SURFACE.ACT,
+    act: ACT_KIND.AGENTS_RUN_ACTION_STOP,
+    cause: answer,
+    about: failureAboutOf({ agentId }),
+  });
 
   return false;
 }
@@ -189,7 +234,7 @@ type UseRunActionPressResult = {
 export function useRunActionPress(agentId: string, local: boolean): UseRunActionPressResult {
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const { actions, read } = useRepositoryRunActions(agentId, local);
+  const { groups, read, named } = useRepositoryRunActions(agentId, local, RUN_ACTION_PLACE.LOCAL);
 
   const pressed = (press: Promise<void>) => {
     setBusy(true);
@@ -199,17 +244,22 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
   const startOf = (held: HeldAction): (() => Promise<void>) | undefined => {
     if (!local) return () => runAction(queries, agentId, held, false, undefined);
 
-    const action = runActionsIn(actions, RUN_ACTION_PLACE.LOCAL).find(
-      (each) => each.id === held.id,
-    );
+    const group = groups.find((each) => each.actions.some((action) => action.id === held.id));
+    const action = group?.actions.find((each) => each.id === held.id);
 
     if (action === undefined) {
-      pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, undefined, WORDS.NOT_RUN);
+      toastFailure({
+        words: WORDS.NOT_RUN,
+        surface: FAILURE_SURFACE.ACT,
+        act: ACT_KIND.MAC_SHELL_RUN_ACTION,
+        cause: undefined,
+        about: failureAboutOf({ agentId }),
+      });
 
       return undefined;
     }
 
-    return () => runLocalAction(queries, agentId, action, undefined);
+    return () => runLocalAction(queries, agentId, named ? group : undefined, action, undefined);
   };
 
   const stopOf = (held: HeldAction): Promise<boolean> =>
@@ -240,9 +290,14 @@ interface OfferedAction {
   readonly onPress: () => void;
 }
 
+interface OfferedGroup {
+  readonly label: string | undefined;
+  readonly actions: readonly [OfferedAction, ...OfferedAction[]];
+}
+
 export interface RunOffer {
   readonly agentId: string;
-  readonly actions: readonly [OfferedAction, ...OfferedAction[]];
+  readonly groups: readonly [OfferedGroup, ...OfferedGroup[]];
   readonly primary: OfferedAction;
   readonly busy: boolean;
   readonly keyed: boolean;
@@ -270,9 +325,13 @@ export function useRunActions(
     runPlace !== undefined &&
     (!local || (macShells && thisMac !== undefined && agent?.mac?.deviceId === thisMac));
 
-  const { place, actions: kept } = useRepositoryRunActions(agentId, reached);
-  const actions = runActionsIn(kept, local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD);
-  const offered = actions.length > 0;
+  const { place, named, groups } = useRepositoryRunActions(
+    agentId,
+    reached,
+    local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD,
+  );
+
+  const offered = groups.length > 0;
   const live = useKeptShownWhile(agent !== undefined) && shown;
   const shells = useQuery(shellsQuery(agentId, live, offered && !local)).data;
   const localRuns = useQuery(localRunsQuery(agentId, live, offered && local)).data;
@@ -290,11 +349,11 @@ export function useRunActions(
 
   const stopped = sandboxStopped(listed);
 
-  const press = (action: RunAction, runs: boolean): Promise<void> => {
+  const press = (group: RunActionGroup, action: RunAction, runs: boolean): Promise<void> => {
     if (local) {
       return runs
         ? stopLocalAction(queries, agentId, action).then(() => undefined)
-        : runLocalAction(queries, agentId, action, onShowShell);
+        : runLocalAction(queries, agentId, named ? group : undefined, action, onShowShell);
     }
 
     return runs
@@ -302,30 +361,35 @@ export function useRunActions(
       : runAction(queries, agentId, action, stopped, onShowShell);
   };
 
-  const offer = (action: RunAction): OfferedAction => {
+  const offer = (group: RunActionGroup, action: RunAction): OfferedAction => {
     const runs = running.has(action.id);
 
     const onPress = () => {
       setBusy(true);
-      void press(action, runs).finally(() => setBusy(false));
+      void press(group, action, runs).finally(() => setBusy(false));
     };
 
     return { action, runs, onPress };
   };
 
-  const [first, ...rest] = actions;
+  const offerGroup = (group: RunActionGroup): OfferedGroup => {
+    const [first, ...rest] = group.actions;
+
+    return {
+      label: group.label,
+      actions: [offer(group, first), ...rest.map((action) => offer(group, action))],
+    };
+  };
+
+  const [first, ...rest] = groups;
 
   if (first === undefined) return undefined;
-
-  const listedActions: readonly [OfferedAction, ...OfferedAction[]] = [
-    offer(first),
-    ...rest.map(offer),
-  ];
+  const lead = offerGroup(first);
 
   return {
     agentId,
-    actions: listedActions,
-    primary: primaryRunAction(listedActions),
+    groups: [lead, ...rest.map(offerGroup)],
+    primary: primaryRunAction(lead.actions),
     busy,
     keyed: desktop && live,
     subject: shortcutSubject(SHORTCUT_SUBJECT.AGENT, agentId),
@@ -342,8 +406,10 @@ function actionGlyph({ action }: OfferedAction): React.JSX.Element {
 }
 
 function runItems(offer: RunOffer): MenuAction[][] {
-  const items = offer.actions.map((offered): MenuAction => {
+  const itemOf = (offered: OfferedAction, section: string | undefined): MenuAction => {
     const item: MenuAction = {
+      section,
+      sectionMasked: true,
       key: offered.action.id,
       label: actionLabel(offered),
       detail: offered.action.command,
@@ -358,15 +424,24 @@ function runItems(offer: RunOffer): MenuAction[][] {
     return offered === offer.primary
       ? { ...item, command: APP_COMMAND.RUN_ACTION, subject: offer.subject }
       : item;
-  });
+  };
 
-  return [items, [{ label: WORDS.EDIT, icon: <GLYPH.SETTINGS />, onSelect: offer.onEdit }]];
+  return [
+    ...offer.groups.map(({ label, actions }) => actions.map((each) => itemOf(each, label))),
+    [{ label: WORDS.EDIT, icon: <GLYPH.SETTINGS />, onSelect: offer.onEdit }],
+  ];
 }
 
-export function runSubmenu(offer: RunOffer | undefined): MenuSubmenu | undefined {
-  if (offer === undefined) return undefined;
+export type RunSubmenu = MenuSubmenu | MenuPage;
 
-  return { label: WORDS.SUBMENU, icon: <PlayIcon />, items: runItems(offer).flat() };
+export function runSubmenu(offer: RunOffer | undefined): RunSubmenu | undefined {
+  if (offer === undefined) return undefined;
+  const face = { label: WORDS.SUBMENU, icon: <PlayIcon /> };
+  const groups = runItems(offer);
+
+  return offer.groups[0].label === undefined
+    ? { ...face, items: groups.flat() }
+    : { ...face, groups };
 }
 
 export interface RunPaletteRow {
@@ -381,14 +456,16 @@ export interface RunPaletteRow {
 export function runPaletteRows(offer: RunOffer | undefined): readonly RunPaletteRow[] {
   if (offer === undefined) return [];
 
-  return offer.actions.map((offered) => ({
-    id: offered.action.id,
-    label: runActionPressWords(offered.action, offered.runs),
-    detail: offered.action.command,
-    icon: actionGlyph(offered),
-    keyed: offered === offer.primary && offer.keyed,
-    onPress: offered.onPress,
-  }));
+  return offer.groups.flatMap(({ label, actions }) =>
+    actions.map((offered) => ({
+      id: offered.action.id,
+      label: runActionPressWords(offered.action, offered.runs),
+      detail: [offered.action.command, label].filter((word) => word !== undefined).join(" · "),
+      icon: actionGlyph(offered),
+      keyed: offered === offer.primary && offer.keyed,
+      onPress: offered.onPress,
+    })),
+  );
 }
 
 export function RunActionsButton({

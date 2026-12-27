@@ -2,6 +2,7 @@ import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
@@ -9,13 +10,14 @@ import {
   effortLabel,
   effortsOf,
   FAST_WORD,
+  longWindowNote,
   SPEED_LABEL,
   SPEED_WORD,
+  windowLabel,
   windowOf,
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
-  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   type ModelChoiceRead,
@@ -31,22 +33,21 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
   type FootRow,
-  HarnessMark,
   type MenuLastLine,
   type MenuRow,
   type PopoverAlign,
-  type PopoverBounds,
-  type PopoverWidth,
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
 import { unreadShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -56,15 +57,12 @@ import {
   modeMenuRows,
 } from "./agent-approvals.js";
 import {
-  CONTEXT_WORD,
   type ConnectFailure,
   choiceWords,
-  longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,
   modelConnectWords,
   unrunnableChoice,
-  windowLabel,
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
@@ -133,8 +131,6 @@ export function settledChoice(
 export function ModelMenu(props: {
   id: string;
   align: PopoverAlign;
-  bounds?: PopoverBounds | undefined;
-  width?: PopoverWidth | undefined;
   models: readonly CatalogModel[] | undefined;
   failed: boolean;
   onRetry: () => void;
@@ -245,9 +241,9 @@ export function ModelMenu(props: {
   };
 
   const speedRow = (read: ModelChoiceRead, chosen: ModelChoice): FootRow[] => {
-    if (props.offersFast === false || models === undefined) return [];
+    if (props.offersFast === false || offered === undefined) return [];
 
-    if (offered?.ultrafast !== undefined) {
+    if (offered.ultrafast !== undefined) {
       return [
         {
           id: FOOT_ROW.SPEED,
@@ -269,6 +265,7 @@ export function ModelMenu(props: {
       ];
     }
 
+    if (offered.fast === undefined) return [];
     const fast = read.speed === MODEL_SPEED.FAST;
 
     return [
@@ -280,7 +277,6 @@ export function ModelMenu(props: {
           onToggle: () =>
             chooseSpeed(fast ? MODEL_SPEED.STANDARD : MODEL_SPEED.FAST, chosen.effort),
         },
-        disabled: fastRestingNote(read.base, offered, models),
       },
     ];
   };
@@ -353,13 +349,12 @@ export function ModelMenu(props: {
 
   return (
     <SearchableMenu
+      search={ROW_SEARCH}
       replayUnmasked
       id={props.id}
       label="Model"
       placeholder={MODELS_SEARCH_PROMPT}
       align={props.align}
-      bounds={props.bounds}
-      width={props.width}
       rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
       note={modelsNote(models, props.failed === true, props.onRetry)}

@@ -1,16 +1,16 @@
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { CHAT_PINS_TAB_WORDS } from "@repo/features/manager-chat-view";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import { EmptyState, PlaceholderScope } from "@repo/ui";
+import { EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type ComponentProps, useRef } from "react";
-import { PinnedThreadCards } from "./inbox-feed.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
+import { type FeedTasks, PinnedThreadCards } from "./inbox-feed.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
 import { TranscriptReadFailed } from "./transcript-read-failed.js";
 import type { AgentsControl } from "./use-agents.js";
 import { usePinnedThreads } from "./use-pinned-threads.js";
 import type { HeldTaskInboxControl } from "./use-task-inbox.js";
-import type { TasksControl } from "./use-tasks-tab.js";
 
 const PINS_SURFACES = [SURFACE_KIND.PINS] as const;
 
@@ -33,7 +33,7 @@ function ManagerChatPinsTabBody({
   workspaceId,
   shown,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
@@ -66,7 +66,7 @@ function ManagerChatPinsTabBody({
 
   if (threads.length === 0) {
     return (
-      <EmptyState icon={<GLYPH.PIN />} title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE} replayUnmasked>
+      <EmptyState icon={<GLYPH.PIN />} title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE}>
         {CHAT_PINS_TAB_WORDS.EMPTY}
       </EmptyState>
     );

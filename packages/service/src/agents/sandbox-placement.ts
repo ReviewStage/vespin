@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { AGENT_PLACE } from "@repo/database/models/agent-place";
 import {
   type AgentSandboxSite,
   agentSandboxSiteOf,
@@ -90,14 +91,14 @@ const placementSite = (agentId: string) =>
       : Effect.succeed(site.value),
   );
 
-const devicePlacement = ({ provider, userId, deviceId }: AgentSandboxSite) =>
-  provider === null || deviceId === null
+const devicePlacement = ({ provider, userId, place }: AgentSandboxSite) =>
+  provider === null || place.kind !== AGENT_PLACE.DEVICE
     ? Effect.fail(unavailable(PLACEMENT.ON_DEVICE, false))
     : Effect.succeed({
         kind: SANDBOX_PLACEMENT.DEVICE,
         provider,
         userId,
-        deviceId,
+        deviceId: place.deviceId,
       } satisfies SandboxPlacement);
 
 export const agentSandboxPlacement = (
@@ -107,7 +108,7 @@ export const agentSandboxPlacement = (
     const registry = yield* SandboxRegistry;
     const site = yield* placementSite(agentId);
 
-    if (site.onDevice) return yield* devicePlacement(site);
+    if (site.place.kind !== AGENT_PLACE.CLOUD) return yield* devicePlacement(site);
 
     return cloudPlacement(site, site.provider ?? (yield* unplacedProvider(registry, site)));
   });
@@ -119,7 +120,7 @@ export const agentSandboxPlaced = (
     const registry = yield* SandboxRegistry;
     const site = yield* placementSite(agentId);
 
-    if (site.onDevice) return yield* devicePlacement(site);
+    if (site.place.kind !== AGENT_PLACE.CLOUD) return yield* devicePlacement(site);
 
     return cloudPlacement(
       site,

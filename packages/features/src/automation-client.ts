@@ -10,9 +10,9 @@ import {
   type AutomationCreateParams,
   type AutomationDeletedView,
   type AutomationIdParams,
-  type AutomationListParams,
-  type AutomationListView,
   type AutomationRunParams,
+  type AutomationRunsDailyParams,
+  type AutomationRunsDailyView,
   type AutomationRunsView,
   type AutomationRunView,
   type AutomationView,
@@ -42,27 +42,6 @@ export class HostedAutomationClient {
       credential: options.credential,
       requestTimeoutMs: options.requestTimeoutMs,
     });
-  }
-
-  list(
-    params: AutomationListParams,
-  ): Effect.Effect<AutomationListView, never, HttpClient.HttpClient> {
-    const query = {
-      ...(params.taskId === undefined ? undefined : { taskId: params.taskId }),
-      ...(params.workspaceId === undefined ? undefined : { workspaceId: params.workspaceId }),
-    };
-
-    return Effect.map(
-      hostedCall(this.#hosted.automations.list, query, { as: AUTOMATION_RENAMES }),
-      (read): AutomationListView =>
-        "failure" in read
-          ? read
-          : {
-              automations: read.automations.map((each) =>
-                withWebhookUrl(this.#serviceBaseUrl, each),
-              ),
-            },
-    );
   }
 
   create(
@@ -143,6 +122,21 @@ export class HostedAutomationClient {
       params.before === undefined
         ? { id: params.automationId }
         : { id: params.automationId, before: params.before },
+      { as: AUTOMATION_RENAMES },
+    );
+  }
+
+  runsDaily(
+    params: AutomationRunsDailyParams,
+  ): Effect.Effect<AutomationRunsDailyView, never, HttpClient.HttpClient> {
+    const { automationId, ...range } = params;
+
+    return hostedCall(
+      this.#hosted.automations.runsDaily,
+      {
+        id: automationId,
+        ...range,
+      },
       { as: AUTOMATION_RENAMES },
     );
   }

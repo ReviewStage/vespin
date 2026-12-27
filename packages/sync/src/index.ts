@@ -4,4 +4,6 @@ export * from "./entity-pool.js";
 
 export * from "./read-keeping.js";
 
+export * from "./replica-storage.js";
+
 export * from "./synced-collection.js";

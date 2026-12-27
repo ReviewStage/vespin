@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
@@ -8,7 +9,6 @@ import {
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { createTask } from "@repo/database/models/task-store";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
@@ -17,6 +17,7 @@ import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
 import {
+  createTask,
   DEVICE_LAYOUT,
   joinManager,
   openAgentOnOwnTask,
@@ -34,17 +35,14 @@ import {
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, type WireRecord } from "@repo/wire";
-import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
-import { onboardingEventsFromEnvironment } from "../accounts/onboarding-events.js";
-import { WELCOME_MAIL_ENVIRONMENT } from "../accounts/welcome-mail.js";
 import { nameBeforeRecorded, SESSION_TAG } from "../agents/agent-sandbox-open.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import { AutomationCadence } from "../automations/automation-cadence.js";
@@ -66,10 +64,7 @@ const decodeSignedUp = Schema.decodeUnknownSync(
   Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
 );
 
-const openAuthRoute = (
-  client: Awaited<ReturnType<typeof openMigratedPglite>>,
-  standIns: Layer.Layer<never> = Layer.empty,
-) =>
+const openAuthRoute = (client: Awaited<ReturnType<typeof openMigratedPglite>>) =>
   Effect.gen(function* () {
     const auth = betterAuth({
       database: authDatabaseAdapter(drizzle({ client })),
@@ -89,22 +84,6 @@ const openAuthRoute = (
     });
 
     const sandboxes = memorySandbox();
-    const forgotten: string[] = [];
-    const resend = recordingHttpClient(() => jsonResponse({ object: "contact" }));
-
-    const onboarding = onboardingEventsFromEnvironment.pipe(
-      Layer.provide(
-        Layer.merge(
-          resend.layer,
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              [WELCOME_MAIL_ENVIRONMENT.RESEND_API_KEY]: "re_test",
-              [WELCOME_MAIL_ENVIRONMENT.FROM]: "Charles <charles@app.test>",
-            }),
-          ),
-        ),
-      ),
-    );
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -113,11 +92,9 @@ const openAuthRoute = (
       sandboxes.layer,
       Layer.succeed(AutomationCadence, {
         keep: () => Effect.void,
-        forget: (scheduled) => Effect.sync(() => void forgotten.push(scheduled.id)),
+        forget: () => Effect.void,
         publish: () => Effect.void,
       }),
-      onboarding,
-      standIns,
     );
 
     const { handler, dispose } = HttpRouter.toWebHandler(
@@ -164,7 +141,7 @@ const openAuthRoute = (
         return { id, cookie };
       });
 
-    return { auth, post, signUp, sandboxes, forgotten, resend };
+    return { auth, post, signUp, sandboxes };
   });
 
 const openWorkspaces = (
@@ -242,52 +219,32 @@ const openWorkspaces = (
       ),
     );
 
-    const [scheduled] = yield* db
-      .insert(automation)
-      .values({
-        userId: grace,
-        organizationId: solo.id,
-        name: "Every morning",
-        enabled: true,
-        triggerKind: AUTOMATION_TRIGGER.SCHEDULE,
-        trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
-        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the issues" },
-        guards: AUTOMATION_DEFAULT_GUARDS,
-      })
-      .returning({ id: automation.id });
+    yield* db.insert(automation).values({
+      userId: grace,
+      organizationId: solo.id,
+      name: "Every morning",
+      enabled: true,
+      triggerKind: AUTOMATION_TRIGGER.SCHEDULE,
+      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the issues" },
+      guards: AUTOMATION_DEFAULT_GUARDS,
+    });
 
-    assert.ok(scheduled);
+    yield* db.insert(automation).values({
+      userId: ada,
+      organizationId: shared.id,
+      name: "Every evening",
+      enabled: true,
+      triggerKind: AUTOMATION_TRIGGER.SCHEDULE,
+      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 18 * * *", timezone: "UTC" },
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Summarize the day" },
+      guards: AUTOMATION_DEFAULT_GUARDS,
+    });
 
-    const [sharedScheduled] = yield* db
-      .insert(automation)
-      .values({
-        userId: ada,
-        organizationId: shared.id,
-        name: "Every evening",
-        enabled: true,
-        triggerKind: AUTOMATION_TRIGGER.SCHEDULE,
-        trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 18 * * *", timezone: "UTC" },
-        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Summarize the day" },
-        guards: AUTOMATION_DEFAULT_GUARDS,
-      })
-      .returning({ id: automation.id });
-
-    assert.ok(sharedScheduled);
     const sharedTask = yield* createTask(ada, { organizationId: shared.id, name: "Invitations" });
-    const sharedAgent = yield* openTaskAgent(grace, shared.id, sharedTask.id);
+    yield* openTaskAgent(grace, shared.id, sharedTask.id);
 
-    return {
-      solo: solo.id,
-      shared: shared.id,
-      sharedTask: sharedTask.id,
-      sharedAgent,
-      leftBehind: agent.conversationId,
-      agentId,
-      mac,
-      local,
-      schedule: scheduled.id,
-      sharedSchedule: sharedScheduled.id,
-    };
+    return { solo: solo.id, shared: shared.id, agentId };
   });
 
 it.effect(
@@ -393,10 +350,12 @@ it.effect(
           .where(eq(agentTable.id, manager.id));
 
         assert.deepEqual(kept, [{ agent: grace.id, conversation: grace.id }]);
-        const said = yield* queryManagerChat(grace.id, manager.id, { limit: 5 });
+        const said = yield* queryManagerChat(yield* memberDb(grace.id), manager.id, { limit: 5 });
         assert.deepEqual(
           said.map(({ text }) => text),
-          ["ada left, so grace now owns this Manager and pays for it."],
+          [
+            "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
+          ],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),

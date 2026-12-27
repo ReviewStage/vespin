@@ -1,49 +1,42 @@
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import { Directory, File, Paths } from "expo-file-system";
-import { restoreKeptPictures } from "./agents/composer-drafts.js";
-import { appStateQuery } from "./host/app-state-query.js";
-import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
-import { restoreKeptInboxFiles } from "./inbox/use-thread-answer.js";
 import {
-  type DraftFilesKeeper,
-  forgetKeptDraftFiles,
-  forgetKeptUndeliveredFiles,
+  clearAgentDrafts,
+  restoreKeptDraft,
+  restoreKeptPictures,
+} from "./agents/composer-drafts.js";
+import { appStateQuery } from "./host/app-state-query.js";
+import { restoreKeptInboxDraft, restoreKeptInboxFiles } from "./inbox/inbox-answers.js";
+import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
+import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
+import {
+  type DraftStores,
+  draftStores,
   type KeptDraftFiles,
-  type KeptUndeliveredFiles,
-  keepDraftFilesWith,
-  keepUndeliveredFilesWith,
+  type KeptDraftWords,
+  type KeptStore,
+  keepDraftsIn,
   keptDraftFilesSchema,
+  keptDraftWordsSchema,
   keptUndeliveredFilesSchema,
-  readKeptDraftFiles,
-  readKeptUndeliveredFiles,
-  stopKeepingDraftFiles,
-  stopKeepingUndeliveredFiles,
-  type UndeliveredFilesKeeper,
+  NO_DRAFT_STORES,
 } from "./kept-draft-files.js";
 import { heldPictureOf } from "./use-attached-pictures.js";
 
-const ROOT = "draft-files";
+const ROOT = {
+  WORDS: "draft-words",
+  FILES: "draft-files",
+  UNDELIVERED: "undelivered-files",
+} as const;
 
-const UNDELIVERED_ROOT = "undelivered-files";
+type Root = (typeof ROOT)[keyof typeof ROOT];
 
 const SUFFIX = ".json";
 
-const keptText = Schema.fromJsonString(keptDraftFilesSchema);
-
-const encodeKept = Schema.encodeSync(keptText);
-
-const decodeKept = Schema.decodeUnknownOption(keptText);
-
-const keptUndeliveredText = Schema.fromJsonString(keptUndeliveredFilesSchema);
-
-const encodeKeptUndelivered = Schema.encodeSync(keptUndeliveredText);
-
-const decodeKeptUndelivered = Schema.decodeUnknownOption(keptUndeliveredText);
-
-const KEEP_FAILED = "A draft's files were not kept on the device.";
+const KEEP_FAILED = "A draft was not kept on the device.";
 
 let queue: Promise<void> = Promise.resolve();
 
@@ -51,52 +44,51 @@ function inTurn(work: () => Promise<void> | void): void {
   queue = queue.then(work).catch((cause: unknown) => console.error(KEEP_FAILED, cause));
 }
 
-function rootFolder(base: Directory, name: string): Directory {
-  return new Directory(base, name);
-}
+function deviceFolder<Kept>(
+  name: Root,
+  accountId: string,
+  schema: Schema.Codec<Kept, unknown>,
+): KeptStore<Kept> {
+  const root = new Directory(Paths.document, name);
+  const folder = new Directory(root, encodeURIComponent(accountId));
+  const text = Schema.fromJsonString(schema);
+  const encode = Schema.encodeSync(text);
+  const decode = Schema.decodeUnknownOption(text);
+  const waiting = new Map<string, Kept | undefined>();
 
-function accountFolder(base: Directory, rootName: string, accountId: string): Directory {
-  return new Directory(rootFolder(base, rootName), encodeURIComponent(accountId));
-}
+  const written = async (key: string): Promise<void> => {
+    const kept = waiting.get(key);
+    waiting.delete(key);
+    const file = new File(folder, `${encodeURIComponent(key)}${SUFFIX}`);
 
-function keptFile(folder: Directory, kept: KeptDraftFiles): File {
-  return new File(folder, `${encodeURIComponent(composerDraftPlaceKey(kept.place))}${SUFFIX}`);
-}
+    if (kept === undefined) {
+      if (file.exists) file.delete();
 
-function keptUndeliveredFile(folder: Directory, key: string): File {
-  return new File(folder, `${encodeURIComponent(key)}${SUFFIX}`);
-}
+      return;
+    }
 
-function forgetOthers(base: Directory, rootName: string, folder: Directory): void {
-  const root = rootFolder(base, rootName);
+    if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
+    await file.write(encode(kept));
+  };
 
-  if (!root.exists) return;
+  const forgetOthers = (): void => {
+    if (!root.exists) return;
 
-  for (const entry of root.list()) {
-    if (entry.name !== folder.name) entry.delete();
-  }
-}
-
-function deviceDraftFiles(accountId: string): DraftFilesKeeper {
-  const folder = accountFolder(Paths.cache, ROOT, accountId);
+    for (const entry of root.list()) {
+      if (entry.name !== folder.name) entry.delete();
+    }
+  };
 
   return {
-    keep: (kept) =>
-      inTurn(async () => {
-        const file = keptFile(folder, kept);
+    write: (key: string, kept: Kept | undefined): void => {
+      const queued = waiting.has(key);
+      waiting.set(key, kept);
 
-        if (kept.files.length === 0) {
-          if (file.exists) file.delete();
-
-          return;
-        }
-
-        if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
-        await file.write(encodeKept(kept));
-      }),
-    read: () => {
+      if (!queued) inTurn(() => written(key));
+    },
+    read: (): readonly Kept[] => {
       try {
-        forgetOthers(Paths.cache, ROOT, folder);
+        forgetOthers();
       } catch (cause: unknown) {
         console.error(KEEP_FAILED, cause);
       }
@@ -107,7 +99,7 @@ function deviceDraftFiles(accountId: string): DraftFilesKeeper {
         if (!(entry instanceof File)) return [];
 
         try {
-          return Option.toArray(decodeKept(entry.textSync()));
+          return Option.toArray(decode(entry.textSync()));
         } catch (cause: unknown) {
           console.error(KEEP_FAILED, cause);
 
@@ -115,101 +107,80 @@ function deviceDraftFiles(accountId: string): DraftFilesKeeper {
         }
       });
     },
-    forget: () =>
+    forget: (): void =>
       inTurn(() => {
-        const root = rootFolder(Paths.cache, ROOT);
-
         if (root.exists) root.delete();
       }),
   };
 }
 
-function deviceUndeliveredFiles(accountId: string): UndeliveredFilesKeeper {
-  const folder = accountFolder(Paths.document, UNDELIVERED_ROOT, accountId);
-
+function deviceDraftStores(accountId: string): DraftStores {
   return {
-    keep: (kept: KeptUndeliveredFiles) =>
-      inTurn(async () => {
-        const file = keptUndeliveredFile(folder, kept.key);
-
-        if (kept.files.length === 0) {
-          if (file.exists) file.delete();
-
-          return;
-        }
-
-        if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
-        await file.write(encodeKeptUndelivered(kept));
-      }),
-    read: () => {
-      try {
-        forgetOthers(Paths.document, UNDELIVERED_ROOT, folder);
-      } catch (cause: unknown) {
-        console.error(KEEP_FAILED, cause);
-      }
-
-      if (!folder.exists) return [];
-
-      return folder.list().flatMap((entry) => {
-        if (!(entry instanceof File)) return [];
-
-        try {
-          return Option.toArray(decodeKeptUndelivered(entry.textSync()));
-        } catch (cause: unknown) {
-          console.error(KEEP_FAILED, cause);
-
-          return [];
-        }
-      });
-    },
-    forget: () =>
-      inTurn(() => {
-        const root = rootFolder(Paths.document, UNDELIVERED_ROOT);
-
-        if (root.exists) root.delete();
-      }),
+    words: deviceFolder(ROOT.WORDS, accountId, keptDraftWordsSchema),
+    files: deviceFolder(ROOT.FILES, accountId, keptDraftFilesSchema),
+    undelivered: deviceFolder(ROOT.UNDELIVERED, accountId, keptUndeliveredFilesSchema),
   };
 }
 
-function restore(kept: KeptDraftFiles): void {
-  const { place, files, updatedAt } = kept;
+function moveCachedDraftFiles(): void {
+  const cached = new Directory(Paths.cache, ROOT.FILES);
+  const kept = new Directory(Paths.document, ROOT.FILES);
 
-  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-    restoreKeptInboxFiles(place, files, updatedAt);
-
-    return;
+  try {
+    if (cached.exists && !kept.exists) cached.moveSync(kept);
+  } catch (cause: unknown) {
+    console.error(KEEP_FAILED, cause);
   }
+}
 
-  restoreKeptPictures(place.agentId, place.thread, files.map(heldPictureOf), updatedAt);
+function restoreWords(kept: KeptDraftWords): void {
+  if (kept.place.kind === COMPOSER_DRAFT_PLACE.INBOX)
+    restoreKeptInboxDraft(kept.place, kept, heldPictureOf);
+  else restoreKeptDraft(kept.place, kept);
+}
+
+function restoreFiles({ place, files, updatedAt }: KeptDraftFiles): void {
+  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX)
+    restoreKeptInboxFiles(place, files, updatedAt, heldPictureOf);
+  else restoreKeptPictures(place.agentId, place.thread, files.map(heldPictureOf), updatedAt);
 }
 
 let keptFor: string | undefined;
 
-function keepFilesOf(owner: string | undefined, signedIn: boolean): void {
+function keepDraftsOf(owner: string | undefined, signedIn: boolean): void {
   if (owner === keptFor) return;
 
   if (keptFor !== undefined && !signedIn) {
-    forgetKeptDraftFiles();
-    forgetKeptUndeliveredFiles();
+    const { words, files, undelivered } = draftStores();
+    words.forget();
+    files.forget();
+    undelivered.forget();
+  }
+
+  if (keptFor !== undefined && owner !== undefined) {
+    clearAgentDrafts();
+    clearInboxDrafts();
   }
 
   keptFor = owner;
 
   if (owner === undefined) {
-    stopKeepingDraftFiles();
-    stopKeepingUndeliveredFiles();
+    keepDraftsIn(NO_DRAFT_STORES);
 
     return;
   }
 
-  keepDraftFilesWith(deviceDraftFiles(owner));
-  keepUndeliveredFilesWith(deviceUndeliveredFiles(owner));
+  moveCachedDraftFiles();
+  const stores = deviceDraftStores(owner);
+  keepDraftsIn(stores);
 
-  for (const kept of readKeptDraftFiles()) restore(kept);
-  restoreUndeliveredFiles(owner, readKeptUndeliveredFiles());
+  for (const kept of stores.words.read()) restoreWords(kept);
+
+  for (const kept of stores.files.read()) restoreFiles(kept);
+  restoreUndeliveredFiles(owner, stores.undelivered.read());
 }
 
-export function useKeptDraftFiles(signedIn: boolean): void {
+export function useKeptDrafts(signedIn: boolean): void {
   const accountId = useQuery({ ...appStateQuery, select: selectAccountId }).data;
-  keepFilesOf(signedIn ? accountId : undefined, signedIn);
+  keepDraftsOf(signedIn ? accountId : undefined, signedIn);
 }

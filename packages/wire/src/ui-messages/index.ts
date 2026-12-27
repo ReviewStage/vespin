@@ -1,5 +1,7 @@
 export * from "./agent-moved.js";
 
+export * from "./canonical-tool-call.js";
+
 export * from "./compacted.js";
 
 export * from "./connection-lost.js";

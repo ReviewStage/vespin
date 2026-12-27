@@ -34,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { useWrite } from "../use-write.js";
 
 const SHOWN_PARTS: readonly PullRequestPart[] = [
@@ -48,10 +49,6 @@ export interface PullRequestParts {
   readonly pullRequest: HeldAnswer<RepositoryOverviewPullRequestAnswerView>;
   readonly checks: HeldAnswer<RepositoryOverviewChecksAnswerView>;
   readonly conversation: HeldAnswer<RepositoryOverviewConversationAnswerView>;
-}
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not land.`, error);
 }
 
 export function partIn<Part>(
@@ -159,7 +156,7 @@ export function useReviewOptions(key: PullRequestKey): ReviewOptions {
   const retry = useCallback(
     () =>
       void acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({ part, workspaceId, repository, number }).catch(
-        refused("The repository's reviewers and labels read"),
+        logRefused("The repository's reviewers and labels read"),
       ),
     [acts, part, workspaceId, repository, number],
   );
@@ -180,7 +177,7 @@ export function usePullRequestRetry(key: PullRequestKey): () => Promise<void> {
             workspaceId,
             repository,
             number,
-          }).catch(refused("A pull request's read")),
+          }).catch(logRefused("A pull request's read")),
         ),
       ).then(() => undefined),
     [acts, workspaceId, repository, number],
@@ -356,7 +353,7 @@ export function useConversationOlderPages(
           else if (!answer.landed) settle(OLDER_ASK.UNLAID);
         },
         (cause: unknown) => {
-          refused("An older page of the pull request's conversation")(cause);
+          logRefused("An older page of the pull request's conversation")(cause);
           settle(OLDER_ASK.FAILED);
         },
       );

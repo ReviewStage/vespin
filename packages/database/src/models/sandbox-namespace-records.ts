@@ -1,11 +1,12 @@
 import { SANDBOX_RECORD_KIND } from "@repo/wire";
 import { and, asc, eq, lt, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import {
   Database,
   type DatabaseClient,
   type DatabaseServices,
+  inTransaction,
   type StoreFailure,
 } from "../core/query.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
@@ -161,16 +162,14 @@ export function recordSandboxInNamespace(
 
   if (expiredBefore === undefined || record.kind !== SANDBOX_RECORD_KIND.SNAPSHOT) return recorded;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.andThen(
-        recorded,
-        deleteSnapshotsRecordedBefore({
-          provider: record.provider,
-          namespace: record.namespace,
-          before: expiredBefore,
-        }),
-      ),
+  return inTransaction(
+    Effect.andThen(
+      recorded,
+      deleteSnapshotsRecordedBefore({
+        provider: record.provider,
+        namespace: record.namespace,
+        before: expiredBefore,
+      }),
     ),
   ).pipe(Effect.asVoid);
 }

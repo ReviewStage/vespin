@@ -14,12 +14,13 @@ import {
 } from "@repo/features/changed-files";
 import { font } from "./font.js";
 import type { InkedWords } from "./interactions.js";
+import { lineCountsHeard } from "./line-counts-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 
-const LINE_SIGN = {
+export const LINE_SIGN = {
   ADDED: "+",
   REMOVED: "−",
 } as const;
@@ -42,20 +43,14 @@ export function changesSubtitle(colors: BrandColors, changed: ChangesTally): rea
   );
 }
 
-export function lineCountsHeard(additions: number, deletions: number): string {
-  return `${additions} added, ${deletions} removed`;
-}
-
 export function LineCounts({
   additions,
   deletions,
-  hidesNone = false,
   textStyle = TYPE_ROLE.TIME,
   heard = false,
 }: {
   readonly additions: number;
   readonly deletions: number;
-  readonly hidesNone?: boolean | undefined;
   readonly textStyle?: TypeRole | undefined;
   readonly heard?: boolean | undefined;
 }) {
@@ -74,16 +69,13 @@ export function LineCounts({
           : []
       }
     >
-      {hidesNone && additions === 0 ? null : (
-        <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.ADDED))]}>
-          {lineCount(LINE_SIGN.ADDED, additions)}
-        </Text>
-      )}
-      {hidesNone && deletions === 0 ? null : (
-        <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.REMOVED))]}>
-          {lineCount(LINE_SIGN.REMOVED, deletions)}
-        </Text>
-      )}
+      <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.ADDED))]}>
+        {lineCount(LINE_SIGN.ADDED, additions)}
+      </Text>
+
+      <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.REMOVED))]}>
+        {lineCount(LINE_SIGN.REMOVED, deletions)}
+      </Text>
     </HStack>
   );
 }

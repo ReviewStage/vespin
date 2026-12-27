@@ -2,17 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { Effect } from "effect";
-import { runModeFor } from "../run-mode.js";
+import { TEST_RUN } from "../testing/app-state.js";
 import { AppStateStore, initialAppState } from "./app-state-store.js";
 import { linkSessionReload } from "./session-reload.js";
-
-const RUN = {
-  launch: { profile: "idle", captureMode: false, fixtureMode: false },
-  runMode: runModeFor({ capture: false, fixture: false }),
-  appVersion: "1.2.3",
-  packaged: true,
-  platform: "web",
-} as const;
 
 const signedIn = (id: string) =>
   ({
@@ -27,7 +19,7 @@ const settled = Effect.repeat(Effect.yieldNow, { times: 20 });
 function linked() {
   return Effect.gen(function* () {
     let reloads = 0;
-    const state = new AppStateStore(initialAppState(RUN, false, []), yield* Effect.context());
+    const state = new AppStateStore(initialAppState(TEST_RUN, false, []), yield* Effect.context());
     yield* linkSessionReload({
       state,
       reload: () => {

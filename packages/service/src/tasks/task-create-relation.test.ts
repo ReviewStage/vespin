@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readTaskBlocks } from "@repo/database/models/task-block-store";
-import { createTask, listTasks } from "@repo/database/models/task-store";
-import { fakeWorkspaceSeams, getTestDB, openWorkspace } from "@repo/database/testing";
+import { listTasks } from "@repo/database/models/task-store";
+import { createTask, fakeWorkspaceSeams, getTestDB, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRequest } from "@repo/features/task-wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
@@ -77,7 +78,9 @@ const starting = (bearers: ReadonlyMap<string, string>) =>
   });
 
 const listedIds = (userId: string) =>
-  Effect.map(listTasks(userId), (tasks) => tasks.map((each) => each.id).sort());
+  Effect.map(Effect.flatMap(memberDb(userId), listTasks), (tasks) =>
+    tasks.map((each) => each.id).sort(),
+  );
 
 it.layer(getTestDB())("a plan started in a relation to another", (it) => {
   it.effect(
@@ -132,11 +135,11 @@ it.layer(getTestDB())("a plan started in a relation to another", (it) => {
         assert.deepEqual(yield* listedIds(owner), [side]);
         assert.deepEqual(yield* listedIds(stranger), [own]);
         assert.deepEqual(
-          yield* readTaskBlocks(stranger, own),
+          yield* readTaskBlocks(yield* memberDb(stranger), own),
           Option.some({ blockedBy: [], blocks: [] }),
         );
         assert.deepEqual(
-          yield* readTaskBlocks(owner, side),
+          yield* readTaskBlocks(yield* memberDb(owner), side),
           Option.some({ blockedBy: [], blocks: [] }),
         );
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),

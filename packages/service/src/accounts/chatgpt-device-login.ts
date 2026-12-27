@@ -34,7 +34,7 @@ import { providerKeyRejected } from "./provider-key-rejected.js";
 
 const DEVICE_CODE_LIFETIME = Duration.minutes(15);
 
-const POLL_INTERVAL_SECONDS = { DEFAULT: 5, MIN: 1 } as const;
+const DEFAULT_POLL_SECONDS = 5;
 
 const PENDING_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS.FORBIDDEN,
@@ -78,11 +78,9 @@ interface ChatGptDevicePoll {
 function intervalOf(interval: string | number | undefined): number {
   const seconds = Predicate.isString(interval) ? Number(interval.trim()) : interval;
 
-  if (seconds === undefined || !Number.isInteger(seconds) || seconds <= 0) {
-    return POLL_INTERVAL_SECONDS.DEFAULT;
-  }
-
-  return Math.max(seconds, POLL_INTERVAL_SECONDS.MIN);
+  return seconds === undefined || !Number.isInteger(seconds) || seconds <= 0
+    ? DEFAULT_POLL_SECONDS
+    : seconds;
 }
 
 const succeeded = (status: number) =>
@@ -244,21 +242,21 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
 
       if (tokens === undefined) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED);
       const { sealed, hint } = sealCodexDeviceCredentials(ring, owner.userId, tokens);
-      yield* saveProviderKey(
-        owner.userId,
-        row.organizationId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      yield* saveProviderKey({
+        userId: owner.userId,
+        workspaceId: row.organizationId,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
         hint,
-        null,
+        fastAccess: null,
         now,
-        tokens.accessExpiresAt,
-        {
+        accessExpiresAt: tokens.accessExpiresAt,
+        placement: {
           add: row.adds,
           ...(tokens.email === undefined ? undefined : { accountEmail: tokens.email }),
         },
-      );
+      });
       yield* settleChatGptDeviceLogin(owner, CHATGPT_DEVICE_LOGIN.CONNECTED);
 
       return answer(CHATGPT_DEVICE_LOGIN.CONNECTED, true);

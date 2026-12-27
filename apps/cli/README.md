@@ -57,7 +57,7 @@ as `skills/vespin/SKILL.md`) teaches it how: the commands, `--json`, the exit
 codes, and when to use Vespin's MCP server instead.
 
 - Claude Code: copy the `skills/vespin` folder into `~/.claude/skills/`.
-- Codex and Cursor: add the skill's text to your `AGENTS.md`.
+- Codex and Grok Build: add the skill's text to your `AGENTS.md`.
 
 ## Update
 

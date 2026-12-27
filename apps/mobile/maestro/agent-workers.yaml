@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [agents, tool-calls]
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:

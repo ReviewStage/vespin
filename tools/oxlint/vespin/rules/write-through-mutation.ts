@@ -1,7 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { baselineProblems } from "../shared/baseline.ts";
 import { isWatchedSource } from "../shared/host-read-guard.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
 import {
@@ -61,13 +60,12 @@ export const writeThroughMutationRule = defineRule({
     },
   },
   createOnce(context) {
-    let file = "";
     let writes: { node: ESTree.Node; kind: string }[] = [];
     let expected = 0;
 
     return {
       before() {
-        file = repositoryPathOf(context.filename);
+        const file = repositoryPathOf(context.filename);
 
         if (!isWatchedSource(file) || isPortCaller(file)) return false;
         writes = [];
@@ -82,21 +80,15 @@ export const writeThroughMutationRule = defineRule({
         writes.push({ node, kind });
       },
       "Program:exit"(program) {
-        const counts = new Map([[file, writes.length]]);
-        const baseline = expected === 0 ? {} : { [file]: expected };
-
-        for (const problem of baselineProblems(counts, baseline, true)) {
-          if (problem.grew) {
-            for (const { node, kind } of writes.slice(expected)) {
-              context.report({ node, messageId: "bareWrite", data: { kind } });
-            }
-          } else {
-            context.report({
-              node: program,
-              messageId: "staleBaseline",
-              data: { found: String(writes.length), expected: String(expected) },
-            });
-          }
+        if (writes.length < expected) {
+          context.report({
+            node: program,
+            messageId: "staleBaseline",
+            data: { found: String(writes.length), expected: String(expected) },
+          });
+        }
+        for (const { node, kind } of writes.slice(expected)) {
+          context.report({ node, messageId: "bareWrite", data: { kind } });
         }
       },
     };

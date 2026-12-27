@@ -17,6 +17,7 @@ export interface SupportedModel {
   readonly id: string;
   readonly name: string;
   readonly provider: ModelProvider;
+  readonly featured?: true;
   readonly efforts: readonly string[];
   readonly defaultEffort?: string;
   readonly credentials: readonly ProviderKeyKind[];
@@ -40,7 +41,7 @@ const CLAUDE_HAIKU_EFFORTS = ["none", ...CLAUDE_EFFORTS];
 const GPT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const GPT_NONE_EFFORTS = ["none", ...GPT_EFFORTS];
 const GPT_PERSISTENT_EFFORTS = ["low", "medium", "high", "xhigh", PERSISTENT_EFFORT.EFFORT, "max"];
-const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
+export const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
 const GEMINI_THREE_EFFORTS = GEMINI_EFFORTS.slice(0, 3);
 
 const CLAUDE_WINDOW = 1_000_000;
@@ -65,6 +66,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "anthropic/claude-opus-5.6",
     name: "Claude Opus 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
+    featured: true,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
@@ -90,9 +92,24 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     },
   },
   {
+    id: "anthropic/claude-opus-5.5-fast",
+    name: "Claude Opus 5.5 (Fast)",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: CLAUDE_EFFORTS,
+    credentials: CLAUDE_CREDENTIALS,
+    contextWindow: CLAUDE_WINDOW,
+    pricing: {
+      inputUsd: 0.000008,
+      outputUsd: 0.00004,
+      cachedInputUsd: 0.0000004,
+      cacheWriteUsd: 0.00001,
+    },
+  },
+  {
     id: "anthropic/claude-fable-5.2",
     name: "Claude Fable 5.2",
     provider: MODEL_PROVIDER.ANTHROPIC,
+    featured: true,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
@@ -121,6 +138,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "anthropic/claude-sonnet-5.6",
     name: "Claude Sonnet 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
+    featured: true,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
@@ -150,6 +168,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "openai/gpt-6.3-astra",
     name: "GPT-6.3 Astra",
     provider: MODEL_PROVIDER.OPENAI,
+    featured: true,
     efforts: GPT_PERSISTENT_EFFORTS,
     defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
@@ -225,6 +244,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "openai/gpt-6.2-sol",
     name: "GPT-6.2 Sol",
     provider: MODEL_PROVIDER.OPENAI,
+    featured: true,
     efforts: GPT_EFFORTS,
     defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
@@ -332,6 +352,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "google/gemini-4-neon",
     name: "Gemini 4 Neon",
     provider: MODEL_PROVIDER.GOOGLE,
+    featured: true,
     efforts: GEMINI_EFFORTS,
     credentials: GEMINI_CREDENTIALS,
     contextWindow: 512_000,
@@ -458,15 +479,6 @@ export const RETIRED_MODEL_PRICES: readonly RetiredModelPrice[] = [
       outputUsd: 0.00005,
       cachedInputUsd: 0.000001,
       cacheWriteUsd: 0.0000125,
-    },
-  },
-  {
-    id: "anthropic/claude-opus-5.5-fast",
-    pricing: {
-      inputUsd: 0.000008,
-      outputUsd: 0.00004,
-      cachedInputUsd: 0.0000004,
-      cacheWriteUsd: 0.00001,
     },
   },
   {

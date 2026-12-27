@@ -12,7 +12,7 @@ import {
   SettingsRowValue,
   SettingsSection,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { billingBreakdownQuery, dollarsOf } from "../billing.js";
@@ -54,12 +54,12 @@ function UsageRow({
   return (
     <SettingsRow
       leading={mark}
-      label={<ReplayMask>{label}</ReplayMask>}
-      description={<ReplayMask>{detail}</ReplayMask>}
+      label={<ReplayPrivate>{label}</ReplayPrivate>}
+      description={<ReplayPrivate>{detail}</ReplayPrivate>}
     >
       {() => (
         <SettingsRowValue>
-          <ReplayMask>{dollarsOf(amountMicroUsd)}</ReplayMask>
+          <ReplayPrivate>{dollarsOf(amountMicroUsd)}</ReplayPrivate>
         </SettingsRowValue>
       )}
     </SettingsRow>

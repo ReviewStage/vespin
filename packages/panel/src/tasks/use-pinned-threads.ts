@@ -5,15 +5,9 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { pinnedThreadsOf } from "@repo/host/thread-view";
-import { useMutation } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
-import {
-  managerChatPinsQuery,
-  managerChatPinsRetryMutation,
-  poolRowsRetryMutation,
-  useHeld,
-} from "../live-reads.js";
-import { usePoolRows } from "../pool-rows.js";
+import { useMemo } from "react";
+import { managerChatPinsQuery, useLiveRead } from "../live-reads.js";
+import { usePoolRows, usePoolRowsRead } from "../pool-rows.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
@@ -31,7 +25,7 @@ export interface PinnedThreads {
 const NOT_LISTED: readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][] = [];
 
 function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
-  const window = usePoolRows(POOL_KIND.MESSAGE, POOL_INDEX.PINNED, managerId);
+  const { window, retry } = usePoolRowsRead(POOL_KIND.MESSAGE, POOL_INDEX.PINNED, managerId);
   const messages = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
   const readerId = useAppStateSlice(selectAccountId);
 
@@ -45,7 +39,6 @@ function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "from
   const manager = useTaskListRow(useTaskListCollections().agents, managerId);
   const title = manager?.title ?? null;
   const face = manager?.face ?? null;
-  const { mutate: reread } = useMutation(poolRowsRetryMutation());
 
   const threads = useMemo(
     () =>
@@ -54,11 +47,6 @@ function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "from
         : pinnedThreadsOf({ messages, listed, manager: { title, face } }),
     [messages, listed, title, face],
   );
-
-  const retry = useCallback(() => {
-    if (managerId !== undefined)
-      reread({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.PINNED, value: managerId });
-  }, [reread, managerId]);
 
   return {
     threads,
@@ -71,13 +59,8 @@ function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "from
 }
 
 function useServicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
-  const read = useHeld(managerChatPinsQuery(managerId));
-  const { mutate: reread } = useMutation(managerChatPinsRetryMutation());
+  const { held: read, retry } = useLiveRead(managerChatPinsQuery(managerId));
   const page = heldValue(read);
-
-  const retry = useCallback(() => {
-    if (managerId !== undefined) reread({ agentId: managerId });
-  }, [reread, managerId]);
 
   return {
     threads: page?.threads,

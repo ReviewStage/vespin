@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -8,7 +9,7 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import { SANDBOX_CAPABILITY, type SandboxError, type SandboxRegistry } from "@repo/sandbox";
+import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
 import { Data, Effect, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -18,7 +19,7 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
 import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
-import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
 import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
@@ -36,16 +37,16 @@ export class PortsUnrouted extends Data.TaggedError("PortsUnrouted") {}
 
 export class PreviewLinksMissing extends Data.TaggedError("PreviewLinksMissing") {}
 
-const cloudSession = (userId: string, id: string) =>
-  Effect.map(reachedAgentSession(userId, id), (reached) =>
-    reached.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
+const cloudSession = (db: MemberDatabase, id: string) =>
+  Effect.map(reachedAgentSession(db, id), (reached) =>
+    reached.agent.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
   );
 
-const routedSession = (userId: string, id: string) =>
+const routedSession = (db: MemberDatabase, id: string) =>
   Effect.gen(function* () {
-    const reached = yield* reachedAgentSession(userId, id);
+    const reached = yield* reachedAgentSession(db, id);
 
-    if (sandboxLacks(reached.agent, SANDBOX_CAPABILITY.PORTS)) {
+    if (runsOnHostVm(reached.agent)) {
       return yield* new PortsUnrouted();
     }
 
@@ -70,9 +71,9 @@ const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, S
     return yield* sandboxOrUpstream(call(yield* AgentSandbox));
   });
 
-const linkOf = (userId: string, id: string, sandbox: PageSandbox) =>
+const linkOf = (db: MemberDatabase, id: string, sandbox: PageSandbox) =>
   Effect.gen(function* () {
-    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(userId, id));
+    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(db, id));
 
     return `${previewOrigin(sandbox, previewNameOfAgent(id, task))}/`;
   });
@@ -83,11 +84,11 @@ export interface PortsForward {
 }
 
 export function listAgentPorts(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.Effect<ListeningPortsAnswer, HostedRefusal, AgentSandbox | DatabaseServices> {
   return Effect.gen(function* () {
-    const sessionId = yield* cloudSession(userId, id);
+    const sessionId = yield* cloudSession(db, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
 
@@ -96,11 +97,11 @@ export function listAgentPorts(
 }
 
 export function routedAgentPorts(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): RoutedPortsEffect<ListeningPortsAnswer, AgentSandbox | DatabaseServices> {
   return Effect.gen(function* () {
-    const sessionId = yield* routedSession(userId, id);
+    const sessionId = yield* routedSession(db, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
 
@@ -109,7 +110,7 @@ export function routedAgentPorts(
 }
 
 export function forwardedAgentPorts(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   forward: PortsForward,
 ): Effect.Effect<
@@ -118,7 +119,7 @@ export function forwardedAgentPorts(
   AgentSandbox | DatabaseServices | SandboxRegistry
 > {
   return Effect.gen(function* () {
-    const sessionId = yield* cloudSession(userId, id);
+    const sessionId = yield* cloudSession(db, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
     const beat = { kind: AGENT_SANDBOX_BEAT_KIND.FORWARD, holder: forward.forwarder };
@@ -142,7 +143,7 @@ export function forwardedAgentPorts(
 }
 
 export function shareAgentPort(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   port: number,
 ): Effect.Effect<
@@ -152,7 +153,7 @@ export function shareAgentPort(
 > {
   return Effect.gen(function* () {
     if (isSandboxServicePort(port)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    const sessionId = yield* routedSession(userId, id);
+    const sessionId = yield* routedSession(db, id);
     const { sandbox: links } = yield* PageLinks;
 
     if (links === undefined) return yield* new PreviewLinksMissing();
@@ -162,14 +163,17 @@ export function shareAgentPort(
 
     if (!shared) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
 
-    return { url: yield* linkOf(userId, id, links) };
+    return { url: yield* linkOf(db, id, links) };
   });
 }
 
-export function unshareAgentPort(userId: string, id: string): RoutedPortsEffect<SharedPortAnswer> {
+export function unshareAgentPort(
+  db: MemberDatabase,
+  id: string,
+): RoutedPortsEffect<SharedPortAnswer> {
   return Effect.gen(function* () {
     const { sandbox: links } = yield* PageLinks;
-    const sessionId = yield* routedSession(userId, id);
+    const sessionId = yield* routedSession(db, id);
 
     if (sessionId !== undefined) yield* onRoutedSandbox((sandbox) => sandbox.unshare(sessionId));
 
@@ -177,10 +181,10 @@ export function unshareAgentPort(userId: string, id: string): RoutedPortsEffect<
   });
 }
 
-export function sharedAgentPort(userId: string, id: string): PortsEffect<SharedPortAnswer> {
+export function sharedAgentPort(db: MemberDatabase, id: string): PortsEffect<SharedPortAnswer> {
   return Effect.gen(function* () {
     const { sandbox: links } = yield* PageLinks;
-    const sessionId = yield* cloudSession(userId, id);
+    const sessionId = yield* cloudSession(db, id);
 
     if (links === undefined) return { shared: null, shareable: false };
 
@@ -189,6 +193,6 @@ export function sharedAgentPort(userId: string, id: string): PortsEffect<SharedP
 
     if (port === null) return { shared: null, shareable: true };
 
-    return { shared: { port, url: yield* linkOf(userId, id, links) }, shareable: true };
+    return { shared: { port, url: yield* linkOf(db, id, links) }, shareable: true };
   });
 }

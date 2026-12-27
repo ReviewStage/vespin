@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -9,11 +9,18 @@ import {
   checkoutDiffEnv,
 } from "@repo/agent-runner/checkout-diff";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Exit, Redacted } from "effect";
+import { Effect, Exit } from "effect";
 import { expect } from "vitest";
-import { claimAgentCheckout, cloneAgentRepository } from "./coder-host/checkout.js";
+import { agentBootCheckout, cloneAgentRepository } from "./coder-host/checkout.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { cloneRepository, type RepositorySandbox } from "./repository-shell.js";
+import {
+  bootCheckoutScript,
+  CHECKOUT_FELL_BACK,
+  CHECKOUT_SOURCE,
+  type CheckoutSource,
+  cloneRepository,
+  type RepositorySandbox,
+} from "./repository-shell.js";
 
 const run = promisify(execFile);
 
@@ -76,6 +83,39 @@ function localSandbox(root: string, env: Readonly<Record<string, string>>): Repo
   };
 }
 
+const SEEDED = {
+  kind: CHECKOUT_SOURCE.WORKSPACE,
+  folder: "acme-relay",
+  heldAt: "acme-relay",
+} as const satisfies CheckoutSource;
+
+const IN_PLACE = {
+  kind: CHECKOUT_SOURCE.WORKSPACE,
+  folder: "acme/relay",
+  heldAt: "acme/relay",
+} as const satisfies CheckoutSource;
+
+const bootCheckedOut = (
+  root: string,
+  env: Readonly<Record<string, string>>,
+  startBranch: string,
+  defaultBranch: string,
+  source: CheckoutSource,
+  cwd: string | null = null,
+) =>
+  Effect.promise(async () =>
+    localSandbox(root, env).run({
+      command: bootCheckoutScript(
+        agentBootCheckout(
+          { repository: REPOSITORY, startBranch, cwd },
+          { fullName: REPOSITORY, defaultBranch },
+          TEAMMATE,
+          source,
+        ),
+      ),
+    }),
+  );
+
 async function upstream(root: string, env: Readonly<Record<string, string>>): Promise<string> {
   const work = join(root, "upstream");
   await mkdir(work);
@@ -97,8 +137,8 @@ it.effect(
 
       yield* cloneRepository(
         localSandbox(root, env),
-        { fullName: REPOSITORY, defaultBranch: "main" },
-        Redacted.make("token"),
+        { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
+        [],
       );
 
       const checkout = join(root, "repository");
@@ -143,14 +183,13 @@ it.effect(
       yield* Effect.promise(() => upstream(root, env));
 
       yield* cloneAgentRepository(
-        { repository: REPOSITORY, startBranch: "agent/merged-base" },
+        { repository: REPOSITORY, startBranch: "agent/merged-base", cwd: null },
         localSandbox(root, env),
         {
           fullName: REPOSITORY,
           defaultBranch: "main",
-          bearer: { token: Redacted.make("token") },
-          access: { kind: "app" },
         },
+        [],
       );
 
       const checkout = join(root, "repository");
@@ -173,17 +212,7 @@ it.effect(
       const seeded = join(root, "acme-relay");
       yield* Effect.promise(() => git(root, env, "clone", "--quiet", remote, seeded));
 
-      yield* claimAgentCheckout(
-        { repository: REPOSITORY, startBranch: "agent/merged-base" },
-        localSandbox(root, env),
-        {
-          fullName: REPOSITORY,
-          defaultBranch: "main",
-          bearer: { token: Redacted.make("token") },
-          access: { kind: "app" },
-        },
-        "acme-relay",
-      );
+      yield* bootCheckedOut(root, env, "agent/merged-base", "main", SEEDED);
 
       const checkout = join(root, "repository");
 
@@ -214,17 +243,7 @@ it.effect(
         await git(remote, env, "commit", "--quiet", "-m", "the pull request's change");
       });
 
-      yield* claimAgentCheckout(
-        { repository: REPOSITORY, startBranch: "feat/relay" },
-        localSandbox(root, env),
-        {
-          fullName: REPOSITORY,
-          defaultBranch: "trunk",
-          bearer: { token: Redacted.make("token") },
-          access: { kind: "app" },
-        },
-        "acme-relay",
-      );
+      yield* bootCheckedOut(root, env, "feat/relay", "trunk", SEEDED);
 
       const checkout = join(root, "repository");
 
@@ -249,7 +268,7 @@ it.effect(
 
       const exit = yield* Effect.exit(
         cloneAgentRepository(
-          { repository: REPOSITORY, startBranch: "agent/merged-base" },
+          { repository: REPOSITORY, startBranch: "agent/merged-base", cwd: null },
           {
             run: (options) => {
               calls.push(options.env?.[REPOSITORY_SANDBOX_CONTRACT.VARIABLE.BRANCH] ?? "");
@@ -260,9 +279,8 @@ it.effect(
           {
             fullName: REPOSITORY,
             defaultBranch: "main",
-            bearer: { token: Redacted.make("token") },
-            access: { kind: "app" },
           },
+          [],
         ),
       );
 
@@ -284,8 +302,8 @@ it.effect(
 
       yield* cloneRepository(
         localSandbox(root, env),
-        { fullName: REPOSITORY, defaultBranch: "main" },
-        Redacted.make("token"),
+        { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
+        [],
       );
 
       const after = yield* Effect.promise(() => stat(checkout));
@@ -295,5 +313,115 @@ it.effect(
         readme: yield* Effect.promise(() => readFile(join(checkout, "README.md"), "utf8")),
         status: yield* Effect.promise(() => git(checkout, env, "status", "--porcelain")),
       }).toEqual({ sameFolder: true, readme: "relay\n", status: "" });
+    }),
+);
+
+it.effect.each([
+  { name: "a new box with no seed", source: { kind: CHECKOUT_SOURCE.ORIGIN }, seed: undefined },
+  {
+    name: "a snapshot without a checkout",
+    source: { kind: CHECKOUT_SOURCE.SNAPSHOT },
+    seed: undefined,
+  },
+  { name: "a seed that lacks the repository", source: SEEDED, seed: undefined },
+  { name: "a seed that holds the repository", source: SEEDED, seed: "acme-relay" },
+  {
+    name: "a seed mounted beside the workspace",
+    source: { ...SEEDED, heldAt: "seed/acme-relay" },
+    seed: "seed/acme-relay",
+  },
+])(
+  "$name boots with its checkout on the start branch, handed its identity",
+  ({ source, seed }, t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      const remote = yield* Effect.promise(() => upstream(root, env));
+      yield* Effect.promise(async () => {
+        await git(remote, env, "branch", "it's/mine");
+
+        if (seed !== undefined) await git(root, env, "clone", "--quiet", remote, join(root, seed));
+      });
+
+      const ran = yield* bootCheckedOut(root, env, "it's/mine", "main", source);
+      const checkout = join(root, "repository");
+      const read = (...args: string[]) => Effect.promise(() => git(checkout, env, ...args));
+
+      expect({
+        exitCode: ran.exitCode,
+        fellBack: ran.stdout.includes(CHECKOUT_FELL_BACK),
+        branch: yield* read("rev-parse", "--abbrev-ref", "HEAD"),
+        email: yield* read("config", "--local", "user.email"),
+        shared: yield* read("config", "--local", "core.sharedRepository"),
+        linked: yield* Effect.promise(() =>
+          readlink(join(root, "acme-relay")).catch(() => undefined),
+        ),
+      }).toEqual({
+        exitCode: 0,
+        fellBack: false,
+        branch: "it's/mine",
+        email: TEAMMATE.email,
+        shared: "group",
+        linked: source.kind === CHECKOUT_SOURCE.WORKSPACE ? "/workspace/repository" : undefined,
+      });
+    }),
+);
+
+it.effect.each([
+  { name: "a new box with no seed", source: { kind: CHECKOUT_SOURCE.ORIGIN }, seed: undefined },
+  { name: "a seed that lacks the repository", source: IN_PLACE, seed: undefined },
+  { name: "a seed that holds the repository", source: IN_PLACE, seed: "acme/relay" },
+  {
+    name: "a seed mounted beside the workspace",
+    source: { ...IN_PLACE, heldAt: "seed/acme/relay" },
+    seed: "seed/acme/relay",
+  },
+])(
+  "$name checks the start branch out in place at the repository's own folder, with no checkout at the old path",
+  ({ source, seed }, t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      const remote = yield* Effect.promise(() => upstream(root, env));
+      yield* Effect.promise(async () => {
+        await git(remote, env, "branch", "feat/relay");
+
+        if (seed !== undefined) await git(root, env, "clone", "--quiet", remote, join(root, seed));
+      });
+      const own = join(root, "acme", "relay");
+
+      const seeded = yield* Effect.promise(() => stat(own).catch(() => undefined));
+      const ran = yield* bootCheckedOut(root, env, "feat/relay", "main", source, "/workspace");
+      const checkout = yield* Effect.promise(() => lstat(own));
+
+      expect({
+        exitCode: ran.exitCode,
+        branch: yield* Effect.promise(() => git(own, env, "rev-parse", "--abbrev-ref", "HEAD")),
+        folder: checkout.isDirectory(),
+        moved: seeded !== undefined && seeded.ino !== checkout.ino,
+        old: yield* Effect.promise(() =>
+          lstat(join(root, "repository")).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      }).toEqual({ exitCode: 0, branch: "feat/relay", folder: true, moved: false, old: false });
+    }),
+);
+
+it.effect(
+  "a boot's checkout that cannot reach origin exits as git did, without falling back",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+
+      const ran = yield* bootCheckedOut(root, env, "agent/work", "main", {
+        kind: CHECKOUT_SOURCE.ORIGIN,
+      });
+
+      expect(ran.exitCode).toBe(1);
+      expect(ran.stdout).not.toContain(CHECKOUT_FELL_BACK);
+      expect(ran.stderr).toContain("upstream");
     }),
 );

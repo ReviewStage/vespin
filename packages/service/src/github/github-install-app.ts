@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import {
@@ -112,7 +113,7 @@ const requestApproval = /* @__PURE__ */ Effect.fn("web/requestApproval")(functio
   if (Option.isNone(intent)) return GITHUB_INSTALL_STATUS.EXPIRED;
   const { userId, organizationId } = intent.value;
   const now = yield* DateTime.nowAsDate;
-  const recorded = yield* recordGitHubApprovalRequest(userId, organizationId, now);
+  const recorded = yield* recordGitHubApprovalRequest(yield* memberDb(userId), organizationId, now);
 
   return recorded
     ? GITHUB_INSTALL_STATUS.REQUESTED
@@ -204,10 +205,16 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
 
   if (Option.isNone(installation)) return GITHUB_INSTALL_STATUS.NOT_FOUND;
   const held = yield* installationsOfWorkspace(organizationId);
-  const linked = yield* linkInstallationAs(userId, organizationId, installation.value);
+
+  const { outcome: linked, movedFrom } = yield* linkInstallationAs(
+    userId,
+    organizationId,
+    installation.value,
+  );
 
   if (
     linked === LINK_OUTCOME.LINKED &&
+    movedFrom === undefined &&
     !held.some((each) => each.installationId === installationId)
   ) {
     yield* recordServerEvent(
@@ -223,6 +230,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
     return Option.isSome(installer) ? REFUSED_LANDING.notPermitted : REFUSED_LANDING.expired;
   }
 
+  if (movedFrom !== undefined) yield* workspaceMacSeedsWarmed(movedFrom);
   yield* workspaceMacSeedsWarmed(organizationId);
 
   return GITHUB_INSTALL_STATUS.CONNECTED;

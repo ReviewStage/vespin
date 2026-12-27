@@ -1,16 +1,19 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { USAGE_WORDS } from "@repo/features/agent-usage-model";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
   ElevatedGround,
   NO_GROUND,
+  useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
-import { type ReactElement, useCallback, useState } from "react";
+import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
@@ -19,19 +22,29 @@ import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
-import { useKeptDraftFiles } from "../../device-draft-files.js";
+import { useKeptDrafts } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
-import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
+import {
+  launchPillField,
+  launchSharePage,
+  launchStubsAuthServer,
+  launchSwipeCard,
+} from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
+import {
+  useInboxDraftsSignOut,
+  useRefusedMessagesKept,
+  useRefusedStartsKept,
+} from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
+import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
-import { useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
+import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
@@ -41,12 +54,13 @@ import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
+import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
+import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
-import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
@@ -63,9 +77,12 @@ const SHEET_ROUTE = {
   NEW_WORKSPACE: "new-workspace",
   NEW_MANAGER: "new-manager",
   MANAGER_SETTINGS: "manager-settings",
+  MANAGER_USAGE: "manager-usage",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
-  VARIABLE_VALUE: "variable-value",
+  CLAUDE_SIGN_IN: "claude-sign-in",
+  GITHUB_TOKEN: "github-token",
+  INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -95,13 +112,7 @@ function BehindSheets({
   );
 }
 
-type ScreenLayoutProps = {
-  readonly route: { readonly name: string };
-  readonly options: {
-    readonly sheetAllowedDetents?: unknown;
-  };
-  readonly children: ReactElement;
-};
+type ScreenLayoutProps = Parameters<NonNullable<ComponentProps<typeof Stack>["screenLayout"]>>[0];
 
 function screenLayout(
   { route, options, children }: ScreenLayoutProps,
@@ -133,11 +144,13 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
-  useComposerDraftsSync(signedIn);
+  useInboxDraftsSignOut(signedIn);
+  useSplitPicksSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
+  useCommentRefusalsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useHandedAgentSignOut(signedIn);
   useHandedTaskSignOut(signedIn);
@@ -162,7 +175,7 @@ export default function GuardedScreens() {
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
 
-  useKeptDraftFiles(signedIn);
+  useKeptDrafts(signedIn);
 
   const { data: updateNeeded = false } = useQuery({
     ...appStateQuery,
@@ -177,14 +190,18 @@ export default function GuardedScreens() {
     [asking],
   );
 
-  const gate = useSetupGate(app);
+  const { gate, mayCome: setupMayCome } = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
   useHoldPlacesStanding(
     tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
   );
 
+  const fixture = useFixtureRun();
+  useNotificationPrompt(tabsStand && !setupMayCome && !fixture && !launchStubsAuthServer());
+
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
+  const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -206,6 +223,7 @@ export default function GuardedScreens() {
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
+          statusBarStyle,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
@@ -264,12 +282,20 @@ export default function GuardedScreens() {
             options={{ presentation: "modal", title: "Manager settings" }}
           />
           <Stack.Screen
+            name={SHEET_ROUTE.MANAGER_USAGE}
+            options={{ ...shortSheet, title: USAGE_WORDS.USAGE }}
+          />
+          <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
           />
           <Stack.Screen
-            name={SHEET_ROUTE.VARIABLE_VALUE}
-            options={{ ...shortSheet, title: "Add variable" }}
+            name={SHEET_ROUTE.GITHUB_TOKEN}
+            options={{ presentation: sheetPresentation, title: GITHUB_TOKEN_WORDS.TITLE }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.INVITE_PEOPLE}
+            options={{ presentation: sheetPresentation, title: "Invite people" }}
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
@@ -292,6 +318,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.CHATGPT_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
+            options={{ presentation: sheetPresentation, title: "Claude plan" }}
           />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn && !updateNeeded}>

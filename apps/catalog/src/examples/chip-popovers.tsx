@@ -1,6 +1,8 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   AVATAR_SIZE,
   Avatar,
+  Badge,
   CHIP_POPOVER_LOOK,
   ChipPopover,
   type ChipPopoverFact,
@@ -9,7 +11,6 @@ import {
   STATUS_TONE,
   StatusGlyph,
   type StatusTone,
-  StatusWords,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -31,7 +32,11 @@ function sandboxFacts(words: string, tone: StatusTone): readonly ChipPopoverFact
     {
       label: "Status",
       icon: <GLYPH.SANDBOX_STATE aria-hidden="true" />,
-      value: <StatusWords tone={tone}>{words}</StatusWords>,
+      value: (
+        <Badge tone={tone} live={tone !== STATUS_TONE.NEUTRAL}>
+          {words}
+        </Badge>
+      ),
     },
     { label: "CPU", icon: <GLYPH.CPU aria-hidden="true" />, value: "4 vCPUs" },
     { label: "Memory", icon: <GLYPH.RAM aria-hidden="true" />, value: "8 GB" },
@@ -70,6 +75,7 @@ function WithMoveTo(): React.JSX.Element {
         heading: "Move to",
         rows: PLACES,
         value: "cloud",
+        search: ROW_SEARCH,
         noMatch: "No places",
         onPick: () => undefined,
       }}
@@ -140,6 +146,7 @@ function Followers(): React.JSX.Element {
         })),
         checked: following,
         placeholder: "Add or remove followers",
+        search: ROW_SEARCH,
         noMatch: "No one matches",
         onPick: toggle,
         foot: [
@@ -180,6 +187,7 @@ function FilterChip(): React.JSX.Element {
         rows: SENDERS,
         value: from,
         placeholder: "From",
+        search: ROW_SEARCH,
         noMatch: "No one matches",
         onPick: setFrom,
       }}

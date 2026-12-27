@@ -1,26 +1,16 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { readTaskHeader } from "@repo/database/models/task-store";
 import { pageReadableBy, taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { member } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
-  taskPageVersionSync,
-  taskSync,
-} from "@repo/database/sync/tables";
+import { taskPageVersionSync, taskSync } from "@repo/database/sync/tables";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import { movedPages } from "./pages.js";
-import { lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
 
 function descriptionStatement(userId: string, taskId: string, narrowed?: SQL) {
   return liveRowsStatement(
@@ -39,7 +29,7 @@ function descriptionStatement(userId: string, taskId: string, narrowed?: SQL) {
   );
 }
 
-function pagesStatement(userId: string, taskId: string, narrowed?: SQL) {
+function pagesStatement(userId: string, taskId: string, reached: SQL, narrowed?: SQL) {
   return liveRowsStatement(
     TASK_RECORD_READ.parts.pages,
     {
@@ -53,14 +43,7 @@ function pagesStatement(userId: string, taskId: string, narrowed?: SQL) {
       queryBuilder
         .select(selection)
         .from(taskPageVersion)
-        .where(
-          and(
-            eq(taskPageVersion.taskId, taskId),
-            pageReadableBy(userId),
-            taskReached(userId, taskId),
-            narrowed,
-          ),
-        )
+        .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId), reached, narrowed))
         .groupBy(taskPageVersion.pageId),
   );
 }
@@ -74,42 +57,30 @@ function noRowsStatement() {
 }
 
 export const taskRecordRead = bindLiveRead(TASK_RECORD_READ, {
-  reads: [
-    taskSync,
-    taskPageVersionSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
-  ],
+  scope: { of: LIVE_SCOPE.TASK, id: "id" },
+  reads: [taskPageVersionSync],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id }) => ({
+  statements: ({ userId, id }, reached) => ({
     description: descriptionStatement(userId, id),
-    pages: pagesStatement(userId, id),
+    pages: pagesStatement(userId, id, reached),
     calls: noRowsStatement(),
     code: noRowsStatement(),
   }),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: { description: { table: taskSync, column: task.id } },
-    lost: ({ userId, id }, moved) => lostTask(userId, id, moved),
-    statements: ({ userId, id }, moved) => ({
+    statements: ({ userId, id }, moved, reached) => ({
       description: descriptionStatement(
         userId,
         id,
         liveKeysIn(task.id, moved.keys(taskSync, task.id)),
       ),
-      pages: pagesStatement(userId, id, movedPages(moved)),
+      pages: pagesStatement(userId, id, reached, movedPages(moved)),
       calls: noRowsStatement(),
       code: noRowsStatement(),
     }),
   },
-  admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readTaskHeader(userId, id)), (task) =>
-      Option.isNone(task) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-    ),
 });

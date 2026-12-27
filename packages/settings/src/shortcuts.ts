@@ -2,14 +2,6 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
 import { isWireString, type UnparsedWireValue } from "@repo/wire";
 import { HOST_CAPABILITY, type HostCapability } from "./capabilities.js";
-import {
-  type Experiment,
-  type ExperimentChoices,
-  experimentOn,
-  isWorkspaceExperiment,
-  type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-} from "./experiments.js";
 
 export const APP_COMMAND = {
   NEW_TASK: "new-task",
@@ -226,28 +218,18 @@ const MODIFIER_GLYPHS = ["⌃", "⌥", "⇧", "⌘"] as const;
 
 const MODIFIER_GLYPH = {
   Control: "⌃",
-  Ctrl: "⌃",
   Alt: "⌥",
-  Option: "⌥",
   Shift: "⇧",
   Command: "⌘",
-  Cmd: "⌘",
-  CommandOrControl: "⌘",
-  CmdOrCtrl: "⌘",
 } as const satisfies Record<string, (typeof MODIFIER_GLYPHS)[number]>;
 
 const MODIFIER_WORDS = ["Ctrl", "Alt", "Shift"] as const;
 
 const MODIFIER_WORD = {
   Control: "Ctrl",
-  Ctrl: "Ctrl",
   Alt: "Alt",
-  Option: "Alt",
   Shift: "Shift",
   Command: "Ctrl",
-  Cmd: "Ctrl",
-  CommandOrControl: "Ctrl",
-  CmdOrCtrl: "Ctrl",
 } as const satisfies Record<keyof typeof MODIFIER_GLYPH, (typeof MODIFIER_WORDS)[number]>;
 
 const MODIFIER_SPELLING = {
@@ -280,7 +262,6 @@ function commandless(chord: PressedChord): boolean {
 export interface AppShortcut {
   label: string;
   chord: ShortcutChord;
-  experiment?: Experiment;
   capability?: HostCapability;
 }
 
@@ -569,6 +550,7 @@ export const IN_CONTEXT_KEY = {
   VIDEO_END: "in-context-video-end",
   VIDEO_SLOWER: "in-context-video-slower",
   VIDEO_FASTER: "in-context-video-faster",
+  DICTATE: "in-context-dictate",
   LINK: "in-context-link",
   MENTION_WRITE: "in-context-mention-write",
   MENTION_OPEN: "in-context-mention-open",
@@ -591,6 +573,7 @@ export interface InContextShortcut {
   chord: ShortcutChord;
   through?: ShortcutChord;
   capability?: HostCapability;
+  commandKey?: CommandKey;
 }
 
 export const IN_CONTEXT_SHORTCUTS = {
@@ -695,6 +678,11 @@ export const IN_CONTEXT_SHORTCUTS = {
   [IN_CONTEXT_KEY.VIDEO_FASTER]: {
     label: "Speed video up",
     chord: { key: SHORTCUT_KEY.PERIOD, shift: true, plain: true },
+  },
+  [IN_CONTEXT_KEY.DICTATE]: {
+    label: "Dictate",
+    chord: { key: SHORTCUT_KEY.V, control: true, shift: true, plain: true },
+    commandKey: COMMAND_KEY.META,
   },
   [IN_CONTEXT_KEY.LINK]: {
     label: "Link selected words",
@@ -817,7 +805,7 @@ export const APP_SHORTCUT_GROUPS = [
   },
   {
     title: "Edit",
-    keys: [],
+    keys: [IN_CONTEXT_KEY.DICTATE],
     commands: [
       APP_COMMAND.COMMENT_ON_SELECTION,
       APP_COMMAND.MENTION_LINES,
@@ -1164,6 +1152,47 @@ export const WRITING_ACTIONS_LISTED: readonly WritingAction[] = WRITING_ACTIONS.
   return shortcut.chord !== undefined || shortcut.markdown !== undefined;
 });
 
+const TURN_INTO_BLOCKS = [
+  [WRITING_BLOCK.TEXT, WRITING_BLOCK.HEADING_1, WRITING_BLOCK.HEADING_2, WRITING_BLOCK.HEADING_3],
+  [WRITING_BLOCK.BULLETED_LIST, WRITING_BLOCK.NUMBERED_LIST, WRITING_BLOCK.TODO_LIST],
+  [WRITING_BLOCK.QUOTE, WRITING_BLOCK.CODE_BLOCK],
+] as const satisfies readonly (readonly WritingBlock[])[];
+
+const LOOK_MARKS = [
+  WRITING_MARK.BOLD,
+  WRITING_MARK.ITALIC,
+  WRITING_MARK.STRIKE,
+  WRITING_MARK.CODE,
+] as const satisfies readonly WritingMark[];
+
+export interface WritingChoice<Action extends WritingAction = WritingAction> {
+  readonly action: Action;
+  readonly label: string;
+  readonly markdown: string | undefined;
+  readonly keys: ShortcutKeys | undefined;
+}
+
+export function writingChoice<Action extends WritingAction>(action: Action): WritingChoice<Action> {
+  const { label, markdown, chord }: WritingShortcut = WRITING_SHORTCUTS[action];
+
+  return { action, label, markdown, keys: shortcutKeys(chord) };
+}
+
+export function turnIntoChoices(): readonly (readonly WritingChoice<WritingBlock>[])[] {
+  return TURN_INTO_BLOCKS.map((group) => group.map((block) => writingChoice<WritingBlock>(block)));
+}
+
+export function markChoices(): readonly WritingChoice<WritingMark>[] {
+  return LOOK_MARKS.map((mark) => writingChoice<WritingMark>(mark));
+}
+
+export function linkChoice(): WritingChoice<WritingMark> {
+  return {
+    ...writingChoice<WritingMark>(WRITING_MARK.LINK),
+    keys: shortcutKeys(IN_CONTEXT_SHORTCUTS[IN_CONTEXT_KEY.LINK].chord),
+  };
+}
+
 const APP_COMMANDS: readonly AppCommand[] = Object.values(APP_COMMAND);
 
 function isMenuCommand(command: AppCommand): command is MenuCommand {
@@ -1178,42 +1207,19 @@ export const KEYED_COMMANDS: readonly KeyedCommand[] = APP_COMMANDS.filter(isKey
 
 export function shortcutShown(
   command: KeyedCommand,
-  experiments: ExperimentChoices,
   capabilities: readonly HostCapability[],
 ): boolean {
   const shortcut: AppShortcut = APP_SHORTCUTS[command];
 
-  const experimentStands =
-    shortcut.experiment === undefined || experimentOn(experiments, shortcut.experiment);
-
-  const capabilityStands =
-    shortcut.capability === undefined || capabilities.includes(shortcut.capability);
-
-  return experimentStands && capabilityStands;
-}
-
-export function shortcutWorkspaceExperiment(
-  command: KeyedCommand,
-): WorkspaceExperiment | undefined {
-  const { experiment }: AppShortcut = APP_SHORTCUTS[command];
-
-  return experiment !== undefined && isWorkspaceExperiment(experiment) ? experiment : undefined;
-}
-
-export function experimentsOffered(commands: readonly AppCommand[]): WorkspaceExperimentChoices {
-  const on: Partial<Record<WorkspaceExperiment, boolean>> = {};
-
-  for (const command of commands) {
-    const experiment = isKeyedCommand(command) ? shortcutWorkspaceExperiment(command) : undefined;
-
-    if (experiment !== undefined) on[experiment] = true;
-  }
-
-  return on;
+  return shortcut.capability === undefined || capabilities.includes(shortcut.capability);
 }
 
 export function shortcutLabel(command: KeyedCommand): string {
   return APP_SHORTCUTS[command].label;
+}
+
+function onThisKeyboard(shortcut: InContextShortcut): boolean {
+  return shortcut.commandKey === undefined || shortcut.commandKey === commandKey;
 }
 
 export function inContextShown(
@@ -1222,13 +1228,13 @@ export function inContextShown(
 ): boolean {
   const shortcut: InContextShortcut = IN_CONTEXT_SHORTCUTS[key];
 
-  return shortcut.capability === undefined || capabilities.includes(shortcut.capability);
+  return (
+    onThisKeyboard(shortcut) &&
+    (shortcut.capability === undefined || capabilities.includes(shortcut.capability))
+  );
 }
 
-export function shownShortcutGroups(
-  experiments: ExperimentChoices,
-  capabilities: readonly HostCapability[],
-): readonly {
+export function shownShortcutGroups(capabilities: readonly HostCapability[]): readonly {
   readonly title: string;
   readonly commands: readonly KeyedCommand[];
   readonly keys: readonly InContextKey[];
@@ -1238,8 +1244,7 @@ export function shownShortcutGroups(
       title: group.title,
       commands: group.commands.filter(
         (command) =>
-          !shortcutLayered(APP_SHORTCUTS[command].chord) &&
-          shortcutShown(command, experiments, capabilities),
+          !shortcutLayered(APP_SHORTCUTS[command].chord) && shortcutShown(command, capabilities),
       ),
       keys: group.keys.filter((key) => inContextShown(key, capabilities)),
     };
@@ -1279,9 +1284,11 @@ export function shortcutAccelerator(shortcut: ShortcutChord): string {
 export function installCommandKey(key: CommandKey): () => void {
   const before = commandKey;
   commandKey = key;
+  resolvedKeys = new WeakMap();
 
   return () => {
     commandKey = before;
+    resolvedKeys = new WeakMap();
   };
 }
 
@@ -1299,9 +1306,11 @@ export function shortcutGlyphs(accelerator: string): readonly string[] {
 export function installBrowserChords(browser: boolean): () => void {
   const before = inBrowser;
   inBrowser = browser;
+  resolvedKeys = new WeakMap();
 
   return () => {
     inBrowser = before;
+    resolvedKeys = new WeakMap();
   };
 }
 
@@ -1376,6 +1385,57 @@ export function shortcutMatches(shortcut: ShortcutChord, event: ShortcutKeyPress
   const pressed = event.key.toLowerCase();
 
   return pressed === chord.key.key.toLowerCase() || pressed === chord.key.unshifted;
+}
+
+export interface ShortcutKeys {
+  readonly glyphs: readonly string[];
+  readonly worded: boolean;
+  readonly aria: string;
+  readonly matches: (event: ShortcutKeyPress) => boolean;
+}
+
+let resolvedKeys = new WeakMap<ShortcutChord, ShortcutKeys>();
+
+export function acceleratorKeys(accelerator: string): Pick<ShortcutKeys, "glyphs" | "worded"> {
+  return {
+    glyphs: shortcutGlyphs(accelerator),
+    worded: commandKey === COMMAND_KEY.CONTROL,
+  };
+}
+
+export function shortcutKeys(chord: ShortcutChord): ShortcutKeys;
+
+export function shortcutKeys(chord: ShortcutChord | undefined): ShortcutKeys | undefined;
+
+export function shortcutKeys(chord: ShortcutChord | undefined): ShortcutKeys | undefined {
+  if (chord === undefined) return undefined;
+  const held = resolvedKeys.get(chord);
+
+  if (held !== undefined) return held;
+
+  const keys: ShortcutKeys = {
+    ...acceleratorKeys(shortcutAccelerator(chord)),
+    aria: shortcutAria(chord),
+    matches: (event) => shortcutMatches(chord, event),
+  };
+
+  resolvedKeys.set(chord, keys);
+
+  return keys;
+}
+
+export function inContextKeys(key: InContextKey): ShortcutKeys | undefined {
+  const shortcut: InContextShortcut = IN_CONTEXT_SHORTCUTS[key];
+
+  return onThisKeyboard(shortcut) ? shortcutKeys(shortcut.chord) : undefined;
+}
+
+export function commandKeys(command: KeyedCommand): ShortcutKeys;
+
+export function commandKeys(command: KeyedCommand | undefined): ShortcutKeys | undefined;
+
+export function commandKeys(command: KeyedCommand | undefined): ShortcutKeys | undefined {
+  return command === undefined ? undefined : shortcutKeys(APP_SHORTCUTS[command].chord);
 }
 
 export function commandForKey(

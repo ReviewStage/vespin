@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { linkIntegrationInstallation } from "@repo/database/models/integration-installation-store";
 import { getTestDB, startTask } from "@repo/database/testing";
@@ -57,7 +58,11 @@ const standing = Effect.gen(function* () {
 
   return (
     payload: LinearDelivery,
-    options: { readonly secret?: string; readonly ageMs?: number } = {},
+    options: {
+      readonly secret?: string;
+      readonly ageMs?: number;
+      readonly deliveryId?: string;
+    } = {},
   ) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -69,7 +74,7 @@ const standing = Effect.gen(function* () {
             method: "POST",
             headers: {
               "content-type": "application/json",
-              "linear-delivery": randomUUID(),
+              "linear-delivery": options.deliveryId ?? randomUUID(),
               "linear-signature": createHmac("sha256", options.secret ?? WEBHOOK_SECRET)
                 .update(body)
                 .digest("hex"),
@@ -107,21 +112,23 @@ const linearAutomation = (
   filters?: LinearTrigger["filters"],
 ) =>
   Effect.map(
-    createAutomation(owner, {
-      organizationId: workspaceId,
-      repositories: ["Acme/Storefront"],
-      name: "Take labeled issues",
-      trigger: {
-        kind: AUTOMATION_TRIGGER.INTEGRATION,
-        provider: TRIGGER_PROVIDER.LINEAR,
-        event,
-        ...(filters === undefined ? undefined : { filters }),
-      },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the issue the event names." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      createAutomation(db, {
+        organizationId: workspaceId,
+        repositories: ["Acme/Storefront"],
+        name: "Take labeled issues",
+        trigger: {
+          kind: AUTOMATION_TRIGGER.INTEGRATION,
+          provider: TRIGGER_PROVIDER.LINEAR,
+          event,
+          ...(filters === undefined ? undefined : { filters }),
+        },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the issue the event names." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+      }),
+    ),
     Option.getOrThrow,
   );
 
@@ -225,8 +232,8 @@ it.layer(getTestDB())("the Linear trigger", (it) => {
         );
 
         expect(answer).toEqual({ status: HOSTED_HTTP_STATUS.OK, body: { queued: 1 } });
-        expect((yield* listAutomationRuns(owner, wanted.id)).length).toBe(1);
-        expect((yield* listAutomationRuns(owner, other.id)).length).toBe(0);
+        expect((yield* listAutomationRuns(yield* memberDb(owner), wanted.id)).length).toBe(1);
+        expect((yield* listAutomationRuns(yield* memberDb(owner), other.id)).length).toBe(0);
       }),
   );
 
@@ -243,7 +250,7 @@ it.layer(getTestDB())("the Linear trigger", (it) => {
 
       yield* send(issueUpdate(linearOrganization, [LABELS.BUG], [LABELS.BUG.id]));
 
-      expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(0);
+      expect((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length).toBe(0);
     }),
   );
 
@@ -259,10 +266,30 @@ it.layer(getTestDB())("the Linear trigger", (it) => {
       );
 
       yield* send(commentCreated(linearOrganization, { type: "oauthClient", name: "An app" }));
-      expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(0);
+      expect((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length).toBe(0);
 
       yield* send(commentCreated(linearOrganization, null));
-      expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(1);
+      expect((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length).toBe(1);
+    }),
+  );
+
+  it.effect("a delivery sent again starts one run", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, linearOrganization } = yield* openWorkspace;
+      const send = yield* standing;
+
+      const automation = yield* linearAutomation(
+        owner,
+        workspaceId,
+        LINEAR_TRIGGER_EVENT.ISSUE_LABELED,
+      );
+
+      const labeled = issueUpdate(linearOrganization, [LABELS.AGENT], []);
+      const deliveryId = randomUUID();
+      yield* send(labeled, { deliveryId });
+      yield* send(labeled, { deliveryId, ageMs: 1_000 });
+
+      expect((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length).toBe(1);
     }),
   );
 
@@ -285,7 +312,7 @@ it.layer(getTestDB())("the Linear trigger", (it) => {
         HOSTED_HTTP_STATUS.UNAUTHORIZED,
         HOSTED_HTTP_STATUS.UNAUTHORIZED,
       ]);
-      expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(0);
+      expect((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length).toBe(0);
     }),
   );
 
@@ -310,7 +337,7 @@ it.layer(getTestDB())("the Linear trigger", (it) => {
       yield* send(issueUpdate(linearOrganization, [LABELS.AGENT], []));
 
       expect(revoked.status).toBe(HOSTED_HTTP_STATUS.OK);
-      expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(0);
+      expect((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length).toBe(0);
     }),
   );
 });

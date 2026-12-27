@@ -1,8 +1,35 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index ee11c8fec85febd9b7992caa4522fad1d46b775c..65d1d1b855505b199152ac9754a98a7adbdad0fe 100644
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..bc5caeb32ace75081386918038069ef2946d2dc1 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1718,28 +1718,29 @@ var Files = class {
+@@ -64,6 +64,8 @@ var InstaboxError = class extends Error {
+   retryable;
+   /** For `operation_conflict` the active operation, for a failed operation its ID. */
+   operationId;
++  /** Seconds the API said to wait before the request may succeed (`retryAfterSeconds`). */
++  retryAfterSeconds;
+   constructor(message, init = {}) {
+     super(message, init.cause === void 0 ? void 0 : { cause: init.cause });
+     this.name = new.target.name;
+@@ -72,6 +74,7 @@ var InstaboxError = class extends Error {
+     this.requestId = init.requestId;
+     this.retryable = init.retryable ?? false;
+     this.operationId = init.operationId;
++    this.retryAfterSeconds = init.retryAfterSeconds;
+   }
+ };
+ var InstaboxAuthError = class extends InstaboxError {
+@@ -123,7 +126,8 @@ function errorFromResponse(status, body, fallbackMessage) {
+     code: typeof env?.code === "string" ? env.code : `http_${status}`,
+     requestId: typeof env?.requestId === "string" ? env.requestId : void 0,
+     retryable: typeof env?.retryable === "boolean" ? env.retryable : status >= 502 && status <= 504,
+-    operationId: typeof env?.operationId === "string" ? env.operationId : null
++    operationId: typeof env?.operationId === "string" ? env.operationId : null,
++    retryAfterSeconds: typeof env?.retryAfterSeconds === "number" ? env.retryAfterSeconds : void 0
+   };
+   const message = typeof env?.message === "string" && env.message ? env.message : fallbackMessage;
+   if (isLimitCode(init.code)) return new InstaboxQuotaError(message, init);
+@@ -1718,28 +1722,29 @@ var Files = class {
    async write(path, data, opts = {}) {
      const bytes = asBytes(data);
      if (bytes) {
@@ -38,7 +65,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..65d1d1b855505b199152ac9754a98a7a
      } catch (err) {
        if (err instanceof InstaboxError && err.code === "not_a_file") {
          const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
-@@ -1902,7 +1903,7 @@ var Files = class {
+@@ -1902,7 +1907,7 @@ var Files = class {
        });
      }
    }
@@ -47,7 +74,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..65d1d1b855505b199152ac9754a98a7a
      const p = arg(path);
      const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
      const b64 = bytesToBase64(bytes);
-@@ -1917,7 +1918,8 @@ var Files = class {
+@@ -1917,7 +1922,8 @@ var Files = class {
          const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
          if (r2.exitCode !== 0) throw writeError(r2, path);
        }
@@ -57,7 +84,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..65d1d1b855505b199152ac9754a98a7a
        if (r.exitCode !== 0) throw writeError(r, path);
      } catch (err) {
        await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
-@@ -2133,6 +2135,12 @@ var Files = class {
+@@ -2133,6 +2139,12 @@ var Files = class {
      return r.exitCode === 0;
    }
  };
@@ -71,10 +98,27 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..65d1d1b855505b199152ac9754a98a7a
    return shellQuote(path.startsWith("-") ? `./${path}` : path);
  }
 diff --git a/dist/index.d.cts b/dist/index.d.cts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..1ce1951784a497a8229b120637a0597e640d40c3 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..ff87f200a91a5e2fca3d2e12b16c80988709eaa6 100644
 --- a/dist/index.d.cts
 +++ b/dist/index.d.cts
-@@ -750,6 +750,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+@@ -6,6 +6,7 @@ interface InstaboxErrorInit {
+     retryable?: boolean;
+     operationId?: string | null;
+     cause?: unknown;
++    retryAfterSeconds?: number;
+ }
+ /** Base class for every error this SDK throws. */
+ declare class InstaboxError extends Error {
+@@ -17,6 +18,8 @@ declare class InstaboxError extends Error {
+     readonly retryable: boolean;
+     /** For `operation_conflict` the active operation, for a failed operation its ID. */
+     readonly operationId?: string | null;
++    /** Seconds the API said to wait before the request may succeed (`retryAfterSeconds`). */
++    readonly retryAfterSeconds?: number;
+     constructor(message: string, init?: InstaboxErrorInit);
+ }
+ /**
+@@ -750,6 +753,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
  interface WriteOptions {
      /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
      signal?: AbortSignal;
@@ -84,10 +128,27 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..1ce1951784a497a8229b120637a0597e
  interface ReadStreamOptions {
      /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..1ce1951784a497a8229b120637a0597e640d40c3 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..ff87f200a91a5e2fca3d2e12b16c80988709eaa6 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -750,6 +750,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+@@ -6,6 +6,7 @@ interface InstaboxErrorInit {
+     retryable?: boolean;
+     operationId?: string | null;
+     cause?: unknown;
++    retryAfterSeconds?: number;
+ }
+ /** Base class for every error this SDK throws. */
+ declare class InstaboxError extends Error {
+@@ -17,6 +18,8 @@ declare class InstaboxError extends Error {
+     readonly retryable: boolean;
+     /** For `operation_conflict` the active operation, for a failed operation its ID. */
+     readonly operationId?: string | null;
++    /** Seconds the API said to wait before the request may succeed (`retryAfterSeconds`). */
++    readonly retryAfterSeconds?: number;
+     constructor(message: string, init?: InstaboxErrorInit);
+ }
+ /**
+@@ -750,6 +753,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
  interface WriteOptions {
      /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
      signal?: AbortSignal;
@@ -97,10 +158,37 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..1ce1951784a497a8229b120637a0597e
  interface ReadStreamOptions {
      /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
 diff --git a/dist/index.js b/dist/index.js
-index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ba1f68ffc2ab26e567cc78426bd555c43ad92859 100644
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..cab56ec47c8dc21e0fbfadf5f5195ba3d80bb7a5 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1662,28 +1662,29 @@ var Files = class {
+@@ -8,6 +8,8 @@ var InstaboxError = class extends Error {
+   retryable;
+   /** For `operation_conflict` the active operation, for a failed operation its ID. */
+   operationId;
++  /** Seconds the API said to wait before the request may succeed (`retryAfterSeconds`). */
++  retryAfterSeconds;
+   constructor(message, init = {}) {
+     super(message, init.cause === void 0 ? void 0 : { cause: init.cause });
+     this.name = new.target.name;
+@@ -16,6 +18,7 @@ var InstaboxError = class extends Error {
+     this.requestId = init.requestId;
+     this.retryable = init.retryable ?? false;
+     this.operationId = init.operationId;
++    this.retryAfterSeconds = init.retryAfterSeconds;
+   }
+ };
+ var InstaboxAuthError = class extends InstaboxError {
+@@ -67,7 +70,8 @@ function errorFromResponse(status, body, fallbackMessage) {
+     code: typeof env?.code === "string" ? env.code : `http_${status}`,
+     requestId: typeof env?.requestId === "string" ? env.requestId : void 0,
+     retryable: typeof env?.retryable === "boolean" ? env.retryable : status >= 502 && status <= 504,
+-    operationId: typeof env?.operationId === "string" ? env.operationId : null
++    operationId: typeof env?.operationId === "string" ? env.operationId : null,
++    retryAfterSeconds: typeof env?.retryAfterSeconds === "number" ? env.retryAfterSeconds : void 0
+   };
+   const message = typeof env?.message === "string" && env.message ? env.message : fallbackMessage;
+   if (isLimitCode(init.code)) return new InstaboxQuotaError(message, init);
+@@ -1662,28 +1666,29 @@ var Files = class {
    async write(path, data, opts = {}) {
      const bytes = asBytes(data);
      if (bytes) {
@@ -136,7 +224,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ba1f68ffc2ab26e567cc78426bd555c4
      } catch (err) {
        if (err instanceof InstaboxError && err.code === "not_a_file") {
          const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
-@@ -1846,7 +1847,7 @@ var Files = class {
+@@ -1846,7 +1851,7 @@ var Files = class {
        });
      }
    }
@@ -145,7 +233,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ba1f68ffc2ab26e567cc78426bd555c4
      const p = arg(path);
      const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
      const b64 = bytesToBase64(bytes);
-@@ -1861,7 +1862,8 @@ var Files = class {
+@@ -1861,7 +1866,8 @@ var Files = class {
          const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
          if (r2.exitCode !== 0) throw writeError(r2, path);
        }
@@ -155,7 +243,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ba1f68ffc2ab26e567cc78426bd555c4
        if (r.exitCode !== 0) throw writeError(r, path);
      } catch (err) {
        await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
-@@ -2077,6 +2079,12 @@ var Files = class {
+@@ -2077,6 +2083,12 @@ var Files = class {
      return r.exitCode === 0;
    }
  };

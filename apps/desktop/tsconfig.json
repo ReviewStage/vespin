@@ -12,6 +12,9 @@
       "path": "../../packages/credentials"
     },
     {
+      "path": "../../packages/device"
+    },
+    {
       "path": "../../packages/features"
     },
     {

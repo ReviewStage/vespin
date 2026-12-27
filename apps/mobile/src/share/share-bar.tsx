@@ -4,32 +4,39 @@ import { Stack } from "expo-router";
 import { useMemo } from "react";
 import type { SharePageBarProps } from "./share-page.js";
 
-export function StackShareBar({ onCancel }: SharePageBarProps) {
+export function StackShareBar({ title, hidden, onBack, onCancel }: SharePageBarProps) {
   const colors = useColors();
 
   const options = useMemo(
     () => ({
-      headerShown: true,
-      title: SHARE_PAGE_WORDS.TITLE,
+      headerShown: !hidden,
+      title,
       headerTintColor: colors.TEXT,
       headerShadowVisible: false,
       contentStyle: { backgroundColor: colors.GROUND },
     }),
-    [colors],
+    [colors, title, hidden],
   );
+
+  const lead =
+    onBack === undefined
+      ? { glyph: GLYPH.CLOSE, words: SHARE_PAGE_WORDS.CANCEL, onPress: onCancel }
+      : { glyph: GLYPH.BACK, words: SHARE_PAGE_WORDS.BACK, onPress: onBack };
 
   return (
     <>
       <Stack.Screen options={options} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={SHARE_PAGE_WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {SHARE_PAGE_WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {hidden ? null : (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            icon={glyphSymbol(lead.glyph)}
+            accessibilityLabel={lead.words}
+            onPress={lead.onPress}
+          >
+            {lead.words}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
     </>
   );
 }

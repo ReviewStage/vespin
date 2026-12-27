@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { HTTP_STATUS, type JsonValue, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Effect, Fiber, Predicate } from "effect";
+import { Effect, Fiber, Predicate, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import { accountBearer, CALL_FAULT } from "./account-call.js";
 import { FAILURE_FACT } from "./failure-facts.js";
 import { HOSTS_READ } from "./host-live.js";
-import { askLiveRead, hostedCall } from "./hosted-call.js";
+import { admittedCall, askLiveRead, hostedCall } from "./hosted-call.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { INBOX_ITEMS_READ } from "./inbox-live.js";
 import { LIVE_POLL, LIVE_SIGNED_OUT, LIVE_USER_QUERY } from "./live-wire.js";
@@ -98,6 +98,16 @@ it.effect.each<Row>([
       failure: "unanswered",
       cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NO_CREDENTIAL },
     },
+  },
+  {
+    behavior: "an input refused before it is sent is no answer with that as its cause",
+    status: HTTP_STATUS.OK,
+    body: CLIENTS,
+    call: (hosted) =>
+      admittedCall(Schema.Struct({ name: Schema.NonEmptyString }), { name: "" }, () =>
+        hostedCall(hosted.mcpClients.list, undefined),
+      ),
+    expected: { failure: "unanswered", cause: { _tag: FAILURE_FACT.INPUT_REFUSED } },
   },
   {
     behavior: "a live read's refused bearer is signed out",

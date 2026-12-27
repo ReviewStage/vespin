@@ -66,12 +66,11 @@ export interface ProductEventSenderOptions {
   packaged: boolean;
   platform: ProductClientPlatform;
   sends: boolean;
+  capture?: ((event: ProductEvent) => void) | undefined;
   httpClient?: Layer.Layer<HttpClient.HttpClient>;
   recordedDays?: RecordedDayStore;
   now?: () => number;
-  requestTimeoutMs?: number;
   flushIntervalMs?: number;
-  queueLimit?: number;
 }
 
 export class ProductEventSender {
@@ -80,15 +79,15 @@ export class ProductEventSender {
   readonly #appVersion: string;
   readonly #build: ProductEventBuild;
   readonly #sends: boolean;
+  readonly #capture: ((event: ProductEvent) => void) | undefined;
   readonly #now: () => number;
   readonly #flushIntervalMs: number;
-  readonly #queueLimit: number;
   readonly #readHolder: () => Effect.Effect<string | undefined>;
   readonly #confirmAccount: () => Effect.Effect<void>;
   readonly #keptDays: RecordedDayStore;
   readonly #queue: QueuedEvent[] = [];
   #knownHolder: string | undefined;
-  readonly #recordedDays = new Map<ProductEventName, Map<string, Map<string, string>>>();
+  readonly #recordedDays = new Map<string, string>();
   #armed = false;
   readonly #gate = Semaphore.makeUnsafe(1);
 
@@ -108,7 +107,6 @@ export class ProductEventSender {
     this.#hosted = hostedClient({
       baseUrl: options.serviceBaseUrl,
       credential: options.credential,
-      requestTimeoutMs: options.requestTimeoutMs,
     });
     this.#client = options.httpClient ?? FetchHttpClient.layer;
     this.#appVersion = options.appVersion;
@@ -120,6 +118,7 @@ export class ProductEventSender {
       [PRODUCT_EVENT_BUILD_FIELD.PLATFORM]: options.platform,
     };
     this.#sends = options.sends;
+    this.#capture = options.capture;
     this.#now = options.now ?? Date.now;
     const credential = resolvedCredential(options.credential);
     this.#readHolder = () =>
@@ -132,7 +131,6 @@ export class ProductEventSender {
       options.flushIntervalMs,
       PRODUCT_EVENT_DEFAULTS.FLUSH_INTERVAL_MS,
     );
-    this.#queueLimit = positiveInteger(options.queueLimit, PRODUCT_EVENT_DEFAULTS.QUEUE_LIMIT);
   }
 
   static make(
@@ -164,16 +162,9 @@ export class ProductEventSender {
   }
 
   markDayActive(): Effect.Effect<void> {
-    return this.recordOncePerDay(PRODUCT_EVENT.APP_DAY_ACTIVE, DAY_ACTIVE_KEY, {
-      app_version: this.#appVersion,
-    });
-  }
+    const name = PRODUCT_EVENT.APP_DAY_ACTIVE;
+    const discriminator = DAY_ACTIVE_KEY;
 
-  recordOncePerDay<Name extends ProductEventName>(
-    name: Name,
-    discriminator: string,
-    properties: ProductEventPropertiesFor<Name>,
-  ): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       if (!this.#allowed()) return;
       const account = yield* this.#readHolder();
@@ -181,16 +172,18 @@ export class ProductEventSender {
 
       if (account === undefined) return;
       const day = utcDay(this.#now());
-      const accounts = this.#recordedDaysOf(name, discriminator);
 
-      if (accounts.get(account) === day) return;
+      if (this.#recordedDays.get(account) === day) return;
       const kept = yield* this.#keptDays.lastRecordedDay(name, discriminator, account);
 
-      if (accounts.get(account) === day) return;
-      accounts.set(account, day);
+      if (this.#recordedDays.get(account) === day) return;
+      this.#recordedDays.set(account, day);
 
       if (kept === day) return;
-      this.#enqueue(name, properties, { name, discriminator, account, day });
+      const recorded = { name, discriminator, account, day };
+      this.#enqueue(name, { app_version: this.#appVersion }, recorded);
+
+      if (this.#capture !== undefined) yield* this.#keptDays.keepRecordedDay(recorded);
     });
   }
 
@@ -217,27 +210,16 @@ export class ProductEventSender {
     const event = productEventFromWire({ name, at: this.#now(), properties });
 
     if (!event) return;
+
+    if (this.#capture !== undefined) {
+      this.#capture(event);
+
+      return;
+    }
+
     const account = recorded?.account ?? this.#knownHolder;
     this.#queue.push({ event, account, ...(recorded ? { recorded } : undefined) });
     this.#trimQueue();
-  }
-
-  #recordedDaysOf(name: ProductEventName, discriminator: string): Map<string, string> {
-    let byDiscriminator = this.#recordedDays.get(name);
-
-    if (!byDiscriminator) {
-      byDiscriminator = new Map();
-      this.#recordedDays.set(name, byDiscriminator);
-    }
-
-    let byAccount = byDiscriminator.get(discriminator);
-
-    if (!byAccount) {
-      byAccount = new Map();
-      byDiscriminator.set(discriminator, byAccount);
-    }
-
-    return byAccount;
   }
 
   #flushEffect(): Effect.Effect<void, never, HttpClient.HttpClient> {
@@ -268,9 +250,7 @@ export class ProductEventSender {
     return queued.filter(({ account, recorded }) => {
       if (account === undefined || account === holder) return true;
 
-      if (recorded) {
-        this.#recordedDaysOf(recorded.name, recorded.discriminator).delete(recorded.account);
-      }
+      if (recorded) this.#recordedDays.delete(recorded.account);
 
       return false;
     });
@@ -324,8 +304,8 @@ export class ProductEventSender {
   }
 
   #trimQueue(): void {
-    if (this.#queue.length > this.#queueLimit) {
-      this.#queue.splice(0, this.#queue.length - this.#queueLimit);
-    }
+    const over = this.#queue.length - PRODUCT_EVENT_DEFAULTS.QUEUE_LIMIT;
+
+    if (over > 0) this.#queue.splice(0, over);
   }
 }

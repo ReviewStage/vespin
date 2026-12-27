@@ -1,7 +1,7 @@
 import type { CustomMcpAuth, CustomMcpStatus } from "@repo/features/custom-mcp-wire";
-import { integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { foreignKey, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
-import { user } from "./auth.js";
+import { member, user } from "./auth.js";
 
 export const customMcpServer = pgTable(
   "custom_mcp_server",
@@ -10,6 +10,7 @@ export const customMcpServer = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").notNull(),
     name: text("name").notNull(),
     url: text("url").notNull(),
     auth: text("auth").$type<CustomMcpAuth>().notNull(),
@@ -17,6 +18,7 @@ export const customMcpServer = pgTable(
     keyVersion: integer("key_version"),
     sealedDataKey: text("sealed_data_key"),
     sealedCredential: text("sealed_credential"),
+    sealedServerId: uuid("sealed_server_id").notNull(),
     state: text("state"),
     stateIssuedAt: timestamptz("state_issued_at"),
     tools: jsonb("tools").$type<unknown>().notNull(),
@@ -25,7 +27,16 @@ export const customMcpServer = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
-    uniqueIndex("custom_mcp_server_user_name_idx").on(table.userId, table.name),
+    uniqueIndex("custom_mcp_server_workspace_user_name_idx").on(
+      table.organizationId,
+      table.userId,
+      table.name,
+    ),
+    foreignKey({
+      name: "custom_mcp_server_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
     uniqueIndex("custom_mcp_server_state_idx").on(table.state),
   ],
 );

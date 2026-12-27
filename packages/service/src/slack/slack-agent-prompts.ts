@@ -47,7 +47,7 @@ const MANAGER_OTHER_BOTS =
   "Tell the person plainly, once, to ask it directly, rather than waiting on it or asking again; where they already asked it, that exchange is theirs.";
 
 function managerReplyPlace(chatRoot: string): string {
-  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
+  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
 }
 
 export function threadLine(message: SlackThreadMessage): string {
@@ -162,21 +162,17 @@ export function slackLine(
 export function followUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
-  earlier: readonly string[] = [],
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "the Slack thread",
     onSome: (link) => `the Slack thread (${link})`,
   });
 
-  return withThread(
-    [
-      addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
-      "---",
-      `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
-    ],
-    earlier,
-  );
+  return [
+    addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
+    "---",
+    `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
+  ].join("\n\n");
 }
 
 function slackWriterOf(addressed: SlackAddressed, teammate: SlackTeammate | undefined): string {

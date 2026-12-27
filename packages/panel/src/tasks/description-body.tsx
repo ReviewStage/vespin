@@ -12,7 +12,7 @@ import {
   type Task,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
+import { agoText, momentText, sinceText } from "@repo/features/time-format";
 import { andListParts, countWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -25,7 +25,6 @@ import {
   QuietWords,
   SavedTick,
   STATUS_TONE,
-  TEXT_BUTTON_LINES,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -36,10 +35,9 @@ import {
   usePlaceKept,
   whileKeptShown,
 } from "@repo/ui";
-import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { type MarkdownTaskBox, TaskBox, type TaskBoxItem } from "@repo/ui/markdown";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { diffArrays } from "diff";
 import {
@@ -74,6 +72,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
+import { commentSpansIn, useDescriptionCommentsControl } from "./description-comments-control.js";
 import {
   DescriptionDocumentEditor,
   DocumentBlock,
@@ -190,32 +189,21 @@ function EditTime({
   label,
   onShow,
   onPreload,
-  short = false,
-  whole = false,
-  dated = false,
 }: {
   at: number;
   label: (ago: string) => string;
   onShow: (() => void) | undefined;
   onPreload: (() => void) | undefined;
-  short?: boolean;
-  whole?: boolean;
-  dated?: boolean;
 }): React.JSX.Element {
   const now = useMinute();
 
-  const words = dated
-    ? dateOfText(at, now)
-    : short
-      ? sinceText(at, now, { year: false })
-      : agoText(at, now);
+  const words = sinceText(at, now, { year: false });
 
   const time =
     onShow === undefined ? (
       <span>{words}</span>
     ) : (
       <TextButton
-        lines={whole ? TEXT_BUTTON_LINES.WHOLE : TEXT_BUTTON_LINES.ONE}
         aria-label={label(agoText(at, now))}
         onPointerEnter={onPreload}
         onFocus={onPreload}
@@ -228,13 +216,13 @@ function EditTime({
       </TextButton>
     );
 
-  return short ? <Tooltip label={momentText(at)}>{time}</Tooltip> : time;
+  return <Tooltip label={momentText(at)}>{time}</Tooltip>;
 }
 
 function EmptyDescriptionWords(): React.JSX.Element {
   return (
     <Text variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.MUTED}>
-      <ReplayUnmask>{DESCRIPTION_PLACEHOLDER}</ReplayUnmask>
+      {DESCRIPTION_PLACEHOLDER}
     </Text>
   );
 }
@@ -258,13 +246,12 @@ function DescriptionState({
 }): React.JSX.Element {
   return (
     <span className="description-state ms-auto flex items-center gap-field-gap text-caption text-muted-foreground">
-      <ReplayUnmask>
-        {waiting ? (
-          <QuietWords>{WAITING_TO_SAVE}</QuietWords>
-        ) : saves === undefined ? null : (
-          <SavedTick saves={saves} />
-        )}
-      </ReplayUnmask>
+      {waiting ? (
+        <QuietWords>{WAITING_TO_SAVE}</QuietWords>
+      ) : saves === undefined ? null : (
+        <SavedTick saves={saves} />
+      )}
+
       {comments ? <CommentsToggle readerId={readerId} /> : null}
     </span>
   );
@@ -291,25 +278,23 @@ function ChangedLine({
 
   return (
     <p className="description-changed-note -mt-ui-6 mb-ui-12 mx-0 flex min-h-description-changed-note flex-wrap items-center gap-x-item-gap gap-y-tight-gap text-caption text-muted-foreground">
-      <ReplayUnmask>
-        <span className="actor-line flex-wrap gap-y-tight-gap">
-          {changedLine(looks.changed.size, editors.length > 0)}
-          {editors.length === 0 ? null : (
-            <ReplayMask>
-              {andListParts(editors.length).map((part, index) => {
-                if ("words" in part) return <Fragment key={index}>{part.words}</Fragment>;
-                const edit = editors[part.item];
+      <span className="actor-line flex-wrap gap-y-tight-gap">
+        {changedLine(looks.changed.size, editors.length > 0)}
+        {editors.length === 0 ? null : (
+          <ReplayPrivate>
+            {andListParts(editors.length).map((part, index) => {
+              if ("words" in part) return <Fragment key={index}>{part.words}</Fragment>;
+              const edit = editors[part.item];
 
-                return edit === undefined ? null : (
-                  <EditedBy key={index} edit={edit} place={marks.place} sentence />
-                );
-              })}
-            </ReplayMask>
-          )}
-        </span>
-        <span aria-hidden="true">·</span>
-        <Button onClick={() => looks.dismiss(taskId)}>Dismiss</Button>
-      </ReplayUnmask>
+              return edit === undefined ? null : (
+                <EditedBy key={index} edit={edit} place={marks.place} sentence />
+              );
+            })}
+          </ReplayPrivate>
+        )}
+      </span>
+      <span aria-hidden="true">·</span>
+      <Button onClick={() => looks.dismiss(taskId)}>Dismiss</Button>
     </p>
   );
 }
@@ -332,7 +317,7 @@ function bylineOf(marks: SectionMarks, heading: string): React.JSX.Element | nul
   return (
     <span className={UNIT_BYLINE_CLASS}>
       {edit.actor === DESCRIPTION_ACTOR.EARLIER ? (
-        <ReplayUnmask>Edited</ReplayUnmask>
+        <>Edited</>
       ) : (
         <EditedBy edit={edit} place={place} faceOnly />
       )}{" "}
@@ -341,7 +326,6 @@ function bylineOf(marks: SectionMarks, heading: string): React.JSX.Element | nul
         label={(ago) => `${heading}: edited ${ago}. Show version history`}
         onShow={onShowHistory === undefined ? undefined : () => onShowHistory(edit.at)}
         onPreload={onPreloadHistory}
-        short
       />
     </span>
   );
@@ -1114,7 +1098,6 @@ export const DescriptionBody = memo(function DescriptionBody({
   const sayNotSaved = useCallback(
     (taskId: string, cause: unknown) =>
       toast({
-        replayUnmasked: true,
         words: DESCRIPTION_NOT_SAVED,
         tone: STATUS_TONE.DANGER,
         failure: {

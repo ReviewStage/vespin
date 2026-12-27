@@ -31,7 +31,15 @@ import {
   REVIEW_STATE,
   type ReviewState,
 } from "./agent-wire.js";
-import { GITHUB_PAGE, gitHubPageLink } from "./link-grammar.js";
+import { MEDIA_EXTENSION } from "./conversation-picture-wire.js";
+import type { DescriptionCommentThread } from "./description-comment-wire.js";
+import {
+  GITHUB_PAGE,
+  gitHubPageLink,
+  LINK_DESTINATION,
+  readLink,
+  readMarkdownLink,
+} from "./link-grammar.js";
 import { MESSAGE_BLOCK, messageText } from "./reply-quote.js";
 import { workingTime } from "./time-format.js";
 import { countWords, TERM } from "./words.js";
@@ -115,10 +123,88 @@ export function threadLineOf(message: AgentTranscriptMessage): ThreadLineMetadat
   return read?.channel === MESSAGE_CHANNEL.THREAD ? read : undefined;
 }
 
+const MEDIA_ASK_LEAD =
+  /^.+? sent you a comment thread on media "([^"]+)"(?: of the task "[^"]+")? to answer \(thread ([^)]+)\)\.$/u;
+
+const MEDIA_ASK_PLACE =
+  /^On media ([^,:\s]+)(?:, at [^,]+)?(?:, normalized (?:box|point) \([^)]+\))?(?:: ".*")?$/u;
+
+const MEDIA_ASK_TAIL = /^Read the thread, then answer in this thread with `reply_to_comment`/u;
+
+function mediaCommentAskOf(text: string): CommentLineMetadata | undefined {
+  const sections = text.split("\n\n");
+
+  if (sections.length < 3) return undefined;
+  const headerLines = sections[0]?.split("\n") ?? [];
+
+  if (headerLines.length !== 2) return undefined;
+  const lead = MEDIA_ASK_LEAD.exec(headerLines[0] ?? "");
+  const place = MEDIA_ASK_PLACE.exec(headerLines[1] ?? "");
+
+  if (lead === null || place === null || lead[1] !== place[1]) return undefined;
+  const tail = sections.at(-1) ?? "";
+
+  if (!MEDIA_ASK_TAIL.test(tail)) return undefined;
+  const mediaId = lead[1];
+  const threadId = lead[2];
+
+  if (mediaId === undefined || threadId === undefined) return undefined;
+  const body = sections.slice(1, -1).join("\n\n").trim();
+
+  if (body === "") return undefined;
+  const lines = body.split("\n");
+
+  const stripped =
+    lines.length === 1
+      ? body.replace(/^[^:\n]+:\s+/u, "")
+      : lines.map((line) => line.replace(/^[^:\n]+:\s+/u, "")).join("\n");
+
+  return {
+    channel: MESSAGE_CHANNEL.COMMENT,
+    thread_id: threadId,
+    media_id: mediaId,
+    words: stripped,
+  };
+}
+
 export function commentLineOf(message: AgentTranscriptMessage): CommentLineMetadata | undefined {
   const read = userMetadataOf(message);
 
-  return read?.channel === MESSAGE_CHANNEL.COMMENT && read.words !== undefined ? read : undefined;
+  if (read?.channel === MESSAGE_CHANNEL.COMMENT && read.words !== undefined) return read;
+
+  return mediaCommentAskOf(messageWords(message));
+}
+
+export interface MediaCommentReplyLine {
+  readonly line: CommentLineMetadata & { readonly media_id: string };
+  readonly words: string;
+}
+
+export function mediaCommentReplyOf(text: string): MediaCommentReplyLine | undefined {
+  const split = text.indexOf("\n\n");
+
+  if (split <= 0) return undefined;
+  const lead = readMarkdownLink(text.slice(0, split).trim());
+
+  if (lead === undefined) return undefined;
+  const place = readLink(lead.target)?.place;
+
+  if (place?.kind !== LINK_DESTINATION.COMMENT || !("mediaId" in place)) return undefined;
+  const words = text.slice(split + 2).trim();
+
+  if (words === "") return undefined;
+
+  return {
+    line: {
+      channel: MESSAGE_CHANNEL.COMMENT,
+      thread_id: place.threadId,
+      media_id: place.mediaId,
+      ...("taskId" in place ? { task_id: place.taskId } : undefined),
+      ...("agentId" in place ? { agent_id: place.agentId } : undefined),
+      words,
+    },
+    words,
+  };
 }
 
 export function commentLineWords(line: CommentLineMetadata): string {
@@ -451,6 +537,11 @@ export const COMMENT_LINE_LEAD = {
   OWN: "Commented on",
 } as const satisfies LineLead;
 
+export const COMMENT_LINE_REPLY_LEAD = {
+  AFTER_NAME: "replied on",
+  OWN: "Replied on",
+} as const satisfies LineLead;
+
 const DESCRIPTION_WORDS = "the description";
 
 const PICTURE_WORDS = "a picture";
@@ -459,6 +550,22 @@ export function commentLineSubject(line: CommentLineMetadata): string {
   if (line.page_title !== undefined) return line.page_title;
 
   return line.media_id === undefined ? DESCRIPTION_WORDS : PICTURE_WORDS;
+}
+
+const MEDIA_FILE_ENDING = new RegExp(
+  `\\.(?:${[
+    ...Object.values(MEDIA_EXTENSION),
+    ...Object.keys(MEDIA_EXTENSION).map((type) => type.slice(type.indexOf("/") + 1)),
+  ].join("|")})$`,
+  "iu",
+);
+
+export function commentedMediaName(
+  thread: Pick<DescriptionCommentThread, "quote">,
+): string | undefined {
+  const name = thread.quote.replace(MEDIA_FILE_ENDING, "").trim();
+
+  return name === "" ? undefined : name;
 }
 
 export const SLACK_LINE_LEAD = {

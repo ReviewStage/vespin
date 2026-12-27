@@ -367,7 +367,7 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
   );
 
   it.effect(
-    "reads show_media comparison from assistant messages for videos only and skips message scans for images",
+    "reads a video's last show_media comparison from assistant messages, and none for an image",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -399,6 +399,7 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
         if (Option.isNone(before) || Option.isNone(after) || Option.isNone(image)) return;
 
         const comparison = { beforeId: before.value.id, beforeLabel: "main", afterLabel: "pr" };
+        const staleComparison = { beforeId: image.value.id, beforeLabel: "stale" };
         const userComparison = { beforeId: before.value.id, beforeLabel: "user" };
 
         yield* db.insert(messages).values([
@@ -411,6 +412,13 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
             placedAt: yield* DateTime.nowAsDate,
             role: "assistant",
             parts: [
+              {
+                type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+                toolCallId: "show-stale",
+                state: "output-available",
+                input: {},
+                output: { pictures: [{ id: after.value.id, comparison: staleComparison }] },
+              },
               {
                 type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
                 toolCallId: "show-1",

@@ -89,11 +89,11 @@ describe("a comment call's link", () => {
       link: `${LINK_ORIGIN}/stage/task/task-2/page/page-1?comment=thread-1`,
     },
     {
-      name: "a picture's thread as its task",
+      name: "a picture's thread directly on the media attachment",
       tool: AGENT_TOOL.REPLY_TO_COMMENT,
       input: { taskId: "task-2", thread: "thread-1", words: "Done" },
       output: { ...thread, mediaId: "media-1" },
-      link: `${LINK_ORIGIN}/stage/task/task-2`,
+      link: `${LINK_ORIGIN}/stage/task/task-2/files/media-1?comment=thread-1`,
     },
     {
       name: "a page thread named without its task as the agent's own task",

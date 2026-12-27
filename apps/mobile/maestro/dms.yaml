@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [agents, managers]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -19,8 +20,6 @@ env:
           timeout: 30000
       - assertVisible:
           id: "home-tile-catch-up"
-      - assertNotVisible:
-          id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
       - assertVisible: "Pinned(, [0-9]+)?"
@@ -33,26 +32,16 @@ env:
           text: "Release manager"
           below:
             text: "Chief of Staff"
+      - assertVisible:
+          text: "New Manager"
+          below:
+            text: "Release manager"
+      - assertVisible: "Settings"
+      - assertNotVisible: "More"
       - waitForAnimationToEnd
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Chief of Staff"
-            ITEM: "Collapse all"
-      - assertVisible: "New Manager"
-      - assertVisible: "Sort by"
-      - assertVisible: "Expand all"
-      - takeScreenshot: dms-chief-menu
-      - runFlow:
-          file: subflows/dismiss.yaml
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Release manager"
-            ITEM: "Show agents"
-      - tapOn: "Show agents"
+      - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
@@ -70,25 +59,12 @@ env:
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Release manager"
-            ITEM: "Hide agents"
-      - tapOn: "Hide agents"
+      - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
-      - tapOn: "Agents of Release manager"
-      - extendedWaitUntil:
-          visible: "Cache workspace logos at the edge"
-          timeout: 10000
-      - tapOn: "Agents of Release manager"
-      - extendedWaitUntil:
-          notVisible: "Cache workspace logos at the edge"
-          timeout: 10000
       - tapOn: "Agents of Chief of Staff"
       - extendedWaitUntil:
           notVisible: "Release manager"
@@ -104,35 +80,30 @@ env:
           direction: DOWN
       - waitForAnimationToEnd
       - takeScreenshot: dms-list-scrolled
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-      - tapOn: "Show"
-      - extendedWaitUntil:
-          visible: "Unread only"
-          timeout: 10000
-      - waitForAnimationToEnd
-      - takeScreenshot: dms-menu-show
-      - tapOn: "Unread only"
-      - scrollUntilVisible:
-          element: "Chief of Staff"
-          direction: UP
-      - assertNotVisible: "Docs manager"
-      - waitForAnimationToEnd
-      - takeScreenshot: dms-unread-only
-      - tapOn: "More"
-      - tapOn: "Show"
-      - tapOn: "All"
-      - extendedWaitUntil:
-          visible: "Docs manager"
-          timeout: 10000
       - scrollUntilVisible:
           element: "Release manager"
-          direction: DOWN
+          direction: UP
       - tapOn: "Release manager"
       - extendedWaitUntil:
           visible: "Clear the release backlog.*"
           timeout: 15000
       - waitForAnimationToEnd
       - takeScreenshot: dms-opened
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Docs manager"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Chief of Staff"
+            ITEM: "Copy link"
+      - assertVisible: "Settings…"
+      - assertNotVisible: "New section"
+      - assertNotVisible: "Sort by"
+      - assertNotVisible: "(Expand|Collapse) all"
+      - assertNotVisible: "Archive"
+      - assertNotVisible: "Permanently delete"
+      - takeScreenshot: dms-chief-menu

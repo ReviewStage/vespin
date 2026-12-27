@@ -19,6 +19,7 @@ export interface NativePill {
   readonly facePicture?: string | undefined;
   readonly faceRound?: boolean | undefined;
   readonly tint?: ColorValue | undefined;
+  readonly dot?: ColorValue | undefined;
 }
 
 export type NativeRun = { readonly text: string } | { readonly pill: NativePill };

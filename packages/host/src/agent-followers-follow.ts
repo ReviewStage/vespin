@@ -20,9 +20,9 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { Data, Deferred, Effect, Schema, SchemaTransformation, type Scope } from "effect";
+import { Data, Deferred, Effect, Schema, type Scope } from "effect";
 import { type AppAgentFollowers, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -34,14 +34,12 @@ import {
 } from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 
-const followerRowSchema = Schema.Struct({
-  userId: Schema.String,
-  owner: Schema.Boolean,
-  machines: Schema.Boolean,
-  followedAt: Schema.Number,
-});
-
-type FollowerRow = typeof followerRowSchema.Type;
+interface FollowerRow {
+  readonly userId: string;
+  readonly owner: boolean;
+  readonly machines: boolean;
+  readonly followedAt: number;
+}
 
 interface FollowersRow {
   readonly agentId: string;
@@ -50,46 +48,21 @@ interface FollowersRow {
 
 const AGENT_FOLLOWERS = fieldKind((row: FollowersRow) => row.agentId);
 
-const heldFollowersSchema = Schema.Struct({
-  followers: Schema.Array(
-    Schema.Struct({ agentId: Schema.String, followers: Schema.Array(followerRowSchema) }),
-  ),
-});
-
 type ReadRows = typeof AGENT_FOLLOWERS_READ.rows.Type;
 
-function followersRows(agentId: string) {
-  return AGENT_FOLLOWERS_READ.rows.pipe(
-    Schema.decodeTo(
-      Schema.toType(heldFollowersSchema),
-      SchemaTransformation.transform({
-        decode: ({ owner, followers }: ReadRows): typeof heldFollowersSchema.Type => ({
-          followers: [
-            {
-              agentId,
-              followers: [
-                ...owner.map(({ userId, startedAt }) => ({
-                  userId,
-                  owner: true,
-                  machines: true,
-                  followedAt: startedAt,
-                })),
-                ...followers.map((each) => ({ ...each, owner: false })),
-              ],
-            },
-          ],
-        }),
-        encode: ({ followers: [row] }: typeof heldFollowersSchema.Type): ReadRows => ({
-          owner: (row?.followers ?? [])
-            .filter((each) => each.owner)
-            .map(({ userId, followedAt }) => ({ userId, startedAt: followedAt })),
-          followers: (row?.followers ?? [])
-            .filter((each) => !each.owner)
-            .map(({ userId, machines, followedAt }) => ({ userId, machines, followedAt })),
-        }),
-      }),
-    ),
-  );
+function followersRow(agentId: string, { owner, followers }: ReadRows): FollowersRow {
+  return {
+    agentId,
+    followers: [
+      ...owner.map(({ userId, startedAt }) => ({
+        userId,
+        owner: true,
+        machines: true,
+        followedAt: startedAt,
+      })),
+      ...followers.map((each) => ({ ...each, owner: false })),
+    ],
+  };
 }
 
 function followersOf(rows: readonly FollowersRow[]): readonly AgentFollowerWire[] {
@@ -111,9 +84,9 @@ export class AgentFollowersKey extends Data.Class<{
 const KEPT_MANAGERS = 20;
 
 function keptFollowers(
-  store: HeldKeptStore,
-): HeldKept<AgentFollowersKey, readonly AgentFollowerWire[]> {
-  return keptHeld(store, {
+  store: HeldKeptStore | undefined,
+): HeldKeeping<AgentFollowersKey, readonly AgentFollowerWire[]> {
+  return keptAsIs(store, {
     read: "agent-followers",
     version: 1,
     entries: KEPT_MANAGERS,
@@ -121,8 +94,6 @@ function keptFollowers(
     schema: Schema.Array(
       Schema.Struct({ userId: Schema.String, owner: Schema.Boolean, machines: Schema.Boolean }),
     ),
-    keptOf: (followers: readonly AgentFollowerWire[]) => followers,
-    rowsOf: (followers): readonly AgentFollowerWire[] => followers,
   });
 }
 
@@ -241,10 +212,10 @@ function followFollowers(
             },
           },
           first,
-          followersRows(agentId),
+          AGENT_FOLLOWERS_READ.rows,
           (rows) =>
             Effect.andThen(
-              held.answer(rows.followers),
+              held.answer([followersRow(agentId, rows)]),
               Effect.suspend(() => {
                 answered = true;
 
@@ -295,12 +266,9 @@ export function heldAgentFollowers(
             }),
         ),
       tell: dependencies.tell,
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(keptFollowers(dependencies.held), (key) =>
-              dependencies.reachesWorkspace(key.workspaceId),
-            ),
+      kept: keptWhile(keptFollowers(dependencies.held), (key) =>
+        dependencies.reachesWorkspace(key.workspaceId),
+      ),
     });
 
     return { ...slice, workspaceOf: (agentId) => following.get(agentId) };

@@ -1,7 +1,12 @@
 import { Schema as EffectSchema } from "effect";
 import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
-import { pushDeviceTokenSchema, pushEnvironmentSchema } from "./push-device-wire.js";
+
+export {
+  type LiveActivityTokenRequest,
+  liveActivityEndedRequestSchema,
+  liveActivityTokenRequestSchema,
+} from "@repo/wire/live-activities";
 
 export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = "AgentsActivityAttributes";
 
@@ -62,17 +67,3 @@ export const liveActivityContentStateSchema = EffectSchema.Struct({
 });
 
 export type LiveActivityContentState = typeof liveActivityContentStateSchema.Type;
-
-export const liveActivityTokenRequestSchema = EffectSchema.Struct({
-  deviceToken: pushDeviceTokenSchema,
-  environment: pushEnvironmentSchema,
-  token: pushDeviceTokenSchema,
-});
-
-export type LiveActivityTokenRequest = typeof liveActivityTokenRequestSchema.Type;
-
-export const liveActivityEndedRequestSchema = EffectSchema.Struct({
-  deviceToken: pushDeviceTokenSchema,
-  environment: pushEnvironmentSchema,
-  activityToken: EffectSchema.optionalKey(pushDeviceTokenSchema),
-});

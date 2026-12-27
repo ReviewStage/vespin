@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
+import { setRepositorySetup } from "@repo/database/models/workspace-sandbox-script-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -12,12 +14,16 @@ import {
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { pastCredentialFolder, readiesCredentialFolder } from "../testing/credential-folder.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -68,13 +74,21 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         const manager = yield* openManagerAgent(owner, workspaceId);
         const reads = ["acme/monolith\nlanded\n\0done"];
 
+        let swapStays = true;
+
         const sandbox = memorySandbox({
           run: (command) => {
-            if (command.ask.args[2] === "progress") {
+            if (swapStays && readiesCredentialFolder(command.ask)) {
+              return { exitCode: 97, stdout: "", stderr: "swap is still on" };
+            }
+
+            const { args } = pastCredentialFolder(command.ask);
+
+            if (args[2] === "progress") {
               return { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" };
             }
 
-            return command.ask.args[1]?.includes("/.git") === true
+            return args[1]?.includes("/.git") === true
               ? { exitCode: 0, stdout: "/workspace/acme/relay\n", stderr: "" }
               : undefined;
           },
@@ -90,8 +104,11 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         );
 
         const runFolder = "/tmp/vespin-copies/run-1";
-        const credentials = `${runFolder}/credentials.gitconfig`;
-        const stagedPath = "/tmp/vespin-copies-staged/run-1/credentials.gitconfig";
+
+        const credentials =
+          "/run/vespin/credentials/agent/vespin-copies/run-1/credentials.gitconfig";
+
+        const stagedPath = "/dev/shm/vespin-copies-staged/run-1/credentials.gitconfig";
 
         const held = Effect.flatMap(Clock.currentTimeMillis, (now) =>
           agentSandboxHeld(SANDBOX_NAME, new Date(now)),
@@ -109,10 +126,15 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         assert.equal(yield* held, true);
 
-        const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
+        const starting = agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
           Effect.provide(services),
         );
 
+        const refused = yield* Effect.flip(starting);
+        assert.equal(refused._tag, "SandboxUnavailable");
+        assert.deepEqual(sandbox.state.files, []);
+        swapStays = false;
+        const started = yield* starting;
         assert.ok(started !== null);
         assert.deepEqual(
           started.copies.map((copy) => copy.folder),
@@ -121,7 +143,10 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         const credentialWrites = () =>
           sandbox.state.commands.filter(
-            (each) => each.ask.command === "sudo" && each.ask.args.includes(runFolder),
+            ({ ask }) =>
+              pastCredentialFolder(ask).command === "sudo" &&
+              readiesCredentialFolder(ask) &&
+              ask.args.includes(runFolder),
           );
 
         const stagedCredentials = () =>
@@ -153,7 +178,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(credentialWrites().length, 2);
         assert.match(
           credentialWrites().at(-1)?.ask.args.join(" ") ?? "",
-          /rm -f -- "\$run\/credentials\.gitconfig"/u,
+          /rm -f -- "\$run\/credentials\.gitconfig" "\$credentials\/credentials\.gitconfig"/u,
         );
         assert.equal(yield* held, false);
       }),
@@ -177,7 +202,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
       const sandbox = memorySandbox({
         run: (command) =>
-          command.ask.args[2] === "progress"
+          pastCredentialFolder(command.ask).args[2] === "progress"
             ? { exitCode: 0, stdout: "copying-kib 40\0", stderr: "" }
             : undefined,
       });
@@ -226,7 +251,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
       const sandbox = memorySandbox({
         run: (command) =>
-          command.ask.args[2] === "progress"
+          pastCredentialFolder(command.ask).args[2] === "progress"
             ? {
                 exitCode: 0,
                 stdout: `acme/monolith\nfailed\nfatal: unable to access 'https://oauth2:${secret}@github.com/Acme/Monolith.git/'\n\0done`,
@@ -284,7 +309,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
       const sandbox = memorySandbox({
         run: (command) =>
-          command.ask.args[2] === "progress"
+          pastCredentialFolder(command.ask).args[2] === "progress"
             ? { exitCode: 0, stdout: "copying-kib 0\0done", stderr: "" }
             : undefined,
       });
@@ -406,7 +431,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
 
         const sandbox = memorySandbox({
           run: (command) =>
-            command.ask.args[1]?.includes("/.git") === true
+            pastCredentialFolder(command.ask).args[1]?.includes("/.git") === true
               ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
               : undefined,
         });
@@ -438,6 +463,69 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
   );
 
   it.effect(
+    "copies the one repository of an agent in none into the folder it already works in, and marks no repository the workspace does not connect",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [{ owner: "Acme", name: "Api" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository: null, cwd: "/workspace/acme/api" })
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            pastCredentialFolder(command.ask).args[1]?.includes("/.git") === true
+              ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+              : undefined,
+        });
+
+        const managed = yield* workspaceDb(owner, workspaceId, WORKSPACE_ROLE.OWNER);
+
+        yield* setRepositorySetup(
+          managed,
+          "Acme/Disconnected",
+          REPOSITORY_SCRIPT_KIND.SETUP,
+          "true",
+          new Date(0),
+        );
+
+        yield* recordedSandbox(agentId);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              sandbox.layer,
+              githubReaching([installation]).layer,
+              LOCAL_AGENT_ENVIRONMENT,
+            ),
+          ),
+        );
+
+        expect(started?.copies.map(({ folder, checkout }) => [folder, checkout?.into])).toEqual([
+          ["acme/api", "acme/api"],
+        ]);
+        expect(sandbox.state.commands.flatMap((each) => each.ask.args).join(" ")).not.toContain(
+          "disconnected",
+        );
+      }),
+  );
+
+  it.effect(
     "copies a renamed repository once, into the working folder, though the workspace lists it under its new name",
     () =>
       Effect.gen(function* () {
@@ -463,7 +551,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
 
         const sandbox = memorySandbox({
           run: (command) =>
-            command.ask.args[1]?.includes("/.git") === true
+            pastCredentialFolder(command.ask).args[1]?.includes("/.git") === true
               ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
               : undefined,
         });
@@ -492,7 +580,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
 });
 
 it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
-  it.effect("marks the checkout failed so its setup and the agent stop waiting for it", () =>
+  it.effect("marks every repository no copy reaches as failed, so nothing waits for it", () =>
     Effect.gen(function* () {
       const id = randomInt(100_000, 1_000_000_000);
 
@@ -507,10 +595,13 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       yield* connectWorkspaceGitHub(workspaceId, installation);
       const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Monolith", "agent/work");
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Gone", "agent/work");
 
       const sandbox = memorySandbox({
         run: (command) =>
-          command.ask.args[1]?.includes("/.git") === true && !command.ask.args.includes("failed")
+          pastCredentialFolder(command.ask).args[1]?.includes("/.git") === true &&
+          !pastCredentialFolder(command.ask).args.includes("failed")
             ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
             : undefined,
       });
@@ -530,10 +621,13 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
 
       expect({
         copied: started?.copies.map(({ folder }) => folder),
-        marked: sandbox.state.commands.some((each) =>
-          each.ask.args.some((arg) => arg.includes("/workspace/.agent/checkout-failed")),
-        ),
-      }).toEqual({ copied: ["acme/monolith"], marked: true });
+        marked: sandbox.state.commands
+          .flatMap((each) => each.ask.args)
+          .filter((arg) => arg.startsWith("/workspace/.agent/")),
+      }).toEqual({
+        copied: ["acme/monolith"],
+        marked: ["/workspace/.agent/checkout-failed", "/workspace/.agent/copy-failed/acme/gone"],
+      });
     }),
   );
 });

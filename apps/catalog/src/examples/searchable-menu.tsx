@@ -1,4 +1,4 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   Badge,
@@ -6,7 +6,6 @@ import {
   Button,
   ErrorState,
   GAP,
-  HarnessMark,
   Inline,
   MARK_PROVIDER,
   type MenuLastLine,
@@ -18,25 +17,24 @@ import {
   type PopoverAlign,
   type PopoverSide,
   type PopoverWidth,
+  PROGRESS_SIZE,
+  PROGRESS_TONE,
+  Progress,
   ProviderMark,
   RectFloat,
   SEARCHABLE_MENU_LAYER,
   SearchableMenu,
+  SearchPicker,
   Spinner,
   TEXT_LINK_LOOK,
   TextLink,
-  USAGE_METERS_WIDTH,
-  UsageMeters,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useEffect, useId, useRef, useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const NOW = Date.now();
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
 
 const PLAN_LINE: MenuLastLine = {
   words: "Your Codex plan",
@@ -45,15 +43,7 @@ const PLAN_LINE: MenuLastLine = {
       Manage usage
     </TextLink>
   ),
-  below: (
-    <UsageMeters
-      width={USAGE_METERS_WIDTH.FILL}
-      rows={[
-        { label: "5-hour", usedPercent: 12, resetsAt: NOW + 4 * HOUR },
-        { label: "Weekly", usedPercent: 64, resetsAt: NOW + 5 * DAY },
-      ]}
-    />
-  ),
+  below: <Progress value={64} tone={PROGRESS_TONE.WORKING} size={PROGRESS_SIZE.THIN} />,
 };
 
 const REPOSITORIES: readonly MenuRow[] = [
@@ -108,6 +98,32 @@ const SOUNDS: readonly MenuRow[] = [
   ...["Chime", "Done", "Knock"].map((label) => ({ id: label, label, section: "Simple" })),
 ];
 
+function useHungMenu() {
+  const [open, setOpen] = useState(false);
+  const drawn = useDisclosure(open);
+  const menuId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  const inside = (left: EventTarget | null) =>
+    left instanceof Node && root.current?.contains(left) === true;
+
+  const button = {
+    ref: trigger,
+    variant: BUTTON_VARIANT.OUTLINE,
+    "aria-haspopup": "dialog",
+    "aria-expanded": open,
+    "aria-controls": open ? menuId : undefined,
+  } as const;
+
+  return { open, setOpen, drawn, menuId, root, button, close, inside };
+}
+
 function Hung({
   label,
   align,
@@ -121,34 +137,19 @@ function Hung({
   width?: PopoverWidth;
   held: Held;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
+  const { open, setOpen, drawn, menuId, root, button, close, inside } = useHungMenu();
   const [chosen, setChosen] = useState<string | undefined>(held.chosen ?? "acme/app");
   const [effort, setEffort] = useState("high");
   const [approval, setApproval] = useState("ask");
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
 
   return (
     <div className="catalog-anchor" ref={root}>
-      <Button
-        ref={trigger}
-        variant={BUTTON_VARIANT.OUTLINE}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(!open)}
-      >
+      <Button {...button} onClick={() => setOpen(!open)}>
         {label}
       </Button>
       {drawn.mounted && (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -204,7 +205,7 @@ function Hung({
           }}
           onClose={close}
           onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
+            if (!inside(left)) setOpen(false);
           }}
         />
       )}
@@ -241,40 +242,29 @@ const ACTIONS: readonly MenuRow[] = [
 ];
 
 function Headed(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
+  const { open, setOpen, drawn, menuId, root, button, close: shut, inside } = useHungMenu();
   const [action, setAction] = useState<string | undefined>(undefined);
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
 
   const close = () => {
-    setOpen(false);
     setAction(undefined);
-    trigger.current?.focus();
+    shut();
   };
 
   const leave = (left: EventTarget | null) => {
-    if (!(left instanceof Node && root.current?.contains(left))) close();
+    if (!inside(left)) close();
   };
 
   const back = () => setAction(undefined);
 
   return (
     <div className="catalog-anchor" ref={root}>
-      <Button
-        ref={trigger}
-        variant={BUTTON_VARIANT.OUTLINE}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? close() : setOpen(true))}
-      >
+      <Button {...button} onClick={() => (open ? close() : setOpen(true))}>
         Repository action
       </Button>
       {drawn.mounted &&
         (action === undefined ? (
           <SearchableMenu
+            search={ROW_SEARCH}
             key="actions"
             leaving={drawn.leaving}
             ref={drawn.ref}
@@ -290,6 +280,7 @@ function Headed(): React.JSX.Element {
           />
         ) : (
           <SearchableMenu
+            search={ROW_SEARCH}
             key={action}
             leaving={drawn.leaving}
             ref={drawn.ref}
@@ -328,6 +319,7 @@ function Embedded(): React.JSX.Element {
         width={POPOVER_WIDTH.NARROW}
       >
         <SearchableMenu
+          search={ROW_SEARCH}
           layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
           id={menuId}
           label="Repository"
@@ -344,8 +336,8 @@ function Embedded(): React.JSX.Element {
   );
 }
 
-const CLAUDE = <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />;
-const CODEX = <HarnessMark provider={MODEL_PROVIDER.OPENAI} />;
+const CLAUDE = <GLYPH.AGENT />;
+const CODEX = <GLYPH.AGENT />;
 
 const CONNECT_CLAUDE = "Connect Claude";
 
@@ -432,6 +424,7 @@ function PhoneSheet(): React.JSX.Element {
       </Button>
       {drawn.mounted && (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -476,7 +469,13 @@ const REVIEWERS: readonly MenuRow[] = Array.from({ length: 300 }, (_, at) => ({
   label: `reviewer-${String(at + 1).padStart(3, "0")}`,
 }));
 
-function Toggled(): React.JSX.Element {
+function Toggled({
+  label,
+  checkboxes = false,
+}: {
+  label: string;
+  checkboxes?: boolean;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const drawn = useDisclosure(open);
   const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(["reviewer-2", "reviewer-5"]));
@@ -499,10 +498,11 @@ function Toggled(): React.JSX.Element {
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
       >
-        Reviewers
+        {label}
       </Button>
       {drawn.mounted && (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -511,6 +511,7 @@ function Toggled(): React.JSX.Element {
           rows={REVIEWERS}
           value={undefined}
           checked={on}
+          checkboxes={checkboxes}
           noMatch="No one matches"
           align={POPOVER_ALIGN.START}
           onPick={(id) =>
@@ -617,7 +618,10 @@ function SearchableMenuExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="searchable-menu-checked" title="Several checked, three hundred long">
         <div className="catalog-popover-stage">
-          <Toggled />
+          <Inline gap={GAP.CONTROL}>
+            <Toggled label="Reviewers" />
+            <Toggled label="With checkboxes" checkboxes />
+          </Inline>
         </div>
       </CatalogSection>
       <CatalogSection id="searchable-menu-headed" title="Chosen first, then headed">
@@ -627,6 +631,15 @@ function SearchableMenuExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="searchable-menu-embedded" title="Embedded in a floated layer">
         <Embedded />
+      </CatalogSection>
+      <CatalogSection id="searchable-menu-picker" title="Opened from a search field">
+        <SearchPicker
+          search={ROW_SEARCH}
+          label="Add repositories"
+          rows={REPOSITORIES}
+          noMatch="No repositories match"
+          onPick={() => undefined}
+        />
       </CatalogSection>
       <CatalogSection id="searchable-menu-phone" title="On a phone, a sheet">
         <PhoneSheet />

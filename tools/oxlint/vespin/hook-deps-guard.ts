@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Baseline } from "./shared/baseline.ts";
+import { gitFiles, UNTRACKED_TOO } from "./shared/git-files.ts";
 import {
   findHookDepSuppressions,
   groupViolationsByRule,
@@ -22,13 +22,9 @@ import { PLUGIN_DIRECTORY, REPOSITORY_ROOT } from "./shared/repository-path.ts";
 const SHRINK_FLAG = "--shrink";
 
 function watchedSourceFiles(): readonly string[] {
-  const listed = spawnSync(
-    "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...HOOK_DEPS_DIRS],
-    { cwd: REPOSITORY_ROOT, encoding: "utf8" },
+  return gitFiles(REPOSITORY_ROOT, [...UNTRACKED_TOO, "--", ...HOOK_DEPS_DIRS]).filter((file) =>
+    HOOK_DEPS_SOURCE.test(file),
   );
-  if (listed.status !== 0) throw new Error(`git ls-files failed:\n${listed.stderr}`);
-  return listed.stdout.split("\0").filter((file) => HOOK_DEPS_SOURCE.test(file));
 }
 
 function writeBaseline(rule: HookDepRule, baseline: Baseline): void {

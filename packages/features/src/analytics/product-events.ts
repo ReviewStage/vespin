@@ -1,6 +1,6 @@
 import { isRecord, type UnparsedWireValue, type WireRecord } from "@repo/wire";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
-import { Effect, Option, Record, Schema, SchemaGetter } from "effect";
+import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
 import type { MentionOfferKind } from "../mention-offer.js";
 import { MIRROR_FAILURE, MIRROR_STEP } from "../mirror-steps.js";
@@ -48,17 +48,17 @@ export const PRODUCT_EVENT = {
   MENU_SHOWN: "menu:shown",
   KEPT_OPEN: "kept:open",
   KEPT_SIZE: "kept:size",
+  CLIENT_SWITCH_HELD: "client_switch:held",
   SETUP_STEP: "setup:step",
   COMMAND_PALETTE_PICK: "command_palette:pick",
   MENTION_PICKER_PICK: "mention_picker:pick",
   PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
+  PUSH_OPEN: "push:open",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
-
-export const ProductEventNameSchema = Schema.Literals(Object.values(PRODUCT_EVENT));
 
 export const PRODUCT_SURFACE_EVENT = {
   PANEL_TAB_CHANGE: PRODUCT_EVENT.PANEL_TAB_CHANGE,
@@ -87,20 +87,11 @@ export const PRODUCT_SURFACE_EVENT = {
   PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
+  PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
 } as const;
 
 export type ProductSurfaceEventName =
   (typeof PRODUCT_SURFACE_EVENT)[keyof typeof PRODUCT_SURFACE_EVENT];
-
-const readsProductSurfaceEventName = Schema.is(
-  Schema.Literals(Object.values(PRODUCT_SURFACE_EVENT)),
-);
-
-export function isProductSurfaceEventName(
-  value: UnparsedWireValue,
-): value is ProductSurfaceEventName {
-  return readsProductSurfaceEventName(value);
-}
 
 export const PRODUCT_EVENT_PROPERTY = {
   APP_VERSION: "app_version",
@@ -156,6 +147,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   KEPT_STORE: "kept_store",
   KEPT_MB: "kept_mb",
   EVICTED_KINDS: "evicted_kinds",
+  QUEUED_WRITES: "queued_writes",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
@@ -222,6 +214,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   REJECTION_REASON: "rejection_reason",
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
+  PUSH_KIND: "push_kind",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -232,9 +225,6 @@ export const PRODUCT_ACCOUNT_ACTION = {
   SIGN_OUT: "sign_out",
   DELETE: "delete",
 } as const;
-
-export type ProductAccountAction =
-  (typeof PRODUCT_ACCOUNT_ACTION)[keyof typeof PRODUCT_ACCOUNT_ACTION];
 
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
@@ -247,6 +237,12 @@ export const PRODUCT_UPDATE_ACTION = {
 export const PRODUCT_UPDATE_FAILURE = {
   READ_ONLY_VOLUME: "read_only_volume",
   SIGNATURE: "signature",
+  DISK_SPACE: "disk_space",
+  CHECKSUM: "checksum",
+  HTTP: "http",
+  NETWORK: "network",
+  EXTRACT: "extract",
+  INSTALL: "install",
   OTHER: "other",
 } as const;
 
@@ -259,30 +255,20 @@ const PRODUCT_PANEL_TAB = {
 } as const satisfies Record<string, AppPanelTab>;
 
 export const PRODUCT_SETTINGS_VIEW = {
-  ROOT: "root",
-  VOICE: "voice",
-  APPEARANCE: "appearance",
   SHORTCUTS: "shortcuts",
-  CONNECTIONS: "connections",
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
-  MACHINES: "machines",
   INTEGRATIONS: "integrations",
   MCP: "mcp",
-  CLI: "cli",
   SKILLS: "skills",
-  API_KEYS: "api_keys",
-  PLAN_TEMPLATE: "plan_template",
   WORKSPACE: "workspace",
   ENVIRONMENT: "environment",
   USAGE: "usage",
   BILLING: "billing",
-  CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",
   PREFERENCES: "preferences",
   GIT: "git",
-  NOTIFICATIONS: "notifications",
   THIS_MAC: "this_mac",
   EXPERIMENTAL: "experimental",
   ABOUT: "about",
@@ -301,14 +287,12 @@ export const PRODUCT_SURFACE = {
   VERSION_HISTORY: "version_history",
   INBOX: "inbox",
   TASKS: "tasks",
-  CHANNEL: "channel",
   THREAD: "thread",
   AGENT: "agent",
   MANAGER: "manager",
   SUBAGENT: "subagent",
   PERSON: "person",
   AUTOMATIONS: "automations",
-  MACHINES: "machines",
   BOARD: "board",
   ADMIN: "admin",
   SETTINGS: "settings",
@@ -318,9 +302,7 @@ export const PRODUCT_SURFACE = {
   TERMINAL: "terminal",
   BROWSER: "browser",
   PAGE: "page",
-  MERGE_QUEUE: "merge_queue",
   SEARCH: "search",
-  DMS: "dms",
 } as const;
 
 export type ProductSurface = (typeof PRODUCT_SURFACE)[keyof typeof PRODUCT_SURFACE];
@@ -351,58 +333,11 @@ export type ProductSettingValue =
   (typeof PRODUCT_SETTING_VALUE)[keyof typeof PRODUCT_SETTING_VALUE];
 
 export const PRODUCT_EXPERIMENT = {
-  BROWSER: "browser",
-  CHAT: "chat",
-  FACTORY: "factory",
-  AUTOMATIONS: "automations",
-  MACHINES: "machines",
-  CODE_REVIEW: "code-review",
-  VIDEO_CALLS: "video-calls",
-  MEMORY: "memory",
-  ISSUES: "issues",
-  SECTIONS: "sections",
-  GITHUB_TOKEN: "github-token",
-  INBOX_FIRST: "inbox-first",
-  LOCAL_AGENTS: "local-agents",
-  CHANNELS: "channels",
-  PILOT: "pilot",
-  SKILLS: "skills",
-  BRING_YOUR_OWN_HOST: "bring-your-own-host",
-  SEVERAL_REPOSITORIES: "several-repositories",
-  DESCRIPTIONS: "descriptions",
-  REWIND_FILES: "rewind-files",
-  TURN_END: "turn-end",
-  PLANS: "plans",
-  CHAT_ON_THE_RIGHT: "chat-on-the-right",
-  RUN_ACTIONS: "run-actions",
-  MERGE_QUEUE: "merge-queue",
-  TURN_CHANGES: "turn-changes",
-  REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  INBOX_PRIORITY_VIEW: "inbox-priority-view",
-  INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
-  INBOX_MAIL_VIEW: "inbox-mail-view",
-  TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
-  FOLLOWING: "following",
-  COMPUTER_USE: "computer-use",
-  VOICE: "voice",
-  GOALS: "goals",
-  MOVE_AGENTS: "move-agents",
-  CURSOR: "cursor",
-  MANAGERS: "managers",
-  INBOX_FEED: "inbox-feed",
-  HARNESS_SWITCH: "harness-switch",
-  GEMINI: "gemini",
-  INSTANT_SURFACES: "instant-surfaces",
-  UNIFIED_SURFACES: "unified-surfaces",
-  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
-  MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
-  STARTER_TASKS: "starter-tasks",
-  HOST_VMS: "host-vms",
 } as const;
 
 export type ProductExperiment =
@@ -417,6 +352,16 @@ export const PRODUCT_EXPERIMENT_SCOPE = {
 export type ProductExperimentScope =
   (typeof PRODUCT_EXPERIMENT_SCOPE)[keyof typeof PRODUCT_EXPERIMENT_SCOPE];
 
+function rungOf<const Rung extends number>(
+  table: Readonly<Record<string, Rung>>,
+  lowest: Rung,
+): (measured: number) => Rung {
+  const ladder = Object.values(table).sort((left, right) => right - left);
+
+  return (measured) =>
+    Number.isFinite(measured) ? (ladder.find((rung) => measured >= rung) ?? lowest) : lowest;
+}
+
 const PRODUCT_SESSION_COUNT_BUCKET = {
   NONE: 0,
   ONE: 1,
@@ -426,20 +371,10 @@ const PRODUCT_SESSION_COUNT_BUCKET = {
   CROWD: 25,
 } as const;
 
-export type ProductSessionCountBucket =
-  (typeof PRODUCT_SESSION_COUNT_BUCKET)[keyof typeof PRODUCT_SESSION_COUNT_BUCKET];
-
-const PRODUCT_SESSION_COUNT_LADDER: readonly ProductSessionCountBucket[] = Object.values(
+export const productSessionCountBucket = rungOf(
   PRODUCT_SESSION_COUNT_BUCKET,
-).sort((left, right) => right - left);
-
-export function productSessionCountBucket(count: number): ProductSessionCountBucket {
-  if (!Number.isFinite(count)) return PRODUCT_SESSION_COUNT_BUCKET.NONE;
-
-  return (
-    PRODUCT_SESSION_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_SESSION_COUNT_BUCKET.NONE
-  );
-}
+  PRODUCT_SESSION_COUNT_BUCKET.NONE,
+);
 
 const PRODUCT_ELAPSED_SECONDS = {
   NONE: 0,
@@ -454,20 +389,10 @@ const PRODUCT_ELAPSED_SECONDS = {
   HOUR: 3600,
 } as const;
 
-export type ProductElapsedSeconds =
-  (typeof PRODUCT_ELAPSED_SECONDS)[keyof typeof PRODUCT_ELAPSED_SECONDS];
+const rungElapsedSeconds = rungOf(PRODUCT_ELAPSED_SECONDS, PRODUCT_ELAPSED_SECONDS.NONE);
 
-const PRODUCT_ELAPSED_LADDER: readonly ProductElapsedSeconds[] = Object.values(
-  PRODUCT_ELAPSED_SECONDS,
-).sort((left, right) => right - left);
-
-export function productElapsedSeconds(milliseconds: number): ProductElapsedSeconds {
-  const seconds = milliseconds / 1000;
-
-  if (!Number.isFinite(seconds)) return PRODUCT_ELAPSED_SECONDS.NONE;
-
-  return PRODUCT_ELAPSED_LADDER.find((rung) => seconds >= rung) ?? PRODUCT_ELAPSED_SECONDS.NONE;
-}
+export const productElapsedSeconds = (milliseconds: number) =>
+  rungElapsedSeconds(milliseconds / 1000);
 
 const PRODUCT_LAUNCH_SECONDS = {
   UNDER_A_FIFTH: 0,
@@ -543,6 +468,7 @@ export const PRODUCT_SETUP_OUTCOME = {
   SHOWN: "shown",
   DONE: "done",
   SKIPPED: "skipped",
+  ERRORED: "errored",
 } as const;
 
 export type ProductSetupOutcome =
@@ -567,6 +493,15 @@ export const PRODUCT_SETUP_WAY = {
 } as const;
 
 export type ProductSetupWay = (typeof PRODUCT_SETUP_WAY)[keyof typeof PRODUCT_SETUP_WAY];
+
+export const PRODUCT_PUSH_KIND = {
+  ASK: "ask",
+  POST: "post",
+  RUN_FAILED: "run_failed",
+  REMINDER: "reminder",
+} as const;
+
+export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -625,28 +560,8 @@ export const PRODUCT_MENTION_KIND = {
 
 export type ProductMentionKind = (typeof PRODUCT_MENTION_KIND)[keyof typeof PRODUCT_MENTION_KIND];
 
-const PRODUCT_MENTION_KIND_OF_OFFER = {
-  agent: PRODUCT_MENTION_KIND.AGENT,
-  task: PRODUCT_MENTION_KIND.TASK,
-  person: PRODUCT_MENTION_KIND.PERSON,
-  section: PRODUCT_MENTION_KIND.SECTION,
-  page: PRODUCT_MENTION_KIND.PAGE,
-  file: PRODUCT_MENTION_KIND.FILE,
-  folder: PRODUCT_MENTION_KIND.FOLDER,
-  thread: PRODUCT_MENTION_KIND.THREAD,
-  automation: PRODUCT_MENTION_KIND.AUTOMATION,
-  "pull-request": PRODUCT_MENTION_KIND.PULL_REQUEST,
-  skill: PRODUCT_MENTION_KIND.SKILL,
-  date: PRODUCT_MENTION_KIND.DATE,
-  machine: PRODUCT_MENTION_KIND.MACHINE,
-  app: PRODUCT_MENTION_KIND.APP,
-  computer: PRODUCT_MENTION_KIND.COMPUTER,
-  server: PRODUCT_MENTION_KIND.SERVER,
-  tool: PRODUCT_MENTION_KIND.TOOL,
-} as const satisfies Record<MentionOfferKind, ProductMentionKind>;
-
 export function productMentionKind(kind: MentionOfferKind): ProductMentionKind {
-  return PRODUCT_MENTION_KIND_OF_OFFER[kind];
+  return kind === "pull-request" ? PRODUCT_MENTION_KIND.PULL_REQUEST : kind;
 }
 
 export const PRODUCT_MENTION_SOURCE = {
@@ -731,19 +646,10 @@ export const PRODUCT_ROW_KIND = {
 
 export type ProductRowKind = (typeof PRODUCT_ROW_KIND)[keyof typeof PRODUCT_ROW_KIND];
 
-const PRODUCT_LAUNCH_LADDER: readonly ProductLaunchSeconds[] = Object.values(
-  PRODUCT_LAUNCH_SECONDS,
-).sort((left, right) => right - left);
+const rungLaunchSeconds = rungOf(PRODUCT_LAUNCH_SECONDS, PRODUCT_LAUNCH_SECONDS.UNDER_A_FIFTH);
 
-export function productLaunchSeconds(milliseconds: number): ProductLaunchSeconds {
-  const seconds = milliseconds / 1000;
-
-  if (!Number.isFinite(seconds)) return PRODUCT_LAUNCH_SECONDS.UNDER_A_FIFTH;
-
-  return (
-    PRODUCT_LAUNCH_LADDER.find((rung) => seconds >= rung) ?? PRODUCT_LAUNCH_SECONDS.UNDER_A_FIFTH
-  );
-}
+export const productLaunchSeconds = (milliseconds: number) =>
+  rungLaunchSeconds(milliseconds / 1000);
 
 const PRODUCT_DRAWN_MS = {
   UNDER_100: 0,
@@ -758,17 +664,7 @@ const PRODUCT_DRAWN_MS = {
   MS_5000: 5000,
 } as const;
 
-export type ProductDrawnMilliseconds = (typeof PRODUCT_DRAWN_MS)[keyof typeof PRODUCT_DRAWN_MS];
-
-const PRODUCT_DRAWN_LADDER: readonly ProductDrawnMilliseconds[] = Object.values(
-  PRODUCT_DRAWN_MS,
-).sort((left, right) => right - left);
-
-export function productDrawnMilliseconds(milliseconds: number): ProductDrawnMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_DRAWN_MS.UNDER_100;
-
-  return PRODUCT_DRAWN_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_DRAWN_MS.UNDER_100;
-}
+export const productDrawnMilliseconds = rungOf(PRODUCT_DRAWN_MS, PRODUCT_DRAWN_MS.UNDER_100);
 
 export const PRODUCT_REPLY_KIND = {
   WORDS: "words",
@@ -803,15 +699,7 @@ const PRODUCT_OPEN_MS = {
 
 export type ProductOpenMilliseconds = (typeof PRODUCT_OPEN_MS)[keyof typeof PRODUCT_OPEN_MS];
 
-const PRODUCT_OPEN_LADDER: readonly ProductOpenMilliseconds[] = Object.values(PRODUCT_OPEN_MS).sort(
-  (left, right) => right - left,
-);
-
-export function productOpenMilliseconds(milliseconds: number): ProductOpenMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_OPEN_MS.UNDER_100;
-
-  return PRODUCT_OPEN_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_OPEN_MS.UNDER_100;
-}
+export const productOpenMilliseconds = rungOf(PRODUCT_OPEN_MS, PRODUCT_OPEN_MS.UNDER_100);
 
 const PRODUCT_LOAD_COUNT = {
   NONE: 0,
@@ -825,15 +713,7 @@ const PRODUCT_LOAD_COUNT = {
 
 export type ProductLoadCount = (typeof PRODUCT_LOAD_COUNT)[keyof typeof PRODUCT_LOAD_COUNT];
 
-const PRODUCT_LOAD_COUNT_LADDER: readonly ProductLoadCount[] = Object.values(
-  PRODUCT_LOAD_COUNT,
-).sort((left, right) => right - left);
-
-export function productLoadCount(count: number): ProductLoadCount {
-  if (!Number.isFinite(count)) return PRODUCT_LOAD_COUNT.NONE;
-
-  return PRODUCT_LOAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_LOAD_COUNT.NONE;
-}
+export const productLoadCount = rungOf(PRODUCT_LOAD_COUNT, PRODUCT_LOAD_COUNT.NONE);
 
 const PRODUCT_THREAD_COUNT = {
   NONE: 0,
@@ -847,17 +727,7 @@ const PRODUCT_THREAD_COUNT = {
   TENS_OF_THOUSANDS: 30000,
 } as const;
 
-export type ProductThreadCount = (typeof PRODUCT_THREAD_COUNT)[keyof typeof PRODUCT_THREAD_COUNT];
-
-const PRODUCT_THREAD_COUNT_LADDER: readonly ProductThreadCount[] = Object.values(
-  PRODUCT_THREAD_COUNT,
-).sort((left, right) => right - left);
-
-export function productThreadCount(count: number): ProductThreadCount {
-  if (!Number.isFinite(count)) return PRODUCT_THREAD_COUNT.NONE;
-
-  return PRODUCT_THREAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_THREAD_COUNT.NONE;
-}
+export const productThreadCount = rungOf(PRODUCT_THREAD_COUNT, PRODUCT_THREAD_COUNT.NONE);
 
 const PRODUCT_KEPT_MEGABYTES = {
   NONE: 0,
@@ -871,21 +741,9 @@ const PRODUCT_KEPT_MEGABYTES = {
   EIGHT_HUNDRED: 800,
 } as const;
 
-export type ProductKeptMegabytes =
-  (typeof PRODUCT_KEPT_MEGABYTES)[keyof typeof PRODUCT_KEPT_MEGABYTES];
+const rungKeptMegabytes = rungOf(PRODUCT_KEPT_MEGABYTES, PRODUCT_KEPT_MEGABYTES.NONE);
 
-const PRODUCT_KEPT_MEGABYTES_LADDER: readonly ProductKeptMegabytes[] = Object.values(
-  PRODUCT_KEPT_MEGABYTES,
-).sort((left, right) => right - left);
-
-export function productKeptMegabytes(bytes: number): ProductKeptMegabytes {
-  if (!Number.isFinite(bytes)) return PRODUCT_KEPT_MEGABYTES.NONE;
-  const megabytes = bytes / 1_000_000;
-
-  return (
-    PRODUCT_KEPT_MEGABYTES_LADDER.find((rung) => megabytes >= rung) ?? PRODUCT_KEPT_MEGABYTES.NONE
-  );
-}
+export const productKeptMegabytes = (bytes: number) => rungKeptMegabytes(bytes / 1_000_000);
 
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
@@ -933,17 +791,7 @@ const PRODUCT_LOAD_MS = {
   S_120: 120_000,
 } as const;
 
-export type ProductLoadMilliseconds = (typeof PRODUCT_LOAD_MS)[keyof typeof PRODUCT_LOAD_MS];
-
-const PRODUCT_LOAD_MS_LADDER: readonly ProductLoadMilliseconds[] = Object.values(
-  PRODUCT_LOAD_MS,
-).sort((left, right) => right - left);
-
-export function productLoadMilliseconds(milliseconds: number): ProductLoadMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_LOAD_MS.UNDER_250;
-
-  return PRODUCT_LOAD_MS_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LOAD_MS.UNDER_250;
-}
+export const productLoadMilliseconds = rungOf(PRODUCT_LOAD_MS, PRODUCT_LOAD_MS.UNDER_250);
 
 const PRODUCT_LAG_MS = {
   UNDER_4: 0,
@@ -972,15 +820,7 @@ const PRODUCT_LAG_MS = {
 
 export type ProductLagMilliseconds = (typeof PRODUCT_LAG_MS)[keyof typeof PRODUCT_LAG_MS];
 
-const PRODUCT_LAG_LADDER: readonly ProductLagMilliseconds[] = Object.values(PRODUCT_LAG_MS).sort(
-  (left, right) => right - left,
-);
-
-export function productLagMilliseconds(milliseconds: number): ProductLagMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_LAG_MS.UNDER_4;
-
-  return PRODUCT_LAG_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LAG_MS.UNDER_4;
-}
+export const productLagMilliseconds = rungOf(PRODUCT_LAG_MS, PRODUCT_LAG_MS.UNDER_4);
 
 export const PRODUCT_LOAD_WINDOW = {
   WHOLE: "whole",
@@ -994,14 +834,10 @@ export const PRODUCT_OPEN_ORDER = {
   LATER: "later",
 } as const;
 
-export type ProductOpenOrder = (typeof PRODUCT_OPEN_ORDER)[keyof typeof PRODUCT_OPEN_ORDER];
-
 export const PRODUCT_PAGE_DATA = {
   HELD: "held",
   READ: "read",
 } as const;
-
-export type ProductPageData = (typeof PRODUCT_PAGE_DATA)[keyof typeof PRODUCT_PAGE_DATA];
 
 export const PRODUCT_PAGE_VERSION = {
   NAMED: "named",
@@ -1096,7 +932,7 @@ export const PRODUCT_ATTACHMENT_KIND = {
 export type ProductAttachmentKind =
   (typeof PRODUCT_ATTACHMENT_KIND)[keyof typeof PRODUCT_ATTACHMENT_KIND];
 
-export const PRODUCT_ATTACHMENT_SIZE = {
+const PRODUCT_ATTACHMENT_SIZE = {
   UNDER_3MB: "under_3mb",
   FROM_3_TO_7MB: "3_to_7mb",
   FROM_7_TO_25MB: "7_to_25mb",
@@ -1143,9 +979,7 @@ const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
 
-const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE)).pipe(
-  Schema.withDecodingDefault(Effect.succeed(PRODUCT_EXPERIMENT_SCOPE.ACCOUNT)),
-);
+const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
 
 const BUILD_NUMBER_PATTERN = /^[1-9][0-9]{0,5}$/;
 
@@ -1218,6 +1052,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Schema.Literals(Object.values(PRODUCT_KEPT_STORE)),
   [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
+  [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Schema.Literals(Object.values(PRODUCT_ROW_KIND)),
   [PRODUCT_EVENT_PROPERTY.DROPPED]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberSchema,
@@ -1273,6 +1108,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SETUP_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1395,6 +1231,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_OPENED,
   ],
   [PRODUCT_EVENT.KEPT_SIZE]: [PRODUCT_EVENT_PROPERTY.KEPT_MB, PRODUCT_EVENT_PROPERTY.EVICTED_KINDS],
+  [PRODUCT_EVENT.CLIENT_SWITCH_HELD]: [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES],
   [PRODUCT_EVENT.SETUP_STEP]: [
     PRODUCT_EVENT_PROPERTY.SETUP_STEP,
     PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME,
@@ -1418,6 +1255,7 @@ const PRODUCT_EVENT_PROPERTIES = {
   ],
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
+  [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1539,33 +1377,11 @@ export interface ProductEvent {
 
 export type ProductEventBatch = readonly ProductEvent[];
 
-export const productEventsAnswerSchema = Schema.Struct({
-  accepted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-});
+export { productEventsAnswerSchema } from "@repo/wire/events";
 
 export const PRODUCT_EVENT_BATCH_LIMIT = 50;
 
 export const PRODUCT_EVENT_MAXIMUM_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
-const RETIRED_PRODUCT_EVENT = {
-  PROVIDER_CONNECT: "provider:connect",
-  PROVIDER_DISCONNECT: "provider:disconnect",
-  CALENDAR_CONNECT: "calendar:connect",
-  CALENDAR_DISCONNECT: "calendar:disconnect",
-  SESSION_OBSERVE: "session:observe",
-  SESSION_ACTION_SEND: "session:action_send",
-  PANEL_OPEN: "panel:open",
-  INTRODUCTION_COMPLETE: "introduction:complete",
-  VOICE_ANNOUNCEMENT_SPEAK: "voice:announcement_speak",
-  VOICE_FIRST_ANNOUNCEMENT: "voice:first_announcement",
-  CONVERSATION_RATED: "conversation:rated",
-  VOICE_CALL_START: "voice:call_start",
-  VOICE_EXCHANGE: "voice:exchange",
-} as const;
-
-const isRetiredProductEvent = Schema.is(
-  Schema.Struct({ name: Schema.Literals(Object.values(RETIRED_PRODUCT_EVENT)) }),
-);
 
 function hasOptionalProperties(
   name: ProductEventName,
@@ -1643,9 +1459,7 @@ const decodeProductEvents = Schema.decodeUnknownOption(Schema.Array(productEvent
 
 export function productEventBatchFromWire(value: UnparsedWireValue): ProductEventBatch | undefined {
   return decodeProductEventBatch(value).pipe(
-    Option.flatMap(({ events }) =>
-      decodeProductEvents(events.filter((event) => !isRetiredProductEvent(event))),
-    ),
+    Option.flatMap(({ events }) => decodeProductEvents(events)),
     Option.getOrUndefined,
   );
 }
@@ -1658,6 +1472,8 @@ export const PRODUCT_PLATFORM = {
 } as const;
 
 export type ProductPlatform = (typeof PRODUCT_PLATFORM)[keyof typeof PRODUCT_PLATFORM];
+
+export const PRODUCT_RELEASE_ENVIRONMENT = "production";
 
 export type ProductClientPlatform = Exclude<ProductPlatform, typeof PRODUCT_PLATFORM.SERVER>;
 
@@ -1690,6 +1506,11 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
 }
 
 export type RecordProductEvent = <Name extends ProductEventName>(
+  name: Name,
+  properties: ProductEventPropertiesFor<Name>,
+) => void;
+
+export type RecordSurfaceEvent = <Name extends ProductSurfaceEventName>(
   name: Name,
   properties: ProductEventPropertiesFor<Name>,
 ) => void;

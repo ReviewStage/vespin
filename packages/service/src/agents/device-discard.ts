@@ -1,4 +1,5 @@
-import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readAgentRouting } from "@repo/database/models/agent-store";
+import { holdsSession, markSessionBroken } from "@repo/database/models/claude-session-entries";
 import {
   queueDeviceAgentLine,
   queueGoneDeviceAgentDiscard,
@@ -100,11 +101,26 @@ const discardedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* (
       const current = yield* readAgent(agent.userId, agent.id);
 
       if (Option.isNone(current) || current.value.archivedAt === null) return;
-      yield* queueDeviceAgentLine(agent.userId, {
+
+      const queued = yield* queueDeviceAgentLine(agent.userId, {
         agentId: agent.id,
         kind: DEVICE_AGENT_LINE_KIND.DISCARD,
         payload: {},
       });
+
+      if (Option.isNone(queued)) return;
+      const routing = yield* readAgentRouting(agent.userId, agent.id);
+
+      const own = Option.getOrUndefined(
+        Option.flatMapNullishOr(routing, (read) => read.nativeSession),
+      );
+
+      if (own === undefined) return;
+      const { conversationId } = current.value;
+
+      if (!(yield* holdsSession(agent.userId, conversationId, own))) {
+        yield* markSessionBroken(agent.userId, conversationId, own);
+      }
     }),
   );
 });

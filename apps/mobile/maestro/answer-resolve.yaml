@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [asks]
 ---
 - launchApp:
     clearState: true
@@ -23,6 +24,9 @@ appId: dev.vespin.ios
 - tapOn: "Resolve"
 - extendedWaitUntil:
     visible: "You resolved this without an answer.*"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "3 options, none picked"
     timeout: 5000
 - waitForAnimationToEnd
 - takeScreenshot: resolve-ask-resolved

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createTask, listTasks, readTask } from "@repo/database/models/task-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { listTasks, readTask } from "@repo/database/models/task-store";
 import {
+  createTask,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
@@ -83,7 +85,7 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
 
 it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it) => {
   it.effect(
-    "the plan's owner names a repository only their token reaches, and a teammate's token is refused for it, leaving the plan as it stood",
+    "a change that still names a repository is taken without it, and an outside account's is refused",
     () =>
       Effect.gen(function* () {
         const owner = yield* openTokenMember();
@@ -104,7 +106,7 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
         const patch = (taskId: string, bearer: string, body: WireRecord) =>
           send("PATCH", `/api/tasks/${taskId}`, bearer, body);
 
-        const accessOf = Effect.map(readTask(owner, task.id), (read) => {
+        const accessOf = Effect.map(readTask(yield* memberDb(owner), task.id), (read) => {
           const { githubAccess, task: summary } = Option.getOrThrow(read);
 
           return { githubAccess, repository: summary.repository };
@@ -115,21 +117,21 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
         });
 
         assert.deepEqual(byStranger, { status: 404, body: { error: HOSTED_API_ERROR.NOT_FOUND } });
-        assert.ok(Option.isNone(yield* readTask(stranger, task.id)));
+        assert.ok(Option.isNone(yield* readTask(yield* memberDb(stranger), task.id)));
 
-        const byTeammate = yield* patch(task.id, "Bearer teammate", {
-          repository: "octo-member/side",
-        });
-
-        assert.equal(byTeammate.body.error, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE);
-        assert.deepEqual(yield* accessOf, { githubAccess: GITHUB_ACCESS.APP, repository: null });
+        const unplaced = { githubAccess: GITHUB_ACCESS.APP, repository: null };
 
         const byOwner = yield* patch(task.id, "Bearer owner", { repository: "octo-member/side" });
         assert.equal(byOwner.status, 200, JSON.stringify(byOwner.body));
-        assert.deepEqual(yield* accessOf, {
-          githubAccess: GITHUB_ACCESS.TOKEN,
+        assert.deepEqual(yield* accessOf, unplaced);
+
+        const renamed = yield* patch(task.id, "Bearer teammate", {
+          name: "Aside",
           repository: "octo-member/side",
         });
+
+        assert.equal(renamed.body.task.name, "Aside");
+        assert.deepEqual(yield* accessOf, unplaced);
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
 
@@ -170,10 +172,10 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
 
       assert.deepEqual([byTeammate, byStranger], [notFound, notFound]);
       assert.deepEqual(
-        (yield* listTasks(owner)).map((each) => each.id),
+        (yield* listTasks(yield* memberDb(owner))).map((each) => each.id),
         [parent.id],
       );
-      assert.deepEqual(yield* listTasks(stranger), []);
+      assert.deepEqual(yield* listTasks(yield* memberDb(stranger)), []);
     }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
 });

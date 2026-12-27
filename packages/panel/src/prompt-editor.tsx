@@ -1,19 +1,16 @@
-import { namedServers } from "@repo/features/agent-servers-model";
-import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import {
-  COMPOSER_LOOK,
-  ComposerFrame,
-  cssCustomProperties,
-  type FieldControl,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-  TextArea,
-} from "@repo/ui";
+import { cssCustomProperties, type FieldControl, TextArea, TextAreaFrame } from "@repo/ui";
 import { markdownClass } from "@repo/ui/markdown-class";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useSideBundles } from "./bundle-loader.js";
 import { heldColoring } from "./code-coloring.js";
@@ -29,31 +26,21 @@ import type {
   PromptEditorMentions,
   PromptEditorSkills,
 } from "./description-editor/contract.js";
-import type { IntegrationStatuses } from "./integration-statuses.js";
 import { useHandedWords } from "./tasks/box-words.js";
 import { EditorCodeHeader } from "./tasks/code-fence-heading.js";
-import { useCustomServers } from "./tasks/custom-servers.js";
 import { useEditorDrawings } from "./tasks/markdown-editor.js";
-import { MentionNodeChip, pastedMentionNode } from "./tasks/mention-chip.js";
-import {
-  MENTION_MENU_SIDE,
-  type MentionMenuSide,
-  useMentionPicker,
-} from "./tasks/mention-picker.js";
-import { MentionedServers, type MentionedServersPlace } from "./tasks/server-card.js";
-import { useSkillOpener } from "./tasks/skill-chip.js";
-import { type SkillSource, useSkillPicker } from "./tasks/skill-picker.js";
+import { MentionNodeChip } from "./tasks/mention-chip.js";
+import { MENTION_MENU_SIDE, type MentionMenuSide } from "./tasks/mention-picker.js";
+import { MentionedServers } from "./tasks/server-card.js";
+import type { SkillSource } from "./tasks/skill-picker.js";
 import { useTaskMentions } from "./tasks/task-mentions.js";
-import { useKnownNames } from "./tasks/use-known-names.js";
-import { useNumberedTaskIdOf } from "./tasks/use-link-standing.js";
-
-const COUNTER_THRESHOLD = 0.8;
+import { useWritingPickers, type WritingServers } from "./tasks/use-writing-pickers.js";
 
 const DEFAULT_ROWS = 4;
 
-const COUNTER_FORMAT = new Intl.NumberFormat("en-US");
+const MAX_ROWS = 16;
 
-const NOTHING_OFF: readonly string[] = [];
+const EXPANDED_ROWS = 32;
 
 const NO_KEY_TARGETS: ReadonlyMap<string, string> = new Map();
 
@@ -62,12 +49,6 @@ const NO_LINK_CHIPS = (): boolean => false;
 interface DrawnMention {
   readonly mention: MentionNode;
   readonly node: MentionNodeDoors;
-}
-
-interface PromptEditorServers {
-  readonly statuses: IntegrationStatuses;
-  readonly place: MentionedServersPlace;
-  readonly workspaceId?: string | undefined;
 }
 
 export interface PromptEditorProps {
@@ -87,7 +68,7 @@ export interface PromptEditorProps {
   readonly rows?: number | undefined;
   readonly mentions?: boolean | undefined;
   readonly skills?: SkillSource | undefined;
-  readonly servers?: PromptEditorServers | undefined;
+  readonly servers?: WritingServers | undefined;
   readonly pickerSide?: MentionMenuSide | undefined;
   readonly escapeClimbs?: boolean | undefined;
 }
@@ -104,10 +85,14 @@ interface PromptEditorPickerWiring {
 }
 
 function MountedPrompt({
+  id,
+  rows,
   module,
   props,
   handle,
 }: {
+  id: string;
+  rows: number;
   module: DescriptionEditorModule;
   props: MountedPromptEditorProps;
   handle: RefObject<PromptEditorHandle | undefined>;
@@ -162,7 +147,18 @@ function MountedPrompt({
     };
   }, [module, handle]);
 
-  return <div ref={host} className="prompt-editor-host" />;
+  return (
+    <div
+      ref={host}
+      id={id}
+      className="prompt-editor-host"
+      style={cssCustomProperties({
+        "--prompt-editor-rows": rows,
+        "--prompt-editor-max-rows": Math.max(rows, MAX_ROWS),
+        "--prompt-editor-expanded-rows": EXPANDED_ROWS,
+      })}
+    />
+  );
 }
 
 function PromptEditorSurface({
@@ -189,13 +185,20 @@ function PromptEditorSurface({
   const ownHandle = useRef<PromptEditorHandle | undefined>(undefined);
   const handle = pickers?.handle ?? ownHandle;
   const codeHeaders = useEditorDrawings<EditorCodeBlock>();
+  const id = useId();
+  const hostId = `${id}-host`;
+  const counterId = `${id}-count`;
+  const [expanded, setExpanded] = useState(false);
   const editable = !readOnly && !disabled;
   const isInvalid = invalid ?? field?.["aria-invalid"] === true;
 
   const aria: EditorAria = {
     ...pickers?.aria,
     "aria-labelledby": field?.labelId,
-    "aria-describedby": describedBy ?? field?.["aria-describedby"],
+    "aria-describedby":
+      [describedBy ?? field?.["aria-describedby"], maxLength === undefined ? undefined : counterId]
+        .filter(Boolean)
+        .join(" ") || undefined,
     "aria-invalid": isInvalid ? "true" : undefined,
     "aria-required": field?.["aria-required"] === true ? "true" : undefined,
     "aria-readonly": readOnly ? "true" : undefined,
@@ -229,7 +232,7 @@ function PromptEditorSurface({
         : { label: label ?? "", describedBy, invalid: isInvalid || undefined };
 
     return (
-      <ReplayMask>
+      <ReplayPrivate>
         <TextArea
           {...naming}
           value={value}
@@ -240,37 +243,41 @@ function PromptEditorSurface({
           placeholder={placeholder}
           maxLength={maxLength}
           rows={rows}
-          grow
+          maxRows={MAX_ROWS}
+          counter
+          expandable
+          expandedRows={EXPANDED_ROWS}
         />
-      </ReplayMask>
+      </ReplayPrivate>
     );
   }
 
-  const showCounter =
-    maxLength !== undefined && value.length >= Math.floor(maxLength * COUNTER_THRESHOLD);
-
-  const counterTone =
-    maxLength !== undefined && value.length >= maxLength ? TEXT_TONE.DANGER : TEXT_TONE.MUTED;
-
   return (
-    <ReplayMask>
-      <ComposerFrame
-        ref={pickers?.room}
-        look={COMPOSER_LOOK.INPUT}
+    <ReplayPrivate>
+      <TextAreaFrame
+        boxRef={pickers?.room}
+        length={value.length}
+        maxLength={maxLength}
+        counter
         invalid={isInvalid}
-        className="prompt-editor-frame"
-        data-disabled={disabled ? "true" : undefined}
-        data-readonly={readOnly ? "true" : undefined}
-        style={cssCustomProperties({ "--prompt-editor-rows": rows })}
+        disabled={disabled}
+        readOnly={readOnly}
+        expandable
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        inputId={hostId}
+        counterId={counterId}
       >
         <MountedPrompt
+          id={hostId}
+          rows={rows}
           module={module.data}
           props={{
             markdown: value,
             id: field?.id,
             label: field === undefined ? label : undefined,
             placeholder,
-            className: markdownClass("text-body-size leading-reading text-foreground"),
+            className: markdownClass("ui-ta__input"),
             editable,
             aria,
             maxLength,
@@ -286,20 +293,13 @@ function PromptEditorSurface({
           }}
           handle={handle}
         />
-        {showCounter && maxLength !== undefined ? (
-          <div className="prompt-editor-foot">
-            <Text variant={TEXT_VARIANT.CAPTION} tone={counterTone}>
-              {`${COUNTER_FORMAT.format(value.length)} / ${COUNTER_FORMAT.format(maxLength)}`}
-            </Text>
-          </div>
-        ) : null}
         {pickers?.menus}
         {pickers?.portals}
         {codeHeaders.drawn.map((each) =>
           createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
         )}
-      </ComposerFrame>
-    </ReplayMask>
+      </TextAreaFrame>
+    </ReplayPrivate>
   );
 }
 
@@ -316,51 +316,19 @@ function PickedPromptEditor(props: PromptEditorProps): React.JSX.Element {
   const room = useRef<HTMLDivElement>(null);
   const handle = useRef<PromptEditorHandle | undefined>(undefined);
   const words = useHandedWords(value);
-  const openSkill = useSkillOpener();
   const mentionChips = useEditorDrawings<DrawnMention>();
   const skillChips = useEditorDrawings<ComposerChip>();
 
-  const skillPicker = useSkillPicker({
+  const taskMentions = useTaskMentions();
+
+  const { skillPicker, mentionPicker, pasted } = useWritingPickers({
     editor: handle,
     room,
     words,
-    source: skills,
-    onOpen: openSkill,
     side: pickerSide,
-  });
-
-  const custom = useCustomServers(NOTHING_OFF).switches;
-  const taskMentions = useTaskMentions();
-  const known = useKnownNames();
-  const taskIdOf = useNumberedTaskIdOf();
-
-  const mentionPicker = useMentionPicker({
-    source: mentions ? taskMentions : undefined,
-    skills:
-      skills === undefined
-        ? undefined
-        : {
-            known: skillPicker.known,
-            unread: skillPicker.unread,
-            ask: skillPicker.ask,
-            onChoose: (name) => handle.current?.chooseSkillAtMention(name),
-          },
-    servers:
-      servers === undefined
-        ? undefined
-        : [
-            ...namedServers({
-              statusOf: servers.statuses.statusOf,
-              accountsOf: servers.statuses.accountsOf,
-              standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
-            }),
-            ...custom.map((server) => ({ connection: server.name, name: server.name })),
-          ],
-    macApps: servers !== undefined,
-    room,
-    side: pickerSide,
-    onChoose: (mention) => handle.current?.chooseMention(mention),
-    onRetype: (typed) => handle.current?.retypeMention(typed),
+    mentions: mentions ? taskMentions : undefined,
+    skills,
+    servers,
   });
 
   const onKey = (event: KeyboardEvent): boolean => {
@@ -383,15 +351,7 @@ function PickedPromptEditor(props: PromptEditorProps): React.JSX.Element {
       : {
           onTrigger: mentionPicker.onTrigger,
           drawMention: (element, mention, node) => mentionChips.draw(element, { mention, node }),
-          pasted: (typed) =>
-            taskMentions.doors.place === undefined
-              ? undefined
-              : pastedMentionNode(typed, taskMentions.doors.place, {
-                  known,
-                  taskIdOf,
-                  taskId: taskMentions.holder?.taskId,
-                  text: taskMentions.text,
-                }),
+          pasted,
           namesChip: NO_LINK_CHIPS,
           keyTargets: NO_KEY_TARGETS,
         };

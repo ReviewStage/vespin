@@ -1,6 +1,7 @@
 import { BRAND_PALETTE } from "@repo/brand";
 import { githubAvatarAt } from "@repo/features/account-picture";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { escapeHtml } from "@repo/features/text-escape";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import { INVITED_ROLE_WORDS } from "@repo/features/workspace-settings-words";
 import { HTTP_METHOD } from "@repo/wire";
@@ -99,15 +100,6 @@ interface InvitationMailValues {
 export class InvitationMail extends Context.Service<InvitationMail, InvitationMailValues>()(
   "InvitationMail",
 ) {}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 const EXPIRY_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",

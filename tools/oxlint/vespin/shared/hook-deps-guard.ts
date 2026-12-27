@@ -11,7 +11,7 @@ import {
   readBaseline,
   shrunkBaseline,
 } from "./baseline.ts";
-import { guardSuppressionLines } from "./press-guard.ts";
+import { suppressionLines } from "./press-guard.ts";
 import { PLUGIN_DIRECTORY, REPOSITORY_ROOT } from "./repository-path.ts";
 
 export const HOOK_DEPS_SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
@@ -210,25 +210,10 @@ export function findHookDepSuppressions(root: string, files: readonly string[]):
     if (!existsSync(absolute)) continue;
     const text = readFileSync(absolute, "utf8");
     for (const name of HOOK_DEP_SUPPRESSION_NAMES) {
-      for (const line of guardSuppressionLines(text, name)) {
+      for (const line of suppressionLines(text, (rule) => rule === name)) {
         suppressions.push(`${file}:${line}: a disable directive silences ${name}`);
       }
     }
   }
   return suppressions;
-}
-
-export function grownBaselineEntries(
-  current: Baseline,
-  before: Baseline,
-  rule: HookDepRule,
-): readonly string[] {
-  return Object.entries(current).flatMap(([file, count]) => {
-    const held = before[file] ?? 0;
-    return count > held
-      ? [
-          `${file} is allowed ${count} ${rule} violation(s) where the base allowed ${held}; ${HOOK_DEP_RULES[rule].remedy}`,
-        ]
-      : [];
-  });
 }

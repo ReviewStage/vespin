@@ -5,10 +5,12 @@ import {
   type DeviceArch,
 } from "@repo/features/device-agent-wire";
 import { readingUnknownAs, SANDBOX_PROVIDER } from "@repo/wire";
-import { and, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, not, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { DeviceDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { DeviceDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import {
@@ -153,6 +155,12 @@ const setArch = SqlSchema.void({
     ),
 });
 
+const deviceRunsVms = sql<boolean>`${DEVICE_CAPABILITY.RUNS_VMS} = any(${device.capabilities})`;
+
+const deviceRefusesVms = sql<boolean>`${device.vmsUnavailable} is not null`;
+
+export const deviceTakesVmRequests = and(deviceRunsVms, not(deviceRefusesVms));
+
 const HostMachineSchema = Schema.Struct({
   arch: Schema.Literals(Object.values(DEVICE_ARCH)),
   runsVms: Schema.Boolean,
@@ -175,8 +183,8 @@ const findMachine = SqlSchema.findOneOption({
       db
         .select({
           arch: device.arch,
-          runsVms: sql<boolean>`${DEVICE_CAPABILITY.RUNS_VMS} = any(${device.capabilities})`,
-          refusesVms: sql<boolean>`${device.vmsUnavailable} is not null`,
+          runsVms: deviceRunsVms,
+          refusesVms: deviceRefusesVms,
           seeds: sql<boolean>`${DEVICE_CAPABILITY.VM_SEEDS} = any(${device.capabilities})`,
           vmsUnavailable: device.vmsUnavailable,
           lastSeenAt: device.lastSeenAt,
@@ -229,19 +237,6 @@ const findNamed = SqlSchema.findOneOption({
     ),
 });
 
-const findOnDevice = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
-  Result: HostSandboxSchema,
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .select(HOST_SANDBOX_COLUMNS)
-        .from(hostSandboxTable)
-        .where(and(eq(hostSandboxTable.userId, userId), eq(hostSandboxTable.deviceId, deviceId)))
-        .orderBy(hostSandboxTable.name),
-    ),
-});
-
 const HostSandboxWantedSchema = Schema.Struct({
   name: Schema.String,
   desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
@@ -250,26 +245,15 @@ const HostSandboxWantedSchema = Schema.Struct({
 export type HostSandboxWanted = typeof HostSandboxWantedSchema.Type;
 
 const findWantedOnDevice = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    deviceId: Schema.String,
-    names: Schema.Array(Schema.String),
-  }),
+  Request: Schema.Struct({ db: DeviceDatabaseSchema, names: Schema.Array(Schema.String) }),
   Result: HostSandboxWantedSchema,
-  execute: ({ userId, deviceId, names }) =>
-    Database.use((db) =>
-      db
-        .select({ name: hostSandboxTable.name, desiredState: hostSandboxTable.desiredState })
-        .from(hostSandboxTable)
-        .where(
-          and(
-            eq(hostSandboxTable.userId, userId),
-            eq(hostSandboxTable.deviceId, deviceId),
-            inArray(hostSandboxTable.name, [...names]),
-          ),
-        )
-        .orderBy(hostSandboxTable.name),
-    ),
+  execute: ({ db, names }) =>
+    db
+      .selectHostSandboxes(
+        { name: hostSandboxTable.name, desiredState: hostSandboxTable.desiredState },
+        inArray(hostSandboxTable.name, [...names]),
+      )
+      .orderBy(hostSandboxTable.name),
 });
 
 const findTagged = SqlSchema.findAll({
@@ -323,17 +307,21 @@ const setUsed = SqlSchema.findAll({
 });
 
 const findIdle = SqlSchema.findAll({
-  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
+  Request: Schema.Struct({ before: Schema.Date, seenSince: Schema.Date, limit: Schema.Number }),
   Result: HostSandboxSchema,
-  execute: ({ before, limit }) =>
+  execute: ({ before, seenSince, limit }) =>
     Database.use((db) =>
       db
         .select(HOST_SANDBOX_COLUMNS)
         .from(hostSandboxTable)
+        .innerJoin(device, eq(device.id, hostSandboxTable.deviceId))
         .where(
           and(
             eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
             lt(hostSandboxTable.lastUsedAt, before),
+            isNull(device.removedAt),
+            gte(device.lastSeenAt, seenSince),
+            deviceTakesVmRequests,
           ),
         )
         .orderBy(hostSandboxTable.lastUsedAt)
@@ -548,24 +536,17 @@ export function beginHostSandboxRun(name: string, at: Date): HostSandboxEffect<v
 
 export function idleHostSandboxes(
   before: Date,
+  seenSince: Date,
   limit: number,
 ): HostSandboxEffect<readonly HostSandbox[]> {
-  return findIdle({ before, limit });
-}
-
-export function hostSandboxesOnDevice(
-  userId: string,
-  deviceId: string,
-): HostSandboxEffect<readonly HostSandbox[]> {
-  return findOnDevice({ userId, deviceId });
+  return findIdle({ before, seenSince, limit });
 }
 
 export function hostSandboxesWantedOn(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   names: readonly string[],
 ): HostSandboxEffect<readonly HostSandboxWanted[]> {
-  return names.length === 0 ? Effect.succeed([]) : findWantedOnDevice({ userId, deviceId, names });
+  return names.length === 0 ? Effect.succeed([]) : findWantedOnDevice({ db, names });
 }
 
 export function markHostSandboxesOnDeviceDeleted(

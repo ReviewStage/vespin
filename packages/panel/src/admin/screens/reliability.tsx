@@ -18,7 +18,6 @@ import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { formatDate } from "@repo/features/time-format";
 import { readFailedWords } from "@repo/features/words";
 import {
-  Card,
   Inline,
   List,
   ListRow,
@@ -29,6 +28,7 @@ import {
   TEXT_TONE,
   Text,
   TextLink,
+  TrayCard,
 } from "@repo/ui";
 import { RATE_PLACES } from "@repo/ui/admin-format";
 import {
@@ -39,17 +39,10 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminReliabilityQuery, useAdminSignOut } from "../admin-queries.js";
-import {
-  type AdminRosterChoice,
-  type AdminScreenShell,
-  type AdminWindowChoice,
-  adminReadView,
-} from "../admin-read-view.js";
+import { adminReliabilityQuery, useAdminRead } from "../admin-queries.js";
+import type { AdminRosterChoice, AdminScreenShell, AdminWindowChoice } from "../admin-read-view.js";
 import { AGENT_FAILURES_SERIES, agentFailureRows, retiredLast } from "../charts/agent-failures.js";
 import {
   BreakdownChart,
@@ -68,11 +61,10 @@ import {
   StatCards,
   type StatSpec,
 } from "../charts/stat-card.js";
+import { AdminReadPage } from "../chrome/admin-read-page.js";
 import { AdminViewOptions, windowWords } from "../chrome/controls.js";
 import { useExternalPress } from "../chrome/external-links.js";
 import { AppTurnsNote, retiredTitle } from "../chrome/notes.js";
-import { AdminPage } from "../chrome/page-header.js";
-import { PageSkeleton } from "../chrome/page-skeleton.js";
 import { reliabilityWindow, windowedReadQuery } from "../routing.js";
 import { connectionWord, INSTALLATION_LABEL } from "../status-words.js";
 
@@ -124,7 +116,7 @@ const AUTOMATION_REASONS_SERIES: readonly BreakdownSeries[] = [
 const KEY_PROVIDER_LABEL = {
   [MODEL_PROVIDER.ANTHROPIC]: "Anthropic",
   [MODEL_PROVIDER.OPENAI]: "OpenAI",
-  [MODEL_PROVIDER.CURSOR]: "Cursor",
+  [MODEL_PROVIDER.CURSOR]: "Grok Build",
   [MODEL_PROVIDER.GOOGLE]: "Google",
 } as const;
 
@@ -471,11 +463,11 @@ function ReliabilityBody({
         <ReliabilityRecords reliability={reliability} onOpenAccount={onOpenAccount} />
       ) : (
         <AdminSection title="Failures">
-          <Card>
+          <TrayCard>
             <Text tone={TEXT_TONE.MUTED}>
               The database did not answer its probe, so no failure count or account could be read.
             </Text>
-          </Card>
+          </TrayCard>
         </AdminSection>
       )}
       <SystemHealth health={reliability?.systemHealth} />
@@ -504,11 +496,8 @@ export function ReliabilityScreen({
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
   const shownWindow = reliabilityWindow(windowDays);
-  const { reads, gate } = useAdminDoors();
   const query = windowedReadQuery(hideAdmins, shownWindow);
-  const read = useQuery({ ...adminReliabilityQuery(reads, query), enabled: !gate.heldAtGate?.() });
-  const withdraw = useAdminSignOut(onSignOut);
-  const signOut = () => withdraw.mutate();
+  const { read, gate } = useAdminRead((reads) => adminReliabilityQuery(reads, query));
 
   const controls = (
     <AdminViewOptions
@@ -520,29 +509,20 @@ export function ReliabilityScreen({
     />
   );
 
-  return adminReadView({
-    read,
-    gate,
-    email: account?.email,
-    onSignOut: signOut,
-    failure: RELIABILITY_ERROR,
-    loading: () =>
-      frame(
-        <PageSkeleton title="Reliability" note={windowWords(shownWindow)} controls={controls}>
-          <ReliabilityBody reliability={undefined} onOpenAccount={onOpenAccount} />
-        </PageSkeleton>,
-      ),
-    failed: (error) =>
-      frame(
-        <AdminPage title="Reliability" note={windowWords(shownWindow)} controls={controls}>
-          {error}
-        </AdminPage>,
-      ),
-    ready: (reliability, refreshed) =>
-      frame(
-        <AdminPage title="Reliability" note={windowWords(shownWindow)} controls={controls}>
-          {refreshed(<ReliabilityBody reliability={reliability} onOpenAccount={onOpenAccount} />)}
-        </AdminPage>,
-      ),
-  });
+  return (
+    <AdminReadPage
+      read={read}
+      gate={gate}
+      failure={RELIABILITY_ERROR}
+      title="Reliability"
+      note={windowWords(shownWindow)}
+      controls={controls}
+      account={account}
+      onSignOut={onSignOut}
+      frame={frame}
+      sections={(reliability) => (
+        <ReliabilityBody reliability={reliability} onOpenAccount={onOpenAccount} />
+      )}
+    />
+  );
 }

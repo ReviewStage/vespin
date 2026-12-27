@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listRepositoryPins, setRepositoryPin } from "@repo/database/models/repository-pin-store";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
-import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAgentOnOwnTask,
@@ -45,13 +46,16 @@ const openSharedWorkspace = Effect.gen(function* () {
 });
 
 const written = (userId: string, write: TaskSectionWrite) =>
-  Effect.map(writeTaskSections(userId, write), (answer) => {
-    const { txid: _txid, ...sections } = Option.getOrElse(answer, () =>
-      assert.fail("the write was refused"),
-    );
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => writeTaskSections(db, write)),
+    (answer) => {
+      const { txid: _txid, ...sections } = Option.getOrElse(answer, () =>
+        assert.fail("the write was refused"),
+      );
 
-    return sections satisfies TaskSections;
-  });
+      return sections satisfies TaskSections;
+    },
+  );
 
 const create = (workspaceId: string, title: string, id = randomUUID()): TaskSectionWrite => ({
   kind: TASK_SECTION_WRITE.CREATE,
@@ -121,15 +125,15 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           sectionId: later,
           position: "a2",
         });
-        yield* setRepositoryPin(dean, "acme/relay", true);
+        yield* setRepositoryPin(yield* memberDb(dean), "acme/relay", true);
         yield* TestClock.adjust("1 minute");
-        yield* setRepositoryPin(dean, "acme/web", true);
+        yield* setRepositoryPin(yield* memberDb(dean), "acme/web", true);
 
         for (const reader of [dean, charles, outsider]) {
-          const held = yield* listTaskSections(reader);
+          const held = yield* listTaskSections(yield* memberDb(reader));
           assert.deepEqual(
             yield* liveSidebarOf(reader),
-            byKey({ ...held, pins: yield* listRepositoryPins(reader) }),
+            byKey({ ...held, pins: yield* listRepositoryPins(yield* memberDb(reader)) }),
           );
         }
 

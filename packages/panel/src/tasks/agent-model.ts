@@ -1,7 +1,6 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
-import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import {
   agentAtWork,
   heldForDevice,
@@ -15,38 +14,37 @@ import {
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
-  AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentArchivedBy,
   type AgentFailure,
-  type AgentPayer,
   type AgentPullRequest,
   type AgentPullRequestAnswer,
-  type AgentRuntime,
   type AgentSender,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
   type AgentTurn,
-  type AgentUsage,
   CONTEXT_WINDOW,
   isUploadedAttachment,
   type MessageAttachment,
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
-import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
+import {
+  contextWindowsOf,
+  effortLabel,
+  SPEED_WORD,
+  windowLabel,
+  windowOf,
+} from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
-  type ContextWindows,
   type MacOffer,
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -55,22 +53,17 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
-import { formatCompact, formatUsd } from "@repo/features/number-format";
 import { plainWords } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_STATUS,
-  type ProviderKeyKind,
-  type SubscriptionKeySummary,
-} from "@repo/features/provider-key-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
-import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
+import { countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { Predicate } from "effect";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
@@ -80,121 +73,7 @@ import {
   githubLoginActor,
   personActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
-import { Predicate } from "effect";
-
-const PAYER_WORDS = {
-  ...PLAN_PAYER_WORDS,
-  [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
-  [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
-} as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
-
-const PLAN_PAYER_KIND = {
-  [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: PROVIDER_KEY_KIND.GEMINI_PLAN,
-} as const satisfies Partial<Record<AgentPayer, ProviderKeyKind>>;
-
-type PlanPayer = keyof typeof PLAN_PAYER_KIND;
-
-function planPayer(payer: AgentPayer | undefined): payer is PlanPayer {
-  return payer !== undefined && payer in PLAN_PAYER_KIND;
-}
-
-export function payerPlanOf(
-  payer: AgentPayer | undefined,
-  subscriptions: readonly SubscriptionKeySummary[] | undefined,
-  subscriptionId: string | undefined,
-  next: boolean,
-  teammate = false,
-): SubscriptionKeySummary | undefined {
-  if (teammate || !planPayer(payer) || subscriptions === undefined) return undefined;
-  const kind = PLAN_PAYER_KIND[payer];
-
-  return subscriptionId !== undefined
-    ? subscriptions.find((one) => one.id === subscriptionId && one.kind === kind)
-    : next
-      ? subscriptions
-          .filter((one) => one.kind === kind)
-          .toSorted((a, b) => a.position - b.position)
-          .find(
-            (one) =>
-              one.status === PROVIDER_KEY_STATUS.VERIFIED ||
-              one.status === PROVIDER_KEY_STATUS.UNVERIFIED,
-          )
-      : undefined;
-}
-
-export function planNameOf(plan: SubscriptionKeySummary | undefined): string | undefined {
-  return plan?.label ?? plan?.email;
-}
-
-export function apiKeyWords(provider: ModelProvider): string {
-  return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
-}
-
-const ANY_API_KEY = "API key";
-
-const PRICED_PAYERS: ReadonlySet<AgentPayer> = new Set([AGENT_PAYER.API_KEY, AGENT_PAYER.APP]);
-
-export const PAYER_MARK = {
-  PLAN: "plan",
-  KEY: "key",
-  MAC: "mac",
-} as const;
-
-export type PayerMark = (typeof PAYER_MARK)[keyof typeof PAYER_MARK];
-
-export interface PayerParts {
-  readonly mark: PayerMark;
-  readonly owned: boolean;
-  readonly words: string;
-  readonly cost: string | undefined;
-  readonly masked: boolean;
-}
-
-function costWords(payer: AgentPayer, costUsd: number | undefined): string | undefined {
-  if (costUsd === undefined) return undefined;
-
-  if (PRICED_PAYERS.has(payer)) return `${formatUsd(costUsd)} so far`;
-
-  if (!planPayer(payer) || costUsd === 0) return undefined;
-
-  return `${formatUsd(costUsd)} at API prices`;
-}
-
-export function agentPayerParts(
-  payer: AgentPayer | undefined,
-  provider: ModelProvider | undefined,
-  costUsd: number | undefined,
-  planName?: string | undefined,
-): PayerParts | undefined {
-  if (payer === undefined) return undefined;
-
-  const plan =
-    payer === AGENT_PAYER.API_KEY
-      ? provider === undefined
-        ? ANY_API_KEY
-        : apiKeyWords(provider)
-      : PAYER_WORDS[payer];
-
-  const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
-
-  const mark = planPayer(payer)
-    ? PAYER_MARK.PLAN
-    : payer === AGENT_PAYER.MAC_SIGN_IN
-      ? PAYER_MARK.MAC
-      : PAYER_MARK.KEY;
-
-  return {
-    mark,
-    owned: payer !== AGENT_PAYER.APP,
-    words: named,
-    cost: costWords(payer, costUsd),
-    masked: named !== plan,
-  };
-}
+} from "../actor-model.js";
 
 export function macOwnerOf(
   startedBy: DescriptionEditor | undefined,
@@ -411,7 +290,7 @@ export interface ConnectFailure {
 const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "a Cursor API key",
+  [MODEL_PROVIDER.CURSOR]: "a Grok Build API key",
   [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 
@@ -462,14 +341,6 @@ export function unrunnableModel(
   return model === undefined ? undefined : modelConnectFailure(model);
 }
 
-export function paidByOf(
-  payer: AgentPayer | undefined,
-  usage: AgentUsage | undefined,
-  runtime: AgentRuntime | undefined,
-): AgentPayer | undefined {
-  return payer ?? usage?.payer ?? planPayerOf(runtime);
-}
-
 export function noteWhileOffline<Note extends Failure & { readonly cause?: unknown }>(
   note: Note | undefined,
   connected: boolean,
@@ -505,33 +376,6 @@ function choiceDetail(effort: string, speed: ModelSpeed, standardTokens?: number
   if (standardTokens !== undefined) words.push(windowLabel(standardTokens));
 
   return words.join(CHOICE_WORD_SEPARATOR);
-}
-
-export const CONTEXT_WORD = "Context";
-
-const WINDOW_CUT = { THOUSAND: 1_000, TENTH_OF_A_MILLION: 100_000, MILLION: 1_000_000 } as const;
-
-export function windowLabel(tokens: number): string {
-  const step = tokens >= WINDOW_CUT.MILLION ? WINDOW_CUT.TENTH_OF_A_MILLION : WINDOW_CUT.THOUSAND;
-
-  return formatCompact(Math.floor(tokens / step) * step);
-}
-
-function factorLabel(factor: number): string {
-  return `${Number(factor.toFixed(2))}×`;
-}
-
-export function longWindowNote(windows: ContextWindows): string {
-  const past = `On ${windowLabel(windows.longTokens)}, prompts over ${windowLabel(windows.standardTokens)} tokens cost`;
-  const parts: string[] = [];
-
-  if (windows.longInputPriceFactor !== undefined)
-    parts.push(`${factorLabel(windows.longInputPriceFactor)} for input`);
-
-  if (windows.longOutputPriceFactor !== undefined)
-    parts.push(`${factorLabel(windows.longOutputPriceFactor)} for output`);
-
-  return parts.length === 0 ? `${past} more.` : `${past} ${andList(parts)}.`;
 }
 
 export interface ChoiceWords {
@@ -699,9 +543,7 @@ export interface SentLine {
   readonly sentAt: number;
   readonly state: SentLineState;
   readonly rewinds?: string | undefined;
-  readonly rewound?: boolean | undefined;
   readonly comment?: MessageComment | undefined;
-  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 export function transcriptRowKey(message: AgentTranscriptMessage): string {

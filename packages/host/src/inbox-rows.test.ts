@@ -5,13 +5,20 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import { type SyncedCollection, syncedCollection } from "@repo/sync";
+import { ROW_GONE, type SyncedCollection, syncedCollection } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Exit, Scope } from "effect";
 import { expect } from "vitest";
 import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
-import { INBOX_REACH, inboxItemsOfFeed, inboxKeptSlices, inboxRowsWhere } from "./inbox-rows.js";
+import {
+  INBOX_REACH,
+  type InboxReach,
+  inboxItemsOfFeed,
+  inboxKeptSlices,
+  inboxRowsMerged,
+  inboxRowsWhere,
+} from "./inbox-rows.js";
 import { ITEM } from "./testing/agents-subject.js";
 
 const NOW = 1_800_000_000_000;
@@ -214,4 +221,28 @@ it("reads a stored inbox's threads from its kept rows, since its feed holds none
   ]);
   expect(inboxItemsOfFeed(feed, undefined)).toBeUndefined();
   expect(inboxItemsOfFeed({ rows: feed.rows }, [onTask])).toBe(feed.rows);
+});
+
+it("a write still on its way draws over the kept rows of the reach it stands in, and takes its thread out of one it left", () => {
+  const kept = [row(1, { status: INBOX_STATUS.OPEN }), row(2, { unread: true })];
+  const [answered, untouched] = kept;
+  assert.ok(answered !== undefined && untouched !== undefined);
+
+  const settled: PlacedInboxRow = { ...answered, status: INBOX_STATUS.CLOSED };
+  const posted = row(3, { status: INBOX_STATUS.OPEN });
+
+  const pending = new Map<string, PlacedInboxRow | typeof ROW_GONE>([
+    [settled.id, settled],
+    [posted.id, posted],
+    [untouched.id, ROW_GONE],
+  ]);
+
+  const drawn = (reach: InboxReach) => inboxRowsMerged(kept, pending, reach);
+
+  assert.equal(inboxRowsMerged(kept, new Map(), { kind: INBOX_REACH.WHOLE }), kept);
+  assert.deepEqual(drawn({ kind: INBOX_REACH.WHOLE }), [settled, posted]);
+  assert.deepEqual(drawn({ kind: INBOX_REACH.ATTENTION }), [posted]);
+  assert.deepEqual(drawn({ kind: INBOX_REACH.ATTENTION, thread: settled.id }), [settled, posted]);
+  assert.deepEqual(drawn({ kind: INBOX_REACH.THREAD, thread: posted.id }), [posted]);
+  assert.deepEqual(drawn({ kind: INBOX_REACH.AGENT, agentId: "another" }), []);
 });

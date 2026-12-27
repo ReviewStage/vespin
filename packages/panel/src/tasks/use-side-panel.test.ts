@@ -21,6 +21,7 @@ const MISSING = ".sandbox/agent.env";
 const SHARED_KEY = "app.sidePanel";
 const OTHER_WIDTH = 612;
 const NEXT = "task-next";
+const UNKNOWN_KIND = "from-a-newer-build";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -200,5 +201,52 @@ test("Back to a repository file open in another tab keeps its repository read af
 
   expect(panel?.tab).toEqual(fileTab(notes));
   expect(panel?.files.find((file) => file.path === notes)?.reads).toEqual(repository);
+  act(() => root.unmount());
+});
+
+test("A stored panel naming a tab kind this build does not know, and a task it cannot read, keeps everything else", () => {
+  const pin = { task: LINKED, tab: "plan", label: "Plan", at: 1 };
+  const panelKept = { open: true, width: OTHER_WIDTH };
+
+  window.localStorage.setItem(
+    SHARED_KEY,
+    JSON.stringify({
+      open: true,
+      tabs: ["plan", UNKNOWN_KIND, "comments", "inbox"],
+      width: OTHER_WIDTH,
+      tasks: {
+        [LINKED]: {
+          opened: ["comments", UNKNOWN_KIND],
+          closed: [UNKNOWN_KIND, "inbox"],
+          panel: panelKept,
+        },
+        [BEFORE]: UNKNOWN_KIND,
+        [NEXT]: { opened: [], closed: ["plan"] },
+      },
+      pins: [pin],
+    }),
+  );
+
+  function Probe(): null {
+    useSidePanel(undefined, { id: LINKED, holds: {} });
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root.render(createElement(Probe)));
+
+  const written = JSON.parse(window.localStorage.getItem(SHARED_KEY) ?? "{}");
+
+  expect(written).toMatchObject({
+    tabs: ["plan", "comments", "inbox"],
+    width: OTHER_WIDTH,
+    tasks: {
+      [LINKED]: { opened: ["comments"], closed: ["inbox"], panel: panelKept },
+      [NEXT]: { opened: [], closed: ["plan"] },
+    },
+    pins: [pin],
+  });
+  expect(written.tasks).not.toHaveProperty(BEFORE);
   act(() => root.unmount());
 });

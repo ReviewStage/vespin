@@ -20,11 +20,9 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminDayQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminDayQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -136,50 +134,6 @@ function dayAccountColumns(onOpen: (id: string) => void): DataTableColumns<Admin
   ]);
 }
 
-function ActiveAccountsTable({
-  accounts,
-  onOpen,
-}: {
-  accounts: readonly AdminDayActiveAccount[];
-  onOpen: (id: string) => void;
-}): React.JSX.Element {
-  const activeColumns = useMemo(() => activeAccountColumns(onOpen), [onOpen]);
-
-  return (
-    <DataTable
-      label="Accounts active this day"
-      columns={activeColumns}
-      rows={accounts}
-      getRowId={(row) => row.id}
-      empty="No tasks, description revisions, or agents recorded on this day."
-      minWidth={DATA_TABLE_MIN_WIDTH.MEDIUM}
-      onRowPress={(row) => onOpen(row.id)}
-    />
-  );
-}
-
-function DayAccountsTable({
-  accounts,
-  onOpen,
-}: {
-  accounts: readonly AdminDayAccount[];
-  onOpen: (id: string) => void;
-}): React.JSX.Element {
-  const dayColumns = useMemo(() => dayAccountColumns(onOpen), [onOpen]);
-
-  return (
-    <DataTable
-      label="Hosted-tier accounts this day"
-      columns={dayColumns}
-      rows={accounts}
-      getRowId={(row) => row.id}
-      empty="No hosted-tier calls recorded on this day."
-      minWidth={DATA_TABLE_MIN_WIDTH.NARROW}
-      onRowPress={(row) => onOpen(row.id)}
-    />
-  );
-}
-
 function DaySections({
   day,
   detail,
@@ -210,7 +164,15 @@ function DaySections({
           />
         ) : (
           <>
-            <ActiveAccountsTable accounts={detail.activity.accounts} onOpen={onOpenAccount} />
+            <DataTable
+              label="Accounts active this day"
+              columns={activeColumns}
+              rows={detail.activity.accounts}
+              getRowId={(row) => row.id}
+              empty="No tasks, description revisions, or agents recorded on this day."
+              minWidth={DATA_TABLE_MIN_WIDTH.MEDIUM}
+              onRowPress={(row) => onOpenAccount(row.id)}
+            />
             {detail.activity.accounts.length > 0 ? (
               <DayActivityNote
                 truncatedTo={
@@ -240,7 +202,15 @@ function DaySections({
           />
         ) : (
           <>
-            <DayAccountsTable accounts={detail.accounts} onOpen={onOpenAccount} />
+            <DataTable
+              label="Hosted-tier accounts this day"
+              columns={dayColumns}
+              rows={detail.accounts}
+              getRowId={(row) => row.id}
+              empty="No hosted-tier calls recorded on this day."
+              minWidth={DATA_TABLE_MIN_WIDTH.NARROW}
+              onRowPress={(row) => onOpenAccount(row.id)}
+            />
             {detail.accounts.length > 0 ? (
               <DayNote
                 truncatedTo={
@@ -273,9 +243,8 @@ export function DayScreen({
     onBack: () => void;
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const query = dayReadQuery(day, hideAdmins);
-  const read = useQuery({ ...adminDayQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminDayQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.DASHBOARD, onBack };

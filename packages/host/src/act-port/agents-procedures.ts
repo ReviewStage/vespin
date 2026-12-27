@@ -24,10 +24,11 @@ type NotedAgentAct =
   | "AGENTS_SERVERS"
   | "AGENTS_PERMISSION_MODE"
   | "AGENTS_FACE"
-  | "AGENTS_INSTRUCTIONS"
+  | "AGENTS_MANAGER_CHANGE"
   | "AGENTS_STOP"
   | "AGENTS_REWIND"
   | "AGENTS_CLEAR"
+  | "AGENTS_RESET_SANDBOX"
   | "AGENTS_ARCHIVE"
   | "AGENTS_PIN";
 
@@ -112,10 +113,10 @@ export function agentProcedures(dependencies: AgentProceduresDependencies) {
     [AGENT_ACT_KIND.AGENTS_FACE]: actPort[AGENT_ACT_KIND.AGENTS_FACE].effect(function* ({ input }) {
       return yield* notedAgent(declaredAnswer(AGENT_ACTS.AGENTS_FACE, acts.AGENTS_FACE, input));
     }),
-    [AGENT_ACT_KIND.AGENTS_INSTRUCTIONS]: actPort[AGENT_ACT_KIND.AGENTS_INSTRUCTIONS].effect(
+    [AGENT_ACT_KIND.AGENTS_MANAGER_CHANGE]: actPort[AGENT_ACT_KIND.AGENTS_MANAGER_CHANGE].effect(
       function* ({ input }) {
         return yield* notedAgent(
-          declaredAnswer(AGENT_ACTS.AGENTS_INSTRUCTIONS, acts.AGENTS_INSTRUCTIONS, input),
+          declaredAnswer(AGENT_ACTS.AGENTS_MANAGER_CHANGE, acts.AGENTS_MANAGER_CHANGE, input),
         );
       },
     ),
@@ -132,6 +133,13 @@ export function agentProcedures(dependencies: AgentProceduresDependencies) {
     }) {
       return yield* notedAgent(declaredAnswer(AGENT_ACTS.AGENTS_CLEAR, acts.AGENTS_CLEAR, input));
     }),
+    [AGENT_ACT_KIND.AGENTS_RESET_SANDBOX]: actPort[AGENT_ACT_KIND.AGENTS_RESET_SANDBOX].effect(
+      function* ({ input }) {
+        return yield* notedAgent(
+          declaredAnswer(AGENT_ACTS.AGENTS_RESET_SANDBOX, acts.AGENTS_RESET_SANDBOX, input),
+        );
+      },
+    ),
     [AGENT_ACT_KIND.AGENTS_ARCHIVE]: actPort[AGENT_ACT_KIND.AGENTS_ARCHIVE].effect(function* ({
       input,
     }) {

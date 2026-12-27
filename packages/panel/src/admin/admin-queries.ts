@@ -11,11 +11,20 @@ import {
 } from "@repo/features/admin-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { STATUS_TONE } from "@repo/ui";
-import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type QueryKey,
+  queryOptions,
+  type UseQueryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
-import type { AdminReads } from "./admin-doors.js";
+import { type AdminReads, useAdminDoors } from "./admin-doors.js";
+import type { AdminReadArms } from "./admin-read-view.js";
 
 const ADMIN_WRITE = {
   FAVORITE: "favorite",
@@ -139,6 +148,15 @@ export function adminDayQuery(reads: AdminReads, query: AdminDayQuery) {
     placeholderData: (shown) => (shown?.day === query.date ? shown : undefined),
     ...ADMIN_READ_OPTIONS,
   });
+}
+
+export function useAdminRead<T, Key extends QueryKey>(
+  queryOf: (reads: AdminReads) => UseQueryOptions<T, Error, T, Key>,
+): Pick<AdminReadArms<T>, "read" | "gate"> {
+  const { reads, gate } = useAdminDoors();
+  const read = useQuery({ ...queryOf(reads), enabled: !gate.heldAtGate?.() });
+
+  return { read, gate };
 }
 
 interface FavoritePress {

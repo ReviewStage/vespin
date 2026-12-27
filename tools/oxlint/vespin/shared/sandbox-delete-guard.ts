@@ -1,12 +1,6 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
 
-export const SANDBOX_DELETE_GUARD_RULE = "vespin/sandbox-delete-in-one-place";
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import { readPluginFile } from "./repository-path.ts";
 
 const NonEmpty = Schema.NonEmptyString;
 
@@ -18,7 +12,7 @@ const SandboxDeletesFileSchema = Schema.Struct({
 const SANDBOX_DELETES_FILE = Schema.decodeUnknownSync(
   Schema.fromJsonString(SandboxDeletesFileSchema),
   { onExcessProperty: "error" },
-)(readFileSync(path.join(PLUGIN_DIRECTORY, "sandbox-deletes.json"), "utf8"));
+)(readPluginFile("sandbox-deletes.json"));
 
 export const DELETE_HELPERS: ReadonlySet<string> = new Set(SANDBOX_DELETES_FILE.helpers);
 
@@ -31,11 +25,5 @@ export function isExemptFile(file: string): boolean {
     ) ||
     /\.test\.[cm]?[jt]sx?$/u.test(file) ||
     /(?:^|\/)(?:tests|testing)\//u.test(file)
-  );
-}
-
-export function namesSandboxDelete(text: string): boolean {
-  return (
-    text.includes("@repo/sandbox") || [...DELETE_HELPERS].some((helper) => text.includes(helper))
   );
 }

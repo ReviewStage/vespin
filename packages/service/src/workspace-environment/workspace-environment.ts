@@ -1,14 +1,13 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import { type DatabaseServices, inReadSnapshot } from "@repo/database/core/query";
+import type { MemberDatabase, WorkspaceDatabase } from "@repo/database/core/scoped-db";
 import {
   type KeyRing,
-  openWorkspaceVariable,
+  type openWorkspaceVariable,
   type SealedWorkspaceVariable,
   sealWorkspaceVariable,
 } from "@repo/database/models/provider-key-seal";
 import {
   type ListedWorkspaceVariable,
-  listWorkspaceVariables,
-  type OpenedConfig,
   openWorkspaceConfigsFor,
   removeWorkspaceVariable,
   setWorkspaceVariables,
@@ -18,9 +17,11 @@ import type {
   WorkspaceVariable,
   WorkspaceVariablesSaveRequest,
 } from "@repo/features/workspace-environment-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { DateTime, Effect, Redacted, Result, type Types } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { workspaceEnvironmentServed } from "../live/reads/workspace-environment.js";
 
 export interface WorkspaceVariableRef {
   readonly workspaceId: string;
@@ -61,92 +62,83 @@ export function wireVariable(
 
 const environmentAnswer = Effect.fn("web/workspaceEnvironmentAnswer")(function* (
   ring: KeyRing | undefined,
-  workspaceId: string,
+  db: WorkspaceDatabase,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const listed = yield* hostedStoreOrUnavailable(listWorkspaceVariables(workspaceId));
+  const { userId, workspace } = db;
 
-  return {
-    variables: listed.map((row) =>
-      wireVariable(ring, row, (held, name, sealed) =>
-        openWorkspaceVariable(held, { organizationId: workspaceId, name }, sealed),
+  const variables = Effect.flatMap(
+    ring === undefined ? Effect.succeed([]) : openWorkspaceConfigsFor(ring, db, workspace.id),
+    (configs) =>
+      workspaceEnvironmentServed.read(
+        { userId, input: { workspaceId: workspace.id } },
+        { configs },
       ),
-    ),
-  };
+  );
+
+  return { variables: yield* hostedStoreOrUnavailable(inReadSnapshot(variables)) };
 });
 
 export const listWorkspaceEnvironment = Effect.fn("web/listWorkspaceEnvironment")(function* (
   ring: KeyRing | undefined,
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
-  return yield* environmentAnswer(ring, workspace.id);
-});
-
-export const workspaceConfigValues = Effect.fn("web/workspaceConfigValues")(function* (
-  ring: KeyRing | undefined,
-  userId: string,
-  workspaceId: string,
-): Effect.fn.Return<readonly OpenedConfig[], HostedRefusal, DatabaseServices> {
-  if (ring === undefined) return [];
-
-  return yield* hostedStoreOrUnavailable(openWorkspaceConfigsFor(ring, workspaceId, userId));
+  return yield* environmentAnswer(ring, scoped);
 });
 
 export const putWorkspaceVariable = Effect.fn("web/putWorkspaceVariable")(function* (
   ring: KeyRing,
-  userId: string,
+  db: MemberDatabase,
   variable: WorkspaceVariableRef,
   value: Redacted.Redacted<string>,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, variable.workspaceId);
+  const scoped = yield* workspaceAs(db, variable.workspaceId, WORKSPACE_ROLE.ADMIN);
 
   const sealed = sealWorkspaceVariable(
     ring,
-    { organizationId: workspace.id, name: variable.name },
+    { organizationId: scoped.workspace.id, name: variable.name },
     value,
   );
 
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
-    setWorkspaceVariables(workspace.id, [{ name: variable.name, sealed }], undefined, userId, now),
+    setWorkspaceVariables(scoped, [{ name: variable.name, sealed }], undefined, now),
   );
 
-  return yield* environmentAnswer(ring, workspace.id);
+  return yield* environmentAnswer(ring, scoped);
 });
 
 export const saveWorkspaceVariables = Effect.fn("web/saveWorkspaceVariables")(function* (
   ring: KeyRing,
-  userId: string,
+  db: MemberDatabase,
   request: WorkspaceVariablesSaveRequest,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, request.workspaceId);
+  const scoped = yield* workspaceAs(db, request.workspaceId, WORKSPACE_ROLE.ADMIN);
 
   const variables = request.variables.map(({ name, value }) => ({
     name,
     sealed: sealWorkspaceVariable(
       ring,
-      { organizationId: workspace.id, name },
+      { organizationId: scoped.workspace.id, name },
       Redacted.make(value),
     ),
   }));
 
   const now = yield* DateTime.nowAsDate;
-  yield* hostedStoreOrUnavailable(
-    setWorkspaceVariables(workspace.id, variables, request.secret, userId, now),
-  );
+  yield* hostedStoreOrUnavailable(setWorkspaceVariables(scoped, variables, request.secret, now));
 
-  return yield* environmentAnswer(ring, workspace.id);
+  return yield* environmentAnswer(ring, scoped);
 });
 
 export const deleteWorkspaceVariable = Effect.fn("web/deleteWorkspaceVariable")(function* (
   ring: KeyRing | undefined,
-  userId: string,
+  db: MemberDatabase,
   variable: WorkspaceVariableRef,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, variable.workspaceId);
-  yield* hostedStoreOrUnavailable(removeWorkspaceVariable(workspace.id, variable.name));
+  const scoped = yield* workspaceAs(db, variable.workspaceId, WORKSPACE_ROLE.ADMIN);
+  yield* hostedStoreOrUnavailable(removeWorkspaceVariable(scoped, variable.name));
 
-  return yield* environmentAnswer(ring, workspace.id);
+  return yield* environmentAnswer(ring, scoped);
 });

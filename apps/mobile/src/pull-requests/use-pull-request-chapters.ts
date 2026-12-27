@@ -11,6 +11,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { useWrite } from "../use-write.js";
 import type { PullRequestKey } from "./use-pull-request.js";
 
@@ -21,10 +22,6 @@ export interface PullRequestChapters {
   readonly retry: () => Promise<void>;
   readonly generate: () => void;
   readonly generating: number | undefined;
-}
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not land.`, error);
 }
 
 export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters {
@@ -56,7 +53,11 @@ export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters
     heldValue(read) ?? (read.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   const [generated, setGenerated] = useState<
-    { readonly of: unknown; readonly answer: PullRequestChaptersAnswerView } | undefined
+    | {
+        readonly of: PullRequestChaptersAnswerView | undefined;
+        readonly answer: PullRequestChaptersAnswerView;
+      }
+    | undefined
   >(undefined);
 
   const [generating, setGenerating] = useState<number | undefined>(undefined);
@@ -99,7 +100,7 @@ export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters
     setGenerated(undefined);
 
     return acts[ACT_KIND.CHAPTERS_REPOSITORY_RETRY]({ workspaceId, repository, number }).catch(
-      refused("A read of the chapters"),
+      logRefused("A read of the chapters"),
     );
   }, [acts, workspaceId, repository, number]);
 

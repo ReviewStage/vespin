@@ -221,6 +221,7 @@ it.layer(getTestDB())("an agent's base snapshot", (it) => {
         assert.deepEqual((yield* first.base(SANDBOX_SIZE.VCPUS)).snapshotId, firstSnapshot);
         assert.ok(built !== undefined && built.id === firstSnapshot);
         assert.deepEqual(sandbox.state.deleted, [built.name]);
+        assert.ok(sandbox.state.commands.some(({ ask }) => ask.args.includes("sudo-log-cleared")));
         assert.ok(
           sandbox.state.commands.some(
             (command) =>

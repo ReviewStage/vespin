@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import type { InboxReadAsk } from "@repo/features/inbox-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
@@ -110,7 +111,7 @@ export function runListOpenAsks(
   return orStoreRefusal(
     Effect.gen(function* () {
       const [rows, now] = yield* Effect.all([
-        memberOpenAsks(chief.memberId, chief.workspaceId),
+        memberOpenAsks(yield* memberDb(chief.memberId), chief.workspaceId),
         Clock.currentTimeMillis,
       ]);
 

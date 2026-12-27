@@ -1,4 +1,4 @@
-import { lineInFence } from "./markdown-fence.js";
+import { insideCode } from "./mention-link.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { skillWord } from "./skill-word.js";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal, type TaskSkill } from "./task-wire.js";
@@ -46,53 +46,21 @@ export interface TextRange {
 
 const SLASH = "/";
 
-const TICKS = /`+/gu;
-
 const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const SPACE = /\s/u;
 
 const SENTENCE_PUNCTUATION = /[.,;:!?]/u;
 
-function insideSpan(text: string, at: number): boolean {
-  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
-  const lineEnd = text.indexOf("\n", at);
-  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
-
-  const runs = [...line.matchAll(TICKS)].map((run) => ({
-    start: run.index,
-    end: run.index + run[0].length,
-  }));
-
-  const offset = at - lineStart;
-
-  for (let index = 0; index < runs.length; index += 1) {
-    const opening = runs[index];
-
-    if (opening === undefined) continue;
-    const length = opening.end - opening.start;
-    const closing = runs.findIndex((run, later) => later > index && run.end - run.start === length);
-
-    if (closing === -1) continue;
-
-    if (offset >= opening.end && offset < (runs[closing]?.start ?? 0)) return true;
-    index = closing;
-  }
-
-  return false;
-}
-
-export function insideCode(text: string, at: number): boolean {
-  return lineInFence(text, at) || insideSpan(text, at);
-}
-
-function startsWord(text: string, at: number): boolean {
+function slashStartsWord(text: string, at: number): boolean {
   if (text[at] !== SLASH) return false;
   const before = text[at - 1];
 
-  if (before !== undefined && !SPACE.test(before)) return false;
+  return before === undefined || SPACE.test(before);
+}
 
-  return !insideCode(text, at);
+function startsWord(text: string, at: number): boolean {
+  return slashStartsWord(text, at) && !insideCode(text, at);
 }
 
 export function holdsSlashWord(text: string): boolean {
@@ -162,10 +130,11 @@ export function skillOffer(read: SkillsRead | undefined, query: string): SkillOf
 }
 
 export function skillTokens(text: string, names: ReadonlySet<string>): readonly TextRange[] {
+  if (names.size === 0) return [];
   const tokens: TextRange[] = [];
 
   for (let at = text.indexOf(SLASH); at !== -1; at = text.indexOf(SLASH, at + 1)) {
-    if (!startsWord(text, at)) continue;
+    if (!slashStartsWord(text, at)) continue;
     let end = at + 1;
 
     while (end < text.length && NAME_CHARACTER.test(text[end] ?? "")) end += 1;
@@ -176,7 +145,9 @@ export function skillTokens(text: string, names: ReadonlySet<string>): readonly 
 
     if (next !== undefined && !SPACE.test(next)) continue;
 
-    if (names.has(text.slice(at + 1, end))) tokens.push({ start: at, end });
+    if (names.has(text.slice(at + 1, end)) && !insideCode(text, at)) {
+      tokens.push({ start: at, end });
+    }
   }
 
   return tokens;
@@ -186,9 +157,10 @@ export function leadingCommandToken(
   text: string,
   names: ReadonlySet<string>,
 ): TextRange | undefined {
+  if (names.size === 0) return undefined;
   const at = text.search(/\S/u);
 
-  if (at === -1 || !startsWord(text, at)) return undefined;
+  if (at === -1 || !slashStartsWord(text, at)) return undefined;
   let end = at + 1;
 
   while (end < text.length && NAME_CHARACTER.test(text[end] ?? "")) end += 1;
@@ -196,5 +168,7 @@ export function leadingCommandToken(
 
   if (next !== undefined && !SPACE.test(next)) return undefined;
 
-  return names.has(text.slice(at + 1, end)) ? { start: at, end } : undefined;
+  return names.has(text.slice(at + 1, end)) && !insideCode(text, at)
+    ? { start: at, end }
+    : undefined;
 }

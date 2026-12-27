@@ -1,4 +1,5 @@
 import { CONNECTION_LOST_DETAIL, CURSOR_SIGNED_OUT_DETAIL } from "@repo/agent-runner/protocol";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -8,7 +9,7 @@ import {
   agentLineOf,
 } from "@repo/database/models/agent-store";
 import type { Device } from "@repo/database/models/device-store";
-import type { StoredArchive, StoredAutomationOrigin } from "@repo/database/schemas/agent";
+import type { StoredAutomationOrigin } from "@repo/database/schemas/agent";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import type { BootPhase } from "@repo/features/agent-boot";
 import { originSubjectsOf } from "@repo/features/agent-origin-live";
@@ -18,23 +19,24 @@ import {
   statusClockEdge as sharedStatusClockEdge,
   turnStoppable,
 } from "@repo/features/agent-status";
+import { agentTurnView, archivedByView } from "@repo/features/agent-turn-view";
 import {
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
-  type AgentArchivedBy,
   type AgentFailure,
   type AgentOrigin,
   type AgentPage,
+  type AgentRepository,
   type AgentStatus,
   type AgentSummary,
   type AgentTurn,
   agentOwnerOf,
   CONTEXT_WINDOW,
   type NativeAgentRuntime,
-  turnStatusOfWord,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import {
@@ -45,12 +47,11 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import { SANDBOX_CAPABILITY } from "@repo/sandbox";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
-import { onPrivateSide } from "../answer-reach.js";
-import { sandboxLacks } from "../machine/in-sandbox.js";
+import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
@@ -143,6 +144,11 @@ const LAUNCH_UNSTARTED_DETAIL = ", because of ";
 
 const DISK_FULL_WORDS: readonly string[] = ["ENOSPC", "no space left on device"];
 
+const CURSOR_SIGNED_OUT_DETAIL_BEFORE_RENAME = CURSOR_SIGNED_OUT_DETAIL.replace(
+  "Grok Build",
+  "Cursor",
+);
+
 const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [
     AGENT_FAILURE.GITHUB,
@@ -174,7 +180,14 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
     ],
   ],
   [AGENT_FAILURE.MODEL_NOT_IN_PLAN, [CODER_REFUSAL.MODEL_NOT_IN_PLAN]],
-  [AGENT_FAILURE.MACHINE_SIGN_IN, [CODER_REFUSAL.MACHINE_SIGNED_OUT, CURSOR_SIGNED_OUT_DETAIL]],
+  [
+    AGENT_FAILURE.MACHINE_SIGN_IN,
+    [
+      CODER_REFUSAL.MACHINE_SIGNED_OUT,
+      CURSOR_SIGNED_OUT_DETAIL,
+      CURSOR_SIGNED_OUT_DETAIL_BEFORE_RENAME,
+    ],
+  ],
   [AGENT_FAILURE.PLAN_MISSING, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE]]],
   [AGENT_FAILURE.PLAN_SIGNED_OUT, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT]]],
   [AGENT_FAILURE.PLAN_UNREADABLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREADABLE]]],
@@ -338,20 +351,17 @@ export function failureWordOf(latest: LatestTurnColumns): SQL<string | null> {
 
 function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
   if (turn === undefined) return undefined;
-  const failure = agentFailureOf(turn);
 
-  return {
+  return agentTurnView({
     id: turn.id,
     queuedAt: turn.queuedAt.getTime(),
-    status: turnStatusOfWord(turn.status),
-    ...(turn.cancelRequestedAt === null ? undefined : { stopAsked: true }),
-    ...(failure === undefined ? undefined : { failure }),
-    ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
-    ...(turn.waitsUntil != null && turn.waitsOnCap === true ? { waitsOnCap: true } : undefined),
-    ...(turn.status === TURN_STATUS.QUEUED && turn.waitsOnDevice === true
-      ? { waitsOnDevice: true }
-      : undefined),
-  };
+    status: turn.status,
+    stopAsked: turn.cancelRequestedAt !== null,
+    failure: agentFailureOf(turn),
+    waitsUntil: turn.waitsUntil?.getTime(),
+    waitsOnCap: turn.waitsOnCap,
+    waitsOnDevice: turn.waitsOnDevice,
+  });
 }
 
 export interface AgentTurnStanding {
@@ -370,35 +380,16 @@ export function agentRunStartedAt(
   return (turn === undefined ? standing.createdAt : (turn.startedAt ?? turn.queuedAt)).getTime();
 }
 
-export function agentActivityAt(
-  lastSettledAt: Date | undefined,
-  standing: Pick<AgentStanding, "createdAt">,
-): number {
-  return Math.max(standing.createdAt.getTime(), lastSettledAt?.getTime() ?? 0);
-}
-
-function archivedByOf(archive: StoredArchive, names: ReadonlyMap<string, string>): AgentArchivedBy {
-  const member = names.get(archive.userId);
-
-  return {
-    by: archive.by,
-    ...(member === undefined ? undefined : { member: { userId: archive.userId, name: member } }),
-    ...(archive.agentId === undefined
-      ? undefined
-      : { agent: { id: archive.agentId, name: archive.agentName ?? "" } }),
-    ...(archive.reason === undefined ? undefined : { reason: archive.reason }),
-    ...(archive.withTask === true ? { withTask: true } : undefined),
-  };
-}
-
 const NO_MACS: ReadonlyMap<string, Device> = new Map();
 
 function macOf(
   agent: Pick<AgentLine, "machine" | "deviceId">,
   macs: ReadonlyMap<string, Device>,
 ): AgentSummary["mac"] {
-  if (agent.machine !== AGENT_MACHINE.DEVICE || agent.deviceId == null) return undefined;
-  const device = macs.get(agent.deviceId);
+  const place = agentPlaceOf(agent);
+
+  if (place.kind !== AGENT_PLACE.DEVICE) return undefined;
+  const device = macs.get(place.deviceId);
 
   return device === undefined
     ? undefined
@@ -408,9 +399,11 @@ function macOf(
 export function summaryDevices(
   agents: readonly Pick<AgentLine, "machine" | "deviceId">[],
 ): readonly string[] {
-  return agents.flatMap((agent) =>
-    agent.machine === AGENT_MACHINE.DEVICE && agent.deviceId != null ? [agent.deviceId] : [],
-  );
+  return agents.flatMap((agent) => {
+    const place = agentPlaceOf(agent);
+
+    return place.kind === AGENT_PLACE.DEVICE ? [place.deviceId] : [];
+  });
 }
 
 function summaryFields(
@@ -447,19 +440,19 @@ function summaryFields(
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }
       : undefined),
-    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.isPrivate && !isChiefOfStaff(agent)
       ? { isPrivate: true }
+      : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER &&
+    agent.credentialSource !== AGENT_CREDENTIAL_SOURCE.OWNER
+      ? { credentialSource: agent.credentialSource }
       : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS) ? { portsUnavailable: true } : undefined),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE)
-      ? { interactiveUnavailable: true }
-      : undefined),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.DRIVE_FORK)
-      ? { takeoverUnavailable: true }
+    ...(runsOnHostVm(agent)
+      ? { portsUnavailable: true, interactiveUnavailable: true, takeoverUnavailable: true }
       : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),
@@ -469,7 +462,7 @@ function summaryFields(
     ...(agent.archivedAt === null ? undefined : { archivedAt: agent.archivedAt.getTime() }),
     ...(agent.archivedAt === null || agent.archivedBy === null
       ? undefined
-      : { archivedBy: archivedByOf(agent.archivedBy, names) }),
+      : { archivedBy: archivedByView(agent.archivedBy, names.get(agent.archivedBy.userId)) }),
     ...(agent.disabledServers.length === 0
       ? undefined
       : { disabledServers: agent.disabledServers }),
@@ -562,9 +555,9 @@ export function agentPage(
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
-  continuedBy: readonly AgentStartedFromIt[] = [],
-  macs: ReadonlyMap<string, Device> = NO_MACS,
-  repositories: readonly string[] = agent.repository === null ? [] : [agent.repository],
+  continuedBy: readonly AgentStartedFromIt[],
+  macs: ReadonlyMap<string, Device>,
+  repositories: readonly AgentRepository[],
 ): AgentPage {
   const instructions = resolvedManagerInstructions(agent, names.get(agent.userId));
 
@@ -577,9 +570,14 @@ export function agentPage(
       ? undefined
       : { origin: originOf(agent.automationOrigin, names) }),
     workspaceId: agent.organizationId,
-    repository: agent.repository,
-    repositories,
-    ...(agent.branch === null ? undefined : { branch: agent.branch }),
+    repository: agent.homeRepository,
+    repositories: repositories.map((each) => each.repository),
+    repositoryBranches: repositories.map(({ repository, baseBranch, headBranch }) => ({
+      repository,
+      baseBranch,
+      headBranch,
+    })),
+    ...(agent.homeBranch === null ? undefined : { branch: agent.homeBranch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
   };
 }

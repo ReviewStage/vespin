@@ -17,7 +17,7 @@ import {
   isUndefined,
   not,
 } from "@tanstack/db";
-import { Effect, type Scope } from "effect";
+import { Effect, Order, type Scope } from "effect";
 import { listedOf, type QueryCollection } from "./drawn-rows.js";
 import { heldOrder, mergedInOrder } from "./held-order.js";
 import { keyedListLog } from "./list-moves.js";
@@ -48,6 +48,8 @@ interface ArchivedSummaries {
 
 export interface TaskListTasks {
   readonly plans: () => readonly TaskSummary[];
+  readonly livePlans: () => readonly PlanRow[];
+  readonly liveSummarized: (rows: readonly PlanRow[]) => void;
   readonly apartSummarized: (keys: readonly string[]) => void;
   readonly taskAgents: () => readonly ListedAgent[];
   readonly taskAgentPins: () => readonly TaskAgentPin[];
@@ -63,9 +65,7 @@ function newestFirst(
   one: { readonly createdAt: number; readonly id: string },
   other: { readonly createdAt: number; readonly id: string },
 ): number {
-  if (one.createdAt !== other.createdAt) return other.createdAt - one.createdAt;
-
-  return one.id > other.id ? -1 : one.id < other.id ? 1 : 0;
+  return other.createdAt - one.createdAt || Order.String(other.id, one.id);
 }
 
 export function apartPlans(): ApartPlans {
@@ -221,6 +221,10 @@ export function taskListTasks(
       return summarized.list;
     };
 
+    const liveSummarized = (rows: readonly PlanRow[]) => {
+      for (const row of rows) summaryOf(row);
+    };
+
     const apartSummarized = (keys: readonly string[]) => {
       for (const key of keys) {
         const row = apart.row(key);
@@ -231,6 +235,8 @@ export function taskListTasks(
 
     return {
       plans: summariesNow,
+      livePlans: ordered,
+      liveSummarized,
       apartSummarized,
       taskAgents: yield* listedOf(listed, (row) => row.listed),
       taskAgentPins: yield* listedOf(pins, (row) => row.pin),

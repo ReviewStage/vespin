@@ -26,7 +26,7 @@ import { countWords, TERM } from "@repo/features/words";
 import { Clock, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { agentArgument } from "../flags.js";
-import { answer, CommandFailed, readInput } from "../output.js";
+import { answer, CommandFailed, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -191,10 +191,6 @@ function threadLines(item: InboxItem): readonly string[] {
   ];
 }
 
-function clientKey(): string {
-  return randomUUID();
-}
-
 function changedFirst(thread: string): CommandFailed {
   return new CommandFailed({
     exit: CLI_EXIT.REFUSED,
@@ -299,14 +295,18 @@ const answerCommand = Command.make(
       const asking = openAskOf(item.thread ?? []);
 
       if (asking === undefined && words.length === 0 && Option.isNone(input)) {
-        const nodded = yield* askService(hosted.inbox.answer, {
-          params: { id: thread },
-          body: {
-            revision: item.revision,
-            reply: INBOX_REPLY.ACKNOWLEDGED,
-            clientKey: clientKey(),
+        const nodded = yield* askService(
+          hosted.inbox.answer,
+          {
+            params: { id: thread },
+            body: {
+              revision: item.revision,
+              reply: INBOX_REPLY.ACKNOWLEDGED,
+              clientKey: randomUUID(),
+            },
           },
-        });
+          HOSTED_DEADLINE.STEER,
+        );
 
         if (!nodded.taken) return yield* changedFirst(thread);
 
@@ -317,13 +317,17 @@ const answerCommand = Command.make(
       const made = cliInboxAnswer(asking, { words, input: given });
 
       if ("refusal" in made) {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: made.refusal });
+        return yield* usage(made.refusal);
       }
 
-      const sent = yield* askService(hosted.inbox.message, {
-        params: { id: thread },
-        body: { text: made.text, answers: made.answers, clientKey: clientKey() },
-      });
+      const sent = yield* askService(
+        hosted.inbox.message,
+        {
+          params: { id: thread },
+          body: { text: made.text, answers: made.answers, clientKey: randomUUID() },
+        },
+        HOSTED_DEADLINE.STEER,
+      );
 
       yield* written(sent.item, "Answered.");
     }),
@@ -356,15 +360,19 @@ const replyCommand = Command.make(
       const text = (yield* readInput(input)).trim();
 
       if (text === "") {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: "The message is empty." });
+        return yield* usage("The message is empty.");
       }
 
       const { hosted } = yield* session;
 
-      const sent = yield* askService(hosted.inbox.message, {
-        params: { id: thread },
-        body: { text, clientKey: clientKey() },
-      });
+      const sent = yield* askService(
+        hosted.inbox.message,
+        {
+          params: { id: thread },
+          body: { text, clientKey: randomUUID() },
+        },
+        HOSTED_DEADLINE.STEER,
+      );
 
       yield* written(sent.item, "Sent.");
     }),
@@ -396,14 +404,18 @@ const closeCommand = Command.make(
       const note = Option.isSome(input) ? (yield* readInput(input.value)).trim() : "";
       const { hosted } = yield* session;
 
-      const closed = yield* askService(hosted.inbox.close, {
-        params: { id: thread },
-        body: {
-          revision: item.revision,
-          clientKey: clientKey(),
-          ...(note === "" ? undefined : { text: note }),
+      const closed = yield* askService(
+        hosted.inbox.close,
+        {
+          params: { id: thread },
+          body: {
+            revision: item.revision,
+            clientKey: randomUUID(),
+            ...(note === "" ? undefined : { text: note }),
+          },
         },
-      });
+        HOSTED_DEADLINE.STEER,
+      );
 
       if (!closed.taken) return yield* changedFirst(thread);
       yield* written(closed.item, "Closed.");
@@ -476,17 +488,14 @@ const remindCommand = Command.make(
   ({ thread, when, clear }) =>
     Effect.gen(function* () {
       if (clear === when.length > 0) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Name when it comes back, or --clear to end its reminder.",
-        });
+        return yield* usage("Name when it comes back, or --clear to end its reminder.");
       }
 
       const now = yield* Clock.currentTimeMillis;
       const remind = clear ? { at: null } : cliRemindAt(when.join(" "), now, readerZone());
 
       if ("refusal" in remind) {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: remind.refusal });
+        return yield* usage(remind.refusal);
       }
 
       const { hosted } = yield* session;
@@ -536,7 +545,7 @@ const startCommand = Command.make(
       const text = (yield* readInput(input)).trim();
 
       if (text === "") {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: "The message is empty." });
+        return yield* usage("The message is empty.");
       }
 
       const { hosted } = yield* session;
@@ -547,7 +556,7 @@ const startCommand = Command.make(
         {
           agentId: agent,
           text,
-          clientKey: clientKey(),
+          clientKey: randomUUID(),
           ...(subject === undefined || subject === "" ? undefined : { title: subject }),
         },
         HOSTED_DEADLINE.STEER,

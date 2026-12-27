@@ -3,6 +3,7 @@ import { Schema } from "effect";
 export const FAILURE_FACT = {
   HOSTED_REFUSED: "HostedRefused",
   HOSTED_UNANSWERED: "HostedUnanswered",
+  INPUT_REFUSED: "InputRefused",
   GATE_CLOSED: "GateClosed",
   LIVE_BROKEN: "LiveBroken",
   SEAL_UNANSWERED: "SealUnanswered",

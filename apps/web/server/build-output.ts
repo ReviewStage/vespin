@@ -39,15 +39,6 @@ function consumerNameOf(path: string): string {
   return name;
 }
 
-interface HandWrittenFunction {
-  readonly source: string;
-  readonly path: string;
-}
-
-export const HAND_WRITTEN_FUNCTIONS: readonly HandWrittenFunction[] = [
-  { source: posix.join("server", "feedback.mjs"), path: posix.join("api", "feedback.mjs") },
-];
-
 export interface EmittedFunction {
   readonly path: string;
   readonly handler?: string;

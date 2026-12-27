@@ -3,17 +3,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { ErrorState, Spinner } from "@repo/ui";
-import { memberActor, type PersonActor } from "@repo/ui/actor-model";
+import { memberActor, type PersonActor } from "./actor-model.js";
 import { ACTOR_SIZE, ActorMark, PersonCard } from "./actor-ref.js";
 import { unreadShown } from "./failure-report.js";
 import type { Directory } from "./member-directory.js";
 
 const YOU_WORD = "You";
-
-export const PEOPLE_FILTER_WORDS = {
-  ANYONE: "Anyone",
-  ME: "Me",
-} as const;
 
 export function memberReadNote(
   reader: Pick<Directory, "reading" | "refused" | "retry">,

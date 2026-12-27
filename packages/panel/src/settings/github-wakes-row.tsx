@@ -1,10 +1,9 @@
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
-  GITHUB_WAKE,
+  GITHUB_WAKE_LABEL,
   GITHUB_WAKE_LIST,
   GITHUB_WAKES_LABEL,
-  type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,
   isGitHubWakesOffJson,
@@ -12,19 +11,9 @@ import {
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_ROW_INDENT, SettingsRow, SettingsRowsFold } from "@repo/ui";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useSettingRowWrite, useSettledWrite } from "./row-write.js";
 import { SwitchRow } from "./switch-row.js";
-
-const WAKE_LABEL = {
-  [GITHUB_WAKE.REVIEW]: "Reviews",
-  [GITHUB_WAKE.COMMENT]: "Comments",
-  [GITHUB_WAKE.CHECK_FAILED]: "Failed checks",
-  [GITHUB_WAKE.CHECKS_FINISHED]: "Finished checks",
-  [GITHUB_WAKE.DEQUEUED]: "Merge queue removals",
-  [GITHUB_WAKE.CLOSED]: "Merges and closes",
-} as const satisfies Record<GitHubWake, string>;
 
 function storedList(value: UnparsedWireValue): string | undefined {
   return isGitHubWakesOffJson(value) ? value : undefined;
@@ -54,7 +43,7 @@ export function GitHubWakesRow({ view }: { view: SettingsRowsInput }): React.JSX
       head={(chevron) => (
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.GITHUB_WAKES)}>
           <SettingsRow
-            label={<ReplayWords unmasked>{GITHUB_WAKES_LABEL}</ReplayWords>}
+            label={GITHUB_WAKES_LABEL}
             description={offWords(off.length)}
             end={() => chevron}
           />
@@ -63,8 +52,7 @@ export function GitHubWakesRow({ view }: { view: SettingsRowsInput }): React.JSX
       rows={GITHUB_WAKE_LIST.map((wake) => (
         <SwitchRow
           key={wake}
-          label={WAKE_LABEL[wake]}
-          labelReplayUnmasked
+          label={GITHUB_WAKE_LABEL[wake]}
           indent={SETTINGS_ROW_INDENT.MARK}
           checked={!off.includes(wake)}
           onChange={(on) => write.run(githubWakesOffWith(latest, wake, on))}

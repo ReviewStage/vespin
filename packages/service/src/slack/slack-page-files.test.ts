@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -10,9 +11,14 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  openAccount,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
@@ -20,7 +26,7 @@ import { PAGE_OWNER, PAGE_SHOWER, type PageOwner } from "@repo/features/page-wir
 import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
-import { agentAnswerReach } from "../agents/answer-reach.js";
+import { agentViewer } from "../agents/answer-reach.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
@@ -190,6 +196,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -204,7 +211,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           ["r0r0r0r0", null],
           ["a1b2c3d4", "r0r0r0r0"],
         ] as const) {
-          const outcome = yield* writeManagerChatMessage(owner, {
+          const outcome = yield* writeManagerChatMessage(yield* memberDb(owner), {
             agentId: manager.id,
             id,
             clientKey: randomUUID(),
@@ -286,12 +293,17 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
         const answer = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
-          unparsedWire({ text: `The plan: [@Q3 plan](${link})`, channel: SLACK_THREAD.channelId }),
+          unparsedWire({
+            text: `The plan: [@Q3 plan](${link})`,
+            channel: SLACK_THREAD.channelId,
+            thread: "new",
+          }),
           () => Promise.reject(new Error("the sandbox was opened")),
         ).pipe(
           Effect.provide(Layer.succeed(SlackBot, slackBotOver(api, transfer))),
@@ -315,7 +327,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
   );
 
   it.effect(
-    "attaches a page written as a plain Markdown link or a bare address, but not one inside code",
+    "attaches a page written as a plain Markdown link or a bare address, but not one inside code, for a private Manager too",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -351,14 +363,14 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           `See [the plan](${plain}) and ${bare}. Not \`${spanned}\`.\n\n` +
           `\`\`\`\n${fenced}\n\`\`\``;
 
-        const uploads = yield* slackPageFilesOf(
-          owner,
-          workspaceId,
-          text,
-          agentAnswerReach(manager),
-        );
+        const viewer = agentViewer(manager);
+        const side = { ...viewer.side, privateManagerId: manager.id };
 
-        expect(uploads.map((upload) => upload.name)).toEqual(["plain.html", "bare.html"]);
+        for (const reader of [viewer, { ...viewer, side }]) {
+          const uploads = yield* slackPageFilesOf(owner, workspaceId, text, reader);
+
+          expect(uploads.map((upload) => upload.name)).toEqual(["plain.html", "bare.html"]);
+        }
       }),
   );
 });

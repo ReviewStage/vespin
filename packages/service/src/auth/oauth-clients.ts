@@ -13,59 +13,36 @@ export interface OAuthClient {
   readonly type: string;
 }
 
-export const DESKTOP_OAUTH_CLIENT = {
-  id: FIRST_PARTY_OAUTH_CLIENT_ID.DESKTOP,
-  name: `${PRODUCT_NAME} for macOS`,
+const PUBLIC_NATIVE_CLIENT = {
   scopes: ["openid", "profile", "email", "offline_access"],
-  redirectUris: ["http://127.0.0.1/callback"],
   tokenEndpointAuthMethod: "none",
   grantTypes: ["authorization_code", "refresh_token"],
   responseTypes: ["code"],
   type: "native",
+} as const;
+
+export const DESKTOP_OAUTH_CLIENT = {
+  id: FIRST_PARTY_OAUTH_CLIENT_ID.DESKTOP,
+  name: `${PRODUCT_NAME} for macOS`,
+  redirectUris: ["http://127.0.0.1/callback"],
+  ...PUBLIC_NATIVE_CLIENT,
 } as const satisfies OAuthClient;
 
 export const CLI_OAUTH_CLIENT = {
   id: FIRST_PARTY_OAUTH_CLIENT_ID.CLI,
   name: `${PRODUCT_NAME} CLI`,
-  scopes: ["openid", "profile", "email", "offline_access"],
   redirectUris: ["http://127.0.0.1/callback"],
-  tokenEndpointAuthMethod: "none",
-  grantTypes: ["authorization_code", "refresh_token"],
-  responseTypes: ["code"],
-  type: "native",
+  ...PUBLIC_NATIVE_CLIENT,
 } as const satisfies OAuthClient;
 
 export const IOS_OAUTH_CLIENT = {
   id: FIRST_PARTY_OAUTH_CLIENT_ID.IOS,
   name: `${PRODUCT_NAME} for iPhone`,
-  scopes: ["openid", "profile", "email", "offline_access"],
   redirectUris: [IOS_OAUTH_CALLBACK_URL],
-  tokenEndpointAuthMethod: "none",
-  grantTypes: ["authorization_code", "refresh_token"],
-  responseTypes: ["code"],
-  type: "native",
+  ...PUBLIC_NATIVE_CLIENT,
 } as const satisfies OAuthClient;
 
-interface OAuthClientRecord {
-  readonly id: string;
-  readonly clientId: string;
-  readonly disabled: boolean;
-  readonly skipConsent: boolean;
-  readonly enableEndSession: boolean;
-  readonly scopes: readonly string[];
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-  readonly name: string;
-  readonly redirectUris: readonly string[];
-  readonly tokenEndpointAuthMethod: string;
-  readonly grantTypes: readonly string[];
-  readonly responseTypes: readonly string[];
-  readonly public: boolean;
-  readonly type: string;
-  readonly requirePKCE: boolean;
-}
-
-export function oauthClientRecord(client: OAuthClient, now: Date): OAuthClientRecord {
+export function oauthClientRecord(client: OAuthClient, now: Date) {
   return {
     id: client.id,
     clientId: client.id,

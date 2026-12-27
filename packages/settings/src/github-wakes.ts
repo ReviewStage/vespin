@@ -16,6 +16,18 @@ export const GITHUB_WAKE_LIST: readonly GitHubWake[] = Object.values(GITHUB_WAKE
 
 export const GITHUB_WAKES_LABEL = "Wake agents on GitHub activity";
 
+export const GITHUB_WAKE_LABEL = {
+  [GITHUB_WAKE.REVIEW]: "Reviews",
+  [GITHUB_WAKE.COMMENT]: "Comments",
+  [GITHUB_WAKE.CHECK_FAILED]: "Failed checks",
+  [GITHUB_WAKE.CHECKS_FINISHED]: "Finished checks",
+  [GITHUB_WAKE.DEQUEUED]: "Merge queue removals",
+  [GITHUB_WAKE.CLOSED]: "Merges and closes",
+} as const satisfies Record<GitHubWake, string>;
+
+export const GITHUB_WAKES_SEARCH_WORDS =
+  "reviews comments failed checks finished checks merge queue merges closes pull request";
+
 const GITHUB_WAKES_OFF_MAX = 32;
 
 const GITHUB_WAKE_ID_MAX_CHARS = 64;

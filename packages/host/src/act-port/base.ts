@@ -64,6 +64,17 @@ export function actPortFor<Sender>(): ActPortImplementer<Sender> {
 
 export const actPort: ActPortImplementer<unknown> = actPortFor<unknown>();
 
+interface DeclaredProcedureBuilder {
+  effect(
+    body: (options: { readonly input: unknown }) => Generator<unknown, unknown, never>,
+  ): AnyProcedure;
+}
+
+export function builderOf(kind: string): DeclaredProcedureBuilder {
+  // SAFETY: a declared act's or follow's kinds key its own procedures in the contract `actPort` implements.
+  return actPort[kind as keyof typeof actPort] as DeclaredProcedureBuilder;
+}
+
 export type PlatformActProcedures<Sender> = ContractedRouter<
   Pick<typeof actContract, PlatformPortActKind>,
   ActPortContext<Sender>

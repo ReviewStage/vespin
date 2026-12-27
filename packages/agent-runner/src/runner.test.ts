@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_PROTOCOL } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { claudeCodeLive } from "./claude-code.js";
 import { EventsUndelivered } from "./events.js";
+import { claudeCodeLive } from "./harness/claude-code-adapter.js";
 import { RunnerFailed } from "./launch.js";
+import { CLAUDE_CODE_PIN } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -30,12 +32,24 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
+import {
+  RECORDED_LAUNCH,
+  recordedLine,
+  recordedMessages,
+  recordedSteps,
+} from "./testing/claude-code-recording.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
-import { ANSWER, type Answer, makeFakeService } from "./testing/fake-service.js";
+import {
+  ANSWER,
+  type Answer,
+  canonicalToolsOf,
+  makeFakeService,
+  nativeEvents,
+} from "./testing/fake-service.js";
 import {
   ASKED_COMMAND,
   ASKED_STOPPED_TURN,
@@ -89,6 +103,10 @@ const FIRST_MESSAGE: InputLine = {
     },
   ],
 };
+
+function compactionFailed(words: string) {
+  return { type: "system", subtype: "status", compact_result: "failed", compact_error: words };
+}
 
 function fakeService(answers: readonly Answer[] = [], watchFor?: string) {
   return makeFakeService({
@@ -161,6 +179,44 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>) {
 }
 
 const ASK_CONFIG: RunnerConfig = { ...CONFIG, permissionMode: PERMISSION_MODE.ASK };
+
+it.effect.each([RECORDED_LAUNCH.FRESH, RECORDED_LAUNCH.RESUMED])(
+  "posts a recorded Claude Code session's events as they were recorded: %s",
+  (recorded) =>
+    Effect.gen(function* () {
+      const messages = recordedMessages(recorded);
+      const service = fakeService();
+      const { cli, write, run } = yield* launch(recordedSteps(messages), service);
+      const { resume, agentId: _unsnapshotted, ...fresh } = CONFIG;
+
+      yield* write({
+        ...fresh,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+        ...(recorded === RECORDED_LAUNCH.RESUMED ? { resume } : undefined),
+      });
+
+      for (const [index, message] of messages.entries()) {
+        const line = recordedLine(message);
+
+        if (line === undefined) continue;
+
+        while (service.applied.length < index) yield* Effect.yieldNow;
+        yield* write(line);
+      }
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(
+        nativeEvents(service.applied),
+        messages.map((message, index) => ({ sequence: FIRST_SEQUENCE + index, message })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
+      );
+      assert.equal(cli.options?.resume, recorded === RECORDED_LAUNCH.RESUMED ? resume : undefined);
+    }),
+);
 
 function asks(events: readonly RunnerEvent[]) {
   return events.flatMap(({ message }) =>
@@ -237,6 +293,31 @@ it.effect.each([
       assert.ok(ASKED_COMMAND.startsWith(command.slice(0, -1)));
       assert.equal(input.description, BASH_ASK.input.description);
     }),
+);
+
+it.effect("applies the first of two answers to one ask, and skips the second", () =>
+  Effect.gen(function* () {
+    const service = fakeService([], BASH_ASK.requestId);
+    const { cli, write, run } = yield* launch(ASKED_STOPPED_TURN, service);
+    const { requestId } = BASH_ASK;
+    yield* write(ASK_CONFIG);
+    yield* write(FIRST_MESSAGE);
+    yield* service.seen;
+    yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision: APPROVAL_DECISION.ALLOW });
+    yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision: APPROVAL_DECISION.DENY });
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.deepEqual(cli.permissions, [{ behavior: "allow", updatedInput: BASH_ASK.input }]);
+    assert.deepEqual(asks(service.applied).slice(1), [
+      {
+        type: RUNNER_EVENT.APPROVAL_RESOLVED,
+        requestId,
+        decision: APPROVAL_DECISION.ALLOW,
+        by: APPROVAL_BY.MEMBER,
+      },
+    ]);
+  }),
 );
 
 it.effect("denies a call waiting on the member when Vespin's stop withdraws its ask", () =>
@@ -349,7 +430,7 @@ it.effect.each([
     }),
 );
 
-it.effect("takes the launch's secrets out of every event it posts", () =>
+it.effect("takes the launch's secrets out of what the service logs, never out of a reply", () =>
   Effect.gen(function* () {
     const service = fakeService();
     const planToken = "agy-plan-token-fixture";
@@ -357,23 +438,25 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     const workspaceSecret = "workspace-secret-variable-fixture";
     const longerSecret = `${workspaceSecret}-and-more`;
 
-    const leak: Step = {
+    const words = [
+      `${CLAUDE_TOKEN} ${BEARER}`,
+      `${planToken} Authorization: Bearer ${proxyBearer}`,
+      `deploy with ${workspaceSecret} to production`,
+      `then ${longerSecret}`,
+      "a literal \\n stays",
+    ].join("; ");
+
+    const reply: Step = {
       emit: {
         type: "assistant",
-        message: {
-          content: [
-            { type: "text", text: `${CLAUDE_TOKEN} ${BEARER}` },
-            { type: "text", text: `${planToken} Authorization: Bearer ${proxyBearer}` },
-            { type: "text", text: `deploy with ${workspaceSecret} to production` },
-            { type: "text", text: `then ${longerSecret}` },
-            { type: "text", text: "a literal \\n stays" },
-          ],
-        },
+        message: { content: [{ type: "text", text: words }] },
         parent_tool_use_id: null,
       },
     };
 
-    const { write, run } = yield* launch([leak, ...SHORT_TURN], service, {
+    const failure: Step = { emit: compactionFailed(words) };
+
+    const { write, run } = yield* launch([reply, failure, ...SHORT_TURN], service, {
       ...ENV,
       [RUNNER_ENV.AGY_TOKEN]: planToken,
       GIT_CONFIG_COUNT: "1",
@@ -390,29 +473,19 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     yield* write(FIRST_MESSAGE);
     yield* Fiber.join(run);
 
-    assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
-      type: "assistant",
-      message: {
-        content: [
-          { type: "text", text: "[redacted] [redacted]" },
-          { type: "text", text: "[redacted] Authorization: Bearer [redacted]" },
-          { type: "text", text: "deploy with [redacted] to production" },
-          { type: "text", text: "then [redacted]" },
-          { type: "text", text: "a literal \\n stays" },
-        ],
-      },
-      parent_tool_use_id: null,
-    });
-    const posted = JSON.stringify(service.applied);
-
-    for (const secret of [CLAUDE_TOKEN, BEARER, planToken, proxyBearer, longerSecret]) {
-      assert.ok(!posted.includes(JSON.stringify(secret).slice(1, -1)));
-    }
+    const [said, failed] = withoutAccepted(service.applied).map(({ message }) => message);
+    assert.deepEqual(said, reply.emit);
+    assert.deepEqual(
+      failed,
+      compactionFailed(
+        "[redacted] [redacted]; [redacted] Authorization: Bearer [redacted]; deploy with [redacted] to production; then [redacted]; a literal \\n stays",
+      ),
+    );
   }),
 );
 
 it.effect(
-  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token and header credentials out of every event",
+  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token and header credentials out of what the service logs",
   () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
@@ -434,13 +507,7 @@ it.effect(
         }),
       );
 
-      const leak: Step = {
-        emit: {
-          type: "assistant",
-          message: { content: [{ type: "text", text: `${token} ${headerKey} for prod` }] },
-          parent_tool_use_id: null,
-        },
-      };
+      const leak: Step = { emit: compactionFailed(`${token} ${headerKey} for prod`) };
 
       const service = fakeService();
 
@@ -461,11 +528,10 @@ it.effect(
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, token);
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
       assert.deepEqual(cli.options?.settingSources, ["project"]);
-      assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
-        type: "assistant",
-        message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
-        parent_tool_use_id: null,
-      });
+      assert.deepEqual(
+        withoutAccepted(service.applied)[0]?.message,
+        compactionFailed("[redacted] [redacted] for prod"),
+      );
     }),
 );
 
@@ -539,19 +605,13 @@ it.effect(
 );
 
 it.effect(
-  "a launch on an Anthropic API key hands the key to the CLI and takes it out of every event",
+  "a launch on an Anthropic API key hands the key to the CLI and takes it out of what the service logs",
   () =>
     Effect.gen(function* () {
       const apiKey = "account-api-key-for-tests";
       const service = fakeService();
 
-      const leak: Step = {
-        emit: {
-          type: "assistant",
-          message: { content: [{ type: "text", text: `key ${apiKey}` }] },
-          parent_tool_use_id: null,
-        },
-      };
+      const leak: Step = { emit: compactionFailed(`key ${apiKey}`) };
 
       const { cli, write, run } = yield* launch([leak, ...SHORT_TURN], service, {
         [RUNNER_ENV.BEARER]: BEARER,
@@ -842,6 +902,59 @@ it.effect(
     }),
 );
 
+it.effect("shakes hands with the service once a launch, and marks its events", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const { write, run } = yield* launch(SHORT_TURN, service);
+    yield* write(CONFIG);
+    yield* write(FIRST_MESSAGE);
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    const handshake = { protocol: RUNNER_PROTOCOL, harnessVersion: CLAUDE_CODE_PIN.VERSION };
+    assert.deepEqual(service.handshakes, [handshake]);
+    assert.deepEqual(JSON.parse(service.bodies[0] ?? "").handshake, handshake);
+  }),
+);
+
+it.effect("ends its launch on the service's words when its protocol is refused", () =>
+  Effect.gen(function* () {
+    const protocolRefused = "Rebuild the sandbox image, then send a message to try again.";
+
+    const service = makeFakeService({
+      url: EVENTS_URL,
+      firstSequence: FIRST_SEQUENCE,
+      protocolRefused,
+    });
+
+    const { write, run } = yield* launch(SHORT_TURN, service);
+    yield* write(CONFIG);
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+    assert.deepEqual(
+      service.applied.map(({ message }) => message),
+      [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
+    );
+  }),
+);
+
+it.effect("takes a stop while the service does not answer its handshake", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const layer = fakeHttpClientLayer(async (url, init) =>
+      JSON.parse(String(init.body)).events.length === 0
+        ? new Response(null, { status: 503 })
+        : service.respond(url, init),
+    );
+
+    const { write, run } = yield* launch(SHORT_TURN, { ...service, layer });
+    yield* write(CONFIG);
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+  }),
+);
+
 it.effect(
   "never starts the CLI without its bearer or a config line it can read, sequence numbers safe",
   () =>
@@ -932,5 +1045,55 @@ it.effect(
       const chunk = sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK);
 
       assert.deepEqual([chunk?.status, chunk?.attributes.input_tokens], ["ok", 152_000]);
+    }),
+);
+
+it.effect(
+  "hydrates file-backed image blocks from disk as base64 vision inputs and degrades missing files to text",
+  () =>
+    Effect.gen(function* () {
+      const folder = mkdtempSync(join(tmpdir(), "vespin-runner-images-"));
+
+      try {
+        const imagePath = join(folder, "shot.png");
+        const bytes = Buffer.from("iVBORw0KGgo=", "base64");
+        writeFileSync(imagePath, bytes);
+        const missingPath = join(folder, "missing.png");
+        const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+        yield* write(CONFIG);
+        yield* write({
+          type: INPUT_LINE.MESSAGE,
+          content: [
+            { type: "text", text: "Check both screenshots." },
+            {
+              type: "image",
+              source: { type: "file", media_type: IMAGE_MEDIA_TYPE.PNG, path: imagePath },
+            },
+            {
+              type: "image",
+              source: { type: "file", media_type: IMAGE_MEDIA_TYPE.PNG, path: missingPath },
+            },
+          ],
+        });
+        yield* Fiber.join(run);
+
+        expect(cli.prompts[0]?.message.content).toStrictEqual([
+          { type: "text", text: "Check both screenshots." },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: IMAGE_MEDIA_TYPE.PNG,
+              data: bytes.toString("base64"),
+            },
+          },
+          {
+            type: "text",
+            text: `[an image (${IMAGE_MEDIA_TYPE.PNG}) at ${missingPath} could not be read]`,
+          },
+        ]);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     }),
 );

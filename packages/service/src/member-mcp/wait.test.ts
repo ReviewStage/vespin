@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { createTask } from "@repo/database/models/task-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import {
+  createTask,
   getTestDB,
   openInboxItem,
   openManagerAgent,
@@ -62,7 +63,7 @@ const chatSaid = (
   Effect.gen(function* () {
     const now = new Date(yield* Clock.currentTimeMillis);
 
-    yield* writeManagerChatMessage(manager.userId, {
+    yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
       agentId: manager.id,
       id: said.id,
       clientKey: randomUUID(),

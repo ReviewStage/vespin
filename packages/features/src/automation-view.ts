@@ -2,13 +2,16 @@ import { Schema as EffectSchema, Struct } from "effect";
 import {
   automationChangeRequestSchema,
   automationCreateRequestSchema,
+  automationDaySchema,
   automationDeletedAnswerSchema,
   automationRunAnswerSchema,
   webhookPayloadSchema,
 } from "./automation-wire.js";
-import { automationsContract } from "./contract/automations.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
+
+const automationsContract = operationsContract.automations;
 
 export const AUTOMATION_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid",
@@ -22,13 +25,6 @@ export const AUTOMATION_CALL_FAILURE = failureSetOf(automationsContract, {
 
 export type AutomationCallFailure =
   (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE];
-
-const automationListParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.optionalKey(wireUuidSchema),
-  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
-});
-
-export type AutomationListParams = typeof automationListParamsSchema.Type;
 
 export const automationCreateParamsSchema = automationCreateRequestSchema;
 
@@ -57,12 +53,6 @@ export const automationRunParamsSchema = EffectSchema.Struct({
 );
 
 export type AutomationRunParams = typeof automationRunParamsSchema.Type;
-
-const automationListViewSchema = answerView(automationsContract.list, {
-  as: AUTOMATION_RENAMES,
-});
-
-export type AutomationListView = typeof automationListViewSchema.Type;
 
 export const automationViewSchema = answerView(automationsContract.change, {
   as: AUTOMATION_RENAMES,
@@ -106,6 +96,20 @@ export const automationRunsOlderViewSchema = EffectSchema.Union([
 ]);
 
 export type AutomationRunsOlderView = typeof automationRunsOlderViewSchema.Type;
+
+export const automationRunsDailyParamsSchema = EffectSchema.Struct({
+  automationId: wireUuidSchema,
+  from: EffectSchema.optionalKey(automationDaySchema),
+  to: EffectSchema.optionalKey(automationDaySchema),
+});
+
+export type AutomationRunsDailyParams = typeof automationRunsDailyParamsSchema.Type;
+
+export const automationRunsDailyViewSchema = answerView(automationsContract.runsDaily, {
+  as: AUTOMATION_RENAMES,
+});
+
+export type AutomationRunsDailyView = typeof automationRunsDailyViewSchema.Type;
 
 const automationWorkspaceRunsViewSchema = answerView(automationsContract.workspaceRuns, {
   as: AUTOMATION_RENAMES,

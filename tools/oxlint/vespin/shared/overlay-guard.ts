@@ -2,8 +2,6 @@ import { type Baseline, readBaseline } from "./baseline.ts";
 import { TYPESCRIPT_SOURCE } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
-export const OVERLAY_GUARD_RULE = "vespin/overlay-through-helper";
-
 const OVERLAY_DOORS: ReadonlySet<string> = new Set([
   "packages/sync/src/overlay.ts",
   "packages/sync/src/entity-pool.ts",

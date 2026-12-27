@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import type {
   AgentOverviewConversation,
@@ -23,7 +24,6 @@ import { describeWire } from "@repo/wire/effect";
 import { Effect, Schema } from "effect";
 import {
   actionOnAgentPullRequest,
-  askedOfAgent,
   type OverviewRead,
   overviewChecksRead,
   overviewConversationRead,
@@ -33,7 +33,7 @@ import {
 } from "../agents/agent-pull-request-procedures.js";
 import { agentToolRejected, cutOnLine, READ_PAGE_CHARS } from "../agents/agent-tools.js";
 import { agentChangesOf } from "../agents/agents-procedures.js";
-import type { PublishedCache } from "../agents/coder-host/published.js";
+import { askedPublished } from "../agents/asked-pull-request.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, wireUuidSchema } from "../core.js";
 import {
   actionOn,
@@ -277,7 +277,7 @@ function publishedPart(reached: Reached) {
 
 const overviewOfReached = <A, R>(reached: Reached, userId: string, read: OverviewRead<A, R>) =>
   reached.by === REACHED_BY.REPOSITORY
-    ? overviewOf(reached.reached, userId, read)
+    ? Effect.flatMap(memberDb(userId), (db) => overviewOf(reached.reached, db, read))
     : overviewPart(reached.agent, reached.published.pullRequest, userId, read);
 
 const changesOfReached = (reached: Reached, userId: string) =>
@@ -287,7 +287,7 @@ const changesOfReached = (reached: Reached, userId: string) =>
 
 const viewedOfReached = (reached: Reached, userId: string) =>
   reached.by === REACHED_BY.REPOSITORY
-    ? viewedOf(userId, reached.query)
+    ? Effect.flatMap(memberDb(userId), (db) => viewedOf(db, reached.query))
     : viewedOfAgent(userId, reached.agent, reached.published.pullRequest);
 
 const changesPart = (reached: Reached, userId: string, asked: ReadPullRequestInput) =>
@@ -385,17 +385,12 @@ const partOf = (
 
 const reachedByRepository = (userId: string, query: PullRequestQuery) =>
   Effect.map(
-    reachedPullRequest(userId, query),
+    Effect.flatMap(memberDb(userId), (db) => reachedPullRequest(db, query)),
     (reached): Reached => ({ by: REACHED_BY.REPOSITORY, reached, query }),
   );
 
-const reachedByAgent = (
-  published: Effect.Effect<PublishedCache>,
-  userId: string,
-  agent: Agent,
-  number: number,
-) =>
-  Effect.flatMap(askedOfAgent(published, userId, agent, number), (answer) => {
+const reachedByAgent = (userId: string, agent: Agent, number: number) =>
+  Effect.flatMap(askedPublished(userId, agent, number), (answer) => {
     const { pullRequest } = answer;
 
     return pullRequest === null
@@ -437,12 +432,11 @@ export const runReadPullRequest = (
   );
 
 export const runReadAgentPullRequest = (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   number: number,
   asked: ReadPullRequestInput,
-) => readReached(REACHED_BY.AGENT, reachedByAgent(published, userId, agent, number), userId, asked);
+) => readReached(REACHED_BY.AGENT, reachedByAgent(userId, agent, number), userId, asked);
 
 function unmarkedWords(answer: PullRequestWriteAnswer, done: readonly string[]) {
   const words =
@@ -491,19 +485,20 @@ export const runMarkFilesViewed = (
 ) => {
   const query: PullRequestQuery = { workspaceId, ...named };
 
-  return markEach(REACHED_BY.REPOSITORY, asked, (request) => actionOn(userId, query, request));
+  return markEach(REACHED_BY.REPOSITORY, asked, (request) =>
+    Effect.flatMap(memberDb(userId), (db) => actionOn(db, query, request)),
+  );
 };
 
 export const runMarkAgentFilesViewed = (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   number: number,
   asked: MarkFilesViewedInput,
 ) =>
-  Effect.flatMap(askedOfAgent(published, userId, agent, number), ({ pullRequest }) =>
+  Effect.flatMap(askedPublished(userId, agent, number), ({ pullRequest }) =>
     markEach(REACHED_BY.AGENT, asked, (request) =>
-      actionOnAgentPullRequest(published, userId, agent, pullRequest, request),
+      actionOnAgentPullRequest(userId, agent, pullRequest, request),
     ),
   ).pipe(
     Effect.catch((refusal) =>

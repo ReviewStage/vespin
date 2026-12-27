@@ -1,5 +1,3 @@
-export const OPEN_PAGE_GUARD_RULE = "vespin/no-open-page-from-button";
-
 export const BUTTON_COMPONENTS: ReadonlySet<string> = new Set([
   "Button",
   "IconButton",

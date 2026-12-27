@@ -25,13 +25,12 @@ import {
   HoverCardRow,
   ProviderMark,
   RepositoryPicture,
-  Time,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { Actor } from "../actor-model.js";
 import {
   ACTOR_SIZE,
   ActorMark,
@@ -44,6 +43,7 @@ import {
 import { useAutomation } from "../automation-directory.js";
 import { usePerson } from "../member-directory.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
+import { Time } from "../time.js";
 import { type ArchivedByReading, pullRequestNumberLabel } from "./agent-model.js";
 import { ModelLabel } from "./model-label.js";
 import { PullRequestMark } from "./pull-request-mark.js";
@@ -201,7 +201,7 @@ function RepositoryLine({ repository }: { repository: string }): React.JSX.Eleme
       glyph={
         <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.MARK} />
       }
-      label={<ReplayMask>{repository}</ReplayMask>}
+      label={<ReplayPrivate>{repository}</ReplayPrivate>}
     />
   );
 }

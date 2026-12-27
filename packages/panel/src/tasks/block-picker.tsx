@@ -1,10 +1,11 @@
 import {
   APP_COMMAND,
-  APP_SHORTCUTS,
+  commandKeys,
   WRITING_BLOCK,
   WRITING_INSERT,
   type WritingBlock,
   type WritingInsert,
+  writingChoice,
 } from "@repo/settings/shortcuts";
 import {
   BLOCK_MENU_GROUP,
@@ -19,9 +20,8 @@ import {
   TableIcon,
   UserIcon,
   useComboboxField,
-  writingRow,
+  WritingGlyph,
 } from "@repo/ui";
-import { Predicate } from "effect";
 import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import {
   type ComposerTrigger,
@@ -29,7 +29,6 @@ import {
   type EditorBox,
   listAria,
   SLASH_INSERT,
-  type SlashBlock,
   type SlashChoice,
 } from "../description-editor/contract.js";
 
@@ -56,15 +55,14 @@ export interface OwnBlock {
   readonly markdown: string;
 }
 
-export interface BlockPickerRows {
-  readonly added: readonly OwnBlock[];
-  readonly dropped: ReadonlySet<SlashBlock>;
-}
-
-const SLASH_ROWS: BlockPickerRows = { added: [], dropped: new Set() };
-
 function vocabulary(block: WritingBlock | WritingInsert, aliases: readonly string[]): SlashEntry {
-  return { block, row: writingRow(block), aliases };
+  const { action, label, markdown, keys } = writingChoice(block);
+
+  return {
+    block,
+    row: { id: action, label, icon: <WritingGlyph action={action} />, markdown, keys },
+    aliases,
+  };
 }
 
 const DIAGRAM: SlashEntry = {
@@ -79,16 +77,18 @@ const TABLE: SlashEntry = {
   aliases: ["grid"],
 };
 
-const PICTURE: SlashEntry = {
-  block: SLASH_INSERT.PICTURE,
-  row: {
-    id: SLASH_INSERT.PICTURE,
-    label: "Picture",
-    icon: <ImageIcon />,
-    chord: APP_SHORTCUTS[APP_COMMAND.INSERT_PICTURE].chord,
-  },
-  aliases: ["image", "img", "photo"],
-};
+function pictureEntry(): SlashEntry {
+  return {
+    block: SLASH_INSERT.PICTURE,
+    row: {
+      id: SLASH_INSERT.PICTURE,
+      label: "Picture",
+      icon: <ImageIcon />,
+      keys: commandKeys(APP_COMMAND.INSERT_PICTURE),
+    },
+    aliases: ["image", "img", "photo"],
+  };
+}
 
 const MENTION: SlashEntry = {
   block: SLASH_INSERT.MENTION,
@@ -96,42 +96,44 @@ const MENTION: SlashEntry = {
   aliases: ["at", "person", "page"],
 };
 
-const SLASH_GROUPS: readonly SlashGroup[] = [
-  {
-    label: BLOCK_MENU_GROUP.BASIC,
-    entries: [
-      vocabulary(WRITING_BLOCK.TEXT, ["paragraph", "plain"]),
-      vocabulary(WRITING_BLOCK.HEADING_1, ["h1", "title"]),
-      vocabulary(WRITING_BLOCK.HEADING_2, ["h2", "subtitle"]),
-      vocabulary(WRITING_BLOCK.HEADING_3, ["h3"]),
-    ],
-  },
-  {
-    label: BLOCK_MENU_GROUP.LISTS,
-    entries: [
-      vocabulary(WRITING_BLOCK.BULLETED_LIST, ["ul", "bullet", "unordered"]),
-      vocabulary(WRITING_BLOCK.NUMBERED_LIST, ["ol", "ordered"]),
-      vocabulary(WRITING_BLOCK.TODO_LIST, ["todo", "task", "checkbox", "checklist"]),
-    ],
-  },
-  {
-    label: BLOCK_MENU_GROUP.BLOCKS,
-    entries: [
-      vocabulary(WRITING_BLOCK.QUOTE, ["blockquote"]),
-      vocabulary(WRITING_BLOCK.CODE_BLOCK, ["pre", "snippet"]),
-    ],
-  },
-  {
-    label: BLOCK_MENU_GROUP.INSERT,
-    entries: [
-      DIAGRAM,
-      TABLE,
-      vocabulary(WRITING_INSERT.DIVIDER, ["hr", "rule", "separator"]),
-      PICTURE,
-      MENTION,
-    ],
-  },
-];
+function everyGroup(): readonly SlashGroup[] {
+  return [
+    {
+      label: BLOCK_MENU_GROUP.BASIC,
+      entries: [
+        vocabulary(WRITING_BLOCK.TEXT, ["paragraph", "plain"]),
+        vocabulary(WRITING_BLOCK.HEADING_1, ["h1", "title"]),
+        vocabulary(WRITING_BLOCK.HEADING_2, ["h2", "subtitle"]),
+        vocabulary(WRITING_BLOCK.HEADING_3, ["h3"]),
+      ],
+    },
+    {
+      label: BLOCK_MENU_GROUP.LISTS,
+      entries: [
+        vocabulary(WRITING_BLOCK.BULLETED_LIST, ["ul", "bullet", "unordered"]),
+        vocabulary(WRITING_BLOCK.NUMBERED_LIST, ["ol", "ordered"]),
+        vocabulary(WRITING_BLOCK.TODO_LIST, ["todo", "task", "checkbox", "checklist"]),
+      ],
+    },
+    {
+      label: BLOCK_MENU_GROUP.BLOCKS,
+      entries: [
+        vocabulary(WRITING_BLOCK.QUOTE, ["blockquote"]),
+        vocabulary(WRITING_BLOCK.CODE_BLOCK, ["pre", "snippet"]),
+      ],
+    },
+    {
+      label: BLOCK_MENU_GROUP.INSERT,
+      entries: [
+        DIAGRAM,
+        TABLE,
+        vocabulary(WRITING_INSERT.DIVIDER, ["hr", "rule", "separator"]),
+        pictureEntry(),
+        MENTION,
+      ],
+    },
+  ];
+}
 
 function folded(words: string): string {
   return words.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -144,11 +146,7 @@ function answers(entry: SlashEntry, query: string): boolean {
   return terms.some((term) => term.startsWith(asked));
 }
 
-function offered(entry: SlashEntry, offers: BlockPickerOffers, rows: BlockPickerRows): boolean {
-  if (!Predicate.isString(entry.block)) return true;
-
-  if (rows.dropped.has(entry.block)) return false;
-
+function offered(entry: SlashEntry, offers: BlockPickerOffers): boolean {
   if (entry.block === SLASH_INSERT.PICTURE) return offers.pictures;
 
   if (entry.block === SLASH_INSERT.MENTION) return offers.mentions;
@@ -163,13 +161,13 @@ function documentEntry(block: OwnBlock): SlashEntry {
 function slashGroups(
   query: string,
   offers: BlockPickerOffers,
-  rows: BlockPickerRows,
+  ownBlocks: readonly OwnBlock[],
 ): readonly SlashGroup[] {
-  return SLASH_GROUPS.flatMap((group) => {
+  return everyGroup().flatMap((group) => {
     const entries = [
       ...group.entries,
-      ...rows.added.filter((added) => added.group === group.label).map(documentEntry),
-    ].filter((entry) => offered(entry, offers, rows) && answers(entry, query));
+      ...ownBlocks.flatMap((own) => (own.group === group.label ? [documentEntry(own)] : [])),
+    ].filter((entry) => offered(entry, offers) && answers(entry, query));
 
     return entries.length > 0 ? [{ label: group.label, entries }] : [];
   });
@@ -197,13 +195,13 @@ export interface BlockPicker {
 export function useBlockPicker({
   room,
   offers,
-  rows = SLASH_ROWS,
+  ownBlocks = [],
   held,
   onChoose,
 }: {
   room: RefObject<HTMLElement | null>;
   offers: BlockPickerOffers;
-  rows?: BlockPickerRows | undefined;
+  ownBlocks?: readonly OwnBlock[] | undefined;
   held: boolean;
   onChoose: (block: SlashChoice) => void;
 }): BlockPicker {
@@ -217,7 +215,7 @@ export function useBlockPicker({
     if (!inWord) setClosed(undefined);
   }, [inWord]);
 
-  const groups = trigger === undefined ? [] : slashGroups(trigger.query, offers, rows);
+  const groups = trigger === undefined ? [] : slashGroups(trigger.query, offers, ownBlocks);
   const entries = groups.flatMap((group) => group.entries);
   const open = trigger !== undefined && closed !== trigger.start && entries.length > 0 && !held;
 
@@ -258,7 +256,7 @@ export function useBlockPicker({
     if (!open) return false;
     const bare = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
 
-    if (event.key === "Tab" && bare) {
+    if (event.key === "Tab") {
       choose(at);
 
       return true;

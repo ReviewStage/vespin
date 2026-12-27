@@ -19,7 +19,7 @@ import {
   CHOICE_BAR_SIZE,
   ChoiceBar,
   GAP,
-  HarnessMark,
+  type RepositoryPictures,
   RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -37,16 +37,22 @@ import {
   Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { billingActivityQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { formatEstimatedUsd, matchesProvider, sumListPriceMicroUsd } from "./usage-format.js";
+import {
+  formatEstimatedUsd,
+  matchesProvider,
+  SOURCE_LABEL,
+  sumListPriceMicroUsd,
+} from "./usage-format.js";
 
 const BREAKDOWN = {
   MODEL: "model",
@@ -65,12 +71,6 @@ const BREAKDOWN_LABEL = {
   [BREAKDOWN.AGENT]: "Agent",
   [BREAKDOWN.MEMBER]: "Member",
 } as const satisfies Record<Breakdown, string>;
-
-const SOURCE_LABEL = {
-  [BILLING_TOKEN_SOURCE.INTERACTIVE]: "Interactive",
-  [BILLING_TOKEN_SOURCE.MANAGER]: "Managers",
-  [BILLING_TOKEN_SOURCE.AUTOMATION]: "Automations",
-} as const satisfies Record<BillingTokenSource, string>;
 
 const SOURCE_NOUN = {
   [BILLING_TOKEN_SOURCE.INTERACTIVE]: TERM.AGENT,
@@ -129,7 +129,7 @@ interface ShareLine {
 interface Named {
   readonly workspaceStep: string;
   readonly nameOf: ((userId: string) => string) | undefined;
-  readonly pictures: boolean;
+  readonly pictures: RepositoryPictures;
 }
 
 function tokensOf(counts: TokenCounts): number {
@@ -238,7 +238,7 @@ function modelLines(rows: readonly TokenRow[]): readonly ShareLine[] {
 function repositoryLines(
   answer: BillingTokensAnswer,
   activity: BillingActivityAnswer | undefined,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): readonly ShareLine[] {
   const counts = new Map(activity?.repositories.map((row) => [row.repository, row]));
 
@@ -351,17 +351,17 @@ function ShareRow({ line, total }: { line: ShareLine; total: number }): React.JS
   return (
     <SettingsRow
       leading={line.mark}
-      label={<ReplayMask>{line.label}</ReplayMask>}
+      label={<ReplayPrivate>{line.label}</ReplayPrivate>}
       description={
         <>
-          <ReplayMask>{line.detail}</ReplayMask>
+          <ReplayPrivate>{line.detail}</ReplayPrivate>
           <SettingsRowMeter value={(share ?? 0) * 100} />
         </>
       }
     >
       {() => (
         <SettingsRowValue>
-          <ReplayMask>
+          <ReplayPrivate>
             {line.listPriceMicroUsd === undefined ? (
               WORDS.value(line.tokens, formatPercent(share))
             ) : (
@@ -374,7 +374,7 @@ function ShareRow({ line, total }: { line: ShareLine; total: number }): React.JS
                 </Text>
               </Stack>
             )}
-          </ReplayMask>
+          </ReplayPrivate>
         </SettingsRowValue>
       )}
     </SettingsRow>
@@ -396,11 +396,11 @@ function NoTokensRow({
     const label: ReactNode =
       memberName !== undefined && providerName !== undefined ? (
         <>
-          No {providerName} usage for <ReplayMask>{memberName}</ReplayMask> in these days
+          No {providerName} usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days
         </>
       ) : memberName !== undefined ? (
         <>
-          No usage for <ReplayMask>{memberName}</ReplayMask> in these days
+          No usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days
         </>
       ) : (
         `No ${providerName} usage in these days`

@@ -4,6 +4,8 @@ import {
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
 import {
+  AVATAR_SIZE,
+  Avatar,
   BUTTON_VARIANT,
   Button,
   CHOICE_DENSITY,
@@ -14,6 +16,7 @@ import {
   DIALOG_SIZE,
   DIALOG_TONE,
   DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
   Dialog,
   DialogActions,
   DialogCard,
@@ -34,7 +37,7 @@ import {
   TextArea,
   TextField,
 } from "@repo/ui";
-import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/ui/manager-face";
+import { GLYPH } from "@repo/ui/icons";
 import { useId, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -194,7 +197,7 @@ const START_OPTIONS: readonly ChoiceOption<StartFrom>[] = [
   {
     value: SCRATCH,
     label: "Start from scratch",
-    mark: <ManagerFaceNewSeat size={MANAGER_FACE_SIZE.MESSAGE} />,
+    mark: <GLYPH.ADD />,
   },
   ...MANAGER_TEMPLATES.map((template) => {
     const draft = MANAGER_TEMPLATE_DRAFT[template];
@@ -202,7 +205,7 @@ const START_OPTIONS: readonly ChoiceOption<StartFrom>[] = [
     return {
       value: template,
       label: draft.name,
-      mark: <ManagerFace face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />,
+      mark: <Avatar name={draft.name} size={AVATAR_SIZE.CARD} decorative />,
       below: (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {draft.charter}
@@ -252,6 +255,7 @@ function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
             legend="Start from"
             look={CHOICE_LOOK.ROWS}
             density={CHOICE_DENSITY.COMPACT}
+            flush
             value={[from]}
             options={START_OPTIONS}
             onChange={([next]) => startFrom(next)}
@@ -259,10 +263,7 @@ function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
         }
         end={
           <>
-            <FormField
-              label="Name"
-              description={name.trim() === "" ? "Give it a name to create it." : undefined}
-            >
+            <FormField label="Name">
               {(entry) => (
                 <TextField
                   ref={field}
@@ -274,8 +275,8 @@ function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
               )}
             </FormField>
             <Disclosure>
-              <DisclosureSummary>Advanced</DisclosureSummary>
-              <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+              <DisclosureSummary look={DISCLOSURE_SUMMARY.FIELD}>Advanced</DisclosureSummary>
+              <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
                 <Stack>
                   <FormField label="Machine">
                     {(entry) => <TextField field={entry} value={machine} onChange={setMachine} />}

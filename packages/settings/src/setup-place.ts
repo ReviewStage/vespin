@@ -21,6 +21,10 @@ export type SetupPlace = typeof setupPlaceSchema.Type;
 
 export const setupPlaceJson = Schema.fromJsonString(setupPlaceSchema);
 
+export const setupPlacesJson = Schema.fromJsonString(
+  Schema.Record(Schema.String, setupPlaceSchema),
+);
+
 const decodePlace = Schema.decodeUnknownOption(setupPlaceJson);
 
 const encodePlace = Schema.encodeSync(setupPlaceJson);

@@ -1,18 +1,22 @@
 // @vitest-environment jsdom
 
+import { MOTION_DELAY_MS } from "@repo/brand";
 import { agentPart } from "@repo/features/agent-parts";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
+import { type MessageReactions, messageReactionsOf } from "@repo/features/message-reactions";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
@@ -20,12 +24,6 @@ import { listedAgent } from "../testing/tasks-control.js";
 import { TurnWorkRows } from "./agent-tab.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 import { TranscriptAgent } from "./transcript-agent.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";
 const SENDER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
@@ -41,6 +39,15 @@ const SENDER: AgentSummary = {
   createdAt: 1,
   status: AGENT_STATUS.COMPLETED,
   turnId: null,
+};
+
+const LISTED_MANAGER: AgentSummary = {
+  ...SENDER,
+  id: "3c9d2e10-5b7a-4f68-8e21-0a1b2c3d4e5f",
+  model: "google/gemini-4-neon",
+  title: "Release manager",
+  kind: AGENT_KIND.MANAGER,
+  face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
 };
 
 const ACCEPTED = { status: "accepted" } as const;
@@ -67,7 +74,9 @@ beforeEach(() => {
             github: null,
           },
         ],
-        taskAgents: [listedAgent(SENDER, { workspaceId: WORKSPACE_ID })],
+        taskAgents: [SENDER, LISTED_MANAGER].map((agent) =>
+          listedAgent(agent, { workspaceId: WORKSPACE_ID }),
+        ),
       },
     },
   );
@@ -90,6 +99,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const MENTIONS: TaskMentionsValue = {
@@ -111,6 +122,7 @@ async function rowOf(
   tool: string,
   input: WireRecord,
   output: WireRecord = ACCEPTED,
+  reactions: MessageReactions = new Map(),
 ): Promise<HTMLElement> {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -128,7 +140,7 @@ async function rowOf(
     parts: [part],
     moving: false,
     delegation: undefined,
-    reactions: new Map(),
+    reactions,
   });
 
   await act(async () => {
@@ -204,7 +216,10 @@ test("a Slack reaction names who wrote the message, with their Slack picture, ma
 
   expect(row.textContent).toMatch(/^🎉Reacted on Slack to .*Message from Hunter$/u);
   expect(row.querySelector("img")?.getAttribute("src")).toBe(avatar);
-  expect(showsInReplay(row.querySelector("a"))).toBe(false);
+
+  expect(
+    [...row.querySelectorAll(`a .${REPLAY_PRIVATE}`)].map((masked) => masked.textContent),
+  ).toContain("Message from Hunter");
 });
 
 test("a Slack reaction draws the emoji its colons name", async () => {
@@ -226,4 +241,58 @@ test("a reaction no emoji is named by keeps the icon and says the name", async (
 
   expect(row.textContent).toBe("Reacted on Slack: party-parrot");
   expect(row.querySelector("svg")).not.toBeNull();
+});
+
+const MESSAGED_MANAGER = {
+  ...ACCEPTED,
+  messageId: LINE_ID,
+  agent: { id: LISTED_MANAGER.id, title: "Release manager", model: LISTED_MANAGER.model },
+};
+
+test("a message to a Manager off the task draws its face, and hovering it opens the Manager's card", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const row = await rowOf(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: LISTED_MANAGER.id, text: "The digest is out." },
+    MESSAGED_MANAGER,
+  );
+
+  const chip = row.querySelector<HTMLElement>("[data-tool-agent-ref]");
+  expect(chip?.textContent).toContain("Release manager");
+  expect(chip?.querySelector(".ui-manager-face")).not.toBeNull();
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  act(() => {
+    chip?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+  });
+
+  const card = document.querySelector("[data-manager-card]");
+  expect(card?.textContent).toContain("Release manager");
+  expect(card?.textContent).not.toContain("Not found");
+});
+
+test("a message another agent reacted to draws the reaction under the sender's call", async () => {
+  const row = await rowOf(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: LISTED_MANAGER.id, text: "The digest is out." },
+    MESSAGED_MANAGER,
+    messageReactionsOf([
+      {
+        messageId: LINE_ID,
+        kind: "thumbsup",
+        emoji: "👍",
+        agentId: LISTED_MANAGER.id,
+        name: "Release manager",
+        model: LISTED_MANAGER.model,
+      },
+    ]),
+  );
+
+  const reactions = row.querySelector('[aria-label="Reactions"]');
+
+  for (const drum of reactions?.querySelectorAll(`[${FIND_SKIP_ATTRIBUTE}]`) ?? []) drum.remove();
+  expect(reactions?.textContent).toBe("👍1");
 });
