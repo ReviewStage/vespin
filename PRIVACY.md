@@ -30,9 +30,8 @@ and who has its agents open, except tasks on repositories their GitHub access
 doesn't reach and other members' private agents. Drafts, visible only to
 you, stay on your device; earlier versions sync them. A message that links to
 another Vespin message keeps a copy of it for anyone who can read yours. Content
-is not end-to-end encrypted. No one at Vespin reads it except to run and secure the Service, at
-your request, or where the law requires; signing in as you requires the
-support access in section 4.
+is not end-to-end encrypted. No one at Vespin reads it except to run and secure
+the Service, at your request, or where the law requires.
 
 ### Agent conversations
 
@@ -146,7 +145,6 @@ laws:
   unsubscribe from at any time
 - Analyze usage to improve the Service
 - Detect and address technical issues and security threats
-- Comply with legal obligations
 
 A maintainer may sign in as your account only while you have granted support
 access in Settings, which lasts seven days and which you can revoke at any time.
@@ -168,7 +166,6 @@ data with:
   replays), Sentry (error monitoring), Resend (email), Metronome and Stripe
   (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
-- **Workspace members:** content in a workspace is visible to its members.
 - **Legal requirements:** where required by law, regulation, or legal process.
 
 ## 6\. Data storage and security
