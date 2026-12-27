@@ -1249,6 +1249,149 @@ test("a phone's Catch up counts what is left, sends the picked answer from its f
   }
 });
 
+test.each([
+  { room: "phone", width: 390, act: "Send", multiple: false, picked: ["news@acme.dev"] },
+  {
+    room: "phone",
+    width: 390,
+    act: "Send",
+    multiple: true,
+    picked: ["news@acme.dev", "team@acme.dev"],
+  },
+  { room: "wide window", width: 1280, act: "Done", multiple: false, picked: [] },
+])(
+  "Catch up on a $room starts a decision (multiple: $multiple) on $picked, and keeps what the reader picks or types instead",
+  async ({ width, act: foot, multiple, picked }) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, width, 844),
+    );
+    window.localStorage.setItem("app.inboxView", JSON.stringify(INBOX_VIEW.FOCUS));
+
+    const asking: InboxItem = {
+      ...SENDER,
+      thread: (SENDER.thread ?? []).map((each) => ({
+        ...each,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: ["digest@acme.dev", "news@acme.dev", "team@acme.dev"].map((label) => ({
+            label,
+          })),
+          multiple,
+          recommended: "news@acme.dev",
+          recommendations: ["news@acme.dev", "team@acme.dev"],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      })),
+    };
+
+    handInbox([asking], [], true, TASKS);
+    const sent: unknown[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers, text }) => {
+        sent.push({ choices: answers?.choices, text });
+
+        return new Promise(() => undefined);
+      },
+    });
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+
+    const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(stack, "Catch up draws its card");
+
+    const options = () => [
+      ...stack.querySelectorAll<HTMLElement>(
+        '[data-inbox-options] [role="radio"], [data-inbox-options] [role="checkbox"]',
+      ),
+    ];
+
+    const chosen = () =>
+      options().flatMap((option, at) =>
+        option.getAttribute("aria-checked") === "true"
+          ? [["digest@acme.dev", "news@acme.dev", "team@acme.dev"][at]]
+          : [],
+      );
+
+    expect(chosen()).toEqual(picked);
+    expect(stack.textContent).toContain(foot);
+
+    if (picked.length === 0) return;
+
+    for (const at of picked.map((label) => (label === "news@acme.dev" ? 1 : 2))) {
+      act(() => options()[at]?.click());
+    }
+
+    expect(chosen(), "a cleared pick stays cleared").toEqual([]);
+
+    act(() => options()[1]?.click());
+    typeInComposer(stack, "From Monday");
+    expect(chosen(), "typing keeps the pick").toEqual(["news@acme.dev"]);
+
+    pressNamed("button", "Send");
+    await settleWindow();
+    expect(sent).toEqual([{ choices: ["news@acme.dev"], text: "From Monday" }]);
+  },
+);
+
+test("a phone's Catch up sends the recommended option on one tap, with any words typed beside it", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const recommending = (item: InboxItem, id: string): InboxItem => ({
+    ...item,
+    id,
+    thread: (SENDER.thread ?? []).map((each) => ({
+      ...each,
+      id: `${each.id.slice(0, -1)}${id.slice(-1)}`,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "digest@acme.dev" }, { label: "news@acme.dev" }],
+        recommended: "news@acme.dev",
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    })),
+  });
+
+  handInbox(
+    [recommending(SENDER, SENDER.id), recommending(SENDER, "a1b2c3d4-0000-4000-8000-000000000009")],
+    [],
+    true,
+    TASKS,
+  );
+  const sent: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers, text }) => {
+      sent.push({ choices: answers?.choices, text });
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  pressNamed("button", "Send");
+  await settleWindow();
+
+  const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+  assert.ok(stack, "the next card is drawn");
+  typeInComposer(stack, "From Monday");
+  pressNamed("button", "Send");
+  await settleWindow();
+
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatchObject({ choices: ["news@acme.dev"] });
+  expect(sent[1]).toEqual({ choices: ["news@acme.dev"], text: "From Monday" });
+});
+
 test("the Inbox opens again on the view the reader last chose, once the window is drawn anew", async () => {
   handInbox([SUBJECT, BUTTON]);
 
