@@ -10,6 +10,7 @@ import {
   latestTurnsOfReached,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
+import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey, sealWorkspaceProviderKey } from "@repo/database/models/provider-key-seal";
@@ -57,6 +58,7 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
+import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
@@ -92,9 +94,12 @@ import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { credentialMissing, HOSTED_REFUSAL, planLimitReached } from "../../http/http-effect.js";
+import { writtenSessionEntries } from "../../storage/session-entry-blobs.js";
+import { saveNotes } from "../../tasks/description-notes.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
+  aheadOf,
   eventsRoute,
   instructionsHolding,
   type Launched,
@@ -113,6 +118,7 @@ import {
   readRunnerConfig,
   runnerSandboxApi,
 } from "../../testing/runner-sandbox-fake.js";
+import { added } from "../../testing/task-contents.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
@@ -423,6 +429,7 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       bearer: secrets.env[RUNNER_ENV.BEARER] ?? "",
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       resent: lines.flatMap(resentOf),
     };
@@ -2323,11 +2330,6 @@ it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) =
 });
 
 it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it) => {
-  const clockAdvancing = TestClock.adjust(Duration.seconds(1)).pipe(
-    Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
-    Effect.forever,
-  );
-
   const released = (reachable: boolean) =>
     Effect.gen(function* () {
       const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
@@ -2343,20 +2345,44 @@ it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it
       const [first] = yield* run.launches;
       assert.ok(first !== undefined);
 
-      const answered = numbered(first.firstSequence, [
-        { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+      const answered = (lineId: string) => [
+        { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
         { type: "system", subtype: "init", ...CLAUDE_TOP },
         { type: "result", subtype: "success", is_error: false, ...CLAUDE_TOP },
         { type: RUNNER_EVENT.IDLE },
-      ]);
+      ];
 
-      assert.equal(yield* post(first, answered), 200);
+      const posted = (said: readonly unknown[]) =>
+        Effect.gen(function* () {
+          const events = numbered(run.sequence.next, said);
+          run.sequence.next += events.length;
+          assert.equal(yield* post(first, events), 200);
+          yield* TestClock.adjust(Duration.seconds(1));
+        });
+
+      run.sequence.next = first.firstSequence;
+      yield* posted(answered(sent.lineId));
+      yield* appendSessionEntries(
+        run.userId,
+        run.agent.conversationId,
+        { projectKey: "-workspace-repository", sessionId: SESSION },
+        yield* writtenSessionEntries([{ type: "user", uuid: randomUUID(), parentUuid: null }]),
+      );
+      const next = yield* writtenLine(run.agent, "Now the reminders.");
+      const taken = yield* run.sessions.send(opened.sessionId, next);
+      assert.equal(taken.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* posted(answered(next.lineId));
+      const { taskId } = run.agent;
+      assert.ok(taskId !== null);
+      yield* saveNotes(
+        { userId: run.userId, taskId },
+        [added("Expiry", "Invites expire after a week.")],
+        { actor: DESCRIPTION_ACTOR.DEVELOPER },
+      );
       yield* TestClock.adjust(Duration.seconds(1));
       const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
       const [, ...unopened] = spec.limited(sent.lineId, resetsAt);
-      const limited = numbered(first.firstSequence + answered.length, unopened);
-      run.sequence.next = first.firstSequence + answered.length + limited.length;
-      assert.equal(yield* post(first, limited), 200);
+      yield* posted(unopened);
 
       const latest = Effect.map(latestTurnsOfReached([run.agent.conversationId]), (read) =>
         read.get(run.agent.conversationId),
@@ -2378,7 +2404,7 @@ it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it
       ]);
 
       yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, resetsAt).pipe(
-        Effect.andThen(Effect.raceFirst(kept.run, clockAdvancing)),
+        Effect.andThen(Effect.raceFirst(kept.run, clockMoving)),
         Effect.provide(
           Layer.mergeAll(
             reachable ? reached : reaching("someone-else", run.sessions),
@@ -2392,22 +2418,25 @@ it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it
       return { ...run, post, spec, waiting, latest, logged };
     });
 
-  it.effect("is relaunched, told to pick its work up, and finishes as the same turn", () =>
-    Effect.gen(function* () {
-      const { launches, post, spec, waiting, latest, logged } = yield* released(true);
-      const [, second, ...more] = yield* launches;
-      assert.ok(second !== undefined, logged.join("\n"));
-      assert.deepEqual([more.length, second.texts.length, second.resent], [0, 1, [true]]);
-      assert.match(
-        second.texts[0] ?? "",
-        /your turn was cut short.*carry on from where it stopped/,
-      );
+  it.effect(
+    "is relaunched, told to pick its work up and what its task became since the turn before, and finishes as the same turn",
+    () =>
+      Effect.gen(function* () {
+        const { launches, post, spec, waiting, latest, logged } = yield* released(true);
+        const [, second, ...more] = yield* launches;
+        assert.ok(second !== undefined, logged.join("\n"));
+        assert.deepEqual([more.length, second.texts.length, second.resent], [0, 1, [true]]);
+        assert.match(
+          second.texts[0] ?? "",
+          /your turn was cut short.*carry on from where it stopped/,
+        );
+        assert.match(second.ahead.join("\n"), /Invites expire after a week/);
 
-      const finished = numbered(second.firstSequence, spec.finished(randomUUID()));
-      assert.equal(yield* post(second, finished), 200);
-      const turn = yield* latest;
-      assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
-    }),
+        const finished = numbered(second.firstSequence, spec.finished(randomUUID()));
+        assert.equal(yield* post(second, finished), 200);
+        const turn = yield* latest;
+        assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
+      }),
   );
 
   it.effect("says why where it cannot be relaunched", () =>

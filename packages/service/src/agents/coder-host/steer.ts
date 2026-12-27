@@ -931,6 +931,7 @@ function linelessTurnMessage(conversationId: string, turnId: string): SessionMes
     conversationId,
     message: `${PROMPT_LEAD} your turn was cut short before it ended, and goes on now. ${PICK_UP_WORDS}`,
     lineId: sentLineId(JSON.stringify(["lineless-turn", turnId])),
+    turnId,
   };
 }
 
@@ -988,7 +989,7 @@ const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
         onCap: sent.planCapped,
       });
 
-      if (Result.isSuccess(held) && held.success) return true;
+      if (Result.isSuccess(held) && held.success) return Result.succeed(undefined);
     }
 
     yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
