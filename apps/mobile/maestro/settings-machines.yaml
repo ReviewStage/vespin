@@ -11,10 +11,14 @@ tags: [settings]
 - assertVisible: "build-box"
 - assertVisible: "MacBook Air"
 - takeScreenshot: settings-machines
-- tapOn: "Commands run on.*"
+- tapOn:
+    text: "Dean's MacBook Pro"
+    index: 0
 - waitForAnimationToEnd
 - takeScreenshot: settings-machines-default-menu
-- tapOn: "MacBook Air"
+- tapOn:
+    text: "MacBook Air"
+    index: 0
 - waitForAnimationToEnd
 - assertVisible: "Commands run on, MacBook Air"
 - takeScreenshot: settings-machines-default-picked
