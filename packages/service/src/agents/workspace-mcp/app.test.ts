@@ -5,7 +5,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
+import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   linkSlackInstallation,
@@ -15,7 +17,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, openManagerAgent, startTask } from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -738,6 +740,60 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       assert.match(firstJson(refused).reason, /x and y/u);
       assert.deepEqual([desktop.clicks, desktop.touched], [[], []]);
     }),
+  );
+
+  it.effect(
+    "chat_send reads a lone thread_ts as thread, and refuses it beside thread or another unknown key",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const { userId } = yield* agentWithBearer;
+        const manager = yield* openManagerAgent(userId);
+        const bearer = randomBytes(32).toString("base64url");
+        yield* recordAgentRunnerToken(userId, manager.id, runnerTokenDigest(bearer));
+        const client = yield* connected(fetch, bearer);
+
+        const send = (text: string, place: Readonly<Record<string, string>>) =>
+          Effect.promise(() =>
+            client.callTool({
+              name: AGENT_TOOL.SEND_TO_USER,
+              arguments: { text, intent: "quiet", ...place },
+            }),
+          );
+
+        const chat = Effect.flatMap(memberDb(userId), (db) =>
+          readManagerChatPage(db, manager.id, { limit: 10 }),
+        );
+
+        const topLevel = yield* send("On it.", { thread_ts: "new" });
+        assert.equal(topLevel.isError, false, JSON.stringify(topLevel));
+        const [root] = yield* chat;
+        assert.ok(root);
+        const reply = yield* send("Done.", { thread_ts: root.id });
+        assert.equal(reply.isError, false, JSON.stringify(reply));
+
+        const both = yield* send("Twice.", { thread: "new", thread_ts: root.id });
+        const unknown = yield* send("Odd.", { thread_ts: "new", channel: "C1" });
+        const { tools } = yield* Effect.promise(() => client.listTools());
+        const lines = yield* chat;
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(both.isError, true);
+        assert.match(firstJson(both).reason, /pass thread alone.*leave thread_ts out/u);
+        assert.equal(unknown.isError, true);
+        assert.match(firstJson(unknown).reason, /`chat_send` takes no `channel`/u);
+        assert.deepEqual(
+          new Map(lines.map((line) => [line.text, line.threadRoot])),
+          new Map([
+            ["On it.", null],
+            ["Done.", root.id],
+          ]),
+        );
+
+        const schema = tools.find((tool) => tool.name === AGENT_TOOL.SEND_TO_USER)?.inputSchema;
+        assert.ok(schema?.properties?.thread);
+        assert.equal(schema.properties.thread_ts, undefined);
+      }),
   );
 
   it.effect("send_slack_message with thread_ts is refused by name and posts nothing to Slack", () =>

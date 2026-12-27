@@ -33,7 +33,7 @@ function chatThreadLines(chatThread: string | undefined): readonly string[] {
   return chatThread === undefined
     ? []
     : [
-        `The media stands in thread ${chatThread} of your chat, where your answer is posted too: send anything else about it with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatThread}\`.`,
+        `The media stands in thread ${chatThread} of your chat, where your answer is posted too: send anything else about it with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread\` \`${chatThread}\`.`,
       ];
 }
 

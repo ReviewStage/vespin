@@ -1,8 +1,5 @@
 import type { SetupDestination } from "@repo/features/inbox-wire";
-import {
-  type IntegrationProvider,
-  integrationProviderFromWire,
-} from "@repo/features/integration-wire";
+import { integrationProviderFromWire } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
@@ -36,9 +33,7 @@ interface SetupDestined {
   readonly destination?: SetupDestination | undefined;
 }
 
-export function useSetupSettings(
-  connectionOf: (provider: IntegrationProvider) => string | undefined,
-): (asked: SetupDestined) => (() => void) | undefined {
+export function useSetupSettings(): (asked: SetupDestined) => (() => void) | undefined {
   const router = useRouter();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
   const { chosen, choose } = useChosenWorkspace(workspaces ?? NO_WORKSPACES);
@@ -65,11 +60,7 @@ export function useSetupSettings(
           : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
-        const connection = connectionOf(provider);
-
-        return connection === undefined
-          ? () => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS)
-          : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
+        return () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
       }
 
       const page = drawnOnPhone(key, place.anchor) ? phonePage(link.page) : undefined;
@@ -93,6 +84,6 @@ export function useSetupSettings(
           ),
         );
     },
-    [router, chosen, choose, workspaces, connectionOf],
+    [router, chosen, choose, workspaces],
   );
 }

@@ -123,6 +123,19 @@ const VEIL_ATTRIBUTE = "data-dialog-veil";
 
 export const DIALOG_VEIL = { [VEIL_ATTRIBUTE]: "" } as const;
 
+const DIALOG_ROOM = '[data-slot="dialog-viewport"]';
+
+export function dialogRoomOf(within: Element | null): HTMLElement | null {
+  return within?.closest<HTMLElement>(DIALOG_ROOM) ?? null;
+}
+
+export function isDialogVeil(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    (target.hasAttribute(VEIL_ATTRIBUTE) || target.matches(DIALOG_ROOM))
+  );
+}
+
 export function DialogCard({
   hug = false,
   children,

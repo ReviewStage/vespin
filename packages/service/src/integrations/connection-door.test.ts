@@ -336,6 +336,14 @@ const GOOGLE_ASKS = new Map([
       choices: ["ALLOW_ONCE", "ALLOW_OWNER_ALWAYS", "DENY_ONCE"],
     },
   ],
+  [
+    "create_draft",
+    {
+      message: `Save this **draft**?\n\n<!-- ${"x".repeat(5_000)} -->\n\nPast the part read.`,
+      title: "Allow Vespin to save this draft?",
+      choices: ["ALLOW_ONCE", "DENY_ONCE"],
+    },
+  ],
 ]);
 
 function googleAnswer(params: typeof GoogleParamsSchema.Type) {
@@ -413,6 +421,11 @@ const TOOLS_PAGE = {
       name: "get_thread",
       inputSchema: { type: "object" },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    {
+      name: "create_draft",
+      inputSchema: { type: "object" },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
   ],
 };
@@ -915,6 +928,22 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.equal(calls.length, 2);
         assert.ok(calls.every(declaredElicitation));
       }),
+  );
+
+  it.effect("a long confirmation message is cut before it is read as Markdown", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWith(GMAIL);
+      yield* openRunningTurn(member.admitted.target, []);
+
+      yield* Effect.forkChild(
+        callConnectionTool(member.admitted, GMAIL, "create_draft", {}, "toolu_draft").pipe(
+          Effect.provide(googleServices([])),
+        ),
+      );
+
+      const [ask] = yield* askedOf(member);
+      assert.equal(ask?.ask.description, "Save this draft?");
+    }),
   );
 
   it.effect(
