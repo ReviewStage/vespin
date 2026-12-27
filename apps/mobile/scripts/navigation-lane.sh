@@ -24,7 +24,6 @@ maestro --udid "$udid" test --env "ROUNDS=$rounds" "$APP_DIRECTORY/maestro/rig/n
     echo "error: the navigation flow failed; see $output/navigation.log" >&2
     exit 1
 }
-# The app writes its marks one second after the last one.
 sleep 3
 opens="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data)/Documents/host/busy-account/opens.json"
 [[ -f "$opens" ]] || {
