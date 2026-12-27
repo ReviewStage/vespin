@@ -89,7 +89,7 @@ export function AttachmentDescription({ className, ...props }: React.ComponentPr
       data-slot="attachment-description"
       data-end="ellipsis"
       className={cn(
-        "ui-one-line text-caption text-muted-foreground group-data-[state=error]/attachment:text-danger",
+        "ui-one-line text-caption text-muted-foreground group-data-[state=error]/attachment:whitespace-normal group-data-[state=error]/attachment:text-danger",
         className,
       )}
       {...props}

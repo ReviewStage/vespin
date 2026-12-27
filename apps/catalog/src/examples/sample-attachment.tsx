@@ -10,6 +10,8 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
   DocumentIcon,
+  PICTURE_COMMENT_MARK_PLACE,
+  PictureCommentMark,
   SPINNER_SIZE,
   SpinnerRing,
   UPLOAD_COVER_SIZE,
@@ -24,6 +26,8 @@ export function SampleAttachment({
   detail,
   state = ATTACHMENT_STATE.DONE,
   onOpen,
+  openComments = 0,
+  onOpenComments,
   onRetry,
   onRemove,
   removeDisabled,
@@ -33,6 +37,8 @@ export function SampleAttachment({
   detail?: string | undefined;
   state?: AttachmentState;
   onOpen?: (() => void) | undefined;
+  openComments?: number | undefined;
+  onOpenComments?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
   removeDisabled?: boolean | undefined;
@@ -70,6 +76,11 @@ export function SampleAttachment({
       {onOpen === undefined ? null : (
         <AttachmentTrigger aria-label={`Open ${name}`} onClick={onOpen} />
       )}
+      <PictureCommentMark
+        count={openComments}
+        place={PICTURE_COMMENT_MARK_PLACE.EDGE}
+        onPress={onOpenComments}
+      />
       {onRetry === undefined && onRemove === undefined ? null : (
         <AttachmentActions>
           {onRetry === undefined ? null : (

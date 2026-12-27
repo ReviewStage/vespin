@@ -62,6 +62,26 @@ function AttachmentRow({ busy }: { busy: boolean }): React.JSX.Element {
   );
 }
 
+function CommentedRow(): React.JSX.Element {
+  const [opened, setOpened] = useState<string>();
+
+  return (
+    <>
+      <ul className="catalog-attachments" aria-label="Files with open comments">
+        <SampleAttachment
+          name="commented.png"
+          image={PICTURE}
+          detail="12 kB"
+          onOpen={() => setOpened("commented.png")}
+          openComments={2}
+          onOpenComments={() => setOpened("its comments")}
+        />
+      </ul>
+      <p>{opened === undefined ? "Nothing opened" : `Opened ${opened}`}</p>
+    </>
+  );
+}
+
 function UploadingRow(): React.JSX.Element {
   const [landed, setLanded] = useState(false);
   const state = landed ? ATTACHMENT_STATE.DONE : ATTACHMENT_STATE.UPLOADING;
@@ -125,6 +145,9 @@ function Attachments(): React.JSX.Element {
           <SampleAttachment name="chart.png" state={ATTACHMENT_STATE.ERROR} />
           <SampleAttachment name="full-page.png" state={ATTACHMENT_STATE.ERROR} detail="Not kept" />
         </ul>
+      </CatalogSection>
+      <CatalogSection id="attachment-comments" title="With open comments">
+        <CommentedRow />
       </CatalogSection>
       <CatalogSection id="attachment-uploading" title="Going up">
         <UploadingRow />
