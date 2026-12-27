@@ -99,7 +99,6 @@ import {
 } from "../reconnect.js";
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
-import { codexCanonicalizer } from "./canonical-calls.js";
 import {
   type Approvals,
   denyForMessage,
@@ -109,6 +108,7 @@ import {
   settleAsk,
   takeApproval,
 } from "./approvals.js";
+import { codexCanonicalizer } from "./canonical-calls.js";
 import { handedValue, handsGateway, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,

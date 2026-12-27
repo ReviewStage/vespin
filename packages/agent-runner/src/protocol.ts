@@ -162,6 +162,14 @@ export const GEMINI_TOOL = {
   TOOL: "geminiTool",
 } as const;
 
+export const CURSOR_TASK_ANSWER_KEYS = [
+  "agentId",
+  "isBackground",
+  "durationMs",
+  "resultSuffix",
+  "backgroundReason",
+] as const;
+
 export const CURSOR_TOOL_OF: ReadonlyMap<string, string> = new Map([
   ["shell", CURSOR_TOOL.SHELL],
   ["read", CURSOR_TOOL.READ],

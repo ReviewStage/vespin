@@ -92,7 +92,6 @@ import {
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
-import { claudeCodeCanonicalizer } from "./canonical-calls.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -101,6 +100,7 @@ import {
   openApprovals,
   takeApproval,
 } from "./approvals.js";
+import { claudeCodeCanonicalizer } from "./canonical-calls.js";
 import {
   HARNESS_OPENING,
   type HarnessAdapter,

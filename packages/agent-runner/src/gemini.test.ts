@@ -55,7 +55,7 @@ import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-s
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
-import { makeFakeService, nativeEvents } from "./testing/fake-service.js";
+import { canonicalToolsOf, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 import { RUNNER_SPAN } from "./trace.js";
 
 const BEARER = "runner-bearer-for-tests";
@@ -262,6 +262,10 @@ it.effect.each([
           message: "requestId" in event ? { ...event, requestId: RECORDED.REQUEST_ID } : event,
         })),
         posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
       );
     }),
 );

@@ -166,12 +166,15 @@ describe("a Claude Code call's canonical shape", () => {
     expect(unrecorded?.size).toBe(0);
   });
 
-  it("settles a background subagent with what its notification says, not with its launch", () => {
-    const launched = claudeResult("Async agent launched");
+  it.each([
+    { said: "its status", content: "Working", tool_use_result: { status: "async_launched" } },
+    { said: "its words", content: "Async agent launched", tool_use_result: null },
+  ])("settles a subagent launched in the background, by $said, with its notification", (launch) => {
+    const { content, tool_use_result } = launch;
 
-    const [, launch, ended] = canonicalOf(claudeCodeCanonicalizer(), [
+    const [, launched, ended] = canonicalOf(claudeCodeCanonicalizer(), [
       claudeUse("Agent", { prompt: "Look" }),
-      { ...launched, tool_use_result: { status: "async_launched" } },
+      { ...claudeResult(content), tool_use_result },
       {
         type: "system",
         subtype: "task_notification",
@@ -181,7 +184,7 @@ describe("a Claude Code call's canonical shape", () => {
       },
     ]);
 
-    expect(launch?.size).toBe(0);
+    expect(launched?.size).toBe(0);
     expect(ended?.get(ID)?.output).toBe("Found it");
   });
 });
@@ -402,6 +405,16 @@ describe("a Cursor call's canonical shape", () => {
         tool: CANONICAL_TOOL.SUBAGENT,
         input: { prompt: "Look", description: "Look around", model: "cursor/grok" },
         output: "Found it",
+      },
+    ],
+    [
+      "task",
+      { prompt: "Look", description: "Look around" },
+      { agentId: "a", isBackground: true, conversationSteps: [] },
+      {
+        tool: CANONICAL_TOOL.SUBAGENT,
+        input: { prompt: "Look", description: "Look around" },
+        output: { agentId: "a", isBackground: true },
       },
     ],
     ...["ls", "semSearch", "readLints", "webSearch", "webFetch", "createPlan", "namedLater"].map(

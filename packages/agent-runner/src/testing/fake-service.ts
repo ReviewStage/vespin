@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import type { RunnerHandshake, RunnerProtocolRefusal } from "@repo/wire";
+import { type RunnerHandshake, type RunnerProtocolRefusal, valueFromJsonText } from "@repo/wire";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
-import { CANONICAL_CALLS_KEY } from "@repo/wire/ui-messages";
+import { CANONICAL_CALLS_KEY, canonicalCallsOf } from "@repo/wire/ui-messages";
 import { Deferred, Exit } from "effect";
 import {
   RUNNER_EVENTS_MAX_BYTES,
@@ -26,6 +26,14 @@ export function nativeEvents(events: readonly RunnerEvent[]): readonly RunnerEve
 
     return { ...event, message };
   });
+}
+
+export function canonicalToolsOf(events: readonly RunnerEvent[]): readonly string[] {
+  return events.flatMap(({ message }) =>
+    [...canonicalCallsOf(valueFromJsonText(JSON.stringify(message)) ?? null).values()].map(
+      ({ tool, output }) => (output === undefined ? `${tool} running` : `${tool} answered`),
+    ),
+  );
 }
 
 function mcpAnswer(tools: readonly unknown[], init: RequestInit): Response {

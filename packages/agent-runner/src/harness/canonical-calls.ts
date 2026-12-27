@@ -19,6 +19,7 @@ import {
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_UNRECORDED_TOOL,
   CODEX_TOOL,
+  CURSOR_TASK_ANSWER_KEYS,
   CURSOR_TOOL,
   CURSOR_TOOL_OF,
   GEMINI_TOOL,
@@ -124,6 +125,15 @@ function claudeCodeCall(name: string, input: WireValue): NativeCall {
     : { name: mcp.tool, server: mcp.server, input };
 }
 
+function isAsyncLaunch(call: NativeCall | undefined, message: WireValue, answer: string): boolean {
+  if (call?.name !== CLAUDE_CODE_TOOL.AGENT) return false;
+  const status = wordsAt(message, "tool_use_result", "status");
+
+  return status === undefined
+    ? answer.trimStart().startsWith("Async agent launched")
+    : status === "async_launched";
+}
+
 export function claudeCodeCanonicalizer(): Canonicalizer {
   const open = new Map<string, NativeCall>();
 
@@ -162,9 +172,11 @@ export function claudeCodeCanonicalizer(): Canonicalizer {
 
           if (at(block, "is_error") === true) return settled(callId, undefined);
 
-          if (wordsAt(message, "tool_use_result", "status") === "async_launched") return [];
+          const answer = blocksText(at(block, "content"));
 
-          return settled(callId, blocksText(at(block, "content")));
+          if (isAsyncLaunch(open.get(callId), message, answer)) return [];
+
+          return settled(callId, answer);
         });
       case "system": {
         const callId = wordsAt(message, "tool_use_id");
@@ -331,7 +343,15 @@ function cursorOutput(name: string, value: WireValue | undefined): WireValue | u
       .join("\n");
   }
 
-  return CURSOR_TOOL_OF.get(name) === CURSOR_TOOL.TASK ? wordsAt(value, "resultSuffix") : value;
+  if (CURSOR_TOOL_OF.get(name) !== CURSOR_TOOL.TASK || !isRecord(value)) return value;
+
+  return Object.fromEntries(
+    CURSOR_TASK_ANSWER_KEYS.flatMap((key) => {
+      const answered = value[key];
+
+      return answered === undefined ? [] : [[key, answered] as const];
+    }),
+  );
 }
 
 export function cursorCanonicalizer(): Canonicalizer {

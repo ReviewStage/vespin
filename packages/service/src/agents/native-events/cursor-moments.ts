@@ -1,6 +1,7 @@
 import {
   CURSOR_KEY_REFUSED,
   CURSOR_MODEL_CALL,
+  CURSOR_TASK_ANSWER_KEYS,
   CURSOR_TOOL_OF,
   parseMcpToolName,
   RUNNER_END,
@@ -65,14 +66,6 @@ const RESULT_ERROR = "error";
 const MCP_CALL = "mcp";
 
 const CUSTOM_TOOLS_SERVER = "custom-user-tools";
-
-const TASK_ANSWER_KEYS = [
-  "agentId",
-  "isBackground",
-  "durationMs",
-  "resultSuffix",
-  "backgroundReason",
-] as const;
 
 const UNANSWERED = "Grok Build ended the turn before this call answered.";
 
@@ -203,7 +196,7 @@ function taskAnswer(value: WireValue | undefined): WireValue | undefined {
   if (value === undefined || !isRecord(value)) return value;
 
   return Object.fromEntries(
-    TASK_ANSWER_KEYS.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])),
+    CURSOR_TASK_ANSWER_KEYS.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])),
   );
 }
 
