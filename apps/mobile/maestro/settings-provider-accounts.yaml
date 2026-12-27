@@ -46,7 +46,8 @@ tags: [settings, account]
 - assertVisible: "Cap this plan"
 - assertVisible: "Stop at 80%"
 - takeScreenshot: settings-provider-accounts-usage-cap
-- tapOn: "Increment"
+- tapOn:
+    id: "Increment"
 - assertVisible: "Stop at 85%"
 - tapOn: "Save"
 - waitForAnimationToEnd
