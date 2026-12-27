@@ -98,7 +98,8 @@ function DefaultMachineSection({
 function MachinesPage({ accountId }: { readonly accountId: string }) {
   const acts = useHostActs();
   const router = useRouter();
-  const { listed, hostsStanding, machinesStanding, runsCommands } = useYourMachines(accountId);
+  const { listed, settled, hostsStanding, machinesStanding, runsCommands } =
+    useYourMachines(accountId);
   const settingsFailed = machinesStanding === HELD_STANDING.NEVER_FAILED;
 
   const retryHosts = () =>
@@ -112,7 +113,7 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
     );
 
   const body =
-    listed === undefined ? (
+    listed === undefined || (listed.length === 0 && !settled) ? (
       hostsStanding === HELD_STANDING.NEVER_FAILED ? (
         <EmptyState title={READ_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={retryHosts} />
       ) : (
