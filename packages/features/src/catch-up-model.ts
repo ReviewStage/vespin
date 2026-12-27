@@ -35,7 +35,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
-import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import {
   type ThreadRead,
   threadLineMessage,
@@ -168,6 +168,17 @@ export interface CatchUpChat {
   readonly readThrough: number | null;
 }
 
+function saysNothing({ text, attachments, answers }: ManagerChatLiveMessage): boolean {
+  return text.trim() === "" && attachments.length === 0 && (answers ?? null) === null;
+}
+
+function drawnInChat(message: ManagerChatLiveMessage): boolean {
+  return (
+    message.settlesAsk !== true ||
+    (message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && !saysNothing(message))
+  );
+}
+
 export function catchUpChat(
   { key, thread = [], chatThread }: Pick<InboxItem, "key" | "thread" | "chatThread">,
   listed: ManagerThreadView | undefined,
@@ -179,11 +190,10 @@ export function catchUpChat(
     listed === undefined ? undefined : [listed.root, ...listed.askedEarlier, ...listed.replies];
 
   const known = withThreadReplies(held, threadMessagesOf(read))
-    .filter(
-      (message) => (message.threadRoot ?? message.id) === chatThread && message.settlesAsk !== true,
-    )
+    .filter((message) => (message.threadRoot ?? message.id) === chatThread && drawnInChat(message))
     .toSorted((one, other) => one.seq - other.seq);
 
+  const counted = known.filter((message) => message.settlesAsk !== true).length;
   const own = new Set(thread.flatMap(({ id, clientKey }) => [id, clientKey ?? id]));
   const whole = read !== undefined && read.before === undefined && (read.gaps ?? []).length === 0;
 
@@ -191,7 +201,7 @@ export function catchUpChat(
     ? 0
     : listed === undefined
       ? undefined
-      : Math.max(0, listed.replyCount + 1 - known.length);
+      : Math.max(0, listed.replyCount + 1 - counted);
 
   return {
     messages: known.filter(
