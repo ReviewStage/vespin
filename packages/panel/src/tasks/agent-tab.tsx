@@ -270,6 +270,7 @@ import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
@@ -285,6 +286,7 @@ import {
   ApprovalsProvider,
   heldCallPart,
   looseApprovals,
+  showWaitingCall,
   transcriptCallIds,
   useAgentApprovals,
   useApprovingSend,
@@ -308,6 +310,7 @@ import {
   agentLines,
   agentName,
   agentWorkingSince,
+  type DockedPullRequest,
   dockedPullRequests,
   finishedReplyLead,
   lineSender,
@@ -386,6 +389,7 @@ import {
 import { FallbackQuoteHolder } from "./message-preview-read.js";
 import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
+import { PhoneDock } from "./phone-dock.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
   REPLY_SCOPE,
@@ -430,7 +434,14 @@ import {
   TranscriptWords,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
+import {
+  keptPieces,
+  PIECE_ROWS,
+  pieceHoldsCall,
+  pieceKey,
+  type TurnPiece,
+  turnPieces,
+} from "./turn-pieces.js";
 import {
   NotSentLine,
   UndeliveredLines,
@@ -945,17 +956,13 @@ const TodosDock = memo(function TodosDock({
   );
 });
 
-const PublishedDock = memo(function PublishedDock({
-  published,
-  agentId,
-  taskId,
-  doors,
-}: {
-  published: AgentPullRequestAnswer | undefined;
-  agentId: string;
-  taskId: string | null;
-  doors: PublishedDoors;
-}): ReactNode {
+const NONE_DOCKED: readonly DockedPullRequest[] = [];
+
+function useDockedPullRequests(
+  published: AgentPullRequestAnswer | undefined,
+  agentId: string,
+  taskId: string | null,
+): readonly DockedPullRequest[] {
   const listed = useTaskListRow(useTaskListCollections().taskPullRequests, taskId ?? undefined);
 
   const docked = useMemo(
@@ -965,7 +972,19 @@ const PublishedDock = memo(function PublishedDock({
 
   const drawn = docked.length > 1 || (published !== undefined && published.pullRequest !== null);
 
-  if (!drawn) return null;
+  return drawn ? docked : NONE_DOCKED;
+}
+
+const PublishedDock = memo(function PublishedDock({
+  published,
+  docked,
+  doors,
+}: {
+  published: AgentPullRequestAnswer | undefined;
+  docked: readonly DockedPullRequest[];
+  doors: PublishedDoors;
+}): ReactNode {
+  if (docked.length === 0) return null;
 
   return (
     <div className={`agent-published-dock ${COMPOSER_DOCK_CLASS}`}>
@@ -2211,6 +2230,12 @@ function entryDraws(entry: LogEntry, messageId: string): boolean {
   return holds || (piece.first && drawsMessage(row, messageId) && !heldElsewhere(row, messageId));
 }
 
+function entryHoldsCall({ piece, row }: LogEntry, callId: string): boolean {
+  return piece === undefined
+    ? transcriptCallIds([row.message]).has(callId)
+    : pieceHoldsCall(piece, callId);
+}
+
 function heldElsewhere(row: PlacedRow, messageId: string): boolean {
   return row.arrived.some((line) => line.id === messageId);
 }
@@ -2576,6 +2601,7 @@ function AgentTranscriptView({
   endPress,
   signIn,
   bringIn,
+  showApproval,
   boot,
   starting,
 }: {
@@ -2585,6 +2611,7 @@ function AgentTranscriptView({
   boot?: ReactNode;
   starting?: ReactNode;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
+  showApproval?: RefObject<(() => void) | undefined> | undefined;
   brief?: AgentBrief | undefined;
   lead?: TranscriptLead;
   delegation?: DelegationDoors | undefined;
@@ -2751,6 +2778,17 @@ function AgentTranscriptView({
   useLayoutEffect(() => {
     if (bringIn === undefined) return;
     bringIn.current = bringMessage;
+  });
+
+  useLayoutEffect(() => {
+    if (showApproval === undefined || approvals === undefined) return;
+    showApproval.current = () =>
+      showWaitingCall({
+        asks: approvals.asks,
+        log: log.current,
+        rows: rowsHandle.current,
+        rowOf: (callId) => entries.find((entry) => entryHoldsCall(entry, callId))?.key,
+      });
   });
 
   const readRailLines = useMemo(() => {
@@ -3397,6 +3435,23 @@ function AgentTabView({
   );
 
   const stop = useSteadyDoor(onStop);
+  const phone = usePhoneRoom();
+  const docked = useDockedPullRequests(published, agent.id, agent.taskId);
+  const showApproval = useRef<(() => void) | undefined>(undefined);
+
+  const queueDock = readOnly ? null : (
+    <AgentQueueDock
+      messages={queue.messages}
+      paused={queue.paused}
+      editing={queueEditing.editing}
+      onMove={queueDoors.move}
+      onSteer={steerQueued}
+      onEdit={queueEditing.edit}
+      onCancelEdit={queueEditing.cancelRow}
+      onDelete={queueDoors.remove}
+      onResume={resumeQueue}
+    />
+  );
 
   return (
     <AgentTabFrame ref={tab} label={name} drops>
@@ -3492,6 +3547,7 @@ function AgentTabView({
                                 fromStart={transcript.pages > 0 && !transcript.hasOlder}
                                 overEnd={appsRoom}
                                 bringIn={bringIn}
+                                showApproval={showApproval}
                                 approvals={mode === undefined || readOnly ? undefined : approvals}
                               />
                             </MessageReactionsOn>
@@ -3508,13 +3564,12 @@ function AgentTabView({
       </CallPlaceProvider>
       <AgentTabFoot>
         <TodosDock docked={todosDocked} />
-        <PublishedDock
-          published={published}
-          agentId={agent.id}
-          taskId={agent.taskId}
-          doors={publishedDoors}
-        />
-        <ThreadsDock threads={threads} />
+        {phone ? null : (
+          <>
+            <PublishedDock published={published} docked={docked} doors={publishedDoors} />
+            <ThreadsDock threads={threads} />
+          </>
+        )}
         {agent.taskId === null ? null : (
           <FollowOfferDock taskId={agent.taskId} words={ownWords} readerId={readerId} />
         )}
@@ -3533,18 +3588,29 @@ function AgentTabView({
           <CallPlaceProvider owner={macOwner} route={callRoute}>
             <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
           </CallPlaceProvider>
-          {readOnly ? null : (
-            <AgentQueueDock
-              messages={queue.messages}
-              paused={queue.paused}
-              editing={queueEditing.editing}
-              onMove={queueDoors.move}
-              onSteer={steerQueued}
-              onEdit={queueEditing.edit}
-              onCancelEdit={queueEditing.cancelRow}
-              onDelete={queueDoors.remove}
-              onResume={resumeQueue}
+          {phone ? (
+            <PhoneDock
+              approvals={
+                readOnly
+                  ? undefined
+                  : { waiting: approvals.waiting, onShow: () => showApproval.current?.() }
+              }
+              threads={threads}
+              pullRequests={{ docked, doors: publishedDoors }}
+              queue={
+                readOnly
+                  ? undefined
+                  : {
+                      count: queue.messages.length,
+                      editing:
+                        queueEditing.editing !== undefined ||
+                        queue.messages.some((message) => message.editing === true),
+                      rows: queueDock,
+                    }
+              }
             />
+          ) : (
+            queueDock
           )}
         </AgentPicturesProvider>
         {standing.heldForDevice ? (
