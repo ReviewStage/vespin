@@ -141,12 +141,14 @@ export const WORKSPACE_DELETE_WORDS = {
   LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
   GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
   AGENTS: "Agents still working in it stop.",
+  STAYS: "The GitHub App, the Slack bot, and the Sentry integration stay installed.",
   INSTALLED:
     "The GitHub App, the Slack bot, and the Sentry integration stay installed on GitHub, Slack, and Sentry. Remove them there if you no longer need them.",
 } as const;
 
 export const WORKSPACE_URL_WORDS = {
   LABEL: "Workspace URL",
+  ROW: "URL",
   FIELD: "URL path",
   CHANGE: "Change URL",
   SAVE: "Save",

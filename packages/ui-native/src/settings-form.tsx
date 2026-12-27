@@ -27,7 +27,6 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
-  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowSeparator,
@@ -188,7 +187,7 @@ function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: 
     return (
       <>
         {words}
-        <Spacer modifiers={[layoutPriority(-1)]} />
+        <Spacer />
         {end}
       </>
     );

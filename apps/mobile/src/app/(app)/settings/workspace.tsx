@@ -4,7 +4,7 @@ import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link
 import { LINK_HOME } from "@repo/features/link-home";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { readerFirst } from "@repo/features/member-order";
-import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, IRREVERSIBLE_WORDS, loadingWords } from "@repo/features/words";
 import {
   linearReachable,
   type WorkspaceIntegrations,
@@ -103,10 +103,9 @@ function leaveMessage(workspace: Workspace): string {
 }
 
 const DELETE_MESSAGE = [
-  WORKSPACE_DELETE_WORDS.LINE,
+  IRREVERSIBLE_WORDS,
   WORKSPACE_DELETE_WORDS.GONE,
-  WORKSPACE_DELETE_WORDS.AGENTS,
-  WORKSPACE_DELETE_WORDS.INSTALLED,
+  WORKSPACE_DELETE_WORDS.STAYS,
 ].join(" ");
 
 const OUTSIDE_SERVICES = [
@@ -328,7 +327,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             ) : null}
             {owner ? (
               <PushRow
-                label={WORKSPACE_URL_WORDS.LABEL}
+                label={WORKSPACE_URL_WORDS.ROW}
                 symbol={GLYPH.LINK}
                 detail={
                   workspace.slug === undefined ? undefined : `${LINK_HOME.HOST}/${workspace.slug}`
