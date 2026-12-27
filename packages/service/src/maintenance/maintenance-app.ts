@@ -3,7 +3,6 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
-import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox-put-away.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
@@ -36,8 +35,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
     keepSandboxesUp: keepRunningSandboxesUp,
-    putAwaySandboxes: (now) =>
-      Effect.provideService(putAwayIdleSandboxesOfEachProvider(now), HttpClient.HttpClient, http),
     nudgeQuietTasks: (now, late) =>
       Effect.provideService(nudgeQuietTasks(now, late), HttpClient.HttpClient, http),
   });

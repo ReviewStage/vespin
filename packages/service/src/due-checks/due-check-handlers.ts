@@ -3,6 +3,12 @@ import { chiefOfStaffRoundDueCheck } from "../agents/chief-of-staff-rounds.js";
 import { agentWakeupDueCheck } from "../agents/coder-host/agent-wakeups.js";
 import { bootAskedAgain, bootFailureReported } from "../agents/coder-host/boot.js";
 import { agentBootChecks, turnDeadlineChecks } from "../agents/coder-host/reconcile.js";
+import {
+  SANDBOX_DELETE_CHECK,
+  SANDBOX_IDLE_CHECK,
+  SANDBOX_SAVE_CHECK,
+  SANDBOX_SNAPSHOT_CHECK,
+} from "../agents/coder-host/sandbox-put-away.js";
 import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
 import { HOST_VM_IDLE_CHECK } from "../agents/machine/host-sandbox.js";
 import { unqueuedPullRequestDueCheck } from "../github/unqueued-pull-requests.js";
@@ -33,4 +39,8 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.HOST_VM_IDLE]: HOST_VM_IDLE_CHECK,
   [DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST]: unqueuedPullRequestDueCheck,
   [DUE_CHECK_KIND.CHIEF_OF_STAFF_ROUND]: chiefOfStaffRoundDueCheck,
+  [DUE_CHECK_KIND.SANDBOX_IDLE]: SANDBOX_IDLE_CHECK,
+  [DUE_CHECK_KIND.SANDBOX_SNAPSHOT]: SANDBOX_SNAPSHOT_CHECK,
+  [DUE_CHECK_KIND.SANDBOX_SAVE]: SANDBOX_SAVE_CHECK,
+  [DUE_CHECK_KIND.SANDBOX_DELETE]: SANDBOX_DELETE_CHECK,
 };
