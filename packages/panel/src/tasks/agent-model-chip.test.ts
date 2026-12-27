@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 
+import assert from "node:assert/strict";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  MODEL_PROVIDER,
+  type ModelChoice,
+  type ModelProvider,
+} from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -144,4 +150,98 @@ test("a plan stopped at the member's cap is passed over for the next one that ca
   const menu = openedOn("anthropic/claude-opus-5.6", AGENT_PAYER.CHATGPT_SUBSCRIPTION);
 
   expect(menu.words).toContain("Your Claude plan (Claude Max)");
+});
+
+const listed = (id: string, name: string, provider: ModelProvider, featured = false) => ({
+  id,
+  name,
+  provider,
+  featured,
+  efforts: ["low", "high"],
+});
+
+const CATALOG: readonly CatalogModel[] = [
+  listed("anthropic/claude-opus-5.6", "Claude Opus 5.6", MODEL_PROVIDER.ANTHROPIC, true),
+  listed("anthropic/claude-opus-5.6-fast", "Claude Opus 5.6 Fast", MODEL_PROVIDER.ANTHROPIC),
+  listed("google/gemini-4-neon", "Gemini 4 Neon", MODEL_PROVIDER.GOOGLE, true),
+  listed("google/gemini-4-carbon", "Gemini 4 Carbon", MODEL_PROVIDER.GOOGLE),
+];
+
+function options(label: string): (string | null)[] {
+  return [
+    ...document.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`),
+  ].map((option) => option.textContent);
+}
+
+function openedPicker(): ModelChoice[] {
+  const chosen: ModelChoice[] = [];
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        inShownWorkspace(
+          createElement(AgentModelChip, {
+            model: {
+              choice: { model: "anthropic/claude-opus-5.6", effort: "high" },
+              note: undefined,
+              choose: (choice) => chosen.push(choice),
+            },
+            models: CATALOG,
+            modelsFailed: false,
+            readModels: () => undefined,
+            usage: undefined,
+          }),
+        ),
+      ),
+    ),
+  );
+  act(() => host.querySelector("button")?.click());
+
+  return chosen;
+}
+
+test("the picker opens on the featured models, and a search reveals the rest", () => {
+  const chosen = openedPicker();
+  const field = document.querySelector<HTMLInputElement>('input[role="combobox"]');
+  assert.ok(field !== null);
+
+  expect(options("Model")).toEqual(["Opus 5.6High", "Gemini 4 Neon"]);
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "carbon",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  expect(options("Model")).toEqual(["Gemini 4 Carbon"]);
+
+  act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+
+  expect(chosen).toEqual([expect.objectContaining({ model: "google/gemini-4-carbon" })]);
+});
+
+test("the picker's footer sets the effort and Fast without choosing a model", () => {
+  const chosen = openedPicker();
+  const effort = document.querySelector<HTMLElement>('button[aria-label="Effort"]');
+  const fast = document.querySelector<HTMLElement>('[role="switch"][aria-label="Fast"]');
+  assert.ok(effort !== null && fast !== null);
+
+  act(() => fast.click());
+  expect(chosen).toEqual([{ model: "anthropic/claude-opus-5.6-fast", effort: "high" }]);
+
+  act(() => {
+    effort.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(chosen).toHaveLength(1);
+  expect(options("Effort")).toHaveLength(2);
+
+  act(() => document.querySelector<HTMLElement>('[role="option"][data-index="0"]')?.click());
+  expect(chosen.at(-1)).toEqual({ model: "anthropic/claude-opus-5.6", effort: "low" });
 });

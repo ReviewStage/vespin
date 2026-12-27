@@ -147,7 +147,6 @@ import {
   moreLabel,
   NO_CONTEXT_MENU,
   PAGE_FRAME,
-  POPOVER_ALIGN,
   Reveal,
   RevealChoice,
   SETTINGS_SECTION_FRAME,
@@ -187,7 +186,6 @@ import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Predicate, Result } from "effect";
@@ -1532,50 +1530,30 @@ function ModelPicker({
   onChoose: (choice: ModelChoice) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
 
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
+  const close = () => setOpen(false);
 
   return (
-    <div className="automation-model-picker relative flex min-w-0" ref={root}>
+    <div className="automation-model-picker flex min-w-0">
       <Chip
-        ref={trigger}
         look={CHIP_LOOK.FIELD}
         width={CHIP_WIDTH.MIN_FIELD}
         chevron
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
       >
         <ChipName>Choose a model</ChipName>
       </Chip>
-      {drawn.mounted ? (
-        <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
-          align={POPOVER_ALIGN.END}
-          models={models}
-          failed={modelsFailed}
-          onRetry={readModels}
-          chosen={undefined}
-          onChoose={(choice) => {
-            onChoose(choice);
-            setOpen(false);
-          }}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        />
-      ) : null}
+      <ModelMenu
+        open={open}
+        models={models}
+        failed={modelsFailed}
+        onRetry={readModels}
+        chosen={undefined}
+        onChoose={onChoose}
+        onClose={close}
+      />
     </div>
   );
 }

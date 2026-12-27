@@ -37,7 +37,7 @@ import {
   COMPOSER_LOOK,
   COMPOSER_SEND_TONE,
   FullAccessIcon,
-  type MenuRow,
+  type SelectOption,
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
@@ -85,8 +85,6 @@ export const MODE_GLYPH = {
 
 export const MODE_GROUP = PERMISSION_MODE_WORDS.GROUP;
 
-export const MODE_QUESTION = PERMISSION_MODE_WORDS.QUESTION;
-
 const MODE_APPLIES = PERMISSION_MODE_WORDS.APPLIES;
 
 const MODE_CHANGE_FAILED = PERMISSION_MODE_WORDS.CHANGE_FAILED;
@@ -99,7 +97,6 @@ export interface AgentModeControl {
   readonly mode: AgentPermissionMode;
   readonly modes: readonly AgentPermissionMode[];
   readonly choose: (mode: AgentPermissionMode) => void;
-  readonly applies: string | undefined;
   readonly note: string | undefined;
 }
 
@@ -141,10 +138,7 @@ export function useAgentPermissionMode(input: {
   }, []);
 
   return useMemo(
-    () =>
-      mode === undefined
-        ? undefined
-        : { mode, modes: modesOf(runtime), choose, applies: MODE_APPLIES, note: noted },
+    () => (mode === undefined ? undefined : { mode, modes: modesOf(runtime), choose, note: noted }),
     [mode, runtime, choose, noted],
   );
 }
@@ -170,7 +164,6 @@ export function useNewAgentPermissionMode(input: {
     mode,
     modes: modesOf(runtime),
     choose: input.choose,
-    applies: undefined,
     note: undefined,
   };
 }
@@ -181,16 +174,15 @@ export function modeShown(control: AgentModeControl | undefined): AgentPermissio
     : control.mode;
 }
 
-export function modeMenuRows(control: AgentModeControl): readonly MenuRow[] {
+export function modeOptions(control: AgentModeControl): readonly SelectOption[] {
   return control.modes.map((mode) => {
     const Glyph = MODE_GLYPH[mode];
 
     return {
-      id: mode,
+      value: mode,
       label: PERMISSION_MODE_LABEL[mode],
       icon: <Glyph />,
-      detail: PERMISSION_MODE_HINT[mode],
-      detailUnder: true,
+      description: PERMISSION_MODE_HINT[mode],
     };
   });
 }

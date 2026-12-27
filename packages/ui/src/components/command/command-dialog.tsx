@@ -200,6 +200,7 @@ export interface CommandDialogProps {
   empty?: string | undefined;
   band?: ReactNode;
   foot?: ReactNode;
+  controls?: ReactNode;
   presentation?: CommandPresentation | undefined;
   head?: ReactNode;
   inputRef?: Ref<HTMLInputElement> | undefined;
@@ -220,6 +221,7 @@ export function CommandDialog({
   empty = NO_RESULTS_MATCH,
   band,
   foot,
+  controls,
   presentation = COMMAND_PRESENTATION.DIALOG,
   head,
   inputRef,
@@ -333,6 +335,11 @@ export function CommandDialog({
               ))}
             </ComboboxListBox>
           </Command.List>
+          {controls === undefined ? null : (
+            <div className="flex-none">
+              <OwnKeys>{controls}</OwnKeys>
+            </div>
+          )}
           {foot === undefined ? null : (
             <div className={page ? PAGE_FOOT : FOOT}>{page ? <OwnKeys>{foot}</OwnKeys> : foot}</div>
           )}

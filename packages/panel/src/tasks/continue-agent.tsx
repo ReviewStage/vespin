@@ -15,7 +15,6 @@ import {
   Button,
   ComposerFrame,
   IconButton,
-  POPOVER_ALIGN,
   riseAboveEnd,
   TEXT_TONE,
   Text,
@@ -24,9 +23,8 @@ import {
   useMenu,
 } from "@repo/ui";
 import { useAsyncAction } from "@repo/ui/use-async-action";
-import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useState } from "react";
 import { ACTOR_KIND } from "../actor-model.js";
 import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
@@ -203,9 +201,6 @@ export function RefusalContinue({
   const { busy, note, start } = useContinueStart(agent.id, control, carry);
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
-  const menuId = useId();
-  const root = useRef<HTMLSpanElement>(null);
   const remedy = useRepositoryRemedy();
   const unavailable = useTakeoverUnavailable();
 
@@ -236,8 +231,7 @@ export function RefusalContinue({
 
   return (
     <span
-      ref={root}
-      className="relative inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
+      className="inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
       data-refusal-offer=""
     >
       {choice === undefined ? null : (
@@ -256,7 +250,6 @@ export function RefusalContinue({
             label={CONTINUED_COPY.CHOOSE_MODEL}
             aria-haspopup="dialog"
             aria-expanded={open}
-            aria-controls={open ? menuId : undefined}
             onClick={() => setOpen(!open)}
           />
         </span>
@@ -265,24 +258,16 @@ export function RefusalContinue({
         <TextButton onClick={() => remedy(connect)?.()}>{remedyLabel(connect)}</TextButton>
       )}
       <ContinueNote note={note} />
-      {drawn.mounted ? (
-        <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
-          align={POPOVER_ALIGN.START}
-          models={models}
-          failed={control.modelsFailed}
-          onRetry={control.readModels}
-          chosen={settledChoice(models, choice)}
-          startsNew
-          onChoose={setPicked}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) close();
-          }}
-        />
-      ) : null}
+      <ModelMenu
+        open={open}
+        models={models}
+        failed={control.modelsFailed}
+        onRetry={control.readModels}
+        chosen={settledChoice(models, choice)}
+        startsNew
+        onChoose={setPicked}
+        onClose={close}
+      />
     </span>
   );
 }

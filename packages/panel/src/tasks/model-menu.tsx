@@ -20,6 +20,7 @@ import {
   MODELS_SEARCH_PROMPT,
   type ModelChoiceRead,
   modelSearchRows,
+  type OfferedModel,
   offeredModels,
   readModelChoice,
   speedsOf,
@@ -34,26 +35,26 @@ import {
 import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
-import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
+  BUTTON_VARIANT,
+  Button,
   ErrorState,
-  type FootRow,
   type MenuLastLine,
   type MenuRow,
-  type PopoverAlign,
-  SearchableMenu,
+  Select,
   Spinner,
+  Switch,
 } from "@repo/ui";
+import {
+  ModelSelector,
+  ModelSelectorControl,
+  ModelSelectorFooter,
+  ModelSelectorPayer,
+} from "../ai-elements/model-selector.js";
 import { unreadShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
-import {
-  type AgentModeControl,
-  MODE_GLYPH,
-  MODE_GROUP,
-  MODE_QUESTION,
-  modeMenuRows,
-} from "./agent-approvals.js";
+import { type AgentModeControl, MODE_GROUP, modeOptions } from "./agent-approvals.js";
 import {
   CONTEXT_WORD,
   type ConnectFailure,
@@ -67,17 +68,10 @@ import {
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
+const EFFORT_WORD = "Effort";
+
 const MENU_NOTE = {
   NONE: "No models are offered right now.",
-} as const;
-
-const FOOT_ROW = {
-  EFFORT: "effort",
-  CONTEXT: "context",
-  FAST: "fast",
-  SPEED: "speed",
-  CONNECT: "connect",
-  PERMISSIONS: "permissions",
 } as const;
 
 export function modelRows(
@@ -130,187 +124,26 @@ export function settledChoice(
 }
 
 export function ModelMenu(props: {
-  id: string;
-  align: PopoverAlign;
+  open: boolean;
   models: readonly CatalogModel[] | undefined;
   failed: boolean;
   onRetry: () => void;
   chosen: ModelChoice | undefined;
   onChoose: (next: ModelChoice) => void;
   onClose: () => void;
-  onLeave: (left: EventTarget | null) => void;
   grouped?: boolean | undefined;
   offersFast?: boolean | undefined;
   lastLine?: MenuLastLine | undefined;
   startsNew?: boolean | undefined;
   permissions?: AgentModeControl | undefined;
-  leaving?: boolean | undefined;
-  ref?: ((element: HTMLElement | null) => void) | undefined;
 }): React.JSX.Element {
-  const { models, chosen, onChoose, onClose } = props;
+  const { models, chosen, onChoose, onClose, permissions } = props;
   const remedy = useRepositoryRemedy();
 
   const read =
     models !== undefined && chosen !== undefined
       ? readModelChoice(models, chosen.model)
       : undefined;
-
-  const offered =
-    models !== undefined && read !== undefined
-      ? offeredModels(models).find((each) => each.model.id === read.base)
-      : undefined;
-
-  const efforts =
-    models !== undefined && chosen !== undefined ? effortsOf(models, chosen.model) : [];
-
-  const windows =
-    models !== undefined && chosen !== undefined
-      ? contextWindowsOf(models, chosen.model)
-      : undefined;
-
-  const choiceAt = (modelId: string, wanted: string | undefined): ModelChoice | undefined =>
-    models === undefined
-      ? undefined
-      : choiceAtModel(models, modelId, { effort: wanted, contextWindow: chosen?.contextWindow });
-
-  const effortRow = (choice: ModelChoice): FootRow[] => {
-    if (efforts.every((each) => each === NO_EFFORT)) return [];
-
-    return [
-      {
-        id: FOOT_ROW.EFFORT,
-        label: "Effort",
-        detail: effortLabel(choice.effort),
-        submenu: {
-          label: "Effort",
-          rows: efforts.map((each) => ({
-            id: each,
-            label: effortLabel(each),
-            detail: effortDescription(each),
-            detailUnder: true,
-          })),
-          value: choice.effort,
-          onPick: (picked) => {
-            onClose();
-            onChoose({ ...choice, effort: picked });
-          },
-        },
-      },
-    ];
-  };
-
-  const contextRow = (choice: ModelChoice, offered: readonly CatalogModel[]): FootRow[] => {
-    if (windows === undefined) return [];
-    const standard = windowOf(offered, choice) === CONTEXT_WINDOW.STANDARD;
-
-    return [
-      {
-        id: FOOT_ROW.CONTEXT,
-        label: CONTEXT_WORD,
-        detail: windowLabel(standard ? windows.standardTokens : windows.longTokens),
-        submenu: {
-          label: CONTEXT_WORD,
-          rows: [
-            { id: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
-            { id: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
-          ],
-          value: standard ? CONTEXT_WINDOW.STANDARD : CONTEXT_WINDOW.LONG,
-          note: longWindowNote(windows),
-          onPick: (picked) => {
-            onClose();
-            const window = picked === CONTEXT_WINDOW.STANDARD ? CONTEXT_WINDOW.STANDARD : undefined;
-            onChoose(choiceOn(offered, choice, window));
-          },
-        },
-      },
-    ];
-  };
-
-  const chooseSpeed = (speed: ModelSpeed, effort: string): void => {
-    if (offered === undefined) return;
-    const missing = modelConnectFailure(offered.model);
-
-    if (missing !== undefined) {
-      connect(missing);
-
-      return;
-    }
-
-    const next = choiceAt(choiceModelId(offered, speed), effort);
-
-    if (next !== undefined) onChoose(next);
-  };
-
-  const speedRow = (read: ModelChoiceRead, chosen: ModelChoice): FootRow[] => {
-    if (props.offersFast === false || models === undefined) return [];
-
-    if (offered?.ultrafast !== undefined) {
-      return [
-        {
-          id: FOOT_ROW.SPEED,
-          label: SPEED_LABEL,
-          detail: SPEED_WORD[read.speed],
-          submenu: {
-            label: SPEED_LABEL,
-            rows: speedsOf(offered).map((speed) => ({ id: speed, label: SPEED_WORD[speed] })),
-            value: read.speed,
-            onPick: (picked) => {
-              const speed = speedsOf(offered).find((each) => each === picked);
-
-              if (speed === undefined) return;
-              onClose();
-              chooseSpeed(speed, chosen.effort);
-            },
-          },
-        },
-      ];
-    }
-
-    const fast = read.speed === MODEL_SPEED.FAST;
-
-    return [
-      {
-        id: FOOT_ROW.FAST,
-        label: FAST_WORD,
-        toggle: {
-          on: fast,
-          onToggle: () =>
-            chooseSpeed(fast ? MODEL_SPEED.STANDARD : MODEL_SPEED.FAST, chosen.effort),
-        },
-        disabled: fastRestingNote(read.base, offered, models),
-      },
-    ];
-  };
-
-  const permissionsRow = (): FootRow[] => {
-    const control = props.permissions;
-
-    if (control === undefined) return [];
-    const Glyph = MODE_GLYPH[control.mode];
-
-    return [
-      {
-        id: FOOT_ROW.PERMISSIONS,
-        label: MODE_GROUP,
-        icon: <Glyph />,
-        detail: PERMISSION_MODE_LABEL[control.mode],
-        submenu: {
-          label: MODE_GROUP,
-          heading: MODE_QUESTION,
-          rows: modeMenuRows(control),
-          value: control.mode,
-          note: control.applies,
-          onPick: (picked) => {
-            const mode = control.modes.find((each) => each === picked);
-
-            if (mode === undefined) return;
-            onClose();
-            control.choose(mode);
-          },
-        },
-      },
-    ];
-  };
 
   const unrunnable =
     props.startsNew === true && models !== undefined && chosen !== undefined
@@ -322,43 +155,71 @@ export function ModelMenu(props: {
     remedy(failure)?.();
   };
 
-  const connectRow = (): FootRow[] => {
-    if (unrunnable === undefined) return [];
+  const choiceAt = (modelId: string, wanted: string | undefined): ModelChoice | undefined =>
+    models === undefined
+      ? undefined
+      : choiceAtModel(models, modelId, { effort: wanted, contextWindow: chosen?.contextWindow });
 
-    return [
-      {
-        id: FOOT_ROW.CONNECT,
-        label: remedyLabel(unrunnable) ?? OPEN_SETTINGS_LABEL,
-        icon: <HarnessMark provider={unrunnable.provider} />,
-        onPress: () => connect(unrunnable),
-      },
-    ];
+  const settle = (next: ModelChoice): void => {
+    onClose();
+    onChoose(next);
   };
 
-  const foot: FootRow[] | undefined =
-    chosen === undefined || read === undefined || models === undefined
-      ? props.permissions === undefined
-        ? undefined
-        : permissionsRow()
-      : [
-          ...connectRow(),
-          ...effortRow(chosen),
-          ...contextRow(chosen, models),
-          ...speedRow(read, chosen),
-          ...permissionsRow(),
-        ];
+  const lastLine = unrunnable === undefined ? props.lastLine : { words: unrunnable.text };
+
+  const controls = [
+    unrunnable === undefined ? null : (
+      <Button
+        key="connect"
+        variant={BUTTON_VARIANT.OUTLINE}
+        icon={<HarnessMark provider={unrunnable.provider} />}
+        onClick={() => connect(unrunnable)}
+      >
+        {remedyLabel(unrunnable) ?? OPEN_SETTINGS_LABEL}
+      </Button>
+    ),
+    models === undefined || chosen === undefined ? null : (
+      <EffortControl key="effort" models={models} chosen={chosen} onChoose={settle} />
+    ),
+    models === undefined || chosen === undefined ? null : (
+      <ContextControl key="context" models={models} chosen={chosen} onChoose={settle} />
+    ),
+    models === undefined ||
+    chosen === undefined ||
+    read === undefined ||
+    props.offersFast === false ? null : (
+      <SpeedControl
+        key="speed"
+        models={models}
+        read={read}
+        onSpeed={(offered, speed, closes) => {
+          const missing = modelConnectFailure(offered.model);
+
+          if (missing !== undefined) return connect(missing);
+          const next = choiceAt(choiceModelId(offered, speed), chosen.effort);
+
+          if (next === undefined) return;
+
+          if (closes) onClose();
+          onChoose(next);
+        }}
+      />
+    ),
+    permissions === undefined ? null : (
+      <PermissionsControl key="permissions" control={permissions} onClose={onClose} />
+    ),
+  ];
 
   return (
-    <SearchableMenu
-      search={ROW_SEARCH}
-      replayUnmasked
-      id={props.id}
+    <ModelSelector
+      open={props.open}
+      onClose={onClose}
       label="Model"
       placeholder={MODELS_SEARCH_PROMPT}
-      align={props.align}
+      search={ROW_SEARCH}
       rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
-      note={modelsNote(models, props.failed === true, props.onRetry)}
+      note={modelsNote(models, props.failed, props.onRetry)}
       noMatch={MODELS_NO_MATCH}
       onPick={(base) => {
         const picked = offeredModels(models ?? []).find((each) => each.model.id === base);
@@ -373,16 +234,152 @@ export function ModelMenu(props: {
           chosen?.effort,
         );
 
-        if (next === undefined) return;
-        onClose();
-        onChoose(next);
+        if (next !== undefined) settle(next);
       }}
-      onClose={onClose}
-      onLeave={props.onLeave}
-      foot={foot}
-      lastLine={unrunnable === undefined ? props.lastLine : { words: unrunnable.text }}
-      leaving={props.leaving}
-      ref={props.ref}
-    />
+    >
+      {controls.every((control) => control === null) ? null : (
+        <ModelSelectorFooter>{controls}</ModelSelectorFooter>
+      )}
+      {lastLine === undefined ? null : <ModelSelectorPayer line={lastLine} />}
+    </ModelSelector>
+  );
+}
+
+interface ChoiceControlProps {
+  models: readonly CatalogModel[];
+  chosen: ModelChoice;
+  onChoose: (next: ModelChoice) => void;
+}
+
+function EffortControl({ models, chosen, onChoose }: ChoiceControlProps): React.JSX.Element | null {
+  const efforts = effortsOf(models, chosen.model);
+
+  if (efforts.every((each) => each === NO_EFFORT)) return null;
+
+  return (
+    <ModelSelectorControl label={EFFORT_WORD}>
+      <Select
+        aria-label={EFFORT_WORD}
+        size="sm"
+        value={chosen.effort}
+        options={efforts.map((each) => ({
+          value: each,
+          label: effortLabel(each),
+          description: effortDescription(each),
+        }))}
+        onChange={(effort) => onChoose({ ...chosen, effort })}
+      />
+    </ModelSelectorControl>
+  );
+}
+
+function ContextControl({
+  models,
+  chosen,
+  onChoose,
+}: ChoiceControlProps): React.JSX.Element | null {
+  const windows = contextWindowsOf(models, chosen.model);
+
+  if (windows === undefined) return null;
+
+  return (
+    <ModelSelectorControl label={CONTEXT_WORD}>
+      <Select
+        aria-label={CONTEXT_WORD}
+        size="sm"
+        value={
+          windowOf(models, chosen) === CONTEXT_WINDOW.STANDARD
+            ? CONTEXT_WINDOW.STANDARD
+            : CONTEXT_WINDOW.LONG
+        }
+        options={[
+          { value: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
+          {
+            value: CONTEXT_WINDOW.LONG,
+            label: windowLabel(windows.longTokens),
+            description: longWindowNote(windows),
+          },
+        ]}
+        onChange={(picked) =>
+          onChoose(
+            choiceOn(
+              models,
+              chosen,
+              picked === CONTEXT_WINDOW.STANDARD ? CONTEXT_WINDOW.STANDARD : undefined,
+            ),
+          )
+        }
+      />
+    </ModelSelectorControl>
+  );
+}
+
+function SpeedControl({
+  models,
+  read,
+  onSpeed,
+}: {
+  models: readonly CatalogModel[];
+  read: ModelChoiceRead;
+  onSpeed: (offered: OfferedModel, speed: ModelSpeed, closes: boolean) => void;
+}): React.JSX.Element {
+  const offered = offeredModels(models).find((each) => each.model.id === read.base);
+
+  if (offered?.ultrafast !== undefined) {
+    return (
+      <ModelSelectorControl label={SPEED_LABEL}>
+        <Select
+          aria-label={SPEED_LABEL}
+          size="sm"
+          value={read.speed}
+          options={speedsOf(offered).map((speed) => ({ value: speed, label: SPEED_WORD[speed] }))}
+          onChange={(picked) => {
+            const speed = speedsOf(offered).find((each) => each === picked);
+
+            if (speed !== undefined) onSpeed(offered, speed, true);
+          }}
+        />
+      </ModelSelectorControl>
+    );
+  }
+
+  return (
+    <ModelSelectorControl label={FAST_WORD}>
+      <Switch
+        label={FAST_WORD}
+        checked={read.speed === MODEL_SPEED.FAST}
+        locked={fastRestingNote(read.base, offered, models)}
+        onChange={(fast) => {
+          if (offered !== undefined)
+            onSpeed(offered, fast ? MODEL_SPEED.FAST : MODEL_SPEED.STANDARD, false);
+        }}
+      />
+    </ModelSelectorControl>
+  );
+}
+
+function PermissionsControl({
+  control,
+  onClose,
+}: {
+  control: AgentModeControl;
+  onClose: () => void;
+}): React.JSX.Element {
+  return (
+    <ModelSelectorControl label={MODE_GROUP}>
+      <Select
+        aria-label={MODE_GROUP}
+        size="sm"
+        value={control.mode}
+        options={modeOptions(control)}
+        onChange={(picked) => {
+          const mode = control.modes.find((each) => each === picked);
+
+          if (mode === undefined) return;
+          onClose();
+          control.choose(mode);
+        }}
+      />
+    </ModelSelectorControl>
   );
 }

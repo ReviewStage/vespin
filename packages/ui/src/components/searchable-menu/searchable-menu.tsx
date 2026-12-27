@@ -447,7 +447,7 @@ function FootNote({ words }: { words: React.ReactNode }): React.JSX.Element {
   );
 }
 
-function LastLine({
+export function LastLine({
   line,
   unmasked,
 }: {
