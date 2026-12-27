@@ -19,7 +19,7 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
+import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
@@ -482,4 +482,37 @@ test("an empty section draws only its header at rest, and its drop hint while an
   press(row, "pointerup", 40);
   await settleWindow();
   expect(sections.textContent).not.toContain(DROP_HINT);
+});
+
+test("a phone opens on Home, which lists the Chief of Staff, and its Tasks tab opens the task list", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const tab = (label: string) => {
+    const found = [
+      ...document.querySelectorAll<HTMLElement>('nav[aria-label="Places"] button'),
+    ].find((each) => each.textContent?.trim() === label);
+
+    if (found === undefined) throw new Error(`No ${label} tab.`);
+
+    return found;
+  };
+
+  expect(appWindowAt()).toBe(`/${ACME.slug}`);
+  expect(tab("Home").getAttribute("aria-current")).toBe("page");
+  expect(chiefs.closest("[inert]")).toBeNull();
+
+  await click(tab("Tasks"));
+
+  await vi.waitFor(() =>
+    expect(document.querySelector("main:not([inert]) h1")?.textContent).toBe("Tasks"),
+  );
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(true);
 });

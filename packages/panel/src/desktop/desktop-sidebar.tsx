@@ -61,7 +61,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
+import { DRAFTS_AND_SENT_WORDS, HOME_WORDS } from "../history-titles.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
   endWindowSpan,
@@ -692,7 +692,7 @@ function SidebarColumn({
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
-    tasks.signedIn && !phone,
+    tasks.signedIn,
     tasks.agentsCarried,
   ).agent;
 
@@ -946,7 +946,7 @@ function SidebarColumn({
               />
             ) : null
           }
-          title="Agents"
+          title={HOME_WORDS}
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (

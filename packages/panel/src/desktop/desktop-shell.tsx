@@ -827,8 +827,7 @@ function usePressedWhileBehind(
 }
 
 function KeptPages(): React.JSX.Element {
-  const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards, shell } =
-    useShellPlaces();
+  const { tasks, room, looks, away, sidebar, mentionedAgents, chipCards, shell } = useShellPlaces();
 
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
@@ -856,7 +855,6 @@ function KeptPages(): React.JSX.Element {
               held={handed.managerPages}
               away={phoneAway(room, away)}
               staged={sidebar.staged}
-              phoneStart={phoneAccount}
             />
           </LazyBoundary>
         ) : (
@@ -1250,18 +1248,15 @@ export function ShellPlaces(): React.JSX.Element {
   const marks = useShellMarks();
   const shellRef = useMemo(() => joinRefs(shell, marks.ref), [shell, marks.ref]);
   const inboxOpen = bar.inbox.open;
-  const boardOpen = bar.place === ROUTED_PLACE.BOARD;
 
   const panelToggle = descriptionToggle && room !== SHELL_ROOM.NARROW;
   const panelStrip = panelToggle && tasks.sidePanel.open && !tasks.sidePanel.fullScreen;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== PANE_FLOAT.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
-  const phoneTasks = barShown && boardOpen;
+  const phoneHome = barShown && tasks.atHome;
 
-  const placed = phoneTasks
-    ? { ...sidebar, collapsed: false, overlay: PANE_FLOAT.CLOSED }
-    : sidebar;
+  const placed = phoneHome ? { ...sidebar, collapsed: false, overlay: PANE_FLOAT.CLOSED } : sidebar;
 
   const leaveShellFrame = useCallback(
     (event: React.PointerEvent<HTMLElement>) => leaveFrame(sidebar, event),
@@ -1324,7 +1319,7 @@ export function ShellPlaces(): React.JSX.Element {
           {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
           <main
             className="desktop-main"
-            inert={drawerOver || phoneTasks}
+            inert={drawerOver || phoneHome}
             data-inbox-shown={String(inboxOpen)}
           >
             <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
@@ -1438,24 +1433,21 @@ export function StatePlace(): React.JSX.Element | null {
   return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
 }
 
-export function HomePlace(): React.JSX.Element {
+export function HomePlace(): React.JSX.Element | null {
   const { tasks, room, looks, away } = useShellPlaces();
 
   if (tasks.boundFor !== undefined) {
     return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
   }
 
+  if (room === SHELL_ROOM.NARROW) return null;
+
   return (
     <ChiefOfStaffHomePage tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />
   );
 }
 
-export function BoardRouteLoading(): React.JSX.Element | null {
-  const { tasks, room } = useShellPlaces();
-  const bar = useBarStanding(tasks);
-
-  if (mobileBarShown(room, tasks, bar)) return null;
-
+export function BoardRouteLoading(): React.JSX.Element {
   return (
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
