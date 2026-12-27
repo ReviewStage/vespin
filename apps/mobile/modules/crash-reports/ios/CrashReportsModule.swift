@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import QuartzCore
+import UIKit
 
 private let sharesUsageDataKey = "VespinSharesUsageData"
 
@@ -41,6 +42,46 @@ private final class NextFrame: NSObject {
   }
 }
 
+private struct ViewFrame: Sendable {
+  let name: String
+  let inWindow: CGRect
+
+  @MainActor init(_ view: UIView) {
+    name = String(String(describing: type(of: view)).prefix { $0 != "<" })
+    inWindow = view.convert(view.bounds, to: nil)
+  }
+}
+
+@MainActor
+private func framesAround(_ mark: UIView) -> [ViewFrame] {
+  guard mark.window != nil else { return [] }
+  var frames: [ViewFrame] = []
+  var outer = mark.superview
+
+  while let view = outer {
+    frames.append(ViewFrame(view))
+    outer = view.superview
+  }
+
+  var inner = mark.superview.flatMap { largest(in: $0, besides: mark) }
+
+  while let view = inner {
+    frames.append(ViewFrame(view))
+    inner = view is UIScrollView ? nil : largest(in: view, besides: mark)
+  }
+
+  return frames
+}
+
+@MainActor
+private func largest(in view: UIView, besides mark: UIView) -> UIView? {
+  func area(_ view: UIView) -> CGFloat { view.bounds.width * view.bounds.height }
+
+  return view.subviews
+    .filter { $0 !== mark && area($0) * 2 > area(view) }
+    .max { area($0) < area($1) }
+}
+
 public final class CrashReportsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CrashReports")
@@ -67,6 +108,17 @@ public final class CrashReportsModule: Module {
 
     AsyncFunction("nextFrameShownAt") { (promise: Promise) in
       NextFrame { promise.resolve($0) }.start()
+    }.runOnQueue(.main)
+
+    AsyncFunction("framesAround") { (viewTag: Int) -> [[String: Any]] in
+      guard let mark = self.appContext?.findView(withTag: viewTag, ofType: UIView.self) else { return [] }
+
+      return MainActor.assumeIsolated { framesAround(mark) }.map {
+        [
+          "name": $0.name, "x": $0.inWindow.minX, "y": $0.inWindow.minY,
+          "width": $0.inWindow.width, "height": $0.inWindow.height,
+        ]
+      }
     }.runOnQueue(.main)
   }
 }
