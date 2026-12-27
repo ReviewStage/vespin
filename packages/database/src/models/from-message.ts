@@ -29,6 +29,7 @@ import {
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { messagePart } from "../schemas/message-part.js";
 import { origin, originLink } from "../schemas/origin.js";
 import { messages } from "../schemas/storage.js";
 import { agentReachableBy } from "./workspace-store.js";
@@ -129,10 +130,10 @@ const carriedOrigins = sql`jsonb_array_elements_text(coalesce(${messages.metadat
 
 const takenBeforeCall = (request: typeof TurnRequestSchema.Type): SQL | undefined => {
   const stepsBegun = sql`(
-    select count(*)::int from ${messages} as journal, jsonb_array_elements(journal.parts) as part(value)
+    select count(*)::int from ${messages} as journal inner join ${messagePart} as held on held.message_id = journal.id
     where journal.conversation_id = ${request.conversationId}
       and journal.client_id = ${request.turnId}
-      and part.value->>'type' = ${UI_PART_TYPE.STEP_START}
+      and held.part ->> 'type' = ${UI_PART_TYPE.STEP_START}
   )`;
 
   return and(

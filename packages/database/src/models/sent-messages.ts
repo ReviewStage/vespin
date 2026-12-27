@@ -29,6 +29,7 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
+import { heldParts, textOf } from "./message-parts.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const TranscriptFilePartSchema = Schema.Struct({
@@ -123,13 +124,13 @@ const findSentTranscriptLines = findRows({
       db
         .select({
           id: messages.id,
-          text: sql<string>`coalesce((select string_agg(part ->> 'text', E'\n') from jsonb_array_elements(${messages.parts}) as part where part ->> 'type' = 'text'), '')`,
+          text: textOf(messages),
           sentAt: messages.createdAt,
           agentId: agentTable.id,
           agentTitle: agentTable.title,
           taskId: agentTable.taskId,
           taskName: task.name,
-          fileParts: sql<unknown>`coalesce((select jsonb_agg(jsonb_build_object('name', coalesce(part ->> 'filename', part ->> 'mediaType', ''), 'mediaType', coalesce(part ->> 'mediaType', ''), 'providerMetadata', part -> 'providerMetadata')) from jsonb_array_elements(${messages.parts}) as part where part ->> 'type' = 'file' and part ->> 'mediaType' is not null), '[]'::jsonb)`,
+          fileParts: sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(held.part ->> 'filename', held.part ->> 'mediaType', ''), 'mediaType', coalesce(held.part ->> 'mediaType', ''), 'providerMetadata', held.part -> 'providerMetadata') order by held.place), '[]'::jsonb) from ${heldParts(messages)} and held.part ->> 'type' = 'file' and held.part ->> 'mediaType' is not null)`,
         })
         .from(messages)
         .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))

@@ -139,6 +139,7 @@ import {
   type ManagerChatOutcome,
   writeManagerChatMessage,
 } from "./manager-chat-messages.js";
+import { partsOf } from "./message-parts.js";
 import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { unstartedTurn } from "./turn-standing.js";
@@ -696,7 +697,7 @@ const findMessageByClientId = findRowOption({
       db
         .select({
           id: messages.id,
-          parts: messages.parts,
+          parts: partsOf(messages),
           metadata: messages.metadata,
           finishedAt: messages.finishedAt,
         })
@@ -859,7 +860,7 @@ const findCallLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           role: messages.role,
-          parts: messages.parts,
+          parts: partsOf(messages),
           metadata: messages.metadata,
         })
         .from(messages)
@@ -1812,7 +1813,7 @@ const findAwaitingLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           withdrawn: sql<boolean>`${messages.withdrawnAt} is not null`,
           awaitsTurnId: messages.awaitsTurnId,
         })
@@ -2408,7 +2409,7 @@ const findOpeningLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2436,7 +2437,7 @@ const findSentLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2478,7 +2479,7 @@ const findTurnWaitingLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2514,7 +2515,7 @@ const findUnsentTurnLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2577,7 +2578,7 @@ const findLostLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2650,7 +2651,7 @@ const findCutOffLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
