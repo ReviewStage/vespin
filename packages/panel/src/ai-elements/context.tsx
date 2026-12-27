@@ -11,7 +11,7 @@ import {
 } from "@repo/ui";
 import { createContext, type ReactNode, use, useMemo } from "react";
 
-export interface ContextUsage {
+interface ContextUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cachedInputTokens?: number | undefined;
@@ -88,7 +88,7 @@ export type ContextContentProps = Pick<HoverPopoverContentProps, "label" | "anch
 export function ContextContent({ children, ...props }: ContextContentProps): ReactNode {
   return (
     <HoverPopoverContent side="top" align="end" {...props}>
-      <div className="flex min-h-0 w-popover-regular max-w-full flex-col divide-y divide-border overflow-y-auto overscroll-contain text-caption">
+      <div className="flex min-h-0 w-popover-regular max-w-(--available-width) flex-col divide-y divide-border overflow-y-auto overscroll-contain text-caption">
         {children}
       </div>
     </HoverPopoverContent>
