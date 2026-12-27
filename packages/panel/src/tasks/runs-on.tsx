@@ -29,23 +29,17 @@ import {
   useSecond,
 } from "@repo/ui";
 import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   hashKey,
   type QueryClient,
   queryOptions,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { useAccountKey } from "../account-choices.js";
+import { useAccountPreferencesQuery } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import {
-  accountPreferencesQuery,
-  accountPreferencesRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { type accountPreferencesQuery, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
@@ -212,12 +206,11 @@ interface LastPick {
 }
 
 function useLastPick(): LastPick {
-  const preferencesRead = accountPreferencesQuery(useAccountKey());
-  const preferences = useHeld(preferencesRead);
+  const preferencesRead = useAccountPreferencesQuery();
+  const { held: preferences, retry } = useLiveRead(preferencesRead);
   const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
   const mine = useQuery(windowPickQuery).data;
-  const { mutate: retry } = useMutation(accountPreferencesRetryMutation());
 
   const choose = useCallback(
     (row: string) => {
@@ -235,7 +228,7 @@ function useLastPick(): LastPick {
     choose,
     unread: preferences.standing === HELD_STANDING.NEVER || failed,
     failed,
-    retry: () => retry(),
+    retry,
   };
 }
 
@@ -391,6 +384,7 @@ export function NewTaskRunsOnChip({
           ? RUNS_ON_WORDS.CLOUD
           : offerStateWords(device, book, machineName(device, devices, thisMac))
       }
+      valueReplayMasked={device !== undefined}
       valueIcon={device === undefined ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       iconOnly={narrow}
       rows={runsOnRows(devices, book, thisMac)}
@@ -430,9 +424,7 @@ export function RunsOnPlace({
       <GlyphSlot size={ICON_SIZE.SMALL}>
         {cloud ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       </GlyphSlot>
-      <span>
-        <ReplayWords unmasked={cloud || mac === undefined}>{words}</ReplayWords>
-      </span>
+      <span>{words}</span>
     </Inline>
   );
 }

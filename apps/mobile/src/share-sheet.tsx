@@ -45,6 +45,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
+import { useMemberPictureUrls } from "./member-pictures.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
 import { clearManagerSuggestions, seedManagerSuggestions } from "./share-suggestion.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
@@ -137,11 +138,17 @@ function useKeptDestinations(
 }
 
 function heldChat(state: AppStateSnapshot, place: ShareDestination): ShareChat | undefined {
+  const managerChat =
+    place.kind === SHARE_DESTINATION_KIND.MANAGER
+      ? selectManagerChat(place.id)(state)?.rows
+      : undefined;
+
   const chat: ShareChat | undefined =
     place.kind === SHARE_DESTINATION_KIND.MANAGER
       ? {
           kind: SHARE_CHAT_KIND.MANAGER,
-          messages: selectManagerChat(place.id)(state)?.rows?.messages ?? [],
+          messages: managerChat?.messages ?? [],
+          asks: managerChat?.asks,
         }
       : place.kind === SHARE_DESTINATION_KIND.AGENT
         ? {
@@ -201,13 +208,16 @@ function useSnapshotState(accountId: string) {
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
   const places = placesRead ? destinations : kept;
   const chats = useKeptChats(accountId, places);
+  const pictures = useMemberPictureUrls();
 
   const snapshot = useMemo(
     () =>
       tasks === undefined
         ? undefined
-        : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places, chats)),
-    [accountId, workspaceName, tasks, places, chats],
+        : JSON.stringify(
+            shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places, pictures, chats),
+          ),
+    [accountId, workspaceName, tasks, places, pictures, chats],
   );
 
   return { snapshot, destinations };
@@ -267,6 +277,7 @@ export function useOpenKeptShare(tabInFront: boolean): void {
             prompt: draft.prompt,
             destinations: JSON.stringify(draft.destinations),
             ...pictures,
+            ...(draft.thread === undefined ? undefined : { thread: draft.thread }),
             ...(draft.keys === undefined ? undefined : { keys: JSON.stringify(draft.keys) }),
           },
         });

@@ -23,11 +23,11 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { ACTOR_KIND } from "../actor-model.js";
 import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
 import { ActionMenu } from "../desktop/action-menu.js";
@@ -402,7 +402,7 @@ export function ContinuedComposerNote({
   return (
     <>
       <div className={COMPOSER_ROOM_CLASS}>
-        <ComposerFrame className="continued-composer py-row-inset pr-row-inset pl-list-inset">
+        <ComposerFrame className="continued-composer px-ui-16 py-row-inset">
           <Banner
             look={BANNER_LOOK.ROW}
             glyph={<ArrowRightIcon aria-hidden="true" />}

@@ -1,14 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX_PIN } from "../src/pins.ts";
@@ -33,44 +24,147 @@ function bundledModelsModule(text) {
   ].join("\n");
 }
 
+const USED_TYPES = [
+  "v2/ApprovalsReviewer",
+  "v2/AskForApproval",
+  "v2/ChatgptAuthTokensRefreshResponse",
+  "v2/CodexErrorInfo",
+  "v2/CommandExecutionApprovalDecision",
+  "v2/SandboxMode",
+  "v2/SandboxPolicy",
+  "v2/ThreadGoal",
+  "v2/ThreadGoalStatus",
+  "v2/ThreadStartParams",
+  "v2/TurnStatus",
+  "v2/UserInput",
+];
+
+const USED_METHODS = {
+  ClientRequest: [
+    "initialize",
+    "account/login/start",
+    "skills/extraRoots/set",
+    "thread/start",
+    "thread/resume",
+    "thread/fork",
+    "thread/turns/list",
+    "thread/revert",
+    "thread/compact/start",
+    "thread/goal/get",
+    "thread/goal/set",
+    "thread/goal/clear",
+    "turn/start",
+    "turn/steer",
+    "turn/interrupt",
+  ],
+  ServerNotification: [
+    "thread/goal/updated",
+    "thread/goal/cleared",
+    "turn/started",
+    "turn/completed",
+    "item/started",
+    "item/completed",
+    "item/autoApprovalReview/completed",
+    "serverRequest/resolved",
+  ],
+};
+
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(packageRoot, "src", "codex-protocol");
+const whole = path.join(packageRoot, ".build", "codex-protocol");
 
-function typeScriptFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
-    .map((entry) => path.join(entry.parentPath, entry.name));
-}
+function keepMethods(name, declaration) {
+  const members = new Map(
+    [...declaration.matchAll(/\{ "method": "([^"]+)",[^{}]*\}/gu)].map(([member, method]) => [
+      method,
+      member,
+    ]),
+  );
 
-const scratch = mkdtempSync(path.join(tmpdir(), "codex-protocol-"));
+  const kept = USED_METHODS[name].map((method) => {
+    const member = members.get(method);
 
-try {
-  execFileSync("npx", ["--yes", CODEX_PACKAGE, "app-server", "generate-ts", "--out", scratch], {
-    stdio: "inherit",
+    if (member === undefined) throw new Error(`${name} has no method ${method}`);
+
+    return member;
   });
 
-  for (const file of typeScriptFiles(scratch)) {
-    const text = readFileSync(file, "utf8").replace(/from "(\.\.?\/[^"]*)"/gu, (_, specifier) => {
-      const resolved = path.resolve(path.dirname(file), specifier);
-      const isDirectory = existsSync(resolved) && statSync(resolved).isDirectory();
+  return `export type ${name} =\n  | ${kept.join("\n  | ")};`;
+}
 
-      return `from "${specifier}${isDirectory ? "/index" : ""}.js"`;
-    });
+function readType(module) {
+  const name = path.posix.basename(module);
+  const text = readFileSync(path.join(whole, `${module}.ts`), "utf8");
+  const exported = text.indexOf(`export type ${name} =`);
 
-    writeFileSync(file, text);
+  if (exported === -1) throw new Error(`${module}.ts exports no type ${name}`);
+
+  const declaration =
+    name in USED_METHODS
+      ? keepMethods(name, text.slice(exported))
+      : text.slice(text.search(/^(?:\/\*\*|export type )/mu)).trim();
+
+  const imports = text
+    .matchAll(/^import type \{ (\w+) \} from "([^"]+)";$/gmu)
+    .filter(([, imported]) => new RegExp(`\\b${imported}\\b`, "u").test(declaration))
+    .map(([, , specifier]) => path.posix.join(path.posix.dirname(module), specifier))
+    .toArray();
+
+  return { name, declaration, imports };
+}
+
+function usedTypesModule() {
+  const roots = [...Object.keys(USED_METHODS), ...USED_TYPES];
+  const modules = new Map();
+  const pending = [...roots];
+
+  for (let module = pending.pop(); module !== undefined; module = pending.pop()) {
+    if (modules.has(module)) continue;
+    const read = readType(module);
+    const taken = [...modules].find(([, { name }]) => name === read.name);
+
+    if (taken !== undefined) throw new Error(`${taken[0]} and ${module} are both ${read.name}`);
+    modules.set(module, read);
+    pending.push(...read.imports);
   }
 
-  const models = await fetch(BUNDLED_MODELS_URL);
+  const declarations = [...modules]
+    .sort(([, left], [, right]) => (left.name < right.name ? -1 : 1))
+    .map(([module, { declaration }]) =>
+      roots.includes(module) ? declaration : declaration.replace(/^export type /mu, "type "),
+    );
 
-  if (!models.ok) throw new Error(`${BUNDLED_MODELS_URL} answered ${models.status}`);
-  const modelsText = await models.text();
-
-  if (!(JSON.parse(modelsText).models?.length > 0))
-    throw new Error("the bundled catalog lists no model");
-  writeFileSync(path.join(scratch, "bundled-models.ts"), bundledModelsModule(modelsText));
-  writeFileSync(path.join(scratch, "generated-from.ts"), GENERATED_FROM);
-  rmSync(target, { recursive: true, force: true });
-  execFileSync("cp", ["-R", scratch, target]);
-} finally {
-  rmSync(scratch, { recursive: true, force: true });
+  return `${[
+    "// index.ts -- the Codex protocol types the runner uses, generated by `scripts/generate-codex-protocol.mjs`; name another there.",
+    ...declarations,
+  ].join("\n\n")}\n`;
 }
+
+rmSync(whole, { recursive: true, force: true });
+
+mkdirSync(whole, { recursive: true });
+
+execFileSync("npx", ["--yes", CODEX_PACKAGE, "app-server", "generate-ts", "--out", whole], {
+  stdio: "inherit",
+});
+
+const models = await fetch(BUNDLED_MODELS_URL);
+
+if (!models.ok) throw new Error(`${BUNDLED_MODELS_URL} answered ${models.status}`);
+
+const modelsText = await models.text();
+
+if (!(JSON.parse(modelsText).models?.length > 0))
+  throw new Error("the bundled catalog lists no model");
+
+const committed = {
+  "index.ts": usedTypesModule(),
+  "bundled-models.ts": bundledModelsModule(modelsText),
+  "generated-from.ts": GENERATED_FROM,
+};
+
+rmSync(target, { recursive: true, force: true });
+
+mkdirSync(target);
+
+for (const [file, text] of Object.entries(committed)) writeFileSync(path.join(target, file), text);

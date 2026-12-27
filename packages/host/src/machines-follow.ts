@@ -18,7 +18,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppMachines, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -56,15 +56,15 @@ const keptMachineSchema = Schema.Struct({
   ),
 });
 
-function keptMachines(store: HeldKeptStore): HeldKept<string, readonly MachineLine[]> {
-  return keptHeld(store, {
+function keptMachines(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, readonly MachineLine[]> {
+  return keptAsIs(store, {
     read: "machines",
     version: 1,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema: Schema.Array(keptMachineSchema),
-    keptOf: (machines: readonly MachineLine[]) => machines,
-    rowsOf: (kept): readonly MachineLine[] => kept,
   });
 }
 
@@ -93,7 +93,7 @@ export function heldMachines(
         answers,
       ),
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? NOT_STORED : keptMachines(dependencies.held),
+    kept: keptMachines(dependencies.held),
   });
 }
 

@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -10,10 +8,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { type AgentToolPin, NODE_LINUX_PINS, NODE_MAC_PIN } from "@repo/agent-runner/pins";
+import { keepPinned, packedRelease, sha256 } from "@repo/agent-runner/release-packaging";
 import { cliTarballName } from "@repo/features/cli-release";
-import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { HOST_TARGET, type HostTarget } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Metafile } from "esbuild";
@@ -30,10 +28,6 @@ const NODE_ENGINE = ">=20";
 
 const ROOT_FOLDER = "vespin";
 
-const STAMP = "2026-01-01T00:00:00Z";
-
-const GNU_TAR = process.platform === DEVICE_PLATFORM.DARWIN ? "gtar" : "tar";
-
 const TARGET_NODE: Readonly<Record<HostTarget, AgentToolPin>> = {
   [HOST_TARGET.LINUX_X64]: NODE_LINUX_PINS.x64,
   [HOST_TARGET.LINUX_ARM64]: NODE_LINUX_PINS.arm64,
@@ -46,10 +40,6 @@ const NOTICES = {
   LICENSE: join(REPOSITORY, "LICENSE"),
   NOTICE: join(REPOSITORY, "NOTICE"),
 } as const;
-
-function sha256(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 function version(): string {
   // SAFETY: this is the workspace's own package.json, which carries the version the release is tagged with.
@@ -149,32 +139,6 @@ function stageNpm(release: string, bundle: string, notices: string): void {
   process.stdout.write(`${NPM_NAME}@${release} staged in ${NPM}\n`);
 }
 
-async function pinnedArchive(pin: AgentToolPin): Promise<Uint8Array> {
-  const response = await fetch(pin.ARCHIVE);
-
-  if (!response.ok) throw new Error(`${pin.ARCHIVE} answered ${response.status}`);
-  const archive = new Uint8Array(await response.arrayBuffer());
-
-  if (archive.length !== pin.BYTES || sha256(archive) !== pin.SHA256) {
-    throw new Error(`${pin.ARCHIVE} is not the pinned build`);
-  }
-
-  return archive;
-}
-
-async function keepPinned(pin: AgentToolPin, folder: string, scratch: string): Promise<void> {
-  const saved = join(scratch, `${pin.NAME}.tgz`);
-  writeFileSync(saved, await pinnedArchive(pin));
-  const members = pin.MEMBERS.map((member) => `${pin.ROOT}/${member}`);
-  execFileSync("tar", ["-xzf", saved, "-C", scratch, ...members]);
-
-  for (const member of pin.MEMBERS) {
-    mkdirSync(dirname(join(folder, member)), { recursive: true });
-    copyFileSync(join(scratch, pin.ROOT, member), join(folder, member));
-    chmodSync(join(folder, member), 0o755);
-  }
-}
-
 async function packageTarball(
   release: string,
   target: HostTarget,
@@ -197,21 +161,7 @@ async function packageTarball(
 
   const name = cliTarballName(release, target);
   const tarball = join(RELEASE, name);
-  execFileSync(GNU_TAR, [
-    "--create",
-    "--gzip",
-    "--file",
-    tarball,
-    "--directory",
-    staging,
-    "--owner=0",
-    "--group=0",
-    "--numeric-owner",
-    "--mode=go-w,a-s",
-    "--sort=name",
-    `--mtime=${STAMP}`,
-    ROOT_FOLDER,
-  ]);
+  packedRelease(staging, tarball, ROOT_FOLDER);
   rmSync(staging, { recursive: true, force: true });
   const digest = sha256(readFileSync(tarball));
   writeFileSync(`${tarball}.sha256`, `${digest}  ${name}\n`);

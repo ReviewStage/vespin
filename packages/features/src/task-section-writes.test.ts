@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
-import { TASK_SECTION_BOUNDS, TASK_SECTION_WRITE, type TaskSections } from "./task-section-wire.js";
+import { describe, expect, it } from "vitest";
+import {
+  TASK_SECTION_BOUNDS,
+  TASK_SECTION_ICON_KIND,
+  TASK_SECTION_WRITE,
+  type TaskSections,
+} from "./task-section-wire.js";
 import { applySectionWrite } from "./task-section-writes.js";
 
 const WORKSPACE = "00000000-0000-4000-8000-000000000001";
@@ -34,5 +39,18 @@ describe("applySectionWrite", () => {
       full.sections.length,
     );
     assert.equal(applySectionWrite(full, create(uuid(1)), 1), full);
+  });
+  it("keeps a section's icon on an edit that names none, and clears it on one that names null", () => {
+    const icon = { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "🚀" };
+    const section = { id: uuid(1), workspaceId: WORKSPACE, title: "Later", createdAt: 0 };
+    const state = { ...holding(0), sections: [{ ...section, icon }] };
+    const edit = { kind: TASK_SECTION_WRITE.EDIT, id: section.id, title: "Renamed" };
+
+    expect(applySectionWrite(state, edit, 1).sections).toEqual([
+      { ...section, title: "Renamed", icon },
+    ]);
+    expect(applySectionWrite(state, { ...edit, icon: null }, 1).sections).toEqual([
+      { ...section, title: "Renamed" },
+    ]);
   });
 });

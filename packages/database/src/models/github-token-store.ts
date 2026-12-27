@@ -4,6 +4,8 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { account } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -11,26 +13,13 @@ import { forgetRepositoryReads } from "./github-repository-reads.js";
 import type { SealedGitHubToken } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
+const GITHUB_APP_SCOPE = "";
+
 const StatusSchema = Schema.Literals(Object.values(GITHUB_TOKEN_STATUS));
 
-const RowSchema = Schema.Struct({
-  keyVersion: Schema.Int,
-  sealedDataKey: Schema.String,
-  sealedToken: Schema.String,
-  hint: Schema.String,
-  githubUserId: Schema.String,
-  githubLogin: Schema.String,
-  expiresAt: Schema.NullOr(InstantColumnSchema),
-  status: StatusSchema,
-  statusAt: InstantColumnSchema,
-  createdAt: InstantColumnSchema,
-});
+export type GitHubTokenRow = RowOf<typeof findRow>;
 
-export type GitHubTokenRow = typeof RowSchema.Type;
-
-const OwnedRowSchema = Schema.Struct({ userId: Schema.String, ...RowSchema.fields });
-
-export type OwnedGitHubTokenRow = typeof OwnedRowSchema.Type;
+export type OwnedGitHubTokenRow = RowOf<typeof findEveryRow>;
 
 export interface GitHubTokenFacts {
   readonly hint: string;
@@ -52,9 +41,8 @@ const ROW_COLUMNS = {
   createdAt: githubPersonalToken.createdAt,
 } as const;
 
-const findRow = SqlSchema.findOneOption({
+const findRow = findRowOption({
   Request: Schema.String,
-  Result: RowSchema,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -65,9 +53,8 @@ const findRow = SqlSchema.findOneOption({
     ),
 });
 
-const findEveryRow = SqlSchema.findAll({
+const findEveryRow = findRows({
   Request: Schema.Void,
-  Result: OwnedRowSchema,
   execute: () =>
     Database.use((db) =>
       db
@@ -179,37 +166,158 @@ const rewrapRow = SqlSchema.findAll({
     ),
 });
 
-export function readGitHubTokenRow(userId: string): TaskStoreEffect<GitHubTokenRow | undefined> {
-  return Effect.map(findRow(userId), Option.getOrUndefined);
+const AccountTokenRowSchema = Schema.Struct({
+  id: Schema.String,
+  accessToken: Schema.NullOr(Schema.String),
+  refreshToken: Schema.NullOr(Schema.String),
+  accessTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
+  refreshTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
+});
+
+export type AccountTokenRow = typeof AccountTokenRowSchema.Type;
+
+export const lockGithubAccount = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: AccountTokenRowSchema,
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: account.id,
+          accessToken: account.accessToken,
+          refreshToken: account.refreshToken,
+          accessTokenExpiresAt: account.accessTokenExpiresAt,
+          refreshTokenExpiresAt: account.refreshTokenExpiresAt,
+        })
+        .from(account)
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
+        .orderBy(desc(account.updatedAt))
+        .limit(1)
+        .for("update"),
+    ),
+});
+
+const SealedTokensSchema = Schema.Struct({
+  id: Schema.String,
+  accessToken: Schema.String,
+  refreshToken: Schema.String,
+  accessTokenExpiresAt: Schema.Date,
+  refreshTokenExpiresAt: Schema.Date,
+  updatedAt: Schema.Date,
+});
+
+export const writeSealedTokens = SqlSchema.void({
+  Request: SealedTokensSchema,
+  execute: (sealed) =>
+    Database.use((db) =>
+      db
+        .update(account)
+        .set({
+          accessToken: sealed.accessToken,
+          refreshToken: sealed.refreshToken,
+          accessTokenExpiresAt: sealed.accessTokenExpiresAt,
+          refreshTokenExpiresAt: sealed.refreshTokenExpiresAt,
+          updatedAt: sealed.updatedAt,
+        })
+        .where(eq(account.id, sealed.id)),
+    ),
+});
+
+const GithubHolderSchema = Schema.Struct({ id: Schema.String, userId: Schema.String });
+
+export const lockGithubHolders = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: GithubHolderSchema,
+  execute: (githubUserId) =>
+    Database.use((db) =>
+      db
+        .select({ id: account.id, userId: account.userId })
+        .from(account)
+        .where(
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
+        )
+        .orderBy(desc(account.updatedAt))
+        .for("update"),
+    ),
+});
+
+export const insertGithubAccount = SqlSchema.void({
+  Request: Schema.Struct({
+    ...SealedTokensSchema.fields,
+    userId: Schema.String,
+    githubUserId: Schema.String,
+  }),
+  execute: (row) =>
+    Database.use((db) =>
+      db.insert(account).values({
+        id: row.id,
+        accountId: row.githubUserId,
+        providerId: SOCIAL_PROVIDER.GITHUB,
+        userId: row.userId,
+        accessToken: row.accessToken,
+        refreshToken: row.refreshToken,
+        accessTokenExpiresAt: row.accessTokenExpiresAt,
+        refreshTokenExpiresAt: row.refreshTokenExpiresAt,
+        scope: GITHUB_APP_SCOPE,
+        createdAt: row.updatedAt,
+        updatedAt: row.updatedAt,
+      }),
+    ),
+});
+
+export const clearGithubTokensOf = SqlSchema.void({
+  Request: Schema.Struct({ githubUserId: Schema.String, updatedAt: Schema.Date }),
+  execute: ({ githubUserId, updatedAt }) =>
+    Database.use((db) =>
+      db
+        .update(account)
+        .set({
+          accessToken: null,
+          refreshToken: null,
+          idToken: null,
+          accessTokenExpiresAt: null,
+          refreshTokenExpiresAt: null,
+          updatedAt,
+        })
+        .where(
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
+        ),
+    ),
+});
+
+export function readGitHubTokenRow(
+  db: MemberDatabase,
+): TaskStoreEffect<GitHubTokenRow | undefined> {
+  return Effect.map(findRow(db.userId), Option.getOrUndefined);
 }
 
-export function linkedGitHubUserIds(userId: string): TaskStoreEffect<readonly string[]> {
-  return Effect.map(findLinkedGitHubIds(userId), (rows) => rows.map((row) => row.githubUserId));
+export function linkedGitHubUserIds(db: MemberDatabase): TaskStoreEffect<readonly string[]> {
+  return Effect.map(findLinkedGitHubIds(db.userId), (rows) => rows.map((row) => row.githubUserId));
 }
 
 export function saveGitHubToken(
-  userId: string,
+  db: MemberDatabase,
   sealed: SealedGitHubToken,
   facts: GitHubTokenFacts,
   now: Date,
 ): TaskStoreEffect<void> {
   return Effect.andThen(
-    upsertRow({ userId, ...sealed, ...facts, now }),
-    forgetRepositoryReads(userId),
+    upsertRow({ userId: db.userId, ...sealed, ...facts, now }),
+    forgetRepositoryReads(db),
   );
 }
 
-export function removeGitHubToken(userId: string): TaskStoreEffect<void> {
-  return Effect.andThen(deleteRow(userId), forgetRepositoryReads(userId));
+export function removeGitHubToken(db: MemberDatabase): TaskStoreEffect<void> {
+  return Effect.andThen(deleteRow(db.userId), forgetRepositoryReads(db));
 }
 
 export function setGitHubTokenStatus(
-  userId: string,
+  db: MemberDatabase,
   sealedToken: string,
   status: GitHubTokenStatus,
   now: Date,
 ): TaskStoreEffect<void> {
-  return updateStatus({ userId, sealedToken, status, now });
+  return updateStatus({ userId: db.userId, sealedToken, status, now });
 }
 
 export function listEveryGitHubTokenRow(): TaskStoreEffect<readonly OwnedGitHubTokenRow[]> {

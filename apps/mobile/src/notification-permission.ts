@@ -20,7 +20,6 @@ export const NOTIFICATION_WORDS = {
   OFF: "Notifications are off",
   TURN_ON: "Turn on notifications",
   OPEN_SETTINGS: "Open iOS Settings",
-  NOT_NOW: "Not now",
 } as const;
 
 export const NOTIFICATION_STANDING = {
@@ -40,6 +39,15 @@ function standingOf(answer: NotificationPermissionsStatus): NotificationStanding
   if (!answer.canAskAgain) return NOTIFICATION_STANDING.REFUSED;
 
   return NOTIFICATION_STANDING.UNASKED;
+}
+
+function askForNotifications(): void {
+  requestPermissionsAsync().then(
+    () => {
+      answered.tell();
+    },
+    (cause: unknown) => console.error("The notification permission was not asked.", cause),
+  );
 }
 
 type UseNotificationPermissionResult = {
@@ -78,13 +86,17 @@ export function useNotificationPermission(): UseNotificationPermissionResult {
       return;
     }
 
-    requestPermissionsAsync().then(
-      () => {
-        answered.tell();
-      },
-      (cause: unknown) => console.error("The notification permission was not asked.", cause),
-    );
+    askForNotifications();
   };
 
   return { standing, allow };
+}
+
+export function useNotificationPrompt(asks: boolean): void {
+  const { standing } = useNotificationPermission();
+  const unasked = asks && standing === NOTIFICATION_STANDING.UNASKED;
+
+  useEffect(() => {
+    if (unasked) askForNotifications();
+  }, [unasked]);
 }

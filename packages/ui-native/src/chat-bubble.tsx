@@ -53,6 +53,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: GLYPH_GAP.REGULAR,
   },
+  oneLine: { flexWrap: "nowrap", alignSelf: "stretch" },
+  sender: { flexShrink: 1 },
+  subjectSender: { flexShrink: 0 },
   stackedHead: { flexDirection: "column", alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "600" },
   time: { fontSize: ROLE_SIZE.TIME },
@@ -92,6 +95,7 @@ export function BubbleHead({
   address,
   stamp,
   via,
+  subject,
   onOpenLink,
 }: {
   readonly face: ReactNode;
@@ -99,6 +103,7 @@ export function BubbleHead({
   readonly address: string | undefined;
   readonly stamp: string | undefined;
   readonly via?: WriteVia | undefined;
+  readonly subject?: ReactNode | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
   const colors = useColors();
@@ -107,24 +112,33 @@ export function BubbleHead({
   if (name === undefined && stamp === undefined && via === undefined) return null;
 
   return (
-    <View style={[styles.head, stacked && name !== undefined ? styles.stackedHead : null]}>
+    <View
+      style={[
+        styles.head,
+        stacked && name !== undefined ? styles.stackedHead : null,
+        subject === undefined || stacked ? null : styles.oneLine,
+      ]}
+    >
       {name === undefined ? null : (
         <SenderPress name={name} address={address} onOpenLink={onOpenLink} heard={false}>
           {face}
         </SenderPress>
       )}
       {name === undefined ? null : (
-        <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
-          <Text
-            accessibilityRole="header"
-            numberOfLines={stacked ? undefined : 1}
-            style={[styles.name, { fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT }]}
-          >
-            {name}
-          </Text>
-        </SenderPress>
+        <View style={subject === undefined || stacked ? styles.sender : styles.subjectSender}>
+          <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={stacked ? undefined : 1}
+              style={[styles.name, { fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT }]}
+            >
+              {name}
+            </Text>
+          </SenderPress>
+        </View>
       )}
       {via === undefined ? null : <NativeViaMark via={via} />}
+      {subject}
       {stamp === undefined ? null : (
         <Text numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
           {stamp}

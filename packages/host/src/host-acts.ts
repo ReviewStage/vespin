@@ -1,5 +1,5 @@
 import type { FailureFacts } from "@repo/features/failure-facts";
-import { carried, GATEWAY_EVENT } from "@repo/gateway";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import type { ACT, DeclaredHandler } from "@repo/sync";
 import { Context, Data, type Effect, type Scope } from "effect";
 import type { AppState } from "./app-state.js";
@@ -63,5 +63,5 @@ export function liveTold(
   follow: AnyLiveFollowDeclaration,
   slice: AnyLiveFollowDeclaration["slice"] = follow.slice,
 ): (held: AppState[AnyLiveFollowDeclaration["slice"]]) => void {
-  return (held) => emit(GATEWAY_EVENT.LIVE_READ_CHANGED, carried({ read: slice, held }));
+  return (held) => emit(GATEWAY_EVENT.LIVE_READ_CHANGED, { read: slice, held });
 }

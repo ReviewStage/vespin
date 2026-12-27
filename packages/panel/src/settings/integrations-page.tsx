@@ -7,6 +7,7 @@ import {
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
+import { integrationFound } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
@@ -20,10 +21,9 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { isRepositorySubPage, type SettingsSubPage } from "@repo/settings/settings-views";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
-  commandKeyshortcuts,
   GAP,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -40,11 +40,16 @@ import {
   Text,
   TextButton,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { ShownWorkspaceProvider } from "../current-workspace.js";
 import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
-import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
+import {
+  type IntegrationStatuses,
+  IntegrationStatusesProvider,
+  useIntegrationStatuses,
+} from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
@@ -53,6 +58,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { useConnectedSlacks, YourSlackSection } from "./your-slack-section.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -105,10 +111,10 @@ function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Elem
         id={FILTER_INPUT_ID}
         label={FILTER_PLACEHOLDER}
         placeholder={FILTER_PLACEHOLDER}
-        keyShortcuts={commandKeyshortcuts(APP_COMMAND.FIND)}
+        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
         value={query}
         onChange={onQueryChange}
-        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} />}
+        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
         onClear={() => onQueryChange("")}
         onEscape={() => {
           if (query.length > 0) onQueryChange("");
@@ -124,9 +130,9 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
   useAnnounceShown(ANNOUNCE.POLITE, words);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <SettingsEmpty>{words}</SettingsEmpty>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -138,6 +144,7 @@ function IntegrationRows({
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
+  const connectedSlacks = useConnectedSlacks();
 
   const { reads, retry } = useIntegrationToolReads(
     namedServers({
@@ -178,6 +185,9 @@ function IntegrationRows({
   const foundProviders = new Set(searchServers(rows, query).map((row) => row.provider));
   const found = providerGroups(rows.filter((row) => foundProviders.has(row.provider)));
 
+  const yourSlackShown =
+    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+
   return (
     <Stack gap={GAP.PAGE}>
       {statuses.readFailed ? (
@@ -190,8 +200,13 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 ? <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty> : null}
-      {rows.length > 0 && found.length === 0 ? <NoMatchNote query={query} /> : null}
+      {rows.length === 0 && !yourSlackShown ? (
+        <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
+      ) : null}
+      {rows.length > 0 && found.length === 0 && !yourSlackShown ? (
+        <NoMatchNote query={query} />
+      ) : null}
+      {yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null}
       {found.map((group) => (
         <SettingsSection
           key={group.heading ?? "unread"}
@@ -344,8 +359,15 @@ export function IntegrationsSection({
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;
 
-  if (sub !== undefined && !isRepositorySubPage(sub))
-    return <IntegrationProviderPage provider={sub} />;
-
-  return <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />;
+  return (
+    <ShownWorkspaceProvider value={workspace?.id}>
+      <IntegrationStatusesProvider>
+        {sub !== undefined && !isRepositorySubPage(sub) ? (
+          <IntegrationProviderPage provider={sub} />
+        ) : (
+          <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />
+        )}
+      </IntegrationStatusesProvider>
+    </ShownWorkspaceProvider>
+  );
 }

@@ -11,14 +11,11 @@ import {
   Stack,
   Text,
 } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { copyThroughShell } from "../../copy-feedback.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminCatalogQuery, useAdminSignOut } from "../admin-queries.js";
-import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
-import { AdminPage } from "../chrome/page-header.js";
-import { PageSkeleton } from "../chrome/page-skeleton.js";
+import { adminCatalogQuery, useAdminRead } from "../admin-queries.js";
+import type { AdminScreenShell } from "../admin-read-view.js";
+import { AdminReadPage } from "../chrome/admin-read-page.js";
 
 const CATALOG_NOTE = "This deploy";
 
@@ -34,36 +31,22 @@ export function CatalogPage({
   title: string;
   sections: (catalog: AdminCatalog | undefined) => React.JSX.Element;
 }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
-  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate?.() });
-  const withdraw = useAdminSignOut(onSignOut);
-  const signOut = () => withdraw.mutate();
+  const { read, gate } = useAdminRead(adminCatalogQuery);
 
-  return adminReadView({
-    read,
-    gate,
-    email: account?.email,
-    onSignOut: signOut,
-    failure: CATALOG_ERROR,
-    loading: () =>
-      frame(
-        <PageSkeleton title={title} note={CATALOG_NOTE} controls={null}>
-          {sections(undefined)}
-        </PageSkeleton>,
-      ),
-    failed: (error) =>
-      frame(
-        <AdminPage title={title} note={CATALOG_NOTE} controls={null}>
-          {error}
-        </AdminPage>,
-      ),
-    ready: (catalog, refreshed) =>
-      frame(
-        <AdminPage title={title} note={CATALOG_NOTE} controls={null}>
-          {refreshed(sections(catalog))}
-        </AdminPage>,
-      ),
-  });
+  return (
+    <AdminReadPage
+      read={read}
+      gate={gate}
+      failure={CATALOG_ERROR}
+      title={title}
+      note={CATALOG_NOTE}
+      controls={null}
+      account={account}
+      onSignOut={onSignOut}
+      frame={frame}
+      sections={sections}
+    />
+  );
 }
 
 interface CatalogDetailBlock {

@@ -1,27 +1,35 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import {
   PULL_REQUEST_CHAPTERS_FAILURE,
   PULL_REQUEST_CHAPTERS_STATUS,
   type PullRequestChaptersFailure,
 } from "../pull-request-chapters-vocabulary.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
-import { InstantColumnSchema } from "./columns.js";
+import { reachesWorkspace } from "./workspace-store.js";
 
 export const CHAPTER_GENERATION_STALE_MS = 5 * 60_000;
 
 export const CHAPTER_CLAIM_OUTCOME = {
   CLAIMED: "claimed",
   BUSY: "busy",
+  NOT_REACHED: "not-reached",
 } as const;
 
-export type ChapterClaim = typeof ClaimRowSchema.Type;
+export type ChapterClaim = RowOf<typeof upsertClaim>;
 
 export type ChapterClaimAnswer =
   | { readonly outcome: typeof CHAPTER_CLAIM_OUTCOME.CLAIMED; readonly claim: ChapterClaim }
-  | { readonly outcome: typeof CHAPTER_CLAIM_OUTCOME.BUSY };
+  | {
+      readonly outcome:
+        | typeof CHAPTER_CLAIM_OUTCOME.BUSY
+        | typeof CHAPTER_CLAIM_OUTCOME.NOT_REACHED;
+    };
 
 export interface ChapterGenerationRequest {
   readonly organizationId: string;
@@ -29,31 +37,16 @@ export interface ChapterGenerationRequest {
   readonly pullRequestNumber: number;
   readonly baseSha: string;
   readonly headSha: string;
-  readonly requestedBy: string;
   readonly now: Date;
 }
 
 export type PullRequestChaptersEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const ChaptersRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  repository: Schema.String,
-  pullRequestNumber: Schema.Number,
-  baseSha: Schema.String,
-  headSha: Schema.String,
-  status: Schema.Literals(Object.values(PULL_REQUEST_CHAPTERS_STATUS)),
-  failureKind: Schema.NullOr(Schema.Literals(Object.values(PULL_REQUEST_CHAPTERS_FAILURE))),
-  model: Schema.NullOr(Schema.String),
+const CHAPTERS_ROW_DECODERS = {
   chapters: Schema.Unknown,
-  requestedBy: Schema.NullOr(Schema.String),
-  startedAt: InstantColumnSchema,
-  finishedAt: Schema.NullOr(InstantColumnSchema),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
+};
 
-export type PullRequestChapters = typeof ChaptersRowSchema.Type;
+export type PullRequestChapters = RowOf<typeof findLatest>;
 
 const CHAPTERS_COLUMNS = {
   id: pullRequestChapters.id,
@@ -73,39 +66,35 @@ const CHAPTERS_COLUMNS = {
   updatedAt: pullRequestChapters.updatedAt,
 };
 
-const ClaimRowSchema = Schema.Struct({ id: Schema.String, claim: Schema.String });
-
 export const NEWEST_CLAIM = [
   desc(pullRequestChapters.startedAt),
   desc(pullRequestChapters.createdAt),
   desc(pullRequestChapters.id),
 ] as const;
 
-const findLatest = SqlSchema.findOneOption({
+const findLatest = findRowOption({
   Request: Schema.Struct({
+    db: MemberDatabaseSchema,
     organizationId: Schema.String,
     repository: Schema.String,
     pullRequestNumber: Schema.Number,
   }),
-  Result: ChaptersRowSchema,
-  execute: ({ organizationId, repository, pullRequestNumber }) =>
-    Database.use((db) =>
-      db
-        .select(CHAPTERS_COLUMNS)
-        .from(pullRequestChapters)
-        .where(
-          and(
-            eq(pullRequestChapters.organizationId, organizationId),
-            eq(pullRequestChapters.repository, repository),
-            eq(pullRequestChapters.pullRequestNumber, pullRequestNumber),
-          ),
-        )
-        .orderBy(...NEWEST_CLAIM)
-        .limit(1),
-    ),
+  decode: CHAPTERS_ROW_DECODERS,
+  execute: ({ db, organizationId, repository, pullRequestNumber }) =>
+    db
+      .selectPullRequestChapters(
+        CHAPTERS_COLUMNS,
+        and(
+          eq(pullRequestChapters.organizationId, organizationId),
+          eq(pullRequestChapters.repository, repository),
+          eq(pullRequestChapters.pullRequestNumber, pullRequestNumber),
+        ),
+      )
+      .orderBy(...NEWEST_CLAIM)
+      .limit(1),
 });
 
-const upsertClaim = SqlSchema.findAll({
+const upsertClaim = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     repository: Schema.String,
@@ -116,7 +105,6 @@ const upsertClaim = SqlSchema.findAll({
     now: Schema.Date,
     staleBefore: Schema.Date,
   }),
-  Result: ClaimRowSchema,
   execute: ({ staleBefore, now, ...request }) =>
     Database.use((db) =>
       db
@@ -215,25 +203,30 @@ const settleFailed = SqlSchema.findAll({
 });
 
 export function latestPullRequestChapters(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   repository: string,
   pullRequestNumber: number,
 ): PullRequestChaptersEffect<Option.Option<PullRequestChapters>> {
-  return findLatest({ organizationId, repository, pullRequestNumber });
+  return findLatest({ db, organizationId: workspaceId, repository, pullRequestNumber });
 }
 
 export function claimChapterGeneration(
+  db: MemberDatabase,
   request: ChapterGenerationRequest,
 ): PullRequestChaptersEffect<ChapterClaimAnswer> {
-  const staleBefore = new Date(request.now.getTime() - CHAPTER_GENERATION_STALE_MS);
+  return Effect.gen(function* () {
+    if (!(yield* reachesWorkspace(db, request.organizationId))) {
+      return { outcome: CHAPTER_CLAIM_OUTCOME.NOT_REACHED };
+    }
 
-  return Effect.map(
-    upsertClaim({ ...request, staleBefore }),
-    ([claimed]): ChapterClaimAnswer =>
-      claimed === undefined
-        ? { outcome: CHAPTER_CLAIM_OUTCOME.BUSY }
-        : { outcome: CHAPTER_CLAIM_OUTCOME.CLAIMED, claim: claimed },
-  );
+    const staleBefore = new Date(request.now.getTime() - CHAPTER_GENERATION_STALE_MS);
+    const [claimed] = yield* upsertClaim({ ...request, requestedBy: db.userId, staleBefore });
+
+    return claimed === undefined
+      ? { outcome: CHAPTER_CLAIM_OUTCOME.BUSY }
+      : { outcome: CHAPTER_CLAIM_OUTCOME.CLAIMED, claim: claimed };
+  });
 }
 
 export function finishChapterGeneration(

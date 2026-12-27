@@ -8,6 +8,7 @@ import {
   variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
 import {
   WORKSPACE_ENVIRONMENT_BOUNDS,
@@ -67,15 +68,12 @@ import {
   Text,
   TextArea,
   TextField,
-  TIME_LOOK,
-  Time,
   Tooltip,
   TrashIcon,
   useConfirmDialog,
   useFilePicker,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, personActor } from "@repo/ui/actor-model";
 import {
   ArrowDownAZIcon,
   CalendarPlusIcon,
@@ -84,28 +82,26 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useRef, useState } from "react";
 import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  useHeld,
-  workspaceEnvironmentQuery,
-  workspaceEnvironmentRetryMutation,
-} from "../live-reads.js";
+import { useLiveRead, workspaceEnvironmentQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
+import { Time } from "../time.js";
 import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
-import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -124,8 +120,6 @@ export const VARIABLE_ROW_SKELETON: SettingsRowSkeletonLayout = {
 };
 
 const isVariableName = Schema.is(workspaceVariableNameSchema);
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
   NAMED_TWICE: "This name is used twice.",
@@ -185,7 +179,6 @@ function showSaved(words: string): void {
     words,
     tone: STATUS_TONE.COMPLETE,
     subject: SAVED_TOAST,
-    replayUnmasked: true,
   });
 }
 
@@ -233,7 +226,7 @@ function useWorkspaceVariablesWrites(workspaceId: string): VariablesWrites {
   ): Promise<ActionResult> => {
     void sent().then(landed, (refused: Error) => refusal(rejectedWith(actFailureWords(refused))));
 
-    return Promise.resolve(DRAWN_AT_ONCE);
+    return Promise.resolve(ANSWER_ACCEPTED);
   };
 
   return {
@@ -374,34 +367,30 @@ function VariableRow({
 
   const deleteAct = useConfirmAct(deleting, {
     send: () => deleting.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
   const deletion = useConfirmDialog(
-    { subject: asked.same, surfaceOpen: true },
     deleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE),
+    { subject: asked.same },
   );
 
   const sealing = useMutation({
     mutationFn: () =>
       value === undefined
-        ? Promise.resolve(ACCEPTED)
+        ? Promise.resolve(ANSWER_ACCEPTED)
         : writes.save({ secret: true, variables: [{ name, value }] }, () => onWritten([name])),
   });
 
   const sealAct = useConfirmAct(sealing, {
     send: () => sealing.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const seal = useConfirmDialog(
-    { subject: asked.same && value !== undefined, surfaceOpen: true },
-    sealAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const seal = useConfirmDialog(sealAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE), {
+    subject: asked.same && value !== undefined,
+  });
 
   const copyName: MenuAction = {
     label: "Copy name",
@@ -490,8 +479,7 @@ function VariableRow({
               verb: WORDS.MAKE_SECRET,
               running: "Saving",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
-              replayUnmasked: true,
-              titleReplayPrivate: true,
+              titleReplayMasked: true,
             }}
           />
           <ConfirmDialog
@@ -502,8 +490,7 @@ function VariableRow({
               verb: VARIABLE_WORDS.DELETE,
               running: "Deleting",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
-              replayUnmasked: true,
-              titleReplayPrivate: true,
+              titleReplayMasked: true,
             }}
           />
         </>
@@ -534,15 +521,10 @@ function useEditDialog(
 
   const act = useConfirmAct(editing, {
     send: () => editing.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE));
 
   const form = useFormDialog(
     confirm,
@@ -556,8 +538,7 @@ function useEditDialog(
       open={form.open}
       size={DIALOG_SIZE.CONFIRM}
       title={`Edit ${variable.name}`}
-      replayUnmasked
-      titleReplayPrivate
+      titleReplayMasked
       initialFocus={multiline ? lines : line}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -585,14 +566,14 @@ function useEditDialog(
         ) : (
           <FormField label="Value" error={replayMaskedError(form.refusal)}>
             {(control) => (
-              <ReplayMask>
+              <ReplayPrivate>
                 {multiline ? (
                   <TextArea
                     ref={lines}
                     field={control}
                     font={TEXT_FIELD_FONT.MONO}
                     rows={3}
-                    grow
+                    expandable
                     spellCheck={false}
                     disabled={form.settling}
                     value={value}
@@ -611,7 +592,7 @@ function useEditDialog(
                     onEnter={form.submit}
                   />
                 )}
-              </ReplayMask>
+              </ReplayPrivate>
             )}
           </FormField>
         )}
@@ -697,15 +678,10 @@ function useAddDialog(
 
   const act = useConfirmAct(saving, {
     send: () => saving.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE));
 
   const form = useFormDialog(confirm, ready);
 
@@ -740,7 +716,6 @@ function useAddDialog(
       open={form.open}
       size={DIALOG_SIZE.WIDE}
       title={WORDS.ADD}
-      replayUnmasked
       initialFocus={firstName}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -793,7 +768,7 @@ function useAddDialog(
             {writes.words[KIND_SHOWN[kind].detail]}
           </Text>
         </Stack>
-        <ReplayMask>
+        <ReplayPrivate>
           <NameValueRows
             rows={rows}
             secret={secret}
@@ -805,7 +780,7 @@ function useAddDialog(
             onRemove={(key) => setDrafts((now) => now.filter((draft) => draft.key !== key))}
             onPasteLines={spread}
           />
-        </ReplayMask>
+        </ReplayPrivate>
         <div>
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
@@ -855,7 +830,6 @@ function ViewOptions({
           menu={menu.drawn}
           heading={WORDS.ORDER_BY}
           groups={[rows]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -952,15 +926,14 @@ function VariableList({
 type VariablesRead = Pick<VariablesSource, "variables" | "failure">;
 
 function useFollowedVariables(workspaceId: string): VariablesRead {
-  const read = useHeld(workspaceEnvironmentQuery(workspaceId));
-  const { mutate: retry } = useMutation(workspaceEnvironmentRetryMutation());
+  const { held: read, retry } = useLiveRead(workspaceEnvironmentQuery(workspaceId));
 
   if (read.standing === HELD_STANDING.NEVER) return { variables: undefined, failure: undefined };
 
   if (read.standing === HELD_STANDING.NEVER_FAILED) {
     return {
       variables: undefined,
-      failure: { error: read.cause, retry: () => retry({ workspaceId }) },
+      failure: { error: read.cause, retry },
     };
   }
 

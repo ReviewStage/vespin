@@ -40,6 +40,7 @@ import {
 } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useLinkWorkspace } from "../copy-link-item.js";
 import type { MentionNode } from "../description-editor/contract.js";
 import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
@@ -649,16 +650,17 @@ export interface MentionedTask {
 export function useMentionDoors(task?: MentionedTask): MentionDoors {
   const page = useContext(TaskMentionsContext)?.doors;
   const openTask = useOpenTask();
+  const workspace = useLinkWorkspace() ?? "";
 
   const windowDoors = useMemo<MentionDoors>(
     () => ({
       holder: task === undefined ? undefined : { taskId: task.taskId },
-      place: task?.place ?? { workspace: "", repository: null },
+      place: task?.place ?? { workspace, repository: null },
       anchors: task?.anchors ?? NO_ANCHORS,
       onOpenTask: openTask ?? OPEN_NOTHING,
       onOpenFile: undefined,
     }),
-    [openTask, task],
+    [openTask, task, workspace],
   );
 
   return page ?? windowDoors;

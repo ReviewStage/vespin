@@ -14,7 +14,7 @@ import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import type { ReadPicture } from "../use-attached-pictures.js";
 import { useChiefOfStaff } from "./use-managers.js";
 

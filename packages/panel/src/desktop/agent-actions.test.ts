@@ -68,20 +68,24 @@ function drawnActions(agent: typeof CHIEF): () => AgentActions {
   };
 }
 
-test("a Chief of Staff is offered no rename, archive or delete, but may change its face", () => {
+test("a Chief of Staff is offered a rename from its menu and its settings, but no archive or delete", () => {
   const actions = drawnActions(CHIEF);
   const labels = labelsOf(agentMenuGroups(actions().doors));
 
   assert.ok(labels.includes("Change face"), labels.join(", "));
   assert.ok(labels.includes("Settings…"), labels.join(", "));
+  assert.ok(labels.includes("Rename"), labels.join(", "));
 
-  for (const refused of ["Rename", "Archive", "Permanently delete"]) {
+  for (const refused of ["Archive", "Permanently delete"]) {
     assert.ok(!labels.includes(refused), `${refused} is offered: ${labels.join(", ")}`);
   }
 
-  assert.equal(actions().rename, undefined);
+  const { onRename, onSettings } = actions().doors;
+  assert.ok(onRename);
+  act(() => onRename());
+  assert.equal(actions().rename.editing, true);
+  act(() => actions().rename.end(undefined));
 
-  const { onSettings } = actions().doors;
   assert.ok(onSettings);
   act(() => onSettings());
 
@@ -89,5 +93,5 @@ test("a Chief of Staff is offered no rename, archive or delete, but may change i
   assert.ok(dialog.includes("Chief of Staff"), dialog);
   assert.ok(!dialog.includes("Permanently delete"), dialog);
   assert.ok(!dialog.includes("Archive"), dialog);
-  assert.equal(document.body.querySelector('[aria-description="Rename"]'), null);
+  assert.ok(document.body.querySelector('[aria-description="Rename"]'));
 });

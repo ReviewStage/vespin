@@ -5,7 +5,6 @@ import { Option, Schema } from "effect";
 export const EXPERIMENT = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  INBOX_PRIORITY_VIEW: "inbox-priority-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
@@ -29,24 +28,6 @@ export type RetiredWorkspaceExperiment =
 
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
-
-const GRADUATED_ACCOUNT_EXPERIMENT = {
-  SKILLS: "skills",
-  INBOX_FEED: "inbox-feed",
-  CURSOR: "cursor",
-  TIPS: "tips",
-} as const;
-
-type GraduatedAccountExperiment =
-  (typeof GRADUATED_ACCOUNT_EXPERIMENT)[keyof typeof GRADUATED_ACCOUNT_EXPERIMENT];
-
-export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountExperiment, true>> =
-  {
-    [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
-    [GRADUATED_ACCOUNT_EXPERIMENT.INBOX_FEED]: true,
-    [GRADUATED_ACCOUNT_EXPERIMENT.CURSOR]: true,
-    [GRADUATED_ACCOUNT_EXPERIMENT.TIPS]: true,
-  };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 
@@ -110,18 +91,7 @@ export const EXPERIMENTS = [
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
     name: "Inbox views",
-    detail:
-      "Add the prototype Mail and Priority views beside Focus and Feed in the Inbox's view menu.",
-    owner: "Dean",
-    since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.INBOX_PRIORITY_VIEW,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Priority Inbox",
-    detail:
-      "Open the Inbox on Chief of Staff's ranking: Now, Next, and Later, each ask with its reason.",
+    detail: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
     owner: "Dean",
     since: "2026-12-11",
   },
@@ -241,8 +211,14 @@ export function experimentFlags(experiment: Experiment): readonly Experiment[] {
   return entry?.flags ?? [experiment];
 }
 
+const isSyncSwitch = Schema.is(Schema.Literals(SYNC_SWITCHES));
+
+export function flagOn(choices: ExperimentChoices, flag: Experiment): boolean {
+  return isSyncSwitch(flag) ? choices[flag] !== false : choices[flag] === true;
+}
+
 export function experimentSwitchOn(choices: ExperimentChoices, experiment: Experiment): boolean {
-  return experimentFlags(experiment).every((flag) => choices[flag] === true);
+  return experimentFlags(experiment).every((flag) => flagOn(choices, flag));
 }
 
 export function experimentOn<Key extends Experiment>(

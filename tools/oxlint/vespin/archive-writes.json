@@ -1,6 +1,5 @@
 {
   "writers": {
-    "archiveAgent": "agent-store",
     "archiveAgentCommitted": "agent-store",
     "archiveUnmovedAgent": "agent-store",
     "unarchiveAgentFrom": "agent-store",

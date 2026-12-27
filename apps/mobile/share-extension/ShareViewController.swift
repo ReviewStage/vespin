@@ -25,6 +25,14 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
   }
 }
 
+private final class ShareNavigationController: UINavigationController {
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    guard let page = topViewController?.viewIfLoaded else { return }
+    ShareExtensionBridge.tellBarRoom(navigationBar.convert(navigationBar.bounds, to: page).maxY)
+  }
+}
+
 final class ShareViewController: UIViewController, ShareExtensionHost {
   private let gate = ShareGate()
   private var factory: ExpoReactNativeFactory?
@@ -32,6 +40,20 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   private var items: Task<[String: Any], Never>?
   private var suggestedConversationId: String?
   private var page: UIViewController?
+  private lazy var closeItem: UIBarButtonItem = {
+    let item = UIBarButtonItem(
+      systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.cancel() })
+    item.accessibilityIdentifier = "share-close"
+    return item
+  }()
+  private lazy var backItem: UIBarButtonItem = {
+    let item = UIBarButtonItem(
+      primaryAction: UIAction(image: UIImage(systemName: "chevron.backward")) { _ in
+        ShareExtensionBridge.tellBack()
+      })
+    item.accessibilityIdentifier = "share-back"
+    return item
+  }()
   private var ended = false
   private var bundleLoaded: NSObjectProtocol?
   private var renewal: DispatchSemaphore?
@@ -79,12 +101,10 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     page.view.backgroundColor = .systemBackground
 
     page.navigationItem.largeTitleDisplayMode = .never
-    page.navigationItem.leftBarButtonItem = UIBarButtonItem(
-      systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.cancel() })
-    page.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "share-close"
+    page.navigationItem.leftBarButtonItem = closeItem
     self.page = page
 
-    let navigation = UINavigationController(rootViewController: page)
+    let navigation = ShareNavigationController(rootViewController: page)
     navigation.view.tintColor = .label
     addChild(navigation)
     navigation.view.translatesAutoresizingMaskIntoConstraints = false
@@ -166,9 +186,11 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     )
   }
 
-  func setBar(title: String, close: String) {
+  func setBar(title: String, close: String, back: String?) {
     page?.navigationItem.title = title
-    page?.navigationItem.leftBarButtonItem?.accessibilityLabel = close
+    closeItem.accessibilityLabel = close
+    backItem.accessibilityLabel = back
+    page?.navigationItem.leftBarButtonItem = back == nil ? closeItem : backItem
   }
 
   func drawn() {

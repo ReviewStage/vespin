@@ -34,7 +34,7 @@ import { providerKeyRejected } from "./provider-key-rejected.js";
 
 const DEVICE_CODE_LIFETIME = Duration.minutes(15);
 
-const POLL_INTERVAL_SECONDS = { DEFAULT: 5, MIN: 1 } as const;
+const DEFAULT_POLL_SECONDS = 5;
 
 const PENDING_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS.FORBIDDEN,
@@ -72,16 +72,15 @@ type ChatGptDeviceRefused = Exclude<ChatGptDeviceSettled, typeof CHATGPT_DEVICE_
 interface ChatGptDevicePoll {
   readonly outcome: ChatGptDeviceLoginOutcome;
   readonly connectedNow: boolean;
+  readonly workspaceId?: string;
 }
 
 function intervalOf(interval: string | number | undefined): number {
   const seconds = Predicate.isString(interval) ? Number(interval.trim()) : interval;
 
-  if (seconds === undefined || !Number.isInteger(seconds) || seconds <= 0) {
-    return POLL_INTERVAL_SECONDS.DEFAULT;
-  }
-
-  return Math.max(seconds, POLL_INTERVAL_SECONDS.MIN);
+  return seconds === undefined || !Number.isInteger(seconds) || seconds <= 0
+    ? DEFAULT_POLL_SECONDS
+    : seconds;
 }
 
 const succeeded = (status: number) =>
@@ -89,6 +88,7 @@ const succeeded = (status: number) =>
 
 export const startChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   add = false,
 ) {
@@ -113,7 +113,7 @@ export const startChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(functio
   const sealed = sealChatGptDeviceCodes(ring, owner, Redacted.make(codes));
   const now = yield* DateTime.nowAsDate;
   const expiresAt = new Date(now.getTime() + Duration.toMillis(DEVICE_CODE_LIFETIME));
-  yield* beginChatGptDeviceLogin(owner, sealed, expiresAt, now, add);
+  yield* beginChatGptDeviceLogin(owner, workspaceId, sealed, expiresAt, now, add);
 
   const start: ChatGptDeviceStartAnswer = {
     loginId: owner.loginId,
@@ -177,7 +177,11 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
     owner,
     Effect.fnUntraced(function* (locked) {
       const answer = (outcome: ChatGptDeviceLoginOutcome, connectedNow = false) =>
-        ({ outcome, connectedNow }) satisfies ChatGptDevicePoll;
+        ({
+          outcome,
+          connectedNow,
+          ...(Option.isSome(locked) && { workspaceId: locked.value.organizationId }),
+        }) satisfies ChatGptDevicePoll;
 
       const settle = Effect.fnUntraced(function* (
         outcome: ChatGptDeviceRefused,
@@ -238,20 +242,21 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
 
       if (tokens === undefined) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED);
       const { sealed, hint } = sealCodexDeviceCredentials(ring, owner.userId, tokens);
-      yield* saveProviderKey(
-        owner.userId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      yield* saveProviderKey({
+        userId: owner.userId,
+        workspaceId: row.organizationId,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
         hint,
-        null,
+        fastAccess: null,
         now,
-        tokens.accessExpiresAt,
-        {
+        accessExpiresAt: tokens.accessExpiresAt,
+        placement: {
           add: row.adds,
           ...(tokens.email === undefined ? undefined : { accountEmail: tokens.email }),
         },
-      );
+      });
       yield* settleChatGptDeviceLogin(owner, CHATGPT_DEVICE_LOGIN.CONNECTED);
 
       return answer(CHATGPT_DEVICE_LOGIN.CONNECTED, true);

@@ -3,14 +3,19 @@
 import { DROP_PAYLOAD } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   type HandedDrop,
   handDrop,
   handedOf,
   useDropsHanded,
   useHandedDrops,
+  useHandedDropsOwner,
 } from "./handed-drops.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 test("a drop from Finder hands its files and no words", () => {
   const picture = new File(["png"], "shot.png", { type: "image/png" });
@@ -85,6 +90,36 @@ test("a drop handed before the page opens is heard once it opens", () => {
   expect(page.took).toEqual([{ files: [], words: "for later" }]);
   expect(page.heard).toEqual(["manager-closed"]);
   page.unmount();
+});
+
+test("a composer ready a minute after the drop still receives its files", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const picture = new File(["png"], "shot.png", { type: "image/png" });
+  handDrop("agent-slow", { files: [picture], words: undefined });
+  vi.setSystemTime(Date.now() + 60_000);
+
+  const page = mounted("agent-slow");
+
+  expect(page.took).toEqual([{ files: [picture], words: undefined }]);
+  page.unmount();
+});
+
+function AccountWindow({ account, took }: { account: string; took: HandedDrop[] | undefined }) {
+  useHandedDropsOwner(account);
+
+  return took === undefined ? null : createElement(Composer, { to: "agent-shared", took });
+}
+
+test("a drop one account made never reaches the next account's composer", () => {
+  const took: HandedDrop[] = [];
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(AccountWindow, { account: "ada", took: undefined })));
+  handDrop("agent-shared", { files: [], words: "for ada" });
+
+  act(() => root.render(createElement(AccountWindow, { account: "grace", took })));
+
+  expect(took).toEqual([]);
+  act(() => root.unmount());
 });
 
 test("a blank drop hands nothing and opens nothing", () => {

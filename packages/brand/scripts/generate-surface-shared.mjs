@@ -11,6 +11,16 @@ import { GEIST } from "./geist.mjs";
 import { MARK } from "./keel-mark.mjs";
 import { markTemplate, symbolTemplate } from "./lucide-symbols.mjs";
 import {
+  FONT,
+  ICON,
+  IOS_LINE_HEIGHT,
+  IOS_TEXT_SIZE,
+  PLATFORM,
+  RADIUS,
+  SPACE,
+  WEIGHT,
+} from "./scale-tokens.mjs";
+import {
   TASK_MARK_BOX,
   TASK_MARK_ELEMENT,
   TASK_MARK_LAYER,
@@ -51,6 +61,7 @@ const MOTION_DURATION_MS = {
   QUICK: 140,
   HOVER: 70,
   PANE: 240,
+  ROLL: 900,
   SHOWCASE: 1000,
 };
 
@@ -65,6 +76,8 @@ const MOTION_DELAY_MS = {
 const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";
 
 const MOTION_PANE = "cubic-bezier(0.2, 0, 0, 1)";
+
+const MOTION_ROLL = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const NATIVE_ROLES = [
   "ACCENT",
@@ -102,8 +115,7 @@ const NATIVE_ROLES = [
 const MARK_PATHS = {
   CLAUDE:
     "M18.7657 62.4437L37.1822 52.1167L37.4857 51.2122L37.1822 50.7085H36.2715L33.1852 50.5208L22.6615 50.2391L13.5545 49.8636L4.70044 49.3942L2.47428 48.9248L0.399902 46.1553L0.602281 44.794L2.47428 43.5266L5.15579 43.7613L11.0754 44.1837L19.98 44.794L26.4055 45.1695L35.9679 46.1553H37.4857L37.6881 45.545L37.1822 45.1695L36.7774 44.794L27.5692 38.5508L17.6021 31.9791L12.3908 28.1769L9.60812 26.2524L8.19147 24.4686L7.58433 20.5256L10.1141 17.7091L13.5545 17.9438L14.4146 18.1785L17.9056 20.8542L25.343 26.6279L35.0572 33.7629L36.4739 34.9364L37.0443 34.5514L37.1316 34.2792L36.4739 33.1996L31.212 23.6706L25.596 13.9539L23.0663 9.91695L22.4086 7.52296C22.1538 6.51831 22.0038 5.68714 22.0038 4.65957L24.8877 0.716544L26.5067 0.200195L30.4025 0.716544L32.0215 2.12477L34.4501 7.66379L38.3458 16.3478L44.4172 28.1769L46.188 31.6975L47.1493 34.9364L47.5035 35.9222H48.1106V35.3589L48.6166 28.6933L49.5273 20.5256L50.438 10.0108L50.7415 7.05356L52.2088 3.48605L55.1433 1.56148L57.42 2.64112L59.292 5.31674L59.039 7.05356L57.926 14.2824L55.7504 25.5952L54.3337 33.1996H55.1433L56.1046 32.2138L59.9497 27.1442L66.3752 19.0704L69.2085 15.8784L72.5478 12.3579L74.6728 10.668H78.7203L81.6548 15.0804L80.3394 19.6337L76.1906 24.8911L72.7502 29.3504L67.8172 35.9595L64.7562 41.2734L65.0307 41.7118L65.7681 41.6489L76.8989 39.255L82.9197 38.1753L90.1041 36.9549L93.3422 38.457L93.6963 40.006L92.4315 43.151L84.7411 45.0287L75.7353 46.8594L62.3244 50.0164L62.1759 50.1358L62.3512 50.3958L68.399 50.9432L70.9794 51.084H77.3037L89.0922 51.9759L92.1785 53.9944L93.9999 56.4822L93.6963 58.4068L88.9404 60.8008L82.5655 59.2987L67.6401 55.7312L62.5301 54.4638H61.8217V54.8862L66.0717 59.064L73.9139 66.1051L83.6786 75.2116L84.1845 77.4648L82.9197 79.2485L81.6042 79.0608L73.0032 72.5829L69.6639 69.6726L62.1759 63.3356H61.67V63.9928L63.3902 66.5276L72.5478 80.2812L73.0032 84.5059L72.3454 85.8672L69.9675 86.7121L67.3871 86.2427L61.9735 78.6852L56.4587 70.2359L52.0064 62.6315L51.4687 62.971L48.8189 91.2654L47.6047 92.7206L44.7714 93.8002L42.3934 92.0164L41.1286 89.1061L42.3934 83.3324L43.9113 75.8219L45.1255 69.8604L46.2386 62.4437L46.9184 59.9661L46.8583 59.8003L46.3153 59.8916L40.7238 67.5603L32.2239 79.0608L25.4948 86.2427L23.8758 86.8999L21.0931 85.4447L21.3461 82.863L22.9145 80.5629L32.2239 68.7338L37.8399 61.3641L41.4594 57.1337L41.4242 56.5218L41.2244 56.5048L16.489 72.6299L12.0873 73.1932L10.1647 71.4094L10.4176 68.4991L11.3283 67.5603L18.7657 62.4437Z",
-  CURSOR:
-    "M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23",
+  GROK: "M13.374 20.5407L24.4555 12.3506C24.9988 11.9491 25.7753 12.1057 26.0342 12.7294C27.3966 16.0185 26.7879 19.9712 24.0772 22.6851C21.3666 25.3989 17.595 25.9941 14.1477 24.6386L10.3818 26.3843C15.7832 30.0806 22.3422 29.1665 26.4409 25.0601C29.692 21.8051 30.6989 17.3683 29.7574 13.3673L29.7659 13.3758C28.4006 7.49809 30.1016 5.14871 33.5859 0.344576C33.6683 0.230667 33.7508 0.116757 33.8333 0L29.2482 4.59055V4.57631L13.3712 20.5436M11.0867 22.5312C7.20979 18.8234 7.87821 13.0852 11.1862 9.77618C13.6323 7.3271 17.64 6.32755 21.1385 7.79698L24.8959 6.05986C24.219 5.57005 23.3514 5.04322 22.3559 4.67301C17.8562 2.81914 12.469 3.7418 8.81115 7.40114C5.29271 10.9238 4.18626 16.3402 6.08628 20.9621C7.5056 24.4164 5.17893 26.8597 2.8352 29.3259C2.00465 30.2001 1.17126 31.0744 0.5 31.9999L11.0838 22.534",
   GEMINI:
     "M183.65,95.66c-12.07,0-23.22-2.29-33.83-6.79-10.62-4.65-19.98-11-27.83-18.85-7.85-7.85-14.19-17.22-18.85-27.83-4.51-10.61-6.79-21.77-6.79-33.84,0-.19-.15-.35-.35-.35s-.35.16-.35.35c0,12.07-2.36,23.22-7.01,33.84-4.51,10.62-10.78,19.98-18.63,27.83-7.85,7.85-17.22,14.19-27.83,18.85-10.61,4.51-21.77,6.79-33.84,6.79-.19,0-.35.16-.35.35s.16.35.35.35c12.07,0,23.22,2.36,33.84,7.01,10.62,4.51,19.98,10.78,27.83,18.63,7.85,7.85,14.12,17.22,18.63,27.84,4.65,10.61,7.01,21.76,7.01,33.83,0,.19.16.35.35.35s.35-.15.35-.35c0-12.07,2.28-23.22,6.79-33.83,4.65-10.62,10.99-19.98,18.85-27.84,7.85-7.85,17.21-14.12,27.83-18.63,10.61-4.65,21.76-7.01,33.83-7.01.19,0,.35-.15.35-.35s-.16-.35-.35-.35Z",
   OPENAI:
@@ -428,9 +440,11 @@ function uiMotionTokensCss() {
   --ui-duration-pane: ${ms(MOTION_DURATION_MS.PANE)};
   --ui-duration-fast: ${ms(MOTION_DURATION_MS.FAST)};
   --ui-duration-shape: ${ms(MOTION_DURATION_MS.SPRING)};
+  --ui-duration-roll: ${ms(MOTION_DURATION_MS.ROLL)};
   --ui-duration-showcase: ${ms(MOTION_DURATION_MS.SHOWCASE)};
   --ui-motion-exit: ${MOTION_EXIT};
   --ui-motion-pane: ${MOTION_PANE};
+  --ui-motion-roll: ${MOTION_ROLL};
   --ui-hint-delay: ${ms(MOTION_DELAY_MS.HINT)};
   --ui-late-delay: ${ms(MOTION_DELAY_MS.LATE)};
   --ui-confirm-delay: ${ms(MOTION_DELAY_MS.CONFIRM)};
@@ -490,6 +504,9 @@ ${pathConsts}
 export const CLAUDE_VIEW_BOX = "0 0 94 94";
 
 export const OPENAI_VIEW_BOX = "769.69 227.44 267.2 267.2";
+
+// Grok's mark stands on its own file's 34 by 32 canvas, made square.
+export const GROK_VIEW_BOX = "0 -1 34 34";
 
 // Gemini's spark stands on Google's 192-unit product icon canvas, filled with
 // the linear gradient that icon draws it in, its line and stops verbatim.
@@ -891,7 +908,7 @@ function nativeIdentityHuesTs() {
 // the IDENTITY table in brand-palette.mjs and re-run it.
 //
 // The six hues a workspace's letter stands on, by the hue
-// @repo/features/workspace-tile's identityHue reads off its id, in the light
+// @repo/brand/identity's identityHue reads off its id, in the light
 // theme and the dark: the same values @repo/ui's identity.css names
 // --ui-color-identity-1 through -6.
 
@@ -1085,7 +1102,364 @@ ${tableTs(rules.extensionOverrides)}
 `;
 }
 
+const valueOn = ({ VALUE }, platform) => VALUE[platform] ?? VALUE;
+
+const tokensOn = (scale, platform) => scale.filter((token) => token[platform] !== undefined);
+
+const ON_GRID = (token) => !token.OFF_GRID;
+
+const OFF_GRID = (token) => token.OFF_GRID === true;
+
+const iosScale = (scale, onScale) =>
+  tsRecord(
+    tokensOn(scale, PLATFORM.IOS)
+      .filter(onScale)
+      .map((token) => [token.IOS, valueOn(token, PLATFORM.IOS)]),
+  );
+
+const webScale = (prefix, scale) =>
+  tokensOn(scale, PLATFORM.WEB)
+    .map((token) => `  --ui-${prefix}-${token.WEB}: ${valueOn(token, PLATFORM.WEB)}px;`)
+    .join("\n");
+
+function uiScaleCss() {
+  return `/* Generated by packages/brand/scripts/generate-surface-shared.mjs. Do not edit by hand: change
+   the tables in scale-tokens.mjs and re-run it. */
+
+:root {
+${webScale("space", SPACE)}
+
+${webScale("radius", RADIUS)}
+
+${ICON.map((side) => `  --ui-icon-${side}: ${side}px;`).join("\n")}
+
+${Object.entries(WEIGHT)
+  .map(([name, weight]) => `  --ui-weight-${name.toLowerCase()}: ${weight};`)
+  .join("\n")}
+}
+`;
+}
+
+const NATIVE_SCALE_HEADER = `// Generated by packages/brand/scripts/generate-surface-shared.mjs. Do not edit by hand: change
+// the tables in scale-tokens.mjs, or a size only the iOS app draws at in that script, and re-run it.`;
+
+function nativeSpaceTs() {
+  return `${NATIVE_SCALE_HEADER}
+
+export const SPACE = {
+${iosScale(SPACE, ON_GRID)}
+} as const;
+
+export const SPACE_OFF_GRID = {
+${iosScale(SPACE, OFF_GRID)}
+} as const;
+
+export const RADIUS = {
+${iosScale(RADIUS, ON_GRID)}
+} as const;
+
+export const RADIUS_OFF_GRID = {
+${iosScale(RADIUS, OFF_GRID)}
+} as const;
+
+export const GLYPH_GAP = {
+  COMPACT: SPACE.S1,
+  REGULAR: SPACE_OFF_GRID.S1_5,
+  ROW: SPACE.S2,
+  MESSAGE: SPACE.S3,
+} as const;
+
+export const CARD_SIZE = {
+  RADIUS: RADIUS.M,
+  EDGE: 1,
+  PADDING: SPACE.S3,
+  SIDES: SPACE.S3 * 2,
+  GAP: SPACE.S2,
+  TILE_WIDTH: 120,
+} as const;
+
+export const READING_WIDTH = 720;
+
+export const MARK_SIZE = {
+  UNREAD: 9,
+  DOT: 6,
+  GLYPH: 16,
+  INLINE_GLYPH: 14,
+  CHEVRON: 13,
+  SMALL_GLYPH: 12,
+  LEAD: 20,
+  ACTION_GLYPH: 22,
+  ROW_MARK: 24,
+  ROW_RAIL: 30,
+  FORM_GLYPH: 17,
+  SECTION_GLYPH: 20,
+  FOLD: 12,
+  WRITER: 20,
+  MESSAGE_FACE: 36,
+  CHAT_FACE: 40,
+  KIND_BADGE: 18,
+  AVATAR: 28,
+  FACE: 16,
+  MENU_PHOTO: 20,
+  BAR_FACE: 32,
+  COLUMN_BAR_FACE: 26,
+  APP_ICON: 40,
+  VIDEO_PLAY: 44,
+  ROUND_BUTTON: 32,
+  THUMBNAIL: 56,
+  AUTH_MARK: 56,
+  DETACH: 9,
+  PROGRESS_BAR: 4,
+  SCRUB_PRESS: 28,
+  WAVE: 24,
+  WAVE_BAR: 2,
+  WAVE_GAP: 2,
+  ICON_CHOICE: 30,
+  FACE_CHOICE: 36,
+  FACE_HERO: 84,
+  FACE_HERO_GLYPH: 44,
+  FACE_SWATCH: 34,
+  FACE_SWATCH_RING: 42,
+  CLEAR_FIELD: 18,
+  PICKER_MARK: 22,
+  RULE: 2,
+  FACE_DISC_LEAST: 12,
+  HEAD_FACE: 72,
+  ACCOUNT_FACE: 36,
+  ROW_FACE: 28,
+  ROW_PICTURE: 28,
+  SETTINGS_GLYPH: 15,
+  PICKED: 15,
+  CONNECTION: 24,
+  PROVIDER: 18,
+  BADGE_OUT: 3,
+  BADGE_RING: 2,
+  SWITCHER_CHEVRON: 10,
+  CORNER_DOT_GAP: 1.5,
+  WORKING: { SIDE: 16, CELL: 3, PITCH: 5, INSET: 1.5 },
+  CHANGE_BAR: 3,
+  QUOTE_RULE: 3,
+  RING: 2,
+  RINGED_ROOM: 10,
+} as const;
+
+export const LINEAGE_SIZE = {
+  LINE: 1,
+  HALF_LINE: 0.5,
+  RADIUS: RADIUS.S,
+  PAST_CORNER: SPACE.S3,
+  GAP: SPACE_OFF_GRID.S0_5,
+  SIDEBAR_REACH: SPACE.S1,
+} as const;
+
+export const PRESS_SIZE = 44;
+
+export const ROW_MIN_HEIGHT = PRESS_SIZE;
+
+export const LAYOUT_MARGIN = {
+  NARROW: SPACE.S4,
+  WIDE: SPACE.S5,
+  WIDE_MIN_WIDTH: 414,
+} as const;
+
+export const LAYOUT_SIZE = {
+  HIDDEN_VIEW: 1,
+  CARD_LINE: 28,
+  SUGGESTION_ROW: 50,
+  SCRUB_LEAST_WIDTH: 80,
+  MEDIA_LEAST_HEIGHT: 120,
+  NAME_MAX_WIDTH: 180,
+  FILE_CHIP_WIDTH: 200,
+  FOLDED_DESCRIPTION: 264,
+  PREVIEW_WIDTH: 340,
+  AUTH_COLUMN_WIDTH: 360,
+  AUTH_TALLEST: 640,
+  FOLD_FADE: 44,
+  FEED_FOOT: { HEIGHT: 36, RADIUS: 18 },
+  MEDIA: { WIDTH: 280, HEIGHT: 360 },
+  MODEL_POPOVER: { WIDTH: 375, HEIGHT: 600 },
+  TABLE_COLUMN: { MIN: 48, MAX: 260 },
+  MESSAGE: {
+    WRITER_GAP: SPACE.S6,
+    RUN_GAP: SPACE_OFF_GRID.S1_5,
+    SEAT: MARK_SIZE.CHAT_FACE + GLYPH_GAP.MESSAGE,
+    WORDS_INSET: LAYOUT_MARGIN.NARROW + MARK_SIZE.CHAT_FACE + GLYPH_GAP.MESSAGE,
+  },
+  SECTION_PART: { UNDER_ROW: 5, HEAD_HEIGHT: PRESS_SIZE, UNHEADED_GAP: 44 },
+  INLINE_GLYPH_REACH: (PRESS_SIZE - MARK_SIZE.INLINE_GLYPH) / 2,
+  HOME_ROW: {
+    VERTICAL: (PRESS_SIZE - MARK_SIZE.ROW_MARK) / 2,
+    GAP: SPACE.S3,
+    NEST: SPACE_OFF_GRID.S4_5,
+  },
+  OUTLINED_BUTTON: { HEIGHT: SPACE.S8, RADIUS: RADIUS_OFF_GRID.BLOCK },
+  SYSTEM_BUTTON: { HEIGHT: 34, REACH: 5 },
+  REACTION: { HEIGHT: 26 },
+  CHIP_ROW: { HEIGHT: SPACE.S8, PRESS: PRESS_SIZE },
+  RECIPIENT_FIELD: { HEIGHT: SPACE.S12 },
+  RECIPIENT_ROW: { HEIGHT: 56 },
+  TITLE_MENU: {
+    WIDTH: PRESS_SIZE,
+    HEIGHT: 36,
+    MAX_WIDTH: 320,
+    BAR_RESERVE: 144,
+    RAIL_RESERVE: 48,
+  },
+  INBOX_ROW: { FACE: MARK_SIZE.MESSAGE_FACE },
+  DOCKED_TRAY: {
+    HEAD_MIN: PRESS_SIZE,
+    CONTEXT_FOLDED: 96,
+    BODY_MIN: 140,
+    BODY_MAX: 480,
+    COLUMN_MAX: READING_WIDTH + SPACE.S4 * 2,
+  },
+} as const;
+
+export const BADGE_INSET = {
+  HORIZONTAL: SPACE_OFF_GRID.S1_5,
+  VERTICAL: SPACE_OFF_GRID.S0_5,
+} as const;
+
+export const MESSAGE_FOOT = {
+  GAP: SPACE.S2,
+  PILL_GAP: SPACE.S1,
+  CHIP_HEIGHT: LAYOUT_SIZE.REACTION.HEIGHT,
+  REPLIES_HEIGHT: SPACE.S6,
+  CHIP_INSET: SPACE.S2,
+  FACE_GAP: SPACE.S1,
+} as const;
+
+export const COMPOSER_SIZE = {
+  ROUND_MARGIN: 6,
+} as const;
+
+export const GLASS_SHADOW_ROOM = SPACE_OFF_GRID.S0_5;
+
+export const BAR_RADIUS = 24;
+
+export const ROUND_EDGE = 12;
+
+export const RULED_WORDS_INSET = 13;
+
+export const ROW_INSET = {
+  GUTTER: SPACE.S2,
+  VERTICAL: 11,
+  MARKED_VERTICAL: SPACE_OFF_GRID.S2_5,
+  THREAD_VERTICAL: SPACE.S2,
+  THREAD_LINE_GAP: 3,
+  THREAD_PREVIEW_GAP: SPACE_OFF_GRID.S0_5,
+  ACTIVITY_VERTICAL: SPACE.S3,
+  ACTIVITY_LINE_GAP: SPACE_OFF_GRID.S0_5,
+  FILL: SPACE_OFF_GRID.S0_5,
+  UNREAD_LEAD: 17,
+  CARD_HORIZONTAL: SPACE.S3,
+  CARD_VERTICAL: SPACE_OFF_GRID.S2_5,
+  CARD_PIP_OFFSET: SPACE.S2,
+  CARD_TEXT: SPACE.S3 + MARK_SIZE.ROW_RAIL + SPACE_OFF_GRID.S2_5,
+} as const;
+
+export const LEAD_COLUMN = {
+  ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.INLINE_GLYPH, span: 28 },
+  RAIL: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_RAIL,
+    mark: MARK_SIZE.GLYPH,
+    span: MARK_SIZE.ROW_RAIL,
+  },
+  TASK: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_MARK,
+    mark: MARK_SIZE.ROW_MARK,
+    span: MARK_SIZE.ROW_MARK,
+  },
+  FORM: {
+    gutter: 0,
+    width: MARK_SIZE.FORM_GLYPH,
+    mark: MARK_SIZE.FORM_GLYPH,
+    span: MARK_SIZE.FORM_GLYPH,
+  },
+  SIDEBAR: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_MARK,
+    mark: MARK_SIZE.ROW_MARK,
+    span: MARK_SIZE.ROW_MARK,
+  },
+  RECIPIENT: {
+    gutter: 0,
+    width: MARK_SIZE.MESSAGE_FACE,
+    mark: MARK_SIZE.MESSAGE_FACE,
+    span: MARK_SIZE.MESSAGE_FACE,
+  },
+} as const;
+
+export type LeadColumn = (typeof LEAD_COLUMN)[keyof typeof LEAD_COLUMN];
+`;
+}
+
+function nativeTypeTs() {
+  return `${NATIVE_SCALE_HEADER}
+
+export const TYPE_ROLE = {
+  ROW_LEAD: "headline",
+  ROW_SUBJECT: "subheadline",
+  ROW_TITLE: "body",
+  ROW_LINE: "subheadline",
+  TIME: "footnote",
+  TAG: "footnote",
+  ROW_TAG: "subheadline",
+  GROUP_HEADER: "footnote",
+  COUNT: "footnote",
+  BADGE: "caption2",
+  SECTION_HEAD: "body",
+  SCREEN_TITLE: "headline",
+  PAGE_HEADING: "title3",
+  SIDEBAR_TITLE: "body",
+  SIDEBAR_HEAD: "body",
+  WRITER: "body",
+  BAR_TITLE: "title2",
+  INBOX_TITLE: "callout",
+  INBOX_CONTEXT: "footnote",
+  INBOX_PREVIEW: "subheadline",
+} as const;
+
+export type TypeRole = (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
+
+export const MONOSPACE_FONT = "${FONT.MONOSPACE}";
+
+export const LINE_HEIGHT_SCALE = ${IOS_LINE_HEIGHT.SCALE};
+
+export const TEXT_FONT = "${FONT.TEXT}";
+
+export const TEXT_SIZE = {
+${tsRecord(Object.entries(IOS_TEXT_SIZE))}
+} as const;
+
+export const PROSE_SIZE = TEXT_SIZE.BODY;
+
+export const ROLE_SIZE = {
+  ROW_TITLE: TEXT_SIZE.BODY,
+  WRITER: TEXT_SIZE.CALLOUT,
+  ROW_LINE: TEXT_SIZE.SUBHEADLINE,
+  TIME: TEXT_SIZE.FOOTNOTE,
+  STAMP: TEXT_SIZE.CAPTION,
+  MESSAGE: { SIZE: TEXT_SIZE.BODY, LINE_HEIGHT: ${IOS_LINE_HEIGHT.MESSAGE} },
+  INBOX_PREVIEW: { SIZE: TEXT_SIZE.SUBHEADLINE, LINE_HEIGHT: ${IOS_LINE_HEIGHT.INBOX_PREVIEW} },
+} as const;
+
+export const BAR_TITLE = {
+  SCREEN: { fontFamily: TEXT_FONT, fontSize: TEXT_SIZE.HEADLINE, fontWeight: "${WEIGHT.SEMIBOLD}" },
+  PATH: { fontFamily: TEXT_FONT, fontSize: TEXT_SIZE.FOOTNOTE, fontWeight: "${WEIGHT.MEDIUM}" },
+  LEADING: { fontFamily: TEXT_FONT, fontSize: TEXT_SIZE.TITLE_2, fontWeight: "${WEIGHT.BOLD}" },
+} as const;
+
+export const ACCESSIBILITY_SCALE = 1.4;
+`;
+}
+
 const outputs = [
+  [join(UI_TOKENS, "scale.css"), uiScaleCss()],
+  [join(UI_NATIVE_TOKENS, "space.ts"), nativeSpaceTs()],
+  [join(UI_NATIVE_TOKENS, "type.ts"), nativeTypeTs()],
   [join(SURFACE, "motion-tokens.ts"), motionTokensTs()],
   [join(SURFACE, "provider-mark-paths.ts"), providerMarkPathsTs()],
   [join(UI_TOKENS, "motion-tokens.css"), uiMotionTokensCss()],

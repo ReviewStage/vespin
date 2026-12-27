@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks, task-list]
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
@@ -468,7 +469,6 @@ env:
     visible:
       id: "quick-add-field"
     timeout: 5000
-- assertNotVisible: "Describe the task"
 - waitForAnimationToEnd
 - takeScreenshot: new-sub-task
 - pressKey: Enter

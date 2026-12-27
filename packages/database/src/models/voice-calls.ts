@@ -4,6 +4,8 @@ import { and, asc, eq, exists, isNotNull, isNull, not, or, sql } from "drizzle-o
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRow, findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
@@ -20,20 +22,11 @@ import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const VoiceCallRowSchema = Schema.Struct({
-  id: Schema.String,
-  liveSessionId: Schema.String,
-  callerId: Schema.String,
-  agentId: Schema.String,
-  voice: Schema.String,
-  startedAt: InstantColumnSchema,
-  leaseEpoch: Schema.Number,
-  leaseUntil: InstantColumnSchema,
+const VOICE_CALL_ROW_DECODERS = {
   toldSeq: Schema.NullOr(EpochMillisColumnSchema),
-  pausedAt: Schema.NullOr(InstantColumnSchema),
-});
+};
 
-export type VoiceCallRow = typeof VoiceCallRowSchema.Type;
+export type VoiceCallRow = RowOf<typeof insertOne>;
 
 const StandingVoiceCallSchema = Schema.Struct({
   id: Schema.String,
@@ -45,7 +38,6 @@ export type StandingVoiceCall = typeof StandingVoiceCallSchema.Type;
 
 export interface VoiceCallOpened {
   readonly liveSessionId: string;
-  readonly callerId: string;
   readonly agentId: string;
   readonly voice: string;
   readonly startedAt: Date;
@@ -65,7 +57,7 @@ const voiceCallColumns = {
   pausedAt: voiceCallTable.pausedAt,
 };
 
-const insertOne = SqlSchema.findOne({
+const insertOne = findRow({
   Request: Schema.Struct({
     liveSessionId: Schema.String,
     callerId: Schema.String,
@@ -74,14 +66,14 @@ const insertOne = SqlSchema.findOne({
     startedAt: Schema.Date,
     leaseUntil: Schema.Date,
   }),
-  Result: VoiceCallRowSchema,
+  decode: VOICE_CALL_ROW_DECODERS,
   execute: (opened) =>
     Database.use((db) => db.insert(voiceCallTable).values(opened).returning(voiceCallColumns)),
 });
 
-const findOfCaller = SqlSchema.findOneOption({
+const findOfCaller = findRowOption({
   Request: Schema.Struct({ callerId: Schema.String, id: Schema.String }),
-  Result: VoiceCallRowSchema,
+  decode: VOICE_CALL_ROW_DECODERS,
   execute: ({ callerId, id }) =>
     Database.use((db) =>
       db
@@ -109,13 +101,13 @@ const findStandingOnAgent = SqlSchema.findAll({
     ),
 });
 
-const claimOne = SqlSchema.findOneOption({
+const claimOne = findRowOption({
   Request: Schema.Struct({
     id: Schema.String,
     epoch: Schema.Number,
     leaseUntil: Schema.Date,
   }),
-  Result: VoiceCallRowSchema,
+  decode: VOICE_CALL_ROW_DECODERS,
   execute: ({ id, epoch, leaseUntil }) =>
     Database.use((db) =>
       db
@@ -319,13 +311,18 @@ const deleteEmptyTask = SqlSchema.void({
     }),
 });
 
-export function insertVoiceCall(opened: VoiceCallOpened): VoiceCallEffect<VoiceCallRow> {
+export function insertVoiceCall(
+  db: MemberDatabase,
+  opened: VoiceCallOpened,
+): VoiceCallEffect<VoiceCallRow> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         yield* lockAgentConversation(opened.agentId);
 
-        return yield* insertOne(opened).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
+        return yield* insertOne({ ...opened, callerId: db.userId }).pipe(
+          Effect.catchTag("NoSuchElementError", Effect.die),
+        );
       }),
     ),
   );
@@ -361,8 +358,8 @@ export function saveVoiceCallState(
   return Effect.map(saveOne({ id, epoch, ...state }), (rows) => rows.length > 0);
 }
 
-export function deleteVoiceCall(callerId: string, id: string): VoiceCallEffect<boolean> {
-  return Effect.map(deleteOfCaller({ callerId, id }), (rows) => rows.length > 0);
+export function deleteVoiceCall(db: MemberDatabase, id: string): VoiceCallEffect<boolean> {
+  return Effect.map(deleteOfCaller({ callerId: db.userId, id }), (rows) => rows.length > 0);
 }
 
 export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<boolean> {

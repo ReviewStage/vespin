@@ -8,7 +8,7 @@ import {
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { TURN_STATUS } from "@repo/wire";
+import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Result } from "effect";
 import { expect } from "vitest";
@@ -35,6 +35,7 @@ import {
   scrubForkedPreviewDatabase,
 } from "./preview-fork-scrub.js";
 import { Database } from "./query.js";
+import { memberDb } from "./scoped-db.js";
 
 const FORK_URL = "postgresql://fixture@ep-fork-123.example.test/neondb";
 
@@ -80,7 +81,7 @@ const openClonedState = Effect.gen(function* () {
   yield* db.insert(agentWakeupTable).values({ agentId, prompt: "Check CI", dueAt: HELD_UNTIL });
 
   const made = Option.getOrThrow(
-    yield* createAutomation(userId, {
+    yield* createAutomation(yield* memberDb(userId), {
       organizationId,
       name: "Nightly check",
       trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -303,10 +304,15 @@ it.layer(getTestDB())("the scrub of a forked Preview database", (it) => {
     }),
   );
 
-  it.effect("still scrubs a fork whose marker names another database", () =>
+  it.effect("still scrubs a fork whose marker names another database, a paused turn included", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const cloned = yield* openClonedState;
+
+      yield* db
+        .update(turns)
+        .set({ status: TURN_STATUS.PAUSED, waitsUntil: HELD_UNTIL })
+        .where(eq(turns.id, cloned.turnId));
 
       const scrubbed = yield* scrubForkedPreviewDatabase(
         PREVIEW,
@@ -319,7 +325,7 @@ it.layer(getTestDB())("the scrub of a forked Preview database", (it) => {
       const open = yield* db
         .select({ id: turns.id })
         .from(turns)
-        .where(inArray(turns.status, [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING]));
+        .where(inArray(turns.status, [...TURN_UNFINISHED]));
 
       expect(open).toEqual([]);
     }),

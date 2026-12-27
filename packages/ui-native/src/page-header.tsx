@@ -18,7 +18,6 @@ import { TYPE_ROLE } from "./tokens/type.js";
 type PageHeaderProps = {
   readonly title: string;
   readonly summary?: string | undefined;
-  readonly byline?: string | undefined;
   readonly status?: TaskStatus | undefined;
   readonly priority?: TaskPriority | undefined;
   readonly assignee?: (Face & { readonly nobody: boolean }) | undefined;
@@ -44,7 +43,7 @@ export type PageFollowing = {
 };
 
 export function PageHeader(props: PageHeaderProps) {
-  const { title, summary, byline, status, priority, assignee, following, menus } = props;
+  const { title, summary, status, priority, assignee, following, menus } = props;
   const colors = useColors();
 
   const fields = status !== undefined || priority !== undefined;
@@ -110,13 +109,6 @@ export function PageHeader(props: PageHeaderProps) {
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT_BODY)]}
         >
           {summary}
-        </Text>
-      )}
-      {byline === undefined ? null : (
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {byline}
         </Text>
       )}
     </VStack>

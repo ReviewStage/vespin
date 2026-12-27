@@ -80,9 +80,10 @@ import {
   useCardChoice,
   useMinute,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
+import type { Actor } from "../actor-model.js";
 import type {
   HeadingsChange,
   MentionNode,
@@ -107,7 +108,12 @@ import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
 import { useNamesOf, useWordTargets } from "./use-known-names.js";
-import { useLinkStanding, useNumberedTaskId, useWordsWorkspaceId } from "./use-link-standing.js";
+import {
+  chipWhere,
+  useLinkStanding,
+  useNumberedTaskId,
+  useWordsWorkspace,
+} from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
 import { useWordsDates } from "./words-dates.js";
 import {
@@ -273,7 +279,7 @@ function MentionGlyph({
   name: string;
   doors: MentionDoors;
   known: KnownNames;
-  standing?: LinkStanding | undefined;
+  standing: LinkStanding | undefined;
 }): ReactNode {
   return entityMark(entityOfMention(mention), {
     name,
@@ -313,29 +319,24 @@ function MentionCard({
   known: KnownNames;
   standing: LinkStanding | undefined;
 }): ReactNode {
-  const workspaceId = useWordsWorkspaceId({
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
-
+  const workspaceId = useWordsWorkspace(chipWhere(doors))?.id;
   const repository = doors.place.repository ?? undefined;
   const comment = mention.kind === MENTION_KIND.LINK ? githubCommentOf(mention.url) : undefined;
 
+  const glyph = (
+    <MentionGlyph
+      mention={mention}
+      target={target}
+      name={name}
+      doors={doors}
+      known={known}
+      standing={standing}
+    />
+  );
+
   if (mention.kind === MENTION_KIND.LINK && comment !== undefined) {
     return (
-      <WithinCard
-        glyph={
-          <MentionGlyph
-            mention={mention}
-            target={target}
-            name={name}
-            doors={doors}
-            known={known}
-            standing={standing}
-          />
-        }
-        name={name}
-      >
+      <WithinCard glyph={glyph} name={name}>
         <WithinRow
           at={PLACE_WITHIN.ON}
           chip={
@@ -367,17 +368,6 @@ function MentionCard({
 
   const hasOwn =
     mention.kind === MENTION_KIND.FOLDER || standing !== undefined || note !== undefined;
-
-  const glyph = (
-    <MentionGlyph
-      mention={mention}
-      target={target}
-      name={name}
-      doors={doors}
-      known={known}
-      standing={standing}
-    />
-  );
 
   const card = !hasOwn ? undefined : mention.kind === MENTION_KIND.LINK &&
     standing?.pullRequest !== undefined ? (
@@ -515,10 +505,7 @@ function OpenMentionChip({
   const openLink = useOpenLink();
   const known = useNamesOf(mention);
 
-  const standing = useLinkStanding(mention, {
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
+  const standing = useLinkStanding(mention, chipWhere(doors));
 
   const section = mention.kind === MENTION_KIND.SECTION ? mention : undefined;
   const heading = useSectionHeading(section?.taskId, section?.anchor ?? "");
@@ -756,7 +743,6 @@ interface PlaceChipProps {
   doors: MentionDoors;
   read?: ((known: KnownNames) => KnownNames) | undefined;
   drawnLabel?: ReactNode;
-  threadRoot?: string | undefined;
   carded?: boolean;
 }
 
@@ -779,7 +765,6 @@ function OpenPlaceChip({
   doors,
   read,
   drawnLabel: written,
-  threadRoot,
   carded = true,
   reach,
 }: PlaceChipProps & { reach: ChipReach }): React.JSX.Element {
@@ -805,14 +790,7 @@ function OpenPlaceChip({
   const hasCard = carded && entityHasCard(entityOfDestination(place), own !== undefined);
 
   const card = hasCard ? (
-    <PlaceCard
-      place={place}
-      workspace={workspace}
-      name={name}
-      glyph={glyph}
-      fallback={own}
-      threadRoot={threadRoot}
-    />
+    <PlaceCard place={place} workspace={workspace} name={name} glyph={glyph} fallback={own} />
   ) : undefined;
 
   return (
@@ -899,16 +877,14 @@ function PlaceCard({
   name,
   glyph,
   fallback,
-  threadRoot,
 }: {
   place: LinkDestination;
   workspace: string;
   name: string;
   glyph: ReactNode;
   fallback: ReactNode;
-  threadRoot?: string | undefined;
 }): ReactNode {
-  const workspaceId = useWordsWorkspaceId({ taskId: placeTaskId(place), workspace });
+  const workspaceId = useWordsWorkspace({ taskId: placeTaskId(place), workspace })?.id;
 
   return entityCard(entityOfDestination(place), {
     own: fallback,
@@ -918,7 +894,6 @@ function PlaceCard({
     wordsWorkspaceId: workspaceId,
     repository: undefined,
     gone: undefined,
-    threadRoot,
   });
 }
 
@@ -1071,13 +1046,11 @@ export function drawnLinkChip(
   label: string,
   drawnLabel: ReactNode,
   doors: MentionDoors,
-  threadRoot?: string | undefined,
 ): React.JSX.Element | undefined {
   const chip = chipOfLink(href, label, doors, {
     at: undefined,
     after: undefined,
     drawnLabel,
-    threadRoot,
   });
 
   return chip === undefined ? undefined : (
@@ -1089,7 +1062,7 @@ export function drawnLinkChip(
 
 export function fileChip(written: string, doors: MentionDoors, state?: ReactNode): ReactNode {
   const repository = doors.place.repository;
-  const path = checkoutRelativePath(written);
+  const path = checkoutRelativePath(written, repository);
 
   if (repository === null || path === undefined) return undefined;
   const target = encodeMention({ kind: MENTION_KIND.FILE, path }, doors.place);
@@ -1114,14 +1087,13 @@ interface ChipDrawing {
   readonly at: MarkdownSpan | undefined;
   readonly after: ReactNode;
   readonly drawnLabel: ReactNode;
-  readonly threadRoot?: string | undefined;
 }
 
 function chipOfLink(
   href: string,
   label: string,
   doors: MentionDoors,
-  { at, after, drawnLabel, threadRoot }: ChipDrawing,
+  { at, after, drawnLabel }: ChipDrawing,
 ): React.JSX.Element | undefined {
   const bare = isBareLink(label, href);
   const placed = pageDoors(doors, href);
@@ -1202,7 +1174,6 @@ function chipOfLink(
       label={chip.name}
       doors={placed}
       drawnLabel={drawnLabel}
-      threadRoot={threadRoot}
     />
   );
 }
@@ -1246,7 +1217,7 @@ export function ChipOrLink({
         (onOpen ?? openLink)(href);
       }}
     >
-      {words}
+      <ReplayPrivate>{words}</ReplayPrivate>
     </TextLink>
   );
 
@@ -1366,7 +1337,7 @@ export function MentionNodeChip({
 }: {
   mention: MentionNode;
   doors: MentionDoors;
-  edit?: MentionNodeEdit | undefined;
+  edit: MentionNodeEdit;
 }): React.JSX.Element {
   return (
     <InlineRefFitScope fit={INLINE_REF_FIT.FLOW}>
@@ -1382,7 +1353,7 @@ function NodeChip({
 }: {
   mention: MentionNode;
   doors: MentionDoors;
-  edit: MentionNodeEdit | undefined;
+  edit: MentionNodeEdit;
 }): React.JSX.Element {
   const written = mention.label ?? `${MENTION_SIGIL}${mention.name}`;
   const chip = linkChipOf(written, mention.target, doors.place.repository);
@@ -1396,15 +1367,12 @@ function NodeChip({
   return (
     <DateChip
       date={date}
-      onPick={
-        edit === undefined
-          ? undefined
-          : (at) =>
-              edit.pickDate({
-                at,
-                date,
-                onClose: (picked) => datePicked(edit.node, date, picked, doors.place),
-              })
+      onPick={(at) =>
+        edit.pickDate({
+          at,
+          date,
+          onClose: (picked) => datePicked(edit.node, date, picked, doors.place),
+        })
       }
     />
   );

@@ -1,15 +1,14 @@
 import { REWIND_ACTION, type RewindAction } from "@repo/features/agent-rewind-model";
-import { fileMarkers, unescapedMarkers } from "@repo/features/file-marker";
+import { fileMarkers } from "@repo/features/file-marker";
 import { BUTTON_SIZE, CopyButton, HeldMessageAction, MessageActions } from "@repo/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { LinkIcon } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { MessageAction } from "../ai-elements/message.js";
-import { useSideBundles } from "../bundle-loader.js";
-import { copyRichThroughShell, copyThroughShell, LINK_COPY } from "../copy-feedback.js";
+import { copyRichThroughShell, LINK_COPY } from "../copy-feedback.js";
 import { useCopyLink } from "../copy-link-item.js";
-import type { CopiedFile, DescriptionEditorModule } from "../description-editor/contract.js";
+import type { CopiedFile } from "../description-editor/contract.js";
 import { copiedFileOf } from "../description-editor/copied-files.js";
+import { messageFormatted } from "../message-clipboard.js";
 import { type WordFiles, WordFilesContext } from "./file-chips.js";
 import { ForkMessageAction } from "./fork-action.js";
 import { useMessagePlace } from "./message-links.js";
@@ -35,23 +34,8 @@ export function useMessageCopy(
 ): (words: string) => Promise<void> {
   const around = useContext(WordFilesContext);
   const files = given ?? around;
-  const client = useQueryClient();
-  const { descriptionEditor } = useSideBundles();
 
-  return (words) => {
-    const carried = carriedFiles(words, files);
-
-    if (carried.size === 0) return copyThroughShell(unescapedMarkers(words));
-
-    const write = (editor: DescriptionEditorModule) =>
-      copyRichThroughShell(editor.messageClipboard(words, carried));
-
-    const landed = client.getQueryData(descriptionEditor.queryKey);
-
-    return landed === undefined
-      ? client.ensureQueryData(descriptionEditor).then(write)
-      : write(landed);
-  };
+  return (words) => copyRichThroughShell(messageFormatted(words, carriedFiles(words, files)));
 }
 
 export function CopyMessageAction({

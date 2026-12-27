@@ -10,7 +10,12 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
-import { sandboxReleaseTombstoneTable, sessionClaimTable } from "@repo/database/schemas";
+import {
+  conversations,
+  organization,
+  sandboxReleaseTombstoneTable,
+  sessionClaimTable,
+} from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
@@ -23,11 +28,11 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
-import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Deferred, Duration, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
+import { beforeWorkspaceDeletion } from "../accounts/workspace-deletion.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -44,7 +49,6 @@ import {
   deletedWithWorkspace,
   releaseDeletedSandboxes,
   releaseUnusedSandboxes,
-  SessionSandboxes,
   sessionSandboxesLayer,
 } from "./session-sandboxes.js";
 
@@ -119,6 +123,29 @@ const agentDeleted = (agentId: string) =>
     assert.ok(row?.taskId);
     const taskId = row.taskId;
     yield* Database.use((db) => db.delete(task).where(eq(task.id, taskId)));
+  });
+
+const workspaceRunning = (agentId: string, sessionId: string) =>
+  Effect.gen(function* () {
+    const [row] = yield* Database.use((db) =>
+      db
+        .select({
+          organizationId: agentTable.organizationId,
+          conversationId: agentTable.conversationId,
+        })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    );
+
+    assert.ok(row);
+    yield* Database.use((db) =>
+      db
+        .update(conversations)
+        .set({ runtimeSessionId: sessionId })
+        .where(eq(conversations.id, row.conversationId)),
+    );
+
+    return row.organizationId;
   });
 
 const sessionHeldElsewhere = (sessionId: string) =>
@@ -406,38 +433,6 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
   );
 });
 
-it.effect(
-  "a deleted workspace's sandbox its provider refuses to delete fails, and its saved snapshot is still deleted",
-  () =>
-    Effect.gen(function* () {
-      const sandboxes = memorySandbox({
-        refuse: (call) =>
-          call === MEMORY_CALL.DESTROY ? { status: 500, message: "try later" } : undefined,
-      });
-
-      const name = `box_${randomUUID()}`;
-      sandboxes.stand({ name });
-      const { id: savedAs } = yield* sandboxes.service.snapshot(name);
-
-      const failure = yield* Effect.flip(
-        SessionSandboxes.use((each) =>
-          each.deleteFor({
-            sessionId: "wrun_fixture",
-            provider: SANDBOX_PROVIDER.VERCEL,
-            instanceId: name,
-            savedAs,
-          }),
-        ).pipe(
-          Effect.provide(sessionSandboxesLayer),
-          Effect.provideService(SandboxRegistry, sandboxes.registry),
-        ),
-      );
-
-      assert.equal(failure._tag, "SandboxUnavailable");
-      assert.deepEqual([...sandboxes.state.goneSnapshots], [savedAs]);
-    }),
-);
-
 it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
   it.effect(
     "deletes the box, its saved snapshot and the snapshot it started from on its provider",
@@ -662,6 +657,42 @@ it.layer(getTestDB())("a deleted workspace's sandboxes", (it) => {
       ).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
 
       assert.equal(sandboxes.state.sandboxes.has(box), true);
+    }),
+  );
+
+  it.effect("leave a snapshot another session still needs", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const box = `box_${randomUUID()}`;
+      const savedAs = `snap_saved_${randomUUID()}`;
+      sandboxes.stand({ name: box });
+      const source = yield* openAgent();
+      const sessionId = yield* savedOn(source, box, savedAs);
+      yield* openAgent(savedAs);
+      const organizationId = yield* workspaceRunning(source, sessionId);
+
+      const pending = yield* beforeWorkspaceDeletion(organizationId).pipe(
+        Effect.provideService(SandboxRegistry, sandboxes.registry),
+      );
+
+      yield* Database.use((db) =>
+        db.delete(organization).where(eq(organization.id, organizationId)),
+      );
+
+      yield* deletedWithWorkspace(
+        { sessionSandboxes: sessionSandboxesLayer, keepAwake: (work) => work },
+        pending.sessions,
+        pending.seeds,
+        pending.drives,
+      ).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
+
+      const standing = sandboxes.state.sandboxes.has(box);
+      yield* released(sandboxes, DELETED_AT);
+
+      assert.deepEqual(
+        { standing, gone: sandboxes.state.goneSnapshots.has(savedAs) },
+        { standing: false, gone: false },
+      );
     }),
   );
 });

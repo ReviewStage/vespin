@@ -68,12 +68,6 @@ export const MANAGER_VIEW_WORDS = {
   [MANAGER_VIEW.TRANSCRIPT]: "Transcript",
 } as const;
 
-export const MANAGER_VIEW_ORDER: readonly ManagerView[] = [
-  MANAGER_VIEW.MESSAGES,
-  MANAGER_VIEW.INBOX,
-  MANAGER_VIEW.OVERVIEW,
-];
-
 export function managerViewsShown({
   view,
   inbox,

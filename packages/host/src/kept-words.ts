@@ -1,6 +1,7 @@
 import { inboxMessageWords } from "@repo/features/inbox-list-model";
 import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { Array as Arr } from "effect";
 import { type Parked, parked } from "./kept-parking.js";
 
 const WORDS_SCHEMA = `CREATE TABLE IF NOT EXISTS message_words (
@@ -54,16 +55,6 @@ export interface HeardWords extends KeptWords {
 
 const NONE_SAYING: ReadonlyMap<string, readonly string[]> = new Map();
 
-function batched<Row>(rows: readonly Row[]): readonly (readonly Row[])[] {
-  const batches: Row[][] = [];
-
-  for (let start = 0; start < rows.length; start += BATCH) {
-    batches.push(rows.slice(start, start + BATCH));
-  }
-
-  return batches;
-}
-
 export function messageWordsOf(item: InboxItem): readonly MessageWords[] {
   return (item.thread ?? []).map((message) => ({
     messageId: message.id,
@@ -84,7 +75,7 @@ export async function keptWordsIn(database: KeptWordsDatabase): Promise<KeptWord
   };
 
   const written = async (rows: readonly MessageWords[]) => {
-    for (const batch of batched(rows)) {
+    for (const batch of Arr.chunksOf(rows, BATCH)) {
       await database.run(
         `INSERT OR REPLACE INTO message_words (message_id, thread_id, words)
          SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
@@ -95,7 +86,7 @@ export async function keptWordsIn(database: KeptWordsDatabase): Promise<KeptWord
   };
 
   const deleted = async (threadIds: readonly string[]) => {
-    for (const batch of batched(threadIds)) {
+    for (const batch of Arr.chunksOf(threadIds, BATCH)) {
       await database.run(
         "DELETE FROM message_words WHERE thread_id IN (SELECT value FROM json_each(?))",
         [JSON.stringify(batch)],

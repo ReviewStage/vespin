@@ -2,10 +2,9 @@ import type { ComputerApps } from "@repo/features/agent-parts";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER, EXPERIMENT } from "@repo/settings";
-import type { Actor } from "@repo/ui/actor-model";
-
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
+import type { Actor } from "../actor-model.js";
 import { agentSuggestionQuery } from "../live-reads.js";
 import { selectAppSettingsView, selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
@@ -73,6 +72,7 @@ function DrawnComposerDock({
   unpaid,
   takesDrops = false,
   suggestsIn,
+  modelAsked,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -106,6 +106,7 @@ function DrawnComposerDock({
   unpaid?: ConnectFailure | undefined;
   takesDrops?: boolean | undefined;
   suggestsIn?: string | undefined;
+  modelAsked?: number | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
@@ -137,6 +138,7 @@ function DrawnComposerDock({
         <ComputerAppsProvider value={place.computerApps}>
           <AgentComposer
             {...box}
+            modelAsked={modelAsked}
             uploadsMedia
             takesFocus={takesFocus}
             sendable={sendable}

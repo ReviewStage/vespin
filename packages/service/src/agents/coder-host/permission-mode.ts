@@ -1,5 +1,6 @@
 import { type Harness, PERMISSION_MODE, type PermissionMode } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listAllowedCommands } from "@repo/database/models/account-allowed-commands";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
@@ -10,6 +11,7 @@ import {
 import { modeTakenOn, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { Effect } from "effect";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 
 const RUNNER_MODE_OF = {
   [AGENT_PERMISSION_MODE.FULL_ACCESS]: PERMISSION_MODE.FULL_ACCESS,
@@ -31,12 +33,22 @@ export function launchModeOn(
   if (mode === AGENT_PERMISSION_MODE.FULL_ACCESS) return Effect.succeed(undefined);
 
   if (!runtimeTakesMode(harness, mode)) {
-    return Effect.fail(new LaunchRefused({ reason: "permission mode", modeRefused: true }));
+    return Effect.fail(
+      new LaunchRefused({
+        reason: "permission mode",
+        runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED,
+      }),
+    );
   }
 
   return layout.permissionModes
     ? Effect.succeed({ permissionMode: RUNNER_MODE_OF[mode] })
-    : Effect.fail(new LaunchRefused({ reason: "permission mode", modesUnsupported: true }));
+    : Effect.fail(
+        new LaunchRefused({
+          reason: "permission mode",
+          runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
+        }),
+      );
 }
 
 export function launchAllowedCommands(
@@ -49,7 +61,7 @@ export function launchAllowedCommands(
 > {
   if (mode === undefined) return Effect.succeed(undefined);
 
-  return Effect.map(listAllowedCommands(agent.userId), (rows) =>
+  return Effect.map(Effect.flatMap(memberDb(agent.userId), listAllowedCommands), (rows) =>
     rows.length === 0 ? undefined : { allowedCommands: rows.map((row) => row.prefix) },
   );
 }
@@ -62,11 +74,4 @@ export function startingPermissionMode(
   const mode = automated ? undefined : chosen;
 
   return mode === undefined ? AGENT_PERMISSION_MODE.FULL_ACCESS : modeTakenOn(runtime, mode);
-}
-
-export function harnessTakesMode(
-  runtime: ConversationRuntime | undefined,
-  mode: AgentPermissionMode,
-): boolean {
-  return runtimeTakesMode(runtime, mode);
 }

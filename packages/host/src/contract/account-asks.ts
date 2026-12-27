@@ -1,7 +1,5 @@
 import {
   AGENT_CALL_FAILURE,
-  allowedCommandsWriteAnswerViewSchema,
-  allowedCommandWriteParamsSchema,
   chatGptDeviceLoginParamsSchema,
   chatGptDevicePollAnswerViewSchema,
   chatGptDeviceStartAnswerViewSchema,
@@ -27,11 +25,11 @@ import {
   memorySaveAnswerViewSchema,
   memorySaveParamsSchema,
   planUsageRefreshParamsSchema,
-  providerKeyForAgentsParamsSchema,
   providerKeyRemoveParamsSchema,
   providerKeyResetCreditParamsSchema,
   providerKeySaveParamsSchema,
   providerKeysAnswerViewSchema,
+  providerKeysCopyParamsSchema,
   pushDeviceDoneAnswerViewSchema,
   pushDeviceKeyParamsSchema,
   pushDeviceNotifyAnswerViewSchema,
@@ -43,7 +41,6 @@ import {
   slackConfigTokenAnswerViewSchema,
   slackConfigTokenParamsSchema,
   slackConfigTokenSaveParamsSchema,
-  slackManagerAppCreateAnswerViewSchema,
   slackManagerAppCreateParamsSchema,
   slackManagerAppInstallUrlAnswerViewSchema,
   slackManagerAppListAnswerViewSchema,
@@ -70,14 +67,6 @@ import {
   voiceSessionParamsSchema,
 } from "@repo/features/agent-view";
 import {
-  composerDraftFileParamsSchema,
-  composerDraftFileViewSchema,
-  composerDraftPutParamsSchema,
-  composerDraftRemovedViewSchema,
-  composerDraftRemoveParamsSchema,
-  composerDraftWrittenViewSchema,
-} from "@repo/features/composer-draft-view";
-import {
   laterChangeParamsSchema,
   laterIdParamsSchema,
   laterPutParamsSchema,
@@ -95,7 +84,7 @@ const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 export const ACCOUNT_ASK_ACTS = declaredActs({
   PROVIDER_KEYS_SAVE: hostAct({
-    input: providerKeySaveParamsSchema,
+    input: EffectSchema.Union([providerKeySaveParamsSchema, providerKeysCopyParamsSchema]),
     output: providerKeysAnswerViewSchema,
     refusal: "Couldn't save your API key on this system.",
     panelOnly: true,
@@ -106,14 +95,6 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     input: providerKeyRemoveParamsSchema,
     output: providerKeysAnswerViewSchema,
     refusal: "Couldn't remove your API key on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  PROVIDER_KEYS_FOR_AGENTS: hostAct({
-    input: providerKeyForAgentsParamsSchema,
-    output: providerKeysAnswerViewSchema,
-    refusal: "Couldn't change your plan's default on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
@@ -270,14 +251,6 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: UNANSWERED,
   }),
-  SLACK_MANAGER_APP_CREATE: hostAct({
-    input: slackManagerAppCreateParamsSchema,
-    output: slackManagerAppCreateAnswerViewSchema,
-    refusal: "Could not create this Manager's Slack app on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
   SLACK_MANAGER_APP_INSTALL_URL: hostAct({
     input: slackManagerAppCreateParamsSchema,
     output: slackManagerAppInstallUrlAnswerViewSchema,
@@ -318,14 +291,6 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     input: slackMemberTokenParamsSchema,
     output: slackMemberTokenAnswerViewSchema,
     refusal: "Could not disconnect your Slack account on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  ALLOWED_COMMANDS_WRITE: hostAct({
-    input: allowedCommandWriteParamsSchema,
-    output: allowedCommandsWriteAnswerViewSchema,
-    refusal: "Couldn't change your always-allowed commands on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
@@ -408,30 +373,6 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     refusal: "Could not remove what you saved for later on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
-    unanswered: UNANSWERED,
-  }),
-  COMPOSER_DRAFT_PUT: hostAct({
-    input: composerDraftPutParamsSchema,
-    output: composerDraftWrittenViewSchema,
-    refusal: "Could not save your draft on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  COMPOSER_DRAFT_REMOVE: hostAct({
-    input: composerDraftRemoveParamsSchema,
-    output: composerDraftRemovedViewSchema,
-    refusal: "Could not remove your draft on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  COMPOSER_DRAFT_FILE: hostAct({
-    input: composerDraftFileParamsSchema,
-    output: composerDraftFileViewSchema,
-    refusal: "Could not read your draft's file on this system.",
-    panelOnly: true,
-    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
   SOUND_CHOOSE: hostAct({
@@ -533,16 +474,6 @@ export const ACCOUNT_ASK_FOLLOWS = liveFollows({
     retry: {
       name: "LATER_RETRY",
       refusal: "Could not read what you saved for later again on this system.",
-    },
-  }),
-  COMPOSER_DRAFTS_FOLLOW: liveFollow({
-    slice: LIVE_READ.COMPOSER_DRAFTS,
-    hold: HOLD.ACCOUNT,
-    refusal: "Could not follow your drafts on this system.",
-    panelOnly: true,
-    retry: {
-      name: "COMPOSER_DRAFTS_RETRY",
-      refusal: "Could not read your drafts again on this system.",
     },
   }),
   VIEW_CHOICES_FOLLOW: liveFollow({

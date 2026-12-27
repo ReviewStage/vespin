@@ -1,4 +1,5 @@
-import { type ContentBlock, ContentBlockSchema } from "@repo/agent-runner/protocol";
+import { type ContentBlock, ResolvedContentBlockSchema } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
@@ -24,7 +25,7 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
-import { SANDBOX_LAYOUT } from "../machine/sandbox-machine.js";
+import { SANDBOX_LAYOUT, sandboxLayoutOf } from "../machine/sandbox-machine.js";
 import {
   COMMAND_ROUTE,
   type CommandRoute,
@@ -33,6 +34,7 @@ import {
 } from "./harness-commands.js";
 import { coderInstructionsWith } from "./native-agent-sessions.js";
 import { harnessOf } from "./native-runtime.js";
+import type { RunnerFile } from "./runner-message.js";
 import { runnerContent } from "./runner-sessions.js";
 import { lostLineMessage } from "./steer.js";
 import { timeWithLead } from "./turn-context.js";
@@ -81,11 +83,36 @@ function keptPictureOf(block: ContentBlock | undefined): string | undefined {
   return KEPT_PICTURE.exec(block.text)?.[1];
 }
 
-export function sentBlocksOf(content: readonly ContentBlock[]): readonly SentBlock[] {
+function fileByteCount(file: RunnerFile): number {
+  if ("contents" in file) {
+    return Predicate.isString(file.contents)
+      ? Buffer.byteLength(file.contents)
+      : file.contents.byteLength;
+  }
+
+  return file.byteCount;
+}
+
+export function sentBlocksOf(
+  content: readonly ContentBlock[],
+  files: readonly RunnerFile[] = [],
+): readonly SentBlock[] {
+  const bytesByPath = new Map(files.map((file) => [file.path, fileByteCount(file)]));
+
   return content.map((block, at): SentBlock => {
     if (block.type === "text") return { type: SENT_BLOCK.TEXT, text: block.text };
+    const pictureId = keptPictureOf(content[at + 1]);
 
-    return imageBlockOf(block.source.media_type, block.source.data, keptPictureOf(content[at + 1]));
+    if (block.source.type === "file") {
+      return {
+        type: SENT_BLOCK.IMAGE,
+        mediaType: block.source.media_type,
+        byteCount: bytesByPath.get(block.source.path) ?? 0,
+        ...(pictureId === undefined ? undefined : { pictureId }),
+      };
+    }
+
+    return imageBlockOf(block.source.media_type, block.source.data, pictureId);
   });
 }
 
@@ -107,7 +134,7 @@ const TranscriptEntrySchema = Schema.Struct({
 
 const readTranscriptEntry = Schema.decodeUnknownOption(TranscriptEntrySchema);
 
-const readContentBlock = Schema.decodeUnknownOption(ContentBlockSchema);
+const readContentBlock = Schema.decodeUnknownOption(ResolvedContentBlockSchema);
 
 function transcriptContentOf(entry: SessionEntry): readonly ContentBlock[] {
   return Option.match(readTranscriptEntry(entry), {
@@ -144,17 +171,18 @@ const rebuiltContent = (
     const message = yield* lostLineMessage(target, agent, line);
 
     const timeZone = Option.getOrUndefined(
-      yield* readAccountTimeZone(userId).pipe(
+      yield* readAccountTimeZone(yield* memberDb(userId)).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none<string>()),
       ),
     );
 
-    const { content } = runnerContent(message.message, {
+    const { content, files } = runnerContent(message.message, {
       harness: harness === SENT_TURN_HARNESS.UNKNOWN ? "" : HARNESS_SPEC[harness].name,
       lineId: line.clientId,
       attachments: SANDBOX_LAYOUT.attachments,
       fetches: SANDBOX_LAYOUT.fetchesFiles,
+      fileImages: SANDBOX_LAYOUT.fileImages,
     });
 
     const time: ContentBlock = {
@@ -167,7 +195,7 @@ const rebuiltContent = (
         ? COMMAND_ROUTE.WORDS
         : commandRouteOf(HARNESS_COMMANDS[harness], content, false);
 
-    return AHEAD_PLACE[route](time, content);
+    return { content: AHEAD_PLACE[route](time, content), files };
   });
 
 const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarness) =>
@@ -178,15 +206,20 @@ const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarn
           userId,
           agent,
           harness,
-          SANDBOX_LAYOUT,
-          Effect.succeed({ authorship: undefined, unconnected: [], connections: [] }),
+          sandboxLayoutOf(agent),
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
         ),
         (launched) => launched.text,
       );
 
 export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
   Effect.gen(function* () {
-    const said = yield* readManagerChatMessage(userId, agent.id, messageId);
+    const said = yield* readManagerChatMessage(yield* memberDb(userId), agent.id, messageId);
 
     if (Option.isNone(said)) return Option.none<SentTurnAnswer>();
     const { authorKind, lineId, createdAt } = said.value;
@@ -208,10 +241,12 @@ export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
     const source: SentTurnSource =
       read === undefined ? SENT_TURN_SOURCE.REBUILT : SENT_TURN_SOURCE.TRANSCRIPT;
 
-    const content =
-      read ?? (yield* rebuiltContent(userId, agent, line.value, harness, createdAt.getTime()));
+    const rebuilt =
+      read === undefined
+        ? yield* rebuiltContent(userId, agent, line.value, harness, createdAt.getTime())
+        : undefined;
 
-    const blocks = sentBlocksOf(content);
+    const blocks = sentBlocksOf(read ?? rebuilt?.content ?? [], rebuilt?.files ?? []);
 
     const turn: SentTurn = {
       source,

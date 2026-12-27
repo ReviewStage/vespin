@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { setupPlaceOf, TIERED_SETTINGS } from "./setting-tiers.js";
+import { settingActLabel, setupPlaceOf, TIERED_SETTINGS } from "./setting-tiers.js";
+import { SETTINGS_SEARCH_ROW } from "./settings-anchors.js";
 import {
   isWorkingStyleLoosening,
   WORKING_STYLE,
@@ -29,13 +30,34 @@ test("a setup card opens the Settings place and workspace it carries, even for a
   });
 });
 
-test("a setup card for an account page leaves the workspace where the member has it", () => {
+test("a setup card for the Agents or Integrations page opens it in the workspace the card carries", () => {
   expect(
     setupPlaceOf({
       key: "a-row-from-a-later-release",
       destination: { page: "agents", anchor: "always-allowed", workspaceId: "workspace-b" },
     }),
-  ).toStrictEqual({ link: { page: "agents" }, anchor: "always-allowed" });
+  ).toStrictEqual({
+    link: { page: "agents", workspaceId: "workspace-b" },
+    anchor: "always-allowed",
+  });
+  expect(
+    setupPlaceOf({
+      key: "a-row-from-a-later-release",
+      destination: { page: "connected-accounts", workspaceId: "workspace-b" },
+    }),
+  ).toStrictEqual({
+    link: { page: "connected-accounts", workspaceId: "workspace-b" },
+    anchor: undefined,
+  });
+});
+
+test("a setup card for an account page leaves the workspace where the member has it", () => {
+  expect(
+    setupPlaceOf({
+      key: "a-row-from-a-later-release",
+      destination: { page: "hosts", anchor: "hosts-list", workspaceId: "workspace-b" },
+    }),
+  ).toStrictEqual({ link: { page: "hosts" }, anchor: "hosts-list" });
 });
 
 test("workingStyleFrom falls back to Check with me on unknown values", () => {
@@ -55,4 +77,12 @@ test("isWorkingStyleLoosening is true only when moving toward Autonomous", () =>
     false,
   );
   expect(isWorkingStyleLoosening(WORKING_STYLE.BALANCED, WORKING_STYLE.BALANCED)).toBe(false);
+});
+
+test("settingActLabel names the value a press sets, and nothing for free text", () => {
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.MACHINE_COMMANDS, "always")).toBe("Always allow");
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.AGENT_FAST, true)).toBe("Turn on");
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.AGENT_FAST, false)).toBe("Turn off");
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.WORKSPACE_RENAME, "Acme Labs")).toBeUndefined();
+  expect(settingActLabel("a-row-from-a-later-release", "on")).toBeUndefined();
 });

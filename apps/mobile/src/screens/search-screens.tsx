@@ -3,13 +3,7 @@ import { firingMark } from "@repo/features/automation-firing-mark";
 import { automationRunStanding, automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_PHONE_WORDS, automationLastRunWords } from "@repo/features/automation-words";
-import {
-  holderTask,
-  type InboxAnyHolder,
-  type InboxListed,
-  READING_INBOX,
-  SEARCHING_OLDER_INBOX,
-} from "@repo/features/inbox-list-model";
+import { holderTask, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import {
   IOS_TAB,
   iosAgentRoute,
@@ -35,8 +29,8 @@ import {
   scopedFound,
   searchMessagesForWords,
   searchPlaceholder,
+  searchReadingWords,
   searchTallyWords,
-  sectionScope,
   showAllHeard,
   shownOfWords,
 } from "@repo/features/search-found-model";
@@ -54,7 +48,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { loadingWords, NO_RESULTS_HINT, noResultsForWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
-import type { SettingsView } from "@repo/settings/settings-views";
+import type { DeviceSettingsRow } from "@repo/settings/settings-views";
 import {
   AutomationRow,
   EmptyState,
@@ -74,6 +68,7 @@ import {
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
+  useMinute,
   useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -100,7 +95,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
@@ -120,11 +114,12 @@ import {
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
-import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
+import { phonePage, useFoundSettingsPages } from "../settings-pages.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
-import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
+import { type TasksListing, useListingAsks } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
@@ -143,19 +138,7 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = loadingWords("your tasks");
-
 const READING_RECENT = loadingWords("your recent places");
-
-const READING_PEOPLE = loadingWords("the members");
-
-const READING_AUTOMATIONS = loadingWords("the automations");
-
-const READING_AGENTS = loadingWords("the agents");
-
-const READING_SETTINGS = loadingWords("settings");
-
-const READING_MESSAGES = loadingWords("the messages");
 
 const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,
@@ -410,43 +393,6 @@ function GoToSection({
   );
 }
 
-function scopeReading(found: FoundHere, scope: SearchScope): string | undefined {
-  switch (scope) {
-    case SEARCH_SCOPE.PEOPLE:
-      return found.peopleReading ? READING_PEOPLE : undefined;
-    case SEARCH_SCOPE.AUTOMATIONS:
-      return found.automationsReading ? READING_AUTOMATIONS : undefined;
-    case SEARCH_SCOPE.INBOX:
-      return found.inboxReading
-        ? READING_INBOX
-        : found.inboxSearching
-          ? SEARCHING_OLDER_INBOX
-          : undefined;
-    case SEARCH_SCOPE.TASKS:
-      return found.tasksReading ? READING_TASKS : undefined;
-    case SEARCH_SCOPE.AGENTS:
-      return found.agentsReading ? READING_AGENTS : undefined;
-    case SEARCH_SCOPE.SETTINGS:
-      return found.settingsReading ? READING_SETTINGS : undefined;
-    case SEARCH_SCOPE.MESSAGES:
-      return found.messagesReading ? READING_MESSAGES : undefined;
-    case SEARCH_SCOPE.ALL:
-      return found.inboxReading
-        ? READING_INBOX
-        : found.tasksReading
-          ? READING_TASKS
-          : found.agentsReading
-            ? READING_AGENTS
-            : found.inboxSearching
-              ? SEARCHING_OLDER_INBOX
-              : found.settingsReading
-                ? READING_SETTINGS
-                : found.messagesReading
-                  ? READING_MESSAGES
-                  : undefined;
-  }
-}
-
 function scopeUnread(
   found: SearchFound,
   scope: SearchScope,
@@ -489,11 +435,13 @@ function FoundAutomationRow({
   readonly beside: boolean;
   readonly onOpen: () => void;
 }) {
+  const now = useMinute();
+
   return (
     <AutomationRow
       id={beside ? automation.id : undefined}
       title={automation.name}
-      line={automationTriggerText(automation.trigger, automation.repositories ?? [])}
+      line={automationTriggerText(automation.trigger, automation.repositories ?? [], now)}
       standing={automationRunStanding(automation.lastRun)}
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}
@@ -503,7 +451,7 @@ function FoundAutomationRow({
   );
 }
 
-function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
+function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -512,7 +460,7 @@ function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
   return (
     <LinkRow
       symbol={page.symbol}
-      label={phonePageTitle(view, page)}
+      label={page.title}
       onPress={() => {
         lowerKeyboard();
         openSettings(page.route);
@@ -544,7 +492,7 @@ function FoundPersonRow({
 }
 
 type FoundHere = SearchFound & {
-  readonly settings: readonly SettingsView[];
+  readonly settings: readonly DeviceSettingsRow[];
   readonly settingsReading: boolean;
 };
 
@@ -552,7 +500,7 @@ function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
   const { groups, reading } = useFoundSettingsPages(tokens, active);
-  const settings = active ? groups.flatMap(({ pages }) => pages) : [];
+  const settings = active ? groups.flatMap(({ rows }) => rows) : [];
 
   return { ...found, settings, settingsReading: active && reading };
 }
@@ -606,13 +554,12 @@ function FoundList({
   const cut = (kind: SearchSection) => {
     const total = (found[kind] ?? []).length;
     const listed = (shown[kind] ?? []).length;
-    const own = sectionScope(kind);
 
     if (listed >= total) return {};
 
-    if (titled && own !== undefined) {
+    if (titled) {
       return {
-        more: { label: SHOW_ALL, heard: showAllHeard(kind, total), onPress: () => show(own) },
+        more: { label: SHOW_ALL, heard: showAllHeard(kind, total), onPress: () => show(kind) },
       };
     }
 
@@ -671,6 +618,7 @@ function FoundList({
               onMark={mark}
               laterMenu={laterMenu}
               onResolve={resolve}
+              compact
             />
           </ListSection>
         )}
@@ -806,6 +754,7 @@ function useRecentScreen(opens: SearchOpens) {
                           onMark={mark}
                           laterMenu={later.threadMenu}
                           onResolve={resolve}
+                          compact
                         />
                       );
                     case SEARCH_FOUND_KIND.AGENTS:
@@ -920,7 +869,7 @@ function useSearchTabBegun(pushed: boolean): boolean {
 
 function scopeTotal(found: FoundHere, scope: SearchScope): number {
   return Object.values(SEARCH_SECTION)
-    .filter((kind) => scope === SEARCH_SCOPE.ALL || sectionScope(kind) === scope)
+    .filter((kind) => scope === SEARCH_SCOPE.ALL || kind === scope)
     .reduce((sum, kind) => sum + (found[kind] ?? []).length, 0);
 }
 
@@ -938,7 +887,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const open = useOpenPicked(foundRoutes(shown), opens);
   const goTo = useGoTo(opens.leave);
   const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
-  const reading = scopeReading(found, scope);
+  const reading = searchReadingWords(found, scope);
   const none = places.length === 0 && Object.values(shown).every((rows) => rows.length === 0);
   const unread = scopeUnread(found, scope);
 
@@ -1226,17 +1175,9 @@ export function SearchScreen() {
   const shared = useContext(SearchWordsContext);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
-  return (
-    <FaceAsking>
-      {shared === undefined ? (
-        <SearchOwnRoot />
-      ) : regular ? (
-        <SearchPageScreen {...shared} />
-      ) : (
-        <SearchStackScreen {...shared} />
-      )}
-    </FaceAsking>
-  );
+  if (shared === undefined) return <SearchOwnRoot />;
+
+  return regular ? <SearchPageScreen {...shared} /> : <SearchStackScreen {...shared} />;
 }
 
 function SearchOwnRoot() {

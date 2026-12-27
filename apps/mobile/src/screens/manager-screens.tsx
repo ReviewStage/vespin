@@ -25,7 +25,7 @@ import {
 } from "@repo/features/words";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
   EmptyState,
@@ -46,15 +46,19 @@ import { type ReactNode, useMemo, useState } from "react";
 import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useShownAgentRead } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
+import { useInboxGroupsIn, useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { openInSafari } from "../open-link.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
-import { agentLine, useListingAsks, useTasksListing, useWaiting } from "../tasks/use-tasks.js";
+import {
+  useAgentPullRequestsOf,
+  useAgentsStartedBy,
+  useTaskWindow,
+} from "../tasks/task-windows.js";
+import { agentLine, useListingAsks, useTasksListing } from "../tasks/use-tasks.js";
 import { InboxItemRows, useAgentLabel } from "./inbox-screens.js";
 import {
   StatusQuestionAsk,
@@ -149,7 +153,7 @@ function ManagerOverviewList({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const { agent: manager, failed, retry } = useShownAgentRead(id);
-  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
+  const listedAgents = useAgentsStartedBy(id);
   const workspaceId = manager?.workspaceId ?? workspace;
 
   const workedOn = useMemo(
@@ -167,7 +171,7 @@ function ManagerOverviewList({
     useMemo(() => listedAgents.map((agent) => agent.id), [listedAgents]),
   );
 
-  const waitingCounts = useWaiting(workspaceId);
+  const waitingCounts = useInboxWaiting(workspaceId);
   const { waiting, readerId } = useManagerWaiting(id);
   const { mark, resolve, refreshTasks } = useInboxActs();
   const later = useLater();

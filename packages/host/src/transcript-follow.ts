@@ -37,6 +37,7 @@ import {
   Effect,
   Fiber,
   Option,
+  Order,
   Predicate,
   RcMap,
   Result,
@@ -55,7 +56,7 @@ import {
   type LiveSealError,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import {
   keptRun,
   type LogPage,
@@ -225,9 +226,7 @@ function digestOf(rows: AgentTranscriptLiveRows): string {
 function canonical<Value>(value: Value): string {
   return JSON.stringify(value, (_key, held: WireBoundaryInput) =>
     Predicate.isObject(held)
-      ? Object.fromEntries(
-          Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        )
+      ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => Order.String(a, b)))
       : held,
   );
 }
@@ -519,7 +518,6 @@ function toldTranscript(
   page: AgentTranscriptPage,
   queueRevision: number | undefined,
   read: AppTranscriptRead | undefined,
-  drawsGaps: boolean,
 ): AppTranscript {
   const pages = stood?.pages ?? 0;
 
@@ -542,22 +540,22 @@ function toldTranscript(
             apply: applyMessagesPage,
             dropsNewer:
               stood?.word === undefined || stood.pages === 0 || said.rewound !== stood.word.rewound,
-            drawsGaps,
+            drawsGaps: true,
             moved: movedLater,
           },
         )
       : withRowsPage(held, messages, applyMessagesPage);
 
-  return {
-    messages: log.rows,
-    ...(log.before === undefined ? undefined : { before: log.before }),
-    cursor,
-    word: queueRevision === undefined ? said : { ...said, queueRevision },
-    pages: pages + 1,
-    ...(read === undefined ? undefined : { read }),
-    ...(log.gaps === undefined ? undefined : { gaps: log.gaps }),
-    ...(log.starts === undefined ? undefined : { starts: log.starts }),
-  };
+  return withLog(
+    {
+      messages: [],
+      cursor,
+      word: queueRevision === undefined ? said : { ...said, queueRevision },
+      pages: pages + 1,
+      ...(read === undefined ? undefined : { read }),
+    },
+    log,
+  );
 }
 
 function pastHeld(
@@ -672,15 +670,13 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
     characters: number,
     keyOf: (key: TranscriptKey) => string,
   ): HeldKept<TranscriptKey, AppTranscript> => {
-    const kept = keptHeld(store, {
+    const kept = keptAsIs(store, {
       read,
       version: 1,
       entries,
       characters,
       keyOf,
       schema: keptLogSchema,
-      keptOf: (log: KeptLog) => log,
-      rowsOf: (log: KeptLog) => log,
     });
 
     return {
@@ -809,7 +805,7 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
 
 export function heldUnanswered(held: HeldTranscript, cause: FailureFacts): Effect.Effect<void> {
   return Effect.suspend(() =>
-    held.redrawn(toldTranscript(held.rows(), unansweredPage(cause), undefined, undefined, false)),
+    held.redrawn(toldTranscript(held.rows(), unansweredPage(cause), undefined, undefined)),
   );
 }
 
@@ -828,15 +824,14 @@ export function followTranscript<Key>(
   key: Key,
   reads: TranscriptReads,
   held: HeldTranscript,
-  drawsGaps: boolean,
 ): Effect.Effect<void> {
   return Effect.scoped(
     Effect.gen(function* () {
       yield* Effect.addFinalizer(() => letGo(held));
-      let revision: number | undefined;
+      let queueRevision: number | undefined;
       const followedAt = yield* Clock.currentTimeMillis;
       const stalls = Option.getOrUndefined(yield* Effect.serviceOption(PlatformLoopStalls));
-      let newest: AppTranscriptNewestRead | undefined;
+      let newestRead: AppTranscriptNewestRead | undefined;
       const liveTimes: LiveTimes = {};
 
       const rowsLanded = Effect.map(Clock.currentTimeMillis, (at) => {
@@ -845,7 +840,7 @@ export function followTranscript<Key>(
 
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
         Effect.suspend(() => {
-          const told = toldTranscript(held.rows(), page, revision, read, drawsGaps);
+          const told = toldTranscript(held.rows(), page, queueRevision, read);
 
           return "failure" in page && page.failure !== AGENT_CALL_FAILURE.NOT_FOUND
             ? held.redrawn(told)
@@ -856,9 +851,9 @@ export function followTranscript<Key>(
         Effect.gen(function* () {
           const askedAt = yield* Clock.currentTimeMillis;
 
-          if (newest !== undefined && newest.pastAskedAt === undefined) {
-            newest = {
-              ...newest,
+          if (newestRead !== undefined && newestRead.pastAskedAt === undefined) {
+            newestRead = {
+              ...newestRead,
               pastAskedAt: askedAt,
               ...(liveTimes.sealedAt === undefined
                 ? undefined
@@ -881,7 +876,7 @@ export function followTranscript<Key>(
               answeredAt,
               laidAt,
               ...(stalledMs === undefined ? undefined : { stalledMs }),
-              ...(newest === undefined ? undefined : { newest }),
+              ...(newestRead === undefined ? undefined : { newest: newestRead }),
             };
           });
 
@@ -900,7 +895,7 @@ export function followTranscript<Key>(
             const read = yield* laid;
             yield* tell({ ...answer, newest: true, caughtUp: false }, read);
             const { askedAt, answeredAt, laidAt } = read;
-            newest = { askedAt, answeredAt, laidAt };
+            newestRead = { askedAt, answeredAt, laidAt };
 
             return answer;
           }
@@ -973,8 +968,8 @@ export function followTranscript<Key>(
         const opened =
           opening === undefined
             ? recalled
-            : yield* Effect.map(Fiber.join(opening), (newest) =>
-                "failure" in newest ? Option.none() : Option.some(newest),
+            : yield* Effect.map(Fiber.join(opening), (page) =>
+                "failure" in page ? Option.none() : Option.some(page),
               );
 
         if (Option.isNone(opened)) {
@@ -986,7 +981,7 @@ export function followTranscript<Key>(
         let window = opened.value;
         let fromHeld = Option.isSome(recalled);
 
-        const told = new Map<
+        const heard = new Map<
           string,
           {
             readonly message: AgentTranscriptMessage;
@@ -999,11 +994,11 @@ export function followTranscript<Key>(
           const at = Number(cursorParts(cursor).revision);
 
           return messages.filter((message) => {
-            const was = told.get(message.id);
+            const was = heard.get(message.id);
 
             if (was !== undefined && !was.paged && was.at !== undefined && was.at > at)
               return false;
-            told.set(message.id, { message, at, paged: true });
+            heard.set(message.id, { message, at, paged: true });
 
             return true;
           });
@@ -1011,12 +1006,12 @@ export function followTranscript<Key>(
 
         const heardDrawn = ({ messages, revision }: Drawn) =>
           messages.filter((message) => {
-            const was = told.get(message.id);
+            const was = heard.get(message.id);
 
             if (was?.message === message) return false;
 
             if (was !== undefined && canonical(was.message) === canonical(message)) {
-              told.set(message.id, { ...was, message });
+              heard.set(message.id, { ...was, message });
 
               return false;
             }
@@ -1028,7 +1023,7 @@ export function followTranscript<Key>(
               was.at >= revision;
 
             if (pagedLater) return false;
-            told.set(message.id, { message, at: revision, paged: false });
+            heard.set(message.id, { message, at: revision, paged: false });
 
             return true;
           });
@@ -1089,6 +1084,33 @@ export function followTranscript<Key>(
           return waitOrRegained(resealWait(unansweredInRow));
         };
 
+        const restartFromNewest = ({ rewound }: { readonly rewound: boolean }) =>
+          Effect.gen(function* () {
+            if (rewound) fromHeld = false;
+            else yield* forgetCursor(held);
+
+            const newest = yield* readNewest;
+
+            if ("failure" in newest) {
+              if (newest.failure === AGENT_CALL_FAILURE.NOT_FOUND) return false;
+
+              yield* liveRead;
+              wake = readAgain();
+
+              return true;
+            }
+
+            fromHeld = false;
+            unansweredInRow = 0;
+            window = newest;
+
+            if (rewound) heard.clear();
+            heardPaged(newest.messages, newest.cursor);
+            wake = Effect.void;
+
+            return true;
+          });
+
         while (true) {
           yield* wake;
 
@@ -1119,43 +1141,15 @@ export function followTranscript<Key>(
           );
 
           if (fromHeld && (unanswered(answer) || pageBehind(answer))) {
-            yield* forgetCursor(held);
-            const newest = yield* readNewest;
+            if (yield* restartFromNewest({ rewound: false })) continue;
 
-            if ("failure" in newest) {
-              if (newest.failure === AGENT_CALL_FAILURE.NOT_FOUND) return;
-
-              yield* liveRead;
-              wake = readAgain();
-              continue;
-            }
-
-            fromHeld = false;
-            unansweredInRow = 0;
-            window = newest;
-            heardPaged(newest.messages, newest.cursor);
-            wake = Effect.void;
-            continue;
+            return;
           }
 
           if (!("failure" in answer) && (answer.rewound ?? 0) !== (window.rewound ?? 0)) {
-            fromHeld = false;
-            const newest = yield* readNewest;
+            if (yield* restartFromNewest({ rewound: true })) continue;
 
-            if ("failure" in newest) {
-              if (newest.failure === AGENT_CALL_FAILURE.NOT_FOUND) return;
-
-              yield* liveRead;
-              wake = readAgain();
-              continue;
-            }
-
-            unansweredInRow = 0;
-            window = newest;
-            told.clear();
-            heardPaged(newest.messages, newest.cursor);
-            wake = Effect.void;
-            continue;
+            return;
           }
 
           fromHeld = false;
@@ -1164,7 +1158,7 @@ export function followTranscript<Key>(
           const shown = "failure" in answer ? answer : { ...answer, messages: fresh };
           const page = "failure" in whole ? whole : { ...whole, messages: fresh };
 
-          if (was.kind === LIVE_STATE.STANDING) revision = was.drawn.queueRevision;
+          if (was.kind === LIVE_STATE.STANDING) queueRevision = was.drawn.queueRevision;
           yield* tell(page, "failure" in page ? undefined : yield* laid);
           last = page;
 

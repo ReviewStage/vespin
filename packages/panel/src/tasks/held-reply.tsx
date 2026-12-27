@@ -6,22 +6,17 @@ import {
   undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
-import {
-  ChannelMessage,
-  MessageFailedMark,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
+import { MessageFailedMark, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import type { ReactNode } from "react";
+import { ACTOR_KIND } from "../actor-model.js";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { failureShown } from "../failure-report.js";
 import { usePerson } from "../member-directory.js";
+import { ChannelMessage } from "./channel-message.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { SendingReplyWords, useReader } from "./inbox-message.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
@@ -72,7 +67,6 @@ function UndeliveredMark({
       <MessageFailedMark
         label={UNDELIVERED_WORDS.NOT_DELIVERED}
         reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
-        replayUnmasked
         groups={[
           [
             ...(filesLost(reply) || (fromDevice && reply.startsThread === true)
@@ -113,6 +107,20 @@ export type HeldReply =
   | { readonly sending: true; readonly reply: PendingInboxReply }
   | { readonly sending: false; readonly reply: UndeliveredReply };
 
+export function heldRepliesOn(
+  inbox: Pick<TaskInboxControl, "pendingReplies" | "undelivered">,
+  item: InboxItem,
+): readonly HeldReply[] {
+  if (setupItemAsked(item) !== undefined) return [];
+
+  return [
+    ...undeliveredRepliesOn(inbox, item).map((reply) => ({ sending: false, reply }) as const),
+    ...pendingRepliesOn(inbox.pendingReplies, item).map(
+      (reply) => ({ sending: true, reply }) as const,
+    ),
+  ];
+}
+
 export function HeldReplyMessage({
   held,
   item,
@@ -140,9 +148,8 @@ export function HeldReplyMessage({
       continues={continues}
       faded={!sending}
     >
-      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title}>
-        {words}
-      </ThreadAnswer>
+      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title} />
+      {words}
     </ChannelMessage>
   );
 }
@@ -157,26 +164,16 @@ export function HeldReplies({
   readerId: string | undefined;
 }): ReactNode {
   const author = useReaderAuthor(readerId);
-  const pending = pendingRepliesOn(inbox.pendingReplies, item);
-  const undelivered = undeliveredRepliesOn(inbox, item);
+  const replies = heldRepliesOn(inbox, item);
 
-  if (pending.length === 0 && undelivered.length === 0) return null;
+  if (replies.length === 0) return null;
 
   return (
     <div className="flex min-w-0 flex-col">
-      {undelivered.map((reply) => (
+      {replies.map((held) => (
         <HeldReplyMessage
-          key={reply.key}
-          held={{ sending: false, reply }}
-          item={item}
-          inbox={inbox}
-          author={author}
-        />
-      ))}
-      {pending.map((reply) => (
-        <HeldReplyMessage
-          key={reply.key}
-          held={{ sending: true, reply }}
+          key={held.reply.key}
+          held={held}
           item={item}
           inbox={inbox}
           author={author}

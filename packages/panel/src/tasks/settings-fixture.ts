@@ -5,12 +5,7 @@ import {
   LIVED_IN_PERSONAL_WORKSPACE,
   LIVED_IN_WORKSPACE_ID,
 } from "@repo/demo/workspace";
-import type {
-  AllowedCommandsWriteAnswerView,
-  AllowedCommandWriteParams,
-} from "@repo/features/agent-view";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import {
   BILLING_TOKEN_SOURCE,
@@ -20,13 +15,14 @@ import {
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
-import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
+import type { CustomMcpAddView, CustomMcpUpdateView } from "@repo/features/custom-mcp-view";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
   type CustomMcpAddRequest,
   type CustomMcpServersAnswer,
+  type CustomMcpUpdateRequest,
 } from "@repo/features/custom-mcp-wire";
 import {
   type DayRange,
@@ -65,7 +61,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { SENT_PLACE } from "@repo/features/sent-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
@@ -98,6 +94,7 @@ import {
   type AppMcpClients,
   type AppMemories,
   type AppModels,
+  type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
   type AppStateSnapshot,
@@ -120,9 +117,7 @@ import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
-import { appStateQuery } from "../use-app-state.js";
-import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
-import { fixtureClient } from "./tasks-fixture-loader.js";
+import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const MINUTE = 60_000;
@@ -421,12 +416,16 @@ const MODELS: readonly CatalogModel[] = [
   },
 ];
 
-const STAGED_TOOLS: AppIntegrationTools = Object.fromEntries(
+const STAGED_ACCOUNT_TOOLS = Object.fromEntries(
   INTEGRATION_ACCOUNTS.flatMap((account) =>
     account.status === INTEGRATION_STATUS.CONNECTED
       ? [[account.connection, { rows: { tools: TOOLS } }] as const]
       : [],
   ),
+);
+
+const STAGED_TOOLS: AppIntegrationTools = Object.fromEntries(
+  Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_ACCOUNT_TOOLS]),
 );
 
 function skillId(n: number): string {
@@ -559,7 +558,6 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
     form: {
       name: found.name,
       description: found.description,
-      modelInvocable: true,
       instructions: found.instructions,
     },
     leftOut: found.leftOut,
@@ -752,21 +750,52 @@ const MEMORIES: readonly MemorySummary[] = [
   ),
 ];
 
-const ACME_REPOSITORIES = ["vespin", "web", "api"].map((name, index) => ({
-  owner: LIVED_IN_ORG,
-  name,
-  fullName: `${LIVED_IN_ORG}/${name}`,
-  defaultBranch: "main",
-  private: true,
-  updatedAt: Date.parse("2026-10-06T11:00:00Z") - index * 86_400_000,
-}));
+function acmeRepository(name: string, daysAgo: number) {
+  return {
+    owner: LIVED_IN_ORG,
+    name,
+    fullName: `${LIVED_IN_ORG}/${name}`,
+    defaultBranch: "main",
+    private: true,
+    updatedAt: Date.parse("2026-10-06T11:00:00Z") - daysAgo * DAY,
+  };
+}
+
+const ACME_REPOSITORIES = [
+  acmeRepository("vespin", 0),
+  acmeRepository("web", 1),
+  acmeRepository("api", 2),
+];
+
+const ACME_UNCHECKED = [acmeRepository("docs", 3), acmeRepository("infra", 4)];
 
 let slackMemberConnected = true;
 
-let acmeSlackBot: WorkspaceSlackBot = {
+const acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0STAGE", name: "Stage" },
   notifications: true,
+};
+
+const acmeSlackChannels: WorkspaceSlackBotChannels = {
+  channels: [
+    "alerts",
+    "announcements",
+    "code-review",
+    "customer-love",
+    "customers",
+    "engineering",
+    "feedback",
+    "general",
+    "incidents",
+    "releases",
+    "support",
+  ].map((name, index) => ({
+    id: `C0FIXTURE${index}`,
+    name,
+    private: false,
+    joined: index % 3 === 0,
+  })),
 };
 
 let acmeVariables: readonly WorkspaceVariable[] = [
@@ -1407,6 +1436,7 @@ let customMcpServers: CustomMcpServersAnswer["servers"] = [
     status: CUSTOM_MCP_STATUS.CONNECTED,
     tools: 12,
     createdAt: STAGED_SERVER_ADDED,
+    headerName: "x-api-key",
   },
   {
     name: "release-notes",
@@ -1431,6 +1461,7 @@ let customMcpServers: CustomMcpServersAnswer["servers"] = [
     status: CUSTOM_MCP_STATUS.CONNECTED,
     tools: 8,
     createdAt: STAGED_SERVER_ADDED,
+    client: { id: "team-wiki-client", secretSaved: true },
   },
 ];
 
@@ -1463,6 +1494,21 @@ function stagedCustomMcpAdd(request: CustomMcpAddRequest): CustomMcpAddView {
   ].toSorted((one, other) => one.name.localeCompare(other.name, "en"));
 
   return { added: true, servers: customMcpServers };
+}
+
+function stagedCustomMcpUpdate(request: CustomMcpUpdateRequest): CustomMcpUpdateView {
+  const { server, name } = request;
+  const connection = "auth" in request ? { url: request.url, auth: request.auth } : undefined;
+
+  if (name !== server && customMcpServers.some((each) => each.name === name)) {
+    return { updated: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
+  }
+
+  customMcpServers = customMcpServers
+    .map((each) => (each.name === server ? { ...each, name, ...connection } : each))
+    .toSorted((one, other) => one.name.localeCompare(other.name, "en"));
+
+  return { updated: true, servers: customMcpServers };
 }
 
 type StagedAnswer<Kind extends PortActKind> = (
@@ -1521,12 +1567,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
-    acmeSlackBot = { ...acmeSlackBot, notifications };
-
-    return acmeSlackBot;
-  },
-  [ACT_KIND.ALLOWED_COMMANDS_WRITE]: (write) => allowedCommandWritten(write),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
     variablesAnswer([
@@ -1613,6 +1653,9 @@ const ANSWERS: StagedAnswers = {
     stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
+  [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
+  [ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: () => undefined,
+  [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };
@@ -1652,6 +1695,7 @@ const ANSWERS: StagedAnswers = {
 const CUSTOM_MCP_ANSWERS: StagedAnswers = {
   [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => ({ servers: customMcpServers }),
   [ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: stagedCustomMcpAdd,
+  [ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: stagedCustomMcpUpdate,
   [ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: ({ name }) => {
     customMcpServers = customMcpServers.map((server) =>
       server.name === name
@@ -1713,61 +1757,68 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
   },
 };
 
-const STAGED_KEYS: AppProviderKeys = {
-  [ACCOUNT_ID]: {
-    rows: {
-      keys: [],
-      subscriptions: [
-        {
-          provider: MODEL_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          hint: "…41d0",
-          addedAt: NOW - 21 * DAY,
-          status: PROVIDER_KEY_STATUS.VERIFIED,
-          statusAt: NOW - HOUR,
-          forAgents: true,
-          id: "subscription-claude",
-          position: 0,
-          stopAtPercent: 80,
-          usageWindows: [
-            { usedPercent: 38, windowMins: 5 * 60, resetsAt: NOW + 2 * HOUR + 14 * MINUTE },
-            { usedPercent: 61, windowMins: 7 * 24 * 60, resetsAt: NOW + 3 * DAY + 5 * HOUR },
-          ],
-          usageHeardAt: NOW - 4 * MINUTE,
-        },
-        {
-          provider: MODEL_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          hint: "…8a52",
-          label: "Team",
-          addedAt: NOW - 9 * DAY,
-          status: PROVIDER_KEY_STATUS.VERIFIED,
-          statusAt: NOW - HOUR,
-          forAgents: true,
-          id: "subscription-claude-team",
-          position: 1,
-          stopAtPercent: 80,
-          usageWindows: [
-            { usedPercent: 86, windowMins: 5 * 60, resetsAt: NOW + 1 * HOUR + 20 * MINUTE },
-            { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: NOW + 4 * DAY + 2 * HOUR },
-          ],
-          usageHeardAt: NOW - 4 * MINUTE,
-        },
-        {
-          provider: MODEL_PROVIDER.OPENAI,
-          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-          hint: "…9b3e",
-          addedAt: NOW - 45 * DAY,
-          status: PROVIDER_KEY_STATUS.INVALID,
-          statusAt: NOW - 3 * DAY,
-          forAgents: true,
-          id: "subscription-chatgpt",
-          position: 0,
-          email: "dev@example.com",
-        },
-      ],
+const STAGED_KEY_ROWS: AppProviderKeyList = {
+  keys: [],
+  workspaceKeys: [
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      hint: "…5c1e",
+      addedAt: NOW - 6 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      id: "workspace-key-claude",
+      position: 0,
     },
-  },
+  ],
+  subscriptions: [
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      hint: "…41d0",
+      addedAt: NOW - 21 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      forAgents: true,
+      id: "subscription-claude",
+      position: 0,
+      stopAtPercent: 80,
+      usageWindows: [
+        { usedPercent: 38, windowMins: 5 * 60, resetsAt: NOW + 2 * HOUR + 14 * MINUTE },
+        { usedPercent: 61, windowMins: 7 * 24 * 60, resetsAt: NOW + 3 * DAY + 5 * HOUR },
+      ],
+      usageHeardAt: NOW - 4 * MINUTE,
+    },
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      hint: "…8a52",
+      label: "Team",
+      addedAt: NOW - 9 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      forAgents: true,
+      id: "subscription-claude-team",
+      position: 1,
+      stopAtPercent: 80,
+      usageWindows: [
+        { usedPercent: 86, windowMins: 5 * 60, resetsAt: NOW + 1 * HOUR + 20 * MINUTE },
+        { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: NOW + 4 * DAY + 2 * HOUR },
+      ],
+      usageHeardAt: NOW - 4 * MINUTE,
+    },
+    {
+      provider: MODEL_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      hint: "…9b3e",
+      addedAt: NOW - 45 * DAY,
+      status: PROVIDER_KEY_STATUS.INVALID,
+      statusAt: NOW - 3 * DAY,
+      forAgents: true,
+      id: "subscription-chatgpt",
+      position: 0,
+      email: "dev@example.com",
+    },
+  ],
 };
 
 let stagedKeys: AppProviderKeys | undefined;
@@ -1775,46 +1826,54 @@ let stagedKeys: AppProviderKeys | undefined;
 function keysStaged(): AppProviderKeys {
   if (stagedKeys !== undefined) return stagedKeys;
   const shift = Date.now() - NOW;
-  const held = STAGED_KEYS[ACCOUNT_ID]?.rows;
+
+  const rows: AppProviderKeyList = {
+    ...STAGED_KEY_ROWS,
+    subscriptions: (STAGED_KEY_ROWS.subscriptions ?? []).map((plan) => ({
+      ...plan,
+      ...(plan.usageHeardAt === undefined
+        ? undefined
+        : { usageHeardAt: plan.usageHeardAt + shift }),
+      ...(plan.usageWindows === undefined
+        ? undefined
+        : {
+            usageWindows: plan.usageWindows.map((window) => ({
+              ...window,
+              ...(window.resetsAt === undefined
+                ? undefined
+                : { resetsAt: window.resetsAt + shift }),
+            })),
+          }),
+    })),
+  };
 
   stagedKeys = {
-    [ACCOUNT_ID]: {
-      rows: {
-        keys: held?.keys ?? [],
-        subscriptions: (held?.subscriptions ?? []).map((plan) => ({
-          ...plan,
-          ...(plan.usageHeardAt === undefined
-            ? undefined
-            : { usageHeardAt: plan.usageHeardAt + shift }),
-          ...(plan.usageWindows === undefined
-            ? undefined
-            : {
-                usageWindows: plan.usageWindows.map((window) => ({
-                  ...window,
-                  ...(window.resetsAt === undefined
-                    ? undefined
-                    : { resetsAt: window.resetsAt + shift }),
-                })),
-              }),
-        })),
-      },
-    },
+    [ACCOUNT_ID]: Object.fromEntries(
+      Object.values(WORKSPACE).map((workspaceId) => [workspaceId, { rows }]),
+    ),
   };
 
   return stagedKeys;
 }
 
-const STAGED_MODELS: AppModels = { [ACCOUNT_ID]: { rows: { models: MODELS } } };
+const STAGED_MODELS: AppModels = {
+  [ACCOUNT_ID]: Object.fromEntries(
+    Object.values(WORKSPACE).map((workspaceId) => [workspaceId, { rows: { models: MODELS } }]),
+  ),
+};
+
+const STAGED_PREFERENCE_ROWS = {
+  rows: {
+    agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
+    chaptersModel: CHAPTERS_MODEL.SONNET,
+    sounds: { list: [], choices: { finish: undefined, ask: undefined } },
+  },
+} as const;
 
 const STAGED_PREFERENCES: AppAccountPreferences = {
-  [ACCOUNT_ID]: {
-    rows: {
-      agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
-      chaptersModel: CHAPTERS_MODEL.SONNET,
-      slackNotifications: true,
-      sounds: { list: [], choices: { finish: undefined, ask: undefined } },
-    },
-  },
+  [ACCOUNT_ID]: Object.fromEntries(
+    Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_PREFERENCE_ROWS]),
+  ),
 };
 
 const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
@@ -1824,6 +1883,7 @@ const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
       rows: {
         installed: true,
         repositories: workspace === WORKSPACE.STAGE ? ACME_REPOSITORIES : [],
+        unchecked: workspace === WORKSPACE.STAGE ? ACME_UNCHECKED : [],
         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
       },
     },
@@ -1936,7 +1996,7 @@ const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
 
 const UNLISTED_AGENT = "7f1c5d9e-4a6b-4b8d-0e2f-5a7c9b1d3e4f";
 
-let stagedCommands: readonly AllowedCommand[] = [
+const stagedCommands: readonly AllowedCommand[] = [
   {
     id: "8a2d6e0f-5b7c-4c9e-8f3a-6b8d0c2e4f5a",
     prefix: ["gh", "pr", "view"],
@@ -1967,33 +2027,7 @@ function heldCommands(commands: readonly AllowedCommand[]): AppAllowedCommands {
   return { [ACCOUNT_ID]: { rows: { commands } } };
 }
 
-let stagedAllowedCommands = heldCommands(stagedCommands);
-
-function addedByHand(prefix: readonly string[], id: string = crypto.randomUUID()): AllowedCommand {
-  return { id, prefix, agentId: null, addedAt: Date.now() };
-}
-
-function allowedCommandWritten(write: AllowedCommandWriteParams): AllowedCommandsWriteAnswerView {
-  if ("add" in write) {
-    if (!stagedCommands.some((each) => samePrefix(each.prefix, write.add))) {
-      stagedCommands = [...stagedCommands, addedByHand(write.add)];
-    }
-  } else if ("edit" in write) {
-    const edited = stagedCommands.find((each) => samePrefix(each.prefix, write.edit));
-    const others = stagedCommands.filter((each) => each !== edited);
-    const kept = others.some((each) => samePrefix(each.prefix, write.to));
-    stagedCommands = kept ? others : [...others, addedByHand(write.to, edited?.id)];
-  } else {
-    stagedCommands = stagedCommands.filter((each) => !samePrefix(each.prefix, write.remove));
-  }
-
-  stagedAllowedCommands = heldCommands(stagedCommands);
-  fixtureClient()?.setQueryData(appStateQuery.queryKey, (doc) =>
-    doc === undefined ? doc : { ...doc, [LIVE_READ.ALLOWED_COMMANDS]: stagedAllowedCommands },
-  );
-
-  return { commands: stagedCommands };
-}
+const stagedAllowedCommands = heldCommands(stagedCommands);
 
 const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   [ACCOUNT_ID]: {
@@ -2087,20 +2121,23 @@ function beatsStaged(): AppDevicePresences {
   return stagedBeats;
 }
 
-const STAGED_INTEGRATIONS: AppIntegrations = {
-  [ACCOUNT_ID]: {
-    rows: {
-      integrations: integrationStatuses(),
-      accounts: INTEGRATION_ACCOUNTS,
-      addable: [INTEGRATION_PROVIDER.NOTION, INTEGRATION_PROVIDER.SLACK],
-    },
+const STAGED_INTEGRATIONS_READ = {
+  rows: {
+    integrations: integrationStatuses(),
+    accounts: INTEGRATION_ACCOUNTS,
+    addable: [INTEGRATION_PROVIDER.NOTION, INTEGRATION_PROVIDER.SLACK],
   },
 };
+
+const STAGED_INTEGRATIONS: AppIntegrations = Object.fromEntries(
+  Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_INTEGRATIONS_READ]),
+);
 
 export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
+    ...(profile === RUN_PROFILE.INBOX ? { [LIVE_READ.PROVIDER_KEYS]: keysStaged() } : undefined),
   };
 
   if (ACCOUNT_PROFILES.has(profile)) return { ...held, account: ACCOUNT };

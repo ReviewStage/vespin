@@ -2,11 +2,12 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { deflateSync, gzipSync } from "node:zlib";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { createTask } from "@repo/database/models/task-store";
+import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
@@ -26,8 +27,10 @@ import { SqlClient } from "effect/sql";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
+  GITHUB_FIXTURE_INSTALLATION_TOKEN,
   GITHUB_FIXTURE_MEMBER,
   githubReaching,
+  handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
   openTokenMember,
@@ -38,6 +41,8 @@ import {
   boxGitCredentialKey,
   boxGitCredentialToken,
   boxGitProxyToken,
+  type SeedClaims,
+  seedGitProxyToken,
 } from "./sandbox-git-credential-token.js";
 import { GIT_PROXY_PATH, gitProxyApp } from "./sandbox-git-proxy-app.js";
 
@@ -65,6 +70,14 @@ const tokenUnder = (secret: string, claims: BoxClaims) =>
         onNone: () => Effect.die("no box key"),
         onSome: (held) => Effect.succeed(Redacted.value(boxGitProxyToken(held, claims))),
       }),
+    ),
+    configOf(secret),
+  );
+
+const seedTokenUnder = (secret: string, claims: SeedClaims) =>
+  Effect.provide(
+    Effect.map(boxGitCredentialKey, (key) =>
+      Redacted.value(seedGitProxyToken(Option.getOrThrow(key), claims)),
     ),
     configOf(secret),
   );
@@ -206,6 +219,7 @@ interface ProxyHarnessOptions {
   readonly name: string;
   readonly repository?: string | null;
   readonly memberToken?: boolean;
+  readonly teammateHolds?: string;
   readonly onUpstream?: (sent: CapturedUpstream) => Response | Promise<Response>;
 }
 
@@ -217,7 +231,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       id,
       login: "Acme",
       accountId: id + 1,
-      repositories: [{ owner: "Acme", name: "Relay" }],
+      repositories: [{ owner: "Acme", name: options.memberToken ? "Api" : "Relay" }],
     };
 
     const owner = options.memberToken ? yield* openTokenMember() : yield* openGithubUser();
@@ -243,8 +257,17 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const agent = Option.getOrThrow(created).agent;
 
-    if (!options.memberToken) {
-      yield* connectWorkspaceGitHub(workspaceId, installation);
+    yield* connectWorkspaceGitHub(workspaceId, installation);
+
+    if (options.teammateHolds !== undefined) {
+      const teammate = yield* openTokenMember();
+      yield* joinWorkspace(workspaceId, teammate);
+      yield* addWorkspaceTokenRepositories(
+        yield* memberDb(teammate),
+        workspaceId,
+        [options.teammateHolds],
+        new Date(0),
+      );
     }
 
     const sandbox = memorySandbox();
@@ -256,24 +279,34 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const record = sandbox.stand({ name: options.name });
 
-    const github = options.memberToken
-      ? githubReaching([], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
-          if (new URL(sent.url).pathname === "/repos/Acme/Relay") {
-            return Response.json({
-              id: 12_345,
-              name: "Relay",
-              full_name: "Acme/Relay",
-              owner: { login: "Acme", type: "Organization" },
-              private: true,
-              default_branch: "main",
-              updated_at: "2026-10-01T00:00:00Z",
-              pushed_at: "2026-10-01T00:00:00Z",
-              html_url: "https://github.com/Acme/Relay",
-              permissions: { admin: false, push: true, pull: true },
-            });
+    const reachesOnToken = options.memberToken || options.teammateHolds !== undefined;
+
+    const github = reachesOnToken
+      ? githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
+          const { pathname } = new URL(sent.url);
+          const named = /^\/repos\/([^/]+)\/([^/]+)$/u.exec(pathname);
+
+          if (
+            named === null ||
+            !sent.headers.get("authorization")?.endsWith(` ${GITHUB_FIXTURE_MEMBER.TOKEN}`)
+          ) {
+            return undefined;
           }
 
-          return undefined;
+          const [, login, name] = named;
+
+          return Response.json({
+            id: 12_345,
+            name,
+            full_name: `${login}/${name}`,
+            owner: { login, type: "Organization" },
+            private: true,
+            default_branch: "main",
+            updated_at: "2026-10-01T00:00:00Z",
+            pushed_at: "2026-10-01T00:00:00Z",
+            html_url: `https://github.com/${login}/${name}`,
+            permissions: { admin: false, push: true, pull: true },
+          });
         })
       : githubReaching([installation]);
 
@@ -353,14 +386,19 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const mints = () => github.sent.filter((sent) => sent.url.endsWith("/access_tokens")).length;
 
+    const mintedRepositories = () =>
+      github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body).repositories);
+
     return {
       send,
+      mintedRepositories,
       forwarded,
       logs,
       reports,
       mints,
-      installationToken: `ghs_fixture_listing_${id}`,
+      installationToken: GITHUB_FIXTURE_INSTALLATION_TOKEN,
       running: record.running,
+      workspaceId,
       agentId: agent.id,
       conversationId: agent.conversationId,
       userId: owner,
@@ -1114,7 +1152,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
-    "scopes a member's own token to its agent's repository only, sending any other repository to GitHub with no credential",
+    "scopes a member's own token to its agent's repository, reaches the workspace's other repositories on the App's token, and hands a repository outside the workspace no token that reaches it, though the member's own would",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1135,17 +1173,89 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
             { headers: { authorization: `Bearer ${token}` } },
           );
 
-          const other = yield* box.send(
-            `${GIT_PROXY_PATH}/Acme/Other.git/info/refs?service=git-upload-pack`,
-            { headers: { authorization: `Bearer ${token}` } },
+          const others = yield* Effect.forEach(["Acme/Api", "Outside/Secret"], (repository) =>
+            box.send(`${GIT_PROXY_PATH}/${repository}.git/info/refs?service=git-upload-pack`, {
+              headers: { authorization: `Bearer ${token}` },
+            }),
           );
 
           expect({
-            statuses: [allowed.status, other.status],
+            statuses: [allowed, ...others].map((each) => each.status),
             authorizations: box.forwarded.map((each) => each.headers.get("authorization")),
+            appTokenNames: [...new Set(box.mintedRepositories().flat())],
           }).toEqual({
-            statuses: [200, 200],
-            authorizations: [expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN), null],
+            statuses: [200, 200, 200],
+            authorizations: [
+              expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN),
+              expectedBasic(box.installationToken),
+              expectedBasic(box.installationToken),
+            ],
+            appTokenNames: ["Api"],
+          });
+        }),
+      ),
+  );
+
+  it.effect(
+    "fetches a repository a teammate's token holds for the workspace's agents and its seed builds, and pushes to none on it",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const name = "agent-sandbox-proxy-teammate";
+          const session = "wrun_proxy_teammate";
+
+          const box = yield* proxyStanding({
+            sessionId: session,
+            name,
+            teammateHolds: "Acme/Held",
+          });
+
+          const { running, workspaceId } = box;
+          const seed = { workspaceId, provider: MEMORY_PROVIDER, name, running };
+
+          const bearers = {
+            agent: yield* tokenUnder(SESSION_SECRET, { session, name, running }),
+            seed: yield* seedTokenUnder(SESSION_SECRET, seed),
+            endedSeed: yield* seedTokenUnder(SESSION_SECRET, { ...seed, running: "1" }),
+          };
+
+          const asked = (bearer: string, repository: string, service: string) =>
+            Effect.gen(function* () {
+              const before = box.forwarded.length;
+
+              const { status } = yield* box.send(
+                `${GIT_PROXY_PATH}/${repository}.git/info/refs?service=${service}`,
+                { headers: { authorization: `Bearer ${bearer}` } },
+              );
+
+              const sent = box.forwarded.slice(before);
+
+              return {
+                status,
+                onMemberToken: sent.some(
+                  (each) =>
+                    each.headers.get("authorization") ===
+                    expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN),
+                ),
+              };
+            });
+
+          expect({
+            agentFetches: yield* asked(bearers.agent, "Acme/Held", "git-upload-pack"),
+            agentPushes: yield* asked(bearers.agent, "Acme/Held", "git-receive-pack"),
+            agentFetchesUnlisted: yield* asked(bearers.agent, "Outside/Secret", "git-upload-pack"),
+            seedFetches: yield* asked(bearers.seed, "Acme/Held", "git-upload-pack"),
+            seedPushes: yield* asked(bearers.seed, "Acme/Held", "git-receive-pack"),
+            seedFetchesUnlisted: yield* asked(bearers.seed, "Outside/Secret", "git-upload-pack"),
+            endedSeedFetches: yield* asked(bearers.endedSeed, "Acme/Held", "git-upload-pack"),
+          }).toEqual({
+            agentFetches: { status: 200, onMemberToken: true },
+            agentPushes: { status: 200, onMemberToken: false },
+            agentFetchesUnlisted: { status: 200, onMemberToken: false },
+            seedFetches: { status: 200, onMemberToken: true },
+            seedPushes: { status: 404, onMemberToken: false },
+            seedFetchesUnlisted: { status: 200, onMemberToken: false },
+            endedSeedFetches: { status: 401, onMemberToken: false },
           });
         }),
       ),

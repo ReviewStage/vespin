@@ -42,8 +42,6 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BAR_TITLE,
   type BarMenu,
-  BUZZ,
-  buzz,
   ConfirmAsk,
   EmptyState,
   FailedReadRow,
@@ -59,22 +57,21 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { automationRoute } from "../automations/automation-routes.js";
 import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
+import { copyWords } from "../copy-words.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow, useLiveFollowsOf } from "../host/live-follow.js";
+import { useLiveFollowsOf } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { PLATFORM_SYMBOL } from "../machine-symbol.js";
-import { useMemberPictures } from "../member-pictures.js";
+import { useHeldMembers, useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -86,7 +83,6 @@ import {
   useListingAsks,
   useTasksListing,
 } from "../tasks/use-tasks.js";
-import { heldMembers } from "../workspace-people.js";
 import { AutomationListRow } from "./automation-screens.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
@@ -120,15 +116,6 @@ function headLine(
   return left ? PERSON_PAGE_WORDS.FORMER : PERSON_PAGE_WORDS.OUTSIDE;
 }
 
-function copy(words: string): void {
-  setStringAsync(words)
-    .then(() => buzz(BUZZ.LIGHT))
-    .catch((cause: unknown) => {
-      console.error(COPY_FAILED, cause);
-      buzz(BUZZ.ERROR);
-    });
-}
-
 function personMenu({
   link,
   email,
@@ -145,12 +132,18 @@ function personMenu({
           {
             label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
             symbol: GLYPH.LINK,
-            onPress: () => copy(link),
+            onPress: () => copyWords(link, COPY_FAILED),
           },
         ]),
     ...(email === undefined || email === ""
       ? []
-      : [{ label: PERSON_PAGE_WORDS.COPY_EMAIL, symbol: GLYPH.EMAIL, onPress: () => copy(email) }]),
+      : [
+          {
+            label: PERSON_PAGE_WORDS.COPY_EMAIL,
+            symbol: GLYPH.EMAIL,
+            onPress: () => copyWords(email, COPY_FAILED),
+          },
+        ]),
   ];
 
   const manages =
@@ -234,11 +227,7 @@ export function PersonScreen() {
     );
   }
 
-  return (
-    <FaceAsking>
-      <PersonPage key={workspace.id} read={read} workspace={workspace} userId={id} />
-    </FaceAsking>
-  );
+  return <PersonPage key={workspace.id} read={read} workspace={workspace} userId={id} />;
 }
 
 function PersonPage({
@@ -250,25 +239,19 @@ function PersonPage({
   readonly workspace: Workspace;
   readonly userId: string;
 }) {
-  const acts = useHostActs();
   const router = useRouter();
   const colors = useColors();
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const workspaceId = workspace.id;
-  useLiveFollow(workspaceId, (each) =>
-    acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
-  );
-
-  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
+  const held = useHeldMembers(workspaceId);
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   const you = userId === readerId;
   const pictureOf = useMemberPictures();
-  const rows = heldValue(membersHeld);
-  const members = rows?.members;
-  const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);
+  const members = held.members;
+  const former = members === undefined ? undefined : (held.former ?? NOBODY_LEFT);
   const member = members?.find((each) => each.userId === userId);
   const left = former?.find((each) => each.userId === userId);
 
@@ -301,22 +284,14 @@ function PersonPage({
     useMemo(() => theirAgents.map(({ id }) => id), [theirAgents]),
   );
 
-  const listedAgents = theirAgents;
-
   const managers = useWorkspaceManagers(workspaceId);
 
   const page = useMemo(
-    () =>
-      personPage(
-        userId,
-        tasks,
-        listedAgents,
-        workspaceId === undefined ? undefined : { id: workspaceId, managers },
-      ),
-    [userId, tasks, listedAgents, workspaceId, managers],
+    () => personPage(userId, tasks, theirAgents, { id: workspaceId, managers }),
+    [userId, tasks, theirAgents, workspaceId, managers],
   );
 
-  const name = (member ?? personRef(userId, tasks, listedAgents) ?? left)?.name;
+  const name = (member ?? personRef(userId, tasks, theirAgents) ?? left)?.name;
 
   const groups = useInboxGroupsIn(workspaceId);
 
@@ -427,7 +402,6 @@ function PersonPage({
 
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const membersRead = members !== undefined && former !== undefined;
-  const failed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const bar = (
     <>
@@ -450,16 +424,12 @@ function PersonPage({
         <Screen>
           {membersRead ? (
             <EmptyState title={PERSON_PAGE_WORDS.OUTSIDE} symbol={GLYPH.NOT_FOUND} />
-          ) : failed ? (
+          ) : held.failed ? (
             <EmptyState
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
               readFailed
-              retry={() =>
-                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
-                  (cause: unknown) => console.error("Failed to refetch members.", cause),
-                )
-              }
+              retry={held.retry}
             />
           ) : (
             <EmptyState title={loadingWords("their profile")} symbol={GLYPH.PERSON} loading />

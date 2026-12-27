@@ -1,9 +1,6 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import {
-  bookAgentWakeup,
-  cancelAgentWakeup,
-  deleteAgentWakeup,
-} from "@repo/database/models/agent-wakeups";
+import { bookAgentWakeup, cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -11,7 +8,6 @@ import { Clock, Duration, Effect, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { type AgentCall, agentToolRejected, callerAgent, orStoreRefusal } from "../agent-tools.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
-import { type AgentWakeupServices, AgentWakeups } from "./agent-wakeups.js";
 
 export const WAKEUP_DELAY = {
   MIN_SECONDS: 60,
@@ -40,7 +36,6 @@ const WAKEUP_REFUSAL = {
     `Not canceled: stop: true takes no ${keys.join(" or ")}; leave ${keys.length > 1 ? "them" : "it"} out to cancel, or pass stop: false to book.`,
   UNKNOWN: (key: string) => `Not booked: schedule_wakeup takes no ${key}; ${ASK_WORDS}.`,
   NOT_AGENT: "Not booked: only a coding agent books a wakeup.",
-  NOT_PUBLISHED: "Not booked: the wakeup could not be scheduled just now; book it again.",
   RENAMED: (key: string, described: string) =>
     `Not booked: schedule_wakeup takes no ${key}; pass ${described}.`,
 } as const;
@@ -164,19 +159,7 @@ const booked = (agent: Agent, delaySeconds: number, prompt: string) =>
     const held = heldDelay(delaySeconds);
     const now = yield* Clock.currentTimeMillis;
     const at = new Date(now + held * SECOND_MS);
-    const wakeupId = yield* bookAgentWakeup(agent.id, { at, prompt });
-    const wakeups = yield* AgentWakeups;
-
-    const published = yield* Effect.result(
-      wakeups.publish({ wakeupId, delay: Duration.seconds(held) }),
-    );
-
-    if (Result.isFailure(published)) {
-      yield* Effect.logWarning(`a wakeup was not published: ${published.failure.reason}`);
-      yield* deleteAgentWakeup(wakeupId);
-
-      return agentToolRejected(WAKEUP_REFUSAL.NOT_PUBLISHED);
-    }
+    yield* bookAgentWakeup(agent.id, { at, prompt });
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -189,7 +172,7 @@ const booked = (agent: Agent, delaySeconds: number, prompt: string) =>
 export function runScheduleWakeup(
   call: AgentCall,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AgentWakeupServices> {
+): Effect.Effect<WireRecord, never, DatabaseServices> {
   const asked = readAsk(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));

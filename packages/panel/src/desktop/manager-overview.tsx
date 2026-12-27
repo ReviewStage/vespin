@@ -1,10 +1,4 @@
-import {
-  agentProgress,
-  PROGRESS_MARK,
-  type ProgressMark,
-  type ProgressStep,
-} from "@repo/features/agent-progress-model";
-import { type AgentPullRequest, CHECK_SUMMARY, type ListedAgent } from "@repo/features/agent-wire";
+import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -21,10 +15,6 @@ import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, type Noun, TERM } from "@repo/features/words";
 import {
-  CARD_LOOK,
-  CARD_PADDING,
-  Card,
-  CheckGlyph,
   DETAIL_PAGE_INSET,
   DetailPage,
   FailedMark,
@@ -40,25 +30,21 @@ import {
   ShowMoreRow,
   STATUS_TONE,
   Stack,
-  TASK_ROW_CELL,
-  TASK_ROW_EDGES,
-  TaskRowGlyph,
-  TaskRowLine,
-  TaskRows,
-  Time,
+  TrayCard,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName, personActor } from "@repo/ui/actor-model";
 import { ICON_SIZE } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
+import { actorName, personActor } from "../actor-model.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { CheckGlyph } from "../tasks/check-glyph.js";
 import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { ReviewBadge } from "../tasks/pull-request-people.js";
@@ -72,9 +58,17 @@ import {
   useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
+import { Time } from "../time.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
+import {
+  agentProgress,
+  PROGRESS_MARK,
+  type ProgressMark,
+  type ProgressStep,
+} from "./agent-progress-model.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
+import { TASK_ROW_CELL, TASK_ROW_EDGES, TaskRowGlyph, TaskRowLine, TaskRows } from "./task-row.js";
 
 const OVERVIEW = "Overview";
 
@@ -95,9 +89,9 @@ const DONE_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.DONE];
 
 function OverviewSection(props: ComponentProps<typeof PersonSectionFrame>): React.JSX.Element {
   return (
-    <Card look={CARD_LOOK.SURFACE} padding={CARD_PADDING.SNUG}>
+    <TrayCard>
       <PersonSectionFrame {...props} />
-    </Card>
+    </TrayCard>
   );
 }
 
@@ -112,13 +106,11 @@ function useCapped<Row>(rows: readonly Row[], cap: number): Capped<Row> {
   return {
     shown: lifted ? rows : rows.slice(0, cap),
     foot: (
-      <ReplayUnmask>
-        <ShowMoreRow
-          more={rows.length - cap}
-          shown={lifted}
-          onToggle={() => setLifted((was) => !was)}
-        />
-      </ReplayUnmask>
+      <ShowMoreRow
+        more={rows.length - cap}
+        shown={lifted}
+        onToggle={() => setLifted((was) => !was)}
+      />
     ),
   };
 }
@@ -142,7 +134,9 @@ function WaitingRow({
     <ListRow
       leading={inboxLineGlyph(inboxLineKind(row))}
       title={item.title}
+      titleReplayMasked
       description={inboxPreview(row, nameOf, undefined, links)}
+      descriptionReplayMasked
       chevron
       onPress={() => threads.onOpen(item)}
     />
@@ -162,19 +156,21 @@ function WaitingOnYou({ threads }: { threads: AgentThreads }): React.JSX.Element
       noun={TERM.INBOX_ITEM}
       tone={STATUS_TONE.ATTENTION}
     >
-      <ReplayMask>
-        <List label={OVERVIEW_WORDS.WAITING} inset={LIST_INSET.ROW}>
-          {shown.map((item) => (
-            <WaitingRow key={item.id} item={item} threads={threads} />
-          ))}
-          {foot}
-        </List>
-      </ReplayMask>
+      <List label={OVERVIEW_WORDS.WAITING} inset={LIST_INSET.ROW}>
+        {shown.map((item) => (
+          <WaitingRow key={item.id} item={item} threads={threads} />
+        ))}
+        {foot}
+      </List>
     </OverviewSection>
   );
 }
 
-function openPullRequest(tasks: TasksControl, taskId: string, url: string | undefined): void {
+function openPullRequest(
+  tasks: Pick<TasksControl, "onShowPanelTab">,
+  taskId: string,
+  url: string | undefined,
+): void {
   const address = url === undefined ? undefined : pullRequestAddressOf(url);
 
   if (address !== undefined) tasks.onShowPanelTab(taskId, changesTab(address));
@@ -189,11 +185,7 @@ function StepMark({ mark }: { mark: ProgressMark | undefined }): ReactNode {
     case PROGRESS_MARK.CHECKS:
       return <CheckGlyph state={mark.state} />;
     case PROGRESS_MARK.PULL_REQUEST:
-      return (
-        <PullRequestMark
-          pullRequest={{ number: mark.number, state: mark.state, checks: CHECK_SUMMARY.NONE }}
-        />
-      );
+      return <PullRequestMark pullRequest={mark} />;
     case PROGRESS_MARK.REVIEW:
       return <ReviewBadge state={mark.state} />;
     case PROGRESS_MARK.FAILED:
@@ -216,25 +208,23 @@ function StepLine({ step, last }: { step: ProgressStep; last: boolean }): React.
             <StepMark mark={mark} />
           </TaskRowGlyph>
         ),
-        [TASK_ROW_CELL.UPDATED]: last ? (
-          <ReplayUnmask>
-            <Time at={at} hint={false} />
-          </ReplayUnmask>
-        ) : null,
+        [TASK_ROW_CELL.UPDATED]: last ? <Time at={at} hint={false} /> : null,
       }}
       aside={
         retries === 0 ? null : (
-          <ReplayUnmask>
+          <>
             <GlyphSlot size={ICON_SIZE.SMALL}>
               <RetryIcon />
             </GlyphSlot>
             <span aria-hidden="true">{retries}</span>
             <VisuallyHidden>{countWords(retries, RETRY_NOUN)}</VisuallyHidden>
-          </ReplayUnmask>
+          </>
         )
       }
     >
-      <OneLine words={title}>{title}</OneLine>
+      <OneLine words={title}>
+        <ReplayPrivate>{title}</ReplayPrivate>
+      </OneLine>
     </TaskRowLine>
   );
 }
@@ -252,9 +242,7 @@ function StepLines({ steps }: { steps: readonly ProgressStep[] }): React.JSX.Ele
           depth={1}
           content={{ [TASK_ROW_CELL.STATUS]: <TaskRowGlyph>{null}</TaskRowGlyph> }}
         >
-          <ReplayUnmask>
-            <ShowMoreRow more={earlier} shown={all} onToggle={() => setAll((was) => !was)} />
-          </ReplayUnmask>
+          <ShowMoreRow more={earlier} shown={all} onToggle={() => setAll((was) => !was)} />
         </TaskRowLine>
       )}
       {shown.map((step, index) => (
@@ -302,7 +290,6 @@ function ManagerAgentRow({
         pullRequest={
           pullRequest !== undefined && pullRequestOpen(pullRequest.state) ? pullRequest : undefined
         }
-        pullRequestUnmasked
         runsOn={false}
         fold={fold}
         failureShownBelow={open && steps.at(-1)?.mark?.kind === PROGRESS_MARK.FAILED}
@@ -343,26 +330,24 @@ function ManagerAgents({
       count={agents.length}
       noun={TERM.AGENT}
     >
-      <ReplayMask>
-        <TaskRows
-          label={OVERVIEW_WORDS.AGENTS}
-          cells={AGENT_ROW_CELLS}
-          more={more}
-          edges={TASK_ROW_EDGES.UNCHOSEN}
-        >
-          {shown.map((each) => (
-            <ManagerAgentRow
-              key={each.agent.id}
-              each={each}
-              tasks={tasks}
-              agents={control}
-              pullRequests={pullRequests}
-              more={more}
-            />
-          ))}
-        </TaskRows>
-        {foot}
-      </ReplayMask>
+      <TaskRows
+        label={OVERVIEW_WORDS.AGENTS}
+        cells={AGENT_ROW_CELLS}
+        more={more}
+        edges={TASK_ROW_EDGES.UNCHOSEN}
+      >
+        {shown.map((each) => (
+          <ManagerAgentRow
+            key={each.agent.id}
+            each={each}
+            tasks={tasks}
+            agents={control}
+            pullRequests={pullRequests}
+            more={more}
+          />
+        ))}
+      </TaskRows>
+      {foot}
     </OverviewSection>
   );
 }
@@ -386,22 +371,20 @@ function ManagerTasks({
 
   return (
     <OverviewSection label={title} title={title} count={listed.length} noun={TERM.TASK}>
-      <ReplayMask>
-        <RecentTasks
-          tasks={tasks}
-          label={title}
-          listed={shown}
-          unread={unread}
-          onOpen={tasks.onSelect}
-        />
-        {foot}
-      </ReplayMask>
+      <RecentTasks
+        tasks={tasks}
+        label={title}
+        listed={shown}
+        unread={unread}
+        onOpen={tasks.onSelect}
+      />
+      {foot}
     </OverviewSection>
   );
 }
 
 export function useManagerOverviewHolds(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "agentsCarried" | "typedNames" | "workspace">,
   managerId: string,
   waiting: number,
 ): boolean {
@@ -478,32 +461,30 @@ export function ManagerOverview({
         width={PAGE_WIDTH.FULL}
         inset={DETAIL_PAGE_INSET.TOOLBAR}
       >
-        <ReplayUnmask>
-          <Stack gap={GAP.BLOCK}>
-            {threads === undefined ? null : <WaitingOnYou threads={threads} />}
-            <div className="manager-overview-columns">
-              <div className="manager-overview-column">
-                <ManagerAgents tasks={tasks} agents={overview.agents} pullRequests={byAgent} />
-              </div>
-              <div className="manager-overview-column">
-                <ManagerTasks
-                  tasks={tasks}
-                  title={OVERVIEW_WORDS.OPEN_TASKS}
-                  listed={overview.openTasks}
-                  cap={OPEN_TASK_ROWS}
-                  unread={unread}
-                />
-                <ManagerTasks
-                  tasks={tasks}
-                  title={OVERVIEW_WORDS.DONE}
-                  listed={overview.doneThisWeek}
-                  cap={DONE_ROWS}
-                  unread={unread}
-                />
-              </div>
+        <Stack gap={GAP.BLOCK}>
+          {threads === undefined ? null : <WaitingOnYou threads={threads} />}
+          <div className="manager-overview-columns">
+            <div className="manager-overview-column">
+              <ManagerAgents tasks={tasks} agents={overview.agents} pullRequests={byAgent} />
             </div>
-          </Stack>
-        </ReplayUnmask>
+            <div className="manager-overview-column">
+              <ManagerTasks
+                tasks={tasks}
+                title={OVERVIEW_WORDS.OPEN_TASKS}
+                listed={overview.openTasks}
+                cap={OPEN_TASK_ROWS}
+                unread={unread}
+              />
+              <ManagerTasks
+                tasks={tasks}
+                title={OVERVIEW_WORDS.DONE}
+                listed={overview.doneThisWeek}
+                cap={DONE_ROWS}
+                unread={unread}
+              />
+            </div>
+          </div>
+        </Stack>
       </DetailPage>
     </MemberDirectory>
   );

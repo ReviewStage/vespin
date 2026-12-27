@@ -1,20 +1,8 @@
-import { repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type ListColumn, TASK_PROPERTY } from "@repo/features/tasks-page-model";
-import {
-  type GroupFold,
-  SKELETON_KIND,
-  Skeleton,
-  SkeletonRegion,
-  TASK_ROW_CELL,
-  TASK_ROW_EDGES,
-  type TaskRowCell,
-  TaskRowSkeleton,
-  TaskRows,
-  useMinute,
-} from "@repo/ui";
-import { assigneeFace } from "@repo/ui/actor-model";
+import { type GroupFold, SKELETON_KIND, Skeleton, SkeletonRegion, useMinute } from "@repo/ui";
 import { memo, type ReactNode, useState } from "react";
+import { assigneeFace } from "../actor-model.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -25,11 +13,17 @@ import { SectionSkeleton } from "./person-frame.js";
 import { openedTaskOf, taskRowTab } from "./task-actions.js";
 import { taskCardOf } from "./task-card.js";
 import { TaskListRow } from "./task-list-row.js";
+import {
+  TASK_ROW_CELL,
+  TASK_ROW_EDGES,
+  type TaskRowCell,
+  TaskRowSkeleton,
+  TaskRows,
+} from "./task-row.js";
 import { type StandingDoor, useStandingDoor } from "./task-row-parts.js";
 
 const CELLS_WITH_FACE = [
   TASK_PROPERTY.STATUS,
-  TASK_PROPERTY.REPOSITORY,
   TASK_PROPERTY.ASSIGNEE,
   TASK_PROPERTY.AGENTS,
   TASK_PROPERTY.UPDATED,
@@ -38,8 +32,6 @@ const CELLS_WITH_FACE = [
 const CELLS_WITHOUT_FACE = CELLS_WITH_FACE.filter((cell) => cell !== TASK_PROPERTY.ASSIGNEE);
 
 const SKELETON_NAMES = ["46%", "38%", "54%"] as const;
-
-const SKELETON_REPOSITORY = "72px";
 
 const SKELETON_MARK = "16px";
 
@@ -52,12 +44,10 @@ function cellsOf(face: boolean): readonly (TaskRowCell & ListColumn)[] {
 function GlanceRows({
   label,
   cells,
-  joinsWalk,
   children,
 }: {
   label: string;
   cells: readonly (TaskRowCell & ListColumn)[];
-  joinsWalk: boolean;
   children: (cells: readonly TaskRowCell[], more: boolean) => ReactNode;
 }): React.JSX.Element {
   const [list, setList] = useState<HTMLDivElement | null>(null);
@@ -71,7 +61,7 @@ function GlanceRows({
         cells={fitted}
         more={more}
         edges={TASK_ROW_EDGES.UNCHOSEN}
-        joinsWalk={joinsWalk}
+        joinsWalk={false}
       >
         {children(fitted, more)}
       </TaskRows>
@@ -85,7 +75,6 @@ const GlanceTaskRow = memo(function GlanceTaskRow({
   cells,
   more,
   face,
-  repositoryName,
   unread,
   onOpen,
   onStanding,
@@ -95,7 +84,6 @@ const GlanceTaskRow = memo(function GlanceTaskRow({
   cells: readonly TaskRowCell[];
   more: boolean;
   face: boolean;
-  repositoryName: string | undefined;
   unread: (task: TaskSummary) => boolean;
   onOpen: (taskId: string) => void;
   onStanding: StandingDoor["set"];
@@ -112,7 +100,6 @@ const GlanceTaskRow = memo(function GlanceTaskRow({
       opened={openedTaskOf(tasks)}
       workspaceName={tasks.workspace?.name ?? ""}
       cells={cells}
-      repositoryName={repositoryName}
       assigneeHeld={face && assigneeFace(task, directory) === undefined}
       chosen={undefined}
       more={more}
@@ -131,7 +118,6 @@ export function RecentTasks({
   unread,
   onOpen,
   face = true,
-  joinsWalk = false,
 }: {
   tasks: TasksControl;
   label: string;
@@ -139,7 +125,6 @@ export function RecentTasks({
   unread: (task: TaskSummary) => boolean;
   onOpen: (taskId: string) => void;
   face?: boolean | undefined;
-  joinsWalk?: boolean | undefined;
 }): React.JSX.Element {
   const standing = useStandingDoor(tasks);
   const open = useSteadyDoor(onOpen);
@@ -147,7 +132,7 @@ export function RecentTasks({
 
   return (
     <>
-      <GlanceRows label={label} cells={cellsOf(face)} joinsWalk={joinsWalk}>
+      <GlanceRows label={label} cells={cellsOf(face)}>
         {(cells, more) =>
           listed.map((handed) => (
             <GlanceTaskRow
@@ -157,9 +142,6 @@ export function RecentTasks({
               cells={cells}
               more={more}
               face={face}
-              repositoryName={
-                handed.repository === null ? undefined : repositoryLabel(handed.repository, listed)
-              }
               unread={unread}
               onOpen={open}
               onStanding={setStanding}
@@ -183,14 +165,13 @@ export function RecentTasksSkeleton({
 }): React.JSX.Element {
   const blocks: Partial<Record<TaskRowCell, ReactNode>> = {
     [TASK_ROW_CELL.STATUS]: <Skeleton kind={SKELETON_KIND.CIRCLE} width={SKELETON_MARK} />,
-    [TASK_ROW_CELL.REPOSITORY]: <Skeleton width={SKELETON_REPOSITORY} />,
     [TASK_ROW_CELL.UPDATED]: <Skeleton width={SKELETON_TIME} />,
   };
 
   return (
     <SectionSkeleton fold={fold}>
       <SkeletonRegion label={label}>
-        <GlanceRows label={label} cells={cellsOf(face)} joinsWalk={false}>
+        <GlanceRows label={label} cells={cellsOf(face)}>
           {(cells) =>
             SKELETON_NAMES.map((name) => (
               <TaskRowSkeleton key={name} cells={cells} name={name} content={blocks} />

@@ -1,6 +1,6 @@
 import { GOAL_EVENT, type GoalEvent } from "@repo/wire/ui-messages";
 import { Schema } from "effect";
-import type { ThreadGoal, ThreadGoalStatus } from "./codex-protocol/v2/index.js";
+import type { ThreadGoal, ThreadGoalStatus } from "./codex-protocol/index.js";
 import { RUNNER_EVENT, type RunnerGoal } from "./protocol.js";
 
 const CODEX_GOAL_STATUS = {

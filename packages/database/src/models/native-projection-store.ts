@@ -1,3 +1,4 @@
+import { agentPayerSchema } from "@repo/features/agent-wire";
 import { type WireValue, WireValueSchema } from "@repo/wire";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -8,11 +9,16 @@ import { conversations } from "../schemas/storage.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import type { ConversationTarget } from "./writer.js";
 
-export interface NativeProjectionRow {
-  readonly sequence: number | null;
-  readonly projection: WireValue | null;
-  readonly launch: number;
-}
+const NativeProjectionRowSchema = Schema.Struct({
+  sequence: Schema.NullOr(Schema.Number),
+  projection: Schema.NullOr(WireValueSchema),
+  launch: Schema.Number,
+  launchedAt: Schema.NullOr(Schema.Date),
+  payer: Schema.NullOr(agentPayerSchema),
+  subscriptionId: Schema.NullOr(Schema.String),
+});
+
+export type NativeProjectionRow = typeof NativeProjectionRowSchema.Type;
 
 const lockProjectionRow = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -20,11 +26,7 @@ const lockProjectionRow = SqlSchema.findOneOption({
     conversationId: Schema.String,
     runnerTokenHash: Schema.String,
   }),
-  Result: Schema.Struct({
-    sequence: Schema.NullOr(Schema.Number),
-    projection: Schema.NullOr(WireValueSchema),
-    launch: Schema.Number,
-  }),
+  Result: NativeProjectionRowSchema,
   execute: ({ userId, conversationId, runnerTokenHash }) =>
     Database.use((db) =>
       db
@@ -32,6 +34,9 @@ const lockProjectionRow = SqlSchema.findOneOption({
           sequence: conversations.nativeSequence,
           projection: conversations.nativeProjection,
           launch: agentTable.runnerLaunch,
+          launchedAt: agentTable.runnerLaunchedAt,
+          payer: agentTable.payer,
+          subscriptionId: agentTable.subscriptionId,
         })
         .from(conversations)
         .innerJoin(agentTable, eq(agentTable.conversationId, conversations.id))

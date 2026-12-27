@@ -444,19 +444,6 @@ export function commandDescription(description: string | undefined): string | un
   return words === undefined || words === "" ? undefined : words;
 }
 
-const FILE_CALLS: ReadonlySet<CallKind> = new Set([
-  CALL_KIND.READ_FILE,
-  CALL_KIND.WRITE_FILE,
-  CALL_KIND.EDIT,
-]);
-
-export function calledFile(
-  kind: CallKind,
-  files: readonly string[] | undefined,
-): string | undefined {
-  return FILE_CALLS.has(kind) ? files?.[0] : undefined;
-}
-
 export function moreFiles(files: readonly string[] | undefined): string | undefined {
   return files === undefined || files.length < 2 ? undefined : `+${files.length - 1} more`;
 }

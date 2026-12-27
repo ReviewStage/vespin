@@ -23,10 +23,10 @@ function git(folder: string, args: readonly string[]): string {
   return execFileSync("git", args, { cwd: folder, env: GIT_ENVIRONMENT, encoding: "utf8" }).trim();
 }
 
-function onBranch(checkout: string, branch: string): number | null {
-  const script = `${CHECKOUT_BRANCH_FUNCTIONS}\non_branch "$1"`;
+function onBranch(checkout: string, ...branches: readonly string[]): number | null {
+  const script = `${CHECKOUT_BRANCH_FUNCTIONS}\non_branch "$@"`;
 
-  return spawnSync("/bin/bash", ["-c", script, "on-branch", branch], {
+  return spawnSync("/bin/bash", ["-c", script, "on-branch", ...branches], {
     cwd: checkout,
     env: GIT_ENVIRONMENT,
   }).status;
@@ -67,11 +67,23 @@ test(
 );
 
 test(
+  "a checkout still goes onto the branch when origin no longer holds the default branch named",
+  async (t) => {
+    const { origin, checkout } = await originAndCheckout(t, false);
+
+    assert.equal(onBranch(checkout, "trunk", "gone"), 0);
+
+    assert.equal(git(checkout, ["rev-parse", "HEAD"]), git(origin, ["rev-parse", "trunk"]));
+  },
+  GIT_DEADLINE,
+);
+
+test(
   "an empty repository's checkout sits on the branch unborn, and its first commit lands on it",
   async (t) => {
     const { checkout } = await originAndCheckout(t, true);
 
-    assert.equal(onBranch(checkout, "main"), 0);
+    assert.equal(onBranch(checkout, "main", "trunk"), 0);
     git(checkout, ["commit", "--quiet", "--allow-empty", "-m", "first"]);
 
     assert.equal(git(checkout, ["symbolic-ref", "HEAD"]), "refs/heads/main");

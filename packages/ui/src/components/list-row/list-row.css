@@ -319,21 +319,6 @@
     opacity: 0.45;
   }
 
-  @media (hover: hover) {
-    .ui-list-row[data-latent="true"] {
-      isolation: isolate;
-      opacity: 0;
-      transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
-    }
-
-    .ui-list-row[data-latent="true"]:is(
-        :hover,
-        :is(:where(:root[data-keyboard="true"]) :focus-within)
-      ) {
-      opacity: 1;
-    }
-  }
-
   .ui-list-row-description,
   .ui-list-row-meta {
     color: var(--ui-color-text-muted);

@@ -1,6 +1,5 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
-import { listedPullRequestOf } from "@repo/ui/pull-request-link";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { tabCard } from "../desktop/tab-card.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -10,6 +9,7 @@ import { type CardFoot, taskFoot } from "./agent-tab-card.js";
 import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
 import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
+import { listedPullRequestOf } from "./pull-request-link.js";
 import { TAB_KIND } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useListedPullRequest } from "./use-agent-pull-request.js";
@@ -74,16 +74,20 @@ function useTaskFoot(agent: AgentSummary | undefined): CardFoot | undefined {
     : taskChipFoot(agent.taskId, known);
 }
 
-function listedSubject(agent: AgentSummary, place: MentionedAgentsPlace): AgentSubject {
+export function listedSubject(
+  agentId: string,
+  agent: AgentSummary | undefined,
+  place: MentionedAgentsPlace,
+): AgentSubject {
   return agentSubject(
     {
-      agents: [agent],
+      agents: agent === undefined ? undefined : [agent],
       archived: undefined,
       models: place.models,
       me: place.me,
       pullRequests: NO_PULL_REQUESTS,
     },
-    agent.id,
+    agentId,
     NOTHING_HELD,
     false,
   );
@@ -109,7 +113,7 @@ export function MentionedAgentCard({
 
   return tabCard({
     kind: TAB_KIND.AGENT,
-    subject: listedSubject(agent, place),
+    subject: listedSubject(agentId, agent, place),
     models: place.models,
     foot,
   });
@@ -181,7 +185,7 @@ function OwnedPullRequestCard({
 
   const card = tabCard({
     kind: TAB_KIND.CHANGES,
-    subject: listedSubject(agent, place),
+    subject: listedSubject(agentId, agent, place),
     models: place.models,
     pullRequest,
     people: undefined,

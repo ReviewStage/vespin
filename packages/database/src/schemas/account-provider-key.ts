@@ -10,15 +10,16 @@ import {
 import { sql } from "drizzle-orm";
 import {
   boolean,
-  doublePrecision,
+  check,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
   text,
 } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
-import { user } from "./auth.js";
+import { literal, timestamptz } from "./_helpers.js";
+import { member, organization, user } from "./auth.js";
 
 export interface StoredUsageWindow {
   readonly usedPercent: number;
@@ -36,9 +37,10 @@ export const accountProviderKey = pgTable(
   "account_provider_key",
   {
     id: text("id").primaryKey().default(sql`gen_random_uuid()::text`),
-    userId: text("user_id")
+    organizationId: text("organization_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     provider: text("provider").$type<ProviderKeyProvider>().notNull(),
     kind: text("kind").$type<ProviderKeyKind>().notNull().default(PROVIDER_KEY_KIND.API_KEY),
     keyVersion: integer("key_version").notNull(),
@@ -51,13 +53,11 @@ export const accountProviderKey = pgTable(
     accessExpiresAt: timestamptz("access_expires_at"),
     forAgents: boolean("for_agents").notNull().default(true),
     limitResetsAt: timestamptz("limit_resets_at"),
-    usagePercent: doublePrecision("usage_percent"),
-    usageWindowMins: integer("usage_window_mins"),
-    usageResetsAt: timestamptz("usage_resets_at"),
     usageWindows: jsonb("usage_windows").$type<readonly StoredUsageWindow[]>(),
     usageHeardAt: timestamptz("usage_heard_at"),
     usageAskedAt: timestamptz("usage_asked_at"),
     resetCredits: jsonb("reset_credits").$type<StoredResetCredits>(),
+    offeredModels: jsonb("offered_models").$type<readonly string[]>(),
     stopAtPercent: integer("stop_at_percent"),
     position: integer("position").notNull().default(0),
     label: text("label"),
@@ -67,30 +67,55 @@ export const accountProviderKey = pgTable(
   },
   (table) => [
     index("account_provider_key_order").on(
+      table.organizationId,
       table.userId,
       table.provider,
       table.kind,
       table.position,
     ),
+    index("account_provider_key_workspace_order")
+      .on(table.organizationId, table.provider, table.position)
+      .where(sql`${table.userId} is null`),
+    check(
+      "account_provider_key_workspace_api_key",
+      sql`${table.userId} is not null or ${table.kind} = ${literal(PROVIDER_KEY_KIND.API_KEY)}`,
+    ),
+    foreignKey({
+      name: "account_provider_key_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
   ],
 );
 
-export const accountChatGptDeviceLogin = pgTable("account_chatgpt_device_login", {
-  loginId: text("login_id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  adds: boolean("adds").notNull().default(false),
-  sealedCodes: text("sealed_codes"),
-  outcome: text("outcome").$type<ChatGptDeviceSettled>(),
-  expiresAt: timestamptz("expires_at").notNull(),
-  createdAt: timestamptz("created_at").notNull(),
-});
+export const accountChatGptDeviceLogin = pgTable(
+  "account_chatgpt_device_login",
+  {
+    loginId: text("login_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    adds: boolean("adds").notNull().default(false),
+    sealedCodes: text("sealed_codes"),
+    outcome: text("outcome").$type<ChatGptDeviceSettled>(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "account_chatgpt_device_login_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
+);
 
 export const accountGeminiPlanLogin = pgTable(
   "account_gemini_plan_login",
   {
     loginId: text("login_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -103,5 +128,12 @@ export const accountGeminiPlanLogin = pgTable(
     expiresAt: timestamptz("expires_at").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },
-  (table) => [index("account_gemini_plan_login_user").on(table.userId)],
+  (table) => [
+    index("account_gemini_plan_login_user").on(table.userId),
+    foreignKey({
+      name: "account_gemini_plan_login_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
 );

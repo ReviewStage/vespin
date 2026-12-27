@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -10,10 +11,8 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
-  inboxRankingSync,
 } from "@repo/database/sync/tables";
-import { presentedClient } from "@repo/features/client-identity";
-import { INBOX_ITEMS_READ, INBOX_PRIORITY_SERVED } from "@repo/features/inbox-live";
+import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
   ACCOUNT_INBOX_ITEMS,
@@ -21,8 +20,8 @@ import {
   INBOX_THREADS,
   LIVE_POLL,
 } from "@repo/features/live-wire";
-import { and, eq, sql } from "drizzle-orm";
-import { Clock, Effect } from "effect";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { Effect } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   type AccountItemsReader,
@@ -39,65 +38,31 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead } from "../live-read-binding.js";
-import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 100;
 
 const ITEM_MOVES = [inboxItemSync, { table: inboxItemReadSync, column: inboxItemRead.itemId }];
 
-export function itemsReaderOf(params: {
+interface ItemsReaderParams {
   readonly userId: string;
   readonly settledSince: string;
-  readonly recent: string;
-  readonly ranked?: string;
-}): AccountItemsReader {
-  return {
-    userId: params.userId,
-    settledSince: instantParam(params.settledSince),
-    unreadCarried:
-      params.recent === INBOX_RECENT.SERVED
-        ? UNREAD_CARRIED.WAITING_ON_READER
-        : UNREAD_CARRIED.NONE,
-    ranked: params.ranked === INBOX_PRIORITY_SERVED.RANKED,
-  };
 }
 
-function rankedClient(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= INBOX_PRIORITY_SERVED.API_VERSION;
+export function itemsReaderOf(params: ItemsReaderParams, reached: SQL): AccountItemsReader {
+  return {
+    userId: params.userId,
+    reached,
+    settledSince: instantParam(params.settledSince),
+    unreadCarried: UNREAD_CARRIED.WAITING_ON_READER,
+  };
 }
 
 const SETTLED_FROM_WORD = /^\d{1,15}$/;
 
 function settledFromAsked(settledFrom: string): boolean {
   return settledFrom === "" || SETTLED_FROM_WORD.test(settledFrom);
-}
-
-export function recentClient(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= INBOX_RECENT.API_VERSION;
-}
-
-export function itemsWindowFor(request: Request, userId: string, settledFrom: string) {
-  return Effect.gen(function* () {
-    if (!recentClient(request)) {
-      const now = yield* Clock.currentTimeMillis;
-
-      return {
-        settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
-        recent: "",
-      };
-    }
-
-    const settledSince =
-      settledFrom === ""
-        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(userId)))
-        : settledFrom;
-
-    return { settledSince, recent: INBOX_RECENT.SERVED };
-  });
 }
 
 export function settledFromAdmitted(settledFrom: string) {
@@ -126,27 +91,32 @@ function withheldItems(userId: string, moved: SyncMoved) {
 }
 
 export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
-  reads: [...SCOPE_INBOX_READS, inboxRankingSync],
+  scope: { of: LIVE_SCOPE.ITEMS },
+  reads: INBOX_THREAD_TABLES,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: (params) =>
-    accountItemsLiveStatements(itemsReaderOf(params), instantParam(params.since)),
-  serve: (params, query, request) =>
+  statements: (params, reached) =>
+    accountItemsLiveStatements(itemsReaderOf(params, reached), instantParam(params.since)),
+  serve: (params, query) =>
     Effect.gen(function* () {
       const settledFrom = params[INBOX_RECENT.SETTLED_FROM];
 
       const continued =
         (query[LIVE_POLL.SYNC] ?? "") !== "" || (query[LIVE_POLL.PAGE] ?? "") !== "";
 
-      if (continued && settledFrom === "" && recentClient(request)) {
+      if (continued && settledFrom === "") {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      const window = yield* itemsWindowFor(request, params.userId, settledFrom);
+      const settledSince =
+        settledFrom === ""
+          ? String(
+              yield* hostedStoreOrUnavailable(accountSettledFrom(yield* memberDb(params.userId))),
+            )
+          : settledFrom;
 
       return {
-        ...window,
+        settledSince,
         threadsPaged: threadsPagedFor(query) ? THREADS_PAGED : "",
-        ranked: rankedClient(request) ? INBOX_PRIORITY_SERVED.RANKED : "",
       };
     }),
   admit: (params, query) => {
@@ -157,14 +127,9 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
       : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   },
   beside: ({ params }) =>
-    Effect.succeed(
-      params.recent === INBOX_RECENT.SERVED
-        ? { settledSince: instantParam(params.settledSince).getTime() }
-        : {},
-    ),
+    Effect.succeed({ settledSince: instantParam(params.settledSince).getTime() }),
   answered: answerSpanAnnotated,
   delta: {
-    whole: ITEM_GATES,
     anyTopic: [inboxMessageSync, attachmentSync],
     reach: ({ userId }) => readerAndWorkspaceTopics(userId),
     own: { stamps: ITEM_MOVES, items: ITEM_MOVES },
@@ -173,15 +138,18 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
 
       return { stamps: items, items };
     },
-    lost: (params, moved) => {
+    lost: (params, moved, reached) => {
       const paged = params.threadsPaged === THREADS_PAGED;
-      const lost = paged ? accountItemsThreadLost(itemsReaderOf(params), moved) : undefined;
+
+      const lost = paged
+        ? accountItemsThreadLost(itemsReaderOf(params, reached), moved)
+        : undefined;
 
       return lost === undefined ? undefined : liveStatementOf(lost);
     },
-    statements: (params, moved) =>
+    statements: (params, moved, reached) =>
       accountItemsDeltaStatements(
-        itemsReaderOf(params),
+        itemsReaderOf(params, reached),
         moved,
         params.threadsPaged === THREADS_PAGED,
       ),
@@ -191,12 +159,16 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
         [inboxItem.updatedAt, ORDER.DESC],
         [inboxItem.id, ORDER.DESC],
       ],
-      parents: (params) => ({
+      parents: (params, reached) => ({
         table: inboxItem,
-        where: accountItemsCarried(itemsReaderOf(params)),
+        where: accountItemsCarried(itemsReaderOf(params, reached)),
       }),
-      statements: (params, { keys }) =>
-        accountItemsPageStatements(itemsReaderOf(params), instantParam(params.since), keys),
+      statements: (params, { keys }, reached) =>
+        accountItemsPageStatements(
+          itemsReaderOf(params, reached),
+          instantParam(params.since),
+          keys,
+        ),
     },
   },
 });

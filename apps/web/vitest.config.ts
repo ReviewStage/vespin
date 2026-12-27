@@ -31,6 +31,7 @@ export default defineConfig({
       },
       {
         extends: true,
+        optimizeDeps: { include: ["@tanstack/react-router"] },
         test: {
           name: "web-browser",
           include: ["tests/**/*.browser.test.ts"],

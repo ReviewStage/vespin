@@ -1,22 +1,16 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import type { CustomMcpOwner } from "@repo/database/models/custom-mcp-server-store";
-import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { hostedOperations } from "@repo/features/contract";
 import { SETTINGS_PAGE } from "@repo/settings";
-import { Effect } from "effect";
-import {
-  HOSTED_REFUSAL,
-  type HostedRefusal,
-  hostedStoreOrUnavailable,
-  type UserIdResolver,
-} from "../http/http-effect.js";
+import type { UserIdResolver } from "../http/http-effect.js";
 import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { askedIntegrationOwner } from "../integrations/integration-owner.js";
+import { accountMiddleware, hosted, hostedKeyRing, keyRingIfHeld } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   addCustomMcpServer,
   deleteCustomMcpServer,
   listCustomMcpServersAnswer,
   signInCustomMcpServer,
+  updateCustomMcpServer,
 } from "./custom-mcp-servers.js";
 import { onPublicFetch } from "./public-fetch.js";
 
@@ -24,42 +18,24 @@ export interface CustomMcpProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const customMcpOwnerOf = Effect.fn("web/customMcpOwnerOf")(function* (
-  userId: string,
-  workspaceId: string | undefined,
-): Effect.fn.Return<CustomMcpOwner, HostedRefusal, DatabaseServices> {
-  if (workspaceId === undefined) {
-    const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
-
-    if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-    return { organizationId: home, userId };
-  }
-
-  if (!(yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, workspaceId)))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  return { organizationId: workspaceId, userId };
-});
-
 export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
-  const signedIn = hosted.customMcpServers.use(accountMiddleware(seams.resolveUserId));
-  const keyed = signedIn.use(keyRingMiddleware);
+  const resource = hosted.customMcpServers.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: signedIn.list.effect(function* ({ input, context: { userId } }) {
-      return yield* listCustomMcpServersAnswer(yield* customMcpOwnerOf(userId, input.workspaceId));
+  return resource.router({
+    list: handle(hostedOperations["customMcpServers.list"], function* ({ input, db }) {
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
+
+      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, owner);
     }),
 
-    add: keyed.add.effect(function* ({ input, context: { userId, ring, request } }) {
-      const { workspaceId, ...added } = input;
-      const owner = yield* customMcpOwnerOf(userId, workspaceId);
-      const answer = yield* onPublicFetch(addCustomMcpServer(ring, owner, added, request.url));
+    add: handle(hostedOperations["customMcpServers.add"], function* ({ input, db, request }) {
+      const ring = yield* hostedKeyRing;
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
+      const answer = yield* onPublicFetch(addCustomMcpServer(ring, owner, input, request.url));
 
       if (answer.added) {
         yield* settleWorkspaceSetupAsks(
-          userId,
+          owner.userId,
           owner.organizationId,
           SETTINGS_PAGE.CONNECTED_ACCOUNTS,
         );
@@ -68,16 +44,25 @@ export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
       return answer;
     }),
 
-    delete: signedIn.delete.effect(function* ({ input, context: { userId } }) {
-      const owner = yield* customMcpOwnerOf(userId, input.workspaceId);
+    update: handle(hostedOperations["customMcpServers.update"], function* ({ input, db, request }) {
+      const ring = yield* hostedKeyRing;
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
 
-      return yield* deleteCustomMcpServer(owner, input.name);
+      return yield* onPublicFetch(updateCustomMcpServer(ring, owner, input, request.url));
     }),
 
-    signIn: keyed.signIn.effect(function* ({ input, context: { userId, ring, request } }) {
-      const owner = yield* customMcpOwnerOf(userId, input.workspaceId);
+    delete: handle(hostedOperations["customMcpServers.delete"], function* ({ input, db }) {
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
+      yield* deleteCustomMcpServer(owner, input.name);
+
+      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, owner);
+    }),
+
+    signIn: handle(hostedOperations["customMcpServers.signIn"], function* ({ input, db, request }) {
+      const ring = yield* hostedKeyRing;
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
 
       return yield* onPublicFetch(signInCustomMcpServer(ring, owner, input.name, request.url));
     }),
-  };
+  });
 }

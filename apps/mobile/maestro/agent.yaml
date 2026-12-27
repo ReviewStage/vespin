@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [agents, transcript]
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
@@ -246,7 +247,7 @@ env:
 - tapOn:
     id: "agent-model-chip"
 - assertVisible: "Effort"
-- assertVisible: ".*Opus 5.5.*"
+- assertVisible: ".*Opus 5\\.6.*"
 - assertVisible: "Fast"
 - runFlow:
     when:

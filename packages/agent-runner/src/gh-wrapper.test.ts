@@ -328,55 +328,36 @@ describe("lazy gh wrapper", () => {
     );
   });
 
-  it("passes through untouched without calling curl when GH_TOKEN is already set", async (t) => {
-    const root = await temporaryDirectory(t, "vespin-gh-pass-gh-");
-    const harness = setupHarness(root);
+  it.for([
+    ["GH_TOKEN", "GH_TOKEN=existing-token\nGITHUB_TOKEN=\nARGS=api user\n"],
+    ["GITHUB_TOKEN", "GH_TOKEN=\nGITHUB_TOKEN=existing-token\nARGS=api user\n"],
+  ] as const)(
+    "passes through untouched without calling curl when %s is already set",
+    async ([variable, passed], t) => {
+      const root = await temporaryDirectory(t, "vespin-gh-pass-");
+      const harness = setupHarness(root);
 
-    const server = await startCredentialServer(() => ({
-      status: 200,
-      body: `username=x-access-token\npassword=${MINTED_GH_TOKEN}\n`,
-    }));
+      const server = await startCredentialServer(() => ({
+        status: 200,
+        body: `username=x-access-token\npassword=${MINTED_GH_TOKEN}\n`,
+      }));
 
-    const { stdout } = await execFileAsync(harness.wrapperPath, ["api", "user"], {
-      cwd: root,
-      env: {
-        HOME: harness.home,
-        PATH: harness.pathEnv,
-        GH_TOKEN: "existing-gh-token",
-        [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
-        [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
-      },
-    });
+      const { stdout } = await execFileAsync(harness.wrapperPath, ["api", "user"], {
+        cwd: root,
+        env: {
+          HOME: harness.home,
+          PATH: harness.pathEnv,
+          [variable]: "existing-token",
+          [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
+          [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
+        },
+      });
 
-    expect(stdout).toBe("GH_TOKEN=existing-gh-token\nGITHUB_TOKEN=\nARGS=api user\n");
-    expect(server.requests).toHaveLength(0);
-    expect(existsSync(harness.curlArgsFile)).toBe(false);
-  });
-
-  it("passes through untouched without calling curl when GITHUB_TOKEN is already set", async (t) => {
-    const root = await temporaryDirectory(t, "vespin-gh-pass-github-");
-    const harness = setupHarness(root);
-
-    const server = await startCredentialServer(() => ({
-      status: 200,
-      body: `username=x-access-token\npassword=${MINTED_GH_TOKEN}\n`,
-    }));
-
-    const { stdout } = await execFileAsync(harness.wrapperPath, ["api", "user"], {
-      cwd: root,
-      env: {
-        HOME: harness.home,
-        PATH: harness.pathEnv,
-        GITHUB_TOKEN: "existing-github-token",
-        [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
-        [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
-      },
-    });
-
-    expect(stdout).toBe("GH_TOKEN=\nGITHUB_TOKEN=existing-github-token\nARGS=api user\n");
-    expect(server.requests).toHaveLength(0);
-    expect(existsSync(harness.curlArgsFile)).toBe(false);
-  });
+      expect(stdout).toBe(passed);
+      expect(server.requests).toHaveLength(0);
+      expect(existsSync(harness.curlArgsFile)).toBe(false);
+    },
+  );
 
   it("passes through untouched when credential env vars are absent", async (t) => {
     const root = await temporaryDirectory(t, "vespin-gh-no-env-");

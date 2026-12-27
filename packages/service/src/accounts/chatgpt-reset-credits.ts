@@ -9,21 +9,14 @@ import {
   type ResetCreditOutcome,
 } from "@repo/features/provider-key-wire";
 import { DateTime, Effect, Record as EffectRecord, Option, Schema } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { handWaitedTurnsOn } from "../agents/coder-host/steer.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
-import {
-  CHATGPT_ACCESS,
-  OPENAI_CALL_TIMEOUT,
-  refreshChatGptAccess,
-} from "./chatgpt-credentials.js";
-import { asPlan, rereadPlanUsage } from "./chatgpt-usage.js";
+import { CHATGPT_ACCESS, refreshChatGptAccess } from "./chatgpt-credentials.js";
+import { askPlan, rereadPlanUsage } from "./chatgpt-usage.js";
 import { readWithinWait } from "./plan-usage-refresh.js";
 
 const CONSUME_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
-
-const HTTP_OK = 200;
 
 const OUTCOME_OF_CODE = {
   reset: RESET_CREDIT_OUTCOME.RESET,
@@ -44,15 +37,22 @@ const LIFTED: ReadonlySet<ResetCreditOutcome> = new Set([
 
 const consumed = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   subscriptionId: string,
   idempotencyKey: string,
   creditId: string | undefined,
 ) {
-  const access = yield* refreshChatGptAccess(userId, ring, undefined, subscriptionId, true);
+  const access = yield* refreshChatGptAccess(
+    userId,
+    workspaceId,
+    ring,
+    undefined,
+    subscriptionId,
+    true,
+  );
 
   if (access.outcome !== CHATGPT_ACCESS.READY) return Option.none<ResetCreditOutcome>();
-  const client = yield* HttpClient.HttpClient;
 
   const request = HttpClientRequest.post(CONSUME_URL).pipe(
     HttpClientRequest.bodyJsonUnsafe({
@@ -61,33 +61,20 @@ const consumed = /* @__PURE__ */ Effect.fnUntraced(function* (
     }),
   );
 
-  const answered = yield* client.execute(asPlan(request, access)).pipe(
-    Effect.flatMap((response) =>
-      response.status === HTTP_OK
-        ? Effect.map(response.json, Option.some)
-        : Effect.succeed(Option.none()),
-    ),
-    Effect.scoped,
-    Effect.timeout(OPENAI_CALL_TIMEOUT),
-    Effect.orElseSucceed(() => Option.none<unknown>()),
-  );
+  const read = yield* askPlan(request, access, ConsumeAnswerSchema);
 
-  return Option.flatMap(answered, (body) =>
-    Option.map(
-      Schema.decodeUnknownOption(ConsumeAnswerSchema)(body),
-      (read): ResetCreditOutcome => OUTCOME_OF_CODE[read.code],
-    ),
-  );
+  return Option.map(read, ({ code }): ResetCreditOutcome => OUTCOME_OF_CODE[code]);
 });
 
 export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   subscriptionId: string,
   idempotencyKey: string,
 ) {
   const plans = yield* hostedStoreOrUnavailable(
-    listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
+    listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
   );
 
   const plan = plans.find((row) => row.id === subscriptionId);
@@ -95,7 +82,15 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (plan === undefined) return Option.none<ResetCreditOutcome>();
   const savedBy = yield* DateTime.nowAsDate;
   const soonest = plan.resetCredits?.credits?.[0]?.id;
-  const outcome = yield* consumed(userId, ring, subscriptionId, idempotencyKey, soonest);
+
+  const outcome = yield* consumed(
+    userId,
+    plan.organizationId,
+    ring,
+    subscriptionId,
+    idempotencyKey,
+    soonest,
+  );
 
   if (Option.isNone(outcome)) return outcome;
 
@@ -107,16 +102,16 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
-    setPlanStatus(
+    setPlanStatus({
       userId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-      PROVIDER_KEY_STATUS.VERIFIED,
-      undefined,
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      limitResetsAt: undefined,
       savedBy,
       now,
       subscriptionId,
-    ),
+    }),
   );
   yield* readWithinWait(rereadPlanUsage(userId, ring, plan));
   const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId, now));

@@ -38,7 +38,7 @@ export const modelsCommand = Command.make("models", {}, () =>
   }),
 ).pipe(
   Command.withDescription(
-    "List the models and efforts agent start --model and --effort take, your default marked *",
+    "List the models and efforts `vespin agent start` takes, your default marked *",
   ),
   Command.withExamples([
     { command: "vespin models", description: "The models and their efforts" },

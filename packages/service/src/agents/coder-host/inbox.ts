@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { isManagerMember } from "@repo/database/models/workspace-store";
@@ -72,7 +73,6 @@ import {
 } from "../../core.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { inboxRerankArmed } from "../../inbox/inbox-rerank.js";
 import {
   agentInboxItemOfKey,
   agentInboxItems,
@@ -98,10 +98,10 @@ import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.j
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
+import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
-import type { WorkCause } from "./from-message.js";
+import { causeRequesterOf, type WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -142,7 +142,7 @@ export function askWords(words: string): string {
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
     `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
     "for a single-step go-ahead use two options like Approve / Request changes), " +
-    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; steps give exact instructions with fenced commands after stating where to run them), " +
+    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; at least one step, steps giving exact instructions with fenced commands after stating where to run them), " +
     "or answer (typed fields by label with required if mandatory — text for one exact value like an ID/name/price, never an opinion/pick; number; " +
     "select with concrete action options like Count it / Set it aside, not Yes/No, plus recommended; " +
     "boolean for true yes/no only, never named alternatives which belong in select, with recommended Yes/No — " +
@@ -347,7 +347,7 @@ export const INBOX_REFUSAL = {
   UNREADABLE_POST:
     "Not posted: the post does not read. key is a lowercase slug of letters, digits, dots, dashes, and underscores; " +
     `body is Markdown of at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters; title is one line of at most ${INBOX_BOUNDS.MAX_TITLE_CHARS}; ` +
-    `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with at most ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
+    `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with one to ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
     `or answer with one to ${INBOX_BOUNDS.MAX_FIELDS} fields or none, each {type, label, required} with type text, number, select, or boolean, ` +
     `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, a boolean perhaps recommending Yes or No, and no other type taking options or recommended; ` +
     "an option's media is {path, caption}, {page, version} with the version show_page answered, or {url, label}.",
@@ -518,12 +518,23 @@ const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   UNREADABLE: "Not posted: an option's media file could not be read from your sandbox:",
 };
 
-export const UNNAMED_WRITER = "someone";
+const UNNAMED_WRITER = "someone";
+
+interface InboxWriter {
+  readonly name: string;
+  readonly userId?: string;
+}
+
+export function memberWriterOf(message: InboxMessage): InboxWriter {
+  if (message.slackAuthor !== undefined) return { name: message.slackAuthor.name };
+
+  return message.member ?? { name: UNNAMED_WRITER };
+}
 
 function writerOf(message: InboxMessage, own: boolean): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return own ? "you" : "agent";
 
-  return message.member?.name ?? UNNAMED_WRITER;
+  return memberWriterOf(message).name;
 }
 
 function askLineOf(ask: InboxReadAsk): AgentAskLine {
@@ -546,9 +557,11 @@ function answersLineOf(answers: InboxAnswers): Omit<InboxAnswers, "ask"> {
 }
 
 export function threadLineOf(message: InboxMessage, from: string): AgentThreadLine {
+  const { userId } = memberWriterOf(message);
+
   return {
     from,
-    ...(message.member === undefined ? undefined : { fromUserId: message.member.userId }),
+    ...(userId === undefined ? undefined : { fromUserId: userId }),
     text: message.text,
     ...(message.files === undefined
       ? undefined
@@ -1073,7 +1086,7 @@ function keptOptionPage(
   never,
   DatabaseServices
 > {
-  return readPageById(agent.userId, pageId, version).pipe(
+  return Effect.flatMap(memberDb(agent.userId), (db) => readPageById(db, pageId, version)).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
       const { workspaceId, home, page } = found.value;
@@ -1198,15 +1211,23 @@ function membersPlace(
   if (addresseeId === undefined) return Effect.succeed(place);
 
   return Effect.gen(function* () {
-    const reach = yield* selfReach(agent);
+    const viewer = yield* selfViewer(agent);
 
-    if (Option.isNone(reach) || !reach.value.onPrivateSide) return place;
-    const { privateManagerId } = reach.value;
+    if (Option.isNone(viewer)) return place;
+    const { privateManagerId } = viewer.value.side;
 
-    return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
+    return privateManagerId === null || (yield* isManagerMember(addresseeId, privateManagerId))
       ? place
       : Result.fail(INBOX_REFUSAL.NOT_MANAGER_MEMBER);
   });
+}
+
+export function chatAddressee(agent: ThreadPoster, cause: WorkCause | undefined) {
+  const requester = cause === undefined ? undefined : Option.getOrNull(causeRequesterOf(cause));
+
+  return requester == null
+    ? askAddressee({ userId: agent.userId, conversationId: agent.conversationId })
+    : Effect.succeed(requester);
 }
 
 function placeNamed(
@@ -1246,15 +1267,16 @@ function placeNamed(
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
 
-      const target = { userId: agent.userId, conversationId: agent.conversationId };
-
-      return Effect.map(askAddressee(target), (addresseeId) => Result.succeed({ addresseeId }));
+      return Effect.map(chatAddressee(agent, post.cause), (addresseeId) =>
+        Result.succeed({ addresseeId }),
+      );
     },
   );
 }
 
 type UnkeyedPost = Omit<InboxThreadPostInput, "key" | "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
+  readonly cause?: WorkCause | undefined;
 };
 
 function postRefusal(input: UnparsedWireValue, post: UnkeyedPost): string | undefined {
@@ -1296,7 +1318,7 @@ function placedPost(
   return placeOf(agent, post, key);
 }
 
-function readiedPost(
+export function readiedPost(
   agent: ThreadPoster,
   post: UnkeyedPost,
   place: ThreadPlace,
@@ -1342,13 +1364,11 @@ function postReady(
   key: string,
   ready: ReadyPost,
   onChatRow = false,
-  cause?: WorkCause,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
       onChatRow,
-      ...(cause === undefined ? undefined : { cause }),
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1375,15 +1395,6 @@ function postReady(
         workspaceId: agent.organizationId,
       }),
     );
-
-    const waitsOn = item.waitsOn?.userId;
-
-    if (waitsOn !== undefined && item.status === INBOX_STATUS.OPEN) {
-      yield* afterResponse(
-        "a member's Inbox re-rank",
-        inboxRerankArmed({ userId: waitsOn, workspaceId: agent.organizationId }),
-      );
-    }
 
     yield* Effect.forEach(
       replaced,
@@ -1432,26 +1443,11 @@ export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post
   return placedPost(agent, input, post, undefined);
 }
 
-export function readyChatAsk(
-  agent: ThreadPoster,
-  post: UnkeyedPost,
-  place: ThreadPlace,
-  named: BodyFiles,
-  sandbox: InboxSandboxDoor,
-) {
-  return readiedPost(agent, post, place, named, sandbox);
-}
-
-export function postChatAsk(
-  agent: ThreadPoster,
-  messageId: string,
-  ready: ReadyPost,
-  cause?: WorkCause,
-) {
+export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true, cause),
+      : postReady(agent, messageId, ready, true),
   );
 }
 
@@ -1516,18 +1512,13 @@ function orUnavailable<A>(
   );
 }
 
-const selfReach = (agent: ThreadPoster) =>
-  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentAnswerReach));
+const selfViewer = (agent: ThreadPoster) =>
+  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentViewer));
 
-const answersAgent = (agent: ThreadPoster, reach: AnswerReach, agentId: string) =>
-  Effect.gen(function* () {
-    if (agentId === agent.agentId) return true;
-    const other = yield* readVisibleAgent(agent.userId, agentId);
-
-    if (Option.isNone(other)) return false;
-
-    return (yield* answerableAgents(reach, agent.userId, [other.value])).length > 0;
-  });
+const answersAgent = (viewer: AgentViewer, agentId: string) =>
+  agentId === viewer.agentId
+    ? Effect.succeed(true)
+    : Effect.map(answerableAgentIds(viewer, [agentId]), (answered) => answered.has(agentId));
 
 function listedOf(read: readonly InboxItem[], agent: ThreadPoster): InboxListResult {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, threads: rowsOf(read, agent.agentId) };
@@ -1541,7 +1532,6 @@ export function listThreads(
 
   if (Result.isFailure(asked)) return Effect.succeed(inboxRejected(INBOX_REFUSAL.UNREADABLE_LIST));
   const { of, status } = asked.success;
-  const reader = { userId: agent.userId, workspaceId: agent.organizationId };
 
   return orUnavailable(
     Effect.gen(function* () {
@@ -1549,10 +1539,10 @@ export function listThreads(
         return listedOf(yield* agentInboxItems(agent, status), agent);
       }
 
-      const reach = yield* selfReach(agent);
+      const viewer = yield* selfViewer(agent);
 
-      if (Option.isNone(reach)) return listedOf([], agent);
-      const reached = { ...reader, posters: reach.value };
+      if (Option.isNone(viewer)) return listedOf([], agent);
+      const reached = { workspaceId: agent.organizationId, viewer: viewer.value };
 
       if ("agentId" in of)
         return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);
@@ -1592,25 +1582,28 @@ export function readThread(
 
   return orUnavailable(
     Effect.gen(function* () {
-      const home = yield* readInboxItemHome(agent.userId, threadId);
+      const home = yield* readInboxItemHome(yield* memberDb(agent.userId), threadId);
 
       if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }
 
       const [stored, page] = yield* Effect.all(
-        [readInboxItem(agent.userId, threadId), inboxThreadPage(agent.userId, threadId, before)],
+        [
+          readInboxItem(yield* memberDb(agent.userId), threadId),
+          inboxThreadPage(yield* memberDb(agent.userId), threadId, before),
+        ],
         { concurrency: 2 },
       );
 
       if (Option.isNone(stored) || Option.isNone(page))
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
 
-      const reach = yield* selfReach(agent);
+      const viewer = yield* selfViewer(agent);
 
       if (
-        Option.isNone(reach) ||
-        !(yield* answersAgent(agent, reach.value, stored.value.item.agentId))
+        Option.isNone(viewer) ||
+        !(yield* answersAgent(viewer.value, stored.value.item.agentId))
       ) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }

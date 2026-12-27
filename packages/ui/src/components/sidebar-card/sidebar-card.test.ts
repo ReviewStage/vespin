@@ -5,12 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { SidebarCard } from "./sidebar-card.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const CLIP = { src: "/cards/clip.webm", poster: "/cards/clip.png" } as const;
 
 const roots: Root[] = [];

@@ -1,6 +1,7 @@
 import { type ProviderKeySummary, savesOpenAiKey } from "@repo/features/provider-key-wire";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useMemo } from "react";
+import { usePreferencesWorkspace } from "./account-choices.js";
 import { providerKeysQuery } from "./live-reads.js";
 
 const OPENAI_KEY = {
@@ -24,7 +25,7 @@ export function OpenAiKeyProvider({
   account: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const { data: rows } = useQuery(providerKeysQuery(account));
+  const { data: rows } = useQuery(providerKeysQuery(account, usePreferencesWorkspace()));
   const key = useMemo(() => (rows === undefined ? OPENAI_KEY.UNKNOWN : keyOf(rows.keys)), [rows]);
 
   return <OpenAiKeyContext value={key}>{children}</OpenAiKeyContext>;

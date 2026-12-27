@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
@@ -8,10 +9,12 @@ import {
   readAgent,
 } from "@repo/database/models/agent-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
-import { createTask } from "@repo/database/models/task-store";
+import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
+import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -33,22 +36,28 @@ import {
   githubReaching,
   handedRepositoryMint,
   type InstallationFixture,
+  memberRepositoryJson,
   openGithubUser,
   openTokenMember,
+  repositoryIdOf,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
 import { GIT_CREDENTIAL_ACCESS } from "../github-credential.js";
+import { ownFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
-  agentCheckoutPlan,
   agentGitHubCredential,
+  agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
+  identityOn,
   openWorkingFolder,
+  proxiedGitHubCredential,
+  workspaceIdentity,
 } from "./checkout.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -164,7 +173,9 @@ const checkOut = (
   sandbox: ReturnType<typeof sandboxDouble>,
 ) =>
   Effect.tap(agentRepositoryRead(target, agent), (read) =>
-    cloneAgentRepository(agent, sandbox, read),
+    cloneAgentRepository(agent, sandbox, read, [
+      { token: read.bearer.token, fullName: read.fullName, access: { kind: GITHUB_ACCESS.APP } },
+    ]),
   );
 
 const finish = (
@@ -173,8 +184,8 @@ const finish = (
   sandbox: ReturnType<typeof sandboxDouble>,
   read: AgentRepositoryRead,
 ) =>
-  Effect.flatMap(agentCheckoutPlan(target, agent, read), (plan) =>
-    finishCheckoutWith(sandbox, plan),
+  Effect.flatMap(identityOn(target, agent, read), (identity) =>
+    finishCheckoutWith(sandbox, ownFolderOf(agent), identity),
   );
 
 const checkOutAndFinish = (
@@ -195,7 +206,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const installation = installationOf(12);
         const { agent, target } = yield* openAgent(installation);
         const github = githubReaching([installation], undefined, {}, developerReach(false));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOut(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -216,7 +227,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         assert.deepEqual(repositoryMints(github.sent), [
           {
             repositories: [RELAY.name],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
         ]);
         assert.equal(yield* authorOf(target.userId, agent), null);
@@ -230,7 +241,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const installation = installationOf(7);
         const { agent, target } = yield* openAgent(installation);
         const github = githubReaching([installation], undefined, {}, developerReach(false));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -240,7 +251,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         assert.deepEqual(repositoryMints(github.sent), [
           {
             repositories: [RELAY.name],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
         ]);
       }),
@@ -254,7 +265,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -284,7 +295,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           { originId, how: ORIGIN_LINK_HOW.INHERITED },
         ]);
         const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -301,7 +312,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         const declining = yield* openGithubUser();
 
-        yield* writeAccountPreferences(declining, { commitAuthor: COMMIT_AUTHOR.APP });
+        yield* writeAccountPreferences(yield* memberDb(declining), {
+          commitAuthor: COMMIT_AUTHOR.APP,
+        });
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "2.000");
         yield* askedBy(agent, workspaceId, declining, "3.000");
@@ -317,7 +330,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
-    "agentGitHubCredential mints workspace-wide GitHub App read and write tokens for both repo and repo-less coding agents",
+    "agentGitHubCredential mints GitHub App read and write tokens naming every checked repository for both repo and repo-less coding agents, and only what stays checked once one is unchecked",
     () =>
       Effect.gen(function* () {
         const installation: InstallationFixture = {
@@ -362,13 +375,29 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           agentGitHubCredential(repoTarget, repoAgent, GIT_CREDENTIAL_ACCESS.WRITE),
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
+          Effect.andThen(
+            setAppRepositoriesChecked(
+              yield* memberDb(repoTarget.userId),
+              workspaceId,
+              [
+                {
+                  id: repositoryIdOf({ owner: RELAY.owner, name: "api" }),
+                  fullName: `${RELAY.owner}/api`,
+                  updatedAt: new Date(0),
+                },
+              ],
+              false,
+              new Date(1),
+            ),
+            agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
+          ),
         ]).pipe(Effect.provide(github.layer));
 
         for (const credential of [repoRead, repoWrite, repoLessRead, repoLessWrite]) {
           expect(credential?.access).toEqual({ kind: GITHUB_ACCESS.APP });
           expect(credential?.fullName).toBe(RELAY.owner);
           expect(credential === undefined ? undefined : Redacted.value(credential.token)).toBe(
-            `ghs_fixture_listing_${installation.id}`,
+            GITHUB_FIXTURE_INSTALLATION_TOKEN,
           );
         }
 
@@ -377,8 +406,13 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           .map((sent) => JSON.parse(sent.body));
 
         expect(mints).toEqual([
-          { permissions: { contents: "read" } },
-          { permissions: { contents: "write", pull_requests: "write" } },
+          { permissions: { metadata: "read" } },
+          { repositories: [RELAY.name, "api"], permissions: { contents: "read" } },
+          {
+            repositories: [RELAY.name, "api"],
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
+          },
+          { repositories: [RELAY.name], permissions: { contents: "read" } },
         ]);
       }),
   );
@@ -438,6 +472,13 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           multiGithub.sent.some((sent) => sent.url.endsWith("/installations/52/access_tokens")),
         ).toBe(true);
 
+        const everyOwner = yield* agentGitHubCredentials(
+          betaAgent,
+          agentGitHubCredential(betaTarget, betaAgent),
+        ).pipe(Effect.provide(multiGithub.layer));
+
+        expect(everyOwner.map((each) => each.fullName)).toEqual(["Beta", "Acme"]);
+
         const patOwner = yield* openTokenMember();
         const patWorkspace = yield* openWorkspace(patOwner);
 
@@ -494,6 +535,72 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "an agent in no repository reaches a repository its workspace holds on a member's token through the git proxy alone, and never one the workspace does not hold",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openTokenMember();
+        const workspaceId = yield* openWorkspace(owner);
+
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(owner),
+          workspaceId,
+          [RELAY_FULL_NAME],
+          new Date(0),
+        );
+
+        const task = yield* createTask(owner, { name: "Any work", organizationId: workspaceId });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: "start-repoless-1",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Any work\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        const target = { userId: owner, conversationId: agent.conversationId };
+
+        const github = githubReaching([], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
+          const named = /^\/repos\/([^/]+)\/([^/]+)$/u.exec(new URL(sent.url).pathname);
+
+          return named === null
+            ? undefined
+            : Response.json(
+                memberRepositoryJson({ owner: named[1] ?? "", name: named[2] ?? "" }, true),
+              );
+        });
+
+        const held = yield* Effect.all({
+          proxied: proxiedGitHubCredential(target, agent, RELAY_FULL_NAME),
+          intoTheBox: agentGitHubCredential(
+            target,
+            agent,
+            GIT_CREDENTIAL_ACCESS.READ,
+            RELAY_FULL_NAME,
+          ),
+          outside: proxiedGitHubCredential(target, agent, "Outside/Secret"),
+          identity: workspaceIdentity(target, agent),
+        }).pipe(Effect.provide(github.layer));
+
+        expect({
+          proxied: held.proxied && Redacted.value(held.proxied.token),
+          intoTheBox: held.intoTheBox,
+          outside: held.outside,
+          commitsAsSomeone: held.identity !== undefined,
+        }).toEqual({
+          proxied: GITHUB_FIXTURE_MEMBER.TOKEN,
+          intoTheBox: undefined,
+          outside: undefined,
+          commitsAsSomeone: true,
+        });
+      }),
+  );
 });
 
 it.effect("a refused working folder says what the machine answered", () =>
@@ -502,7 +609,7 @@ it.effect("a refused working folder says what the machine answered", () =>
 
     const machine = { run: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: denied }) };
 
-    const refused = yield* Effect.flip(openWorkingFolder(machine));
+    const refused = yield* Effect.flip(openWorkingFolder(machine, "/workspace/repository"));
 
     assert.ok(refused.reason.includes(denied));
   }),

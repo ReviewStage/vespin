@@ -14,7 +14,7 @@ import {
 } from "@repo/features/task-sections-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -33,7 +33,6 @@ import {
   NoteLine,
   opensMenu,
   PanePin,
-  PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   type ResizeEdgeHandle,
@@ -49,7 +48,6 @@ import {
   useScrollKept,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { domMax, LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
@@ -71,6 +69,7 @@ import {
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
 } from "../panel-spans.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import {
   type AdminDoor,
   type AutomationsDoor,
@@ -276,7 +275,7 @@ function HistoryButton({
         if (menu.open === undefined) openList();
       }}
     >
-      <Tooltip label={label} command={command} fixedCopy>
+      <Tooltip label={label} keys={commandKeys(command)} fixedCopy>
         <IconButton
           ref={button}
           icon={icon}
@@ -290,7 +289,6 @@ function HistoryButton({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={`${label} history`}
-          replayUnmasked
           menu={menu.drawn}
           groups={historyGroups(steps, routing, onGoTo)}
           onClose={menu.close}
@@ -412,7 +410,6 @@ function SidebarMoreRow({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={MORE_WORDS.MENU}
-          replayUnmasked
           menu={menu.drawn}
           groups={groups}
           onClose={menu.close}
@@ -956,7 +953,6 @@ function SidebarColumn({
             ) : null
           }
           title="Agents"
-          titleReplayUnmasked
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
@@ -971,98 +967,97 @@ function SidebarColumn({
         <ProductIdentity />
       )}
 
-      <ReplayUnmask>
-        <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
-          <ScrollArea ref={scroller}>
-            <SidebarAgentContexts groups={groups}>
-              <LazyMotion features={domMax}>
-                <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
-                  <LayoutGroup>
-                    <div
-                      {...roving}
-                      ref={bodyRef}
-                      className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
-                    >
-                      {places}
-                      {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
-                        <HeldPinned
-                          pinned={pinned}
-                          tasks={tasks}
-                          folds={folds}
-                          inSight={overlay.inSight}
-                          runs={runsPlace}
-                          onDropOut={drops?.onDropOut}
-                          onCarried={setCarrying}
-                          carried={carrying}
-                        />
-                      ) : null}
-                      <HeldChiefOfStaff
-                        chief={chief}
+      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
+        <ScrollArea ref={scroller}>
+          <SidebarAgentContexts groups={groups}>
+            <LazyMotion features={domMax}>
+              <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
+                <LayoutGroup>
+                  <div
+                    {...roving}
+                    ref={bodyRef}
+                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                  >
+                    {places}
+                    {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
+                      <HeldPinned
+                        pinned={pinned}
                         tasks={tasks}
-                        tops={managerTops}
-                        drops={drops}
+                        folds={folds}
                         inSight={overlay.inSight}
                         runs={runsPlace}
-                        newSection={newSection}
-                        onOpen={onOpenManager}
+                        onDropOut={drops?.onDropOut}
+                        onCarried={setCarrying}
+                        carried={carrying}
                       />
-                      {listUnread}
-                      <HeldSections
-                        sections={lists.sections}
-                        workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
-                        context={sectionsContext}
-                      />
-                      {chief === undefined ? (
-                        <HeldManagers
-                          tasks={tasks}
-                          tops={managerTops}
-                          drops={drops}
-                          folds={folds}
-                          inSight={overlay.inSight}
-                          runs={runsPlace}
-                          newSection={newSection}
-                          foldered={lists.sections.length > 0}
-                          onOpen={onOpenManager}
-                        />
-                      ) : null}
-                      <HeldOtherAgents
-                        agents={lists.other}
+                    ) : null}
+                    <HeldChiefOfStaff
+                      chief={chief}
+                      tasks={tasks}
+                      tops={managerTops}
+                      drops={drops}
+                      inSight={overlay.inSight}
+                      runs={runsPlace}
+                      newSection={newSection}
+                      onOpen={onOpenManager}
+                    />
+                    {listUnread}
+                    <HeldSections
+                      sections={lists.sections}
+                      workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
+                      context={sectionsContext}
+                    />
+                    {chief === undefined ? (
+                      <HeldManagers
                         tasks={tasks}
+                        tops={managerTops}
                         drops={drops}
                         folds={folds}
                         inSight={overlay.inSight}
                         runs={runsPlace}
+                        newSection={newSection}
+                        foldered={lists.sections.length > 0}
+                        onOpen={onOpenManager}
                       />
-                      {tasks.signedIn &&
-                      tasks.listStanding === HELD_STANDING.NEVER &&
-                      !tasks.listKept ? (
-                        <AgentRowsSkeleton widths={LIST_SKELETON} />
-                      ) : null}
-                      {tasks.signedIn ? null : (
-                        <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
-                      )}
-                    </div>
-                  </LayoutGroup>
-                </MotionConfig>
-              </LazyMotion>
-            </SidebarAgentContexts>
-          </ScrollArea>
-        </Fill>
+                    ) : null}
+                    <HeldOtherAgents
+                      agents={lists.other}
+                      tasks={tasks}
+                      drops={drops}
+                      folds={folds}
+                      inSight={overlay.inSight}
+                      runs={runsPlace}
+                    />
+                    {tasks.signedIn &&
+                    tasks.listStanding === HELD_STANDING.NEVER &&
+                    !tasks.listKept ? (
+                      <AgentRowsSkeleton widths={LIST_SKELETON} />
+                    ) : null}
+                    {tasks.signedIn ? null : (
+                      <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
+                    )}
+                  </div>
+                </LayoutGroup>
+              </MotionConfig>
+            </LazyMotion>
+          </SidebarAgentContexts>
+        </ScrollArea>
+      </Fill>
 
-        {phone ? null : (
-          <HeldSidebarFoot
-            account={account}
-            updates={updates}
-            shown={overlay.inSight}
-            settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
-            callDocked={!sidebar.collapsed}
-            workspaceId={tasks.workspace?.id}
-            onSettings={demo ? undefined : placeDoors.onSettings}
-            onSettingsPreload={placeDoors.onSettingsPreload}
-            onSignOut={placeDoors.onSignOut}
-          />
-        )}
-      </ReplayUnmask>
+      {phone ? null : (
+        <HeldSidebarFoot
+          account={account}
+          updates={updates}
+          shown={overlay.inSight}
+          settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
+          callDocked={!sidebar.collapsed}
+          workspaceId={tasks.workspace?.id}
+          onSettings={demo ? undefined : placeDoors.onSettings}
+          onSettingsPreload={placeDoors.onSettingsPreload}
+          onSignOut={placeDoors.onSignOut}
+        />
+      )}
+
       {sectionDialogs.dialog}
       {sidebar.collapsed ? null : <ResizeEdge edge={edge} />}
     </PanePin>

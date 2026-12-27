@@ -1,8 +1,13 @@
-import { workspaceOf } from "@repo/database/models/workspace-store";
-import { managesWorkspace } from "@repo/features/workspace-role";
-import { Effect, Option } from "effect";
+import { hostedOperations } from "@repo/features/contract";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { Effect } from "effect";
+import { workspaceMacSeedsWarmed } from "../agents/host-workspace-seed.js";
 import { GitHubApp } from "../github/github-app.js";
-import { createConnectIntent } from "../github/github-installations.js";
+import {
+  createConnectIntent,
+  MOVE_OUTCOME,
+  moveInstallationsAs,
+} from "../github/github-installations.js";
 import { logGitHubReadFailure } from "../github/github-refusal.js";
 import {
   HOSTED_REFUSAL,
@@ -10,6 +15,8 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
+import { workspaceAs } from "./workspace-access.js";
 
 const INSTALL_STATE_PARAM = "state";
 
@@ -20,17 +27,9 @@ export interface WorkspaceGithubProcedureSeams {
 export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) {
   const resource = hosted.workspaceGithub.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    connect: resource.connect.effect(function* ({ input, context }) {
-      const workspace = yield* hostedStoreOrUnavailable(
-        workspaceOf(context.userId, input.workspaceId),
-      );
-
-      if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      if (!managesWorkspace(workspace.value)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-      }
+  return resource.router({
+    connect: handle(hostedOperations["workspaceGithub.connect"], function* ({ input, db }) {
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
 
       const app = yield* GitHubApp;
 
@@ -40,17 +39,31 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
         ),
       );
 
-      const state = yield* hostedStoreOrUnavailable(
-        createConnectIntent(context.userId, workspace.value.id),
-      );
+      const state = yield* hostedStoreOrUnavailable(createConnectIntent(db, workspace.id));
 
       const url = new URL(installUrl);
       url.searchParams.set(INSTALL_STATE_PARAM, state);
 
       return { url: url.toString() };
     }),
-    disconnect: resource.disconnect.effect(function* () {
+    disconnect: handle(hostedOperations["workspaceGithub.disconnect"], function* () {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }),
-  };
+    move: handle(hostedOperations["workspaceGithub.move"], function* ({ input, db }) {
+      const outcome = yield* hostedStoreOrUnavailable(
+        moveInstallationsAs(db, input.sourceWorkspaceId, input.workspaceId),
+      );
+
+      if (outcome === MOVE_OUTCOME.NOT_FOUND) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      if (outcome === MOVE_OUTCOME.NOT_PERMITTED) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+      }
+
+      yield* workspaceMacSeedsWarmed(input.sourceWorkspaceId);
+      yield* workspaceMacSeedsWarmed(input.workspaceId);
+
+      return { workspaceId: input.workspaceId };
+    }),
+  });
 }

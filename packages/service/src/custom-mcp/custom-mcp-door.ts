@@ -16,6 +16,7 @@ import type { HostedEnvironment } from "../environment.js";
 import {
   bearerCredential,
   callMcpTool,
+  failureWords,
   MCP_TOOLS_FAILURE,
   type McpCredential,
   type McpToolCall,
@@ -86,11 +87,8 @@ const refreshedBearer = Effect.fn("web/customMcpRefreshedBearer")(function* (
     return Result.fail(SIGN_IN_AGAIN(row.name)) satisfies Signed;
   }
 
-  yield* keepCustomMcpGrant(
-    row,
-    sealCredential(ring, sealedOwnerOf(row), refreshed.success.credential),
-    at,
-  );
+  const sealed = sealCredential(ring, sealedOwnerOf(row), refreshed.success.credential);
+  yield* keepCustomMcpGrant(row, sealed, at);
 
   return Result.succeed(bearerCredential(refreshed.success.accessToken)) satisfies Signed;
 });
@@ -127,9 +125,7 @@ function failedCall(name: string, failure: McpToolsFailure): string {
     return `Authorization failed for "${name}": the server refused the developer's credential.`;
   }
 
-  const said = failure.serverMessage === undefined ? "" : `: ${failure.serverMessage}`;
-
-  return `Failed to call a tool of "${name}": the server was ${failure.reason}${said}.`;
+  return `Failed to call a tool of "${name}": the server ${failureWords(failure)}.`;
 }
 
 const signedCall = Effect.fn("web/customMcpSignedCall")(function* (

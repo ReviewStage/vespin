@@ -97,9 +97,8 @@ export function runDraftMcpServer(
 
       if (!(yield* resolvesPublicly(url))) return agentToolRejected(DRAFT_REFUSAL.PRIVATE);
 
-      const kept = yield* addCustomMcpServer({
+      const kept = yield* addCustomMcpServer(owner, {
         id: randomUUID(),
-        ...owner,
         name,
         url,
         auth: CUSTOM_MCP_AUTH.NONE,

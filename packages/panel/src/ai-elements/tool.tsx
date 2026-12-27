@@ -11,7 +11,6 @@ import {
   type ToolBlock,
 } from "@repo/features/tool-call-block";
 import {
-  Badge,
   CARD_CORNER,
   CARD_LOOK,
   CARD_PADDING,
@@ -30,7 +29,7 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
@@ -87,11 +86,11 @@ export interface ToolHeaderProps {
   icon: ReactNode;
   iconLabel?: string | undefined;
   label: string | undefined;
+  labelReplayMasked?: boolean | undefined;
   subject: string | undefined;
   chip?: ReactNode | undefined;
   subjectIsCode?: boolean;
   subjectInBody?: boolean;
-  place?: ReactNode | undefined;
   placeChip?: ReactNode | undefined;
   status?: ReactNode | undefined;
   paused?: boolean | undefined;
@@ -103,29 +102,15 @@ export function ToolLine({
   icon,
   iconLabel,
   label,
+  labelReplayMasked,
   subject,
   chip,
   subjectIsCode = true,
-  place,
   placeChip,
   status,
   paused = false,
   refused = false,
-}: Pick<
-  ToolHeaderProps,
-  | "state"
-  | "icon"
-  | "iconLabel"
-  | "label"
-  | "subject"
-  | "chip"
-  | "subjectIsCode"
-  | "place"
-  | "placeChip"
-  | "status"
-  | "paused"
-  | "refused"
->): ReactNode {
+}: Omit<ToolHeaderProps, "subjectInBody">): ReactNode {
   const trailing = subject !== undefined || chip !== undefined;
   const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
 
@@ -137,12 +122,14 @@ export function ToolLine({
           <OneLine
             className={chip === undefined ? TOOL_LABEL_CLASS : `${TOOL_LABEL_CLASS} shrink-0`}
           >
-            {trailing ? `${label} ` : label.replace(/:$/u, "")}
+            <ReplayWords masked={labelReplayMasked}>
+              {trailing ? `${label} ` : label.replace(/:$/u, "")}
+            </ReplayWords>
           </OneLine>
         )}
         {chip === undefined ? null : (
           <span className="tool-chip flex min-w-0 max-w-tool-chip flex-initial whitespace-nowrap">
-            {chip}
+            <ReplayPrivate>{chip}</ReplayPrivate>
             {subject === undefined ? null : " "}
           </span>
         )}
@@ -151,16 +138,14 @@ export function ToolLine({
             className="tool-subject min-w-0 flex-1 overflow-hidden whitespace-nowrap data-code:font-mono data-code:text-caption-inline"
             data-code={subjectIsCode ? "" : undefined}
           >
-            {subject}
+            <ReplayPrivate>{subject}</ReplayPrivate>
           </span>
         )}
       </span>
-      {placeChip !== undefined ? (
-        <span className="tool-place flex flex-none items-center"> {placeChip}</span>
-      ) : place === undefined ? null : (
-        <span className="tool-place flex flex-none">
+      {placeChip === undefined ? null : (
+        <span className="tool-place flex flex-none items-center">
           {" "}
-          <Badge>{place}</Badge>
+          <ReplayPrivate>{placeChip}</ReplayPrivate>
         </span>
       )}
       {status === undefined ? null : (
@@ -191,38 +176,15 @@ export function ToolSummary({
 }
 
 export function ToolHeader({
-  state,
-  icon,
-  iconLabel,
-  label,
   subject,
-  chip,
-  subjectIsCode = true,
   subjectInBody = false,
-  place,
-  placeChip,
-  status,
-  paused,
-  refused,
+  ...line
 }: ToolHeaderProps): ReactNode {
   const previewed = useDisclosurePreviewShown(subjectInBody);
 
   return (
     <ToolSummary>
-      <ToolLine
-        state={state}
-        icon={icon}
-        iconLabel={iconLabel}
-        label={label}
-        subject={previewed ? subject : undefined}
-        chip={chip}
-        subjectIsCode={subjectIsCode}
-        place={place}
-        placeChip={placeChip}
-        status={status}
-        paused={paused}
-        refused={refused}
-      />
+      <ToolLine {...line} subject={previewed ? subject : undefined} />
     </ToolSummary>
   );
 }

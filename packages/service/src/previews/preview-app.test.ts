@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { archiveAgent } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { archiveAgentCommitted } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { organization, user } from "@repo/database/schemas/auth";
+import { organization } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -20,8 +20,10 @@ import {
   PREVIEW_STANDING,
 } from "../agents/terminal/agent-sandbox.js";
 import { NOT_RUNNING_HEADER, RELAYED_HEADER } from "../agents/terminal/preview-relay.js";
+import { HostedEnvironment } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { previewProxyApp, previewSignInApp } from "./preview-app.js";
 import {
   mintPreviewSession,
@@ -39,15 +41,6 @@ const SANDBOX: PageSandbox = {
   appOrigins: ["https://tryluke.dev"],
 };
 
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
-
 // SAFETY: an archived agent is refused before its sandbox is asked anything, so no call of it is ever made.
 const UNASKED_SANDBOX = Layer.succeed(AgentSandbox, {} as AgentSandboxService);
 
@@ -58,6 +51,7 @@ const previewRoute = (sandbox: Layer.Layer<AgentSandbox> = UNASKED_SANDBOX) =>
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(PageLinks, { sandbox: SANDBOX }),
+      Layer.succeed(HostedEnvironment, noHostedEnvironment),
       memorySandbox().layer,
     );
 
@@ -95,12 +89,7 @@ const signInRoute = (userId: string) =>
 const standing = Effect.gen(function* () {
   const route = yield* previewRoute();
 
-  return (
-    userId: string,
-    agentId: string,
-    pageLoad = true,
-    name: PreviewName = { kind: PREVIEW_NAME_KIND.AGENT, agentId },
-  ) =>
+  return (userId: string, agentId: string, name: PreviewName) =>
     Effect.gen(function* () {
       const cookie = mintPreviewSession(
         SANDBOX,
@@ -114,7 +103,7 @@ const standing = Effect.gen(function* () {
         new Request(address, {
           headers: {
             cookie: `${PREVIEW_LINK.COOKIE}=${cookie}`,
-            ...(pageLoad && { "sec-fetch-mode": "navigate" }),
+            "sec-fetch-mode": "navigate",
           },
         }),
       );
@@ -131,7 +120,7 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         const task = yield* startTask(member, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(member, task.workspaceId, task.id);
         const other = yield* openTaskAgent(member, task.workspaceId, task.id);
-        yield* archiveAgent(member, agentId, true);
+        yield* archiveAgentCommitted(yield* memberDb(member), agentId, true);
 
         const [workspace] = yield* (yield* Database)
           .select({ slug: organization.slug })
@@ -141,8 +130,8 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         const name = previewNameOf(workspace?.slug ?? "", task.number ?? 0, agentId);
         assert.equal(name.kind, PREVIEW_NAME_KIND.TASK);
 
-        const own = yield* visit(member, agentId, true, name);
-        const another = yield* visit(member, other, true, name);
+        const own = yield* visit(member, agentId, name);
+        const another = yield* visit(member, other, name);
 
         assert.equal(own.status, HOSTED_HTTP_STATUS.CONFLICT);
         assert.equal(another.status, HOSTED_HTTP_STATUS.FOUND);

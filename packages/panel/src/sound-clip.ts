@@ -8,14 +8,13 @@ import {
 } from "@repo/features/sound-clip-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { setCustomSoundClip, soundClipSeconds } from "@repo/ui/completion-sound";
 import { COMPLETION_SOUND, type CustomCompletionSound } from "@repo/wire/app-settings";
-
 import { Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { useEffect } from "react";
 import { useAccountPreferences } from "./account-choices.js";
 import { askAct } from "./act.js";
+import { setCustomSoundClip, soundClipSeconds } from "./completion-sound.js";
 import { selectAppSettingsView, useAppStateSlice } from "./use-app-state.js";
 
 const CLIP_REFUSAL = {

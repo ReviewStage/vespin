@@ -8,7 +8,7 @@ import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Schema } from "effect";
 import { wireUuidSchema } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { answerableAgents, answerReachOf } from "./answer-reach.js";
+import { agentViewer, answerableAgents } from "./answer-reach.js";
 import { memberLinkWrittenSchema } from "./task-assignee.js";
 import { writtenMention } from "./written-mentions.js";
 
@@ -43,9 +43,7 @@ export const answerableManagers = (
   tasks: readonly Pick<TaskSummary, "manager">[],
 ): Effect.Effect<ReadonlySet<string> | undefined, never, DatabaseServices> =>
   Effect.gen(function* () {
-    const reach = answerReachOf(caller);
-
-    if (caller === undefined || reach === undefined) return undefined;
+    if (caller === undefined) return undefined;
 
     const ids = new Set(
       tasks.flatMap(({ manager }) => (manager === undefined ? [] : [manager.agentId])),
@@ -59,7 +57,7 @@ export const answerableManagers = (
       if (Option.isSome(manager)) managers.push(manager.value);
     }
 
-    const named = yield* answerableAgents(reach, caller.userId, managers);
+    const named = yield* answerableAgents(agentViewer(caller), managers);
 
     return new Set(named.map((manager) => manager.id));
   }).pipe(

@@ -14,7 +14,8 @@ import {
   relayServer,
   standRelay,
 } from "../http/relay-upgrade.js";
-import { type BrowserLiveAsk, type BrowserLiveDependencies, relayBrowserTab } from "./relay.js";
+import type { BrowserLiveAsk, BrowserLiveDependencies } from "./contract.js";
+import { relayBrowserTab } from "./relay.js";
 
 const MAXIMUM_FRAME_BYTES = 64 * 1024;
 

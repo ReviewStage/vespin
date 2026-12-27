@@ -29,6 +29,13 @@ export interface ChipWhere {
   readonly workspace: string;
 }
 
+export function chipWhere(doors: {
+  readonly holder: { readonly taskId: string } | undefined;
+  readonly place: { readonly workspace: string };
+}): ChipWhere {
+  return { taskId: doors.holder?.taskId, workspace: doors.place.workspace };
+}
+
 function githubAddressOf(mention: Mention): string | undefined {
   if (mention.kind !== MENTION_KIND.LINK || !("provider" in mention)) return undefined;
 
@@ -172,10 +179,6 @@ export function useNumberedPlace(): (place: LinkDestination, workspace: string) 
   const { tasks } = useTaskListCollections();
 
   return (place, workspace) => numberedPlaceIn(workspaces, tasks, place, workspace);
-}
-
-export function useWordsWorkspaceId(where: ChipWhere): string | undefined {
-  return useWordsWorkspace(where)?.id;
 }
 
 function useStandingAt(

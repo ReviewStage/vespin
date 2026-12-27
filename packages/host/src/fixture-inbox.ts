@@ -49,7 +49,7 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
-  type AgentAttachment,
+  type AgentCredentialSource,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -74,8 +74,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE, isKeptDraftFile } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -87,9 +86,11 @@ import {
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
-import type {
-  GitHubRepositoriesAnswer,
-  GitHubRepositoryPullRequestAnswer,
+import {
+  type GitHubRepositoriesAnswer,
+  type GitHubRepositoryIssueAnswer,
+  type GitHubRepositoryPullRequestAnswer,
+  ISSUE_STATE,
 } from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -99,20 +100,17 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import {
-  INBOX_APPROVAL_OPTION,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_OPTION_MEDIA,
-  INBOX_PRIORITY_TIER,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
-  type InboxPriority,
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
 import {
@@ -149,7 +147,7 @@ import type { LinkPreviewView } from "@repo/features/link-preview-view";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
-import type { MachineUsage } from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_MODE, type MachineUsage } from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -174,6 +172,7 @@ import {
   MANAGER_MEMBER_FAILURE,
   type ManagerMembersAnswerView,
   type ManagerMemberWire,
+  type ManagerServersAnswerView,
 } from "@repo/features/manager-members-view";
 import {
   type ManagerThreadMessage,
@@ -199,7 +198,10 @@ import {
   type MessageSearchWireFilters,
   messageSearchFiltersSchema,
 } from "@repo/features/message-search-query";
+import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
+  AGENT_FALLBACK_CHOICE,
+  type CatalogModel,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
@@ -225,6 +227,10 @@ import {
   type SentTurnAnswer,
 } from "@repo/features/sent-turn-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import {
+  SLACK_MANAGER_APP_ROW_STATE,
+  slackHandleClashingChannel,
+} from "@repo/features/slack-manager-app-wire";
 import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
@@ -263,7 +269,6 @@ import {
   type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS } from "@repo/wire";
 import { Array as Arr, Option, Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
@@ -292,6 +297,7 @@ import {
   fixtureLongTranscript,
   fixtureManagerTranscript,
   fixtureStreamedManager,
+  MESSAGING_AGENT,
 } from "./fixture-agent-transcript.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -361,6 +367,7 @@ import {
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
   FIXTURE_TASK_NAME,
+  type FixtureComposerDraft,
 } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -395,15 +402,10 @@ import { threadMarkChange } from "./manager-threads-follow.js";
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
 export {
-  FIXTURE_PULL_REQUEST,
   type PostedComments,
-  PULL_REQUEST_MOVE,
-  type PullRequestMove,
-  type PullRequestMoved,
   type PullRequestMoves,
   postedCommentOf,
   pullRequestMovedBy,
-  pullRequestMovesTasksView,
   pullRequestPartsAppState,
   type ThreadResolves,
   threadResolveOf,
@@ -438,7 +440,6 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
-  RUN_PROFILE.INBOX_PRIORITY,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
   RUN_PROFILE.LIVED_IN,
@@ -486,15 +487,13 @@ const AGENT = {
   ROUNDING: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
   MANAGER: FIXTURE_IDS.MANAGER,
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
-  TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  TRIAGE_MANAGER: MESSAGING_AGENT.id,
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
   FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
   RELAY_CHIEF_OF_STAFF: "f9fabc9d-debf-4b7f-8c2a-6f708192a3b4",
 } as const;
-
-export const FIXTURE_AGENT_IDS = AGENT;
 
 const MANAGER_ASKED = {
   INVITES: "e0f5a612",
@@ -513,7 +512,7 @@ function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]
   };
 }
 
-const MODEL = "anthropic/claude-opus-5.5";
+const MODEL = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC].model;
 
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
@@ -815,11 +814,8 @@ const INVITES_ITEMS: readonly InboxItem[] = [
       "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
       {
         type: INBOX_ASK.DECIDE,
-        options: [
-          { label: INBOX_APPROVAL_OPTION.APPROVE },
-          { label: INBOX_APPROVAL_OPTION.DECLINE },
-        ],
-        recommended: INBOX_APPROVAL_OPTION.APPROVE,
+        options: [{ label: "Approve" }, { label: "Decline" }],
+        recommended: "Approve",
         ...OPEN,
       },
     ),
@@ -902,47 +898,59 @@ const INVITES_ITEMS: readonly InboxItem[] = [
     ],
     { unread: true },
   ),
-  item(5, AGENT.INVITES, "expired-copy", "What the expired invite page says", [
-    agentSaid(
-      105,
-      2 * DAY,
-      "The expired-invite page needs words. Should it name who sent the invite?",
-      { type: INBOX_ASK.DECIDE, options: [{ label: "Name them" }, { label: "Don't" }], ...OPEN },
-    ),
-    adaSaid(106, 2 * DAY - 20 * MINUTE, "", {
-      ask: fixtureId(105),
-      reply: INBOX_REPLY.CHOSE,
-      choices: ["Name them"],
-    }),
-    agentSaid(
-      107,
-      2 * DAY - 30 * MINUTE,
-      'Done: "Maya\'s invite to Acme has expired." Should it offer to ask Maya for a new one?',
-    ),
-    adaSaid(
-      108,
-      DAY + 6 * HOUR,
-      "Yes, but only while Maya is still a member. Otherwise just say it expired.",
-    ),
-    agentSaid(
-      109,
-      DAY + 5 * HOUR,
-      'Makes sense. A removed sender reads as "This invite has expired" with no button.',
-    ),
-    adaSaid(110, DAY + 2 * HOUR, "And a withdrawn invite?"),
-    agentSaid(
-      111,
-      DAY + HOUR,
-      'Withdrawn reads the same as used: "This invite is no longer valid." Nothing names who withdrew it.',
-    ),
-    adaSaid(112, 5 * HOUR, "Good. Ship it like that."),
-    agentSaid(
-      113,
-      4 * HOUR,
-      "Last one: the button's label. I have **Ask Maya for a new invite**, which runs long on a phone.",
-      { type: INBOX_ASK.ANSWER, ...OPEN },
-    ),
-  ]),
+  item(
+    5,
+    AGENT.INVITES,
+    "expired-copy",
+    "What the expired invite page says",
+    [
+      agentSaid(
+        105,
+        2 * DAY,
+        "The expired-invite page needs words. Should it name who sent the invite?",
+        { type: INBOX_ASK.DECIDE, options: [{ label: "Name them" }, { label: "Don't" }], ...OPEN },
+      ),
+      adaSaid(106, 2 * DAY - 20 * MINUTE, "", {
+        ask: fixtureId(105),
+        reply: INBOX_REPLY.CHOSE,
+        choices: ["Name them"],
+      }),
+      agentSaid(
+        107,
+        2 * DAY - 30 * MINUTE,
+        'Done: "Maya\'s invite to Acme has expired." Should it offer to ask Maya for a new one?',
+      ),
+      adaSaid(
+        108,
+        DAY + 6 * HOUR,
+        "Yes, but only while Maya is still a member. Otherwise just say it expired.",
+      ),
+      agentSaid(
+        109,
+        DAY + 5 * HOUR,
+        'Makes sense. A removed sender reads as "This invite has expired" with no button.',
+      ),
+      adaSaid(110, DAY + 2 * HOUR, "And a withdrawn invite?"),
+      agentSaid(
+        111,
+        DAY + HOUR,
+        'Withdrawn reads the same as used: "This invite is no longer valid." Nothing names who withdrew it.',
+      ),
+      adaSaid(112, 5 * HOUR, "Good. Ship it like that."),
+      agentSaid(
+        119,
+        4 * HOUR + 10 * MINUTE,
+        "Shipped. A withdrawn link and a used one now open the same page.",
+      ),
+      agentSaid(
+        113,
+        4 * HOUR,
+        "Last one: the button's label. I have **Ask Maya for a new invite**, which runs long on a phone.",
+        { type: INBOX_ASK.ANSWER, ...OPEN },
+      ),
+    ],
+    { unread: true, readThrough: LANDED - 5 * HOUR },
+  ),
   item(
     10,
     AGENT.INVITES,
@@ -1057,7 +1065,13 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
         type: INBOX_ASK.DO,
         steps: [
           `Open the task ${linkOf({ kind: LINK_DESTINATION.TASK, taskId: "42" }, FIXTURE_WORKSPACE_SLUG)} for the provider's login, then add \`relay.example.com\` on its **Domains** page.`,
-          "Add the three DNS records it shows at your registrar.",
+          [
+            "Add the three DNS records it shows at your registrar.",
+            "```bash",
+            "dig +short TXT relay.example.com _dmarc.relay.example.com",
+            "```",
+            "`dig` prints each record once your registrar serves it.",
+          ].join("\n"),
           "Press **Verify** once they've spread, which can take an hour.",
         ],
         ...OPEN,
@@ -1341,6 +1355,8 @@ const AGENT_INBOXES = {
   ],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
+const DIGEST_SENDER = { ROOT: "5f1c8a3d", ASK: "5f1c8a44" } as const;
+
 const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
   item(
     70,
@@ -1414,6 +1430,26 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
       ...OPEN,
     }),
   ]),
+  item(
+    75,
+    AGENT.MANAGER,
+    DIGEST_SENDER.ASK,
+    "Which address sends the digest?",
+    [
+      agentSaid(
+        750,
+        4 * HOUR,
+        "Both addresses pass the mail provider's checks. Which one should send the digest?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "digest@vespin.dev" }, { label: "hello@vespin.dev" }],
+          recommended: "digest@vespin.dev",
+          ...OPEN,
+        },
+      ),
+    ],
+    { chatThread: DIGEST_SENDER.ROOT },
+  ),
   item(74, AGENT.MANAGER, "digest-send-day", "Which day does the digest go out?", [
     agentSaid(
       740,
@@ -1746,11 +1782,14 @@ const NOTICES_AGENT = fixtureNoticesAgent(
 
 const USAGE_LIMIT_AGENT_AGO = 6 * HOUR;
 
-const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent({
-  ...agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, USAGE_LIMIT_AGENT_AGO),
-  model: CODEX_MODEL,
-  runtime: AGENT_RUNTIME.CODEX,
-});
+const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent(
+  {
+    ...agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, USAGE_LIMIT_AGENT_AGO),
+    model: CODEX_MODEL,
+    runtime: AGENT_RUNTIME.CODEX,
+  },
+  LANDED,
+);
 
 const THINKING_AGENT_AGO = 2 * DAY;
 
@@ -1808,6 +1847,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    isPrivate: true,
     fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
     face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
   },
@@ -1815,14 +1855,11 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
-    face: {
-      character: MANAGER_FACE_CHARACTER.GHOST,
-      color: MANAGER_FACE_COLOR.PURPLE,
-      glyph: "bug",
-    },
+    face: MESSAGING_AGENT.face,
   },
   {
     ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    startedBy: CHARLES,
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
@@ -1837,6 +1874,7 @@ const CHIEF_OF_STAFF: AgentSummary = {
   taskId: null,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  isPrivate: true,
   face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
 };
 
@@ -2079,6 +2117,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     updatedAt: LANDED - 5 * HOUR,
     priority: TASK_PRIORITY.LOW,
     blocks: [TASK.INVITES],
+    followers: [{ userId: DEAN.userId, assignee: true, machines: true }],
   }),
   listedTask(LISTED.LAUNCH, "Launch checklist", {
     repository: "ReviewStage/vespin",
@@ -2097,7 +2136,10 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     ownerId: CHARLES.userId,
     createdBy: CHARLES,
     assignee: CHARLES,
-    followers: [{ userId: CHARLES.userId, assignee: true, machines: true }],
+    followers: [
+      { userId: CHARLES.userId, assignee: true, machines: true },
+      { userId: DEAN.userId, assignee: false, machines: false },
+    ],
   }),
   listedTask(LISTED.EXPORT, "Ledger *CSV* export (v2_final)", {
     repository: "ReviewStage/ledger",
@@ -2169,6 +2211,48 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
     headRef: "agent/invite-by-email",
   },
 };
+
+const ROLES_LINK_STANDING = {
+  pullRequest: {
+    number: 126,
+    title: "Name a role when inviting",
+    url: "https://github.com/ReviewStage/vespin/pull/126",
+    state: PULL_REQUEST_STATE.MERGED,
+    additions: 96,
+    deletions: 12,
+    author: DEAN_LOGIN,
+    changedFiles: 5,
+    openedAt: LANDED - 9 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-roles",
+  },
+} as const satisfies GitHubRepositoryPullRequestAnswer;
+
+const RESEND_LINK_STANDING = {
+  pullRequest: {
+    number: 132,
+    title: "Let an owner resend an invite that expired from the members page, with a fresh link",
+    url: "https://github.com/ReviewStage/vespin/pull/132",
+    state: PULL_REQUEST_STATE.DRAFT,
+    additions: 208,
+    deletions: 41,
+    author: DEAN_LOGIN,
+    changedFiles: 9,
+    openedAt: LANDED - HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-resend",
+  },
+} as const satisfies GitHubRepositoryPullRequestAnswer;
+
+const WITHDRAW_LINK_STANDING = {
+  issue: {
+    number: 119,
+    title: "Withdraw an invite nobody has accepted",
+    url: "https://github.com/ReviewStage/vespin/issues/119",
+    state: ISSUE_STATE.OPEN,
+    author: DEAN_LOGIN,
+  },
+} as const satisfies GitHubRepositoryIssueAnswer;
 
 const FIXTURE_WORKSPACE = LIVED_IN_WORKSPACE;
 
@@ -2324,6 +2408,8 @@ const CHARLES_MACHINE: WorkspaceMachine = {
     { id: AGENT.FLAKE_CHECK, name: RELEASE_FLAKE_CHECK.title, taskId: FLAKE_CHECK_AGENT.taskId },
   ],
   usage: { cpu: 93, memory: 58 },
+  commandMode: MACHINE_COMMAND_MODE.ASK,
+  computerUse: true,
 };
 
 const DEAN_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
@@ -2448,7 +2534,6 @@ function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillD
     form: {
       name: found.name,
       description: found.description ?? "",
-      modelInvocable: true,
       instructions: `# ${found.name}\n\n${found.description ?? ""}`,
     },
     leftOut: found.fileCount - 1,
@@ -2764,6 +2849,14 @@ const BRAMBLE_WORKSPACE: Workspace = {
   memberCount: 4,
   photoVersion: BRAMBLE_PHOTO.version,
 };
+
+const FIXTURE_PREFERENCE_WORKSPACES = [
+  FIXTURE_WORKSPACE.id,
+  PERSONAL_WORKSPACE.id,
+  TEAM_WORKSPACE.id,
+  ATLAS_WORKSPACE.id,
+  BRAMBLE_WORKSPACE.id,
+] as const;
 
 const INVITES_TASK: TaskSummary = {
   id: TASK.INVITES,
@@ -3410,7 +3503,11 @@ function noneHeldIn(workspaceIds: readonly string[]): AppHeldById<readonly never
 }
 
 const INVITES_TRANSCRIPT = withQueued(
-  fixtureAgentTranscript(INVITES_STARTED, DEAN, "Build teammate invitations"),
+  fixtureAgentTranscript(INVITES_STARTED, DEAN, {
+    id: AGENT.INVITES,
+    title: "Build teammate invitations",
+    model: MODEL,
+  }),
 );
 
 const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, DEAN, "Fix ledger rounding");
@@ -3926,6 +4023,69 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
     },
   ],
 };
+
+const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
+  { by: DEAN, ago: 10 * HOUR, text: "Before the digest goes out, sort out who it comes from." },
+  { ago: 9.5 * HOUR, text: "Looking at what the provider allows for a new sender." },
+  { ago: 9 * HOUR, text: "A new address needs its own DNS records. The one we have does not." },
+  { by: DEAN, ago: 8 * HOUR, text: "Set both up, then we can pick." },
+  { ago: 7 * HOUR, text: "The records for the new address are in. They take an hour to settle." },
+  { ago: 5 * HOUR, text: "A test digest from each address reached the inbox, not spam." },
+  {
+    ago: 4 * HOUR,
+    text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
+  },
+].map(({ by, ago, text }, index, { length }) => {
+  const id =
+    index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
+
+  return {
+    agentId: AGENT.MANAGER,
+    id,
+    clientKey: `fixture-manager-chat-${id}`,
+    seq: 200 + index,
+    authorKind: by === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: by?.userId ?? null,
+    authorName: by?.name ?? "Release manager",
+    text,
+    attachments: [],
+    threadRoot: index === 0 ? null : DIGEST_SENDER.ROOT,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: LANDED - ago,
+    editedAt: null,
+  };
+});
+
+function digestSenderRead(): AppManagerChatThreads[string] {
+  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+
+  return root === undefined
+    ? {}
+    : { [root.id]: { rows: { root, messages: replies.toReversed() } } };
+}
+
+function digestSenderThread(): ManagerThreadView {
+  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+  const [staged] = MANAGER_THREADS.threads;
+
+  if (root === undefined || staged === undefined) throw new Error("No thread is staged.");
+
+  return {
+    ...staged,
+    rootId: root.id,
+    rootSeq: root.seq,
+    latestSeq: root.seq + replies.length,
+    replyCount: replies.length,
+    lastActivityAt: LANDED - 4 * HOUR,
+    unread: true,
+    readThrough: LANDED - 6 * HOUR,
+    root,
+    replies: replies.slice(-3),
+    askedEarlier: [],
+  };
+}
 
 const LARGE_MANAGER_THREADS = 50;
 
@@ -4461,9 +4621,11 @@ export function managerChatThreadsAppState(
 
   const { kept, landing } = TOP_RELEASE_MANAGER;
 
-  const top =
+  const more =
     state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
-      ? undefined
+      ? state.run.profile === RUN_PROFILE.INBOX_ASKS
+        ? digestSenderRead()
+        : undefined
       : landed.has(TOP_LANDING.LONG_THREAD_WHOLE)
         ? { ...kept, [landing.root]: landing.whole }
         : landed.has(TOP_LANDING.LONG_THREAD)
@@ -4477,7 +4639,7 @@ export function managerChatThreadsAppState(
       ...Object.fromEntries(
         derived.map(([agentId, reads]) => [
           agentId,
-          agentId === AGENT.MANAGER && top !== undefined ? { ...reads, ...top } : reads,
+          agentId === AGENT.MANAGER && more !== undefined ? { ...reads, ...more } : reads,
         ]),
       ),
     },
@@ -4616,6 +4778,16 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
+function listedModel(id: string, name: string, listed: Partial<CatalogModel> = {}): CatalogModel {
+  return {
+    id,
+    name,
+    provider: providerOf(id) ?? MODEL_PROVIDER.ANTHROPIC,
+    efforts: ["low", "medium", "high"],
+    ...listed,
+  };
+}
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -4627,13 +4799,14 @@ const MODELS: ModelsAnswer = {
   models: [
     {
       id: MODEL,
-      name: "Claude Opus 5.5",
+      name: `Claude ${modelLabel(MODEL)}`,
       provider: MODEL_PROVIDER.ANTHROPIC,
+      featured: true,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
     {
       id: `${MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
-      name: "Claude Opus 5.5 Fast",
+      name: `Claude ${modelLabel(MODEL)} Fast`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
@@ -4641,12 +4814,14 @@ const MODELS: ModelsAnswer = {
       id: "anthropic/claude-sonnet-5.5",
       name: "Claude Sonnet 5.5",
       provider: MODEL_PROVIDER.ANTHROPIC,
+      featured: true,
       efforts: ["low", "medium", "high"],
     },
     {
       id: CODEX_MODEL,
       name: "GPT-6.1 Sol",
       provider: MODEL_PROVIDER.OPENAI,
+      featured: true,
       efforts: ["low", "medium", "high", "xhigh"],
     },
     {
@@ -4661,6 +4836,15 @@ const MODELS: ModelsAnswer = {
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
     },
+    listedModel("anthropic/claude-fable-5.2", "Claude Fable 5.2", { featured: true }),
+    listedModel("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
+    listedModel("anthropic/claude-haiku-5.5", "Claude Haiku 5.5"),
+    listedModel("openai/gpt-6.3-astra", "GPT-6.3 Astra", { featured: true }),
+    listedModel("openai/gpt-6-luna", "GPT-6 Luna"),
+    listedModel("openai/gpt-6.1-terra", "GPT-6.1 Terra"),
+    listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
+    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
   ],
 };
 
@@ -4701,14 +4885,23 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
   ],
 };
 
-const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] = {
+const WORKSPACE_INTEGRATION_TOOLS = {
   github: {
     rows: { tools: [{ name: "search_code", description: "Search code across repositories" }] },
   },
   linear: { rows: { tools: [{ name: "list_issues", description: "List the team's issues" }] } },
   notion: { rows: { tools: [{ name: "search", description: "Search the workspace's pages" }] } },
   "notion-2": { failed: true },
-};
+} as const;
+
+function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(
+    [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE].map((workspace) => [
+      workspace.id,
+      held,
+    ]),
+  );
+}
 
 const INVITES_TREE = {
   path: "",
@@ -4769,118 +4962,6 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-const PRIORITY_RANKING = {
-  rankingId: "5f0c2b7e-9d4a-4e6b-8a31-2c7d9e1f4a60",
-  rankedAt: LANDED - 12 * MINUTE,
-} as const;
-
-type FixtureRank = Omit<InboxPriority, "rankingId" | "rankedAt" | "position">;
-
-const ROUNDING_RULES = {
-  tier: INBOX_PRIORITY_TIER.LATER,
-  reason: "One rounding rule settles both",
-  bundle: "Rounding rules",
-} as const;
-
-const RANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
-  [fixtureId(60), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks today's release" }],
-  [fixtureId(2), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Blocks the invites preview" }],
-  [fixtureId(61), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Sets what the release ships" }],
-  [fixtureId(1), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Teammate invitations waits on it" }],
-  [fixtureId(11), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "The digest can't send until then" }],
-  [fixtureId(22), ROUNDING_RULES],
-  [fixtureId(23), ROUNDING_RULES],
-  [fixtureId(12), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
-  [fixtureId(3), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Needed before the rate limit" }],
-  [fixtureId(6), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A design call, no deadline" }],
-  [fixtureId(10), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A recording to review" }],
-];
-
-const RERANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
-  ...RANKED_IN_ORDER.slice(0, 2),
-  [fixtureId(4), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Members can be added twice" }],
-  ...RANKED_IN_ORDER.slice(2, 7),
-  [fixtureId(24), ROUNDING_RULES],
-  ...RANKED_IN_ORDER.slice(7, 8),
-  [fixtureId(5), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
-  ...RANKED_IN_ORDER.slice(8),
-];
-
-function numbered(
-  ranks: readonly (readonly [string, FixtureRank])[],
-): ReadonlyMap<string, Omit<InboxPriority, "rankingId" | "rankedAt">> {
-  return new Map(ranks.map(([itemId, rank], at) => [itemId, { ...rank, position: at + 1 }]));
-}
-
-const RANKED_ASKS = numbered(RANKED_IN_ORDER);
-
-const RERANKED_ASKS = numbered(RERANKED_IN_ORDER);
-
-const RERANKING_ID = "8e3d1a4f-2b6c-4d7e-9f80-3a5b6c7d8e91";
-
-let rerankedAt: number | undefined;
-
-const rankedItems = new WeakMap<
-  readonly InboxItem[],
-  Map<number | undefined, readonly InboxItem[]>
->();
-
-function ranked(items: readonly InboxItem[]): readonly InboxItem[] {
-  const byRanking = rankedItems.get(items) ?? new Map<number | undefined, readonly InboxItem[]>();
-  rankedItems.set(items, byRanking);
-  const kept = byRanking.get(rerankedAt);
-
-  if (kept !== undefined) return kept;
-
-  const ranking =
-    rerankedAt === undefined
-      ? { ranks: RANKED_ASKS, at: PRIORITY_RANKING }
-      : { ranks: RERANKED_ASKS, at: { rankingId: RERANKING_ID, rankedAt: rerankedAt } };
-
-  const made = items.map((each) => {
-    const rank = ranking.ranks.get(each.id);
-
-    return rank === undefined ? each : { ...each, priority: { ...ranking.at, ...rank } };
-  });
-
-  byRanking.set(rerankedAt, made);
-
-  return made;
-}
-
-function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
-  const read = state[LIVE_READ.INBOX_ITEMS].rows;
-
-  if (read === undefined) return state;
-
-  const rows = {
-    ...read,
-    [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(
-      Object.entries(read[INBOX_SCOPE_KIND.TASK]).map(([taskId, items]) => [taskId, ranked(items)]),
-    ),
-    agents: Object.fromEntries(
-      Object.entries(read.agents ?? {}).map(([agentId, items]) => [agentId, ranked(items)]),
-    ),
-  };
-
-  return {
-    ...state,
-    ...(state.settings === undefined
-      ? undefined
-      : {
-          settings: {
-            ...state.settings,
-            experiments: {
-              ...state.settings.experiments,
-              [EXPERIMENT.INBOX_VIEWS]: true,
-              [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
-            },
-          },
-        }),
-    [LIVE_READ.INBOX_ITEMS]: { ...state[LIVE_READ.INBOX_ITEMS], rows },
-  };
-}
-
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -4888,95 +4969,46 @@ export function inboxAppState(
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const laid = stagedInboxAppState(state, workspaceIds);
 
-  if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
-
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
     : laid;
 }
 
-const FIXTURE_DRAFT_FILE_ID = "draft-file-phone";
-
-const FIXTURE_DRAFT_FILE_SUMMARY = {
-  name: "Picture 1",
-  mediaType: AGENT_ATTACHMENT_TYPE.PNG,
-  byteCount: Math.floor((FIXTURE_PICTURE_PNG.length * 3) / 4),
-};
-
-const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
+const FIXTURE_COMPOSER_DRAFTS: readonly FixtureComposerDraft[] = [
   {
-    id: `agent:${AGENT.DOCS_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.DOCS_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.DOCS_MANAGER,
     },
     text: "Update the onboarding guide with the new workspace invite flow before Friday. [Picture 1]",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
-    files: [{ id: FIXTURE_DRAFT_FILE_ID, ...FIXTURE_DRAFT_FILE_SUMMARY }],
+    attachments: [
+      {
+        name: "Picture 1",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        data: FIXTURE_PICTURE_PNG,
+      },
+    ],
     updatedAt: LANDED - 5 * MINUTE,
   },
   {
-    id: `agent:${AGENT.TRIAGE_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.TRIAGE_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.TRIAGE_MANAGER,
     },
     text: "Group the iOS crash reports by build number and flag any regressions.",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
+    attachments: [],
     updatedAt: LANDED - 18 * MINUTE,
   },
 ];
 
-let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;
-
-const composerDraftFiles = new Map<
-  string,
-  {
-    readonly summary: {
-      readonly name: string;
-      readonly mediaType: string;
-      readonly byteCount: number;
-    };
-    readonly file: AgentAttachment;
+export function inboxFixtureDrafts(state: AppStateSnapshot): readonly FixtureComposerDraft[] {
+  if (state.run.profile === RUN_PROFILE.LIVED_IN || !STAGED_PROFILES.has(state.run.profile)) {
+    return [];
   }
->([
-  [
-    FIXTURE_DRAFT_FILE_ID,
-    {
-      summary: FIXTURE_DRAFT_FILE_SUMMARY,
-      file: {
-        name: FIXTURE_DRAFT_FILE_SUMMARY.name,
-        mediaType: FIXTURE_DRAFT_FILE_SUMMARY.mediaType,
-        data: FIXTURE_PICTURE_PNG,
-      },
-    },
-  ],
-]);
 
-let composerDraftFilesMade = 0;
-
-function dropUnlistedDraftFiles(): void {
-  const listed = new Set(
-    composerDraftRows.flatMap((row) => (row.files ?? []).map((file) => file.id)),
-  );
-
-  for (const id of [...composerDraftFiles.keys()]) {
-    if (!listed.has(id)) composerDraftFiles.delete(id);
-  }
+  return FIXTURE_COMPOSER_DRAFTS;
 }
 
 const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
@@ -5083,10 +5115,6 @@ function stagedInboxAppState(
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [DEAN.userId]: { rows: composerDraftRows },
-    },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -5096,28 +5124,38 @@ function stagedInboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_LARGE
             ? LARGE_MANAGER_THREADS_PAGE
-            : reactedManagerThreads(),
+            : state.run.profile === RUN_PROFILE.INBOX_ASKS
+              ? { threads: [...reactedManagerThreads().threads, digestSenderThread()] }
+              : reactedManagerThreads(),
       },
     },
-    [LIVE_READ.MODELS]: { [DEAN.userId]: { rows: MODELS } },
+    [LIVE_READ.MODELS]: {
+      [DEAN.userId]: Object.fromEntries(
+        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+      ),
+    },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
-      [DEAN.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][DEAN.userId] ?? {
-        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      [DEAN.userId]: {
+        ...Object.fromEntries(
+          FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [
+            workspaceId,
+            { rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])) },
+          ]),
+        ),
+        ...state[LIVE_READ.ACCOUNT_PREFERENCES][DEAN.userId],
       },
     },
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.INTEGRATIONS]: {
-      [DEAN.userId]: {
-        rows:
-          state.run.profile === RUN_PROFILE.INBOX_ASKS
-            ? fixtureSetupIntegrations(INTEGRATIONS)
-            : INTEGRATIONS,
-      },
-    },
-    [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
+    [LIVE_READ.INTEGRATIONS]: inFixtureWorkspaces({
+      rows:
+        state.run.profile === RUN_PROFILE.INBOX_ASKS
+          ? fixtureSetupIntegrations(INTEGRATIONS)
+          : INTEGRATIONS,
+    }),
+    [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
@@ -5166,7 +5204,10 @@ function stagedInboxAppState(
       [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
     },
     [LIVE_READ.AGENT_FOLLOWERS]: {
-      [FIXTURE_IDS.WORKSPACE]: { [AGENT.DOCS_MANAGER]: { rows: managerFollowers } },
+      [FIXTURE_IDS.WORKSPACE]: {
+        [AGENT.MANAGER]: { rows: managerFollowers },
+        [AGENT.DOCS_MANAGER]: { rows: managerFollowers },
+      },
     },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
@@ -5213,7 +5254,15 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
 const CATCH_UP_PULL_REQUEST_CHIP_MESSAGE = agentSaid(
   100,
   12 * MINUTE + MINUTE / 2,
-  "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) sends the invite; withdrawing one is next.",
+  [
+    "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) sends the invite; withdrawing one is next.",
+    "",
+    "[@#126](https://github.com/ReviewStage/vespin/pull/126)",
+    "",
+    "[@#132](https://github.com/ReviewStage/vespin/pull/132)",
+    "",
+    "[@#119](https://github.com/ReviewStage/vespin/issues/119)",
+  ].join("\n"),
 );
 
 const PULL_REQUEST_CHIPS_LAID = [
@@ -5221,11 +5270,23 @@ const PULL_REQUEST_CHIPS_LAID = [
   { before: fixtureId(101), message: CATCH_UP_PULL_REQUEST_CHIP_MESSAGE },
 ] as const;
 
-function pullRequestChipsLaid(item: InboxItem): InboxItem {
+const PULL_REQUEST_CHIPS_ASKED = fixtureId(610);
+
+function pullRequestChipsAsked(message: InboxMessage): InboxMessage {
+  return {
+    ...message,
+    text: `[@#126](${ROLES_LINK_STANDING.pullRequest.url}) landed and [@#128](${INVITES_PULL_REQUEST.url}) is ready. ${message.text}`,
+  };
+}
+
+function messagesLaid(
+  item: InboxItem,
+  messages: readonly { readonly before: string; readonly message: InboxMessage }[],
+): InboxItem {
   const thread = item.thread ?? [];
 
   const laid = thread.flatMap((each) => {
-    const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);
+    const placed = messages.find(({ before }) => before === each.id);
 
     return placed === undefined || thread.some(({ id }) => id === placed.message.id)
       ? [each]
@@ -5235,6 +5296,73 @@ function pullRequestChipsLaid(item: InboxItem): InboxItem {
   return laid.length === thread.length ? item : { ...item, thread: laid };
 }
 
+function pullRequestChipsLaid(item: InboxItem): InboxItem {
+  const thread = item.thread ?? [];
+
+  if (thread.some(({ id }) => id === PULL_REQUEST_CHIPS_ASKED)) {
+    return {
+      ...item,
+      thread: thread.map((each) =>
+        each.id === PULL_REQUEST_CHIPS_ASKED ? pullRequestChipsAsked(each) : each,
+      ),
+    };
+  }
+
+  return messagesLaid(item, PULL_REQUEST_CHIPS_LAID);
+}
+
+const MACHINE_CHIPS_LAID = [
+  {
+    before: fixtureId(117),
+    message: agentSaid(
+      119,
+      23 * MINUTE + MINUTE / 2,
+      [
+        `[@${CHARLES_MACHINE.name}](mention://machine/${CHARLES_MACHINE.id}) builds the invite screens.`,
+        ...DEAN_MACHINES.map(
+          ({ id, name, online }) =>
+            `[@${name}](mention://machine/${id}) ${online ? "signs them" : "is away until Monday"}.`,
+        ),
+        "[@Nov 24, 2026](mention://date/2026-11-24) is the next build.",
+      ].join("\n\n"),
+    ),
+  },
+];
+
+export function machineChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  return on ? feedItemsChanged(state, (item) => messagesLaid(item, MACHINE_CHIPS_LAID)) : state;
+}
+
+const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
+  id: "f7a1c3e5",
+  clientKey: "fixture-manager-chat-f7a1c3e5",
+  seq: 13,
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: `[@#126](${ROLES_LINK_STANDING.pullRequest.url}) landed first. [@#128](${INVITES_PULL_REQUEST.url}) waits on your review.`,
+  attachments: [],
+  threadRoot: MANAGER_THREAD_ROOT,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: MANAGER_STARTED + 24 * MINUTE,
+  editedAt: null,
+};
+
+function pullRequestChipsReplied(chats: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT]) {
+  const chat = chats[AGENT.MANAGER]?.rows;
+
+  if (chat === undefined) return chats;
+
+  return {
+    ...chats,
+    [AGENT.MANAGER]: {
+      rows: { ...chat, messages: [PULL_REQUEST_CHIPS_REPLY, ...chat.messages] },
+    },
+  };
+}
+
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 
@@ -5242,11 +5370,15 @@ export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): 
 
   return {
     ...laid,
+    [LIVE_READ.MANAGER_CHAT]: pullRequestChipsReplied(laid[LIVE_READ.MANAGER_CHAT]),
     [LIVE_READ.LINK_STANDINGS]: {
       ...laid[LIVE_READ.LINK_STANDINGS],
       [FIXTURE_IDS.WORKSPACE]: {
         ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
         [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
+        [ROLES_LINK_STANDING.pullRequest.url]: { rows: ROLES_LINK_STANDING },
+        [RESEND_LINK_STANDING.pullRequest.url]: { rows: RESEND_LINK_STANDING },
+        [WITHDRAW_LINK_STANDING.issue.url]: { rows: WITHDRAW_LINK_STANDING },
       },
     },
   };
@@ -5455,38 +5587,6 @@ export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStat
   return { ...state, [LIVE_READ.LATER]: { ...held, [accountId]: { rows: kept } } };
 }
 
-const LANDED_WORDS =
-  "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
-
-function landedThread(n: number): InboxItem {
-  return item(5000 + n, AGENT.DIGEST, `landed-${n}`, `Thread posted just now ${n + 1}`, [
-    agentSaid(9000 + n, -(n + 1) * MINUTE, LANDED_WORDS, { type: INBOX_ASK.ANSWER, ...OPEN }),
-  ]);
-}
-
-export function landedThreadsAppState(state: AppStateSnapshot, count: number): AppStateSnapshot {
-  const read = state[LIVE_READ.INBOX_ITEMS];
-  const { rows } = read;
-
-  if (count === 0 || rows === undefined) return state;
-  const tasks = rows[INBOX_SCOPE_KIND.TASK];
-  const landed = Array.from({ length: count }, (_, n) => landedThread(count - 1 - n));
-
-  return {
-    ...state,
-    [LIVE_READ.INBOX_ITEMS]: {
-      ...read,
-      rows: {
-        ...rows,
-        [INBOX_SCOPE_KIND.TASK]: {
-          ...tasks,
-          [TASK.DIGEST]: [...landed, ...(tasks[TASK.DIGEST] ?? [])],
-        },
-      },
-    },
-  };
-}
-
 export interface ThreadReminder {
   readonly until: number | null;
   readonly messageId: string | undefined;
@@ -5534,107 +5634,6 @@ export function threadRemindersAppState(
   );
 
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
-}
-
-const FIXTURE_RANKING = {
-  ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a12",
-  RERANKED_ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a13",
-  AT: LANDED - 20 * MINUTE,
-  NOW: 2,
-  NEXT: 3,
-  BUNDLE: "Approvals",
-  BUNDLED: 2,
-  REASONS: [
-    "Unblocks the release",
-    "Two agents wait on this",
-    "Quick yes or no",
-    "Customer is waiting",
-    "Needs your review",
-    "Low risk, can batch",
-    "Same approval as the rest",
-    "Same approval as the rest",
-  ],
-} as const;
-
-export type FixtureRanks = ReadonlyMap<string, InboxPriority>;
-
-function openFeedItems(
-  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
-): readonly InboxItem[] {
-  const { rows } = state[LIVE_READ.INBOX_ITEMS];
-
-  if (rows === undefined) return [];
-
-  const held = [
-    ...Object.values(rows[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(rows.agents ?? {}),
-  ].flat();
-
-  return held
-    .filter((item) => item.status === INBOX_STATUS.OPEN)
-    .toSorted((a, b) => b.postedAt - a.postedAt || a.id.localeCompare(b.id));
-}
-
-function ranksOf(
-  items: readonly InboxItem[],
-  ranking: { readonly rankingId: string; readonly rankedAt: number },
-): FixtureRanks {
-  const bundledFrom = items.length - FIXTURE_RANKING.BUNDLED;
-
-  return new Map(
-    items.map((item, position) => {
-      const tier =
-        position < FIXTURE_RANKING.NOW
-          ? INBOX_PRIORITY_TIER.NOW
-          : position < FIXTURE_RANKING.NOW + FIXTURE_RANKING.NEXT
-            ? INBOX_PRIORITY_TIER.NEXT
-            : INBOX_PRIORITY_TIER.LATER;
-
-      const bundled =
-        tier === INBOX_PRIORITY_TIER.LATER && position >= bundledFrom
-          ? { bundle: FIXTURE_RANKING.BUNDLE }
-          : undefined;
-
-      return [
-        item.id,
-        {
-          ...ranking,
-          position,
-          tier,
-          reason:
-            FIXTURE_RANKING.REASONS[position % FIXTURE_RANKING.REASONS.length] ??
-            FIXTURE_RANKING.REASONS[0],
-          ...bundled,
-        },
-      ];
-    }),
-  );
-}
-
-export function fixtureFirstRanks(state: AppStateSnapshot): FixtureRanks {
-  const [, ...ranked] = openFeedItems(state);
-
-  return ranksOf(ranked, { rankingId: FIXTURE_RANKING.ID, rankedAt: FIXTURE_RANKING.AT });
-}
-
-export function fixtureRerankedRanks(
-  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
-  rankedAt: number,
-): FixtureRanks {
-  return ranksOf(openFeedItems(state), { rankingId: FIXTURE_RANKING.RERANKED_ID, rankedAt });
-}
-
-export function inboxPriorityAppState(
-  state: AppStateSnapshot,
-  ranks: FixtureRanks,
-): AppStateSnapshot {
-  if (ranks.size === 0) return state;
-
-  return feedItemsChanged(state, (item) => {
-    const priority = ranks.get(item.id);
-
-    return priority === undefined || item.priority === priority ? item : { ...item, priority };
-  });
 }
 
 export function inboxRemindersAppState(
@@ -5828,6 +5827,7 @@ export interface AgentChange {
   readonly model?: string;
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
+  readonly credentialSource?: AgentCredentialSource;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -5852,6 +5852,12 @@ export function agentChangeOf(
       const { agentId, permissionMode } = act.payload;
 
       return { agentId, change: { permissionMode } };
+    }
+
+    case ACT_KIND.AGENTS_MANAGER_CHANGE: {
+      const { agentId, ...change } = act.payload;
+
+      return "credentialSource" in change ? { agentId, change } : undefined;
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -5906,6 +5912,7 @@ const CHANGED_FIELDS = [
   "model",
   "effort",
   "permissionMode",
+  "credentialSource",
   "disabledServers",
   "title",
   "status",
@@ -6007,6 +6014,12 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
+const privateManagers = new Set<string>([
+  AGENT.DOCS_MANAGER,
+  AGENT.CHIEF_OF_STAFF,
+  AGENT.RELAY_CHIEF_OF_STAFF,
+]);
+
 function stagedAgentPage(held: AgentSummary): AgentPage {
   const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(
     (each) => each.id === held.taskId,
@@ -6019,13 +6032,15 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
         ? []
         : [task.repository];
 
+  const { isPrivate: _, ...rest } = held;
+
   return {
-    ...held,
+    ...rest,
     automationId: null,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
     repositories,
-    ...(held.id === AGENT.DOCS_MANAGER ? { isPrivate: true } : undefined),
+    ...(privateManagers.has(held.id) ? { isPrivate: true } : undefined),
   };
 }
 
@@ -6294,7 +6309,7 @@ function followersMoved(
   return { agentId, followers: managerFollowers };
 }
 
-let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
+const managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   {
     name: "CMS_API_TOKEN",
     secret: true,
@@ -6313,10 +6328,26 @@ let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   },
 ];
 
+const variablesOfManager = new Map<string, typeof managerVariables>([
+  [AGENT.MANAGER, []],
+  [AGENT.DOCS_MANAGER, managerVariables],
+]);
+
+function variablesMoved(
+  agentId: string,
+  move: (variables: typeof managerVariables) => typeof managerVariables,
+): AgentEnvironmentAnswerView {
+  const held = variablesOfManager.get(agentId);
+
+  if (held === undefined) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  const variables = move(held);
+  variablesOfManager.set(agentId, variables);
+
+  return { variables };
+}
+
 function managerVariablesAnswer(agentId: string): AgentEnvironmentAnswerView {
-  return agentId === AGENT.DOCS_MANAGER
-    ? { variables: managerVariables }
-    : { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  return variablesMoved(agentId, (variables) => variables);
 }
 
 function managerVariablesSaved({
@@ -6324,53 +6355,114 @@ function managerVariablesSaved({
   secret,
   variables,
 }: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentEnvironmentAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  return variablesMoved(agentId, (held) => {
+    const saved = variables.map(({ name, value }) => {
+      const standing = held.find((each) => each.name === name);
 
-  const saved = variables.map(({ name, value }) => {
-    const standing = managerVariables.find((each) => each.name === name);
+      return { name, value, standing, hidden: secret || standing?.secret === true };
+    });
 
-    return { name, value, standing, hidden: secret || standing?.secret === true };
+    const names = new Set(saved.map(({ name }) => name));
+
+    return [
+      ...held.filter((each) => !names.has(each.name)),
+      ...saved.map(({ name, value, standing, hidden }) => ({
+        name,
+        secret: hidden,
+        ...(hidden ? undefined : { value }),
+        createdAt: standing?.createdAt ?? LANDED,
+        updatedAt: LANDED,
+        createdBy: standing?.createdBy ?? DEAN,
+        ...(standing === undefined ? undefined : { updatedBy: DEAN }),
+      })),
+    ];
   });
-
-  const names = new Set(saved.map(({ name }) => name));
-
-  managerVariables = [
-    ...managerVariables.filter((each) => !names.has(each.name)),
-    ...saved.map(({ name, value, standing, hidden }) => ({
-      name,
-      secret: hidden,
-      ...(hidden ? undefined : { value }),
-      createdAt: standing?.createdAt ?? LANDED,
-      updatedAt: LANDED,
-      createdBy: standing?.createdBy ?? DEAN,
-      ...(standing === undefined ? undefined : { updatedBy: DEAN }),
-    })),
-  ];
-
-  return managerVariablesAnswer(agentId);
 }
 
 function managerVariableDeleted(agentId: string, name: string): AgentEnvironmentAnswerView {
-  if (agentId === AGENT.DOCS_MANAGER) {
-    managerVariables = managerVariables.filter((each) => each.name !== name);
-  }
-
-  return managerVariablesAnswer(agentId);
+  return variablesMoved(agentId, (variables) => variables.filter((each) => each.name !== name));
 }
 
-let privateMembers: readonly ManagerMemberWire[] = [
-  { userId: DEAN.userId, owner: true },
-  { userId: CHARLES.userId, owner: false },
-];
+let managerSlackHandle = "Release manager";
+
+const SLACK_CHANNEL_NAMES = ["general", "releases"] as const;
+
+function managerSlackRenamed({
+  agentId,
+  handle,
+}: PortActPayload<typeof ACT_KIND.SLACK_MANAGER_APP_RENAME>): PortActResult<
+  typeof ACT_KIND.SLACK_MANAGER_APP_RENAME
+> {
+  if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+  const clashingChannel = slackHandleClashingChannel(handle, SLACK_CHANNEL_NAMES);
+
+  if (clashingChannel !== undefined) return { handle: null, clashingChannel };
+  managerSlackHandle = handle;
+
+  return { handle };
+}
+
+const managerPeople = new Map<string, readonly ManagerMemberWire[]>(
+  [
+    { agentId: AGENT.MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.DOCS_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.TRIAGE_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.ALERTS_MANAGER, ownerId: CHARLES.userId },
+  ].map(({ agentId, ownerId }) => [
+    agentId,
+    [DEAN, CHARLES].map(({ userId }) => ({ userId, owner: userId === ownerId })),
+  ]),
+);
 
 function membersMoved(
   agentId: string,
   move: (members: readonly ManagerMemberWire[]) => readonly ManagerMemberWire[],
 ): ManagerMembersAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
-  privateMembers = move(privateMembers);
+  const held = managerPeople.get(agentId);
 
-  return { agentId, members: privateMembers };
+  if (held === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  const members = move(held);
+  managerPeople.set(agentId, members);
+
+  const taskCount = [...OWN_TASKS, ...LISTED_TASKS].filter(
+    (task) => task.manager?.agentId === agentId,
+  ).length;
+
+  return { agentId, members, taskCount };
+}
+
+const serversOfManager = new Map<string, readonly string[]>([
+  [
+    AGENT.MANAGER,
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
+      "docs-search",
+      "team-wiki",
+    ],
+  ],
+  [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [
+    AGENT.ALERTS_MANAGER,
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      INTEGRATION_PROVIDER.LINEAR,
+      INTEGRATION_PROVIDER.SENTRY,
+      INTEGRATION_PROVIDER.SLACK,
+      INTEGRATION_PROVIDER.POSTHOG,
+    ],
+  ],
+]);
+
+function serversAllowed(
+  agentId: string,
+  allowedServers = serversOfManager.get(agentId),
+): ManagerServersAnswerView {
+  if (allowedServers === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  serversOfManager.set(agentId, allowedServers);
+
+  return { allowedServers };
 }
 
 function followerAdded(userId: string) {
@@ -6617,6 +6709,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
       items: ROUNDING_ITEMS,
       itemId: fixtureId(22),
       agentName: ROUNDING_AGENT,
+      agent: AGENTS.get(TASK.ROUNDING),
       task: ROUNDING_TASK,
     },
     320,
@@ -6627,6 +6720,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
       items: ROUNDING_ITEMS,
       itemId: fixtureId(23),
       agentName: ROUNDING_AGENT,
+      agent: AGENTS.get(TASK.ROUNDING),
       task: ROUNDING_TASK,
     },
     330,
@@ -6866,98 +6960,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
-    workspaceId,
-    placeKey,
-    place,
-    text,
-    choices,
-    values,
-    steps,
-    press,
-    revision,
-    files,
-    updatedAt,
-  }) => {
-    const standing = composerDraftRows.find(
-      (each) => each.workspaceId === workspaceId && each.placeKey === placeKey,
-    );
-
-    const standingIds = new Set((standing?.files ?? []).map((file) => file.id));
-
-    if (files?.some((file) => isKeptDraftFile(file) && !standingIds.has(file.id))) {
-      return { failure: AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT };
-    }
-
-    const kept =
-      files === undefined
-        ? (standing?.files ?? null)
-        : files.flatMap((file) => {
-            if (isKeptDraftFile(file)) {
-              const known = composerDraftFiles.get(file.id);
-
-              return known === undefined ? [] : [{ id: file.id, ...known.summary }];
-            }
-
-            composerDraftFilesMade += 1;
-            const id = `draft-file-${composerDraftFilesMade}`;
-
-            const summary = {
-              name: file.name,
-              mediaType: file.mediaType,
-              byteCount: Math.floor((file.data.length * 3) / 4),
-            };
-
-            composerDraftFiles.set(id, { summary, file });
-
-            return [{ id, ...summary }];
-          });
-
-    const draft: ComposerDraftLiveRow = {
-      id: placeKey,
-      workspaceId,
-      placeKey,
-      place,
-      text,
-      choices: choices ?? null,
-      values: values ?? null,
-      steps: steps ?? null,
-      press: press ?? null,
-      revision: revision ?? null,
-      ...(kept === null || kept.length === 0 ? undefined : { files: kept }),
-      updatedAt,
-    };
-
-    composerDraftRows = [
-      ...composerDraftRows.filter(
-        (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-      ),
-      draft,
-    ];
-    dropUnlistedDraftFiles();
-
-    return { draft };
-  },
-  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ workspaceId, fileId }) => {
-    const listed = composerDraftRows.some(
-      (each) =>
-        each.workspaceId === workspaceId && (each.files ?? []).some((file) => file.id === fileId),
-    );
-
-    return (
-      (listed ? composerDraftFiles.get(fileId)?.file : undefined) ?? {
-        failure: AGENT_CALL_FAILURE.NOT_FOUND,
-      }
-    );
-  },
-  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
-    composerDraftRows = composerDraftRows.filter(
-      (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-    );
-    dropUnlistedDraftFiles();
-
-    return { workspaceId, placeKey };
-  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
@@ -7011,6 +7013,7 @@ const ANSWERS: StagedAnswers = {
       : { failure: TASK_CALL_FAILURE.NOT_FOUND };
   },
   [ACT_KIND.TASKS_SET_STANDING]: () => true,
+  [ACT_KIND.TASKS_WRITE_SECTION]: () => true,
   [ACT_KIND.TASKS_REVISION]: ({ seq }) => ({
     revision: {
       seq,
@@ -7112,12 +7115,41 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_MEMBERS]: ({ agentId }) => membersMoved(agentId, (members) => members),
   [ACT_KIND.AGENTS_ADD_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => [...members, { userId, owner: false }]),
+  [ACT_KIND.AGENTS_MAKE_PRIVATE]: ({ agentId }) => {
+    privateManagers.add(agentId);
+
+    return membersMoved(agentId, (members) => members);
+  },
+  [ACT_KIND.AGENTS_MAKE_PUBLIC]: ({ agentId }) => {
+    privateManagers.delete(agentId);
+
+    return membersMoved(agentId, (members) => members);
+  },
+  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) =>
+      members.map((each) => ({ ...each, owner: each.userId === userId })),
+    ),
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
+  [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),
+  [ACT_KIND.AGENTS_ALLOW_SERVERS]: ({ agentId, allowedServers }) =>
+    serversAllowed(agentId, allowedServers),
   [ACT_KIND.AGENTS_ENVIRONMENT]: ({ agentId }) => managerVariablesAnswer(agentId),
   [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
   [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>
     managerVariableDeleted(agentId, name),
+  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
+    managers: [
+      {
+        agentId: AGENT.MANAGER,
+        title: "Release manager",
+        state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+        handle: managerSlackHandle,
+      },
+    ],
+    channelNames: SLACK_CHANNEL_NAMES,
+  }),
+  [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
@@ -7247,11 +7279,13 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, face } };
   },
-  [ACT_KIND.AGENTS_INSTRUCTIONS]: ({ agentId, instructions }) => {
+  [ACT_KIND.AGENTS_MANAGER_CHANGE]: ({ agentId, ...change }) => {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    managerInstructions.set(agentId, instructions);
+
+    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };
   },
@@ -7309,6 +7343,13 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, status: AGENT_STATUS.STARTING } };
+  },
+  [ACT_KIND.AGENTS_RESET_SANDBOX]: ({ agentId }) => {
+    const held = stagedAgent(agentId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    return { agent: held };
   },
   [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ name, model, effort }) => ({
     agent: {
@@ -7507,11 +7548,6 @@ const ANSWERS: StagedAnswers = {
 
     return { thread: keepChanged(replied) };
   },
-  [ACT_KIND.AGENTS_INBOX_RANK_NOW]: () => {
-    rerankedAt ??= Date.now();
-
-    return { queued: true };
-  },
   [ACT_KIND.AGENTS_INBOX_READ_ALL]: () => ({
     marked: [...INBOXES.values()].flat().filter(({ unread }) => unread === true).length,
   }),
@@ -7577,6 +7613,10 @@ export function inboxActAnswer(
     profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES ? deviceAnswer(kind, payload) : undefined;
 
   if (device !== undefined) return { answer: device };
+
+  if (profile === RUN_PROFILE.INBOX_MANAGER_ASKED && kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    return { answer: { failure: AGENT_CALL_FAILURE.UNANSWERED } };
+  }
 
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;

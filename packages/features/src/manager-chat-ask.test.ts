@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { inboxAskingThread, inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
 import { SETTLED_SAID } from "./inbox-list-model.js";
+import { answerEdited, answerEditSaves } from "./inbox-settled-asks.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -540,6 +541,39 @@ describe("a member's answer edited to another pick", () => {
       folded: true,
       title: WITHDRAWN_ITEM.title,
     });
+  });
+
+  it("offers a resolved ask's options to edit, and sends a pick as its answer", () => {
+    const resolvedAsk: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 2_000,
+      },
+    };
+
+    const note: InboxMessage = { ...SAID, text: "" };
+
+    const edit = chatAnswerShown({
+      askThread: [resolvedAsk, note],
+      resolve: { key: ASK.id, id: note.id, closer: ADA, note, at: 2_000 },
+      message: {},
+    })?.edit;
+
+    assert(edit !== undefined);
+    const picked = { ...edit.answered.draft, choices: ["Wait"] };
+
+    expect(answerEditSaves(edit, edit.answered.draft, "")).toBe(false);
+    expect(answerEditSaves(edit, picked, "")).toBe(true);
+    expect(answerEdited(edit, picked, "")).toEqual({
+      ask: ASK.id,
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Wait"],
+    });
+    expect(answerEdited(edit, edit.answered.draft, "Handled it myself.")).toBe(undefined);
   });
 
   it("keeps both resolve lines when two asks on one item are resolved without notes", () => {

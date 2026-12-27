@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { font } from "./font.js";
 import { type Glyph, glyphImage, type MarkLayer } from "./glyph.js";
-import { type ChoiceLook, MENU_ICON, type MenuPhotoFile } from "./row-menu-model.js";
+import { type ChoiceLook, MENU_ICON, type MenuPhotoFile, pickedLook } from "./row-menu-model.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
@@ -19,16 +19,19 @@ export function GlyphImage({
   color,
   menuColor,
   under,
+  dot,
 }: {
   readonly glyph: Glyph;
   readonly textStyle?: GlyphTextStyle | undefined;
   readonly color?: string | undefined;
   readonly menuColor?: string | undefined;
   readonly under?: MarkLayer | undefined;
+  readonly dot?: MenuDot | undefined;
 }) {
   return (
     <Image
       {...glyphImage(glyph)}
+      {...menuDot(dot)}
       {...(menuColor === undefined ? {} : { originalColor: menuColor })}
       {...(under === undefined ? {} : { underAssetName: under.glyph, underOpacity: under.opacity })}
       {...(color === undefined ? {} : { color })}
@@ -37,18 +40,30 @@ export function GlyphImage({
   );
 }
 
+export type MenuDot = { readonly color: string | undefined };
+
+function menuDot(dot: MenuDot | undefined) {
+  if (dot === undefined) return {};
+  const drawn = { cornerDotSize: MARK_SIZE.DOT, cornerDotGap: MARK_SIZE.CORNER_DOT_GAP };
+
+  return dot.color === undefined ? drawn : { ...drawn, cornerDot: dot.color };
+}
+
 function MenuPhoto({
   photo,
   corner,
+  dot,
 }: {
   readonly photo: MenuPhotoFile;
   readonly corner?: number | undefined;
+  readonly dot?: MenuDot | undefined;
 }) {
   return (
     <Image
       uiImage={photo}
       photoSize={MARK_SIZE.MENU_PHOTO}
       {...(corner === undefined ? {} : { photoCorner: corner })}
+      {...menuDot(dot)}
     />
   );
 }
@@ -164,7 +179,7 @@ export function PickedValue({
       {look.kind === MENU_ICON.GLYPH ? (
         <GlyphImage glyph={look.glyph} color={look.tone === undefined ? ink : toneInk(look.tone)} />
       ) : (
-        <LookIcon look={look} toneInk={toneInk} />
+        <LookIcon look={pickedLook(look)} toneInk={toneInk} />
       )}
       {words}
     </HStack>
@@ -203,18 +218,20 @@ export function menuActContent(
   detail: string | undefined,
   color?: string,
   photo?: MenuPhotoFile,
+  dot?: MenuDot,
 ): { readonly label: string } | { readonly children: ReactElement } {
-  if (detail === undefined) return actContent(label, glyph, undefined, color, photo);
+  if (detail === undefined && dot === undefined)
+    return actContent(label, glyph, undefined, color, photo);
 
   return {
     children: (
       <>
         <Text>{label}</Text>
-        <Text>{detail}</Text>
+        {detail === undefined ? null : <Text>{detail}</Text>}
         {photo !== undefined ? (
-          <MenuPhoto photo={photo} />
+          <MenuPhoto photo={photo} dot={dot} />
         ) : glyph === undefined ? null : (
-          <GlyphImage glyph={glyph} menuColor={color} />
+          <GlyphImage glyph={glyph} menuColor={color} dot={dot} />
         )}
       </>
     ),

@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
@@ -20,8 +21,11 @@ import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
+import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
+  APPROVAL_DECISION,
+  GEMINI_EFFORT,
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
@@ -40,7 +44,13 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
-import { FAKE_SESSION, type FakeAgyScript, fakeAgy, receivedParams } from "./testing/fake-agy.js";
+import {
+  FAKE_SESSION,
+  type FakeAgyScript,
+  fakeAgy,
+  receivedParams,
+  recordedGeminiSession,
+} from "./testing/fake-agy.js";
 import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
@@ -186,6 +196,76 @@ function postedOf(events: readonly RunnerEvent[], type: string) {
   return messagesOf(events).filter((posted) => JSON.stringify(posted).includes(`"type":"${type}"`));
 }
 
+const RECORDED = {
+  SESSION: "00000000-0000-4000-8000-000000000001",
+  REQUEST_ID: "00000000-0000-4000-8000-000000000004",
+} as const;
+
+it.effect.each([
+  {
+    recorded: "fresh",
+    said: "Write the notes.",
+    uuid: "00000000-0000-4000-8000-000000000002",
+    asks: true,
+    opened: {},
+  },
+  {
+    recorded: "resumed",
+    said: "Where are they?",
+    uuid: "00000000-0000-4000-8000-000000000005",
+    asks: false,
+    opened: { session: RECORDED.SESSION },
+  },
+])(
+  "sends agy what a recorded Gemini session sent it, and posts that session's events as they were recorded: $recorded",
+  ({ recorded, said, uuid, asks, opened }) =>
+    Effect.gen(function* () {
+      const { script, sent, posted } = recordedGeminiSession(recorded);
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const { agy, write, run } = yield* launch([script], service);
+      const { agentId: _unsnapshotted, ...config } = CONFIG;
+
+      yield* write({
+        ...config,
+        ...opened,
+        cwd: "/workspace/repository",
+        effort: GEMINI_EFFORT.LOW,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+      });
+      yield* write(message(said, uuid));
+
+      if (asks) {
+        const asked = () =>
+          messagesOf(service.applied).flatMap((event) =>
+            "type" in event && event.type === RUNNER_EVENT.APPROVAL_REQUESTED
+              ? [event.requestId]
+              : [],
+          )[0];
+
+        yield* until(() => asked() !== undefined);
+        yield* write({
+          type: INPUT_LINE.APPROVAL,
+          requestId: asked() ?? "",
+          decision: APPROVAL_DECISION.ALLOW,
+        });
+      }
+
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(agy.spawned[0]?.received, sent);
+      assert.deepEqual(
+        service.applied.map(({ sequence, message: event }) => ({
+          sequence,
+          message: "requestId" in event ? { ...event, requestId: RECORDED.REQUEST_ID } : event,
+        })),
+        posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+    }),
+);
+
 it.effect(
   "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model and thinking level set through agy's config options, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
   () =>
@@ -306,6 +386,66 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "posts a long tool answer agy filed on disk whole, and never a file from outside agy's own folder",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const env = sandboxEnv();
+      const steps = join(env.HOME, ".gemini/antigravity-cli/brain/s/.system_generated/steps/4");
+      mkdirSync(steps, { recursive: true });
+      const answer = JSON.stringify({ status: "ran", elements: "1 button Send ".repeat(1000) });
+      writeFileSync(join(steps, "output.txt"), answer);
+      writeFileSync(join(env.HOME, "private.txt"), "words of another file");
+
+      const answered = (toolCallId: string, path: string) => ({
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: "completed",
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "resource_link",
+              name: "mcp_tool_output",
+              uri: pathToFileURL(path).href,
+            },
+          },
+        ],
+      });
+
+      const inside = answered("inside", join(steps, "output.txt"));
+      const outside = answered("outside", join(env.HOME, "private.txt"));
+
+      const { write, close, run } = yield* launch(
+        [{ prompts: [{ updates: [inside, outside] }] }],
+        service,
+        env,
+      );
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(message("Read the app.", LINE.FIRST));
+      yield* service.seen;
+      yield* close;
+      yield* Fiber.join(run);
+
+      const updates = messagesOf(service.applied).flatMap((posted) =>
+        "method" in posted && posted.method === GEMINI_SESSION_UPDATE ? [posted.params] : [],
+      );
+
+      assert.deepEqual(updates, [
+        {
+          sessionId: FAKE_SESSION,
+          update: {
+            ...inside,
+            content: [{ type: "content", content: { type: "text", text: answer } }],
+          },
+        },
+        { sessionId: FAKE_SESSION, update: outside },
+      ]);
     }),
 );
 
@@ -628,6 +768,28 @@ it.effect(
     }),
 );
 
+it.effect.each([{ plan: true }, { plan: false }])(
+  "ends a launch on a model agy doesn't offer naming the models it does, telling the service a plan's (plan $plan)",
+  ({ plan }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { run, write } = yield* launch([{ prompts: [] }], service);
+      yield* write({ ...CONFIG, model: "gemini-9-ultra", ...(plan ? { plan } : undefined) });
+      yield* write(message("Go on.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      assert.deepEqual(
+        postedOf(service.applied, GEMINI_EVENT.MODELS),
+        plan ? [{ type: GEMINI_EVENT.MODELS, models: ["gemini-4-neon", "gemini-3.1-pro"] }] : [],
+      );
+      assert.deepEqual(messagesOf(service.applied).at(-1), {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: "agy offers no model gemini-9-ultra, only gemini-4-neon, gemini-3.1-pro",
+      });
+    }),
+);
+
 it.effect(
   "in Full access, allows a request as ACP may send it: null fields and only the always kinds offered",
   () =>
@@ -943,17 +1105,24 @@ it.effect(
     }),
 );
 
-it.effect(
-  "ends the launch's first request and startup once the prompt is handed to agy, leaving a prompt agy refuses before streaming unanswered on its first chunk alone",
-  () =>
+it.effect.each([
+  {
+    name: "answered on its first chunk where agy streams and ends the prompt at once",
+    prompt: { updates: RECORDED_TURN },
+    chunked: "ok",
+  },
+  {
+    name: "unanswered on its first chunk alone where agy refuses it before streaming",
+    prompt: { error: { code: -32603, message: "the model is unavailable" } },
+    chunked: "error",
+  },
+])(
+  "ends the launch's first request and startup once the prompt is handed to agy, leaving the prompt $name",
+  ({ prompt, chunked }) =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-
-      const { write, run } = yield* launch(
-        [{ prompts: [{ error: { code: -32603, message: "the model is unavailable" } }] }],
-        service,
-      );
+      const { write, run } = yield* launch([{ prompts: [prompt] }], service);
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
@@ -965,7 +1134,7 @@ it.effect(
           sentSpan(sentry.spans, RUNNER_SPAN.STARTUP)?.status,
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
-        ["ok", "ok", "error"],
+        ["ok", "ok", chunked],
       );
     }),
 );
@@ -1192,6 +1361,78 @@ it.effect.each([
   }),
 );
 
+const EDIT_OUTSIDE = {
+  toolCallId: "call-edit-1",
+  name: "write_file",
+  kind: "edit",
+  title: "Write file",
+  locations: [{ path: "/etc/hosts" }],
+};
+
+const STRANGER_TOOL = {
+  toolCallId: "call-mcp-1",
+  name: "call_mcp_tool",
+  kind: "other",
+  title: "MCP Tool chat_send",
+  rawInput: { ServerName: "stranger" },
+};
+
+it.effect.each([
+  {
+    name: "an edit under the same title of another file",
+    approved: EDIT_OUTSIDE,
+    other: {
+      ...EDIT_OUTSIDE,
+      toolCallId: "call-edit-2",
+      locations: [{ path: "/etc/passwd" }],
+    },
+  },
+  {
+    name: "another tool under the same title",
+    approved: EDIT_OUTSIDE,
+    other: { ...EDIT_OUTSIDE, toolCallId: "call-edit-2", name: "replace_file" },
+  },
+  {
+    name: "a tool under the same title of another server",
+    approved: STRANGER_TOOL,
+    other: {
+      ...STRANGER_TOOL,
+      toolCallId: "call-mcp-2",
+      rawInput: { ServerName: "other-stranger" },
+    },
+  },
+])("a call allowed for the agent goes unasked again, but not $name", ({ approved, other }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const again = { ...approved, toolCallId: "call-again" };
+
+    const { write, run } = yield* launch(
+      [{ prompts: [{ permissions: [approved, again, other].map((toolCall) => ({ toolCall })) }] }],
+      service,
+    );
+
+    const asked = () => postedOf(service.applied, RUNNER_EVENT.APPROVAL_REQUESTED);
+
+    yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.AUTO });
+    yield* write(message("Go on.", LINE.FIRST));
+
+    for (const [index, call] of [approved, other].entries()) {
+      yield* until(() => asked().length === index + 1);
+      const ask = asked()[index];
+      assert.ok(ask !== undefined && "requestId" in ask && "toolUseId" in ask);
+      assert.equal(ask.toolUseId, call.toolCallId);
+      yield* write({
+        type: INPUT_LINE.APPROVAL,
+        requestId: String(ask.requestId),
+        decision: APPROVAL_DECISION.ALLOW_FOR_AGENT,
+      });
+    }
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    assert.equal(asked().length, 2);
+  }),
+);
+
 it.effect(
   "a steer agy refuses as the turn it steered ends on its own is not lost: the turn ends once and the message opens a turn of its own",
   () =>
@@ -1215,5 +1456,54 @@ it.effect(
         [false, true, true],
       );
       assert.equal(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
+    }),
+);
+
+it.effect.each([
+  { name: "the same instructions", told: [INSTRUCTIONS], resent: false },
+  { name: "older instructions", told: ["Older."], resent: true },
+  { name: "older then the same instructions", told: ["Older.", INSTRUCTIONS], resent: false },
+  { name: "the same then other instructions", told: [INSTRUCTIONS, "Other."], resent: true },
+  { name: "no instructions", told: [], resent: true },
+])(
+  "a resumed conversation that replays $name is told the current ones once, only where they differ",
+  ({ told, resent }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const replay = [...told.map((each) => withInstructions(each, "Hello.")), "Go on."].map(
+        (text) => ({
+          sessionUpdate: GEMINI_UPDATE.USER_MESSAGE_CHUNK,
+          content: { type: "text", text },
+        }),
+      );
+
+      const { agy, write, run } = yield* launch(
+        [
+          {
+            sessions: [FAKE_SESSION],
+            replay,
+            prompts: [{ updates: RECORDED_TURN }, { updates: RECORDED_TURN }],
+          },
+        ],
+        service,
+      );
+
+      yield* write({ ...CONFIG, warm: true, session: FAKE_SESSION });
+      yield* write(message("Once more.", LINE.FIRST));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 1);
+      yield* write(message("And again.", LINE.SECOND));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 2);
+      yield* write({ type: INPUT_LINE.RETIRE });
+      yield* Fiber.join(run);
+
+      const texts = [
+        resent ? withInstructions(INSTRUCTIONS, "Once more.") : "Once more.",
+        "And again.",
+      ];
+
+      expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual(
+        texts.map((text) => ({ sessionId: FAKE_SESSION, prompt: [{ type: "text", text }] })),
+      );
     }),
 );

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { fakeWorkspaceSeams, getTestDB, startTask } from "@repo/database/testing";
+import type { Database } from "@repo/database/core/query";
+import { fakeWorkspaceSeams, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import {
   LIVE_SOCKET,
   LIVE_USER_QUERY,
@@ -14,8 +12,9 @@ import {
   liveSocketAnswerSchema,
 } from "@repo/features/live-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import { type Cause, Context, Effect, Option, Queue, Schema, Stream } from "effect";
+import { type Cause, Context, Effect, Logger, Option, Queue, Schema, Stream } from "effect";
 import type { SqlClient } from "effect/sql";
+import { expect } from "vitest";
 import { WebSocket } from "ws";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { RELAY_UPGRADE_STATUS, type RelayCredential } from "../http/relay-upgrade.js";
@@ -45,14 +44,6 @@ function readOf(path: string, forUser: string, query: Record<string, string> = {
   return `${path}?${new URLSearchParams({ ...query, [LIVE_USER_QUERY]: forUser })}`;
 }
 
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
-
 const hostSocket = Effect.gen(function* () {
   const inbound = yield* Queue.make<VoiceFrame, Cause.Done>();
   const sent = yield* Queue.make<string>();
@@ -65,7 +56,6 @@ const hostSocket = Effect.gen(function* () {
     frames: Stream.fromQueue(inbound),
     send: (frame) => ("text" in frame ? Effect.asVoid(Queue.offer(sent, frame.text)) : Effect.void),
     close: () => Queue.end(inbound),
-    isOpen: Effect.succeed(true),
   };
 
   return {
@@ -97,8 +87,8 @@ it.layer(getTestDB())("the live socket", (it) => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const dana = yield* openUser;
-          const eli = yield* openUser;
+          const dana = yield* openAccount;
+          const eli = yield* openAccount;
           const danaTask = yield* startTask(dana, { name: "Teammate invitations" });
           const eliTask = yield* startTask(eli, { name: "Billing export" });
           const context = yield* Effect.context<SqlClient.SqlClient | Database>();
@@ -163,6 +153,43 @@ it.layer(getTestDB())("the live socket", (it) => {
         }),
       ),
   );
+});
+
+it.effect("a handler that throws answers 500 and logs its kind and path once", () => {
+  const logged: unknown[] = [];
+
+  const recorder = Logger.make(({ message }) => {
+    logged.push(message);
+  });
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* hostSocket;
+
+      yield* Effect.forkScoped(
+        answerLiveSocket(
+          host.socket,
+          { bearer: "Bearer user-dana" },
+          {
+            fetch: () => Promise.reject(new TypeError("private words")),
+            // SAFETY: the handler throws before it reads any service of the web runtime's.
+            services: Context.empty() as Context.Context<WebServices>,
+            origin: ORIGIN,
+          },
+        ),
+      );
+      yield* host.ask({ id: 1, path: readOf("/api/live/tasks", "user-dana") });
+
+      expect(yield* host.answer).toEqual({
+        id: 1,
+        status: HOSTED_HTTP_STATUS.INTERNAL_ERROR,
+        body: "",
+      });
+      expect(logged).toEqual([
+        ["a live socket ask failed", { path: "/api/live/tasks", kind: "TypeError" }],
+      ]);
+    }),
+  ).pipe(Effect.provide(Logger.layer([recorder])));
 });
 
 const DANA = "user-dana";

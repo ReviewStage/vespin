@@ -1,6 +1,5 @@
-import { landedBelow } from "@repo/features/new-below-model";
+import { landedBelow } from "@repo/brand/new-below";
 import {
-  type ComponentProps,
   createContext,
   memo,
   type ReactNode,
@@ -17,7 +16,6 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
-import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { standsAtEnd, useEndAnchor } from "../end-anchor/end-anchor.js";
 import { Fill } from "../layout/layout.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
@@ -208,17 +206,17 @@ function useConversation(): ConversationScroll {
   return context;
 }
 
-export type ConversationProps = ComponentProps<"div"> & {
+export interface ConversationProps {
   list?: RefObject<HTMLDivElement | null> | undefined;
   onNearTop?: (() => void) | undefined;
   older?: boolean | undefined;
   overEnd?: number | undefined;
   keys?: readonly string[] | undefined;
   place?: ConversationPlace | undefined;
-};
+  children: ReactNode;
+}
 
 export function Conversation({
-  className,
   children,
   list: handed,
   onNearTop,
@@ -226,8 +224,6 @@ export function Conversation({
   overEnd = 0,
   keys,
   place,
-  style,
-  ...props
 }: ConversationProps): ReactNode {
   const own = useRef<HTMLDivElement>(null);
   const list = handed ?? own;
@@ -381,12 +377,8 @@ export function Conversation({
   return (
     <ConversationContext value={scroll}>
       <Fill
-        className={cn("conversation relative", className)}
-        style={{
-          ...style,
-          ...cssCustomProperties({ "--conversation-over-end": `${String(overEnd)}px` }),
-        }}
-        {...props}
+        className="conversation relative"
+        style={cssCustomProperties({ "--conversation-over-end": `${String(overEnd)}px` })}
       >
         {children}
       </Fill>
@@ -441,7 +433,6 @@ export function ConversationContent({
         data-virtualized={virtualized ? "true" : undefined}
         className={cn(
           "conversation-log px-content-inset pt-section-gap",
-          REPLAY_PRIVATE,
           ALIGN_CLASS[align],
           className,
         )}
@@ -456,12 +447,8 @@ export function ConversationRows({
   keys,
   estimate,
   gap,
-  overscan,
   contain,
-  listItems = false,
-  className,
   rowClassName,
-  "aria-label": label,
   handle,
   ownLast,
   lines,
@@ -470,12 +457,8 @@ export function ConversationRows({
   keys: readonly string[];
   estimate: number;
   gap: number;
-  overscan?: number | undefined;
   contain?: VirtualRowContainOf | undefined;
-  listItems?: boolean;
-  className?: string | undefined;
   rowClassName?: string | ((index: number) => string) | undefined;
-  "aria-label"?: string | undefined;
   handle?: RefObject<VirtualRowsHandle | null> | undefined;
   ownLast?: string | undefined;
   lines?: readonly string[] | undefined;
@@ -550,12 +533,8 @@ export function ConversationRows({
       keys={keys}
       estimate={estimate}
       gap={gap}
-      overscan={overscan}
       contain={contain}
-      listItems={listItems}
-      className={className}
       rowClassName={rowClassName}
-      aria-label={label}
       handle={run}
       paddingEnd={logEnd + overEnd}
       opensAt={place?.at}
@@ -567,37 +546,18 @@ export function ConversationRows({
   );
 }
 
-export function ConversationEmptyState({
-  wide = false,
-  children,
-}: {
-  wide?: boolean;
-  children: ReactNode;
-}): ReactNode {
+export function ConversationEmptyState({ children }: { children: ReactNode }): ReactNode {
   return (
-    <div
-      className={cn(
-        "conversation-empty m-auto flex max-w-conversation-empty flex-col items-center justify-center gap-block-gap p-card text-center text-body text-muted-foreground",
-        wide && "max-w-conversation-empty-wide",
-      )}
-    >
+    <div className="conversation-empty m-auto flex max-w-conversation-empty-wide flex-col items-center justify-center gap-block-gap p-card text-center text-body text-muted-foreground">
       {children}
     </div>
   );
 }
 
-export function ConversationLead({
-  className,
-  children,
-}: {
-  className?: string | undefined;
-  children: ReactNode;
-}): ReactNode {
+export function ConversationLead({ children }: { children: ReactNode }): ReactNode {
   return (
     <Conversation>
-      <ConversationContent className={className} streams>
-        {children}
-      </ConversationContent>
+      <ConversationContent streams>{children}</ConversationContent>
     </Conversation>
   );
 }

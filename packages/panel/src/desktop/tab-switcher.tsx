@@ -2,6 +2,7 @@ import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import { inboxWaitingAt, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import { agentName, automationRun } from "@repo/features/model-label";
+import type { PullRequestMarked } from "@repo/features/pull-request-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
@@ -17,7 +18,6 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
-
 import { Effect } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { overlayHoldsKeyboard, useAppCommand, useOverlayHold } from "../app-commands.js";
@@ -41,9 +41,10 @@ import type { TaskStep } from "../places/task-step.js";
 import type { RecentStep, RecentSteps } from "../places/window-history.js";
 import type { StepTitle } from "../places/window-steps.js";
 import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { PullRequestMark, type PullRequestMarked } from "../tasks/pull-request-mark.js";
+import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { stripTabLook } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, type KindLook, tabLook } from "../tasks/tab-look.js";
+import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
@@ -97,8 +98,7 @@ const holdWait = createWait();
 
 interface CardLook {
   readonly label: string;
-  readonly labelReplayUnmasked?: boolean | undefined;
-  readonly labelReplayPrivate?: boolean | undefined;
+  readonly labelReplayMasked?: boolean | undefined;
   readonly detail: string | undefined;
   readonly detailIcon?: React.JSX.Element | undefined;
   readonly endMark?: React.JSX.Element | undefined;
@@ -146,25 +146,24 @@ function taskLook(
 
   return {
     label: title?.label ?? TASK_WORDS,
-    labelReplayUnmasked: title?.label === undefined,
-    labelReplayPrivate: title?.label !== undefined,
+    labelReplayMasked: title?.label !== undefined,
     detail: title?.detail ?? (words.join(" · ") || undefined),
     detailIcon: column?.icon,
     endMark: column?.endMark?.type === WaitingCount ? undefined : column?.endMark,
   };
 }
 
-function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLook {
+function agentLook(agent: ListedAgent | undefined, agents: TaskAgentsControl): CardLook {
   if (agent === undefined) {
     return {
       label: TAB_WORDS.AGENT,
-      labelReplayUnmasked: true,
       detail: undefined,
     };
   }
 
   return {
-    label: agentName(agent, tasks.agents.models),
+    label: agentName(agent, agents.models),
+    labelReplayMasked: true,
     ...automationDetail(agent, agent.workspaceId),
     endMark: agentEndMark(agent, false),
   };
@@ -172,7 +171,7 @@ function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLoo
 
 function cardLook(
   step: RecentStep,
-  tasks: TasksControl,
+  agents: TaskAgentsControl,
   task: TaskSummary | undefined,
   agent: ListedAgent | undefined,
 ): CardLook {
@@ -181,13 +180,13 @@ function cardLook(
   if (place.task !== undefined) return taskLook(place.task, title, task);
 
   if (routed === ROUTED_PLACE.AGENT && params.agentId !== undefined) {
-    return agentLook(agent, tasks);
+    return agentLook(agent, agents);
   }
 
   if (routed === ROUTED_PLACE.PERSON && params.userId !== undefined) {
     return {
       label: title?.label ?? PERSON_WORDS,
-      labelReplayUnmasked: title?.label === undefined,
+      labelReplayMasked: title?.label !== undefined,
       detail: title?.detail,
     };
   }
@@ -196,7 +195,7 @@ function cardLook(
 
   return {
     label: title?.label ?? word ?? SCREEN_WORDS,
-    labelReplayUnmasked: title?.label === undefined,
+    labelReplayMasked: title?.label !== undefined,
     detail: title?.detail,
   };
 }
@@ -266,15 +265,14 @@ function ScreenCard({
   const task = useNamedTask(taskId, tasks.typedNames);
   const agentId = step.routed === ROUTED_PLACE.AGENT ? step.params.agentId : undefined;
   const agent = useTaskListRow(useTaskListCollections().agents, agentId);
-  const look = cardLook(step, tasks, task, tasks.agentsCarried ? agent : undefined);
+  const look = cardLook(step, tasks.agents, task, tasks.agentsCarried ? agent : undefined);
 
   return (
     <TabCard
       icon={<StepGlyph step={step} />}
       picture={useScreenSnapshot(step.place)}
       label={look.label}
-      labelReplayUnmasked={look.labelReplayUnmasked}
-      labelReplayPrivate={look.labelReplayPrivate}
+      labelReplayMasked={look.labelReplayMasked}
       detail={look.detail ?? detail}
       detailIcon={look.detailIcon}
       endMark={
@@ -334,7 +332,9 @@ function LiveMarks({
   );
 }
 
-function useAgentsWaiting(tasks: TasksControl): ReadonlyMap<string, number> {
+function useAgentsWaiting(
+  tasks: Pick<TasksControl, "agentsCarried" | "agents" | "me">,
+): ReadonlyMap<string, number> {
   const now = useMinute();
   const asks = useMachineAsks();
 

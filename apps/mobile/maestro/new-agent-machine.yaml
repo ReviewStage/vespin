@@ -1,0 +1,49 @@
+appId: dev.vespin.ios
+tags: [agents]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created"
+- scrollUntilVisible:
+    element: "New agent"
+    direction: DOWN
+- tapOn: "New agent"
+- assertVisible: "Teammate invitations › New agent"
+- assertNotVisible: "Start"
+- assertVisible: "Ask to make changes"
+- waitForAnimationToEnd
+- tapOn:
+    id: "new-agent-attach"
+- assertVisible: "Take Photo or Video"
+- assertVisible: "Photo Library"
+- assertVisible: "Choose Files"
+- assertNotVisible: "Machine"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-add
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "50%, 40%"
+- assertNotVisible: "Photo Library"
+- tapOn:
+    id: "new-agent-machine"
+- assertVisible: "Machine"
+- assertVisible: "Dean's MacBook Pro"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-machine-menu
+- tapOn: "Dean's MacBook Pro"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "new-agent-machine"
+    text: "Dean's MacBook Pro"
+- takeScreenshot: new-agent-machine-picked

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 
 interface PageAsk {
   readonly pageId: string;
@@ -41,6 +41,22 @@ function heldAsks<A>(subjectOf: (ask: A) => string) {
   };
 }
 
+export function useAnsweredAsk<A>(
+  ask: A | undefined,
+  settle: (ask: A) => void,
+  ready: boolean,
+  handle: (ask: A) => void,
+): void {
+  const answer = useEffectEvent((asked: A) => {
+    handle(asked);
+    settle(asked);
+  });
+
+  useLayoutEffect(() => {
+    if (ask !== undefined && ready) answer(ask);
+  }, [ask, ready]);
+}
+
 export interface PageSectionAsk extends PageAsk {
   readonly anchor: string;
 }
@@ -59,7 +75,7 @@ export function usePageSectionAsk(pageId: string): PageSectionAsk | undefined {
   return sections.use([pageId]);
 }
 
-export interface PageCommentAsk extends PageAsk {
+interface PageCommentAsk extends PageAsk {
   readonly threadId: string;
 }
 
@@ -77,7 +93,7 @@ export function usePageCommentAsk(pageId: string): PageCommentAsk | undefined {
   return comments.use([pageId]);
 }
 
-export interface PictureCommentAsk {
+interface PictureCommentAsk {
   readonly mediaId: string;
   readonly threadId: string;
 }
@@ -108,7 +124,7 @@ export function useOpenOnPictureAsk(
   }, [asked]);
 }
 
-export interface PageVersionAsk extends PageAsk {
+interface PageVersionAsk extends PageAsk {
   readonly version: number;
 }
 

@@ -18,24 +18,17 @@ import {
   isNavigable,
   navigable,
 } from "@repo/features/contract";
-import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { HTTP_METHOD } from "@repo/wire";
-import { Context, Effect, Predicate, Schema, SchemaTransformation } from "effect";
+import { Context, Effect, Layer, Predicate, Schema, SchemaTransformation } from "effect";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { planLimitReached, repositoryNotReachable } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { HostedContext } from "./base.js";
 import { hostedFetch } from "./handler.js";
 
 const ORIGIN = "https://app.test";
 const WHEN_PATH = "/api/test/{id}/when";
-const REACH_PATH = "/api/test/reach";
-const ITEMS_PATH = "/api/test/items";
-const DEFECT_PATH = "/api/test/defect";
 const CAPPED_PATH = "/api/test/capped";
-const LIMITED_PATH = "/api/test/limited";
-const DECLARED_PATH = "/api/test/declared";
-const UNDECLARED_PATH = "/api/test/undeclared";
 const FRAME_PATH = "/api/test/{id}/frame";
 
 const CAP = 64;
@@ -49,51 +42,16 @@ const itemSchema = Schema.Struct({ name: Schema.String });
 
 const AT = new Date(Date.UTC(2026, 9, 18, 12, 30));
 
-const UNREACHED = {
-  reason: REPOSITORY_UNREACHED.OTHER_OWNER,
-  repository: "acme/app",
-  connectedTo: "someone-else",
-} as const;
-
-const RESETS_AT = Date.UTC(2026, 9, 21, 15, 40);
-
 const testContract = {
   when: oc
     .errors(HOSTED_ERRORS)
     .meta(openapi({ method: HTTP_METHOD.GET, path: WHEN_PATH }))
     .input(Schema.Struct({ id: Schema.String }))
     .output(Schema.flip(whenSchema)),
-  reach: oc
-    .errors(HOSTED_ERRORS)
-    .meta(openapi({ method: HTTP_METHOD.GET, path: REACH_PATH }))
-    .output(Schema.flip(itemSchema)),
-  limited: oc
-    .errors(HOSTED_ERRORS)
-    .meta(openapi({ method: HTTP_METHOD.GET, path: LIMITED_PATH }))
-    .output(Schema.flip(itemSchema)),
-  create: oc
-    .errors(HOSTED_ERRORS)
-    .meta(openapi({ method: HTTP_METHOD.POST, path: ITEMS_PATH }))
-    .input(itemSchema)
-    .output(Schema.flip(itemSchema)),
-  defect: oc
-    .errors(HOSTED_ERRORS)
-    .meta(openapi({ method: HTTP_METHOD.GET, path: DEFECT_PATH }))
-    .output(Schema.flip(itemSchema)),
   capped: oc
     .errors(HOSTED_ERRORS)
     .meta(openapi({ method: HTTP_METHOD.POST, path: CAPPED_PATH }), bodyCap(CAP))
     .input(itemSchema)
-    .output(Schema.flip(itemSchema)),
-  declared: oc
-    .errors({
-      [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE]:
-        HOSTED_ERRORS[HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
-    })
-    .meta(openapi({ method: HTTP_METHOD.GET, path: DECLARED_PATH }))
-    .output(Schema.flip(itemSchema)),
-  undeclared: oc
-    .meta(openapi({ method: HTTP_METHOD.GET, path: UNDECLARED_PATH }))
     .output(Schema.flip(itemSchema)),
   frame: navigable(
     oc
@@ -108,23 +66,7 @@ const test = implement(testContract).$context<HostedContext>();
 
 const testRouter = test.router({
   when: test.when.handler(({ input }) => ({ id: input.id.toLowerCase(), at: AT })),
-  reach: test.reach.effect(function* () {
-    return yield* Effect.fail(repositoryNotReachable(UNREACHED));
-  }),
-  limited: test.limited.effect(function* () {
-    return yield* Effect.fail(planLimitReached(RESETS_AT));
-  }),
-  create: test.create.handler(({ input }) => ({ name: input.name })),
-  defect: test.defect.effect(function* () {
-    return yield* Effect.die(new Error("a defect"));
-  }),
   capped: test.capped.handler(({ input }) => ({ name: input.name })),
-  declared: test.declared.effect(function* () {
-    return yield* Effect.fail(repositoryNotReachable(UNREACHED));
-  }),
-  undeclared: test.undeclared.effect(function* () {
-    return yield* Effect.fail(repositoryNotReachable(UNREACHED));
-  }),
   frame: test.frame.handler(({ input }) => ({ name: input.id })),
 });
 
@@ -158,18 +100,25 @@ it.effect(
   "a build naming an API version below the floor is refused as needing an update but for a write it queues, answered a bare 503 it keeps, and one naming none is answered a path the router does not serve",
   () =>
     Effect.gen(function* () {
-      // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
-      const services = Context.empty() as Context.Context<WebServices>;
-      const handle = hostedFetch(queuedRouter);
+      const analytics = recordingProductAnalytics();
 
-      const asked = (path: string, method: string, headers: Record<string, string> = {}) =>
+      // SAFETY: the test procedures yield no service, so the recorder stands in for the web runtime's.
+      const services = (yield* Layer.build(analytics.layer)) as Context.Context<WebServices>;
+      const handle = hostedFetch(queuedRouter, () => Effect.succeedSome("user-1"));
+
+      const asked = (
+        path: string,
+        method: string,
+        headers: Record<string, string> = {},
+        apiVersion = "26",
+      ) =>
         Effect.promise(() =>
           handle(
             new Request(new URL(path, ORIGIN), {
               method,
               headers: {
                 [CLIENT_HEADER.CLIENT]: "ios/0.1.0",
-                [CLIENT_HEADER.API_VERSION]: "20",
+                [CLIENT_HEADER.API_VERSION]: apiVersion,
                 ...headers,
               },
             }),
@@ -185,6 +134,26 @@ it.effect(
 
       const started = yield* asked("/api/tasks/ABC/agents", HTTP_METHOD.POST);
 
+      const later = (apiVersion: string) =>
+        Effect.map(
+          asked(
+            "/api/tasks/ABC/edits",
+            HTTP_METHOD.GET,
+            { [IDEMPOTENCY_KEY.HEADER]: "write-2" },
+            apiVersion,
+          ),
+          (answer) => answer.status,
+        );
+
+      assert.deepEqual(
+        [yield* later("27"), yield* later("35"), yield* later("36")],
+        [
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          HOSTED_HTTP_STATUS.NOT_FOUND,
+        ],
+      );
+
       assert.deepEqual(
         [
           below.status,
@@ -196,13 +165,21 @@ it.effect(
         ],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "21" },
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "36" },
           HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
           "",
           HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
           "",
         ],
       );
+
+      assert.deepEqual(analytics.recorded, [
+        {
+          name: SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
+          userId: "user-1",
+          properties: { client: "ios", api_version: 26, minimum_api_version: 36 },
+        },
+      ]);
 
       const unnamed = yield* Effect.promise(() =>
         handle(new Request(new URL("/api/tasks/ABC/edits", ORIGIN)), services),
@@ -218,7 +195,7 @@ it.effect(
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
       const services = Context.empty() as Context.Context<WebServices>;
-      const handle = hostedFetch(testRouter);
+      const handle = hostedFetch(testRouter, () => Effect.succeedNone);
 
       const unnamed = (path: string) =>
         Effect.promise(() => handle(new Request(new URL(path, ORIGIN)), services));

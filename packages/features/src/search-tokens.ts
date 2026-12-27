@@ -39,6 +39,20 @@ function loweredWithOrigins(text: string) {
   return { lowered: whole.length === byCharacter.length ? whole : byCharacter, starts, ends };
 }
 
+export function mergedRanges(ranges: readonly MatchRange[]): readonly MatchRange[] {
+  const sorted = ranges.toSorted((a, b) => a.start - b.start || a.end - b.end);
+  const merged: MatchRange[] = [];
+
+  for (const range of sorted) {
+    const last = merged.at(-1);
+
+    if (last !== undefined && range.start <= last.end) last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
+
+  return merged;
+}
+
 export function matchRanges(text: string, tokens: readonly string[]): readonly MatchRange[] {
   const { lowered, starts, ends } = loweredWithOrigins(text);
   const found: MatchRange[] = [];
@@ -51,15 +65,5 @@ export function matchRanges(text: string, tokens: readonly string[]): readonly M
     }
   }
 
-  found.sort((first, second) => first.start - second.start || first.end - second.end);
-  const merged: MatchRange[] = [];
-
-  for (const range of found) {
-    const last = merged.at(-1);
-
-    if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
-    else merged.push({ ...range });
-  }
-
-  return merged;
+  return mergedRanges(found);
 }

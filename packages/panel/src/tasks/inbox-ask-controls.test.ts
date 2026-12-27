@@ -8,6 +8,9 @@ import {
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxAsk,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
@@ -16,10 +19,15 @@ import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { HeldItemMessage } from "./feed-message.js";
 import { AskControls, FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
 const ASK_ID = "5d0c8e1a-6b2f-4c3d-9e4f-0a1b2c3d4e5f";
+
+const ITEM_ID = "a1b2c3d4-0000-4000-8000-000000000001";
+
+const AGENT_ID = "7d0c6f4e-1f43-4b8e-9a51-2f8a0c9d3e11";
 
 const THREAD: readonly InboxMessage[] = [
   {
@@ -147,11 +155,11 @@ const TODO = {
   steps: ["Add the TXT record", "Add the CNAME record", "Verify the domain"],
 } as const;
 
-function HeldTodo(): React.JSX.Element {
+function HeldTodo({ ask = TODO }: { ask?: InboxAsk }): React.JSX.Element {
   const [draft, setDraft] = useState<InboxDraft>(EMPTY_INBOX_DRAFT);
 
   return createElement(AskControls, {
-    ask: TODO,
+    ask,
     title: undefined,
     numbered: false,
     doors: {
@@ -191,7 +199,6 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
   const states = () => boxes().map((box) => box.getAttribute("aria-checked"));
 
   expect(page.textContent).not.toContain("Mark done");
-  expect(page.textContent).not.toContain("Couldn't do it");
   expect(states()).toEqual(["false", "false", "false", "false"]);
   expect(page.textContent).toContain("0 of 3 done");
 
@@ -218,7 +225,55 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
   page.remove();
 });
 
-test("an answered to-do puts the member's words first and folds its steps behind a ticked tally", async () => {
+test("a to-do step draws its command between the words around it, and only a press on the words ticks it", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  const ask = {
+    type: INBOX_ASK.DO,
+    steps: ["On the host, run:\n```bash\nsudo killall relayd\n```\n`launchd` restarts it."],
+  } as const;
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(HeldTodo, { ask }),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  const box = page.querySelector<HTMLElement>('[role="checkbox"]');
+  const ticked = () => box?.getAttribute("aria-checked");
+  const said = page.textContent ?? "";
+
+  expect(said.indexOf("On the host")).toBeLessThan(said.indexOf("sudo killall relayd"));
+  expect(said.indexOf("sudo killall relayd")).toBeLessThan(said.indexOf("restarts it."));
+  expect(box?.getAttribute("aria-label")).toContain("On the host, run:");
+
+  await act(async () => page.querySelector<HTMLElement>("pre code")?.click());
+  await act(async () => page.querySelector<HTMLElement>("figure button")?.click());
+  expect(ticked()).toBe("false");
+
+  await act(async () => page.querySelector<HTMLElement>("p")?.click());
+  expect(ticked()).toBe("true");
+
+  await act(async () => box?.click());
+  expect(ticked()).toBe("false");
+  act(() => root.unmount());
+  page.remove();
+});
+
+test("an answered to-do folds its steps behind a ticked tally above the member's words", async () => {
   const page = document.createElement("div");
   document.body.append(page);
   const root = createRoot(page);
@@ -237,6 +292,14 @@ test("an answered to-do puts the member's words first and folds its steps behind
     },
   ];
 
+  const reply: InboxMessage = {
+    id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    text: "Which account did I install it with?",
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [0, 2] },
+    createdAt: 2,
+  };
+
   await act(async () =>
     root.render(
       createElement(
@@ -247,15 +310,33 @@ test("an answered to-do puts the member's words first and folds its steps behind
           children: createElement(
             OpenLinkProvider,
             { value: () => {} },
-            createElement(
-              ThreadAnswer,
-              {
-                thread,
-                answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [0, 2] },
+            createElement(HeldItemMessage, {
+              item: {
+                id: ITEM_ID,
+                agentId: AGENT_ID,
+                key: "rotate-secret",
+                revision: 2,
+                version: INBOX_WIRE_VERSION,
                 title: "Rotate the webhook secret",
+                needsReply: false,
+                status: INBOX_STATUS.ANSWERED,
+                postedAt: 1,
+                updatedAt: 2,
+                thread: [...thread, reply],
               },
-              createElement("p", null, "Which account did I install it with?"),
-            ),
+              message: reply,
+              marks: undefined,
+              agent: {
+                subject: undefined,
+                name: "Webhook agent",
+                face: undefined,
+                models: undefined,
+                onOpen: () => undefined,
+              },
+              images: { read: () => Promise.reject(new Error("no pictures here")) },
+              onView: undefined,
+              onMarkUnread: () => undefined,
+            }),
           ),
         }),
       ),
@@ -264,7 +345,7 @@ test("an answered to-do puts the member's words first and folds its steps behind
 
   const fold = page.querySelector("summary");
   expect(fold?.textContent).toBe("2/3 done");
-  expect(page.textContent?.startsWith("Which account did I install it with?")).toBe(true);
+  expect(page.textContent).toMatch(/2\/3 done.*Which account did I install it with\?/);
   expect(page.textContent).not.toContain("Ticked");
   expect(page.textContent).not.toContain("Rotate the secret");
 

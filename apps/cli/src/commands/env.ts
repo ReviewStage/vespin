@@ -1,13 +1,13 @@
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   type WorkspaceEnvironmentAnswer,
   workspaceVariableNameSchema,
 } from "@repo/features/workspace-environment-wire";
 import { Effect, Schema } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, confirmOrYes, readSecret } from "../output.js";
+import { Argument, Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
+import { answer, columns, confirmOrYes, readSecret, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -18,29 +18,28 @@ const NOT_PERMITTED_WORDS = {
     "Only the workspace's owners and admins set and delete its environment variables.",
 } as const;
 
-const variableName = (name: string) =>
+export const variableName = (name: string) =>
   isVariableName(name)
     ? Effect.succeed(name)
     : Effect.fail(
-        new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${name} is not a valid variable name: use a letter or underscore, then letters, digits, and underscores.`,
-        }),
+        usage(
+          `${name} is not a valid variable name: use a letter or underscore, then letters, digits, and underscores.`,
+        ),
       );
 
-const NAME_ARGUMENT = Argument.String("name").pipe(
+export const NAME_ARGUMENT = Argument.String("name").pipe(
   Argument.withDescription("The variable's name, such as DATABASE_URL"),
 );
 
-function namesAnswer(
-  workspaceId: string,
+export function namesAnswer(
+  holder: { readonly workspaceId: string } | { readonly agentId: string },
   found: WorkspaceEnvironmentAnswer,
   said: readonly string[],
 ) {
   const variables = found.variables.map(({ name, updatedAt }) => ({ name, updatedAt }));
 
   return answer({
-    json: { workspaceId, variables },
+    json: { ...holder, variables },
     lines: [
       ...said,
       ...(variables.length === 0
@@ -62,7 +61,7 @@ const listCommand = Command.make("list", {}, () =>
       workspaceId: workspace.id,
     });
 
-    yield* namesAnswer(workspace.id, found, []);
+    yield* namesAnswer({ workspaceId: workspace.id }, found, []);
   }),
 ).pipe(
   Command.withDescription(
@@ -85,7 +84,7 @@ const setCommand = Command.make("set", { name: NAME_ARGUMENT }, ({ name }) =>
       NOT_PERMITTED_WORDS,
     );
 
-    yield* namesAnswer(workspace.id, found, [`Set ${checked}.`]);
+    yield* namesAnswer({ workspaceId: workspace.id }, found, [`Set ${checked}.`]);
   }),
 ).pipe(
   Command.withDescription(
@@ -108,11 +107,7 @@ const deleteCommand = Command.make(
   "delete",
   {
     name: NAME_ARGUMENT,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Delete"),
   },
   ({ name, yes }) =>
     Effect.gen(function* () {
@@ -131,7 +126,7 @@ const deleteCommand = Command.make(
         NOT_PERMITTED_WORDS,
       );
 
-      yield* namesAnswer(workspace.id, found, [`Deleted ${checked}.`]);
+      yield* namesAnswer({ workspaceId: workspace.id }, found, [`Deleted ${checked}.`]);
     }),
 ).pipe(
   Command.withDescription("Delete a variable; cloud agents started from then on are not handed it"),

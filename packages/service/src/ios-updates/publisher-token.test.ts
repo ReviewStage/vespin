@@ -14,7 +14,6 @@ import {
   githubActionsKeys,
   PUBLISHER_REFUSAL,
   type PublisherKeys,
-  PublisherKeysUnavailable,
   publisherKeysOf,
   verifyPublisher,
 } from "./publisher-token.js";
@@ -34,9 +33,6 @@ it.effect("a token from the iOS OTA workflow on main is admitted as its run", ()
     const publisher = yield* verifyPublisher(signer.mint(), signer.keys);
 
     expect(publisher).toEqual({
-      repository: IOS_UPDATES_PUBLISHER.REPOSITORY,
-      ref: IOS_UPDATES_PUBLISHER.REF,
-      jobWorkflowRef: IOS_UPDATES_PUBLISHER.JOB_WORKFLOW_REF,
       sha: "0123456789abcdef0123456789abcdef01234567",
       runId: "42",
     });
@@ -133,18 +129,6 @@ it.effect(
         PUBLISHER_REFUSAL.MALFORMED,
       ]);
     }),
-);
-
-it.effect("a key set that cannot be fetched refuses as unavailable rather than as forged", () =>
-  Effect.gen(function* () {
-    yield* atNow;
-
-    const reason = yield* reasonOf(signer.mint(), () =>
-      Effect.fail(new PublisherKeysUnavailable({})),
-    );
-
-    expect(reason).toBe(PUBLISHER_REFUSAL.KEYS_UNAVAILABLE);
-  }),
 );
 
 it.effect("GitHub's key set is read for its RSA keys by key id, skipping any other", () =>

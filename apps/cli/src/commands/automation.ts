@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_SCOPE,
   AUTOMATION_TRIGGER,
   type AutomationRunSummary,
@@ -20,7 +21,7 @@ import {
 } from "@repo/features/trigger-catalog";
 import { Effect, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, readInput } from "../output.js";
+import { answer, CommandFailed, columns, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -102,10 +103,6 @@ interface TriggerFlags {
   readonly branch: readonly string[];
   readonly sentry: Option.Option<SentryTriggerEvent>;
   readonly trigger: Option.Option<string>;
-}
-
-function usage(message: string): CommandFailed {
-  return new CommandFailed({ exit: CLI_EXIT.USAGE, message });
 }
 
 const triggerOf = Effect.fnUntraced(function* (flags: TriggerFlags) {
@@ -406,14 +403,30 @@ const updateCommand = Command.make(
 
       const { hosted } = yield* session;
 
-      const action =
+      const standing =
         Option.isSome(words) || Option.isSome(choice)
-          ? {
-              ...(yield* askService(hosted.automations.read, { id: automation })).automation.action,
+          ? (yield* askService(hosted.automations.read, { id: automation })).automation.action
+          : undefined;
+
+      if (standing?.kind === AUTOMATION_ACTION_UNREAD) {
+        return yield* Effect.fail(
+          new CommandFailed({
+            exit: CLI_EXIT.REFUSED,
+            message:
+              "This automation uses a setting this version cannot read. Update the CLI to change it.",
+          }),
+        );
+      }
+
+      const action =
+        standing === undefined
+          ? undefined
+          : {
+              ...standing,
+              kind: AUTOMATION_ACTION.AGENT,
               ...(Option.isSome(words) ? { prompt: words.value } : undefined),
               ...(Option.isSome(choice) ? { choice: choice.value } : undefined),
-            }
-          : undefined;
+            };
 
       const body = {
         ...(Option.isSome(name) ? { name: name.value } : undefined),

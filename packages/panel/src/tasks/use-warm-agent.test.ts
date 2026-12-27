@@ -10,12 +10,6 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { useWarmAgent } from "./use-warm-agent.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 let sent: AnyAct[] = [];
 let root: Root | undefined;
 

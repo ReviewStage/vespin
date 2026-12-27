@@ -26,22 +26,25 @@ import {
   IconPickerChoice,
   type IconPickerColor,
   IconPickerColors,
-  IconPickerEmoji,
-  IconPickerEmojiChoice,
-  type IconPickerGlyphColors,
-  IconPickerGlyphs,
   IconPickerGroup,
-  type IconPickerOpenedGlyph,
-  NamedGlyph,
   PopoverIconButton,
-  useEmojiGroups,
-  useGlyphsFound,
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Schema } from "effect";
 import { memo, type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  IconPickerEmoji,
+  IconPickerEmojiChoice,
+  useEmojiGroups,
+} from "../icon-picker/icon-picker-emoji.js";
+import {
+  type IconPickerGlyphColors,
+  IconPickerGlyphs,
+  type IconPickerOpenedGlyph,
+  NamedGlyph,
+  useGlyphsFound,
+} from "../icon-picker/icon-picker-glyphs.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice } from "../view-choices.js";
@@ -129,10 +132,6 @@ function glyphIcon(glyph: string, color: TaskSectionIconColor | undefined): Task
   };
 }
 
-function iconLabel(icon: TaskSectionIcon): string {
-  return icon.kind === TASK_SECTION_ICON_KIND.EMOJI ? icon.emoji : sectionGlyphWords(icon.glyph);
-}
-
 function chosenGlyphOf(icon: TaskSectionIcon | undefined): string | undefined {
   return icon?.kind === TASK_SECTION_ICON_KIND.GLYPH ? icon.glyph : undefined;
 }
@@ -200,7 +199,7 @@ function recentChoice(one: TaskSectionIcon, props: GridProps, stop: boolean): Re
     );
   }
 
-  const label = iconLabel(one);
+  const label = sectionGlyphWords(one.glyph);
   const open = props.opened?.group === RECENT && props.opened.glyph === one.glyph;
 
   return (
@@ -373,50 +372,48 @@ function SectionIconPicker({
   const props: GridProps = { icon, opened, onEmoji: emoji, onColor: color, glyphs };
 
   return (
-    <ReplayUnmask>
-      <IconPicker
-        searchLabel="Search icons and emoji"
-        search={search}
-        query={query}
-        onQuery={(next) => {
-          setOpened(undefined);
-          setQuery(next);
-        }}
-        bar={
-          <div className="section-icon-bar flex items-center justify-between gap-control-gap">
-            <ChoiceBar<IconTab>
-              label="Icon kind"
-              items={[
-                { value: ICON_TAB.ICONS, label: "Icons" },
-                { value: ICON_TAB.EMOJI, label: "Emoji" },
-              ]}
-              value={tab}
-              onChange={(next) => {
-                setOpened(undefined);
-                setTab(next);
-              }}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-            />
-            {icon === undefined ? null : (
-              <Button variant={BUTTON_VARIANT.SUBTLE} onClick={() => onIcon(undefined)}>
-                {REMOVE_SECTION_ICON}
-              </Button>
-            )}
-          </div>
-        }
-        legend={tab === ICON_TAB.ICONS ? "Icons" : "Emoji"}
-        panel={{ id: panelId, labelledBy: tabIds[tab] }}
-      >
-        {searching ? (
-          <FoundPanel {...props} query={query} />
-        ) : tab === ICON_TAB.ICONS ? (
-          <GlyphPanel {...props} recent={recent} />
-        ) : (
-          <EmojiPanel icon={icon} onEmoji={emoji} />
-        )}
-      </IconPicker>
-    </ReplayUnmask>
+    <IconPicker
+      searchLabel="Search icons and emoji"
+      search={search}
+      query={query}
+      onQuery={(next) => {
+        setOpened(undefined);
+        setQuery(next);
+      }}
+      bar={
+        <div className="section-icon-bar flex items-center justify-between gap-control-gap">
+          <ChoiceBar<IconTab>
+            label="Icon kind"
+            items={[
+              { value: ICON_TAB.ICONS, label: "Icons" },
+              { value: ICON_TAB.EMOJI, label: "Emoji" },
+            ]}
+            value={tab}
+            onChange={(next) => {
+              setOpened(undefined);
+              setTab(next);
+            }}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            panels={(each) => ({ tab: tabIds[each], panel: panelId })}
+          />
+          {icon === undefined ? null : (
+            <Button variant={BUTTON_VARIANT.SUBTLE} onClick={() => onIcon(undefined)}>
+              {REMOVE_SECTION_ICON}
+            </Button>
+          )}
+        </div>
+      }
+      legend={tab === ICON_TAB.ICONS ? "Icons" : "Emoji"}
+      panel={{ id: panelId, labelledBy: tabIds[tab] }}
+    >
+      {searching ? (
+        <FoundPanel {...props} query={query} />
+      ) : tab === ICON_TAB.ICONS ? (
+        <GlyphPanel {...props} recent={recent} />
+      ) : (
+        <EmojiPanel icon={icon} onEmoji={emoji} />
+      )}
+    </IconPicker>
   );
 }
 

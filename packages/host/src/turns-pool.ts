@@ -19,12 +19,14 @@ import {
 import {
   type EntityPool,
   type HeldRows,
+  ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
+  type RowWindow,
   readByField,
   rowOf,
 } from "@repo/sync";
-import { MESSAGE_ROLE, TURN_OPEN } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_UNFINISHED } from "@repo/wire";
 import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
 import {
   Cause,
@@ -52,7 +54,7 @@ import {
 } from "./live-follow.js";
 import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-marks.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
-import { preloadedRows } from "./pooled-kept.js";
+import { preloadedRows, rowsNow, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { TranscriptKey, type TranscriptState, transcriptStood } from "./transcript-follow.js";
 
@@ -97,14 +99,22 @@ function drawnQuery(
   });
 }
 
+function newestTurns({ agentId, call }: Transcript, limit: number): RowWindow<keyof PooledTurn> {
+  return { where: { agentId, call }, newest: { by: "seq", limit } };
+}
+
+function firstShown(shows: number | undefined): number {
+  return Math.min(shows ?? TURNS_FIRST_DRAWN, TURNS_KEPT);
+}
+
 function newestOf(
+  pool: EntityPool,
   collection: RowCollection<PooledTurn, string>,
   transcript: Transcript,
   shows: number,
 ): Effect.Effect<readonly PooledTurn[]> {
-  return Effect.map(
-    preloadedRows(() => drawnQuery(collection, transcript, shows)),
-    (rows) => rows.map((row) => rowOf<PooledTurn, object>(row)),
+  return windowRows(pool, TURN, newestTurns(transcript, shows), () =>
+    drawnQuery(collection, transcript, shows),
   );
 }
 
@@ -167,11 +177,16 @@ const sameOpened = Schema.toEquivalence(openedSchema);
 
 const sameHead = Schema.toEquivalence(transcriptHeadSchema);
 
-const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
+const KEPT_TURNS = {
+  name: "turns",
+  kind: SWITCHED_STORED.TURN.name,
+  row: ROWS_IN_COLLECTION,
+} as const;
 
 const KEPT_HEADS = {
   name: "transcriptHeads",
   kind: SWITCHED_STORED.TRANSCRIPT_HEAD.name,
+  row: ROWS_IN_COLLECTION,
 } as const;
 
 interface WindowRows {
@@ -194,7 +209,7 @@ interface Overlay {
 
 const NO_OVERLAY: Overlay = { rows: new Map(), turns: [] };
 
-const OPEN_STATUSES: ReadonlySet<string> = new Set(TURN_OPEN);
+const UNFINISHED_STATUSES: ReadonlySet<string> = new Set(TURN_UNFINISHED);
 
 export type TurnsAnswer = SealedRead<string> & { readonly head?: TranscriptHead };
 
@@ -219,6 +234,7 @@ export interface TurnsPool {
     answered: (rows: readonly PooledTurn[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
+  readonly now: (key: TurnsKey, shows?: number) => Effect.Effect<readonly PooledTurn[] | undefined>;
   readonly older: (key: TurnsKey) => Effect.Effect<OlderPage>;
   readonly borrowed: (
     key: TranscriptKey,
@@ -326,27 +342,19 @@ function keptHeadIds(
 }
 
 function keptHeadOf(
+  pool: EntityPool,
   collection: RowCollection<TranscriptHeadRow, string>,
   agentId: string,
 ): Effect.Effect<TranscriptHead | undefined> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) => q.from({ head: collection }).where(({ head }) => eq(head.id, agentId)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (made) => Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-      const [row] = query.toArray;
-
-      return row === undefined ? undefined : rowOf<TranscriptHeadRow, object>(row).head;
-    }),
+  return Effect.map(
+    windowRows(pool, TRANSCRIPT_HEAD, { where: { id: agentId } }, () =>
+      createLiveQueryCollection({
+        query: (q) => q.from({ head: collection }).where(({ head }) => eq(head.id, agentId)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    ([row]) => row?.head,
   );
 }
 
@@ -362,26 +370,18 @@ function heldOf(
   collection: RowCollection<PooledTurn, string>,
   of: TurnsOf | undefined,
 ): Effect.Effect<readonly PooledTurn[]> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) =>
-              of === undefined
-                ? q.from({ turn: collection })
-                : q.from({ turn: collection }).where(({ turn }) => chosen(turn, of)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (made) => Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-
-      return query.toArray.map((row) => rowOf<PooledTurn, object>(row));
-    }),
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          of === undefined
+            ? q.from({ turn: collection })
+            : q.from({ turn: collection }).where(({ turn }) => chosen(turn, of)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (rows) => rows.map((row) => rowOf<PooledTurn, object>(row)),
   );
 }
 
@@ -549,12 +549,12 @@ function growing(row: typeof transcriptWindowRowSchema.Type): boolean {
     row.role !== MESSAGE_ROLE.USER &&
     row.finishedAt === null &&
     row.turnStatus !== null &&
-    OPEN_STATUSES.has(row.turnStatus)
+    UNFINISHED_STATUSES.has(row.turnStatus)
   );
 }
 
 function turnAtWork(turns: WindowRows["turns"]): boolean {
-  return turns.some((turn) => turn.rows > 0 && OPEN_STATUSES.has(turn.status));
+  return turns.some((turn) => turn.rows > 0 && UNFINISHED_STATUSES.has(turn.status));
 }
 
 function sameTurns(one: readonly TurnsOfStatus[], other: readonly TurnsOfStatus[]): boolean {
@@ -652,6 +652,10 @@ function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
   );
 }
 
+function transcriptId({ agentId, call }: Transcript): string {
+  return JSON.stringify([agentId, call]);
+}
+
 export function turnsPool(
   dependencies: TurnsPoolDependencies,
 ): Effect.Effect<TurnsPool, never, Scope.Scope> {
@@ -661,7 +665,7 @@ export function turnsPool(
     const turns = yield* Semaphore.make(1);
     const stands = yield* Semaphore.make(1);
     let stood: Stood | undefined;
-    const holds = new Map<string, Map<string, number>>();
+    const holds = new Map<string, number>();
     const drawns = new Set<Drawn>();
 
     const overlays = new Map<string, Map<string, Overlay>>();
@@ -693,33 +697,25 @@ export function turnsPool(
       for (const agentId of gone) writtenHeads.delete(agentId);
     };
 
-    const holdsOf = (transcript: Transcript) =>
-      holds.get(transcript.agentId)?.get(transcript.call) ?? 0;
+    const holdsOf = (transcript: Transcript) => holds.get(transcriptId(transcript)) ?? 0;
 
     const counted = (transcript: Transcript, by: number) => {
-      const calls = holds.get(transcript.agentId) ?? new Map<string, number>();
-      const count = (calls.get(transcript.call) ?? 0) + by;
+      const count = holdsOf(transcript) + by;
 
-      if (count > 0) calls.set(transcript.call, count);
-      else calls.delete(transcript.call);
-
-      if (calls.size > 0) holds.set(transcript.agentId, calls);
-      else holds.delete(transcript.agentId);
+      if (count > 0) holds.set(transcriptId(transcript), count);
+      else holds.delete(transcriptId(transcript));
 
       return count;
     };
 
     let landings = 0;
-    const stamps = new Map<string, Map<string, number>>();
+    const stamps = new Map<string, number>();
 
-    const stampOf = (transcript: Transcript) =>
-      stamps.get(transcript.agentId)?.get(transcript.call) ?? 0;
+    const stampOf = (transcript: Transcript) => stamps.get(transcriptId(transcript)) ?? 0;
 
     const stamped = (transcript: Transcript) => {
       landings += 1;
-      const calls = stamps.get(transcript.agentId) ?? new Map<string, number>();
-      calls.set(transcript.call, landings);
-      stamps.set(transcript.agentId, calls);
+      stamps.set(transcriptId(transcript), landings);
     };
 
     const keptOf = (transcript: Transcript) =>
@@ -916,25 +912,7 @@ export function turnsPool(
             undefined,
           );
 
-    const lost = new Map<string, Set<string>>();
-
-    const lostOf = (transcript: Transcript) =>
-      lost.get(transcript.agentId)?.has(transcript.call) === true;
-
-    const markedLost = (transcript: Transcript) => {
-      const calls = lost.get(transcript.agentId) ?? new Set<string>();
-      calls.add(transcript.call);
-      lost.set(transcript.agentId, calls);
-    };
-
-    const found = (transcript: Transcript) => {
-      const calls = lost.get(transcript.agentId);
-
-      if (calls === undefined) return;
-      calls.delete(transcript.call);
-
-      if (calls.size === 0) lost.delete(transcript.agentId);
-    };
+    const lost = new Set<string>();
 
     const redrawn = (of: TurnsOf) => {
       for (const drawn of drawns) {
@@ -961,7 +939,7 @@ export function turnsPool(
     ) =>
       Effect.andThen(
         Effect.sync(() => {
-          if (gone) markedLost(transcriptOf(key));
+          if (gone) lost.add(transcriptId(transcriptOf(key)));
           heardOf(transcriptOf(key));
         }),
         SubscriptionRef.set(stood, { kind: LIVE_STATE.BROKEN, cause }),
@@ -1014,7 +992,7 @@ export function turnsPool(
                 as === LANDED.STALE
                   ? Deferred.succeed(stale, undefined)
                   : Effect.andThen(
-                      Effect.sync(() => found(transcript)),
+                      Effect.sync(() => lost.delete(transcriptId(transcript))),
                       SubscriptionRef.set(stood, transcriptStood(rows)),
                     ),
             ),
@@ -1166,8 +1144,8 @@ export function turnsPool(
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
       dependencies.on() &&
-      !lostOf({ agentId: key.agentId, call: OWN_TRANSCRIPT }) &&
-      !lostOf(transcriptOf(key))
+      !lost.has(transcriptId({ agentId: key.agentId, call: OWN_TRANSCRIPT })) &&
+      !lost.has(transcriptId(transcriptOf(key)))
         ? Option.some(RcMap.get(reads, key))
         : Option.none();
 
@@ -1206,9 +1184,7 @@ export function turnsPool(
           }
 
           const query = yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              drawnQuery(collection, transcript, Math.min(shows ?? TURNS_FIRST_DRAWN, TURNS_KEPT)),
-            ),
+            Effect.sync(() => drawnQuery(collection, transcript, firstShown(shows))),
             (made) => Effect.promise(() => made.cleanup()),
           );
 
@@ -1296,6 +1272,18 @@ export function turnsPool(
         }),
       );
 
+    const now: TurnsPool["now"] = (key, shows) =>
+      Effect.gen(function* () {
+        const held = yield* standing;
+        const transcript = transcriptOf(key);
+        const opened = openedOf(held.marks, transcript);
+
+        if (opened === undefined) return undefined;
+        const turns = yield* rowsNow(pool, TURN, newestTurns(transcript, firstShown(shows)));
+
+        return turns && aboveGap(withOverlay(turns, overlayOf(transcript)), opened);
+      });
+
     const kept: TurnsPool["kept"] = (key) =>
       guarded(
         Effect.gen(function* () {
@@ -1304,11 +1292,11 @@ export function turnsPool(
           const opened = openedOf(held.marks, transcript);
 
           if (opened === undefined) return NOTHING_KEPT;
-          const turns = yield* newestOf(held.collection, transcript, TURNS_FIRST_DRAWN);
+          const turns = yield* newestOf(pool, held.collection, transcript, TURNS_FIRST_DRAWN);
 
           const head =
             transcript.call === OWN_TRANSCRIPT
-              ? yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), key.agentId)
+              ? yield* keptHeadOf(pool, yield* pool.collection(TRANSCRIPT_HEAD), key.agentId)
               : opened.head;
 
           const messages = aboveGap(turns, opened)
@@ -1323,6 +1311,7 @@ export function turnsPool(
     return {
       forgetAgent,
       drawn,
+      now,
       older: olderOf,
       borrowed,
       forget,

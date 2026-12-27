@@ -29,13 +29,11 @@ export function MessageFailedMark({
   reason,
   groups,
   failure,
-  replayUnmasked = false,
 }: {
   label: string;
   reason: string;
   groups: readonly (readonly MenuEntry[])[];
   failure: ReportedFailure | Unreported | undefined;
-  replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   const menu = useMenu(true);
   const reported = isReported(failure) ? failure : undefined;
@@ -69,7 +67,6 @@ export function MessageFailedMark({
           menu={menu.drawn}
           groups={[...groups, ...copy]}
           onClose={menu.close}
-          replayUnmasked={replayUnmasked}
         />
       )}
     </>

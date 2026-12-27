@@ -1,22 +1,31 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
-  listVisibleAgentsByIdPrefix,
+  ARCHIVED_AGENTS,
+  type ArchivedAgents,
   listWorkspaceAgents,
   type NewestTurnAsked,
   readAgent,
+  readChosenIdHolder,
   readMessageableAgent,
   readVisibleAgent,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_BOUNDS, AGENT_STATUS, type AgentStatus } from "@repo/features/agent-wire";
+import {
+  AGENT_BOUNDS,
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentStatus,
+} from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
-import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
+import { taskStatusSchema } from "@repo/features/task-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { TURN_UNFINISHED } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Data, Effect, Option, Result, Schema } from "effect";
 import { isRecord, TURN_STATUS, type UnparsedWireValue, wireUuidSchema } from "../core.js";
-import { answerableAgents, answerReachOf } from "./answer-reach.js";
+import { answerableAgents, viewerOf } from "./answer-reach.js";
 import { statusOfStanding } from "./coder-host/status.js";
 import { standingsReached } from "./coder-host/stop.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "./task-assignee.js";
@@ -35,11 +44,11 @@ const AGENT_STATUSES = Object.values(AGENT_STATUS);
 
 const NEWEST_TURN_OF_STATUS = {
   [AGENT_STATUS.STARTING]: { statuses: [], none: true },
-  [AGENT_STATUS.RUNNING]: { statuses: [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING], none: false },
+  [AGENT_STATUS.RUNNING]: { statuses: TURN_UNFINISHED, none: false },
   [AGENT_STATUS.COMPLETED]: { statuses: [TURN_STATUS.SETTLED], none: true },
   [AGENT_STATUS.FAILED]: { statuses: [TURN_STATUS.FAILED], none: true },
   [AGENT_STATUS.CANCELED]: {
-    statuses: [TURN_STATUS.CANCELED, TURN_STATUS.QUEUED, TURN_STATUS.RUNNING],
+    statuses: [TURN_STATUS.CANCELED, ...TURN_UNFINISHED],
     none: true,
   },
 } as const satisfies Record<AgentStatus, NewestTurnAsked>;
@@ -165,18 +174,10 @@ export interface WorkspaceAgents {
   readonly nextOffset: number | null;
 }
 
-export interface AgentListFilter {
-  readonly taskId: string | undefined;
-  readonly words: string | undefined;
-  readonly repository: string | undefined;
-  readonly archived: boolean | undefined;
-  readonly startedBy: string | undefined;
-  readonly manager: boolean | undefined;
-  readonly automation: boolean | undefined;
-  readonly automationId: string | undefined;
-  readonly status: readonly AgentStatus[] | undefined;
-  readonly taskStatus: TaskStatus | undefined;
-  readonly pullRequest: { readonly repository: string; readonly number: number } | undefined;
+export interface AgentListFilter
+  extends Omit<typeof AGENT_LIST_INPUT.Type, "taskId" | "startedBy" | "offset"> {
+  readonly taskId?: string | undefined;
+  readonly startedBy?: string;
   readonly offset: number;
 }
 
@@ -202,44 +203,16 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   }
 
   return Result.succeed({
-    taskId: narrowed.taskId,
-    words: narrowed.words,
-    repository: narrowed.repository,
-    archived: narrowed.archived,
-    startedBy: starter,
-    manager: narrowed.manager,
-    automation: narrowed.automation,
-    automationId: narrowed.automationId,
-    status: narrowed.status,
-    taskStatus: narrowed.taskStatus,
-    pullRequest: narrowed.pullRequest,
+    ...narrowed,
+    ...(starter === undefined ? undefined : { startedBy: starter }),
     offset: offset ?? 0,
   });
 }
 
-function storeNarrowingOf(filter: AgentListFilter) {
-  const {
-    archived,
-    repository,
-    startedBy,
-    manager,
-    automation,
-    automationId,
-    taskStatus,
-    pullRequest,
-  } = filter;
+function archivedAgentsOf(archived: boolean | undefined): ArchivedAgents {
+  if (archived === undefined) return ARCHIVED_AGENTS.INCLUDE;
 
-  return {
-    includeArchived: archived !== false,
-    ...(repository === undefined ? undefined : { repository }),
-    ...(archived === true ? { archivedOnly: true } : undefined),
-    ...(startedBy === undefined ? undefined : { startedBy }),
-    ...(manager === undefined ? undefined : { manager }),
-    ...(automation === undefined ? undefined : { automation }),
-    ...(automationId === undefined ? undefined : { automationId }),
-    ...(taskStatus === undefined ? undefined : { taskStatus }),
-    ...(pullRequest === undefined ? undefined : { pullRequest }),
-  };
+  return archived ? ARCHIVED_AGENTS.ONLY : ARCHIVED_AGENTS.EXCLUDE;
 }
 
 export interface ListedPage<A> {
@@ -266,13 +239,12 @@ function newestTurnOf(statuses: readonly AgentStatus[]): NewestTurnAsked {
 export class StatusScanSpent extends Data.TaggedError("StatusScanSpent") {}
 
 const standingIn = (
-  userId: string,
   caller: Agent | undefined,
   rows: readonly Agent[],
   statuses: ReadonlySet<AgentStatus>,
 ) =>
   Effect.gen(function* () {
-    const agents = yield* answerableAgents(answerReachOf(caller), userId, rows);
+    const agents = yield* answerableAgents(viewerOf(caller), rows);
 
     const standingOf = yield* standingsReached(
       agents.map((agent) => agent.conversationId),
@@ -292,10 +264,12 @@ const listedOf = (
   caller: Agent | undefined,
   filter: AgentListFilter,
 ): Effect.Effect<readonly Agent[], StoreFailure | StatusScanSpent, DatabaseServices> => {
+  const { taskId, archived, status, offset, ...narrowed } = filter;
+
   const asked = {
-    ...(filter.taskId === undefined ? undefined : { taskId: filter.taskId }),
-    ...(filter.words === undefined ? undefined : { words: filter.words }),
-    ...storeNarrowingOf(filter),
+    ...narrowed,
+    ...(taskId === undefined ? undefined : { taskId }),
+    archived: archivedAgentsOf(archived),
     ...(caller === undefined
       ? undefined
       : {
@@ -309,12 +283,11 @@ const listedOf = (
   };
 
   const wanted = WORKSPACE_AGENTS_LIST_LIMIT + 1;
-  const { status } = filter;
 
   if (status === undefined) {
     return listWorkspaceAgents(userId, workspaceId, {
       ...asked,
-      offset: filter.offset,
+      offset,
       limit: wanted,
     });
   }
@@ -333,10 +306,10 @@ const listedOf = (
         limit: STATUS_SCAN_ROWS,
       });
 
-      matching.push(...(yield* standingIn(userId, caller, rows, statuses)));
+      matching.push(...(yield* standingIn(caller, rows, statuses)));
 
-      if (rows.length < STATUS_SCAN_ROWS || matching.length >= filter.offset + wanted) {
-        return matching.slice(filter.offset, filter.offset + wanted);
+      if (rows.length < STATUS_SCAN_ROWS || matching.length >= offset + wanted) {
+        return matching.slice(offset, offset + wanted);
       }
     }
 
@@ -388,18 +361,21 @@ export const workspaceMessageableAgent = (
   userId: string,
   workspaceId: string,
   agentId: string,
+  sender: Pick<Agent, "kind" | "isPrivate">,
 ): Effect.Effect<Option.Option<Agent>, StoreFailure, DatabaseServices> =>
-  Effect.map(readMessageableAgent(userId, agentId), (found) =>
-    Option.filter(found, (agent) => agent.organizationId === workspaceId),
-  );
+  Effect.gen(function* () {
+    const found = yield* readMessageableAgent(userId, agentId);
+    const inWorkspace = (agent: Agent) => agent.organizationId === workspaceId;
 
-export const workspaceAgentsByIdPrefix = (
-  userId: string,
-  workspaceId: string,
-  prefix: string,
-  limit: number,
-): Effect.Effect<readonly Agent[], StoreFailure, DatabaseServices> =>
-  listVisibleAgentsByIdPrefix(userId, workspaceId, prefix, limit);
+    if (Option.isSome(found) || sender.kind !== AGENT_KIND.MANAGER || sender.isPrivate) {
+      return Option.filter(found, inWorkspace);
+    }
+
+    return Option.filter(
+      yield* readChosenIdHolder(agentId),
+      (agent) => inWorkspace(agent) && isChiefOfStaff(agent),
+    );
+  });
 
 export const agentTaskOf = (
   userId: string,

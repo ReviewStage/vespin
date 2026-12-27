@@ -1,9 +1,10 @@
 import { keptPicturesOf } from "@repo/features/conversation-picture-wire";
 import { isRecord, type WireValue, WireValueSchema } from "@repo/wire";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable as agent } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { conversations, messages } from "../schemas/storage.js";
@@ -13,12 +14,7 @@ export interface ToolResultPurge {
   readonly partTypes: readonly string[];
   readonly purgedPart: (part: WireValue) => WireValue | undefined;
   readonly sessionMarks: readonly string[];
-}
-
-export interface ToolPartHolder {
-  readonly userId: string;
-  readonly type: string;
-  readonly connection: string | null;
+  readonly workspaceId: string | undefined;
 }
 
 export interface ToolResultsPurged {
@@ -33,24 +29,46 @@ const HoldingRow = Schema.Struct({
   parts: Schema.Array(WireValueSchema),
 });
 
-const ownedBy = (userId: string) =>
+const outsideOtherWorkspaces = (workspaceId: string | undefined) =>
+  workspaceId === undefined
+    ? undefined
+    : sql`not exists (select 1 from ${agent} where ${and(
+        or(
+          eq(agent.conversationId, conversations.id),
+          eq(agent.conversationId, conversations.parentConversationId),
+        ),
+        ne(agent.organizationId, workspaceId),
+      )})`;
+
+const ownedInWorkspace = (userId: string, workspaceId: string | undefined) =>
   sql`exists (select 1 from ${conversations} where ${and(
     eq(conversations.id, messages.conversationId),
     eq(conversations.userId, userId),
+    outsideOtherWorkspaces(workspaceId),
   )})`;
 
 const holdingParts = (partTypes: readonly string[]) =>
   or(...partTypes.map((type) => sql`${messages.parts} @> ${JSON.stringify([{ type }])}::jsonb`));
 
 const findHoldingConversations = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, partTypes: Schema.Array(Schema.String) }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.UndefinedOr(Schema.String),
+    partTypes: Schema.Array(Schema.String),
+  }),
   Result: Schema.Struct({ conversationId: Schema.String }),
-  execute: ({ userId, partTypes }) =>
+  execute: ({ userId, workspaceId, partTypes }) =>
     Database.use((db) =>
       db
         .selectDistinct({ conversationId: messages.conversationId })
         .from(messages)
-        .where(and(eq(messages.userId, userId), ownedBy(userId), holdingParts(partTypes)))
+        .where(
+          and(
+            eq(messages.userId, userId),
+            ownedInWorkspace(userId, workspaceId),
+            holdingParts(partTypes),
+          ),
+        )
         .orderBy(messages.conversationId),
     ),
 });
@@ -114,9 +132,13 @@ const replaceParts = SqlSchema.void({
 });
 
 const findMarkedConversations = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, marks: Schema.Array(Schema.String) }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.UndefinedOr(Schema.String),
+    marks: Schema.Array(Schema.String),
+  }),
   Result: Schema.Struct({ conversationId: Schema.String }),
-  execute: ({ userId, marks }) =>
+  execute: ({ userId, workspaceId, marks }) =>
     Database.use((db) =>
       db
         .selectDistinct({ conversationId: claudeSessionEntries.conversationId })
@@ -125,6 +147,7 @@ const findMarkedConversations = SqlSchema.findAll({
         .where(
           and(
             eq(conversations.userId, userId),
+            outsideOtherWorkspaces(workspaceId),
             or(
               ...marks.map((mark) => sql`strpos(${claudeSessionEntries.entry}::text, ${mark}) > 0`),
             ),
@@ -181,33 +204,6 @@ const deletePictures = SqlSchema.findAll({
         .returning({ id: attachment.id }),
     ),
 });
-
-const findToolPartHolders = SqlSchema.findAll({
-  Request: Schema.Struct({ partTypes: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({
-    userId: Schema.String,
-    type: Schema.String,
-    connection: Schema.NullOr(Schema.String),
-  }),
-  execute: ({ partTypes }) =>
-    Effect.flatMap(
-      SqlClient.SqlClient,
-      (client) => client`
-        select distinct messages.user_id as "userId", part ->> 'type' as "type",
-            part -> 'input' ->> 'connection' as "connection"
-          from messages cross join lateral jsonb_array_elements(messages.parts) part
-          where (${client.or(
-            partTypes.map((type) => client`messages.parts @> ${JSON.stringify([{ type }])}::jsonb`),
-          )})
-            and part ->> 'type' in ${client.in(partTypes)}`,
-    ),
-});
-
-export function listToolPartHolders(
-  partTypes: readonly string[],
-): Effect.Effect<readonly ToolPartHolder[], StoreFailure, DatabaseServices> {
-  return partTypes.length === 0 ? Effect.succeed([]) : findToolPartHolders({ partTypes });
-}
 
 interface RewrittenParts {
   readonly parts: readonly WireValue[];
@@ -290,7 +286,11 @@ export function purgeToolResults(
     const holding =
       purge.partTypes.length === 0
         ? []
-        : yield* findHoldingConversations({ userId, partTypes: purge.partTypes });
+        : yield* findHoldingConversations({
+            userId,
+            workspaceId: purge.workspaceId,
+            partTypes: purge.partTypes,
+          });
 
     const touched = new Set<string>();
     let parts = 0;
@@ -308,7 +308,11 @@ export function purgeToolResults(
     const marked =
       purge.sessionMarks.length === 0
         ? []
-        : yield* findMarkedConversations({ userId, marks: purge.sessionMarks });
+        : yield* findMarkedConversations({
+            userId,
+            workspaceId: purge.workspaceId,
+            marks: purge.sessionMarks,
+          });
 
     for (const row of marked) touched.add(row.conversationId);
 

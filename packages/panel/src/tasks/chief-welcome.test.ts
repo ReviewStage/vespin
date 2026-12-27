@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-import { CHIEF_START_SHOWN, chiefAsks } from "@repo/features/chief-welcome";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { type ChiefStart, ChiefStartCard } from "./chief-welcome.js";
+import { CHIEF_START_SHOWN, chiefAsks } from "./chief-welcome-model.js";
 
 const REPOSITORIES = ["ada/relay", "ada/ledger"];
 

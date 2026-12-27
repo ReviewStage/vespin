@@ -4,19 +4,19 @@ import {
   type IntegrationServer,
   MCP_SERVER,
 } from "@repo/agent-runner/protocol";
-import { readAccountPreferences } from "@repo/database/models/account-store";
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readMemberPreferences } from "@repo/database/models/account-store";
+import type { AgentRepositoryEntry } from "@repo/database/models/agent-repositories";
+import { type Agent, hasRepository, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
-import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { TOOL_GATEWAY } from "@repo/features/agent-tools";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
-import { deploymentOrigin } from "../../deployment-origin.js";
-import { GitHubApp } from "../../github/github-app.js";
+import { HostedEnvironment } from "../../environment.js";
+import { logWorkspaceReadFailure } from "../../github/github-refusal.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
@@ -35,6 +35,7 @@ import { RUNNER_TRANSCRIPTS_PATH } from "../native-events/runner-transcripts-app
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { offeredTools } from "../tool-catalog/catalog.js";
 import { standingOfAgent } from "../tool-catalog/gates.js";
+import { workedRepositories } from "../worked-repositories.js";
 import {
   WORKSPACE_MCP_FUNCTION,
   WORKSPACE_MCP_PATH,
@@ -44,7 +45,9 @@ import { workspaceStepOf } from "../written-mentions.js";
 import { agentAuthorship, type CommitAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
+import { managerRosterOf } from "./manager-roster.js";
 import { type HandedRule, pinnedMemoriesOf } from "./pinned-memory-lines.js";
+import { prefixTokensOf } from "./prefix-tokens.js";
 import {
   type LaunchInstructions,
   type RunnerServices,
@@ -55,21 +58,19 @@ import { NativeAgentSessions } from "./runtime-sessions.js";
 
 export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
-  readonly origin?: () => string | undefined;
 }
 
-const agentTaskNumber = (userId: string, agent: Agent) =>
-  agent.taskId === null
+const agentTaskNumber = (userId: string, { taskId }: Agent) =>
+  taskId === null
     ? Effect.succeed(undefined)
-    : readTaskHeader(userId, agent.taskId).pipe(
+    : Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)).pipe(
         Effect.map((header) => Option.getOrUndefined(header)?.number),
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => undefined),
       );
 
 const agentDeveloperName = (agent: Agent) =>
-  readAccountNames([agent.userId]).pipe(
-    Effect.map((names) => names.get(agent.userId)),
+  readAccountName(agent.userId).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
@@ -80,47 +81,24 @@ const pinnedRules = (agent: Agent) =>
     Effect.orElseSucceed((): readonly HandedRule[] => []),
   );
 
-const managerRepositories = (userId: string, agent: Agent) =>
-  agent.kind !== AGENT_KIND.MANAGER
-    ? Effect.succeed(undefined)
-    : Effect.gen(function* () {
-        const app = yield* GitHubApp;
-
-        const [throughApp, onTokens] = yield* Effect.all(
-          [
-            app.workspaceRepositories(agent.organizationId),
-            listWorkspaceTokenRepositories(userId, agent.organizationId),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        const names = [
-          ...Option.getOrElse(throughApp, () => []).map((one) => one.fullName),
-          ...onTokens.map((row) => row.repository),
-        ];
-
-        return names.filter(
-          (name, at) =>
-            names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === at,
-        );
-      }).pipe(
-        Effect.tapError((failure) =>
-          Effect.logWarning(`a Manager's repositories were not read: ${failure._tag}`),
-        ),
-        Effect.orElseSucceed(() => undefined),
-      );
+const managerRoster = (agent: Agent) =>
+  managerRosterOf(agent).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
 
 interface OutsideInstructions {
   readonly authorship: CommitAuthorship | undefined;
   readonly unconnected: readonly IntegrationProvider[];
   readonly connections: readonly string[];
+  readonly repositories: readonly AgentRepositoryEntry[];
 }
 
 const nativeCoderInstructions = (
   userId: string,
   agent: Agent,
   harness: Harness,
-  place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
+  place: Pick<MachineLayout, "cwd" | "checkoutPath" | "sharedFiles">,
 ) =>
   coderInstructionsWith(
     userId,
@@ -128,9 +106,14 @@ const nativeCoderInstructions = (
     harness,
     place,
     Effect.all({
-      authorship: hasRepository(agent)
-        ? agentAuthorship({ userId, conversationId: agent.conversationId }, agent)
-        : Effect.succeed(undefined),
+      authorship:
+        hasRepository(agent) || worksAcrossWorkspace(agent)
+          ? agentAuthorship({ userId, conversationId: agent.conversationId }, agent)
+          : Effect.succeed(undefined),
+      repositories: workedRepositories(userId, agent).pipe(
+        Effect.tapError(logWorkspaceReadFailure),
+        Effect.orElseSucceed((): readonly AgentRepositoryEntry[] => []),
+      ),
       unconnected: nativeAgentUnconnected(launchAdmitted(userId, agent)),
       connections: nativeAgentConnections(launchAdmitted(userId, agent)),
     }),
@@ -140,19 +123,19 @@ export const coderInstructionsWith = <R>(
   userId: string,
   agent: Agent,
   harness: Harness,
-  place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
+  place: Pick<MachineLayout, "cwd" | "checkoutPath" | "sharedFiles">,
   outside: Effect.Effect<OutsideInstructions, never, R>,
 ) =>
   Effect.gen(function* () {
     const [
-      { authorship, unconnected, connections },
+      { authorship, unconnected, connections, repositories },
       workspace,
       taskNumber,
       developerName,
       standing,
       preferences,
-      repositories,
       rules,
+      roster,
     ] = yield* Effect.all(
       [
         outside,
@@ -163,12 +146,14 @@ export const coderInstructionsWith = <R>(
         agentTaskNumber(userId, agent),
         agentDeveloperName(agent),
         standingOfAgent(Option.some(agent)),
-        readAccountPreferences(agent.userId).pipe(
+        Effect.flatMap(memberDb(agent.userId), (db) =>
+          readMemberPreferences(db, agent.organizationId),
+        ).pipe(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => undefined),
         ),
-        managerRepositories(userId, agent),
         pinnedRules(agent),
+        managerRoster(agent),
       ],
       { concurrency: "unbounded" },
     );
@@ -184,14 +169,17 @@ export const coderInstructionsWith = <R>(
       harness,
       place,
       repositories,
+      roster,
       unconnected,
       connections,
       rules: rules.map((rule) => rule.text),
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
       workingStyle,
+      defaultModel: preferences?.agent,
     });
 
-    const launched: LaunchInstructions = { text, held: { rules, workingStyle } };
+    const tokens = prefixTokensOf(text, harness, standing, connections.length > 0);
+    const launched: LaunchInstructions = { text, held: { rules, workingStyle, tokens } };
 
     return launched;
   });
@@ -252,7 +240,7 @@ export function nativeAgentSessionsLayer(
     NativeAgentSessions,
     Effect.gen(function* () {
       const context = yield* Effect.context<RunnerServices | ConnectionDoorServices>();
-      const originOf = options.origin ?? deploymentOrigin;
+      const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
       const optionsFor = (
         account: string,
@@ -291,13 +279,11 @@ export function nativeAgentSessionsLayer(
 
       return {
         sessions: (runtime, account) => {
-          const origin = originOf();
-
           if (origin === undefined) return Option.none();
           const options = optionsFor(account, origin, runtime);
 
           return Option.some(
-            runnerSessions(HARNESS_ADAPTERS[runtime](options), options).pipe(
+            runnerSessions(HARNESS_ADAPTERS[runtime].adapter(options), options).pipe(
               Effect.provideContext(context),
             ),
           );

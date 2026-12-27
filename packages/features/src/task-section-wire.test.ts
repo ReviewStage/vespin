@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Schema as EffectSchema } from "effect";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
@@ -52,5 +52,16 @@ describe("taskSectionSchema", () => {
 
     const read = EffectSchema.decodeUnknownSync(taskSectionSchema)(section);
     assert.deepEqual(read.icon, glyph("rocket"));
+  });
+  it("reads an icon of a kind a newer service added as none, rather than failing the section", () => {
+    const read = EffectSchema.decodeUnknownSync(taskSectionSchema)({
+      id: "0b9e8c1e-4a35-4d8e-9a59-0f6d8e2b7c11",
+      workspaceId: "workspace-1",
+      title: "Later",
+      icon: { kind: "image", url: "https://example.com/icon.png" },
+      createdAt: 1_700_000_000_000,
+    });
+
+    expect(read).not.toHaveProperty("icon");
   });
 });

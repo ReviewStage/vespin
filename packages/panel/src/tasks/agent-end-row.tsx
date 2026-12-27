@@ -16,6 +16,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { type ReactNode, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 
 const TURN_FAILURE_CAUSE: ReadonlyMap<AgentFailure, { readonly code: AgentFailure }> = new Map(
   Object.values(AGENT_FAILURE).map((failure) => [failure, { code: failure }]),
@@ -29,6 +30,7 @@ const REFUSED_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.PLAN_UNREADABLE,
   AGENT_FAILURE.PLAN_UNREACHABLE,
   AGENT_FAILURE.PLAN_INELIGIBLE,
+  AGENT_FAILURE.MODEL_NOT_IN_PLAN,
   AGENT_FAILURE.CREDENTIAL_MISSING,
   AGENT_FAILURE.MACHINE_REMOVED,
   AGENT_FAILURE.MACHINE_AWAY,
@@ -97,7 +99,11 @@ export function AgentEndRow({
         remedy === undefined ? (
           press
         ) : (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpenApiKeys}>
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={keyProvider === undefined ? undefined : <HarnessMark provider={keyProvider} />}
+            onClick={onOpenApiKeys}
+          >
             {remedy}
           </Button>
         )

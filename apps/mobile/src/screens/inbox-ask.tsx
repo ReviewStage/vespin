@@ -78,11 +78,14 @@ import {
   Composer,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   cardChoice,
   cardFields,
   composerHead,
   DICTATION_PHASE,
   DockChips,
+  type DroppedPictures,
+  doSteps,
   GLYPH,
   HeadedAsk,
   HeldAsk,
@@ -92,7 +95,6 @@ import {
   SettledAskCard,
   StepList,
   SteppedBack,
-  stepOf,
   type ThreadAsking,
   type ThreadMessage,
   UndeliveredReply as UndeliveredAnswer,
@@ -100,16 +102,16 @@ import {
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useAgentBox } from "../agents/agent-box.js";
-import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
+import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
-import { attachActions } from "../attach-menu.js";
-import { composerDraftSync } from "../composer-draft-sync.js";
+import { attachMenu } from "../attach-menu.js";
 import { messageFiles } from "../inbox/message-files.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
+import { useDraftNote } from "../inbox/use-draft-note.js";
 import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
 import {
   type ThreadAnswer,
+  useStoredThreadDraft,
   useThreadAnswer,
   useThreadDraft,
   useUndeliveredShown,
@@ -260,7 +262,7 @@ export function threadAsking(
   const asking = openAskOf(item.thread ?? []);
   const head = threadAskHead(item);
 
-  if (asking === undefined || head === undefined || answer.asNew) return undefined;
+  if (asking === undefined || head === undefined) return undefined;
 
   return {
     messageId: asking.message.id,
@@ -280,7 +282,7 @@ export function ThreadAskInChat({
 }): ReactNode {
   const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
 
-  if (!controlsStand(listed.item) || answer.asNew) return null;
+  if (!controlsStand(listed.item)) return null;
 
   return (
     <Card>
@@ -353,7 +355,7 @@ function AskControls({
   if (ask.type === INBOX_ASK.DO) {
     return (
       <StepList
-        steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
+        steps={doSteps(ask, title)}
         ticked={shownTicks(ask, draft)}
         all={allStepsTicked(ask, draft)}
         onToggle={(at) => onDraft(withTick(ask, draft, at))}
@@ -622,19 +624,27 @@ export function InPlaceAsk({
       title={storedTitle(item.title)}
       onOpen={onOpenThread}
       note={answer.note}
-      replies={undelivered.lines.map((line) => (
-        <UndeliveredAnswer
-          key={line.key}
-          words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
-          line={{
-            ...undeliveredLineOf(line, answer),
-            onEdit: () => {
-              answer.editUndelivered(line.key);
-              onOpenThread();
-            },
-          }}
-        />
-      ))}
+      replies={undelivered.lines.map((line) => {
+        const acts = undeliveredLineOf(line, answer);
+        const { onEdit } = acts;
+
+        return (
+          <UndeliveredAnswer
+            key={line.key}
+            words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
+            line={{
+              ...acts,
+              onEdit:
+                onEdit === undefined
+                  ? undefined
+                  : () => {
+                      onEdit();
+                      onOpenThread();
+                    },
+            }}
+          />
+        );
+      })}
     >
       {controls ? (
         <AskControls
@@ -712,8 +722,8 @@ export function afterSent(
 export function ThreadComposer({
   item,
   answer,
-  agentName,
   inColumn,
+  inDeck,
   askInThread,
   forOther = false,
   inCard,
@@ -723,7 +733,6 @@ export function ThreadComposer({
   sendable,
   onSend,
   onSent,
-  allowNewThread = true,
   focusAsk,
   onFocusChange,
   onDictatingChange,
@@ -737,8 +746,8 @@ export function ThreadComposer({
     readonly repository: string | null;
   };
   readonly answer: ThreadAnswer;
-  readonly agentName: string;
   readonly inColumn?: boolean | undefined;
+  readonly inDeck?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
   readonly forOther?: boolean | undefined;
   readonly inCard?: boolean | undefined;
@@ -746,7 +755,6 @@ export function ThreadComposer({
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
   readonly onSent?: (() => void) | undefined;
-  readonly allowNewThread?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onDictatingChange?: ((dictating: boolean) => void) | undefined;
@@ -758,10 +766,11 @@ export function ThreadComposer({
       }
     | undefined;
 }) {
-  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
-  const { draft, answerReady, nods } = useThreadDraft(answer);
+  const { onDraft, note: sendNote, sendTyped } = answer;
+  const draft = useStoredThreadDraft(answer.item);
+  const { note, onNote, flush } = useDraftNote(item.id, draft.note, publishNote);
+  const { answerReady, nods } = answer.shownWith({ ...draft, note });
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
-  const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
   const heldFiles = useRef(draft.attachments);
@@ -778,7 +787,7 @@ export function ThreadComposer({
       })),
     onNote: setPictureNote,
     bounds: MESSAGE_PICTURES,
-    scope: answer.itemId,
+    scope: answer.item.id,
   });
 
   const pasteText = (words: string): boolean => {
@@ -801,19 +810,23 @@ export function ThreadComposer({
   };
 
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
-  const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
-  const dictated = useDictation(draft.note, onNote);
+
+  function publishNote(note: string) {
+    onDraft((now) => ({ ...now, note }));
+  }
+
+  const dictated = useDictation(note, onNote);
   const dictating = dictated.dictation.phase !== DICTATION_PHASE.IDLE;
 
   useEffect(() => {
     onDictatingChange?.(dictating);
   }, [dictating, onDictatingChange]);
 
-  const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
+  const said = useNewestNote([pictureNote, sendNote, dictated.note]);
 
   const pills = useComposerPills(
     {
-      words: draft.note,
+      words: note,
       onWords: onNote,
       pictures: { attached: pictures, pending: attaching.pending, detach },
     },
@@ -824,12 +837,9 @@ export function ThreadComposer({
         ? { workspaceId: place.workspaceId }
         : { workspaceId: place.workspaceId, repository: place.repository },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
-    undefined,
-    () => composerDraftSync.flushInboxDraft(item.id),
   );
 
-  const startsNew = allowNewThread && asNew;
-  const asks = askInThread !== true && !forOther && controlsStand(item) && !startsNew;
+  const asks = askInThread !== true && !forOther && controlsStand(item);
 
   const head = composerHead({
     lead: replies,
@@ -839,62 +849,56 @@ export function ThreadComposer({
     note: said,
   });
 
-  const placeholder = startsNew
-    ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
-    : !forOther && controlsStand(item)
+  const placeholder =
+    !forOther && controlsStand(item)
       ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
       : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 
-  const composerPills =
-    onFocusChange === undefined
-      ? pills
-      : {
-          ...pills,
-          onFocusChange: (focused: boolean) => {
-            pills.onFocusChange?.(focused);
-            onFocusChange(focused);
-          },
-        };
+  const composerPills = {
+    ...pills,
+    onFocusChange: (focused: boolean) => {
+      if (!focused) flush();
+      pills.onFocusChange?.(focused);
+      onFocusChange?.(focused);
+    },
+  };
 
-  const sendWith = afterSent(startsNew || onSend === undefined ? sendTyped : onSend, onSent);
+  const sendWith = afterSent(onSend ?? sendTyped, onSent);
 
   const props = {
     placeholder,
-    words: draft.note,
+    words: note,
     onWords: onNote,
     pills: composerPills,
-    sendable: !startsNew && (sendable ?? (answerReady || nods)) && !attaching.reading,
-    onSend: (typed: string) =>
-      !attaching.reading &&
-      (onUnarchive === undefined || nods
-        ? sendWith(typed)
-        : onUnarchive().then((took) => took && sendWith(typed))),
+    sendable: (sendable ?? (answerReady || nods)) && !attaching.reading,
+    onSend: (typed: string) => {
+      flush(typed);
+
+      return (
+        !attaching.reading &&
+        (onUnarchive === undefined || nods
+          ? sendWith(typed)
+          : onUnarchive().then((took) => took && sendWith(typed)))
+      );
+    },
     sendAs: nods ? GOT_IT_SEND : undefined,
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,
     above:
-      onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
+      onUnarchive === undefined ? undefined : (
+        <DockChips chips={[archivedChip(onUnarchive)]} inDeck={inDeck === true} />
+      ),
     dictation: dictated.dictation,
-    onDropPictures: (uris: readonly string[], unreadable: number) =>
-      void attaching.drop(uris, unreadable),
+    onDropPictures: (dropped: DroppedPictures | Promise<DroppedPictures>) =>
+      void attaching.drop(dropped),
     onLongPaste: pasteText,
     focusAsk,
-    addMenu: {
-      actions: attachActions(attaching.attach),
-      submenus: place.taskId === undefined ? [] : box.submenus,
-      switches: allowNewThread
-        ? [
-            {
-              label: `${INBOX_BOX_WORDS.SEND_AS_NEW} ${agentName}`,
-              on: asNew,
-              onPress: () => setAsNew(!asNew),
-            },
-          ]
-        : [],
-    },
+    addMenu: attachMenu(attaching.attach),
   };
 
   if (inCard) return <ComposerInCard {...props} testIds={testIds ?? CARD_TEST_IDS} />;
+
+  if (inDeck) return <ComposerInDeck {...props} testIds={testIds} />;
 
   if (inColumn) return <ComposerFoot {...props} testIds={testIds} />;
 
@@ -947,12 +951,13 @@ export function undeliveredLineOf(
 ): UndeliveredLine {
   const { key } = line;
   const lost = filesLost(line);
+  const newThread = line.startsThread === true;
 
   return {
     why: lost ? UNDELIVERED_FILES_LOST : line.why,
-    newThread: line.startsThread === true,
+    newThread,
     onRetry: lost ? undefined : () => answer.retryUndelivered(key),
-    onEdit: () => answer.editUndelivered(key),
+    onEdit: newThread ? undefined : () => answer.editUndelivered(key),
     onDelete: () => answer.deleteUndelivered(key),
   };
 }

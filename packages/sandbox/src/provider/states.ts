@@ -13,6 +13,12 @@ const VERCEL_SESSION_LONGEST = Duration.hours(24);
 
 const vercelSnapshotReported = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
 
+const instaboxReported = Schema.decodeUnknownOption(
+  Schema.Struct({
+    machine: Schema.Struct({ archiveAt: Schema.optional(Schema.NullOr(Schema.String)) }),
+  }),
+);
+
 function vercelSandboxOf(instance: ProviderInstance): VercelSandbox | undefined {
   const box: unknown = instance.getInstance();
 
@@ -39,6 +45,13 @@ export const vercelEndsByOf: SandboxEndsByReader = (instance) => {
   return startedAt === undefined
     ? undefined
     : startedAt + Duration.toMillis(VERCEL_SESSION_LONGEST);
+};
+
+export const instaboxEndsByOf: SandboxEndsByReader = (instance) => {
+  const archiveAt = Option.getOrUndefined(instaboxReported(instance.getInstance()))?.machine
+    .archiveAt;
+
+  return archiveAt == null ? undefined : Date.parse(archiveAt);
 };
 
 export const vercelSnapshotCreated: SnapshotCreatedReader = (taken) =>

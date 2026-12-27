@@ -1,4 +1,5 @@
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
+import { readFailed } from "@repo/features/read-failed";
 import {
   type Description,
   type DescriptionRevisionLine,
@@ -114,11 +115,11 @@ function taskRevisionQueryOptions(
 }
 
 function versionRead(version: UseQueryResult<TasksRevisionAnswer>): VersionRead {
-  const failed = version.isError || (version.data !== undefined && "failure" in version.data);
+  const failed = readFailed(version);
 
   if (version.isPending || (version.isFetching && failed)) return { kind: HISTORY_READ.READING };
 
-  if (version.isError || "failure" in version.data) {
+  if (failed || version.data === undefined || !("revision" in version.data)) {
     return { kind: HISTORY_READ.FAILED };
   }
 

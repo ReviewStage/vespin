@@ -4,17 +4,15 @@ import { type LaterThread, laterItemMessage } from "@repo/features/later-model";
 import type { LaterChangeParams } from "@repo/features/later-view";
 import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { HeldRead } from "@repo/host/held-read";
-import { LATER_MARK, type LaterMark, STATUS_TONE, useMinute } from "@repo/ui";
+import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import type { ActResult } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { laterQuery, useHeld } from "../live-reads.js";
-import { showToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { LATER_MARK, type LaterMark } from "./reminder-mark.js";
 
 const LATER_REFUSED = {
   PUT: "Couldn't put it in Later. Try again.",
@@ -44,24 +42,6 @@ export interface LaterDoors {
   readonly put: (subject: LaterSubject, remindAt: number | null) => void;
   readonly change: (change: LaterChangeParams) => void;
   readonly remove: (id: string) => void;
-}
-
-type LaterAnswer =
-  | ActResult<typeof ACT_KIND.LATER_PUT>
-  | ActResult<typeof ACT_KIND.LATER_CHANGE>
-  | ActResult<typeof ACT_KIND.LATER_REMOVE>;
-
-function refusedSaying(words: string) {
-  return (answer: LaterAnswer) => {
-    if (!("failure" in answer)) return;
-
-    showToast({
-      replayUnmasked: true,
-      words,
-      tone: STATUS_TONE.DANGER,
-      failure: { surface: FAILURE_SURFACE.ACT, cause: answer },
-    });
-  };
 }
 
 function laterMarkOf(row: LaterLiveRow, now: number, doors: LaterDoors): LaterMark {
@@ -113,10 +93,11 @@ function useLaterRows(): readonly LaterLiveRow[] | undefined {
 }
 
 function useLaterRemove() {
-  return useMutation({
-    ...pressMutation(ACT_KIND.LATER_REMOVE),
-    onSuccess: refusedSaying(LATER_REFUSED.REMOVE),
-  }).mutate;
+  return useMutation(
+    pressMutation(ACT_KIND.LATER_REMOVE, {
+      words: () => LATER_REFUSED.REMOVE,
+    }),
+  ).mutate;
 }
 
 function dueOwned(row: LaterLiveRow, owns: LaterOwns, now: number): boolean {
@@ -153,15 +134,17 @@ export function useLaterHeld(): HeldRead<readonly LaterLiveRow[]> {
 }
 
 export function useLaterWrites(): LaterDoors {
-  const { mutate: put } = useMutation({
-    ...pressMutation(ACT_KIND.LATER_PUT),
-    onSuccess: refusedSaying(LATER_REFUSED.PUT),
-  });
+  const { mutate: put } = useMutation(
+    pressMutation(ACT_KIND.LATER_PUT, {
+      words: () => LATER_REFUSED.PUT,
+    }),
+  );
 
-  const { mutate: change } = useMutation({
-    ...pressMutation(ACT_KIND.LATER_CHANGE),
-    onSuccess: refusedSaying(LATER_REFUSED.CHANGE),
-  });
+  const { mutate: change } = useMutation(
+    pressMutation(ACT_KIND.LATER_CHANGE, {
+      words: () => LATER_REFUSED.CHANGE,
+    }),
+  );
 
   const remove = useLaterRemove();
 

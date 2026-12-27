@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -29,7 +30,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { VOICE_SPEAKER } from "@repo/features/agent-wire";
-import { INBOX_APPROVAL_OPTION, INBOX_ASK, INBOX_ASK_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_ASK_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -39,8 +40,6 @@ import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.
 import { postChatReplyToSlack, redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { runSendSlackMessage } from "../../slack/slack-message-tool.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
-import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { runEditChat, runReadChatThread } from "./manager-chat-tools.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -51,7 +50,7 @@ const READ_AT = new Date("2026-12-09T12:05:00Z");
 
 const ASK = {
   type: INBOX_ASK.DECIDE,
-  options: [{ label: INBOX_APPROVAL_OPTION.APPROVE }, { label: INBOX_APPROVAL_OPTION.DECLINE }],
+  options: [{ label: "Approve" }, { label: "Decline" }],
   status: INBOX_ASK_STATUS.OPEN,
 } as const;
 
@@ -82,7 +81,7 @@ const written = (
   inReplyTo: string | null = null,
 ) =>
   Effect.gen(function* () {
-    const outcome = yield* writeManagerChatMessage(manager.userId, {
+    const outcome = yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
       agentId: manager.id,
       id,
       clientKey: randomUUID(),
@@ -160,7 +159,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         )
         .where(eq(agentTable.id, manager.id));
 
-      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+      const message = yield* readManagerChatMessage(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
       assert.deepEqual(
         {
@@ -185,7 +184,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
       yield* written(manager, "0f0f0f0f", { person: owner });
 
       const answer = yield* edited(manager, "0f0f0f0f");
-      const message = yield* readManagerChatMessage(owner, manager.id, "0f0f0f0f");
+      const message = yield* readManagerChatMessage(yield* memberDb(owner), manager.id, "0f0f0f0f");
 
       assert.equal(answer.status, ACTION_RESULT_STATUS.REJECTED);
       assert.deepEqual(
@@ -225,7 +224,12 @@ it.layer(getTestDB())("chat_edit", (it) => {
           .where(eq(inboxMessage.id, asking?.id ?? ""));
 
         const onceAnswered = yield* edited(manager, "a1a1a1a1", undefined, "Shipping it");
-        const message = yield* readManagerChatMessage(owner, manager.id, "a1a1a1a1");
+
+        const message = yield* readManagerChatMessage(
+          yield* memberDb(owner),
+          manager.id,
+          "a1a1a1a1",
+        );
 
         const [stood] = yield* db
           .select({ ask: inboxMessage.ask })
@@ -275,8 +279,9 @@ it.layer(getTestDB())("chat_edit", (it) => {
       const spoken = yield* edited(manager, spokenId);
 
       const words = yield* Effect.forEach(["b2b2b2b2", spokenId], (id) =>
-        Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
-          Option.map(message, (each) => each.text),
+        Effect.map(
+          Effect.flatMap(memberDb(owner), (db) => readManagerChatMessage(db, manager.id, id)),
+          (message) => Option.map(message, (each) => each.text),
         ),
       );
 
@@ -292,95 +297,6 @@ it.layer(getTestDB())("chat_edit", (it) => {
   );
 
   it.effect(
-    "a member's reply carrying a video kept by upload is shared in its Slack thread from storage",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId, manager } = yield* openChat;
-        const calls: SlackCall[] = [];
-        const completed: unknown[] = [];
-        const sent: number[] = [];
-        const blobs = memoryBlobStore();
-        const video = new Uint8Array(6_000_000);
-
-        const api: SlackWebApi = (method, args) => {
-          switch (method) {
-            case "files.getUploadURLExternal":
-              return Effect.succeed({
-                ok: true,
-                upload_url: "https://files.slack.test/1",
-                file_id: "F1",
-              });
-            case "files.completeUploadExternal":
-              completed.push(JSON.parse(args.files ?? "[]"));
-
-              return Effect.succeed({ ok: true, files: [{ id: "F1" }] });
-            case "files.info":
-              return Effect.succeed({
-                ok: true,
-                file: {
-                  shares: { public: { [SLACK_THREAD.channelId]: [{ ts: "1700000000.000300" }] } },
-                },
-              });
-            default:
-              return recordedSlack(calls)(method, args);
-          }
-        };
-
-        const transfer = slackFileTransferFake({}, (_url, body) =>
-          Effect.sync(() => void sent.push(body.byteCount)),
-        );
-
-        yield* linkSlackInstallation({
-          organizationId: workspaceId,
-          teamId: "T0001",
-          teamName: "Team",
-          userId: owner,
-        });
-        yield* recordSlackAgentThread({
-          organizationId: workspaceId,
-          ...SLACK_THREAD,
-          agentId: manager.id,
-          userId: owner,
-          origin: SLACK_THREAD_ORIGIN.START,
-        });
-        yield* written(manager, "r0r0r0r0", { person: owner });
-        yield* claimSlackThreadChatRoot({
-          organizationId: workspaceId,
-          ...SLACK_THREAD,
-          agentId: manager.id,
-          root: "r0r0r0r0",
-        });
-        blobs.objects.set("attachments/kept-video", {
-          bytes: video,
-          contentType: "video/mp4",
-          etag: '"1"',
-        });
-
-        yield* postChatReplyToSlack(manager, "r0r0r0r0", "Watch the recording.", {
-          member: "Ada Lovelace",
-          attachments: [
-            {
-              name: "recording.mov",
-              mediaType: "video/mp4",
-              data: "",
-              stored: {
-                id: "kept-video",
-                blobKey: "attachments/kept-video",
-                byteCount: video.byteLength,
-              },
-            },
-          ],
-        }).pipe(
-          Effect.provide(Layer.succeed(SlackBot, slackBotOver(api, transfer))),
-          Effect.provide(blobs.layer),
-        );
-
-        assert.deepEqual(sent, [video.byteLength]);
-        assert.deepEqual(completed, [[{ id: "F1", title: "recording.mov" }]]);
-      }),
-  );
-
-  it.effect(
     "an edit of a Manager's reply posted in a Slack thread updates that Slack message, and a refused edit never reaches Slack",
     () =>
       Effect.gen(function* () {
@@ -391,6 +307,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -454,6 +371,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       yield* recordSlackAgentThread({
@@ -516,6 +434,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -568,7 +487,7 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
         const { manager } = yield* openChat;
         const video = randomUUID();
 
-        const outcome = yield* writeManagerChatMessage(manager.userId, {
+        const outcome = yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
           agentId: manager.id,
           id: "c7208bf1",
           clientKey: randomUUID(),

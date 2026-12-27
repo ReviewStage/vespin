@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { argv, env, exit } from "node:process";
+import { argv, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { ProcedureContract, type RouterContract } from "@orpc/contract";
 import { arrayReadingKnown, strictReadSets } from "@repo/wire";
@@ -8,6 +7,7 @@ import { Array as Arr, Schema } from "effect";
 import { hostedContract } from "../src/contract/index.js";
 import { procedureOutputWire } from "../src/contract/output-wire.js";
 import { type AnyLiveRows, getLiveRows } from "../src/live-read.js";
+import { atBase } from "./at-base.js";
 
 const BASELINE = fileURLToPath(new URL("./strict-read-sets.json", import.meta.url));
 
@@ -54,28 +54,6 @@ function strictSetsBeneath(router: RouterContract): ReadSetTree {
   return tree;
 }
 
-function baseBaseline(): ReadSetTree | undefined {
-  const base = env.STRICT_READ_SETS_BASE;
-
-  if (base === undefined || base === "") return undefined;
-
-  const object = `${base}:./strict-read-sets.json`;
-
-  const git = (args: ReadonlyArray<string>) =>
-    execFileSync("git", args, {
-      cwd: fileURLToPath(new URL(".", import.meta.url)),
-      encoding: "utf8",
-    });
-
-  try {
-    git(["cat-file", "-e", object]);
-  } catch {
-    return undefined;
-  }
-
-  return Schema.decodeUnknownSync(Schema.fromJsonString(readSetTreeSchema))(git(["show", object]));
-}
-
 function isPaths(node: ReadSetTree | ReadonlyArray<string>): node is ReadonlyArray<string> {
   return Arr.isArray(node);
 }
@@ -115,7 +93,7 @@ if (argv.includes("--write")) {
     );
   }
 
-  const before = baseBaseline();
+  const before = atBase("STRICT_READ_SETS_BASE", BASELINE, readSetTreeSchema);
 
   const grown =
     before === undefined ? [] : [...held].filter((line) => !new Set(lines(before)).has(line));

@@ -19,7 +19,7 @@ import type { PlacedInboxRow } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { keptItemHome } from "../inbox-route.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
@@ -31,10 +31,6 @@ import {
   writeAppState,
 } from "../testing/copy-feedback.js";
 import { INBOX_ITEMS_REACH, useInboxItems, useKeptThread } from "./use-inbox-items.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 
@@ -77,10 +73,6 @@ const TASK_ITEM = asking("a1b2c3d4-0000-4000-8000-000000000001", "agent-a");
 const AGENT_ITEM = asking("a1b2c3d4-0000-4000-8000-000000000002", "agent-b");
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

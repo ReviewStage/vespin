@@ -41,6 +41,8 @@ const SET_HANDED = [
 
 export const CHECKOUT_IDENTITY_SCRIPT = ["set -e", ...OWN_CONFIG, ...SET_HANDED].join("\n");
 
+export const SANDBOX_IDENTITY_SCRIPT = ["set -e", "own=--global", ...SET_HANDED].join("\n");
+
 export const CHECKOUT_IDENTITY_KEPT_SCRIPT = [
   "set -e",
   ...OWN_CONFIG,

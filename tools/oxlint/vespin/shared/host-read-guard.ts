@@ -2,8 +2,6 @@ import { ACT_USE, PORT_ACT_USE } from "../../../../packages/host/src/contract/ki
 import { TYPESCRIPT_SOURCE } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
-export const HOST_READ_GUARD_RULE = "vespin/no-follow-outside-host-read";
-
 const READ_FILES: ReadonlySet<string> = new Set(["packages/panel/src/live-reads.ts"]);
 
 const DOOR_FILE = "packages/panel/src/act-stream.ts";

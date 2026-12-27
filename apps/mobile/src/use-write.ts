@@ -1,10 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import {
-  FAILURE_KIND,
-  refusedAnswer,
-  type WriteFailure,
-  writeFailureReport,
-} from "@repo/features/shown-failure";
+import { FAILURE_KIND, refusedAnswer, writeFailureReport } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS, offlineRefusedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -33,7 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { reportShownFailure } from "./crash-reports.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
-import { type InPlace, saidInPlace } from "./refusal-place.js";
+import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 
 interface WriteSaying<Answer> {
@@ -43,7 +38,7 @@ interface WriteSaying<Answer> {
   readonly subject?: WriteSubject | readonly WriteSubject[] | undefined;
   readonly went?: Buzz | undefined;
   readonly done?: (() => void) | undefined;
-  readonly inPlace?: InPlace | undefined;
+  readonly inPlace?: InPlace<Answer> | undefined;
 }
 
 export type Write = <Answer>(
@@ -60,14 +55,12 @@ export const WRITE_SUBJECT = {
   TASK_PRIORITY: "task-priority",
   TASK_ASSIGNEE: "task-assignee",
   TASK_PIN: "task-pin",
-  REPOSITORY_PIN: "repository-pin",
   AGENT_PIN: "agent-pin",
   AGENT_NAME: "agent-name",
   AGENT_DEFAULT_MACHINE: "agent-default-machine",
   AGENT_READ: "agent-read",
   TASK_READ: "task-read",
   TASK_NAME: "task-name",
-  TASK_REPOSITORY: "task-repository",
   TASK_PARENT: "task-parent",
   TASK_SECTION: "task-section",
   TASK_FOLLOWING: "task-following",
@@ -168,7 +161,7 @@ export function useWrite(): Write {
           if (sent.every(({ subject, count }) => stillNewest(subject, count))) void send();
         };
 
-        const failed = (words: string, failure: WriteFailure, retry: boolean): false => {
+        const failed = (words: string, failure: InPlaceFailure<Answer>, retry: boolean): false => {
           if (sessionGeneration !== startedGeneration) return false;
           buzz(BUZZ.ERROR);
           reportShownFailure(
@@ -181,12 +174,12 @@ export function useWrite(): Write {
 
           if (offline) {
             if (offlineAlert.shouldAlert()) alertFailure({ message: said });
-            saidInPlace(saying.inPlace, said, true);
+            saidInPlace(saying.inPlace, said, true, failure);
 
             return false;
           }
 
-          if (saidInPlace(saying.inPlace, said, false)) return false;
+          if (saidInPlace(saying.inPlace, said, false, failure)) return false;
 
           alertFailure({ message: words, retry: retry ? again : undefined });
 
@@ -210,7 +203,7 @@ export function useWrite(): Write {
               : saying.retry === true;
 
             if (words !== undefined) {
-              return failed(words, refusedAnswer(answer), retry);
+              return failed(words, { ...refusedAnswer(answer), answer }, retry);
             }
 
             if (sessionGeneration !== startedGeneration) return false;

@@ -4,7 +4,6 @@ import {
   waitedTurnOf,
 } from "@repo/database/models/turn-state";
 import { Clock, Effect, Option } from "effect";
-import { TURN_STATUS } from "../../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -26,11 +25,7 @@ const resumedAtReset = (turnId: string) =>
 
     const relaunches = Option.isSome(yield* Effect.serviceOption(NativeAgentSessions));
 
-    const released = yield* releaseWaitedTurn(
-      turnId,
-      new Date(now),
-      relaunches ? [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING] : [TURN_STATUS.QUEUED],
-    );
+    const released = yield* releaseWaitedTurn(turnId, new Date(now), relaunches);
 
     if (Option.isNone(released)) return DUE_CHECK_SETTLED;
     yield* handWaitedTurnsOn([released.value]);

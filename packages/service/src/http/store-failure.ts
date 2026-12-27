@@ -1,4 +1,4 @@
-import type { StoreFailure } from "@repo/database/core/query";
+import { MessagesUnreadable, type StoreFailure } from "@repo/database/core/query";
 import { failureCode, failureDetail, failureKind } from "@repo/runtime/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { BlobStoreFailure, logBlobStoreFailure } from "../storage/blob-store.js";
@@ -9,7 +9,8 @@ function isStoreFailure<Failure>(failure: Failure): failure is Failure & StoreFa
   return (
     Predicate.isTagged(failure, "SqlError") ||
     Predicate.isTagged(failure, "EffectDrizzleQueryError") ||
-    Schema.isSchemaError(failure)
+    Schema.isSchemaError(failure) ||
+    failure instanceof MessagesUnreadable
   );
 }
 
@@ -26,6 +27,10 @@ export function logStoreFailureAmong<Failure>(failure: Failure): Effect.Effect<v
 }
 
 export function storeFailureWords(failure: StoreFailure): string {
+  if (failure instanceof MessagesUnreadable) {
+    return `${failureKind(failure)} (${failure.refusal} at message ${failure.seq} of conversation ${failure.conversationId})`;
+  }
+
   const detail = Option.match(failureDetail(failure), {
     onNone: () => "",
     onSome: (said) => ` (${said})`,

@@ -6,68 +6,21 @@ import {
   installPanelSpanRecorder,
   notePlaceAsked,
   notePlaceDrawn,
+  notePlacePage,
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
   type PanelSpan,
+  PRESS_PAGE,
+  PRESS_PAGE_ATTRIBUTE,
 } from "./panel-spans.js";
+import { fakeEventTiming, paintTimed, pressRow } from "./testing/row-press-timing.js";
 
-const NEXT_PAINT_MS = 24;
 const PRESSED_AGO_MS = 200;
 
-const heard: ((list: PerformanceObserverEntryList) => void)[] = [];
-
-class EventTimingObserver {
-  static readonly supportedEntryTypes = ["event"];
-
-  constructor(callback: (list: PerformanceObserverEntryList) => void) {
-    heard.push(callback);
-  }
-
-  observe(): void {}
-
-  disconnect(): void {}
-}
-
-const realObserver = Object.getOwnPropertyDescriptor(globalThis, "PerformanceObserver");
-
 afterEach(() => {
-  if (realObserver === undefined) Reflect.deleteProperty(globalThis, "PerformanceObserver");
-  else Object.defineProperty(globalThis, "PerformanceObserver", realObserver);
-  heard.length = 0;
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
-
-function pressRow(startTime: number): void {
-  const row = document.body.appendChild(document.createElement("div"));
-  row.className = "ui-list-row-main";
-  const press = new MouseEvent("click", { bubbles: true });
-  Object.defineProperty(press, "timeStamp", { value: startTime });
-  row.dispatchEvent(press);
-}
-
-function paintTimed(timed: Pick<PerformanceEventTiming, "startTime" | "processingEnd">): void {
-  const entry: PerformanceEventTiming = {
-    name: "click",
-    entryType: "event",
-    startTime: timed.startTime,
-    processingStart: timed.startTime,
-    processingEnd: timed.processingEnd,
-    duration: NEXT_PAINT_MS,
-    cancelable: true,
-    interactionId: 1,
-    target: null,
-    toJSON: () => ({}),
-  };
-
-  const list: PerformanceObserverEntryList = {
-    getEntries: () => [entry],
-    getEntriesByName: () => [entry],
-    getEntriesByType: () => [entry],
-  };
-
-  for (const callback of heard) callback(list);
-}
 
 function nextTask(): Promise<void> {
   return new Promise((resolve) => {
@@ -83,10 +36,7 @@ function nextTask(): Promise<void> {
 }
 
 function observeFrames(): void {
-  Object.defineProperty(globalThis, "PerformanceObserver", {
-    configurable: true,
-    value: EventTimingObserver,
-  });
+  fakeEventTiming();
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
     frame(performance.now());
 
@@ -160,4 +110,38 @@ test("A press still ends at its page's paint when later navigations pass the rec
   const [span] = spans;
   assert.ok(span !== undefined);
   assert.ok((span.attributes()[PANEL_SPAN_ATTRIBUTE.PRESS_PAGE_WAIT] ?? 0) > 0);
+});
+
+test("A press made while an earlier press builds its page says what its own page was", async () => {
+  observeFrames();
+  let now = 1_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+
+  const built = { startTime: 1_000, processingEnd: 1_100 };
+  const queued = { startTime: 1_050, processingStart: 1_101, processingEnd: 1_110 };
+
+  pressRow(built.startTime);
+  notePlaceAsked();
+  now = 1_090;
+  notePlacePage(PRESS_PAGE.COLD);
+  notePlaceDrawn();
+
+  now = 1_102;
+  pressRow(queued.startTime);
+  notePlaceAsked();
+  now = 1_105;
+  notePlacePage(PRESS_PAGE.HELD);
+  notePlaceDrawn();
+
+  paintTimed(built);
+  paintTimed(queued);
+  await settled(spans);
+  uninstall();
+
+  assert.deepEqual(
+    spans.map((span) => span.attributes()[PRESS_PAGE_ATTRIBUTE]),
+    [PRESS_PAGE.COLD, PRESS_PAGE.HELD],
+  );
 });

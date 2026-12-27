@@ -1,5 +1,4 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import {
@@ -55,6 +54,7 @@ import { useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import type { AgentUsageRead } from "./agent-context.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { useDeckSent } from "./deck-sent.js";
 import { HeldReplies } from "./held-reply.js";
@@ -109,25 +109,36 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
+export function asksWithRead(
+  held: ReadonlyMap<string, InboxItem>,
+  read: ReadonlyMap<string, InboxItem> | undefined,
+  sentOn: TaskInboxControl["sentOn"],
+): ReadonlyMap<string, InboxItem> {
+  const newer = [...(read ?? [])].filter(([message, item]) => {
+    const standing = held.get(message);
+
+    return standing === undefined || standing.revision < item.revision;
+  });
+
+  return newer.length === 0
+    ? held
+    : new Map([...held, ...newer.map(([message, item]) => [message, sentOn(item)] as const)]);
+}
+
 export function withThreadAsks(
   asks: ManagerAsks | undefined,
   thread: readonly InboxItem[] | undefined,
   managerId: string,
 ): ManagerAsks | undefined {
   if (asks === undefined || thread === undefined || thread.length === 0) return asks;
-  const byMessage = new Map(asks.byMessage);
 
-  let moved = false;
+  const byMessage = asksWithRead(
+    asks.byMessage,
+    chatAsksByMessage(thread, managerId),
+    asks.inbox.sentOn,
+  );
 
-  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
-    const held = byMessage.get(message);
-
-    if (held !== undefined && held.revision >= item.revision) continue;
-    byMessage.set(message, item);
-    moved = true;
-  }
-
-  return moved ? { ...asks, byMessage } : asks;
+  return byMessage === asks.byMessage ? asks : { ...asks, byMessage };
 }
 
 const NO_IDS: readonly string[] = [];
@@ -324,6 +335,7 @@ export function ItemReplyBox({
   keywords,
   replyScope,
   takesFocus,
+  read,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -335,6 +347,7 @@ export function ItemReplyBox({
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   takesFocus?: boolean | undefined;
+  read?: AgentUsageRead | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -388,6 +401,7 @@ export function ItemReplyBox({
         keywords={keywords}
         replyScope={replyScope}
         takesFocus={takesFocus}
+        read={read}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       />
     </div>
@@ -484,7 +498,6 @@ export type ThreadSender = (
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
   showLinked?: true,
-  clearsDraft?: ComposerDraftClear,
   settled?: (taken: boolean) => void,
 ) => void;
 
@@ -496,6 +509,7 @@ function AskBox({
   replyScope,
   inThread,
   takesFocus,
+  read,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -504,6 +518,7 @@ function AskBox({
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
   takesFocus?: boolean | undefined;
+  read: AgentUsageRead;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -526,7 +541,7 @@ function AskBox({
         }
 
         const place = asked.placeOf(on);
-        const clearsDraft = writer.sent(place, (was) => ({ ...was, text: "", attachments: [] }));
+        writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
         inThread(
           message.text,
           message.attachments,
@@ -537,7 +552,6 @@ function AskBox({
               attachments: [...went.attachments, ...was.attachments],
             })),
           showLinked,
-          clearsDraft,
           settled,
         );
       },
@@ -547,7 +561,6 @@ function AskBox({
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
-      <HeldReplies inbox={inbox} item={item} readerId={readerId} />
       <ItemReplyBox
         inbox={inbox}
         agents={agents}
@@ -559,9 +572,24 @@ function AskBox({
         keywords={agents.keywords}
         replyScope={replyScope}
         takesFocus={takesFocus}
+        read={read}
       />
     </InboxPictures>
   );
+}
+
+export function ThreadHeldReplies({ messages }: { messages: readonly string[] }): ReactNode {
+  const asks = useContext(ManagerAsksContext);
+
+  return messages.map((id) => {
+    const item = asks?.byMessage.get(id);
+
+    return asks === undefined || item === undefined ? null : (
+      <InboxPictures key={id} itemId={item.id} control={asks.inbox.images}>
+        <HeldReplies inbox={asks.inbox} item={item} readerId={asks.readerId} />
+      </InboxPictures>
+    );
+  });
 }
 
 export function ChatThreadBox({
@@ -573,6 +601,7 @@ export function ChatThreadBox({
   inThread,
   askAt,
   takesFocus,
+  read,
 }: {
   messages: readonly string[];
   shown: boolean;
@@ -582,6 +611,7 @@ export function ChatThreadBox({
   inThread: ThreadSender;
   askAt?: HTMLElement | null | undefined;
   takesFocus?: boolean | undefined;
+  read: AgentUsageRead;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -614,6 +644,7 @@ export function ChatThreadBox({
             replyScope={replyScope}
             inThread={inThread}
             takesFocus={takesFocus}
+            read={read}
           />
         </MovingBox>
       )}

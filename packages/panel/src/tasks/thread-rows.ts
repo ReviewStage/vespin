@@ -25,10 +25,8 @@ import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { poolRowsRetryMutation, poolThreadRetryMutation } from "../live-reads.js";
-import { usePoolRows, usePoolThreadRows } from "../pool-rows.js";
+import { usePoolRowsRead, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
@@ -222,7 +220,7 @@ interface RowsOlderRead {
   readonly isPending: boolean;
   readonly isError: boolean;
   readonly variables: unknown;
-  readonly data: OlderAnswer | undefined;
+  readonly data: { readonly more: boolean } | undefined;
 }
 
 interface RowsRead {
@@ -231,14 +229,6 @@ interface RowsRead {
   readonly retry: () => void;
   readonly readOlder: (answered: (more: boolean) => void) => void;
   readonly olderRead: RowsOlderRead;
-}
-
-type OlderAnswer =
-  | ActResult<typeof ACT_KIND.POOL_ROWS_OLDER>
-  | ActResult<typeof ACT_KIND.POOL_THREAD_OLDER>;
-
-function moreOf(answer: OlderAnswer | undefined): boolean | undefined {
-  return answer !== undefined && "more" in answer ? answer.more : undefined;
 }
 
 function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
@@ -264,7 +254,7 @@ function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
     [held, readOlder],
   );
 
-  const landed = moreOf(olderRead.data);
+  const landed = olderRead.data?.more;
 
   return {
     chat,
@@ -284,21 +274,16 @@ export function useThreadRows<Ask extends OlderAsk>(
   index: MessagesIndex,
   value: string | undefined,
 ): ThreadRows<Ask> {
-  const window = usePoolRows(POOL_KIND.MESSAGE, index, value);
-  const { mutate: reread } = useMutation(poolRowsRetryMutation());
+  const { window, retry } = usePoolRowsRead(POOL_KIND.MESSAGE, index, value);
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
   const { mutate: readEarlier } = olderRead;
-
-  const retry = useCallback(() => {
-    if (value !== undefined) reread({ kind: POOL_KIND.MESSAGE, index, value });
-  }, [reread, index, value]);
 
   const readOlder = useCallback(
     (answered: (more: boolean) => void) => {
       if (value === undefined) return;
       readEarlier(
         { kind: POOL_KIND.MESSAGE, index, value },
-        { onSuccess: (answer) => answered(moreOf(answer) ?? true) },
+        { onSuccess: (answer) => answered(answer.more) },
       );
     },
     [readEarlier, index, value],
@@ -311,19 +296,14 @@ export function usePoolThread<Ask extends OlderAsk>(
   agentId: string,
   root: string | undefined,
 ): ThreadRows<Ask> {
-  const window = usePoolThreadRows(agentId, root);
-  const { mutate: reread } = useMutation(poolThreadRetryMutation());
+  const { window, retry } = usePoolThreadRows(agentId, root);
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_THREAD_OLDER));
   const { mutate: readEarlier } = olderRead;
-
-  const retry = useCallback(() => {
-    if (root !== undefined) reread({ agentId, root });
-  }, [reread, agentId, root]);
 
   const readOlder = useCallback(
     (answered: (more: boolean) => void) => {
       if (root === undefined) return;
-      readEarlier({ agentId, root }, { onSuccess: (answer) => answered(moreOf(answer) ?? true) });
+      readEarlier({ agentId, root }, { onSuccess: (answer) => answered(answer.more) });
     },
     [readEarlier, agentId, root],
   );

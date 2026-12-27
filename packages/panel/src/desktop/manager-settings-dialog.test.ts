@@ -1,17 +1,30 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_ENVIRONMENT_FAILURE,
   type AgentEnvironmentAnswerView,
 } from "@repo/features/agent-environment-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
+  AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentPage,
   type AgentSummary,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import {
+  INTEGRATION_PROVIDER,
+  INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_STATUS,
+  type IntegrationProvider,
+  type IntegrationStatus,
+} from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_MEMBER_FAILURE } from "@repo/features/manager-members-view";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
@@ -20,7 +33,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
-import { act, createElement } from "react";
+import { act, type ComponentProps, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
@@ -28,17 +41,15 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testi
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
+import { ToastHost } from "../toast-host.js";
 import { ManagerSettingsBody } from "./manager-settings-body.js";
-import { useManagerSettingsDialog } from "./manager-settings-dialog.js";
+import {
+  type ManagerSettingsSubject,
+  useManagerSettingsDialog,
+} from "./manager-settings-dialog.js";
 import type { ManagerSettingsPage } from "./manager-settings-page.js";
 import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { prefetchManagerSettings } from "./pages-on-demand.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MANAGER: AgentSummary = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
@@ -52,7 +63,7 @@ const MANAGER: AgentSummary = {
   kind: AGENT_KIND.MANAGER,
 };
 
-const ACTS = { renamable: false, archive: undefined, archiving: false, deletion: undefined };
+const ACTS = { archive: undefined, archiving: false, deletion: undefined };
 
 const AGENTS = agentsControl();
 
@@ -70,8 +81,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Settings() {
-  const settings = useManagerSettingsDialog(MANAGER, AGENTS, ACTS, true);
+function Settings({ agent = MANAGER }: { agent?: AgentSummary }) {
+  const settings = useManagerSettingsDialog(agent, AGENTS, ACTS, true);
   ask = settings.ask;
 
   return settings.dialog;
@@ -120,6 +131,26 @@ function settingsPage(instructions: string): ManagerSettingsPage {
   };
 }
 
+function drawBody(shown: Partial<ComponentProps<typeof ManagerSettingsBody>>): void {
+  root ??= createRoot(document.body.appendChild(document.createElement("div")));
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(ManagerSettingsBody, {
+          agent: MANAGER,
+          agents: AGENTS,
+          acts: ACTS,
+          section: MANAGER_SETTINGS_SECTION.GENERAL,
+          onClose: () => undefined,
+          page: settingsPage("Follow the release checklist."),
+          ...shown,
+        }),
+      ),
+    ),
+  );
+}
+
 function instructionsField(): HTMLTextAreaElement {
   const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Instructions"]');
 
@@ -147,22 +178,7 @@ const SAVED_AGENT: AgentActAnswer = { agent: MANAGER };
 
 test("Manager instructions hide Save and Cancel at rest and discard edits on Cancel", () => {
   const onInstructions = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(ManagerSettingsBody, {
-          agent: MANAGER,
-          agents: { ...AGENTS, onInstructions },
-          acts: ACTS,
-          section: MANAGER_SETTINGS_SECTION.GENERAL,
-          onClose: () => undefined,
-          page: settingsPage("Follow the release checklist."),
-        }),
-      ),
-    ),
-  );
+  drawBody({ agents: { ...AGENTS, onInstructions } });
 
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
@@ -190,6 +206,23 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(buttonNamed("Save")).toBeUndefined();
 });
 
+test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {
+  fakeActs({ act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }) });
+
+  const draw = (agent: ManagerSettingsSubject) =>
+    act(async () =>
+      drawBody({
+        agent,
+        page: { ...settingsPage(""), agent: { ...MANAGER_PAGE, isPrivate: true } },
+      }),
+    );
+
+  await draw(MANAGER);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Slack app"));
+  await draw({ ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Slack app"));
+});
+
 test("Manager instructions commit edits on Save, disable while pending, and hide actions on success", async () => {
   let resolveSave: ((answer: AgentActAnswer) => void) | undefined;
 
@@ -200,22 +233,7 @@ test("Manager instructions commit edits on Save, disable while pending, and hide
       }),
   );
 
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(ManagerSettingsBody, {
-          agent: MANAGER,
-          agents: { ...AGENTS, onInstructions },
-          acts: ACTS,
-          section: MANAGER_SETTINGS_SECTION.GENERAL,
-          onClose: () => undefined,
-          page: settingsPage("Follow the release checklist."),
-        }),
-      ),
-    ),
-  );
+  drawBody({ agents: { ...AGENTS, onInstructions } });
 
   typeInstructions("  Verify all tests before merging.  ");
   act(() => {
@@ -239,29 +257,16 @@ test("Manager instructions commit edits on Save, disable while pending, and hide
 
 test("Manager instructions that could not be read say so in General and read again on Try again", () => {
   const retry = vi.fn();
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(ManagerSettingsBody, {
-          agent: MANAGER,
-          agents: AGENTS,
-          acts: ACTS,
-          section: MANAGER_SETTINGS_SECTION.GENERAL,
-          onClose: () => undefined,
-          page: {
-            agent: undefined,
-            kept: false,
-            confirmFailed: false,
-            failed: true,
-            cause: undefined,
-            retry,
-          },
-        }),
-      ),
-    ),
-  );
+  drawBody({
+    page: {
+      agent: undefined,
+      kept: false,
+      confirmFailed: false,
+      failed: true,
+      cause: undefined,
+      retry,
+    },
+  });
 
   expect(document.body.textContent).toContain("Couldn't load the instructions.");
 
@@ -312,6 +317,7 @@ async function openSettings(
   answer: (request: AnyAct) => Promise<FakeActAnswer>,
   workspaces: readonly Workspace[] = [TEAM],
   patch: Parameters<typeof handState>[1] = {},
+  agent: AgentSummary = MANAGER,
 ): Promise<void> {
   fakeActs({ act: answer });
   handState(
@@ -322,7 +328,13 @@ async function openSettings(
     },
   );
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await act(async () => root?.render(withQueryClient(createElement(Settings))));
+  await act(async () =>
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(Settings, { agent }), createElement(ToastHost)),
+      ),
+    ),
+  );
   await act(async () => ask?.());
 }
 
@@ -341,6 +353,20 @@ async function type(selector: string, next: string): Promise<void> {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+test("a public Manager's settings offer Sharing and Connections, a Chief of Staff's neither", async () => {
+  const answer = answersFor(false, () => ({ variables: [] }));
+  await openSettings(answer);
+  expect(buttonNamed("Sharing")).toBeDefined();
+  expect(buttonNamed("Connections")).toBeDefined();
+  act(() => root?.unmount());
+
+  await openSettings(answer, [TEAM], {}, { ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
+  expect(buttonNamed("Automations")).toBeDefined();
+  expect(buttonNamed("Sharing")).toBeUndefined();
+  expect(buttonNamed("Connections")).toBeUndefined();
+  expect(buttonNamed("Cloud environment")).toBeUndefined();
+});
 
 test("a private Manager's settings keep a secret whose save is refused in its dialog and list it once it is saved", async () => {
   let refusing = true;
@@ -381,13 +407,6 @@ test("a private Manager's variables are listed while its workspace is missing fr
   await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
 });
 
-test("a Manager that is not private has no Cloud environment in its settings", async () => {
-  await openSettings(answersFor(false, () => ({ variables: [] })));
-
-  await vi.waitFor(() => expect(buttonNamed("Memory")).toBeDefined());
-  expect(buttonNamed("Cloud environment")).toBeUndefined();
-});
-
 const READER: WorkspaceMember = {
   userId: "user-ada",
   name: "Ada Reyes",
@@ -406,7 +425,7 @@ function rowMenu(): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[aria-label="${READER.name} actions"]`);
 }
 
-test("an owner leaving a private Manager is told who takes it over and pays before anything is sent", async () => {
+test("an owner leaving a private Manager is told who takes it over before anything is sent", async () => {
   const removed: string[] = [];
   const shared = answersFor(true, () => ({ variables: [] }));
 
@@ -420,6 +439,7 @@ test("an owner leaving a private Manager is told who takes it over and pays befo
             { userId: READER.userId, owner: true },
             { userId: HEIR.userId, owner: false },
           ],
+          taskCount: 0,
         },
       });
     }
@@ -429,7 +449,7 @@ test("an owner leaving a private Manager is told who takes it over and pays befo
 
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
-        value: { agentId: MANAGER.id, members: [] },
+        value: { agentId: MANAGER.id, members: [], taskCount: 0 },
       });
     }
 
@@ -440,22 +460,18 @@ test("an owner leaving a private Manager is told who takes it over and pays befo
     account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
   });
-  await press("Members");
+  await press("Sharing");
   await vi.waitFor(() => expect(rowMenu()).not.toBeNull());
   await act(async () => rowMenu()?.click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((item) => item.textContent?.trim() === "Leave")
-      ?.click(),
-  );
+  await act(async () => menuItem("Remove access")?.click());
 
   await vi.waitFor(() =>
-    expect(document.body.textContent).toContain(`${HEIR.name} becomes the owner and pays for it.`),
+    expect(document.body.textContent).toContain(`${HEIR.name} becomes the owner, and`),
   );
   expect(removed).toEqual([]);
 });
 
-test("a private Manager's Members say so when whether its agents may use the reader's machines can't be read", async () => {
+test("a Manager's Sharing says so when whether its agents may use the reader's machines can't be read", async () => {
   const shared = answersFor(true, () => ({ variables: [] }));
 
   await openSettings(
@@ -463,17 +479,307 @@ test("a private Manager's Members say so when whether its agents may use the rea
       request.kind === ACT_KIND.AGENTS_MEMBERS
         ? Promise.resolve({
             status: FAKE_ANSWER.DONE,
-            value: { agentId: MANAGER.id, members: [{ userId: READER.userId, owner: true }] },
+            value: {
+              agentId: MANAGER.id,
+              members: [{ userId: READER.userId, owner: true }],
+              taskCount: 0,
+            },
           })
         : shared(request),
     [TEAM],
     { [LIVE_READ.AGENT_FOLLOWERS]: { [TEAM.id]: { [MANAGER.id]: { failed: true } } } },
   );
-  await press("Members");
+  await press("Sharing");
 
   await vi.waitFor(() =>
     expect(document.body.textContent).toContain(
       "Couldn't load whether agents here may use your machines.",
     ),
   );
+});
+
+function menuItem(name: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent?.trim() === name,
+  );
+}
+
+test("removing Everyone makes a Manager private at once, and says why where it is refused", async () => {
+  const made: string[] = [];
+  const shared = answersFor(false, () => ({ variables: [] }));
+
+  const answer = (request: AnyAct): Promise<FakeActAnswer> => {
+    if (request.kind === ACT_KIND.AGENTS_MEMBERS) {
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: {
+          agentId: MANAGER.id,
+          members: [{ userId: HEIR.userId, owner: true }],
+          taskCount: 0,
+        },
+      });
+    }
+
+    if (request.kind !== ACT_KIND.AGENTS_MAKE_PRIVATE) return shared(request);
+    made.push(request.payload.agentId);
+
+    return Promise.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { failure: MANAGER_MEMBER_FAILURE.NOT_PERMITTED },
+    });
+  };
+
+  await openSettings(answer, [TEAM], {
+    account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
+    [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+  });
+  await press("Sharing");
+  const everyone = `[aria-label="Everyone at ${TEAM.name} actions"]`;
+  await vi.waitFor(() => expect(document.querySelector(everyone)).not.toBeNull());
+  await act(async () => document.querySelector<HTMLElement>(everyone)?.click());
+  await act(async () => menuItem("Remove access")?.click());
+  await vi.waitFor(() => expect(document.body.textContent).toContain("left the workspace"));
+  expect(made).toEqual([MANAGER.id]);
+});
+
+function connectionSwitch(name: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`);
+}
+
+function connectionsAnswer(
+  ownerId: string,
+  sent: (readonly string[])[],
+  saved: Promise<void> = Promise.resolve(),
+  allowedFirst: readonly string[] = ["github"],
+) {
+  const shared = answersFor(true, () => ({ variables: [] }));
+  let allowedServers = allowedFirst;
+
+  return (request: AnyAct): Promise<FakeActAnswer> => {
+    switch (request.kind) {
+      case ACT_KIND.AGENTS_MEMBERS:
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: {
+            agentId: MANAGER.id,
+            members: [
+              { userId: ownerId, owner: true },
+              { userId: ownerId === READER.userId ? HEIR.userId : READER.userId, owner: false },
+            ],
+            taskCount: 0,
+          },
+        });
+      case ACT_KIND.AGENTS_ALLOW_SERVERS:
+        sent.push(request.payload.allowedServers);
+
+        return saved.then(() => {
+          allowedServers = request.payload.allowedServers;
+
+          return { status: FAKE_ANSWER.DONE, value: { allowedServers } };
+        });
+      case ACT_KIND.AGENTS_ALLOWED_SERVERS:
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { allowedServers } });
+      case ACT_KIND.CUSTOM_MCP_SERVERS_READ:
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { servers: [] } });
+      default:
+        return shared(request);
+    }
+  };
+}
+
+const CONNECTED: ReadonlySet<IntegrationProvider> = new Set([
+  INTEGRATION_PROVIDER.GITHUB,
+  INTEGRATION_PROVIDER.LINEAR,
+  INTEGRATION_PROVIDER.GMAIL,
+]);
+
+// SAFETY: every provider is listed.
+const STANDINGS = Object.fromEntries(
+  INTEGRATION_PROVIDER_LIST.map((provider) => [
+    provider,
+    CONNECTED.has(provider) ? INTEGRATION_STATUS.CONNECTED : INTEGRATION_STATUS.DISCONNECTED,
+  ]),
+) as Record<IntegrationProvider, IntegrationStatus>;
+
+const CONNECTIONS_STATE: Parameters<typeof handState>[1] = {
+  account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
+  [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+  [LIVE_READ.INTEGRATIONS]: { [TEAM.id]: { rows: { integrations: STANDINGS } } },
+};
+
+test("a private Manager's owner turning on a second connection while the first is saving keeps both", async () => {
+  const sent: (readonly string[])[] = [];
+  const saved = Promise.withResolvers<void>();
+  const answer = connectionsAnswer(READER.userId, sent, saved.promise);
+  const on = (name: string) => connectionSwitch(name)?.getAttribute("aria-checked");
+  await openSettings(answer, [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(on("Linear")).toBe("false"));
+
+  await act(async () => connectionSwitch("Linear")?.click());
+  await vi.waitFor(() => expect(on("Linear")).toBe("true"));
+  await act(async () => connectionSwitch("Gmail")?.click());
+  await vi.waitFor(() => expect(on("Gmail")).toBe("true"));
+
+  const shown = new Set<string>();
+  const watch = new MutationObserver(() => shown.add(`${on("Linear")} ${on("Gmail")}`));
+  watch.observe(document.body, { attributes: true, childList: true, subtree: true });
+  await act(async () => saved.resolve());
+
+  await vi.waitFor(() => expect(sent.at(-1)).toEqual(["github", "linear", "gmail"]));
+  await vi.waitFor(() => expect([...shown]).toContain("true true"));
+  watch.disconnect();
+  expect([...shown]).toEqual(["true true"]);
+});
+
+test("a connection whose save is refused stays off when the next one is saved", async () => {
+  const sent: (readonly string[])[] = [];
+  const refused = Promise.withResolvers<FakeActAnswer>();
+  const saving = connectionsAnswer(READER.userId, sent);
+  let first = true;
+
+  const answer = (request: AnyAct): Promise<FakeActAnswer> => {
+    if (request.kind !== ACT_KIND.AGENTS_ALLOW_SERVERS || !first) return saving(request);
+    first = false;
+
+    return refused.promise;
+  };
+
+  await openSettings(answer, [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(connectionSwitch("Linear")).not.toBeNull());
+  await act(async () => connectionSwitch("Linear")?.click());
+  await act(async () => connectionSwitch("Gmail")?.click());
+  await act(async () =>
+    refused.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { failure: MANAGER_MEMBER_FAILURE.UNANSWERED },
+    }),
+  );
+
+  await vi.waitFor(() => expect(sent).toEqual([["github", "gmail"]]));
+  await vi.waitFor(() =>
+    expect(connectionSwitch("Linear")?.getAttribute("aria-checked")).toBe("false"),
+  );
+});
+
+test("a private Manager's owner can turn off a connection they have since disconnected", async () => {
+  const sent: (readonly string[])[] = [];
+  const answer = connectionsAnswer(READER.userId, sent, undefined, ["github", "notion"]);
+  await openSettings(answer, [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(connectionSwitch("Notion")).not.toBeNull());
+
+  await act(async () => connectionSwitch("Notion")?.click());
+  await vi.waitFor(() => expect(sent).toEqual([["github"]]));
+});
+
+test("a member who does not own a private Manager sees only its connections and can't change them", async () => {
+  const sent: (readonly string[])[] = [];
+  await openSettings(connectionsAnswer(HEIR.userId, sent), [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(connectionSwitch("GitHub")).not.toBeNull());
+  expect(connectionSwitch("Linear")).toBeNull();
+  expect(document.body.textContent).toContain(`${HEIR.name}’s connections`);
+
+  await act(async () => connectionSwitch("GitHub")?.click());
+  expect(sent).toEqual([]);
+});
+
+test("a Manager's usage names whose plans and keys it counts against: yours, its owner's by first name, or the workspace's", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const usageOf = (change: Partial<AgentSummary>) => {
+    act(() =>
+      root?.render(
+        withQueryClient(
+          createElement(ManagerSettingsBody, {
+            agent: { ...MANAGER, ...change },
+            agents: { ...AGENTS, me: "user-dana" },
+            acts: ACTS,
+            section: MANAGER_SETTINGS_SECTION.GENERAL,
+            onClose: () => undefined,
+            page: { ...settingsPage(""), agent: { ...MANAGER_PAGE, ...change } },
+          }),
+        ),
+      ),
+    );
+
+    const bar = document.querySelector('[aria-label="Usage"]');
+    const options = [...(bar?.querySelectorAll('[role="radio"]') ?? [])];
+
+    return {
+      options: options.map((option) => option.textContent),
+      chosen: options.find((option) => option.getAttribute("aria-checked") === "true")?.textContent,
+      line: /(?:Counts against|Uses workspace)[^.]*\./u.exec(document.body.textContent ?? "")?.[0],
+    };
+  };
+
+  const dana = { userId: "user-dana", name: "Dana Reyes" };
+  const avery = { userId: "user-avery", name: "Avery Quinn" };
+
+  expect(usageOf({ startedBy: dana })).toEqual({
+    options: ["You", "Workspace"],
+    chosen: "You",
+    line: "Counts against your plans and keys.",
+  });
+  expect(usageOf({ startedBy: avery })).toEqual({
+    options: ["Avery", "Workspace"],
+    chosen: "Avery",
+    line: "Counts against Avery's plans and keys.",
+  });
+  expect(usageOf({ startedBy: { ...avery, name: " " } })).toEqual({
+    options: ["Owner", "Workspace"],
+    chosen: "Owner",
+    line: "Counts against the owner's plans and keys.",
+  });
+  expect(
+    usageOf({ startedBy: avery, credentialSource: AGENT_CREDENTIAL_SOURCE.WORKSPACE }),
+  ).toEqual({
+    options: ["Avery", "Workspace"],
+    chosen: "Workspace",
+    line: "Uses workspace API keys in Settings › Agents.",
+  });
+});
+
+function permissionsField(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[role="combobox"][aria-label="Permissions"]');
+}
+
+async function permissionOptions(): Promise<HTMLElement[]> {
+  await act(async () => permissionsField()?.click());
+
+  return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+}
+
+test("a Manager's settings change its permission mode among those its harness takes, and say so when refused", async () => {
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  const onPermissionMode = vi.fn(
+    (): Promise<AgentActAnswer> => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+  );
+
+  const draw = (change: Partial<AgentSummary>) =>
+    drawBody({ agent: { ...MANAGER, ...change }, agents: { ...AGENTS, onPermissionMode } });
+
+  draw({ runtime: AGENT_RUNTIME.CLAUDE_CODE });
+  expect(permissionsField()?.textContent).toContain("Full access");
+
+  const options = await permissionOptions();
+  expect(options).toHaveLength(3);
+  await act(async () =>
+    options.find((option) => option.textContent?.includes("Ask for approval"))?.click(),
+  );
+
+  expect(onPermissionMode).toHaveBeenCalledWith(MANAGER.id, AGENT_PERMISSION_MODE.ASK);
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("The permission mode could not be changed."),
+  );
+
+  draw({ runtime: AGENT_RUNTIME.CURSOR, permissionMode: AGENT_PERMISSION_MODE.AUTO });
+  expect(permissionsField()?.textContent).toContain("Approve for me");
+  expect(await permissionOptions()).toHaveLength(2);
+
+  draw({});
+  expect(permissionsField()).toBeNull();
 });

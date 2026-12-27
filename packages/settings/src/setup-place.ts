@@ -19,7 +19,11 @@ const setupPlaceSchema = Schema.Struct({
 
 export type SetupPlace = typeof setupPlaceSchema.Type;
 
-const setupPlaceJson = Schema.fromJsonString(setupPlaceSchema);
+export const setupPlaceJson = Schema.fromJsonString(setupPlaceSchema);
+
+export const setupPlacesJson = Schema.fromJsonString(
+  Schema.Record(Schema.String, setupPlaceSchema),
+);
 
 const decodePlace = Schema.decodeUnknownOption(setupPlaceJson);
 
@@ -27,10 +31,6 @@ const encodePlace = Schema.encodeSync(setupPlaceJson);
 
 export function setupPlaceFrom(value: UnparsedWireValue): SetupPlace | undefined {
   return Option.getOrUndefined(decodePlace(value));
-}
-
-export function isSetupPlaceJson(value: UnparsedWireValue): value is string {
-  return setupPlaceFrom(value) !== undefined;
 }
 
 export function setupPlaceStored(place: SetupPlace): string {

@@ -43,7 +43,6 @@ import {
   agentViewersProcedures,
 } from "../agents/agent-viewers-procedures.js";
 import { type AgentsProcedureSeams, agentsProcedures } from "../agents/agents-procedures.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import {
   type DeviceAgentsProcedureSeams,
   deviceAgentsProcedures,
@@ -64,10 +63,6 @@ import {
   type PullRequestChaptersProcedureSeams,
   pullRequestChaptersProcedures,
 } from "../chapters/pull-request-chapters-procedures.js";
-import {
-  type ComposerDraftsProcedureSeams,
-  composerDraftsProcedures,
-} from "../composer-drafts/composer-drafts-procedures.js";
 import {
   type CustomMcpProcedureSeams,
   customMcpProcedures,
@@ -218,7 +213,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   AgentFollowersProcedureSeams &
   AgentViewersProcedureSeams &
   TaskSectionsProcedureSeams &
-  ComposerDraftsProcedureSeams &
   LaterProcedureSeams &
   SentProcedureSeams &
   TasksProcedureSeams &
@@ -237,8 +231,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   WorkspacesProcedureSeams;
 
 export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
-  const published = { ...seams, published: instancePublishedCache() };
-
   return hostedRoot.router({
     account: accountProcedures(seams),
     admin: adminProcedures(seams),
@@ -248,9 +240,9 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     managerMembers: managerMembersProcedures(seams),
     agentPages: agentPagesProcedures(seams),
     agentPorts: agentPortsProcedures(seams),
-    agentPullRequests: agentPullRequestProcedures(published),
+    agentPullRequests: agentPullRequestProcedures(seams),
     agentViewers: agentViewersProcedures(seams),
-    agents: agentsProcedures(published),
+    agents: agentsProcedures(seams),
     automations: automationsProcedures(seams),
     billing: billingProcedures(seams),
     customMcpServers: customMcpProcedures(seams),
@@ -274,7 +266,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     mediaComments: mediaCommentsProcedures(seams),
     pageComments: pageCommentsProcedures(seams),
     tasks: tasksProcedures(seams),
-    pullRequestChapters: pullRequestChaptersProcedures(published),
+    pullRequestChapters: pullRequestChaptersProcedures(seams),
     pullRequests: repositoryPullRequestProcedures(seams),
     pushDevices: pushDevicesProcedures(seams),
     repositoryPins: repositoryPinsProcedures(seams),
@@ -285,7 +277,6 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
     taskSections: taskSectionsProcedures(seams),
-    composerDrafts: composerDraftsProcedures(seams),
     later: laterProcedures(seams),
     sent: sentProcedures(seams),
     voice: voiceProcedures(seams),

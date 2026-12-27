@@ -135,7 +135,6 @@ export function useLaterPicker(room: RefObject<HTMLElement | null>): LaterPicker
 
           if (named.kind === PICKED.PAST)
             toast({
-              replayUnmasked: true,
               words: LATER_WORDS.PAST,
               tone: STATUS_TONE.ATTENTION,
             });
@@ -202,7 +201,6 @@ export function useInboxLatering({
     <>
       {menu.drawn === undefined || groups.length === 0 ? null : (
         <ActionMenu
-          replayUnmasked
           label={LATER_WORDS.LATER}
           menu={menu.drawn}
           groups={groups}

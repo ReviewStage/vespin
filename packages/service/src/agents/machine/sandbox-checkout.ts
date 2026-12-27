@@ -1,4 +1,4 @@
-import { AGENT_USER } from "@repo/agent-runner/pins";
+import { AGENT_USER, RUNNER_DIRECTORY, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Duration, Effect, Option, type Tracer } from "effect";
 import { agentUserCommand } from "../agent-user-command.js";
@@ -14,6 +14,8 @@ const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
 const STATE_FOLDER = `${WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
 const STATE_FOLDER_TO_AGENT = `if [ -d ${STATE_FOLDER} ] && [ ! -L ${STATE_FOLDER} ]; then chown ${AGENT_USER} ${STATE_FOLDER}; fi`;
+
+const COPY_FAILURES_CLEARED = `rm -rf ${WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT_FAILED} ${WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.COPIES_FAILED}`;
 
 export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; }; chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
 
@@ -34,6 +36,7 @@ const TO_AGENT = [
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
   STATE_FOLDER_TO_AGENT,
+  COPY_FAILURES_CLEARED,
   SAFE_DIRECTORY_DECLARED,
   ...foldersToAgent(WORKSPACE),
   `if mountpoint -q ${SEED}; then`,
@@ -44,10 +47,14 @@ const TO_AGENT = [
 
 export const WORKSPACE_TO_AGENT: CommandAsk = asRoot(TO_AGENT);
 
-const HOST_NAMED_HANDOVER_BOUND = Duration.seconds(65);
+const RUNNER_DIGESTS_LISTED = `(cd ${RUNNER_DIRECTORY} && sudo -n -u ${AGENT_USER} sha256sum -- ${Object.values(RUNNER_UNIT).join(" ")}) 2>/dev/null || true`;
+
+export const HOST_NAMED_HANDOVER_BOUND = Duration.seconds(65);
+
+export const NEW_BOX_HANDOVER_SCRIPT = [HOST_NAME_RESOLVED_FIRST, ...TO_AGENT].join("\n");
 
 export const HOST_NAMED_WORKSPACE_TO_AGENT: CommandAsk = {
-  ...asRoot([HOST_NAME_RESOLVED_FIRST, ...TO_AGENT]),
+  ...asRoot([HOST_NAME_RESOLVED_FIRST, ...TO_AGENT, RUNNER_DIGESTS_LISTED]),
   within: HOST_NAMED_HANDOVER_BOUND,
 };
 
@@ -55,6 +62,7 @@ export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = asRoot([
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
   STATE_FOLDER_TO_AGENT,
+  COPY_FAILURES_CLEARED,
   SAFE_DIRECTORY_DECLARED,
 ]);
 
@@ -96,15 +104,6 @@ export function repositorySandboxOver(
   run: SandboxRunner,
 ): RepositorySandbox {
   return {
-    run: (ask, parent) =>
-      runUnder(
-        run,
-        Option.fromNullishOr(parent),
-        Effect.map(api.run(place, asAgent(ask)), (ran) => ({
-          exitCode: ran.exitCode,
-          stdout: ran.stdout,
-          stderr: ran.stderr,
-        })),
-      ),
+    run: (ask, parent) => runUnder(run, Option.fromNullishOr(parent), api.run(place, asAgent(ask))),
   };
 }

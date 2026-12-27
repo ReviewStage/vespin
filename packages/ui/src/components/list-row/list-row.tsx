@@ -1,4 +1,3 @@
-import { SELECTION_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import {
   type CSSProperties,
@@ -13,18 +12,16 @@ import {
   type RefObject,
   useCallback,
   useContext,
-  useEffect,
   useId,
   useMemo,
   useRef,
-  useState,
 } from "react";
+import { SELECTED } from "../../action-words.js";
 import { cssCustomProperties } from "../../css.js";
-import { ChevronRightIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
+import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
-import { ReplayWords } from "../../session-replay-marks.js";
-import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
+import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import type { StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
@@ -62,6 +59,7 @@ import {
 } from "../virtual-rows/virtual-rows.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import type { ListRowHint } from "./list-row-hint.js";
+import { type ListRowFold, useRowFold } from "./row-fold.js";
 
 export type { ListRowMenu } from "../row-menu/row-menu.js";
 
@@ -112,7 +110,6 @@ export const LIST_ROW_ACTIONS = {
 export type ListRowActions = (typeof LIST_ROW_ACTIONS)[keyof typeof LIST_ROW_ACTIONS];
 
 export const LIST_ROW_LEAD = {
-  DESCRIPTION: "description",
   INLINE: "inline",
   ABOVE: "above",
 } as const;
@@ -122,18 +119,6 @@ export type ListRowLeadAt = (typeof LIST_ROW_LEAD)[keyof typeof LIST_ROW_LEAD];
 export interface ListRowLead {
   readonly icon: ReactNode;
   readonly label: ReactNode;
-}
-
-export interface ListRowFold {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onOpenAll?: ((open: boolean) => void) | undefined;
-  readonly label: string;
-}
-
-function foldAsked(fold: ListRowFold, open: boolean, every: boolean): void {
-  if (every && fold.onOpenAll !== undefined) fold.onOpenAll(open);
-  else fold.onOpenChange(open);
 }
 
 export interface ListRowShortcut {
@@ -271,13 +256,7 @@ function framed(variant: ListVariant, list: React.JSX.Element): React.JSX.Elemen
 const ROW_CLASS =
   "ui-list-row group/list-row grid min-w-0 grid-cols-list-row items-center ms-list-row-nest font-sans text-foreground [transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast),--ui-list-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit),opacity_var(--ui-duration-quick)_var(--ui-motion-exit)]";
 
-const FOLD_CLASS =
-  "ui-list-row-fold col-[leading] row-1 z-1 grid min-h-control-icon min-w-control-icon cursor-press place-items-center rounded-control border-0 bg-transparent p-0 text-muted-foreground";
-
-const FOLD_KEY_OPENS: ReadonlyMap<string, boolean> = new Map([
-  ["ArrowRight", true],
-  ["ArrowLeft", false],
-]);
+const FOLD_PLACE = "ui-list-row-fold col-[leading] row-1 min-h-control-icon min-w-control-icon";
 
 const MAIN_CLASS =
   "ui-list-row-main col-[leading-start/end-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
@@ -306,8 +285,6 @@ const CHEVRON_CLASS =
   "ui-list-row-chevron inline-flex flex-none text-muted-foreground transition-opacity duration-(--ui-duration-hover) ease-plain [&>svg]:size-ui-12";
 
 const LEAD_CLASS = {
-  [LIST_ROW_LEAD.DESCRIPTION]:
-    "ui-list-row-lead me-ui-4 inline-flex max-w-list-row-lead items-center gap-icon-gap-compact rounded-ui-6 bg-fill-strong px-ui-4 py-0 align-bottom text-muted-foreground",
   [LIST_ROW_LEAD.INLINE]:
     "ui-list-row-lead inline-flex max-w-full items-center gap-icon-gap-compact align-bottom text-muted-foreground",
   [LIST_ROW_LEAD.ABOVE]: "ui-list-row-lead flex min-w-0 items-center gap-icon-gap-regular",
@@ -594,7 +571,7 @@ export function ListRow({
   descriptionWraps = false,
   foot,
   lead,
-  leadAt = LIST_ROW_LEAD.DESCRIPTION,
+  leadAt = LIST_ROW_LEAD.INLINE,
   attachments,
   attachmentsOpen = false,
   meta,
@@ -606,30 +583,24 @@ export function ListRow({
   actionsAt = LIST_ROW_ACTIONS.ALWAYS,
   shortcut,
   onPress,
-  onPoint,
   onOpenInTab,
   linkHref,
   current,
   unread,
   muted,
   tone,
-  latent = false,
   hint,
   density,
   ink = LIST_ROW_INK.TEXT,
   currentLook = LIST_ROW_CURRENT_LOOK.SHEET,
-  menuOpen = false,
   chevron = false,
-  checked,
   keepFocus = false,
   disabled = false,
   tabbable,
-  onTitleClipped,
   id,
   selectKey,
   selectBox = false,
   ref,
-  onKeyDown,
   menu,
   more = true,
   depth = 0,
@@ -663,30 +634,24 @@ export function ListRow({
   actionsAt?: ListRowActions;
   shortcut?: ListRowShortcut | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
-  onPoint?: ((over: boolean) => void) | undefined;
   onOpenInTab?: (() => void) | undefined;
   linkHref?: string | undefined;
   current?: ListRowCurrent | undefined;
   unread?: boolean | undefined;
   muted?: boolean | undefined;
   tone?: StatusTone | undefined;
-  latent?: boolean | undefined;
   hint?: { readonly Hint: ListRowHint; readonly label: string } | undefined;
   density?: ListDensity | undefined;
   ink?: ListRowInk | undefined;
   currentLook?: ListRowCurrentLook | undefined;
-  menuOpen?: boolean | undefined;
   chevron?: boolean | undefined;
-  checked?: boolean | undefined;
   keepFocus?: boolean | undefined;
   disabled?: boolean | undefined;
   tabbable?: boolean | undefined;
-  onTitleClipped?: ((clipped: boolean) => void) | undefined;
   id?: string | undefined;
   selectKey?: string | undefined;
   selectBox?: boolean | undefined;
   ref?: RefCallback<HTMLElement> | undefined;
-  onKeyDown?: ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
   menu?: ListRowMenu | undefined;
   more?: boolean | undefined;
   depth?: number | undefined;
@@ -702,21 +667,6 @@ export function ListRow({
   const linkAddress = useLinkAddress(linkHref);
   const pressElement = useRef<HTMLButtonElement | null>(null);
   const rowElement = useRef<HTMLElement | null>(null);
-  const pointed = useRef(false);
-  const steadyPoint = useRef(onPoint);
-  steadyPoint.current = onPoint;
-
-  const point = (over: boolean) => {
-    pointed.current = over;
-    onPoint?.(over);
-  };
-
-  useEffect(
-    () => () => {
-      if (pointed.current) steadyPoint.current?.(false);
-    },
-    [],
-  );
 
   const wordsRef = useCallback((element: HTMLDivElement | null) => {
     rowElement.current = element?.parentElement ?? null;
@@ -737,16 +687,7 @@ export function ListRow({
   const metaId = useId();
   const describedId = useId();
 
-  const foldKeys = (event: KeyboardEvent<HTMLElement>) => {
-    if (fold === undefined) return;
-    const asked = FOLD_KEY_OPENS.get(event.key);
-
-    const every = event.altKey && fold.onOpenAll !== undefined;
-
-    if (asked === undefined || (asked === fold.open && !every)) return;
-    event.preventDefault();
-    foldAsked(fold, asked, every);
-  };
+  const folds = useRowFold(fold);
 
   const named = plainWords(title);
 
@@ -756,8 +697,6 @@ export function ListRow({
       ? undefined
       : { mark: leading, name: named, detail: plainWords(description) ?? plainWords(lead?.label) });
 
-  const [foldHeld, setFoldHeld] = useState(false);
-
   const rowMenu = useRowMenu(menu === undefined ? undefined : { ...menu, subject }, {
     disabled,
     opener: onPress ? pressElement : undefined,
@@ -766,9 +705,6 @@ export function ListRow({
   const offered = rowMenu.offered;
   const moreDrawn = offered && (more || onPress === undefined);
   const [titleMeasured, titleClipped] = useClipped(plainWords(title));
-  useEffect(() => {
-    onTitleClipped?.(titleClipped);
-  }, [onTitleClipped, titleClipped]);
   const [descriptionMeasured, descriptionClipped] = useClipped(plainWords(description));
   const listDensity = useContext(ListDensityContext);
 
@@ -825,7 +761,7 @@ export function ListRow({
         <span
           ref={leadMeasured}
           id={leadId}
-          className="ui-list-row-lead-label min-w-0 overflow-hidden whitespace-nowrap"
+          className={`ui-list-row-lead-label ${REPLAY_PRIVATE} min-w-0 overflow-hidden whitespace-nowrap`}
           data-overflow={String(leadClipped)}
         >
           {lead.label}
@@ -857,18 +793,6 @@ export function ListRow({
           .filter((each) => each !== undefined)
           .join(" ");
 
-  const mark =
-    checked === undefined ? (
-      leading
-    ) : (
-      <ShadcnCheckbox
-        checked={checked}
-        tabIndex={-1}
-        aria-hidden="true"
-        onMouseDown={(event) => event.preventDefault()}
-      />
-    );
-
   const apart = metaPresses && metaPlace === LIST_ROW_META.MIDDLE && endParts !== null;
 
   const mainClass = apart ? MAIN_APART_CLASS : MAIN_CLASS;
@@ -882,12 +806,12 @@ export function ListRow({
 
   const face = (
     <>
-      {said(mark) ? (
+      {said(leading) ? (
         <span
           className={tone === undefined ? LEADING_CLASS : LEADING_TONED_CLASS}
-          aria-hidden={leadingControl && checked === undefined ? undefined : "true"}
+          aria-hidden={leadingControl ? undefined : "true"}
         >
-          {mark}
+          {leading}
         </span>
       ) : null}
       <span className="ui-list-row-text col-[text] min-w-0">
@@ -916,9 +840,7 @@ export function ListRow({
             data-wrap={descriptionWraps ? "true" : undefined}
           >
             {above ? null : leadMark}
-            {leadAt === LIST_ROW_LEAD.INLINE && lead !== undefined && said(description)
-              ? LEAD_SEPARATOR
-              : null}
+            {!above && lead !== undefined && said(description) ? LEAD_SEPARATOR : null}
             <ReplayWords masked={descriptionReplayMasked}>
               {onPress === undefined ? (
                 description
@@ -951,15 +873,12 @@ export function ListRow({
       ref={pressRef}
       type="button"
       className={apart ? MAIN_APART_BUTTON_CLASS : MAIN_BUTTON_CLASS}
-      {...(checked === undefined ? {} : { role: "checkbox", "aria-checked": checked })}
       aria-current={current}
       aria-keyshortcuts={shortcut?.keys}
       aria-labelledby={namedBy}
       aria-describedby={describedAs === undefined ? undefined : describedId}
-      aria-description={chosen && describedAs === undefined ? SELECTION_WORDS.SELECTED : undefined}
+      aria-description={chosen && describedAs === undefined ? SELECTED : undefined}
       disabled={disabled}
-      onPointerEnter={onPoint === undefined ? undefined : () => point(true)}
-      onPointerLeave={onPoint === undefined ? undefined : () => point(false)}
       tabIndex={tabbable === false ? -1 : undefined}
       {...(tabbable === undefined ? rovingItem() : {})}
       {...(choosable ? selectableRow(selectKey) : {})}
@@ -972,13 +891,9 @@ export function ListRow({
 
         if (choosable && selecting.press(selectKey, event)) return;
 
-        if (!choosable) selecting?.passOver(event);
         onPress(event);
       }}
-      onKeyDown={(event) => {
-        foldKeys(event);
-        onKeyDown?.(event);
-      }}
+      onKeyDown={folds.onKeyDown}
     >
       {face}
     </button>
@@ -986,21 +901,7 @@ export function ListRow({
 
   const row = (
     <>
-      {fold === undefined ? null : (
-        <button
-          type="button"
-          className={FOLD_CLASS}
-          aria-label={fold.label}
-          aria-expanded={fold.open}
-          onClick={(event) => foldAsked(fold, !fold.open, event.altKey)}
-          onFocus={(event) => setFoldHeld(event.currentTarget.matches(":focus-visible"))}
-          onBlur={() => setFoldHeld(false)}
-        >
-          <span className="ui-disclosure-turn" data-open={fold.open}>
-            <FoldChevronIcon />
-          </span>
-        </button>
-      )}
+      {folds.toggle(FOLD_PLACE)}
       {press === undefined ? (
         hint === undefined ? (
           <div className={mainClass} aria-current={current}>
@@ -1030,7 +931,7 @@ export function ListRow({
       ) : null}
       {press === undefined || describedAs === undefined ? null : (
         <span id={describedId} hidden>
-          {chosen ? `${SELECTION_WORDS.SELECTED}, ${describedAs}` : describedAs}
+          {chosen ? `${SELECTED}, ${describedAs}` : describedAs}
         </span>
       )}
       {said(actions) ? (
@@ -1094,17 +995,16 @@ export function ListRow({
         data-unread={unread === true ? "true" : undefined}
         data-muted={muted === true ? "true" : undefined}
         data-tone={tone}
-        data-latent={latent ? "true" : undefined}
         data-density={density}
         data-ink={ink}
-        data-menu-open={menuOpen || rowMenu.open ? "true" : undefined}
+        data-menu-open={rowMenu.open ? "true" : undefined}
         data-depth={depth === 0 ? undefined : depth}
         data-lineage={lineage && depth > 0 ? "true" : undefined}
         data-opens={press === undefined ? undefined : "true"}
         data-acts={said(actions) || chord !== null ? "true" : undefined}
         data-more={moreDrawn ? "true" : undefined}
         data-fold={fold === undefined ? undefined : "true"}
-        data-fold-held={foldHeld ? "true" : undefined}
+        data-fold-held={folds.held ? "true" : undefined}
         data-end={end === null ? undefined : "true"}
         data-end-apart={apart ? "true" : undefined}
         data-attachments={said(attachments) ? "true" : undefined}

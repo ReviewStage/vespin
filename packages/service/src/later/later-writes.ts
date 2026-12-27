@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
@@ -13,7 +14,6 @@ import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import {
   LATER_SUBJECT,
   type LaterChangeRequest,
-  type LaterRow,
   type LaterSubject,
   type LaterSubjectKind,
   type LaterWritten,
@@ -26,13 +26,13 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
-import { reachedMessageId, readLaterRow, readLaterRowOf, readLaterRows } from "./later-store.js";
+import { reachedMessageId, readLaterRow, readLaterRowOf } from "./later-store.js";
 
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterSubject, { readonly kind: Kind }>;
 
 type StoredSubjectOf = {
   readonly [Kind in LaterSubjectKind]: (
-    userId: string,
+    db: MemberDatabase,
     subject: SubjectOf<Kind>,
   ) => Effect.Effect<Option.Option<StoredSubject>, HostedRefusal, DatabaseServices>;
 };
@@ -43,23 +43,23 @@ interface LaterRemoved {
 }
 
 const STORED_SUBJECT_OF: StoredSubjectOf = {
-  [LATER_SUBJECT.MESSAGE]: (userId, subject) => {
+  [LATER_SUBJECT.MESSAGE]: (db, subject) => {
     const ids = "chatId" in subject ? [subject.agentId] : [subject.itemId, subject.messageId];
 
     if (!ids.every(isUuid)) return Effect.succeed(Option.none());
 
     return Effect.map(
-      hostedStoreOrUnavailable(reachedMessageId(userId, subject)),
+      hostedStoreOrUnavailable(reachedMessageId(db, subject)),
       Option.map((messageId) => ({ kind: STORED_SUBJECT.MESSAGE, messageId })),
     );
   },
 };
 
 const storedSubject = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   subject: LaterSubject,
 ) {
-  const stored = yield* STORED_SUBJECT_OF[subject.kind](userId, subject);
+  const stored = yield* STORED_SUBJECT_OF[subject.kind](db, subject);
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -67,21 +67,21 @@ const storedSubject = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const reachedRow = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
   txid?: string,
 ) {
-  const row = yield* hostedStoreOrUnavailable(readLaterRow(userId, id));
+  const row = yield* hostedStoreOrUnavailable(readLaterRow(db, id));
 
   if (Option.isNone(row)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return { item: row.value, ...(txid === undefined ? undefined : { txid }) } satisfies LaterWritten;
 });
 
-function writtenWithReceipt<A, R>(userId: string, write: Effect.Effect<A, StoreFailure, R>) {
+function writtenWithReceipt<A, R>(db: MemberDatabase, write: Effect.Effect<A, StoreFailure, R>) {
   return Effect.tap(
     hostedStoreOrUnavailable(transactionArmingDueChecks(Effect.tap(write, () => writeReceiptKept))),
-    () => refreshLiveActivitiesAfterResponse([userId]),
+    () => refreshLiveActivitiesAfterResponse([db.userId]),
   );
 }
 
@@ -90,67 +90,61 @@ function instantOf(at: number | null): Date | null {
 }
 
 export const putLater = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   subject: LaterSubject,
   remindAt: number | null,
 ) {
-  const stored = yield* storedSubject(userId, subject);
-  const put = yield* writtenWithReceipt(userId, putLaterItem(userId, stored, instantOf(remindAt)));
+  const stored = yield* storedSubject(db, subject);
+  const put = yield* writtenWithReceipt(db, putLaterItem(db, stored, instantOf(remindAt)));
 
-  return yield* reachedRow(userId, put.id, put.txid);
+  return yield* reachedRow(db, put.id, put.txid);
 });
 
 const changedRow = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
   change: LaterChangeRequest,
 ) {
   const reminded =
     change.remindAt === undefined
       ? undefined
-      : yield* remindLaterItem(userId, id, instantOf(change.remindAt));
+      : yield* remindLaterItem(db, id, instantOf(change.remindAt));
 
   const completed =
     change.completed === undefined
       ? undefined
-      : yield* change.completed ? completeLaterItem(userId, id) : uncompleteLaterItem(userId, id);
+      : yield* change.completed ? completeLaterItem(db, id) : uncompleteLaterItem(db, id);
 
   return completed ?? reminded;
 });
 
 export const changeLater = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
   change: LaterChangeRequest,
 ) {
-  yield* reachedRow(userId, id);
+  yield* reachedRow(db, id);
 
-  const txid = yield* writtenWithReceipt(userId, changedRow(userId, id, change));
+  const txid = yield* writtenWithReceipt(db, changedRow(db, id, change));
 
-  return yield* reachedRow(userId, id, txid);
+  return yield* reachedRow(db, id, txid);
 });
 
 export const removeLater = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ) {
-  yield* reachedRow(userId, id);
-  const txid = yield* writtenWithReceipt(userId, removeLaterItem(userId, id));
+  yield* reachedRow(db, id);
+  const txid = yield* writtenWithReceipt(db, removeLaterItem(db, id));
 
   return { id, ...(txid === undefined ? undefined : { txid }) } satisfies LaterRemoved;
 });
 
 export const laterRowOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   subject: LaterSubject,
 ) {
-  const stored = yield* storedSubject(userId, subject);
+  const stored = yield* storedSubject(db, subject);
 
-  return yield* hostedStoreOrUnavailable(readLaterRowOf(userId, stored));
+  return yield* hostedStoreOrUnavailable(readLaterRowOf(db, stored));
 });
-
-export function laterRows(
-  userId: string,
-): Effect.Effect<readonly LaterRow[], HostedRefusal, DatabaseServices> {
-  return hostedStoreOrUnavailable(readLaterRows(userId));
-}

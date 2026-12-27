@@ -8,7 +8,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   CHIP_WIDTH,
   GAP,
-  HarnessMark,
   Inline,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
@@ -17,13 +16,14 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { memberActor } from "@repo/ui/actor-model";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { memberActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
+import { HarnessMark } from "../harness-mark.js";
+import { useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
 import { Picker } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -40,7 +40,7 @@ const PROVIDER_LABEL = {
   [MODEL_PROVIDER.ANTHROPIC]: "Anthropic",
   [MODEL_PROVIDER.OPENAI]: "OpenAI",
   [MODEL_PROVIDER.GOOGLE]: "Google",
-  [MODEL_PROVIDER.CURSOR]: "Cursor",
+  [MODEL_PROVIDER.CURSOR]: "Grok Build",
 } as const satisfies Record<ModelProvider, string>;
 
 const WORDS = {
@@ -258,8 +258,11 @@ function TokenSections({
 
 function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const manages = managesWorkspace(workspace);
-  const members = useHeld(workspaceMembersQuery(manages ? workspace.id : undefined));
-  const { mutate: readMembersAgain } = useMutation(workspaceMembersRetryMutation());
+
+  const { held: members, retry } = useLiveRead(
+    workspaceMembersQuery(manages ? workspace.id : undefined),
+  );
+
   const rows = heldValue(members);
   const failed = manages && rows === undefined && members.standing === HELD_STANDING.NEVER_FAILED;
 
@@ -280,7 +283,7 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
             line={WORDS.MEMBERS_READ_FAILED}
             surface={FAILURE_SURFACE.WORKSPACE_MEMBERS_READ}
             error={members}
-            onRetry={() => readMembersAgain({ workspaceId: workspace.id })}
+            onRetry={retry}
           />
         </SettingsSection>
       ) : null}

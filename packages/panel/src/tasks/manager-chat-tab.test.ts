@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import { AGENT_CALL_FAILURE, type AgentInboxMessageParams } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
@@ -14,7 +15,6 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
-import { CHIEF_START } from "@repo/features/chief-welcome";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -26,17 +26,23 @@ import {
   INBOX_WIRE_VERSION,
   type InboxAskStatus,
   type InboxItem,
+  SETUP_CARD,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-view";
+import {
+  CHAT_EDIT_WORDS,
+  CHAT_RUN_ALONE,
+  CHAT_THREAD_WORDS,
+} from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
-import { ThreadReplies } from "@repo/ui";
-import { TURN_STATUS, type TurnStatus } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -49,6 +55,8 @@ import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
+import { ThreadReplies } from "./channel-message.js";
+import { CHIEF_START } from "./chief-welcome-model.js";
 import {
   AsksInThreadProvider,
   ChatMessageAsk,
@@ -271,6 +279,51 @@ function kept(id: string, chatId: string, seq: number, fields: Partial<Message>)
   };
 }
 
+type DeviceThreads = Readonly<Record<string, AppHostRead<readonly Message[]>>>;
+
+async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const gone = vi.fn();
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: chat } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: thread },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const marked = vi.fn(() => Promise.resolve({}));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+          root: "a1b2c3d4",
+          onGone: gone,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  return { text: container.textContent ?? "", gone, marked };
+}
+
 test("a thread opened under sync-messages draws its root and replies from the device's read of that thread, though the chat's window doesn't hold its root", async () => {
   installScrollIntoView();
 
@@ -324,6 +377,61 @@ test("a thread opened under sync-messages draws its root and replies from the de
   const text = container.textContent ?? "";
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes("Yes, after the last fix lands."), text);
+});
+
+test.each<{ read: string; thread: DeviceThreads }>([
+  { read: "is not read yet", thread: {} },
+  { read: "holds none of its rows yet", thread: { a1b2c3d4: { rows: [], kept: true } } },
+])(
+  "a thread whose device read $read draws the root its chat holds and says its replies are loading",
+  async ({ thread }) => {
+    const { text, gone } = await threadOnDevice(
+      [
+        kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+          text: "Cut the release tonight?",
+          thread: { count: 2, lastAt: null, repliers: [], asked: [] },
+        }),
+      ],
+      thread,
+    );
+
+    expect(text).toContain("Cut the release tonight?");
+    expect(text).toContain(CHAT_THREAD_WORDS.READING);
+    expect(gone).not.toHaveBeenCalled();
+  },
+);
+
+test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows: [], kept: true } });
+  expect(painted.gone).not.toHaveBeenCalled();
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.GONE);
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows: [] } });
+  expect(confirmed.gone).toHaveBeenCalled();
+});
+
+test("a thread draws the replies the device kept, and is marked read only once the service confirmed them", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const rows = [
+    kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 2, {
+      text: "Yes, after the last fix lands.",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+    }),
+    kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+      text: "Cut the release tonight?",
+      thread: { count: 1, lastAt: null, repliers: [], asked: [] },
+    }),
+  ];
+
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows, kept: true } });
+  expect(painted.text).toContain("Yes, after the last fix lands.");
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.READING);
+  expect(painted.marked).not.toHaveBeenCalled();
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows } });
+  expect(confirmed.marked).toHaveBeenCalled();
 });
 
 test("a reply still sending in an Inbox thread card joins the reader's own reply above it, and one that failed keeps its own header", async () => {
@@ -434,7 +542,10 @@ function askedRow(
   });
 }
 
-async function threadWithAsks(rows: readonly Message[]): Promise<string> {
+async function threadWithAsks(
+  rows: readonly Message[],
+  outbox: readonly Message[] = [],
+): Promise<string> {
   installScrollIntoView();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
@@ -448,7 +559,10 @@ async function threadWithAsks(rows: readonly Message[]): Promise<string> {
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
-        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+        [POOL_KIND.MESSAGE]: {
+          [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } },
+          [POOL_INDEX.OUTBOX]: { "user-dana": { rows: outbox } },
+        },
       },
       [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [...rows, root] } } },
     },
@@ -460,7 +574,7 @@ async function threadWithAsks(rows: readonly Message[]): Promise<string> {
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
   roots.push(rendered);
-  const control = agentsControl({ agents: [manager] });
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
 
   function WithAsks({ children }: { children: ReactNode }): ReactNode {
     useDraftsOwner(undefined);
@@ -526,6 +640,79 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
 });
 
+test("Edit on a reader's resolve without an answer opens the ask's options, and saves a pick as the answer", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const settledAt = 1_800_000_000_009;
+
+  const asking = askedRow(
+    askId,
+    3,
+    "Cut the release tonight?",
+    "Cut it",
+    {
+      id: ASKED_ITEM_ID,
+      key: "a1b2c3d4",
+      title: "Cut the release tonight?",
+      revision: 2,
+      status: INBOX_STATUS.CLOSED,
+      closedReason: null,
+      closedBy: { userId: "user-dana", name: "Dana" },
+      settledAt,
+      updatedAt: settledAt,
+    },
+    INBOX_ASK_STATUS.WITHDRAWN,
+  );
+
+  const note = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 4, {
+    itemId: ASKED_ITEM_ID,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    threadRoot: "a1b2c3d4",
+    topLevel: false,
+    createdAt: settledAt,
+  });
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const text = await threadWithAsks([asking, note]);
+  expect(text).toContain(INBOX_EVENT_WORDS.RESOLVED);
+
+  const press = async (label: string) => {
+    const button = [...document.querySelectorAll<HTMLElement>("button, [role=radio]")].find(
+      (each) => [each.textContent?.trim(), each.getAttribute("aria-label")].includes(label),
+    );
+
+    expect(button, label).toBeDefined();
+    await act(async () => button?.click());
+    await settle();
+  };
+
+  const sent: unknown[] = [];
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_CHAT_EDIT]: (request) => {
+      sent.push(request);
+
+      return Promise.resolve({ changed: true });
+    },
+  });
+  const row = document.querySelector('[data-message-id="e5f6a7b8"]');
+  expect(row).not.toBeNull();
+  await act(async () => row?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+  await settle();
+  await press(REWIND_WORDS.EDIT);
+  await press("Cut it");
+  await press(CHAT_EDIT_WORDS.SAVE);
+
+  expect(sent).toMatchObject([
+    {
+      messageId: "e5f6a7b8",
+      text: "",
+      answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Cut it"] },
+    },
+  ]);
+});
+
 test("an ask drawn from the device's rows stands at its newest standing, its options inline for the reader and held for a teammate's, with whom it waits on", async () => {
   const standing = {
     id: ASKED_ITEM_ID,
@@ -562,6 +749,86 @@ test("an ask drawn from the device's rows stands at its newest standing, its opt
 
   assert.ok(readers.includes("Ship tomorrow"), readers);
   assert.ok(!readers.includes("Waiting on"), readers);
+});
+
+test("a reply in words to an ask only the device's rows hold settles the ask at once, rather than standing as Sending over its open options", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+  const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "", UNSEQUENCED, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: "What do you recommend?",
+    answers: { ask: askId, reply: INBOX_REPLY.ANSWERED, choices: [] },
+    createdAt: 1_800_000_000_010,
+  });
+
+  const asking = askedRow(askId, 3, "Cut the release tonight?", "Cut it", {
+    id: ASKED_ITEM_ID,
+    key: "a1b2c3d4",
+    title: "Cut the release tonight?",
+    revision: 2,
+    status: INBOX_STATUS.OPEN,
+    waitsOn: { userId: "user-dana", name: "Dana" },
+    closedReason: null,
+    closedBy: null,
+    settledAt: null,
+    updatedAt: 1_800_000_000_003,
+  });
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const open = await threadWithAsks([asking]);
+  expect(open).toContain("Cut it");
+
+  const answered = await threadWithAsks([asking], [reply]);
+  expect(answered).toContain("What do you recommend?");
+  expect(answered).toContain("1 option, none picked");
+  expect(answered).not.toContain("Cut it");
+  expect(answered).not.toContain("Sending");
+});
+
+test("a setup card's answer still sending draws no reply of its own in the thread, since its card says it is sending", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+  const asking: Message = {
+    ...askedRow(askId, 3, "Remove Grace?", "Remove", {
+      id: ASKED_ITEM_ID,
+      key: "a1b2c3d4",
+      title: "Remove Grace?",
+      revision: 2,
+      status: INBOX_STATUS.OPEN,
+      waitsOn: { userId: "user-dana", name: "Dana" },
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: 1_800_000_000_003,
+    }),
+    ask: {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONFIRM,
+      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+      title: "Grace Hopper",
+      change: { from: "member", to: "removed" },
+      subject: "user-grace",
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+  };
+
+  const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "", UNSEQUENCED, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+    createdAt: 1_800_000_000_010,
+  });
+
+  expect(await threadWithAsks([asking], [reply])).not.toContain("Sending");
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {
@@ -1906,4 +2173,75 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
     itemId: oneItem.id,
     answers: { ask: oneAskId, reply: INBOX_REPLY.CHOSE, choices: ["Wait"] },
   });
+});
+
+test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {
+  installScrollIntoView();
+  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  const turnId = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e04";
+
+  pushedTranscripts(() => [
+    {
+      messages: [
+        {
+          id: turnId,
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: "text", text: "Reading the merged pull requests." },
+            {
+              type: "data-usage-limit",
+              data: { agent: "Claude", resetsAt: Date.now() + 60 * 60_000 },
+            },
+          ],
+          startedAt: 1_000,
+        },
+      ],
+      cursor: "0:0",
+      status: AGENT_STATUS.RUNNING,
+      title: null,
+    },
+  ]);
+
+  const held: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    turnId,
+    turn: {
+      id: turnId,
+      queuedAt: 1_000,
+      status: TURN_STATUS.RUNNING,
+      waitsUntil: Date.now() + 60 * 60_000,
+    },
+  };
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: held,
+          control: agentsControl({ agents: [held] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const show = [...container.querySelectorAll("summary")].find(
+    (summary) => summary.textContent === "Show work",
+  );
+
+  assert.ok(show !== undefined, container.textContent ?? "");
+  assert.ok(!(container.textContent ?? "").includes("is working"));
+
+  await act(async () => show.click());
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Reading the merged pull requests."), text);
+  assert.ok(!text.includes("hit its limit"), text);
 });

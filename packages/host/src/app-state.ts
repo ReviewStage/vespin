@@ -14,6 +14,7 @@ import {
   type AgentTranscriptPage,
   INBOX_SCOPE_KIND,
   type InboxScopeKind,
+  type ManagerChatRefusal,
   type ManagerChatSending,
   PULL_REQUEST_PART,
   type PullRequestPart,
@@ -33,7 +34,6 @@ import type {
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -141,7 +141,6 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_ASKED: "inbox-manager-asked",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
-  INBOX_PRIORITY: "inbox-priority",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
   AGENT_PULL_REQUEST: "agent-pull-request",
@@ -191,6 +190,7 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
+  switchHeld?: true;
 }
 
 export interface AppAudioSlice {
@@ -272,6 +272,7 @@ export interface AppQueuedInboxMessageSend {
   readonly itemId: string;
   readonly taskId: string | null;
   readonly text: string;
+  readonly attachments?: readonly AgentAttachment[] | undefined;
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
   readonly at: number;
@@ -289,10 +290,11 @@ export interface AppQueuedChatSend {
 
 export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
 
-export type AppRefusedMessageSend = AppQueuedMessageSend & {
-  readonly failure: AgentCallFailure;
-  readonly cause?: FailureFacts | undefined;
-};
+export type AppRefusedMessageSend = AppQueuedMessageSend &
+  Omit<ManagerChatRefusal, "failure" | "cause"> & {
+    readonly failure: AgentCallFailure;
+    readonly cause?: FailureFacts | undefined;
+  };
 
 export interface AppMessageSends {
   readonly queued: readonly AppQueuedMessageSend[];
@@ -412,7 +414,7 @@ export type AppInboxFoundPlaces = Readonly<
 
 export const NO_INBOX_FOUND: AppInboxFoundPlaces = {};
 
-export type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
+type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
 
 export type AppHolderInboxes = ByInboxHolder<AppHolderInbox>;
 
@@ -483,10 +485,6 @@ export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewCh
 
 export type AppLater = Readonly<Record<string, AppHostRead<readonly LaterLiveRow[]>>>;
 
-export type AppComposerDrafts = Readonly<
-  Record<string, AppHostRead<readonly ComposerDraftLiveRow[]>>
->;
-
 export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
 export type AppWorkspaceInvitations = Readonly<
@@ -505,7 +503,7 @@ export interface AppThisMacHost {
 
 export type AppThisMacHosts = Readonly<Record<string, AppHostRead<AppThisMacHost>>>;
 
-export type AppWorkspaceMembersRead = AppHostRead<WorkspaceMembersAnswer>;
+type AppWorkspaceMembersRead = AppHostRead<WorkspaceMembersAnswer>;
 
 export type AppWorkspaceMembers = Readonly<Record<string, AppWorkspaceMembersRead>>;
 
@@ -530,22 +528,33 @@ export type AppIntegrations = Readonly<Record<string, AppHostRead<IntegrationSta
 
 export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer>>>;
 
-export type AppIntegrationTools = Readonly<Record<string, AppHostRead<IntegrationToolsAnswer>>>;
+export type AppIntegrationTools = Readonly<Record<string, AppHeldById<IntegrationToolsAnswer>>>;
 
 export type AppSending<Row> = Row & { readonly sending?: true };
 
 export interface AppProviderKeyList {
   readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly workspaceKeys?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["workspaceKeys"]>[number]
+  >[];
   readonly subscriptions?: readonly AppSending<
     NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
   >[];
+  readonly availableConnections?: NonNullable<ProviderKeysAnswer["availableConnections"]>;
+  readonly otherWorkspaces?: NonNullable<ProviderKeysAnswer["otherWorkspaces"]>;
 }
 
-export type AppProviderKeys = Readonly<Record<string, AppHostRead<AppProviderKeyList>>>;
+export type AppProviderKeys = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AppProviderKeyList>>>>
+>;
 
-export type AppModels = Readonly<Record<string, AppHostRead<ModelsAnswer>>>;
+export type AppModels = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<ModelsAnswer>>>>
+>;
 
-export type AppAccountPreferences = Readonly<Record<string, AppHostRead<AccountPreferencesLive>>>;
+export type AppAccountPreferences = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AccountPreferencesLive>>>>
+>;
 
 export type AppLinkStanding = GitHubRepositoryPullRequestAnswer | GitHubRepositoryIssueAnswer;
 
@@ -776,7 +785,6 @@ export interface AppHostReads {
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
   [LIVE_READ.LATER]: readonly LaterLiveRow[];
-  [LIVE_READ.COMPOSER_DRAFTS]: readonly ComposerDraftLiveRow[];
   [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
@@ -894,7 +902,6 @@ export interface AppState {
   [LIVE_READ.MACHINE_ASKS]: AppMachineAsks;
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
   [LIVE_READ.LATER]: AppLater;
-  [LIVE_READ.COMPOSER_DRAFTS]: AppComposerDrafts;
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
@@ -982,7 +989,7 @@ interface HostReadSliceEntry {
 }
 
 export const HOST_READ_SLICE = {
-  [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_SUGGESTION]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
@@ -1031,15 +1038,15 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof InstalledSkillSummary,
   },
   [LIVE_READ.INTEGRATIONS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.INTEGRATION_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.INTEGRATION_TOOLS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.MEMORIES]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof MemorySummary,
   },
-  [LIVE_READ.MODELS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.MODELS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PAGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
-  [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_FILE]: { keys: READ_KEYS.FOUR, on: KEYS_ON.SLICE },
@@ -1088,7 +1095,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.MACHINE_ASKS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.VIEW_CHOICES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LATER]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.COMPOSER_DRAFTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INVITATIONS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,
@@ -1225,6 +1231,13 @@ function besideOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefine
   return Object.fromEntries(Object.entries(record).filter(([field]) => field !== entry.rowsAt));
 }
 
+function standingMoved(entry: HostReadSliceEntry, sent: HeldValue, next: HeldValue): boolean {
+  if (rowsAreValue(entry) || !isKeyed(sent) || !isKeyed(next)) return false;
+  const [{ rows: _sentRows, ...before }, { rows: _nextRows, ...after }] = [sent, next];
+
+  return keepIdentity<Keyed>(before, after) !== before;
+}
+
 function idOf(rowId: string, row: Keyed): string {
   // SAFETY: a row-keyed slice's rows each carry their id as a string under `rowId` (`HOST_READ_SLICE`).
   return row[rowId] as string;
@@ -1260,7 +1273,12 @@ function keyMoved(
   const rowId = rowIdOf(entry, key);
   const [before, after] = [rowsOf(entry, sent), rowsOf(entry, next)];
 
-  if (rowId === undefined || before === undefined || after === undefined) {
+  if (
+    rowId === undefined ||
+    before === undefined ||
+    after === undefined ||
+    standingMoved(entry, sent, next)
+  ) {
     return { key, value: next };
   }
 
@@ -1673,7 +1691,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.MACHINE_ASKS]: NO_KEYS_HELD,
   [LIVE_READ.VIEW_CHOICES]: NO_KEYS_HELD,
   [LIVE_READ.LATER]: NO_KEYS_HELD,
-  [LIVE_READ.COMPOSER_DRAFTS]: NO_KEYS_HELD,
   [LIVE_READ.WORKSPACE_INVITATIONS]: NO_KEYS_HELD,
   [LIVE_READ.THIS_MAC_HOST]: NO_KEYS_HELD,
   [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,

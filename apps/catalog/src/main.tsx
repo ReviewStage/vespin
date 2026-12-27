@@ -1,4 +1,5 @@
-import { Announcer, surfaceAttributes } from "@repo/ui";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { Announcer, CloseKeysContext, surfaceAttributes } from "@repo/ui";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Catalog, readView } from "./catalog";
@@ -21,7 +22,9 @@ if (!rootElement) throw new Error("Root element is missing");
 
 createRoot(rootElement).render(
   <StrictMode>
-    <Catalog view={view} />
+    <CloseKeysContext value={commandKeys(APP_COMMAND.CLOSE_TAB)}>
+      <Catalog view={view} />
+    </CloseKeysContext>
     <Announcer />
   </StrictMode>,
 );

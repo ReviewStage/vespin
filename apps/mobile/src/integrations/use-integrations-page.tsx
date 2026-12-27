@@ -75,7 +75,7 @@ function bySignIn(provider: IntegrationProvider): boolean {
 interface ConnectDoors {
   readonly acts: ReturnType<typeof useHostActs>;
   readonly write: ReturnType<typeof useWrite>;
-  readonly statuses: Pick<IntegrationStatuses, "signInBegun">;
+  readonly statuses: Pick<IntegrationStatuses, "signInBegun" | "workspaceId">;
 }
 
 export function connectWrite(
@@ -94,6 +94,7 @@ export function connectWrite(
     () =>
       acts[ACT_KIND.INTEGRATIONS_CONNECT]({
         provider,
+        ...(statuses.workspaceId === undefined ? undefined : { workspaceId: statuses.workspaceId }),
         ...(anew ? { add: true } : connection === provider ? undefined : { connection }),
       }).then((answer) => {
         if (!("failure" in answer)) statuses.signInBegun(answer.connection ?? connection);
@@ -200,6 +201,9 @@ function useIntegrationActs(
         () =>
           acts[ACT_KIND.INTEGRATIONS_DISCONNECT]({
             provider,
+            ...(statuses.workspaceId === undefined
+              ? undefined
+              : { workspaceId: statuses.workspaceId }),
             ...(connection === provider ? undefined : { connection }),
           }),
         {
@@ -225,6 +229,9 @@ function useIntegrationActs(
               provider: row.provider,
               connection: row.connection,
               label,
+              ...(statuses.workspaceId === undefined
+                ? undefined
+                : { workspaceId: statuses.workspaceId }),
             }),
           {
             refused: (answer) =>
@@ -305,10 +312,15 @@ function useIntegrationActs(
     ];
   };
 
-  const retry = () =>
-    void acts[ACT_KIND.INTEGRATIONS_RETRY]().catch((cause: unknown) =>
+  const retry = () => {
+    const { workspaceId } = statuses;
+
+    if (workspaceId === undefined) return;
+
+    void acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
       console.error("Failed to refetch integrations.", cause),
     );
+  };
 
   return { refusals, busy, actOf, menuOf, disconnect, retry };
 }

@@ -21,6 +21,7 @@ export const RUN_ACTION_LOG = {
     COMMAND: "command",
     TITLE: "title",
     STARTED: "started",
+    CWD: "cwd",
   },
   SHELL_TIER_FILE: {
     PID: "pid",
@@ -53,6 +54,7 @@ export interface RunActionStart {
   readonly actionId: string;
   readonly label: string;
   readonly command: string;
+  readonly cwd: string;
   readonly environment: Readonly<Record<string, string>>;
 }
 
@@ -121,7 +123,7 @@ const LIST_SCRIPT = [
   `for dir in "$1"/*/; do`,
   `  dir=\${dir%/}`,
   `  [ -f "$dir/${FILE.STARTED}" ] || continue`,
-  `  printf '%s %s %s %s %s\\n' "$(basename "$dir")" "$(cat "$dir/${FILE.STARTED}")" "$(base64 < "$dir/${FILE.TITLE}" | tr -d '\\n')" "$(state "$dir" | tr ' ' ':')" "$(command_of "$dir")"`,
+  `  printf '%s %s %s %s %s %s\\n' "$(basename "$dir")" "$(cat "$dir/${FILE.STARTED}")" "$(base64 < "$dir/${FILE.TITLE}" | tr -d '\\n')" "$(state "$dir" | tr ' ' ':')" "$(command_of "$dir")" "$(cat "$dir/${FILE.CWD}" 2>/dev/null)"`,
   "done",
 ].join("\n");
 
@@ -182,37 +184,13 @@ const WRAPPER_SCRIPT = [
   'exit "$status"',
 ].join("\n");
 
-export const FOLLOWED_RUN_SCRIPT = [
-  `run=$1`,
-  SHELL_TIER_ALIVE_SCRIPT,
-  `if [ -f "$run/${SHELL_TIER_FILE.PID}" ]; then`,
-  `  if [ ! -f "$run/${FILE.EXIT}" ] && alive "$run"; then`,
-  `    tail -c +1 -F --pid="$(cat "$run/${SHELL_TIER_FILE.PID}")" "$run/${FILE.LOG}" 2>/dev/null`,
-  `  else cat "$run/${FILE.LOG}" 2>/dev/null`,
-  "  fi",
-  `elif [ -f "$run/${FILE.EXIT}" ]; then cat "$run/${FILE.LOG}" 2>/dev/null`,
-  "else",
-  "  at=0",
-  "  while :; do",
-  `    ended=; { [ -f "$run/${FILE.EXIT}" ] || [ ! -d "$run" ]; } && ended=1`,
-  `    size=$(wc -c < "$run/${FILE.LOG}" 2>/dev/null || echo 0)`,
-  `    [ "$size" -gt "$at" ] && tail -c +"$((at + 1))" "$run/${FILE.LOG}" | head -c "$((size - at))"`,
-  "    at=$size",
-  '    [ -n "$ended" ] && break',
-  "    sleep 0.2",
-  "  done",
-  "fi",
-  `for _ in 1 2 3 4 5; do [ -f "$run/${FILE.EXIT}" ] && break; sleep 0.2; done`,
-  `exit "$(cat "$run/${FILE.EXIT}" 2>/dev/null || echo 0)"`,
-].join("\n");
-
 const readId = readEither(wireUuidSchema);
 
 function shell(text: string, args: readonly string[]): CommandAsk {
   return { command: "sh", args: ["-c", text, "sh", ...args] };
 }
 
-export function runFolderOf(runId: string): string {
+function runFolderOf(runId: string): string {
   return `${RUN_ACTION_LOG.ROOT}/${runId}`;
 }
 
@@ -255,7 +233,7 @@ export function runsOf(run: CommandRun): readonly ListedRun[] | undefined {
   if (run.exitCode !== 0) return undefined;
 
   const listed = run.stdout.split("\n").flatMap((line) => {
-    const [name, started, title, state, command] = line.split(" ");
+    const [name, started, title, state, command, cwd] = line.split(" ");
     const id = readId(unparsedWire(name ?? ""));
 
     if (Result.isFailure(id) || state === undefined) return [];
@@ -268,7 +246,7 @@ export function runsOf(run: CommandRun): readonly ListedRun[] | undefined {
             id: id.success,
             title: textOf(title ?? ""),
             command: "",
-            cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+            cwd: cwd || REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             runAction: id.success,
           },
           pending: exitOf(state, command ?? NO_COMMAND),
@@ -300,9 +278,10 @@ export function preparedRun(run: RunActionStart): CommandAsk {
     [
       `rm -rf "$1" && mkdir -p "$1" || exit 1`,
       `printf '%s' "$2" > "$1/${FILE.TITLE}"`,
+      `printf '%s' "$3" > "$1/${FILE.CWD}"`,
       `date +%s%N > "$1/${FILE.STARTED}"`,
     ].join("\n"),
-    [runFolderOf(run.actionId), run.label],
+    [runFolderOf(run.actionId), run.label, run.cwd],
   );
 }
 
@@ -318,7 +297,7 @@ export function runProcess(run: RunActionStart): DetachedCommandAsk {
       KEPT_RUN_ACTIONS,
       run.actionId,
     ],
-    cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+    cwd: run.cwd,
     env: run.environment,
     sudo: false,
   };

@@ -6,12 +6,11 @@ import {
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { type NumberedAddress, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { MENTION_KIND } from "@repo/features/mention-link";
+import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import {
-  CountParts,
   LIST_VARIANT,
   List,
   ListRow,
-  linesCount,
   MENU_DETAIL,
   RowHint,
   RowHintOptions,
@@ -26,17 +25,13 @@ import { useGitHubLinkCopy } from "../copy-feedback.js";
 import { type MenuAction, rowMenu } from "../desktop/action-menu.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
-import {
-  checkoutCommand,
-  type DockedPullRequest,
-  pullRequestStateLabel,
-  pullRequestStateWord,
-} from "./agent-model.js";
+import { checkoutCommand, type DockedPullRequest, pullRequestStateWord } from "./agent-model.js";
+import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { useMentionDoors } from "./task-mentions.js";
-import { useLinkStanding } from "./use-link-standing.js";
+import { chipWhere, useLinkStanding } from "./use-link-standing.js";
 
 export interface PublishedDoors {
   openGitHub: (url: string) => void;
@@ -50,8 +45,6 @@ const SEGMENT_ROOMY_EM = 18;
 
 const PUBLISHED_THING = "Pull request";
 const CHECKS_FAILING = "Checks failing";
-
-export const PUBLISHED_META_CLASS = "agent-published-meta inline-flex items-center gap-icon-gap";
 
 function branchActions(
   branch: string | null,
@@ -131,10 +124,7 @@ function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">
     url: pullRequest.url,
   } as const;
 
-  const standing = useLinkStanding(mention, {
-    taskId: mentionDoors.holder?.taskId,
-    workspace: mentionDoors.place.workspace,
-  });
+  const standing = useLinkStanding(mention, chipWhere(mentionDoors));
 
   return (
     <MentionChipCard
@@ -144,20 +134,6 @@ function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">
       doors={mentionDoors}
       standing={standing}
     />
-  );
-}
-
-export function LinesChanged({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}): React.JSX.Element {
-  return (
-    <span className="agent-published-lines whitespace-nowrap">
-      <CountParts parts={linesCount(additions, deletions)} />
-    </span>
   );
 }
 
@@ -185,8 +161,11 @@ function PublishedRow({
       <List label="Pull request" variant={LIST_VARIANT.CARD} fingerTall>
         <RowHintOptions card={card}>
           <ListRow
-            leading={<PullRequestMark pullRequest={pullRequest} />}
+            leading={
+              <PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />
+            }
             title={pullRequestLabelOf(pullRequest)}
+            titleReplayMasked
             meta={
               <span className={PUBLISHED_META_CLASS}>
                 {pullRequest.checks === CHECK_SUMMARY.FAILING ? (
@@ -200,17 +179,13 @@ function PublishedRow({
             }
             hint={{ Hint: RowHint, label: pullRequest.title }}
             onPress={places.press}
-            menu={rowMenu(PUBLISHED_THING, actions, undefined, true)}
+            menu={rowMenu(PUBLISHED_THING, actions)}
             more={!coarse}
           />
         </RowHintOptions>
       </List>
     </div>
   );
-}
-
-function dockedPlaces(docked: DockedPullRequest, doors: PublishedDoors, onGitHub: boolean) {
-  return pullRequestPlaces(docked.pullRequest.url, onGitHub, doors);
 }
 
 function PublishedSegment({
@@ -223,7 +198,7 @@ function PublishedSegment({
   doors: PublishedDoors;
 }): ReactNode {
   const { pullRequest, branch } = docked;
-  const places = dockedPlaces(docked, doors, usePullRequestsOnGitHub());
+  const places = pullRequestPlaces(pullRequest.url, usePullRequestsOnGitHub(), doors);
   usePullRequestTabAsked(places.inApp);
   const copyLink = useGitHubLinkCopy();
   const actions = branchActions(branch, doors, pullRequest.url, places.other, copyLink);
@@ -232,8 +207,9 @@ function PublishedSegment({
   return (
     <RowHintOptions card={card}>
       <ListRow
-        leading={<PullRequestMark pullRequest={pullRequest} />}
+        leading={<PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />}
         title={pullRequestLabelOf(pullRequest)}
+        titleReplayMasked
         meta={
           roomy ? (
             <LinesChanged additions={pullRequest.additions} deletions={pullRequest.deletions} />
@@ -241,7 +217,7 @@ function PublishedSegment({
         }
         hint={{ Hint: RowHint, label: pullRequest.title }}
         onPress={places.press}
-        menu={rowMenu(PUBLISHED_THING, actions, undefined, true)}
+        menu={rowMenu(PUBLISHED_THING, actions)}
         more={false}
       />
     </RowHintOptions>
@@ -281,10 +257,11 @@ export function PublishedBar({
             folded.map((each) => ({
               key: each.pullRequest.url,
               label: pullRequestLabelOf(each.pullRequest),
+              replayMasked: true,
               icon: <PullRequestMark pullRequest={each.pullRequest} />,
-              detail: pullRequestStateLabel(each.pullRequest),
+              detail: pullRequestMarkLabel(each.pullRequest),
               detailPlace: MENU_DETAIL.BESIDE,
-              onSelect: dockedPlaces(each, doors, onGitHub).press,
+              onSelect: pullRequestPlaces(each.pullRequest.url, onGitHub, doors).press,
             })),
         }}
       />

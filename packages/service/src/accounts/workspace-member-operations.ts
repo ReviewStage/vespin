@@ -1,4 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import {
+  type MemberDatabase,
+  memberDb,
+  type WorkspaceDatabase,
+} from "@repo/database/core/scoped-db";
 import { listAgentsOfLeaver } from "@repo/database/models/agent-store";
 import {
   handOverWorkspace,
@@ -9,7 +14,7 @@ import { workspaceOf } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { managesWorkspace, removesMember } from "@repo/features/workspace-role";
+import { managesAs, removesMember } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
@@ -30,13 +35,17 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { answeredWorkspace, ownedWorkspace } from "./workspace-access.js";
+import { revokeIntegrationGrant } from "../integrations/integration-connect.js";
+import {
+  purgeConnectionResults,
+  RESULTS_PURGED_ON,
+} from "../integrations/integration-result-purge.js";
+import {
+  type IntegrationConnectionRow,
+  readIntegrationConnections,
+} from "../integrations/integration-store.js";
+import { workspaceAs } from "./workspace-access.js";
 import { listMembers } from "./workspace-members.js";
-
-const HEIR_ROLES: ReadonlySet<WorkspaceRole> = new Set([
-  WORKSPACE_ROLE.ADMIN,
-  WORKSPACE_ROLE.OWNER,
-]);
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
@@ -74,11 +83,13 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
       (agent) => agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent) && !agent.isPrivate,
     ),
     (manager) =>
-      archivedAgent(deploymentSandboxDeletes, STOPPER, leaverId, manager, true, {
-        by: AGENT_ARCHIVER.APP,
-        userId: leaverId,
-        reason: LEAVER_MANAGER_ARCHIVE_REASON,
-      }).pipe(
+      Effect.flatMap(memberDb(leaverId), (db) =>
+        archivedAgent(deploymentSandboxDeletes, STOPPER, db, manager, true, {
+          by: AGENT_ARCHIVER.APP,
+          userId: leaverId,
+          reason: LEAVER_MANAGER_ARCHIVE_REASON,
+        }),
+      ).pipe(
         Effect.catch((refusal) =>
           Effect.logWarning(`a removed member's Manager was not archived: ${refusal.error}`),
         ),
@@ -96,13 +107,36 @@ const leaverSettled = (workspaceId: string, leaverId: string) =>
     ),
   );
 
+const leaverGrants = (workspaceId: string, leaverId: string) =>
+  hostedStoreOrUnavailable(
+    readIntegrationConnections({ organizationId: workspaceId, userId: leaverId }),
+  );
+
+export const endedGrantResultsPurged = (grants: readonly IntegrationConnectionRow[]) =>
+  Effect.forEach(
+    grants,
+    (grant) =>
+      purgeConnectionResults(grant, grant.connectionName, RESULTS_PURGED_ON.ACCESS_ENDED).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(
+            `an ended grant's integration results were not deleted: ${failureKind(failure)}`,
+          ),
+        ),
+      ),
+    { discard: true },
+  );
+
 const memberDeparted = Effect.fn("web/memberDeparted")(function* (
-  workspaceId: string,
+  db: WorkspaceDatabase,
   leaverId: string,
 ) {
+  const { id: workspaceId } = db.workspace;
   yield* leaverAgentsStopped(workspaceId, leaverId);
   yield* ownedManagersLeaving(workspaceId, leaverId);
-  const departures = yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspaceId, leaverId));
+  const grants = yield* leaverGrants(workspaceId, leaverId);
+  yield* endedGrantResultsPurged(grants);
+  const departures = yield* hostedStoreOrUnavailable(removeWorkspaceMember(db, leaverId));
+  yield* Effect.forEach(grants, revokeIntegrationGrant, { discard: true });
   yield* Effect.forEach(departures, (departure) => heirTold(leaverId, departure), {
     discard: true,
   });
@@ -122,67 +156,69 @@ export function memberChanged(
 }
 
 export const workspaceMemberRemove = Effect.fn("web/workspaceMemberRemove")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   removed: string,
 ) {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
-
-  if (!managesWorkspace(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  const role = yield* otherMemberRole(userId, workspace.id, removed);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
+  const { workspace } = scoped;
+  const role = yield* otherMemberRole(db.userId, workspace.id, removed);
 
   if (!removesMember(workspace.role, role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* memberDeparted(workspace.id, removed);
-  yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.REMOVE);
+  yield* memberDeparted(scoped, removed);
+  yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.REMOVE);
 
   return yield* membersNow(workspace.id);
 });
 
 export const workspaceMemberRoleChange = Effect.fn("web/workspaceMemberRoleChange")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   changed: string,
   role: WorkspaceRole,
 ) {
-  const workspace = yield* ownedWorkspace(userId, workspaceId);
-  const current = yield* otherMemberRole(userId, workspace.id, changed);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.OWNER);
+  const { workspace } = scoped;
+  const current = yield* otherMemberRole(db.userId, workspace.id, changed);
 
   if (current === WORKSPACE_ROLE.OWNER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* hostedStoreOrUnavailable(setWorkspaceMemberRole(workspace.id, changed, role));
-  yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.ROLE_CHANGE);
+  yield* hostedStoreOrUnavailable(setWorkspaceMemberRole(scoped, changed, role));
+  yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.ROLE_CHANGE);
 
   return yield* membersNow(workspace.id);
 });
 
 export const workspaceTransfer = Effect.fn("web/workspaceTransfer")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   heir: string,
 ) {
-  const workspace = yield* ownedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.OWNER);
+  const { workspace } = scoped;
 
   if (workspace.personal === true) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  const role = yield* otherMemberRole(userId, workspace.id, heir);
+  const role = yield* otherMemberRole(db.userId, workspace.id, heir);
 
-  if (!HEIR_ROLES.has(role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* hostedStoreOrUnavailable(handOverWorkspace(workspace.id, userId, heir));
-  yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.TRANSFER);
+  if (!managesAs(role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  yield* hostedStoreOrUnavailable(handOverWorkspace(scoped, heir));
+  yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.TRANSFER);
 
   return yield* membersNow(workspace.id);
 });
 
 export const workspaceLeave = Effect.fn("web/workspaceLeave")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ) {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+  const { workspace } = scoped;
 
   if (workspace.role === WORKSPACE_ROLE.OWNER) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
-  yield* memberDeparted(workspace.id, userId);
-  yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.LEAVE);
+  yield* memberDeparted(scoped, db.userId);
+  yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.LEAVE);
 
   return { workspaceId: workspace.id };
 });

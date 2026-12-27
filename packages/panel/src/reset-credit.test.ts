@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -10,15 +11,15 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { TranscriptAgentOn, TranscriptUsageLimitNotice } from "./reset-credit.js";
+import { UsageHoldDock } from "./tasks/usage-hold.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
 import { handHostReads, handState } from "./testing/app-state.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
+import { inShownWorkspace } from "./testing/shown-workspace.js";
 
 const AT = Date.UTC(2026, 9, 20, 12);
 
@@ -72,15 +73,18 @@ async function settle(): Promise<void> {
   });
 }
 
-const transcriptOn = (planId: string) =>
+const dockOn = (planId: string) =>
   withQueryClient(
-    createElement(TranscriptAgentOn, {
-      agentId: "agent-1",
-      planId,
-      children: createElement(TranscriptUsageLimitNotice, {
-        notice: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: Date.now() + 60 * 60 * 1000 },
+    inShownWorkspace(
+      createElement(UsageHoldDock, {
+        hold: { resetsAt: Date.now() + 60 * 60 * 1000, onCap: false },
+        own: true,
+        harness: RUNNER_HARNESS.CODEX,
+        subscriptionId: planId,
+        onSwitchModel: undefined,
+        onOpenPlans: undefined,
       }),
-    }),
+    ),
   );
 
 const button = (within: Element | Document, words: string) =>
@@ -97,7 +101,7 @@ test("a question asked on one plan never spends another's credit when the agent 
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(transcriptOn("chatgpt-a")));
+  act(() => root.render(dockOn("chatgpt-a")));
   await settle();
 
   await vi.waitFor(() => assert.ok(button(container, "Use reset")));
@@ -105,7 +109,7 @@ test("a question asked on one plan never spends another's credit when the agent 
   await settle();
   assert.match(question()?.textContent ?? "", /ana@work\.test/u);
 
-  act(() => root.render(transcriptOn("chatgpt-b")));
+  act(() => root.render(dockOn("chatgpt-b")));
   await settle();
 
   const asking = question();

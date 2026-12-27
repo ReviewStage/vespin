@@ -31,6 +31,12 @@ import {
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  placeholderDrawnWithin,
+  SURFACE_KIND,
+  SURFACE_PLACEHOLDER,
+  SURFACE_PLATFORM,
+} from "@repo/features/surface-open";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
   IDLE_TASKS_VIEW,
@@ -46,9 +52,11 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { Effect } from "effect";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
+import type { PanelSpan } from "../panel-spans.js";
+import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -60,6 +68,7 @@ import {
   typeInComposer,
 } from "../testing/composer.js";
 import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.js";
+import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -932,6 +941,65 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
 });
 
+test.each([
+  { select: "one", multiple: false, afterSecond: ["news@acme.dev"] },
+  { select: "many", multiple: true, afterSecond: ["digest@acme.dev", "news@acme.dev"] },
+])(
+  "number keys pick a Focus card's options where the reader may pick $select, and leave digits typed in its reply alone",
+  async ({ multiple, afterSecond }) => {
+    const labels = ["digest@acme.dev", "news@acme.dev", "team@acme.dev"];
+
+    const asking: InboxItem = {
+      ...SENDER,
+      thread: (SENDER.thread ?? []).map((each) => ({
+        ...each,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: labels.map((label) => ({ label })),
+          multiple,
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      })),
+    };
+
+    handInbox([asking]);
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openView("Focus");
+
+    const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(stack, "Focus draws its card");
+
+    const picked = () =>
+      labels.filter((label) =>
+        [...stack.querySelectorAll('[aria-checked="true"]')].some((row) =>
+          row.textContent?.includes(label),
+        ),
+      );
+
+    const press = (target: Element, key: string) =>
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+      });
+
+    const editor = composerEditor(stack);
+    act(() => editor.focus());
+    press(editor, "1");
+    expect(picked(), "a digit typed in the reply picks nothing").toEqual([]);
+    act(() => editor.blur());
+
+    press(document.body, "1");
+    expect(picked()).toEqual(["digest@acme.dev"]);
+
+    press(document.activeElement ?? document.body, "2");
+    expect(picked()).toEqual(afterSecond);
+  },
+);
+
 test("a reply the reader sends, or the agent answers, on a Focus card leaves the replies it drew standing", async () => {
   const read = note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]);
 
@@ -1108,6 +1176,51 @@ test("the Inbox opens again on the view the reader last chose, once the window i
 
   const chosen = document.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
   expect(chosen?.textContent).toBe("Feed");
+});
+
+test("a Feed hidden behind Focus counts no loading picture as the Inbox's placeholder and times no open", async () => {
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => new Promise(() => undefined),
+  });
+
+  const pictured: InboxItem = {
+    ...SUBJECT,
+    thread: (SUBJECT.thread ?? []).map((message) => ({
+      ...message,
+      files: [{ attachmentId: "picture-draft", name: "draft.png", mediaType: "image/png" }],
+    })),
+  };
+
+  handInbox([pictured]);
+  const recorded: PanelSpan[] = [];
+  onTestFinished(installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB));
+
+  const threadsOpens = () =>
+    openedSpans(recorded).filter(({ kind }) => kind === SURFACE_KIND.THREADS).length;
+
+  const placeholderNow = () => {
+    const now = performance.now();
+
+    return placeholderDrawnWithin(SURFACE_KIND.THREADS, now, now);
+  };
+
+  const visit = await drawAppWindow();
+  await layAppState(() => ({
+    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+  }));
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+  await vi.waitFor(() => expect(placeholderNow()).toBe(SURFACE_PLACEHOLDER.SPINNER));
+  expect(threadsOpens()).toBe(1);
+
+  await openView("Focus");
+  expect(placeholderNow()).toBe(SURFACE_PLACEHOLDER.NONE);
+
+  await visit(`/${ACME.slug}/settings`);
+  await visit(`/${ACME.slug}/inbox`);
+  expect(threadsOpens()).toBe(1);
 });
 
 test("a Manager's thread with no title draws its first line's picture, with its thumbnail, and mention as chips", async () => {

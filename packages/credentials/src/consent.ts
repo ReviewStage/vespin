@@ -34,11 +34,9 @@ export interface LoopbackExchange {
   state: string;
   redirectUri: string;
   codeVerifier: string;
-  clientId?: string | undefined;
 }
 
 export interface LoopbackConsentOptions<Grant> {
-  ports?: readonly number[];
   callbackPath: `/${string}`;
   statePrefix?: string;
   source?: LoopbackConnectionSource | undefined;
@@ -49,13 +47,11 @@ export interface LoopbackConsentOptions<Grant> {
   continueTo?(grant: Grant): Effect.Effect<string | undefined>;
   openExternal(url: string): void | Promise<void>;
   isOnline?: (() => boolean) | undefined;
-  timeoutMs?: number | undefined;
 }
 
 export interface LoopbackConsent<Grant> {
   signInEffect(): Effect.Effect<LoopbackConsentOutcome<Grant>, never, Scope.Scope>;
   cancel(): void;
-  reopen(): void;
 }
 
 export type OpenConsent = <Grant extends object>(

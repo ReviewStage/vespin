@@ -14,13 +14,10 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations } from "../schemas/storage.js";
-import {
-  CONVERSATION_KIND,
-  CONVERSATION_RUNTIME,
-  type ConversationRuntime,
-} from "../storage-vocabulary.js";
+import { CONVERSATION_RUNTIME, type ConversationRuntime } from "../storage-vocabulary.js";
 import { agentReachableBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -126,29 +123,11 @@ const claimSession = SqlSchema.void({
     ),
 });
 
-const findRecordedSession = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: StandingSessionSchema,
-  execute: (conversationId) =>
-    Database.use((db) =>
-      db
-        .select({ runtimeSessionId: conversations.runtimeSessionId })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId)),
-    ),
-});
-
-const StandingSessionRowSchema = Schema.Struct({
-  sessionId: Schema.String,
-  kind: Schema.Literals(Object.values(CONVERSATION_KIND)),
-});
-
-const findStandingSessions = SqlSchema.findAll({
+const findStandingSessions = findRows({
   Request: Schema.Struct({
     userId: Schema.NullOr(Schema.String),
     conversationIds: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
-  Result: StandingSessionRowSchema,
   execute: ({ userId, conversationIds }) =>
     Database.use((db) =>
       db
@@ -167,7 +146,7 @@ const findStandingSessions = SqlSchema.findAll({
     ),
 });
 
-export type StandingSession = typeof StandingSessionRowSchema.Type;
+export type StandingSession = RowOf<typeof findStandingSessions>;
 
 export function standingSessionsOf(
   userId: string,
@@ -212,7 +191,6 @@ export const claimRuntimeSession = /* @__PURE__ */ Effect.fn("web/claimRuntimeSe
   now: Date,
 ): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
   yield* claimSession({ ...target, runtimeSessionId, now });
-  const recorded = yield* findRecordedSession(target.conversationId);
 
-  return Option.isSome(recorded) && recorded.value.runtimeSessionId === runtimeSessionId;
+  return (yield* recordedRuntimeSession(target)) === runtimeSessionId;
 });

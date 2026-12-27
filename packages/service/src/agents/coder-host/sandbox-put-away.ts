@@ -11,14 +11,13 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import {
-  SANDBOX_CAPABILITY,
+  isCloudProvider,
   SANDBOX_LEASE_TTL,
   SANDBOX_STOP_AFTER,
   Sandbox,
   SandboxRegistry,
   type SandboxRegistryService,
   type SandboxService,
-  sandboxProviderCan,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
 import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
@@ -40,9 +39,7 @@ const PUT_AWAY_SWEEP = {
   SNAPSHOT_BOUND: Duration.minutes(2),
 } as const;
 
-const SNAPSHOTTING_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter((provider) =>
-  sandboxProviderCan(provider, SANDBOX_CAPABILITY.SNAPSHOT),
-);
+const CLOUD_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter(isCloudProvider);
 
 interface SweepBounds {
   readonly usedBy: Date;
@@ -204,7 +201,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
       usedBy,
       usedAfter,
       PUT_AWAY_SWEEP.LIMIT,
-      SNAPSHOTTING_PROVIDERS,
+      CLOUD_PROVIDERS,
     );
 
     const pending = yield* deletePendingAgentSandboxes(home, PUT_AWAY_SWEEP.LIMIT);

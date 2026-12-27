@@ -1,7 +1,6 @@
 {
   "apiCallers": {
     "packages/github/": "The module itself: every request the deployment sends GitHub's API leaves through it.",
-    "apps/web/server/preview-deployment.ts": "CI's preview probe, run by a workflow on the workflow's own token and never by the deployment, so it shares no identity, quota, or hold with the module.",
     "packages/service/src/agents/github-credential.ts": "Names GitHub's git address for the header an agent's own git and gh requests carry in its sandbox; it sends GitHub nothing itself."
   },
   "tokenOpeners": {

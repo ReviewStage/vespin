@@ -14,6 +14,8 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
@@ -23,22 +25,17 @@ import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import {
   agentVisibleTo,
-  isWorkspaceMember,
+  reachesWorkspace,
   taskReachableBy,
   workspaceReachableBy,
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
 
-const SectionRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  title: Schema.String,
+const SECTION_ROW_DECODERS = {
   icon: Schema.NullOr(taskSectionIconSchema),
-  position: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-});
+};
 
-type SectionRow = typeof SectionRowSchema.Type;
+type SectionRow = RowOf<typeof findSections>;
 
 export const SECTION_ENTRY_KIND = { TASK: "task", AGENT: "agent" } as const;
 
@@ -87,14 +84,14 @@ const ENTRY_KIND_SPEC: Record<SectionEntryKind, EntryKindSpec> = {
   },
 };
 
-const EntryRowSchema = Schema.Struct({
+const ENTRY_ROW_DECODERS = {
   subjectId: Schema.String,
   sectionId: Schema.String,
   position: Schema.NullOr(Schema.String),
   addedAt: InstantColumnSchema,
-});
+};
 
-type EntryRow = typeof EntryRowSchema.Type;
+type EntryRow = RowOf<typeof findEntries>;
 
 const ENTRY_COLUMNS = (spec: EntryKindSpec) => ({
   subjectId: spec.subjectId,
@@ -139,9 +136,9 @@ export function entryReadableBy(kind: SectionEntryKind, userId: string): SQL | u
   );
 }
 
-const findSections = SqlSchema.findAll({
+const findSections = findRows({
   Request: Schema.String,
-  Result: SectionRowSchema,
+  decode: SECTION_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -152,9 +149,9 @@ const findSections = SqlSchema.findAll({
     ),
 });
 
-const findEntries = SqlSchema.findAll({
+const findEntries = findRows({
   Request: Schema.Struct({ kind: EntryKindSchema, userId: Schema.String }),
-  Result: EntryRowSchema,
+  decode: ENTRY_ROW_DECODERS,
   execute: ({ kind, userId }) => {
     const spec = ENTRY_KIND_SPEC[kind];
 
@@ -170,9 +167,9 @@ const findEntries = SqlSchema.findAll({
   },
 });
 
-const findSection = SqlSchema.findOneOption({
+const findSection = findRowOption({
   Request: SectionKeySchema,
-  Result: SectionRowSchema,
+  decode: SECTION_ROW_DECODERS,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -232,9 +229,9 @@ const findSubjectIn = SqlSchema.findOneOption({
   },
 });
 
-const findEntry = SqlSchema.findOneOption({
+const findEntry = findRowOption({
   Request: EntryKeySchema,
-  Result: EntryRowSchema,
+  decode: ENTRY_ROW_DECODERS,
   execute: ({ kind, userId, subjectId }) => {
     const spec = ENTRY_KIND_SPEC[kind];
 
@@ -279,7 +276,7 @@ const editSection = SqlSchema.findAll({
   Request: Schema.Struct({
     ...SectionKeySchema.fields,
     title: Schema.String,
-    icon: Schema.NullOr(taskSectionIconSchema),
+    icon: Schema.UndefinedOr(Schema.NullOr(taskSectionIconSchema)),
   }),
   Result: TxidRowSchema,
   execute: ({ userId, id, title, icon }) =>
@@ -293,7 +290,9 @@ const editSection = SqlSchema.findAll({
             eq(taskSection.userId, userId),
             or(
               sql`${taskSection.title} is distinct from ${title}`,
-              sql`${taskSection.icon} is distinct from ${icon === null ? null : JSON.stringify(icon)}::jsonb`,
+              icon === undefined
+                ? undefined
+                : sql`${taskSection.icon} is distinct from ${icon === null ? null : JSON.stringify(icon)}::jsonb`,
             ),
           ),
         )
@@ -438,11 +437,11 @@ function agentEntryOf(row: EntryRow): AgentSectionEntry {
   return { agentId: row.subjectId, ...entryFieldsOf(row) };
 }
 
-export function listTaskSections(userId: string): TaskStoreEffect<TaskSections> {
+export function listTaskSections(db: MemberDatabase): TaskStoreEffect<TaskSections> {
   return Effect.gen(function* () {
-    const sections = yield* findSections(userId);
-    const entries = yield* findEntries({ kind: SECTION_ENTRY_KIND.TASK, userId });
-    const agentEntries = yield* findEntries({ kind: SECTION_ENTRY_KIND.AGENT, userId });
+    const sections = yield* findSections(db.userId);
+    const entries = yield* findEntries({ kind: SECTION_ENTRY_KIND.TASK, userId: db.userId });
+    const agentEntries = yield* findEntries({ kind: SECTION_ENTRY_KIND.AGENT, userId: db.userId });
 
     return {
       sections: sections.map(sectionOf),
@@ -453,28 +452,28 @@ export function listTaskSections(userId: string): TaskStoreEffect<TaskSections> 
 }
 
 function createSection(
-  userId: string,
+  db: MemberDatabase,
   write: Extract<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.CREATE }>,
 ): SectionCreateEffect<Applied> {
   return Effect.gen(function* () {
-    if (Option.isSome(yield* findSection({ userId, id: write.id }))) return UNCHANGED;
+    if (Option.isSome(yield* findSection({ userId: db.userId, id: write.id }))) return UNCHANGED;
 
-    if (!(yield* isWorkspaceMember(userId, write.workspaceId))) return REFUSED;
-    const [counted] = yield* countSections(userId);
+    if (!(yield* reachesWorkspace(db, write.workspaceId))) return REFUSED;
+    const [counted] = yield* countSections(db.userId);
 
     if (sectionsAtCap(counted?.held ?? 0)) return REFUSED;
     const now = yield* DateTime.nowAsDate;
 
     const written = yield* insertSection({
       id: write.id,
-      userId,
+      userId: db.userId,
       organizationId: write.workspaceId,
       title: write.title,
       icon: write.icon ?? null,
       now,
     });
 
-    const own = Option.isSome(yield* findSection({ userId, id: write.id }));
+    const own = Option.isSome(yield* findSection({ userId: db.userId, id: write.id }));
 
     if (written.length > 0) return own ? done(written) : REFUSED;
 
@@ -486,16 +485,16 @@ function createSection(
 
 function placeEntryOf(
   kind: SectionEntryKind,
-  userId: string,
+  db: MemberDatabase,
   subjectId: string,
   sectionId: string | null,
   position: string | undefined,
 ): TaskStoreEffect<Applied> {
   return Effect.gen(function* () {
-    const key = { kind, userId, subjectId };
+    const key = { kind, userId: db.userId, subjectId };
 
     if (sectionId === null) return done(yield* deleteEntry(key));
-    const section = yield* findSection({ userId, id: sectionId });
+    const section = yield* findSection({ userId: db.userId, id: sectionId });
 
     if (Option.isNone(section)) return REFUSED;
     const organizationId = section.value.organizationId;
@@ -522,12 +521,12 @@ export interface DeletedTaskSection {
 }
 
 function sectionTaken(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<DeletedTaskSection>> {
   return Effect.gen(function* () {
-    const found = yield* findSection({ userId, id });
+    const found = yield* findSection({ userId: db.userId, id });
 
     if (Option.isNone(found)) return Option.none();
 
@@ -535,8 +534,8 @@ function sectionTaken(
       return Option.none();
     }
 
-    const [entries] = yield* countEntriesIn({ userId, id });
-    const [written] = yield* deleteSection({ userId, id });
+    const [entries] = yield* countEntriesIn({ userId: db.userId, id });
+    const [written] = yield* deleteSection({ userId: db.userId, id });
 
     return Option.some({
       section: sectionOf(found.value),
@@ -546,32 +545,39 @@ function sectionTaken(
   });
 }
 
-function applyWrite(userId: string, write: TaskSectionWrite): SectionCreateEffect<Applied> {
+function applyWrite(db: MemberDatabase, write: TaskSectionWrite): SectionCreateEffect<Applied> {
   switch (write.kind) {
     case TASK_SECTION_WRITE.CREATE:
-      return createSection(userId, write);
+      return createSection(db, write);
     case TASK_SECTION_WRITE.EDIT:
       return Effect.gen(function* () {
-        if (Option.isNone(yield* findSection({ userId, id: write.id }))) return REFUSED;
+        if (Option.isNone(yield* findSection({ userId: db.userId, id: write.id }))) return REFUSED;
 
         return done(
-          yield* editSection({ userId, id: write.id, title: write.title, icon: write.icon }),
+          yield* editSection({
+            userId: db.userId,
+            id: write.id,
+            title: write.title,
+            icon: write.icon,
+          }),
         );
       });
     case TASK_SECTION_WRITE.MOVE:
       return Effect.gen(function* () {
-        if (Option.isNone(yield* findSection({ userId, id: write.id }))) return REFUSED;
+        if (Option.isNone(yield* findSection({ userId: db.userId, id: write.id }))) return REFUSED;
 
-        return done(yield* moveSection({ userId, id: write.id, position: write.position }));
+        return done(
+          yield* moveSection({ userId: db.userId, id: write.id, position: write.position }),
+        );
       });
     case TASK_SECTION_WRITE.DELETE:
-      return Effect.map(sectionTaken(userId, write.id), (taken) =>
+      return Effect.map(sectionTaken(db, write.id), (taken) =>
         Option.isNone(taken) ? UNCHANGED : Option.some(taken.value.txid),
       );
     case TASK_SECTION_WRITE.PLACE:
       return placeEntryOf(
         SECTION_ENTRY_KIND.TASK,
-        userId,
+        db,
         write.taskId,
         write.sectionId,
         write.position,
@@ -579,7 +585,7 @@ function applyWrite(userId: string, write: TaskSectionWrite): SectionCreateEffec
     case TASK_SECTION_WRITE.PLACE_AGENT:
       return placeEntryOf(
         SECTION_ENTRY_KIND.AGENT,
-        userId,
+        db,
         write.agentId,
         write.sectionId,
         write.position,
@@ -588,25 +594,25 @@ function applyWrite(userId: string, write: TaskSectionWrite): SectionCreateEffec
 }
 
 export function writeTaskSections(
-  userId: string,
+  db: MemberDatabase,
   write: Exclude<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.CREATE }>,
 ): TaskStoreEffect<Option.Option<TaskSectionsWritten>>;
 export function writeTaskSections(
-  userId: string,
+  db: MemberDatabase,
   write: TaskSectionWrite,
 ): SectionCreateEffect<Option.Option<TaskSectionsWritten>>;
 export function writeTaskSections(
-  userId: string,
+  db: MemberDatabase,
   write: TaskSectionWrite,
 ): SectionCreateEffect<Option.Option<TaskSectionsWritten>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockAccount(userId))) return Option.none();
-        const applied = yield* applyWrite(userId, write);
+        if (Option.isNone(yield* lockAccount(db.userId))) return Option.none();
+        const applied = yield* applyWrite(db, write);
 
         if (Option.isNone(applied)) return Option.none();
-        const sections = yield* listTaskSections(userId);
+        const sections = yield* listTaskSections(db);
         const txid = applied.value;
         yield* writeReceiptKept;
 
@@ -617,16 +623,16 @@ export function writeTaskSections(
 }
 
 export function deleteTaskSectionIn(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   id: string,
 ): TaskStoreEffect<Option.Option<DeletedTaskSection>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockAccount(userId))) return Option.none();
+        if (Option.isNone(yield* lockAccount(db.userId))) return Option.none();
 
-        return yield* sectionTaken(userId, id, workspaceId);
+        return yield* sectionTaken(db, id, workspaceId);
       }),
     ),
   );

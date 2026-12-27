@@ -37,13 +37,7 @@ export function ViewOptions({
         </span>
       ) : null}
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={VIEW_OPTIONS}
-          menu={menu.drawn}
-          replayUnmasked
-          groups={groups()}
-          onClose={menu.close}
-        />
+        <ActionMenu label={VIEW_OPTIONS} menu={menu.drawn} groups={groups()} onClose={menu.close} />
       )}
     </>
   );

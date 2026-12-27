@@ -23,24 +23,15 @@ import {
 } from "@repo/features/link-grammar";
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { READ_MARK } from "@repo/features/read-mark";
 import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
-import {
-  keptStatusWords,
-  MARK_FAILED_NOTES,
-  settleFailedNote,
-  settleStopWords,
-  TASK_MARK,
-} from "@repo/features/tasks-model";
 import { VERB } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { HELD_STANDING, standingHolds, taskListStanding } from "@repo/host/held-read";
+import { standingHolds } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
+import { ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
 import {
@@ -55,7 +46,6 @@ import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
@@ -67,7 +57,7 @@ import { showPlaceList } from "../split-columns.js";
 import { useOnTab } from "../tab-route.js";
 import { useAgentRow, useAgentsOnTasksRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
-import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useStatusAsk, useStatusWrites, useTaskRowWrites } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { menuCommandsModule } from "./menu-commands-module.js";
 import { type NavigatorState, tabStackBacks, tabsInFront } from "./window-back.js";
@@ -255,21 +245,10 @@ function useWorkingAgents(task: TaskSummary | undefined): number {
   return task === undefined ? 0 : taskAgentsWorking(listed, task);
 }
 
-const ASK = {
-  NONE: "none",
-  SIGN_OUT: "signOut",
-  MARK_DONE: "markDone",
-  MARK_DONE_KEPT: "markDoneKept",
-} as const;
-
-type Ask = (typeof ASK)[keyof typeof ASK];
-
 export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const router = useRouter();
   const onTab = useOnTab();
   const pathname = usePathname();
-  const acts = useHostActs();
-  const write = useWrite();
   const inbox = useInboxActs();
   const agentActs = useAgentRowActs();
   const signOut = useSignOut();
@@ -307,16 +286,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     ...(sidebarStands && !sidebar.shown ? [MENU_COMMAND.SIDEBAR] : []),
   ];
 
-  const [asking, setAsking] = useState<Ask>(ASK.NONE);
-  const [askedTask, setAskedTask] = useState<TaskSummary>();
-  const askedTaskId = askedTask?.id;
+  const [signingOut, setSigningOut] = useState(false);
+  const { markRead, pin } = useTaskRowWrites();
+  const setStatus = useStatusWrites();
+  const working = useWorkingAgents(subject.task);
 
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
+  const { setStatus: askStatus, question } = useStatusAsk({
+    setStatus,
+    workingAgents: () => working,
   });
 
-  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTask : subject.task);
   const told = useRef<string>(undefined);
   useEffect(() => {
     const now = JSON.stringify([
@@ -342,20 +321,6 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
   const signOutNow = () => {
     void signOut();
-  };
-
-  const markDone = (taskId: string | undefined, stopAgents?: true) => {
-    if (taskId === undefined) return;
-    const stopping = stopAgents === undefined ? undefined : { stopAgents };
-    write(
-      () => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status: TASK_STATUS.DONE, ...stopping }),
-      {
-        refused: (landed) => (landed ? undefined : settleFailedNote(TASK_STATUS.DONE, 1)),
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
-        went: BUZZ.SUCCESS,
-      },
-    );
   };
 
   const standing = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
@@ -385,7 +350,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       }
 
       case MENU_COMMAND.SIGN_OUT:
-        return setAsking(ASK.SIGN_OUT);
+        question.dismiss();
+
+        return setSigningOut(true);
       case MENU_COMMAND.MESSAGE_CHIEF:
         return askChief();
       case MENU_COMMAND.NEW_AGENT:
@@ -429,26 +396,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.MARK_DONE:
-        if (task !== undefined && working > 0) {
-          setAskedTask(task);
-          setAsking(ASK.MARK_DONE);
-        } else if (task !== undefined && kept) {
-          setAskedTask(task);
-          setAsking(ASK.MARK_DONE_KEPT);
-        } else markDone(task?.id);
+        if (task === undefined) return;
+        setSigningOut(false);
+        askStatus(task.id, TASK_STATUS.DONE);
 
         return;
       case MENU_COMMAND.TOGGLE_READ:
         if (subject.thread !== undefined)
           inbox.mark(inboxRowOf(subject.thread), !subject.threadUnread);
-        else if (task !== undefined) {
-          const unread = subject.toggled.includes(MENU_COMMAND.TOGGLE_READ);
-          const readMark = unread ? READ_MARK.READ : READ_MARK.UNREAD;
-          write(() => acts[ACT_KIND.TASKS_MARK_READ]({ taskId: task.id, readMark }), {
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.TASK_READ, id: task.id },
-          });
-        }
+        else if (task !== undefined)
+          markRead(task.id, !subject.toggled.includes(MENU_COMMAND.TOGGLE_READ));
 
         return;
       case MENU_COMMAND.PIN:
@@ -458,17 +415,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
           return;
         }
 
-        if (task === undefined) return;
-        {
-          const pinned = task.pinnedAt === undefined;
-          write(() => acts[ACT_KIND.TASKS_PIN]({ taskId: task.id, pinned }), {
-            refused: (landed) =>
-              landed ? undefined : MARK_FAILED_NOTES[pinned ? TASK_MARK.PIN : TASK_MARK.UNPIN],
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.TASK_PIN, id: task.id },
-            went: BUZZ.SELECTION,
-          });
-        }
+        if (task !== undefined) pin(task.id, task.pinnedAt === undefined);
 
         return;
       case MENU_COMMAND.RESOLVE:
@@ -532,9 +479,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     return () => listening.remove();
   }, []);
 
-  const done = settleStopWords(TASK_STATUS.DONE, working);
-  const doneKept = keptStatusWords(TASK_STATUS.DONE);
-  const dismiss = () => setAsking(ASK.NONE);
+  const dismiss = () => setSigningOut(false);
 
   return (
     <>
@@ -543,7 +488,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         title={SIGN_OUT_ASK.TITLE}
         act={SIGN_OUT_ASK.ACT}
         destructive
-        presented={asking === ASK.SIGN_OUT}
+        presented={signingOut}
         onAct={() => {
           dismiss();
           signOutNow();
@@ -551,27 +496,13 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         onDismiss={dismiss}
       />
       <ConfirmAsk
-        title={done.title}
-        message={done.body}
-        act={done.verb}
-        destructive
-        presented={asking === ASK.MARK_DONE}
-        onAct={() => {
-          dismiss();
-          markDone(askedTaskId, true);
-        }}
-        onDismiss={dismiss}
-      />
-      <ConfirmAsk
-        title={doneKept.title}
-        message={doneKept.body}
-        act={doneKept.verb}
-        presented={asking === ASK.MARK_DONE_KEPT}
-        onAct={() => {
-          dismiss();
-          markDone(askedTaskId);
-        }}
-        onDismiss={dismiss}
+        title={question.words.title}
+        message={question.words.body}
+        act={question.words.verb}
+        destructive={question.destructive}
+        presented={question.presented}
+        onAct={question.confirm}
+        onDismiss={question.dismiss}
       />
     </>
   );

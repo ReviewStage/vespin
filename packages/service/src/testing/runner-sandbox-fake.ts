@@ -40,7 +40,14 @@ const KILLED_EXIT = 143;
 
 const NOT_FOUND = 404;
 
+const TOO_MANY_REQUESTS = 429;
+
 const READ_FAILED = 500;
+
+interface FailedCreates {
+  remaining: number;
+  retryAfterSeconds?: number;
+}
 
 export interface FakeSandbox {
   readonly name: string;
@@ -123,13 +130,19 @@ function runView(command: MemoryCommand): FakeRun {
 export function runnerSandboxApi(
   plan: Pick<
     MemorySandboxHooks,
-    "machines" | "pauses" | "snapshotLeaves" | "snapshotKeepsSource" | "snapshotsPending"
+    | "machines"
+    | "pauses"
+    | "pauseKeepsMemory"
+    | "snapshotLeaves"
+    | "snapshotKeepsSource"
+    | "snapshotsPending"
   > = {},
 ) {
   const hooks: Hooks = {};
-  const failCreate = { remaining: 0 };
+  const failCreate: FailedCreates = { remaining: 0 };
   const failWrite = { remaining: 0, status: 409, message: "machine is stopped; start it first" };
   const unreadable = new Set<string>();
+  const wedged = new Set<string>();
   const failStart = { remaining: 0, status: 502 };
   const commands: FakeCommand[] = [];
   const runs: FakeRun[] = [];
@@ -139,6 +152,14 @@ export function runnerSandboxApi(
     refuse: (call, name, ask) => {
       if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
         failCreate.remaining -= 1;
+
+        if (failCreate.retryAfterSeconds !== undefined) {
+          return {
+            status: TOO_MANY_REQUESTS,
+            message: "the start limit is reached",
+            retryAfterSeconds: failCreate.retryAfterSeconds,
+          };
+        }
 
         return { status: NOT_FOUND, message: "the create was refused" };
       }
@@ -152,6 +173,8 @@ export function runnerSandboxApi(
       if (call === MEMORY_CALL.GET && unreadable.has(name)) {
         return { status: READ_FAILED, message: "the read failed" };
       }
+
+      if (wedged.has(name)) return { status: READ_FAILED, message: "the instance is evacuating" };
 
       if (call === MEMORY_CALL.START && failStart.remaining > 0 && ask !== undefined) {
         failStart.remaining -= 1;
@@ -247,6 +270,7 @@ export function runnerSandboxApi(
     failCreate,
     failWrite,
     unreadable,
+    wedged,
     exit,
     idleStop,
     hooks,

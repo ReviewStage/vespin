@@ -11,6 +11,7 @@ export type TurnOrigin = (typeof TURN_ORIGIN)[keyof typeof TURN_ORIGIN];
 export const TURN_STATUS = {
   QUEUED: "queued",
   RUNNING: "running",
+  PAUSED: "paused",
   SETTLED: "settled",
   CANCELED: "cancelled",
   FAILED: "failed",
@@ -18,9 +19,11 @@ export const TURN_STATUS = {
 
 export type TurnStatus = (typeof TURN_STATUS)[keyof typeof TURN_STATUS];
 
-export const TURN_OPEN = [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING] as const;
+const TURN_OPEN = [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING] as const;
 
 export type TurnOpenStatus = (typeof TURN_OPEN)[number];
+
+export const TURN_UNFINISHED = [...TURN_OPEN, TURN_STATUS.PAUSED] as const;
 
 export const TURN_TERMINAL = [
   TURN_STATUS.SETTLED,

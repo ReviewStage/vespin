@@ -1,34 +1,27 @@
 import {
-  ALWAYS_ALLOW,
-  type AlwaysAllow,
   alwaysAllowOf,
+  answeredAsk,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk as HeldAskOf,
   heldAbout,
   heldWith,
   markedAsk as markedAskOf,
-  SETTLED_WORD,
   sameHeld,
 } from "@repo/features/agent-approval-model";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
   type AgentPermissionMode,
-  APPROVAL_ANSWER,
   APPROVAL_BOUNDS,
   type ApprovalAnswer,
+  type ApprovalAnswerAnswer,
   type ApprovalAnswerRequest,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
 import { modesOf, modeTakenOn } from "@repo/features/agent-runtime-modes";
 import type { AgentApprovalAnswerView } from "@repo/features/agent-view";
-import {
-  AGENT_KIND,
-  AGENT_STATUS,
-  type AgentRuntime,
-  type AgentSummary,
-} from "@repo/features/agent-wire";
+import { AGENT_STATUS, type AgentRuntime, type AgentSummary } from "@repo/features/agent-wire";
 import { allowedCommandWords } from "@repo/features/allowed-command-model";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { providerOf } from "@repo/features/model-label";
@@ -37,27 +30,18 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
-  APPROVAL_ACTION,
-  APPROVAL_OFFER,
-  type ApprovalAction,
-  ApprovalActions,
-  type ApprovalOffer,
   AskFirstIcon,
   AutoApproveIcon,
   BUTTON_VARIANT,
   Button,
   COMPOSER_LOOK,
   COMPOSER_SEND_TONE,
-  DENY_NOTE_WORDS,
-  type DenyNoteDoors,
   FullAccessIcon,
   type MenuRow,
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
-
 import { Predicate } from "effect";
 import {
   createContext,
@@ -72,6 +56,7 @@ import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
+import { ApprovalActions, DENY_NOTE_WORDS, type DenyNoteDoors } from "./approval-actions.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";
@@ -83,6 +68,8 @@ export type PermissionModeWriter = (
 ) => Promise<AgentActAnswer>;
 
 type ApprovalActAnswer = AgentApprovalAnswerView | Unreached<"unanswered">;
+
+type ApprovalActRefusal = Exclude<ApprovalActAnswer, ApprovalAnswerAnswer>;
 
 export type ApprovalAnswerWriter = (
   agentId: string,
@@ -104,12 +91,6 @@ const MODE_APPLIES = PERMISSION_MODE_WORDS.APPLIES;
 
 const MODE_CHANGE_FAILED = PERMISSION_MODE_WORDS.CHANGE_FAILED;
 
-const WIRE_ANSWER = {
-  [APPROVAL_ACTION.ALLOW]: APPROVAL_ANSWER.ALLOW,
-  [APPROVAL_ACTION.ALLOW_FOR_AGENT]: APPROVAL_ANSWER.ALLOW_FOR_AGENT,
-  [APPROVAL_ACTION.DENY]: APPROVAL_ANSWER.DENY,
-} as const satisfies Record<ApprovalAction, ApprovalAnswer>;
-
 function modeOf(agent: Pick<AgentSummary, "permissionMode">): AgentPermissionMode {
   return agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS;
 }
@@ -127,7 +108,7 @@ function choosesMode(runtime: AgentRuntime | undefined): boolean {
 }
 
 export function useAgentPermissionMode(input: {
-  agent: Pick<AgentSummary, "id" | "runtime" | "permissionMode" | "kind"> | undefined;
+  agent: Pick<AgentSummary, "id" | "runtime" | "permissionMode"> | undefined;
   write: PermissionModeWriter;
 }): AgentModeControl | undefined {
   const { agent } = input;
@@ -137,10 +118,7 @@ export function useAgentPermissionMode(input: {
   const writes = useRef(0);
   const runtime = agent?.runtime;
 
-  const mode =
-    agent === undefined || agent.kind === AGENT_KIND.MANAGER || !choosesMode(runtime)
-      ? undefined
-      : modeOf(agent);
+  const mode = agent === undefined || !choosesMode(runtime) ? undefined : modeOf(agent);
 
   const noted = note !== undefined && note.agentId === agent?.id ? note.words : undefined;
 
@@ -152,7 +130,6 @@ export function useAgentPermissionMode(input: {
     const write = writes.current;
     setNote(undefined);
     showToast({
-      replayUnmasked: true,
       words: `${PERMISSION_MODE_LABEL[next]}. ${MODE_APPLIES}`,
       tone: STATUS_TONE.COMPLETE,
       glyph: MODE_GLYPH[next],
@@ -218,7 +195,7 @@ export function modeMenuRows(control: AgentModeControl): readonly MenuRow[] {
   });
 }
 
-type HeldAsk = HeldAskOf<ApprovalAction, ShownError>;
+type HeldAsk = HeldAskOf<ApprovalAnswer, ShownError>;
 
 function markedAsk(ask: HeldAsk, messaged: boolean, agent: Pick<AgentSummary, "status">): HeldAsk {
   return markedAskOf(ask, messaged, agent.status === AGENT_STATUS.RUNNING);
@@ -226,10 +203,10 @@ function markedAsk(ask: HeldAsk, messaged: boolean, agent: Pick<AgentSummary, "s
 
 export interface ApprovalView {
   readonly approval: AgentPendingApproval;
-  readonly answering: ApprovalAction | undefined;
+  readonly answering: ApprovalAnswer | undefined;
   readonly settled: string | undefined;
   readonly error: ShownError | undefined;
-  readonly onAnswer: (answer: ApprovalAction, message?: string) => void;
+  readonly onAnswer: (answer: ApprovalAnswer, message?: string) => void;
 }
 
 export interface AgentApprovalsControl {
@@ -292,17 +269,19 @@ export function useAgentApprovals(input: {
   );
 
   const answer = useCallback(
-    (agentId: string, id: string, card: ApprovalAction, message?: string) => {
+    (agentId: string, id: string, card: ApprovalAnswer, message?: string) => {
       settle(agentId, id, (ask) => ({ ...ask, answering: card, error: undefined }));
 
       const request: ApprovalAnswerRequest =
-        message === undefined
-          ? { answer: WIRE_ANSWER[card] }
-          : { answer: WIRE_ANSWER[card], message };
+        message === undefined ? { answer: card } : { answer: card, message };
 
       latest.current
         .write(agentId, id, request)
-        .then((answered) => settle(agentId, id, (ask) => answeredAsk(ask, answered, agentId)));
+        .then((answered) =>
+          settle(agentId, id, (ask) =>
+            answeredAsk(ask, answered, (refusal) => failedAsk(ask, refusal, agentId)),
+          ),
+        );
     },
     [settle],
   );
@@ -359,15 +338,7 @@ export function useAgentApprovals(input: {
   };
 }
 
-function answeredAsk(ask: HeldAsk, answered: ApprovalActAnswer, agentId: string): HeldAsk {
-  if ("approval" in answered) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approval.status] };
-  }
-
-  if ("approvalStatus" in answered && answered.approvalStatus !== undefined) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approvalStatus] };
-  }
-
+function failedAsk(ask: HeldAsk, answered: ApprovalActRefusal, agentId: string): HeldAsk {
   const { words, refused } = answerFailedOf(answered.failure);
 
   return {
@@ -418,7 +389,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
       className="comment-field approval-deny-note"
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
-          <ReplayUnmask>{DENY_NOTE_WORDS.CANCEL}</ReplayUnmask>
+          {DENY_NOTE_WORDS.CANCEL}
         </Button>
       }
       send={{
@@ -432,12 +403,6 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
     />
   );
 }
-
-const OFFER_OF_ALWAYS = {
-  [ALWAYS_ALLOW.NONE]: APPROVAL_OFFER.ONCE,
-  [ALWAYS_ALLOW.AGENT]: APPROVAL_OFFER.ONCE_OR_ALWAYS,
-  [ALWAYS_ALLOW.SENDERS]: APPROVAL_OFFER.ONCE_OR_SENDERS,
-} as const satisfies Record<AlwaysAllow, ApprovalOffer>;
 
 function heldCallOf(ask: ApprovalView): HeldCall {
   return {
@@ -456,18 +421,14 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               ? undefined
               : allowedCommandWords(ask.approval.commandPrefix)
           }
-          offer={OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)]}
+          offer={alwaysAllowOf(ask.approval)}
           onAnswer={ask.onAnswer}
         />
       ) : undefined,
   };
 }
 
-interface TranscriptAsks {
-  readonly asks: readonly ApprovalView[];
-}
-
-const ApprovalsContext = createContext<TranscriptAsks | undefined>(undefined);
+const ApprovalsContext = createContext<readonly ApprovalView[] | undefined>(undefined);
 
 export function ApprovalsProvider({
   asks,
@@ -476,13 +437,11 @@ export function ApprovalsProvider({
   asks: readonly ApprovalView[];
   children: ReactNode;
 }): React.JSX.Element {
-  const value = useMemo(() => ({ asks }), [asks]);
-
-  return <ApprovalsContext value={value}>{children}</ApprovalsContext>;
+  return <ApprovalsContext value={asks}>{children}</ApprovalsContext>;
 }
 
 export function useCallHeld(callId: string): HeldCall | undefined {
-  const asks = useContext(ApprovalsContext)?.asks;
+  const asks = useContext(ApprovalsContext);
 
   const ask = asks?.find(
     (each) => each.approval.toolUseId === callId && each.approval.subagentId === undefined,

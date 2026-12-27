@@ -29,10 +29,11 @@ import {
   type ModelChoice,
   type ModelProvider,
 } from "@repo/features/models-wire";
-import type { ProviderKeyStatus, ProviderKeySummary } from "@repo/features/provider-key-wire";
+import type { ProviderKeyStatus } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
@@ -51,7 +52,6 @@ import {
   CHOICE_BAR_LOOK,
   CheckWithMeIcon,
   ChoiceBar,
-  HarnessMark,
   SavedTick,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
@@ -66,11 +66,16 @@ import {
   TextLink,
 } from "@repo/ui";
 import { type UseMutationResult, useMutation } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
-import { useAgentDefault, useOfferedModels } from "../account-choices.js";
+import { useMemo } from "react";
+import {
+  useAgentDefault,
+  useOfferedModels,
+  usePreferencesWorkspace,
+  useProviderKeys,
+} from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
-import { modelsRetryMutation } from "../live-reads.js";
+import { HarnessMark } from "../harness-mark.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
@@ -84,7 +89,7 @@ import {
 import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { AgentAuthSection } from "./agent-auth-section.js";
+import { AgentAuthSection, WorkspaceApiKeysSection } from "./agent-auth-section.js";
 import { ReadFailed } from "./marks.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
@@ -187,7 +192,6 @@ function DefaultRows({
       <PickerRow
         replayUnmasked
         label="Model"
-        labelReplayUnmasked
         detail={note}
         saves={modelWrite.savedAt}
         error={refusalShown(modelWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
@@ -234,7 +238,6 @@ function DefaultRows({
       ) : (
         <SwitchRow
           label={FAST_WORD}
-          labelReplayUnmasked
           detail={
             fastNote === undefined ? undefined : (
               <>
@@ -346,20 +349,18 @@ function AgentsSection({
 }: {
   signedIn: boolean;
   view: SettingsRowsInput | undefined;
-  ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus> | undefined;
+  ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus>;
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
-  const listed = offered.data?.models;
+  const listed = heldValue(offered.held)?.models;
 
   const models = useMemo(
     () => (listed === undefined ? undefined : withoutPersistent(listed)),
     [listed],
   );
 
-  const modelsFailed = offered.isError;
-  const { mutate: retryModels, isPending: modelsRetrying } = useMutation(modelsRetryMutation());
-  const onRetryModels = useCallback(() => retryModels(), [retryModels]);
+  const modelsFailed = offered.held.standing === HELD_STANDING.NEVER_FAILED;
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.AGENT_PREFERENCES)}>
@@ -369,9 +370,9 @@ function AgentsSection({
         <DefaultRows
           choice={drawn.choice}
           models={models}
-          ownKeys={ownKeys ?? new Map()}
-          modelsRetrying={modelsRetrying}
-          onRetryModels={onRetryModels}
+          ownKeys={ownKeys}
+          modelsRetrying={offered.retrying}
+          onRetryModels={offered.retry}
         />
       ) : drawn.failed ? (
         <ReadFailed
@@ -415,11 +416,13 @@ export function AgentsPage({
   signedIn: boolean;
   view?: SettingsRowsInput | undefined;
 }): React.JSX.Element {
-  const [ownKeys, setOwnKeys] = useState<ReadonlyMap<ModelProvider, ProviderKeyStatus>>();
+  const workspaceId = usePreferencesWorkspace();
+  const keys = heldValue(useProviderKeys(signedIn ? workspaceId : undefined).held);
 
-  const onKeys = useCallback((keys: readonly ProviderKeySummary[]) => {
-    setOwnKeys(new Map(keys.map((key) => [key.provider, key.status])));
-  }, []);
+  const ownKeys = useMemo(
+    () => new Map(keys?.keys.map((key) => [key.provider, key.status])),
+    [keys],
+  );
 
   return (
     <>
@@ -429,8 +432,9 @@ export function AgentsPage({
         caption={PROVIDERS_CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
-        <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
+        <AgentAuthSection signedIn={signedIn} />
       </SettingsSection>
+      <WorkspaceApiKeysSection signedIn={signedIn} />
       {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
       {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
     </>

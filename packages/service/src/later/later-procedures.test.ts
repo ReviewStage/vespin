@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -19,6 +20,7 @@ import {
   laterWrittenSchema,
 } from "@repo/features/later-wire";
 import { HTTP_METHOD, type WireRecord } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -72,7 +74,7 @@ const openSubjects = Effect.gen(function* () {
   const agentId = Option.getOrThrow(started).agent.id;
   const agent = { userId: owner, taskId: task.id, agentId };
   const posted = Result.getOrThrow(yield* postInboxThread(agent, ASK));
-  const read = Option.getOrThrow(yield* readInboxItem(owner, posted.id));
+  const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(owner), posted.id));
   const askMessageId = read.item.thread?.[0]?.id ?? "";
   const chatId = randomUUID();
 
@@ -182,6 +184,21 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         assert.deepEqual(
           [onChat.subject.chatId, onChat.subject.preview],
           [chat.chatId, "Tag it v2?"],
+        );
+
+        yield* (yield* Database)
+          .update(inboxMessage)
+          .set({
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            slackAuthor: { name: "Maya" },
+          })
+          .where(eq(inboxMessage.chatId, chat.chatId));
+        const fromSlack = written(yield* put(owner, chat));
+        assert.ok(fromSlack.subject.kind === LATER_SUBJECT.MESSAGE);
+        assert.deepEqual(
+          [fromSlack.subject.authorUserId, fromSlack.subject.authorName],
+          [null, "Maya"],
         );
 
         assert.equal(yield* statusOf(put(outsider, item)), NOT_FOUND);

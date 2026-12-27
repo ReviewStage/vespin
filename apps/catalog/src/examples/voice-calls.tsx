@@ -1,6 +1,8 @@
-import { CALL_MARK_END, CallMark, TIME_LOOK, Time } from "@repo/ui";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { CALL_MARK_END, CallMark } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const SAID_AT = new Date(2026, 9, 14, 15, 42).getTime();
 

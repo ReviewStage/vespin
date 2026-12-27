@@ -8,14 +8,11 @@ import {
   ListRow,
   SELECT_BOX_PLACE,
   SelectionBar,
-  SelectionPicker,
   SelectionRegion,
-  SelectionToolbar,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Toolbar,
   UnreadMark,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -125,53 +122,21 @@ const MAIL = [
 function ChoosingMail(): React.JSX.Element {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set(["expiry"]));
   const clear = () => setSelected(new Set());
-  const count = selected.size;
 
   return (
     <div className="catalog-column">
-      <Toolbar
-        lead={
-          count === 0 ? null : (
-            <SelectionPicker
-              count={count}
-              total={MAIL.length}
-              onAll={() => setSelected(new Set(MAIL.map((item) => item.id)))}
-              onNone={clear}
-              controls="selection-mail-list"
-              by={[
-                {
-                  label: "Read",
-                  count: MAIL.filter((item) => !item.unread).length,
-                  onSelect: () =>
-                    setSelected(new Set(MAIL.flatMap((item) => (item.unread ? [] : [item.id])))),
-                },
-                {
-                  label: "Unread",
-                  count: MAIL.filter((item) => item.unread).length,
-                  onSelect: () =>
-                    setSelected(new Set(MAIL.flatMap((item) => (item.unread ? [item.id] : [])))),
-                },
-              ]}
-            />
-          )
-        }
-        title={count === 0 ? "Inbox" : `${count} selected`}
-        titleReplayUnmasked
-        actions={
-          <SelectionToolbar
-            count={count}
-            onClear={clear}
-            controls="selection-mail-list"
-            acts={[
-              { label: "Mark as read", icon: <GLYPH.DONE />, onAct: clear },
-              {
-                label: "Remind me",
-                icon: <GLYPH.TIME />,
-                menu: [[{ label: "Tomorrow", onSelect: clear }]],
-              },
-            ]}
-          />
-        }
+      <SelectionBar
+        count={selected.size}
+        onClear={clear}
+        controls="selection-mail-list"
+        acts={[
+          { label: "Mark as read", icon: <GLYPH.DONE />, onAct: clear },
+          {
+            label: "Remind me",
+            icon: <GLYPH.TIME />,
+            menu: [[{ label: "Tomorrow", onSelect: clear }]],
+          },
+        ]}
       />
       <List id="selection-mail-list" label="Inbox" selection={{ selected, onChange: setSelected }}>
         {MAIL.map((item) => (
@@ -207,10 +172,7 @@ function Selection(): React.JSX.Element {
       >
         <ChoosingCards />
       </CatalogSection>
-      <CatalogSection
-        id="selection-mail"
-        title="Mail chosen by the box over its dot, its head saying how many with its acts as glyphs"
-      >
+      <CatalogSection id="selection-mail" title="Mail chosen by the box over its dot">
         <ChoosingMail />
       </CatalogSection>
     </>

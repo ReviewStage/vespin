@@ -9,14 +9,16 @@ const WORDS = {
 export function SheetBar({
   title,
   act,
+  ground,
   onCancel,
 }: {
   readonly title: string;
-  readonly act: {
+  readonly act?: {
     readonly words: string;
     readonly disabled: boolean;
     readonly onPress: () => void;
   };
+  readonly ground?: string | undefined;
   readonly onCancel: () => void;
 }) {
   const colors = useColors();
@@ -28,9 +30,9 @@ export function SheetBar({
       headerTintColor: colors.TEXT,
       headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
       headerShadowVisible: false,
-      contentStyle: { backgroundColor: colors.GROUPED },
+      contentStyle: { backgroundColor: ground ?? colors.GROUPED },
     }),
-    [title, colors],
+    [title, ground, colors],
   );
 
   return (
@@ -45,16 +47,18 @@ export function SheetBar({
           {WORDS.CANCEL}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={act.disabled}
-          onPress={act.onPress}
-        >
-          {act.words}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {act === undefined ? null : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            variant="prominent"
+            tintColor={colors.ACCENT}
+            disabled={act.disabled}
+            onPress={act.onPress}
+          >
+            {act.words}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
     </>
   );
 }

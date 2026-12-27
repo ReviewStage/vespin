@@ -11,7 +11,7 @@ import {
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
@@ -193,6 +193,10 @@ function wordsIn(within: HTMLElement, words: string): readonly Element[] {
   return found;
 }
 
+function masked(element: Element | null): boolean {
+  return element?.closest(`.${REPLAY_PRIVATE}`) != null;
+}
+
 function pullRequestIn(agents: HTMLElement): HTMLElement {
   const link = agents.querySelector<HTMLElement>(`a[href="${PULL_REQUEST_URL}"]`);
 
@@ -210,22 +214,22 @@ test("a Manager's overview shows its lists' fixed cells in a replay and masks ev
     const times = [...each.querySelectorAll("time")];
 
     expect(times.length).toBeGreaterThan(0);
-    expect(times.map(showsInReplay)).not.toContain(false);
+    expect(times.map(masked)).not.toContain(true);
   }
 
   const pullRequest = pullRequestIn(agents);
 
-  expect(wordsIn(pullRequest, `#${PULL_REQUEST_NUMBER}`).map(showsInReplay)).toEqual([true]);
-  expect(showsInReplay(pullRequest.querySelector("[data-pull-request-mark]"))).toBe(true);
-  expect(wordsIn(agents, AGENT_NAME).map(showsInReplay)).not.toContain(true);
-  expect(wordsIn(openTasks, TASK_NAME).map(showsInReplay)).not.toContain(true);
+  expect(wordsIn(pullRequest, `#${PULL_REQUEST_NUMBER}`).map(masked)).toEqual([false]);
+  expect(masked(pullRequest.querySelector("[data-pull-request-mark]"))).toBe(false);
+  expect(wordsIn(agents, AGENT_NAME).map(masked)).not.toContain(false);
+  expect(wordsIn(openTasks, TASK_NAME).map(masked)).not.toContain(false);
 
   const more = [...page.querySelectorAll("button")].filter((button) =>
     /^Show \d+ more$/.test(button.textContent ?? ""),
   );
 
   expect(more.length).toBeGreaterThan(0);
-  expect(more.map(showsInReplay)).not.toContain(false);
+  expect(more.map(masked)).not.toContain(true);
 });
 
 test("an agent's chevron opens and closes its steps, whose check names a replay masks", async () => {
@@ -237,8 +241,8 @@ test("an agent's chevron opens and closes its steps, whose check names a replay 
   expect(agents.textContent).not.toContain(CHECK_NAME);
 
   act(() => chevron.click());
-  expect(wordsIn(agents, CHECK_NAME).map(showsInReplay)).not.toContain(true);
-  expect([...agents.querySelectorAll("time")].map(showsInReplay)).not.toContain(false);
+  expect(wordsIn(agents, CHECK_NAME).map(masked)).not.toContain(false);
+  expect([...agents.querySelectorAll("time")].map(masked)).not.toContain(true);
 
   act(() => chevron.click());
   expect(agents.textContent).not.toContain(CHECK_NAME);

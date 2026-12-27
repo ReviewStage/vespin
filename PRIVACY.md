@@ -27,10 +27,10 @@ We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
 attachments, and saved memories. Members of a workspace can see its content
 and who has its agents open, except tasks on repositories their GitHub access
-doesn't reach and other members' private agents. Your drafts sync to your other devices and are
-visible only to you. A message that links to another Vespin message keeps a
-copy of it for anyone who can read yours. Content is not end-to-end
-encrypted. No one at Vespin reads it except to run and secure the Service, at
+doesn't reach and other members' private agents. Drafts, visible only to
+you, stay on your device; earlier versions sync them. A message that links to
+another Vespin message keeps a copy of it for anyone who can read yours. Content
+is not end-to-end encrypted. No one at Vespin reads it except to run and secure the Service, at
 your request, or where the law requires; signing in as you requires the
 support access in section 4.
 
@@ -158,8 +158,8 @@ We do not use your code or conversations to train AI models.
 We do not sell your personal information or use it for advertising. We share
 data with:
 
-- **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
-  the keys or plans you saved. Our own keys run titles (Anthropic) and
+- **AI providers:** Anthropic, OpenAI, Google, and Grok Build run your agents
+  on your saved keys or plans. Our own keys run titles (Anthropic) and
   calls and dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.

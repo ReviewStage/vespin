@@ -1,5 +1,4 @@
-import { answerEditOf } from "@repo/features/inbox-settled-asks";
-import type { ChatLineAnswer } from "@repo/features/manager-chat-ask";
+import { type ChatLineAnswer, chatAnswerShown } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ReactNode } from "react";
 import {
@@ -37,9 +36,9 @@ function ChatRowEditor({
   answer: ChatLineAnswer;
   edit: ChatEdit;
 }): React.JSX.Element {
-  const answerEdit = answerEditOf(answer.askThread ?? [], message.answers ?? undefined);
+  const shown = chatAnswerShown({ ...answer, message });
 
-  return answerEdit === undefined ? (
+  return shown?.edit === undefined ? (
     <ChatEditField
       messageId={message.id}
       words={message.text}
@@ -53,8 +52,8 @@ function ChatRowEditor({
       itemId={answer.askItem?.id}
       words={message.text}
       box={edit.box}
-      edit={answerEdit}
-      title={answer.askItem?.title}
+      edit={shown.edit}
+      title={shown.title}
       onSave={(text, answers) => edit.onSave(message.id, text, message.text, answers)}
       onCancel={edit.onClose}
     />

@@ -10,7 +10,6 @@ export function polledLive<
   let woken: readonly string[] | undefined;
   let moved = Deferred.makeUnsafe<void>();
   let refusal: Refused | undefined;
-  let polls = 0;
   let held = 0;
 
   const wake = () => {
@@ -57,13 +56,7 @@ export function polledLive<
 
   return {
     first: (): ReturnType<typeof answer> | Refused => refusal ?? answer(),
-    poll: (after: string | undefined) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          polls += 1;
-        }),
-        poll(after),
-      ),
+    poll,
     set: (next: Partial<Record<Part, readonly unknown[]>>, txids?: readonly string[]) => {
       for (const part of parts) {
         const carried = next[part];
@@ -85,7 +78,6 @@ export function polledLive<
       refusal = next;
       wake();
     },
-    polls: () => polls,
     held: () => held,
   };
 }

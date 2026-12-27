@@ -23,6 +23,7 @@ import {
   inboxFeedEntries,
   limitGroupedEntries,
   managerThreadReason,
+  pinnedFeedEntries,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -33,12 +34,9 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
-import {
-  MANAGER_CHAT_AUTHOR,
-  MANAGER_CHAT_INTENT,
-  type ManagerChatIntent,
-} from "./manager-chat-live.js";
+import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
+import { managerThreadView } from "./testing/manager-thread-view.js";
 
 const ASKED: FeedNeed = FEED_NEED.ASK;
 
@@ -308,41 +306,7 @@ function managerThread(
     activityAt: 20,
     unread: false,
     due: false,
-    thread: {
-      agentId: "manager",
-      rootId: "root",
-      rootSeq: 1,
-      latestSeq: 1,
-      replyCount: 0,
-      managerTitle: "Release manager",
-      managerFace: null,
-      lastActivityAt: 20,
-      doneThrough,
-      unread: false,
-      readThrough: null,
-      markedUnread: false,
-      remindAt: null,
-      remindThrough: null,
-      root: {
-        id: "root",
-        agentId: "manager",
-        seq: 1,
-        clientKey: "root",
-        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-        authorUserId: null,
-        authorName: "Release manager",
-        text: "Two asks.",
-        attachments: [],
-        threadRoot: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        createdAt: 1,
-        editedAt: null,
-      },
-      replies: [],
-      askedEarlier: [],
-    },
+    thread: managerThreadView({ doneThrough }),
     asks,
     dueAsks: [],
   };
@@ -406,6 +370,26 @@ function laneOf(thread: ManagerThreadView): string {
 const ASK = MANAGER_CHAT_INTENT.ASK;
 const RESULT = MANAGER_CHAT_INTENT.RESULT;
 const QUIET = MANAGER_CHAT_INTENT.QUIET;
+
+test("lists a Manager's pinned threads in the order they were pinned, a quiet one included", () => {
+  const thread = intentThread(undefined, [{ intent: RESULT }]);
+  const quiet = intentThread(QUIET, []);
+  const elsewhere = intentThread(undefined, [{ intent: ASK }]);
+
+  const entries = pinnedFeedEntries({
+    groups: [],
+    threads: [
+      { ...quiet, rootId: "quiet", lastActivityAt: 1 },
+      { ...elsewhere, rootId: "elsewhere", agentId: "another-manager" },
+      { ...thread, rootId: "result", lastActivityAt: 9 },
+    ],
+    readerId: READER,
+    now: 100,
+    managerId: "manager",
+  });
+
+  expect(entries.map((entry) => entry.thread.rootId)).toEqual(["quiet", "result"]);
+});
 
 test.each([
   { said: "an ask", root: undefined, replies: [{ intent: ASK }], lane: "needs you" },

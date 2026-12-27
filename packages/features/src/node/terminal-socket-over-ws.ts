@@ -41,13 +41,7 @@ export const openTerminalSocketOverWs: OpenTerminalSocket = (url, headers) =>
     );
 
     return yield* Effect.callback<TerminalSocketOpening>((resume) => {
-      let settled = false;
-
-      const settle = (opening: TerminalSocketOpening) => {
-        if (settled) return;
-        settled = true;
-        resume(Effect.succeed(opening));
-      };
+      const settle = (opening: TerminalSocketOpening) => resume(Effect.succeed(opening));
 
       socket.once("open", () =>
         settle({
@@ -60,8 +54,6 @@ export const openTerminalSocketOverWs: OpenTerminalSocket = (url, headers) =>
                 if ("bytes" in frame) socket.send(frame.bytes, { binary: true });
                 else socket.send(frame.text);
               }),
-            pause: Effect.sync(() => socket.pause()),
-            resume: Effect.sync(() => socket.resume()),
           },
         }),
       );

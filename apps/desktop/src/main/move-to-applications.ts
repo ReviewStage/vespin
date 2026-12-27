@@ -1,5 +1,5 @@
+import { jsonStateFile } from "@repo/device/node";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
-import { jsonStateFile } from "@repo/host/node";
 import { text } from "@repo/wire";
 import { app, dialog } from "electron";
 import type { DesktopConfig } from "./services/desktop-config";

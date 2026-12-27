@@ -1,3 +1,4 @@
+import { plainWords } from "@repo/features/plain-words";
 import { BUTTON_SIZE, cn, HeldMessageAction, IconButton, MessageFrame, Tooltip } from "@repo/ui";
 import { MARKDOWN_LOOK, Markdown, type MarkdownProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ export function MessageContent({ children, className, ...props }: MessageContent
   return (
     <div
       className={cn(
-        "message-content min-w-0 max-w-full overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)] text-body leading-reading text-foreground",
+        "message-content min-w-0 max-w-full overflow-clip [overflow-clip-margin:padding-box_calc(var(--ui-focus-ring-reach)_+_var(--conversation-content-outset,0px))] text-body leading-reading text-foreground",
         className,
       )}
       {...props}
@@ -119,6 +120,7 @@ export const MessageResponse = memo(
     return (
       <Markdown
         key={String(parsed)}
+        plainWords={plainWords}
         look={line ? MARKDOWN_LOOK.TRANSCRIPT_LINE : MARKDOWN_LOOK.TRANSCRIPT}
         className="transcript-markdown"
         {...props}

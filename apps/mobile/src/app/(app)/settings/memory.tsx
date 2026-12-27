@@ -23,6 +23,7 @@ import {
   Screen,
   SettingsForm,
   useColors,
+  useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -31,6 +32,7 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { logRefused } from "../../../log-refused.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -39,10 +41,6 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const MEMORY_SYMBOL = GLYPH.MEMORY;
 
 const FORMER_KEEPER = "Former member";
-
-function retryLost(cause: unknown): void {
-  console.error("Failed to refetch memories.", cause);
-}
 
 function keeperOf(memory: MemorySummary): string {
   return memory.keptBy?.name ?? FORMER_KEEPER;
@@ -78,7 +76,7 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
 
   const memories = held?.rows;
   const found = searchTokens(query);
-  const now = Date.now();
+  const now = useMinute();
 
   const listed =
     memories === undefined
@@ -102,7 +100,11 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
           title={MEMORY_PAGE_WORDS.FAILED}
           symbol={GLYPH.FAILED}
           readFailed
-          retry={() => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost)}
+          retry={() =>
+            void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(
+              logRefused("Reading the memories again"),
+            )
+          }
         />
       ) : (
         <EmptyState title={MEMORY_PAGE_WORDS.READING} symbol={MEMORY_SYMBOL} loading />

@@ -1,0 +1,32 @@
+appId: dev.vespin.ios
+tags: [managers]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow: subflows/docs-manager-settings.yaml
+- scrollUntilVisible:
+    element: "Connections"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Connections"
+- extendedWaitUntil:
+    visible: "Your connections"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "2 of 5 on"
+- takeScreenshot: manager-connections
+- tapOn:
+    id: "notion"
+    point: "84%, 50%"
+- assertVisible:
+    id: "notion"
+    enabled: true
+- assertVisible: "3 of 5 on"
+- assertVisible:
+    id: "notion"
+    checked: true
+- assertVisible:
+    id: "notion-2"
+    checked: false
+- waitForAnimationToEnd
+- takeScreenshot: manager-connections-on

@@ -1,3 +1,4 @@
+import type { GitHubFailure } from "@repo/github";
 import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import { type GitHubBearer, githubRead, readOptional } from "../../github/github-app.js";
@@ -36,17 +37,14 @@ const isOpenPullRequest = (bearer: GitHubBearer, fullName: string, number: numbe
       }),
       StateSchema,
     ),
-  ).pipe(
-    Effect.map(Option.exists((pullRequest) => pullRequest.state === PULL_REQUEST_STATE.OPEN)),
-    Effect.orElseSucceed(() => false),
-  );
+  ).pipe(Effect.map(Option.exists((pullRequest) => pullRequest.state === PULL_REQUEST_STATE.OPEN)));
 
 export const closedOpenPullRequest = /* @__PURE__ */ Effect.fn("web/closedOpenPullRequest")(
   function* (
     bearer: GitHubBearer,
     fullName: string,
     body: string,
-  ): Effect.fn.Return<ClosingReference | undefined> {
+  ): Effect.fn.Return<ClosingReference | undefined, GitHubFailure> {
     const asked = new Map<string, Set<number>>();
 
     for (const reference of closingReferences(body)) {

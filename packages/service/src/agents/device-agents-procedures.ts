@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import type { DeviceDatabase } from "@repo/database/core/scoped-db";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
@@ -61,9 +62,7 @@ import {
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import {
-  actsForDevice,
   bearerOnlyMiddleware,
-  type DeviceCaller,
   deviceMiddleware,
   hosted,
   pairingHostMiddleware,
@@ -82,6 +81,7 @@ import {
   deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
+import { macSeedWarmed } from "./host-workspace-seed.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
 
@@ -129,15 +129,12 @@ const openedPairing = (opening: Omit<HostPairingOpening, "userCode">) =>
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   });
 
-const ownDevice = (caller: DeviceCaller, deviceId: string) =>
-  actsForDevice(caller, deviceId) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+const ownDevice = (db: DeviceDatabase, deviceId: string) =>
+  deviceId === db.deviceId ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-const followed = (caller: DeviceCaller, deviceId: string) =>
+const followed = (db: DeviceDatabase, deviceId: string) =>
   Effect.gen(function* () {
-    yield* ownDevice(caller, deviceId);
-    const { userId } = caller;
-
-    if (!(yield* hostedStoreOrUnavailable(deviceAgentDeviceOf(userId, deviceId)))) {
+    if (!(yield* hostedStoreOrUnavailable(deviceAgentDeviceOf(db, deviceId)))) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }
   });
@@ -196,12 +193,15 @@ const enrollingMachine = ({ name, platform, arch }: OwnDeviceEnrollRequest) => {
 const sandboxKeyRing = Effect.gen(function* () {
   const environment = yield* Effect.serviceOption(HostedEnvironment);
   const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
-  const ring = keys === undefined ? undefined : parseKeyRing(keys);
+  const ring = parseKeyRing(keys);
 
-  if (ring !== undefined && Result.isSuccess(ring)) return ring.success;
-  yield* Effect.logError("the deployment has no key ring for sandbox requests");
+  if (Result.isFailure(ring)) {
+    yield* Effect.logError("the deployment has no key ring for sandbox requests");
 
-  return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+  }
+
+  return ring.success;
 });
 
 const sandboxSpan = (request: { readonly kind: string; readonly sandboxName: string }) =>
@@ -220,13 +220,18 @@ const WANTED_OF_ROW = {
 const keptOrNotFound = (kept: boolean) =>
   kept ? Effect.succeed(DONE) : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-const hostWrite = <A, E, R>(userId: string, deviceId: string, write: Effect.Effect<A, E, R>) =>
+const hostWrite = <A, E, R, S = never>(
+  { userId, deviceId }: DeviceDatabase,
+  write: Effect.Effect<A, E, R>,
+  returned?: Effect.Effect<void, never, S>,
+) =>
   hostWriteCarriedOn(
     routedSessions,
     userId,
     deviceId,
     (agent) => queueAtTouch(routedSessions, agent),
     write,
+    returned,
   );
 
 function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
@@ -298,10 +303,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       const version = yield* admittedHostVersion(presentedHostVersion(context.request));
       const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
       const machine = yield* enrollingMachine(input);
-      const before = yield* hostedStoreOrUnavailable(hostsOf(userId));
+      const before = yield* hostedStoreOrUnavailable(hostsOf(context.db));
 
       const enrolled = yield* hostedStoreOrUnavailable(
-        enrollOwnDevice(userId, {
+        enrollOwnDevice(context.db, {
           id: input.deviceId,
           version,
           secretHash: minted.hash,
@@ -326,58 +331,60 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       return { deviceId: input.deviceId, deviceSecret: minted.secret };
     }),
     leave: deviceAgents.leave.effect(function* ({ context, input }) {
-      yield* ownDevice(context, input.deviceId);
-      yield* removeAccountHost(context.userId, input.deviceId);
+      yield* ownDevice(context.db, input.deviceId);
+      yield* removeAccountHost(context.db, input.deviceId);
 
       return DONE;
     }),
     register: deviceAgents.register.effect(function* ({ context, input }) {
-      yield* ownDevice(context, input.deviceId);
-      const { userId } = context;
+      const { db, userId } = context;
+      yield* ownDevice(db, input.deviceId);
       const { deviceId, ...device } = input;
       const name = joinedMachineName(device.name, device.platform);
 
       const registered = yield* hostedStoreOrUnavailable(
-        hostWrite(userId, deviceId, registerHost(userId, { id: deviceId, ...device, name })),
+        hostWrite(db, registerHost(db, { id: deviceId, ...device, name })),
       );
 
       if (Option.isNone(registered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       yield* settleLostHostTurns(registered.value);
 
+      yield* macSeedWarmed(userId, deviceId);
+
       return DONE;
     }),
     beat: deviceAgents.beat.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
-      const { deviceId, update, updateFailure } = input;
-      const { userId } = context;
+      yield* followed(context.db, input.deviceId);
+      const { update, updateFailure } = input;
+      const { db } = context;
       yield* keptOrNotFound(
         yield* hostedStoreOrUnavailable(
-          hostWrite(userId, deviceId, beatDevice(userId, deviceId, { update, updateFailure })),
+          hostWrite(
+            db,
+            beatDevice(db, { update, updateFailure }),
+            macSeedWarmed(db.userId, db.deviceId),
+          ),
         ),
       );
 
-      const openLaunches = yield* hostedStoreOrUnavailable(
-        openDeviceAgentLaunches(context.userId, deviceId),
-      );
+      const openLaunches = yield* hostedStoreOrUnavailable(openDeviceAgentLaunches(db));
 
       const release = newerReleaseFor(context.request);
 
       return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
     }),
     lines: deviceAgents.lines.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
-      const lines = yield* hostedStoreOrUnavailable(
-        deviceAgentLinesFor(context.userId, input.deviceId),
-      );
+      const lines = yield* hostedStoreOrUnavailable(deviceAgentLinesFor(context.db));
 
       return { lines };
     }),
     claimLine: deviceAgents.claimLine.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
       const claimed = yield* hostedStoreOrUnavailable(
-        claimedDeviceAgentLine(context.userId, input.deviceId, input.id, input.claimToken),
+        claimedDeviceAgentLine(context.db, input.id, input.claimToken),
       );
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -386,10 +393,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
     }),
     lineStep: deviceAgents.lineStep.effect(function* ({ context, input }) {
       yield* Effect.annotateCurrentSpan("launchStep", input.step);
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
       const stepped = yield* hostedStoreOrUnavailable(
-        stepDeviceAgentLaunch(context.userId, input.deviceId, input.id, input.step),
+        stepDeviceAgentLaunch(context.db, input.id, input.step),
       );
 
       if (Option.isSome(stepped) && stepped.value.advanced) {
@@ -408,34 +415,26 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       return yield* keptOrNotFound(Option.isSome(stepped));
     }),
     settleLine: deviceAgents.settleLine.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
       return yield* keptOrNotFound(
         yield* hostedStoreOrUnavailable(
-          settledDeviceAgentLine(
-            context.userId,
-            input.deviceId,
-            input.id,
-            input.exitCode,
-            input.unstarted,
-          ),
+          settledDeviceAgentLine(context.db, input.id, input.exitCode, input.unstarted),
         ),
       );
     }),
     requests: deviceAgents.requests.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
-      const requests = yield* hostedStoreOrUnavailable(
-        deviceAgentRequestsFor(context.userId, input.deviceId),
-      );
+      const requests = yield* hostedStoreOrUnavailable(deviceAgentRequestsFor(context.db));
 
       return { requests };
     }),
     claimRequest: deviceAgents.claimRequest.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
       const claimed = yield* hostedStoreOrUnavailable(
-        claimDeviceAgentRequest(context.userId, input.deviceId, input.id),
+        claimDeviceAgentRequest(context.db, input.id),
       );
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -443,29 +442,27 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       return { request: claimed.value };
     }),
     answerRequest: deviceAgents.answerRequest.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
       return yield* keptOrNotFound(
         yield* hostedStoreOrUnavailable(
-          answerDeviceAgentRequest(context.userId, input.deviceId, input.id, input.answer),
+          answerDeviceAgentRequest(context.db, input.id, input.answer),
         ),
       );
     }),
     sandboxRequests: deviceAgents.sandboxRequests.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
-      const requests = yield* hostedStoreOrUnavailable(
-        deviceSandboxRequestsFor(context.userId, input.deviceId),
-      );
+      const requests = yield* hostedStoreOrUnavailable(deviceSandboxRequestsFor(context.db));
 
       return { requests };
     }),
     claimSandboxRequest: deviceAgents.claimSandboxRequest.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
       const ring = yield* sandboxKeyRing;
 
       const claimed = yield* hostedStoreOrUnavailable(
-        claimSandboxRequest(ring, context.userId, input.deviceId, input.id),
+        claimSandboxRequest(ring, context.db, input.id),
       );
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -475,11 +472,11 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
     }),
     answerSandboxRequest: deviceAgents.answerSandboxRequest.effect(function* ({ context, input }) {
       yield* Effect.annotateCurrentSpan("sandboxOutcome", input.outcome.outcome);
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
       const ring = yield* sandboxKeyRing;
 
       const answered = yield* hostedStoreOrUnavailable(
-        answerSandboxRequest(ring, context.userId, input.deviceId, input.id, input.outcome),
+        answerSandboxRequest(ring, context.db, input.id, input.outcome),
       );
 
       if (Option.isSome(answered)) yield* sandboxSpan(answered.value);
@@ -487,11 +484,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       return yield* keptOrNotFound(Option.isSome(answered));
     }),
     reportSandboxes: deviceAgents.reportSandboxes.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
+      yield* followed(context.db, input.deviceId);
 
       const rows = yield* hostSandboxesWantedOn(
-        context.userId,
-        input.deviceId,
+        context.db,
         input.vms.map((vm) => vm.name),
       ).pipe(hostedStoreOrUnavailable);
 

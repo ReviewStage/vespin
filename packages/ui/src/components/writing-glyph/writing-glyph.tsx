@@ -1,10 +1,4 @@
 import {
-  WRITING_BLOCK,
-  WRITING_INSERT,
-  WRITING_MARK,
-  type WritingAction,
-} from "@repo/settings/shortcuts";
-import {
   BoldIcon,
   BulletedListIcon,
   CodeBlockIcon,
@@ -21,26 +15,35 @@ import {
   TextBlockIcon,
   TodoListIcon,
 } from "../../icons/lucide-glyphs.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 
 const WRITING_GLYPH = {
-  [WRITING_MARK.BOLD]: BoldIcon,
-  [WRITING_MARK.ITALIC]: ItalicIcon,
-  [WRITING_MARK.STRIKE]: StrikethroughIcon,
-  [WRITING_MARK.CODE]: InlineCodeIcon,
-  [WRITING_MARK.LINK]: LinkIcon,
-  [WRITING_BLOCK.TEXT]: TextBlockIcon,
-  [WRITING_BLOCK.HEADING_1]: Heading1Icon,
-  [WRITING_BLOCK.HEADING_2]: Heading2Icon,
-  [WRITING_BLOCK.HEADING_3]: Heading3Icon,
-  [WRITING_BLOCK.BULLETED_LIST]: BulletedListIcon,
-  [WRITING_BLOCK.NUMBERED_LIST]: NumberedListIcon,
-  [WRITING_BLOCK.TODO_LIST]: TodoListIcon,
-  [WRITING_BLOCK.QUOTE]: QuoteIcon,
-  [WRITING_BLOCK.CODE_BLOCK]: CodeBlockIcon,
-  [WRITING_INSERT.DIVIDER]: DividerIcon,
-} as const satisfies Record<WritingAction, () => React.JSX.Element>;
+  "writing-bold": BoldIcon,
+  "writing-italic": ItalicIcon,
+  "writing-strike": StrikethroughIcon,
+  "writing-code": InlineCodeIcon,
+  "writing-link": LinkIcon,
+  "writing-text": TextBlockIcon,
+  "writing-heading-1": Heading1Icon,
+  "writing-heading-2": Heading2Icon,
+  "writing-heading-3": Heading3Icon,
+  "writing-bulleted-list": BulletedListIcon,
+  "writing-numbered-list": NumberedListIcon,
+  "writing-todo-list": TodoListIcon,
+  "writing-quote": QuoteIcon,
+  "writing-code-block": CodeBlockIcon,
+  "writing-divider": DividerIcon,
+} as const;
 
-export function WritingGlyph({ action }: { action: WritingAction }): React.JSX.Element {
+export type WritingGlyphName = keyof typeof WRITING_GLYPH;
+
+export interface WritingChoice<Name extends WritingGlyphName = WritingGlyphName> {
+  readonly action: Name;
+  readonly label: string;
+  readonly keys?: ShortcutKeys | undefined;
+}
+
+export function WritingGlyph({ action }: { action: WritingGlyphName }): React.JSX.Element {
   const Glyph = WRITING_GLYPH[action];
 
   return <Glyph />;

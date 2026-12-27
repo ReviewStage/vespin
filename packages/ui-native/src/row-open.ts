@@ -12,6 +12,8 @@ export const RowPickedContext = createContext<ReadonlySet<string> | undefined>(u
 
 export const RowSystemLookContext = createContext(false);
 
+export const RowApartContext = createContext(false);
+
 export const RowGroupedContext = createContext(false);
 
 export const RowSearchedContext = createContext<readonly string[]>([]);

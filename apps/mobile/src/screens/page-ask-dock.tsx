@@ -1,6 +1,5 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { CHAT_PIECE, chatPieces } from "@repo/features/chat-picture-places";
-import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
@@ -41,6 +40,7 @@ import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/messag
 import { type InboxThreadHeld, useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useOpenLink } from "../open-link.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
@@ -60,12 +60,7 @@ type ManagerChatPicture = Extract<
 function isManagerPicture(
   attachment: ManagerThreadMessage["attachments"][number],
 ): attachment is ManagerChatPicture {
-  return (
-    "id" in attachment &&
-    !isVideoType(attachment.mediaType) &&
-    !isAudioType(attachment.mediaType) &&
-    attachment.mediaType.startsWith("image/")
-  );
+  return "id" in attachment && attachment.mediaType.startsWith("image/");
 }
 
 function ManagerAskContext({
@@ -296,16 +291,18 @@ function PageAskTrayLoaded({
     );
 
   return (
-    <DockedTray
-      words={TRAY_WORDS}
-      place={{ label: asker, face, harness }}
-      summary={storedTitle(item.title)}
-      open={open}
-      onOpenChange={setOpen}
-      context={context}
-    >
-      <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
-    </DockedTray>
+    <LinkWorkspace id={workspaceId}>
+      <DockedTray
+        words={TRAY_WORDS}
+        place={{ label: asker, face, harness }}
+        summary={storedTitle(item.title)}
+        open={open}
+        onOpenChange={setOpen}
+        context={context}
+      >
+        <InboxItemBox listed={listed} readerId={readerId} inCard />
+      </DockedTray>
+    </LinkWorkspace>
   );
 }
 

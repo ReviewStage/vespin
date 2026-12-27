@@ -1,40 +1,62 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { selfScope } from "@repo/database/core/scope";
 import { accountSound, accountSoundChoice } from "@repo/database/schemas/account-sound";
-import { accountPreference } from "@repo/database/schemas/preferences";
+import { accountPreference, workspaceMemberPreference } from "@repo/database/schemas/preferences";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   accountPreferenceSync,
   accountSoundChoiceSync,
   accountSoundSync,
+  workspaceMemberPreferenceSync,
 } from "@repo/database/sync/tables";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
-import { eq, sql } from "drizzle-orm";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { and, eq, sql } from "drizzle-orm";
+import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
-  reads: [accountPreferenceSync, accountSoundSync, accountSoundChoiceSync],
+  scope: { of: LIVE_SCOPE.SELF },
+  reads: [
+    accountPreferenceSync,
+    workspaceMemberPreferenceSync,
+    accountSoundSync,
+    accountSoundChoiceSync,
+  ],
+  look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId }) => ({
+  statements: ({ userId, workspaceId }, viewer) => ({
     preferences: liveRowsStatement(
       ACCOUNT_PREFERENCES_READ.parts.preferences,
       {
         ordered: false,
         columns: {
-          agentModel: accountPreference.agentModel,
-          agentEffort: accountPreference.agentEffort,
-          agentContextWindow: accountPreference.agentContextWindow,
+          agentModel: workspaceMemberPreference.agentModel,
+          agentEffort: workspaceMemberPreference.agentEffort,
+          agentContextWindow: workspaceMemberPreference.agentContextWindow,
           chaptersModel: accountPreference.chaptersModel,
           slackNotifications: sql<boolean | null>`true`,
           runsOnMachine: accountPreference.runsOnMachine,
           runsOnDeviceId: accountPreference.runsOnDeviceId,
-          storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text)`,
+          storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text || coalesce((to_jsonb(${workspaceMemberPreference}) - 'updated_at' - 'created_at')::text, ''))`,
         },
       },
       (selection) =>
         queryBuilder
           .select(selection)
           .from(accountPreference)
-          .where(eq(accountPreference.userId, userId)),
+          .leftJoin(
+            workspaceMemberPreference,
+            and(
+              eq(workspaceMemberPreference.userId, accountPreference.userId),
+              eq(
+                workspaceMemberPreference.organizationId,
+                workspaceId === undefined || workspaceId === ""
+                  ? sql`home_workspace_of(${userId})`
+                  : workspaceId,
+              ),
+            ),
+          )
+          .where(selfScope(viewer, accountPreference.userId)),
     ),
     sounds: liveRowsStatement(
       ACCOUNT_PREFERENCES_READ.parts.sounds,
@@ -44,7 +66,10 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
         instants: { createdAt: accountSound.createdAt },
       },
       (selection) =>
-        queryBuilder.select(selection).from(accountSound).where(eq(accountSound.userId, userId)),
+        queryBuilder
+          .select(selection)
+          .from(accountSound)
+          .where(selfScope(viewer, accountSound.userId)),
     ),
     soundChoices: liveRowsStatement(
       ACCOUNT_PREFERENCES_READ.parts.soundChoices,
@@ -56,7 +81,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
         queryBuilder
           .select(selection)
           .from(accountSoundChoice)
-          .where(eq(accountSoundChoice.userId, userId)),
+          .where(selfScope(viewer, accountSoundChoice.userId)),
     ),
   }),
 });

@@ -2,8 +2,10 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Cause, Clock, Data, Effect, type Redacted } from "effect";
-import { cronCallRefusal, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { cronCall } from "./cron-call.js";
 import { type LateCatches, lateCatches } from "./late-catch.js";
+import { CRON_JOB } from "./maintenance-bounds.js";
 
 type SweepFailure = StoreFailure | SandboxUnavailable;
 
@@ -14,6 +16,7 @@ interface MaintenanceSweeps {
   putAwaySandboxes: (now: number) => SweepRead<number>;
   stopIdleHostSandboxes: (now: number) => SweepRead<number>;
   pruneSandboxRecords: (now: number) => SweepRead<number>;
+  sweepSandboxPool: () => SweepRead<number>;
   nudgeQuietTasks: (now: number, late: LateCatches) => SweepRead<number>;
 }
 
@@ -32,6 +35,7 @@ interface MaintenanceSweepAnswer {
   putAway: Swept<number>;
   idleHostSandboxes: Swept<number>;
   sandboxRecords: Swept<number>;
+  sandboxPool: Swept<number>;
   quietTasks: Swept<number>;
 }
 
@@ -100,6 +104,9 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     sandboxRecords: yield* counted("pruneSandboxRecords", DUE_BASIS.NONE, () =>
       sweeps.pruneSandboxRecords(now),
     ),
+    sandboxPool: yield* counted("sweepSandboxPool", DUE_BASIS.NONE, () =>
+      sweeps.sweepSandboxPool(),
+    ),
     quietTasks: yield* counted("nudgeQuietTasks", DUE_BASIS.ROW, (late) =>
       sweeps.nudgeQuietTasks(now, late),
     ),
@@ -112,26 +119,30 @@ export const handleMaintenanceSweep = /* @__PURE__ */ Effect.fn("web/handleMaint
   ): Effect.fn.Return<Response, SweepFailure, DatabaseServices | SandboxRegistry> {
     const { request } = options;
 
-    const refused = cronCallRefusal(request, "GET", options.cronSecret);
+    return yield* cronCall(
+      request,
+      "GET",
+      options.cronSecret,
+      CRON_JOB.SWEEP,
+      Effect.gen(function* () {
+        const ran: MaintenanceSweepAnswer | SweepsFailed = yield* options.monitor
+          .run(
+            Effect.flatMap(sweepAll(options), (answer) =>
+              Object.values(answer).some((swept) => swept === SWEEP_FAILED)
+                ? Effect.fail(new SweepsFailed({ answer }))
+                : Effect.succeed(answer),
+            ),
+          )
+          .pipe(
+            Effect.catch((failure) =>
+              failure instanceof SweepsFailed ? Effect.succeed(failure) : Effect.fail(failure),
+            ),
+          );
 
-    if (refused !== undefined) return refused;
-
-    const ran: MaintenanceSweepAnswer | SweepsFailed = yield* options.monitor
-      .run(
-        Effect.flatMap(sweepAll(options), (answer) =>
-          Object.values(answer).some((swept) => swept === SWEEP_FAILED)
-            ? Effect.fail(new SweepsFailed({ answer }))
-            : Effect.succeed(answer),
-        ),
-      )
-      .pipe(
-        Effect.catch((failure) =>
-          failure instanceof SweepsFailed ? Effect.succeed(failure) : Effect.fail(failure),
-        ),
-      );
-
-    return ran instanceof SweepsFailed
-      ? jsonResponse(HOSTED_HTTP_STATUS.INTERNAL_ERROR, ran.answer)
-      : jsonResponse(HOSTED_HTTP_STATUS.OK, ran);
+        return ran instanceof SweepsFailed
+          ? jsonResponse(HOSTED_HTTP_STATUS.INTERNAL_ERROR, ran.answer)
+          : jsonResponse(HOSTED_HTTP_STATUS.OK, ran);
+      }),
+    );
   },
 );

@@ -1,3 +1,4 @@
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   LATER_FILTER,
   type LaterFilter,
@@ -11,13 +12,9 @@ import { Clock, Effect, Option } from "effect";
 import { agentToolRejected } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import {
-  changeLater,
-  laterRowOf,
-  laterRows,
-  putLater,
-  removeLater,
-} from "../later/later-writes.js";
+import { logStoreFailure } from "../http/store-failure.js";
+import { changeLater, laterRowOf, putLater, removeLater } from "../later/later-writes.js";
+import { laterServed } from "../live/reads/later.js";
 
 const MEMBER_LATER_REFUSAL = {
   PLACE:
@@ -90,16 +87,15 @@ function accepted(fields: WireRecord): WireRecord {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, ...fields };
 }
 
-const putAsMember = (userId: string, subject: LaterSubject, at: number | null, now: number) =>
-  Effect.map(putLater(userId, subject, at), ({ item }) =>
-    accepted({ item: laterLineOf(item, now) }),
-  );
+const putAsMember = (db: MemberDatabase, subject: LaterSubject, at: number | null, now: number) =>
+  Effect.map(putLater(db, subject, at), ({ item }) => accepted({ item: laterLineOf(item, now) }));
 
 export function remindMessageAsMember(
   userId: string,
   asked: MemberLaterMessage & { readonly at: number | null },
 ) {
   return Effect.gen(function* () {
+    const db = yield* memberDb(userId);
     const subject = subjectOf(asked);
 
     if (subject === undefined) return agentToolRejected(MEMBER_LATER_REFUSAL.PLACE);
@@ -108,16 +104,16 @@ export function remindMessageAsMember(
     if (asked.at !== null && asked.at <= now) return agentToolRejected(MEMBER_LATER_REFUSAL.PAST);
 
     if (asked.at === null) {
-      const standing = yield* laterRowOf(userId, subject);
+      const standing = yield* laterRowOf(db, subject);
 
       if (Option.isSome(standing)) {
-        const { item } = yield* changeLater(userId, standing.value.id, { remindAt: null });
+        const { item } = yield* changeLater(db, standing.value.id, { remindAt: null });
 
         return accepted({ item: laterLineOf(item, now) });
       }
     }
 
-    return yield* putAsMember(userId, subject, asked.at, now);
+    return yield* putAsMember(db, subject, asked.at, now);
   }).pipe(Effect.catch((refusal) => Effect.succeed(refusedAs(refusal))));
 }
 
@@ -126,19 +122,20 @@ export function saveMessageAsMember(
   asked: MemberLaterMessage & { readonly saved: boolean },
 ) {
   return Effect.gen(function* () {
+    const db = yield* memberDb(userId);
     const subject = subjectOf(asked);
 
     if (subject === undefined) return agentToolRejected(MEMBER_LATER_REFUSAL.PLACE);
     const now = yield* Clock.currentTimeMillis;
-    const standing = yield* laterRowOf(userId, subject);
+    const standing = yield* laterRowOf(db, subject);
 
     if (asked.saved) {
       if (Option.isSome(standing)) return accepted({ item: laterLineOf(standing.value, now) });
 
-      return yield* putAsMember(userId, subject, null, now);
+      return yield* putAsMember(db, subject, null, now);
     }
 
-    if (Option.isSome(standing)) yield* removeLater(userId, standing.value.id);
+    if (Option.isSome(standing)) yield* removeLater(db, standing.value.id);
 
     return accepted({ messageId: asked.messageId, saved: false });
   }).pipe(Effect.catch((refusal) => Effect.succeed(refusedAs(refusal))));
@@ -147,12 +144,15 @@ export function saveMessageAsMember(
 export function listLaterAsMember(userId: string, filter: LaterFilter | undefined) {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const rows = yield* laterRows(userId);
+    const { items: rows } = yield* laterServed.read({ userId, input: undefined });
     const { counts } = laterList(rows, LATER_FILTER.OVERDUE, now);
 
     return {
       items: laterShown(rows, filter, now).map((row) => laterLineOf(row, now)),
       counts,
     } satisfies WireRecord;
-  }).pipe(Effect.catch(() => Effect.succeed(agentToolRejected(MEMBER_LATER_REFUSAL.UNREAD))));
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(agentToolRejected(MEMBER_LATER_REFUSAL.UNREAD))),
+  );
 }

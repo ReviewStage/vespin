@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { cliTaskRefOf, taskRefSchema } from "@repo/features/cli-task-ref";
@@ -47,7 +48,7 @@ export function taskIdOfRef(
       });
     }
 
-    const taskId = yield* taskIdOfNumber(userId, workspaceId, ref.number);
+    const taskId = yield* taskIdOfNumber(yield* memberDb(userId), workspaceId, ref.number);
 
     return Option.match(taskId, {
       onNone: () => Result.fail({ kind: TASK_REF_MISS.NO_TASK }),

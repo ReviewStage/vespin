@@ -1,6 +1,6 @@
-import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { memo, type ReactNode, useId } from "react";
 import { inputProblem, type ReportedFailure, type Unreported } from "../../reported-failure.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import {
   BUTTON_CORNERS,
   BUTTON_TYPE,
@@ -38,7 +38,7 @@ export type ComposerSend = {
   tone?: ComposerSendTone | undefined;
   icon?: ReactNode;
   onHold?: (() => void) | undefined;
-  chord?: ShortcutChord | undefined;
+  keys?: ShortcutKeys | undefined;
   refuses?: ComposerRefusal | undefined;
 } & BusyProps;
 
@@ -66,32 +66,6 @@ const FOOT =
   "group-data-[look=field]/composer:px-ui-6 group-data-[look=field]/composer:pt-ui-2 group-data-[look=field]/composer:pb-ui-6 " +
   "group-data-[look=input]/composer:px-ui-6 group-data-[look=input]/composer:pt-ui-2 group-data-[look=input]/composer:pb-ui-6 " +
   "group-data-[look=bare]/composer:px-0";
-
-function FootBox({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className={FOOT}>{children}</div>;
-}
-
-function FootBar({ children }: { children: ReactNode }): React.JSX.Element {
-  return (
-    <div className="ui-composer-foot-bar flex min-h-control items-center justify-between gap-block-gap">
-      {children}
-    </div>
-  );
-}
-
-function FootTools({ children }: { children: ReactNode }): React.JSX.Element {
-  return (
-    <div className="ui-composer-foot-tools flex min-w-0 items-center gap-tight-gap">{children}</div>
-  );
-}
-
-function FootEnd({ children }: { children: ReactNode }): React.JSX.Element {
-  return (
-    <div className="ui-composer-foot-end ms-auto flex flex-none items-center gap-tight-gap">
-      {children}
-    </div>
-  );
-}
 
 function SendButton({
   send,
@@ -126,7 +100,7 @@ function SendPress({
     tone = COMPOSER_SEND_TONE.INK,
     icon,
     onSend,
-    chord,
+    keys,
     refuses,
   } = send;
 
@@ -162,7 +136,7 @@ function SendPress({
   }
 
   return (
-    <Tooltip label={heldFor ?? label} chord={heldFor === undefined ? chord : undefined}>
+    <Tooltip label={heldFor ?? label} keys={heldFor === undefined ? keys : undefined}>
       {icon === undefined ? (
         <IconButton
           submit={SUBMIT_STATE.READY}
@@ -210,11 +184,15 @@ function StopButton({ stop }: { stop: ComposerStop }): React.JSX.Element {
 
 export function ComposerFootNote({ note }: { note: ComposerNote }): React.JSX.Element {
   return (
-    <div className="ui-composer-foot-note flex flex-col items-start gap-tight-gap">
-      <ErrorState onRetry={note.onRetry} remedy={note.remedy} failure={note.failure}>
+    <div className="ui-composer-foot-note">
+      <ErrorState
+        onRetry={note.onRetry}
+        remedy={note.remedy}
+        also={note.mends}
+        failure={note.failure}
+      >
         {note.words}
       </ErrorState>
-      {note.mends}
     </div>
   );
 }
@@ -253,29 +231,31 @@ export function ComposerFoot({
   const refusalId = useId();
 
   return (
-    <FootBox>
-      <FootBar>
+    <div className={FOOT}>
+      <div className="ui-composer-foot-bar flex min-h-control items-center justify-between gap-block-gap">
         {strip === undefined || strip === null ? (
           <>
-            <FootTools>{tools}</FootTools>
-            <FootEnd>
+            <div className="ui-composer-foot-tools flex min-w-0 items-center gap-tight-gap">
+              {tools}
+            </div>
+            <div className="ui-composer-foot-end ms-auto flex flex-none items-center gap-tight-gap">
               {counter === undefined ? null : (
                 <LengthCounter length={counter.length} limit={counter.limit} />
               )}
               {actions}
               <SendPlace send={send} stop={stop} refusalId={refusalId} />
-            </FootEnd>
+            </div>
           </>
         ) : (
           <div className="ui-composer-foot-strip flex min-w-0 flex-1 items-center">{strip}</div>
         )}
-      </FootBar>
+      </div>
       {send.refuses === undefined ? null : (
         <ErrorLine id={refusalId} error={inputProblem(send.refuses.words)} />
       )}
       {(notes ?? []).map((note, at) =>
         note === undefined ? null : <ComposerFootNote key={at} note={note} />,
       )}
-    </FootBox>
+    </div>
   );
 }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -22,10 +23,11 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
-import { threadReadSync } from "@repo/database/sync/tables";
+import { managerChatPinSync, threadReadSync } from "@repo/database/sync/tables";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
@@ -86,7 +88,7 @@ const say = (
   inReplyTo: string | null = null,
 ) =>
   Effect.gen(function* () {
-    const outcome = yield* writeManagerChatMessage(userId, {
+    const outcome = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: randomUUID().slice(0, 8),
       clientKey: randomUUID(),
@@ -156,6 +158,35 @@ const askKeyedBy = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
+interface PlanNode {
+  readonly "Actual Loops": number;
+  readonly Plans?: readonly PlanNode[];
+}
+
+const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
+  "Actual Loops": Schema.Number,
+  Plans: Schema.optionalKey(Schema.Array(Schema.suspend(() => PlanNode))),
+});
+
+const Explained = Schema.Tuple([
+  Schema.Struct({ "QUERY PLAN": Schema.Tuple([Schema.Struct({ Plan: PlanNode })]) }),
+]);
+
+const mostLoopsIn = (node: PlanNode): number =>
+  Math.max(node["Actual Loops"], ...(node.Plans ?? []).map(mostLoopsIn));
+
+const mostLoopsOf = (statement: LiveStatement) =>
+  Effect.gen(function* () {
+    const explained = yield* runLive({
+      ...statement,
+      sql: `explain (analyze, format json) ${statement.sql}`,
+    });
+
+    const [{ "QUERY PLAN": plan }] = yield* Schema.decodeUnknownEffect(Explained)(explained);
+
+    return mostLoopsIn(plan[0].Plan);
+  });
+
 const threadsAsked = (reader: string, claims: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -167,7 +198,7 @@ const threadsAsked = (reader: string, claims: string) =>
       messages: yield* runLive(statements.messages),
     });
 
-    return { ...managerThreadsPageOf(rows), answered: rows.threads.length };
+    return managerThreadsPageOf(rows);
   });
 
 const threadsOf = (reader: string) =>
@@ -176,7 +207,7 @@ const threadsOf = (reader: string) =>
       managerThreadsRead.statements({
         userId: reader,
         before: "",
-        claims: MANAGER_THREADS_CLAIMS.LOADED,
+        claims: MANAGER_THREADS_CLAIMS.PINS,
       }),
     );
 
@@ -207,7 +238,7 @@ const topicsOf = (reader: string) =>
     const looked = managerThreadsRead.topics({
       userId: reader,
       before: "",
-      claims: MANAGER_THREADS_CLAIMS.LOADED,
+      claims: MANAGER_THREADS_CLAIMS.PINS,
     });
 
     return Effect.isEffect(looked) ? yield* looked : looked;
@@ -264,6 +295,61 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           ],
         );
         assert.deepEqual(yield* pinnedOf(outsider, agentId), []);
+      }),
+  );
+
+  it.effect(
+    "lists every reply since an open ask in a pinned thread, looking at none of the Manager's unpinned messages one by one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Someone");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const sql = yield* SqlClient.SqlClient;
+        const thread = yield* say(owner, agentId, "Cut the release?", 0);
+        yield* say(owner, agentId, "Before the ask", 1, thread);
+        const asked = yield* say(owner, agentId, "Ship it?", 2, thread);
+
+        for (const minutes of [3, 4, 5, 6, 7])
+          yield* say(owner, agentId, `Reply ${minutes}`, minutes, thread);
+
+        yield* askKeyedBy(owner, workspace, agentId, asked, owner);
+
+        yield* pinManagerChat(owner, {
+          agentId,
+          messageId: thread,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: at(20),
+        });
+
+        const unpinned = 2000;
+
+        yield* sql.unsafe(
+          `insert into inbox_message (author, user_id, author_name, text, agent_id, chat_id, thread_root, client_key, created_at)
+           select 'member', $1, 'Someone', 'Unpinned', $2::uuid, 'unpinned-' || n, case when n >= 20 then 'unpinned-' || (n % 20) end, 'unpinned-' || n, now()
+           from generate_series(0, $3::int - 1) as n order by n`,
+          [owner, agentId, unpinned],
+        );
+        yield* sql.unsafe("analyze inbox_message, inbox_item, manager_chat_pin");
+
+        const [pinned] = yield* pinnedOf(owner, agentId);
+
+        assert.deepEqual(
+          [...(pinned?.askedEarlier ?? []), ...(pinned?.replies ?? [])].map((reply) => reply.text),
+          ["Ship it?", "Reply 3", "Reply 4", "Reply 5", "Reply 6", "Reply 7"],
+        );
+
+        const { messages } = Option.getOrThrow(
+          managerChatPinsRead.statements({ userId: owner, id: agentId }),
+        );
+
+        const loops = yield* mostLoopsOf(messages);
+
+        assert.ok(
+          loops < 100,
+          `one step of the read ran ${loops} times for a thread of 8 messages`,
+        );
       }),
   );
 
@@ -338,6 +424,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         organizationId: workspace,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       yield* recordSlackAgentThread({
@@ -418,83 +505,74 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
     }),
   );
 
-  it.effect(
-    "answers a current client a first page of 25 threads and a released one the 50 it counts on to page",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const workspace = yield* openWorkspace(owner);
-        const manager = yield* openManager(owner, workspace);
+  it.effect("answers a first page of 25 threads", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const manager = yield* openManager(owner, workspace);
 
-        for (const minutes of Array.from({ length: 55 }, (_, index) => index)) {
-          const root = yield* say(owner, manager, `Thread ${minutes}`, minutes);
-          yield* say(owner, manager, "Reply", minutes, root);
-        }
+      for (const minutes of Array.from({ length: 55 }, (_, index) => index)) {
+        const root = yield* say(owner, manager, `Thread ${minutes}`, minutes);
+        yield* say(owner, manager, "Reply", minutes, root);
+      }
 
-        const current = yield* threadsAsked(owner, MANAGER_THREADS_CLAIMS.LOADED);
-        const released = yield* threadsAsked(owner, "");
+      const current = yield* threadsAsked(owner, MANAGER_THREADS_CLAIMS.PINS);
 
-        assert.equal(current.threads.length, 25);
-        assert.equal(current.before, current.threads.at(-1)?.latestSeq);
-        assert.equal(released.answered, 51);
-      }),
+      assert.equal(current.threads.length, 25);
+      assert.equal(current.before, current.threads.at(-1)?.latestSeq);
+    }),
+  );
+
+  it.effect("loads a thread that mentions a member past the first page", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const reader = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, reader);
+      const manager = yield* openManager(owner, workspace);
+      const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+      const mentioned = yield* say(reader, manager, "Ready to ship?", 0);
+      yield* say(owner, manager, `Waiting on CI ${mention}`, 0, mentioned);
+
+      for (const minutes of Array.from({ length: 55 }, (_, index) => index + 1)) {
+        const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+        yield* say(owner, manager, "Reply", minutes, root);
+      }
+
+      const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.PINS);
+
+      assert.equal(current.threads.length, 26);
+      assert.equal(current.threads.at(-1)?.root.id, mentioned);
+      assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+
+      const markedElsewhere: SyncMoved = {
+        keys: (table) => (table === threadReadSync ? [mentioned] : []),
+        topics: () => [],
+        named: () => [],
+      };
+
+      const { delta } = managerThreadRowsRead;
+      assert.ok(delta !== undefined, "the rows read answers deltas");
+
+      const moved = Option.getOrThrow(
+        delta.statements(
+          { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.PINS },
+          markedElsewhere,
+        ),
+      );
+
+      const laid = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+        threads: yield* runLive(moved.threads),
+        messages: yield* runLive(moved.messages),
+        files: [],
+      });
+
+      assert.ok(laid.messages.some((message) => message.chatId === mentioned));
+    }),
   );
 
   it.effect(
-    "loads a thread that mentions a member past the first page to a current client, and leaves it to a released one's scrolling",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const reader = yield* openAccount("Charles Pan");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, reader);
-        const manager = yield* openManager(owner, workspace);
-        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
-        const mentioned = yield* say(reader, manager, "Ready to ship?", 0);
-        yield* say(owner, manager, `Waiting on CI ${mention}`, 0, mentioned);
-
-        for (const minutes of Array.from({ length: 55 }, (_, index) => index + 1)) {
-          const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
-          yield* say(owner, manager, "Reply", minutes, root);
-        }
-
-        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
-        const released = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.UNSERVED);
-
-        assert.equal(current.threads.length, 26);
-        assert.equal(current.threads.at(-1)?.root.id, mentioned);
-        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
-        assert.equal(released.answered, 51);
-        assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
-
-        const markedElsewhere: SyncMoved = {
-          keys: (table) => (table === threadReadSync ? [mentioned] : []),
-          topics: () => [],
-          named: () => [],
-        };
-
-        const { delta } = managerThreadRowsRead;
-        assert.ok(delta !== undefined, "the rows read answers deltas");
-
-        const moved = Option.getOrThrow(
-          delta.statements(
-            { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.LOADED },
-            markedElsewhere,
-          ),
-        );
-
-        const laid = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
-          threads: yield* runLive(moved.threads),
-          messages: yield* runLive(moved.messages),
-          files: [],
-        });
-
-        assert.ok(laid.messages.some((message) => message.chatId === mentioned));
-      }),
-  );
-
-  it.effect(
-    "loads a thread holding a member's open ask past the first page to a client that reads ask claims, and leaves it to an older client's scrolling",
+    "loads a thread holding a member's open ask past the first page until it is handed back",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -513,7 +591,6 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         }
 
         const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
-        const loaded = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
         const claiming = current.threads.find((thread) => thread.rootId === asked);
 
         assert.equal(current.threads.length, 26);
@@ -521,8 +598,6 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.equal(current.before, current.threads.at(-2)?.latestSeq);
         assert.ok(claiming?.asksReader);
         assert.ok(claiming?.replies.some((reply) => reply.id === ask));
-        assert.equal(loaded.threads.length, 25);
-        assert.ok(!loaded.threads.some((thread) => thread.rootId === asked));
 
         const db = yield* Database;
         yield* db.update(inboxItem).set({ memberWroteLast: true }).where(eq(inboxItem.id, item));
@@ -530,6 +605,118 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         assert.equal(handedBack.threads.length, 25);
         assert.ok(!handedBack.threads.some((thread) => thread.rootId === asked));
+      }),
+  );
+
+  it.effect(
+    "loads a thread pinned by a reply past the first page to a client that reads pin claims, wakes and answers its pin and unpin, and leaves it to an older client's scrolling",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const root = yield* say(reader, manager, "Keep this", 0);
+        const reply = yield* say(owner, manager, "The checklist", 0, root);
+
+        for (const step of [1, 2, 3, 4]) yield* say(owner, manager, `Later ${step}`, 0, root);
+
+        for (const minutes of Array.from({ length: 30 }, (_, index) => index + 1)) {
+          const newer = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, newer);
+        }
+
+        const watched = yield* topicsOf(reader);
+        const listening = yield* (yield* SyncListener).listen;
+
+        const pressed = (pinned: boolean) =>
+          pinManagerChat(owner, {
+            agentId: manager,
+            messageId: reply,
+            by: MANAGER_CHAT_AUTHOR.PERSON,
+            pinned,
+            now: at(40),
+          });
+
+        const replyRow = (yield* messageRowOf(manager, reply)) ?? "";
+
+        const pinMoved: SyncMoved = {
+          keys: (table, column) => {
+            if (table !== managerChatPinSync) return [];
+
+            return column === managerChatPin.messageId ? [reply] : [replyRow];
+          },
+          topics: () => [],
+          named: () => [],
+        };
+
+        const deltaRows = Effect.gen(function* () {
+          const { delta } = managerThreadRowsRead;
+          assert.ok(delta !== undefined, "the rows read answers deltas");
+
+          const moved = Option.getOrThrow(
+            delta.statements(
+              { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.PINS },
+              pinMoved,
+            ),
+          );
+
+          return yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+            threads: yield* runLive(moved.threads),
+            messages: yield* runLive(moved.messages),
+            files: [],
+          });
+        });
+
+        const wholeRoots = Effect.gen(function* () {
+          const whole = Option.getOrThrow(
+            managerThreadRowsRead.statements({
+              userId: reader,
+              before: "",
+              claims: MANAGER_THREADS_CLAIMS.PINS,
+            }),
+          );
+
+          const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+            threads: yield* runLive(whole.threads),
+            messages: yield* runLive(whole.messages),
+            files: [],
+          });
+
+          return rows.threads.map((thread) => thread.rootId);
+        });
+
+        yield* pressed(true);
+        assert.ok(wakes(yield* changesSent(listening), watched), "the pin wakes the read");
+
+        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.PINS);
+        const older = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
+
+        assert.equal(current.threads.length, 26);
+        assert.equal(current.threads.at(-1)?.root.id, root);
+        assert.equal(current.threads.at(-1)?.pinned, true);
+        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+        assert.ok(!older.threads.some((thread) => thread.rootId === root));
+        assert.deepEqual((yield* threadsAsked(outsider, MANAGER_THREADS_CLAIMS.PINS)).threads, []);
+        assert.ok((yield* wholeRoots).includes(root));
+
+        const laid = yield* deltaRows;
+        assert.deepEqual(
+          laid.threads.map((thread) => [thread.rootId, thread.pinned]),
+          [[root, true]],
+        );
+        assert.ok(laid.messages.some((message) => message.chatId === root));
+
+        yield* pressed(false);
+        assert.ok(wakes(yield* changesSent(listening), watched), "the unpin wakes the read");
+        assert.deepEqual(
+          (yield* deltaRows).threads.map((thread) => [thread.rootId, thread.pinned]),
+          [[root, false]],
+        );
+        assert.ok(!(yield* wholeRoots).includes(root));
+        assert.equal((yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.PINS)).threads.length, 25);
       }),
   );
 

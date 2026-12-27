@@ -10,24 +10,22 @@ import {
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
-import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import {
-  CONVERSATION_RUNTIME,
-  MANAGER_MEMBER_ROLE,
-  VISIBILITY,
-} from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinManager,
   joinWorkspace,
   openRunningTurn,
   openWorkspace,
+  pendingApprovalsOf,
   startTask,
 } from "@repo/database/testing";
 import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
@@ -37,7 +35,6 @@ import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wi
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import {
   DateTime,
   Duration,
@@ -70,6 +67,7 @@ import {
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
   callConnectionTool,
+  connectionInstructions,
   listConnectionTools,
   nativeAgentConnections,
   nativeAgentUnconnected,
@@ -107,12 +105,13 @@ const memberWith = (provider: IntegrationProvider) =>
     const agent = Option.getOrThrow(started).agent;
     const bearer = randomBytes(32).toString("base64url");
     yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
+    const owner = { organizationId: agent.organizationId, userId };
     yield* beginIntegrationSignIn(
-      userId,
+      owner,
       firstIntegrationAccount(userId, provider),
       `state-${userId}`,
     );
-    assert.equal(yield* completeIntegrationSignIn(userId, provider, `state-${userId}`), true);
+    assert.equal(yield* completeIntegrationSignIn(owner, provider, `state-${userId}`), true);
     const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
 
     return { userId, agentId: agent.id, workspaceId: agent.organizationId, admitted, bearer };
@@ -150,8 +149,9 @@ const managerAskedByDean = Effect.gen(function* () {
   const agent = Option.getOrThrow(started).agent;
   const bearer = randomBytes(32).toString("base64url");
   yield* recordAgentRunnerToken(owner, agent.id, runnerTokenDigest(bearer));
-  yield* beginIntegrationSignIn(owner, firstIntegrationAccount(owner, LINEAR), `state-${owner}`);
-  assert.equal(yield* completeIntegrationSignIn(owner, LINEAR, `state-${owner}`), true);
+  const held = { organizationId: workspace, userId: owner };
+  yield* beginIntegrationSignIn(held, firstIntegrationAccount(owner, LINEAR), `state-${owner}`);
+  assert.equal(yield* completeIntegrationSignIn(held, LINEAR, `state-${owner}`), true);
   const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
   yield* openRunningTurn(admitted.target, [{ member: dean }]);
 
@@ -160,12 +160,7 @@ const managerAskedByDean = Effect.gen(function* () {
 
 const madePrivate = (managerId: string, owner: string) =>
   Effect.gen(function* () {
-    yield* Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ visibility: VISIBILITY.PRIVATE })
-        .where(eq(agentTable.id, managerId)),
-    );
+    yield* closeToEveryone(managerId);
     yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
   });
 
@@ -215,18 +210,19 @@ const trackerOf = (userId: string, organizationId: string) => {
   const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
   const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
 
-  return addCustomMcpServer({
-    id: serverId,
-    userId,
-    organizationId,
-    name: "tracker",
-    url: TRACKER,
-    auth: CUSTOM_MCP_AUTH.HEADER,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    sealed: sealCredential(ring, { userId, serverId }, header),
-    tools: [],
-    at: new Date(0),
-  });
+  return addCustomMcpServer(
+    { organizationId, userId },
+    {
+      id: serverId,
+      name: "tracker",
+      url: TRACKER,
+      auth: CUSTOM_MCP_AUTH.HEADER,
+      status: CUSTOM_MCP_STATUS.CONNECTED,
+      sealed: sealCredential(ring, { userId, serverId }, header),
+      tools: [],
+      at: new Date(0),
+    },
+  );
 };
 
 const POSTHOG_REVOKED = "pha_revoked";
@@ -240,7 +236,6 @@ const POSTHOG_REFRESHING_CONNECT = integrationConnectOf((provider) =>
         token: (_subject, { fresh }) =>
           Effect.succeed({
             token: Redacted.make(fresh ? POSTHOG_REFRESHED : POSTHOG_REVOKED),
-            expiresAt: Infinity,
           }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
@@ -260,25 +255,30 @@ function postHogAnswer(bearer: string): CallToolResult {
       };
 }
 
-const postHogServer = fakeHttpClientLayer(async (url, init) => {
-  const bearer = new Headers(init.headers).get("authorization") ?? "";
+const postHogServer = (methods: string[], callRefused?: () => Response) =>
+  fakeHttpClientLayer(async (url, init) => {
+    const bearer = new Headers(init.headers).get("authorization") ?? "";
 
-  const server = new Server(
-    { name: "posthog-fake", version: "1.0.0" },
-    { capabilities: { tools: {} } },
-  );
+    if (init.method === "POST") methods.push(decodeRpc(String(init.body)).method);
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
-  }));
-  server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  await server.connect(transport);
+    if (callRefused !== undefined && methods.at(-1) === "tools/call") return callRefused();
 
-  return url === INTEGRATION[POSTHOG].MCP_URL
-    ? transport.handleRequest(new Request(url, init))
-    : new Response("not found", { status: 404 });
-});
+    const server = new Server(
+      { name: "posthog-fake", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
+    }));
+    server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+
+    return url === INTEGRATION[POSTHOG].MCP_URL
+      ? transport.handleRequest(new Request(url, init))
+      : new Response("not found", { status: 404 });
+  });
 
 const GMAIL = INTEGRATION_PROVIDER.GMAIL;
 
@@ -288,7 +288,7 @@ const GMAIL_CONNECT = integrationConnectOf((provider) =>
   provider === GMAIL
     ? {
         ...CONNECTOR_ASKED_NOTHING,
-        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN), expiresAt: Infinity }),
+        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN) }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
 );
@@ -499,10 +499,10 @@ function declaredElicitation(call: GoogleCall | undefined): boolean {
 
 const ASK_TRIES = 30;
 
-function askedOf(member: { readonly userId: string; readonly agentId: string }) {
+function askedOf(member: { readonly agentId: string }) {
   return Effect.gen(function* () {
     for (let tries = 0; tries < ASK_TRIES; tries += 1) {
-      const asked = yield* listPendingApprovals(member.userId, member.agentId);
+      const asked = yield* pendingApprovalsOf(member.agentId);
 
       if (asked.length > 0) return asked;
       yield* TestClock.adjust(Duration.seconds(1));
@@ -548,6 +548,70 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
+  it.effect("a defect while reading a connection's instructions is logged and answers none", () =>
+    Effect.gen(function* () {
+      const { admitted } = yield* memberWithLinear;
+      const logged: string[] = [];
+      const services = doorServices(linearTokenOf(admitted.caller), hearing(), logged);
+
+      const defective = {
+        ...admitted,
+        get target(): never {
+          throw new TypeError("a bug in the connection code");
+        },
+      };
+
+      const instructions = yield* connectionInstructions(defective, LINEAR).pipe(
+        Effect.provide(services),
+      );
+
+      expect(instructions).toEqual(Option.none());
+      expect(logged).toEqual([
+        expect.stringContaining("linear's instructions were not read: TypeError"),
+      ]);
+    }),
+  );
+
+  it.effect(
+    "an agent in another of the member's workspaces is handed none of this workspace's connections",
+    () =>
+      Effect.gen(function* () {
+        const { userId } = yield* memberWithLinear;
+        const elsewhere = yield* openWorkspace(userId);
+
+        const started = yield* createAgent(userId, {
+          taskId: null,
+          workspaceId: elsewhere,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: null,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          kind: AGENT_KIND.MANAGER,
+        });
+
+        const bearer = randomBytes(32).toString("base64url");
+        const agentId = Option.getOrThrow(started).agent.id;
+        yield* recordAgentRunnerToken(userId, agentId, runnerTokenDigest(bearer));
+        const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
+        const heard = hearing();
+        const services = doorServices(linearTokenOf(userId), heard, []);
+
+        const handed = yield* nativeAgentConnections(admitted).pipe(Effect.provide(services));
+
+        const called = yield* callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(handed, [INTEGRATION_PROVIDER.GITHUB]);
+        assert.ok(Result.isFailure(called));
+        assert.deepEqual(heard.calls, []);
+      }),
+  );
+
   it.effect(
     "a Manager's call in a turn a teammate opened runs on its starter's own grant, the teammate connecting nothing",
     () =>
@@ -564,32 +628,37 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
-  it.effect("a private Manager is handed only the servers its owner allowed it", () =>
-    Effect.gen(function* () {
-      const { owner, admitted, managerId } = yield* managerAskedByDean;
-      const heard = hearing();
-      const services = doorServices(linearTokenOf(owner), heard, []);
-      const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
+  it.effect(
+    "a private Manager is handed every server until its owner chooses, then only those",
+    () =>
+      Effect.gen(function* () {
+        const { owner, admitted, managerId } = yield* managerAskedByDean;
+        const heard = hearing();
+        const services = doorServices(linearTokenOf(owner), heard, []);
+        const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
 
-      const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
-        Effect.provide(services),
-      );
+        const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+          Effect.provide(services),
+        );
 
-      expect(yield* handed).toContain(LINEAR);
+        expect(yield* handed).toContain(LINEAR);
 
-      yield* madePrivate(managerId, owner);
-      expect(yield* handed).toEqual([]);
-      expect(Result.isFailure(yield* called)).toBe(true);
-      expect(heard.calls).toEqual([]);
+        yield* madePrivate(managerId, owner);
+        expect(yield* handed).toContain(LINEAR);
 
-      yield* allowManagerServers(owner, managerId, [LINEAR]);
-      expect(yield* handed).toEqual([LINEAR]);
-      expect(Result.isSuccess(yield* called)).toBe(true);
-    }),
+        yield* allowManagerServers(yield* memberDb(owner), managerId, []);
+        expect(yield* handed).toEqual([]);
+        expect(Result.isFailure(yield* called)).toBe(true);
+        expect(heard.calls).toEqual([]);
+
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR]);
+        expect(yield* handed).toEqual([LINEAR]);
+        expect(Result.isSuccess(yield* called)).toBe(true);
+      }),
   );
 
   it.effect(
-    "a private Manager loses its owner's personal servers once it has a second member",
+    "a private Manager keeps every server its owner allowed it once it has a second member",
     () =>
       Effect.gen(function* () {
         const { owner, dean, workspace, admitted, managerId } = yield* managerAskedByDean;
@@ -597,11 +666,11 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
         yield* trackerOf(owner, workspace);
         yield* madePrivate(managerId, owner);
-        yield* allowManagerServers(owner, managerId, [LINEAR, "tracker"]);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR, "tracker"]);
         expect(yield* handed).toEqual([LINEAR, "tracker"]);
 
         yield* joinManager(managerId, dean);
-        expect(yield* handed).toEqual([LINEAR]);
+        expect(yield* handed).toEqual([LINEAR, "tracker"]);
       }),
   );
 
@@ -640,10 +709,11 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
-    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed",
+    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed, each try in one session",
     () =>
       Effect.gen(function* () {
         const member = yield* memberWith(POSTHOG);
+        const methods: string[] = [];
 
         const called = yield* callConnectionTool(
           member.admitted,
@@ -656,13 +726,50 @@ it.layer(SUITE)("the integrations' door", (it) => {
               NO_GITHUB,
               LOCAL_AGENT_ENVIRONMENT,
               POSTHOG_REFRESHING_CONNECT,
-              postHogServer,
+              postHogServer(methods),
             ),
           ),
         );
 
         assert.deepEqual(called, Result.succeed({ content: [{ type: "text", text: "Stage" }] }));
+
+        const oneSession = ["initialize", "notifications/initialized", "tools/list", "tools/call"];
+        assert.deepEqual(methods, [...oneSession, ...oneSession]);
       }),
+  );
+
+  it.effect("a rate-limited call tells the agent how long to wait", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWith(POSTHOG);
+
+      const limited = () =>
+        new Response("slow down", { status: 429, headers: { "retry-after": "30" } });
+
+      const called = yield* callConnectionTool(
+        member.admitted,
+        POSTHOG,
+        "organization-get",
+        {},
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NO_GITHUB,
+            LOCAL_AGENT_ENVIRONMENT,
+            POSTHOG_REFRESHING_CONNECT,
+            postHogServer([], limited),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        called,
+        Result.fail({
+          status: "rejected",
+          error:
+            'Failed to call a tool of "posthog": the service rate limited the call (HTTP 429); wait 30s before retrying.',
+        }),
+      );
+    }),
   );
 
   it.effect.each([
@@ -684,6 +791,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         {
           holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
           provider: LINEAR,
+          organizationId: member.workspaceId,
           userId: member.userId,
           connectionName: LINEAR,
           connectSubject: member.userId,
@@ -703,6 +811,41 @@ it.layer(SUITE)("the integrations' door", (it) => {
         listed.map((tool) => tool.name),
         expected,
       );
+    }),
+  );
+
+  it.effect("a member's server kept in another workspace is not handed to the agent", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWithLinear;
+      const elsewhere = yield* openWorkspace(member.userId);
+
+      yield* addCustomMcpServer(
+        { organizationId: elsewhere, userId: member.userId },
+        {
+          id: randomUUID(),
+          name: "tracker",
+          url: TRACKER,
+          auth: CUSTOM_MCP_AUTH.NONE,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: undefined,
+          tools: [{ name: "search" }],
+          at: new Date(0),
+        },
+      );
+
+      const keys: string[] = [];
+
+      const services = Layer.mergeAll(
+        doorServices(linearTokenOf(member.userId), hearing(), []),
+        Layer.succeed(MemberServerFetch, trackerFetch(keys)),
+      );
+
+      const called = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
+        Effect.provide(services),
+      );
+
+      assert.ok(Result.isFailure(called));
+      assert.deepEqual(keys, []);
     }),
   );
 
@@ -732,40 +875,6 @@ it.layer(SUITE)("the integrations' door", (it) => {
         ["search"],
       );
       assert.ok(keys.length > 0 && keys.every((key) => key === TRACKER_KEY));
-    }),
-  );
-
-  it.effect("a member's server kept in another workspace is not handed to the agent", () =>
-    Effect.gen(function* () {
-      const member = yield* memberWithLinear;
-      const elsewhere = yield* openWorkspace(member.userId);
-
-      yield* addCustomMcpServer({
-        id: randomUUID(),
-        userId: member.userId,
-        organizationId: elsewhere,
-        name: "tracker",
-        url: TRACKER,
-        auth: CUSTOM_MCP_AUTH.NONE,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: undefined,
-        tools: [{ name: "search" }],
-        at: new Date(0),
-      });
-
-      const keys: string[] = [];
-
-      const services = Layer.mergeAll(
-        doorServices(linearTokenOf(member.userId), hearing(), []),
-        Layer.succeed(MemberServerFetch, trackerFetch(keys)),
-      );
-
-      const called = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
-        Effect.provide(services),
-      );
-
-      assert.ok(Result.isFailure(called));
-      assert.deepEqual(keys, []);
     }),
   );
 
@@ -827,7 +936,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(THREAD));
         assert.equal(calls.length, 1);
         assert.ok(!declaredElicitation(calls[0]));
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 
@@ -884,7 +993,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.ok(Result.isFailure(answered));
         assert.match(answered.failure.error, /^Not run: Gmail asked the member to confirm/);
         assert.equal(calls.length, 1);
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 });

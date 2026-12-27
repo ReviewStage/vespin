@@ -22,6 +22,7 @@ import {
   SIGNED_OUT_WORDS,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
@@ -59,9 +60,9 @@ import {
   useSecond,
 } from "@repo/ui";
 import { LANDED, land } from "@repo/ui/landed";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -69,7 +70,7 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
 import { confirmFailure } from "../failure-report.js";
 import { focusSeek } from "../focus-seek.js";
-import { hostsQuery, hostsRetryMutation } from "../live-reads.js";
+import { hostsQuery, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { type MachineLanding, useSettingsMachineLanding } from "../places/routed-exits.js";
 import { showToast } from "../toast.js";
@@ -230,7 +231,7 @@ function HostRow({
       actions={[]}
       row={{
         leading: <MachineMark platform={host.platform} standing={standingOf(host, book, joined)} />,
-        label: <ReplayMask>{label}</ReplayMask>,
+        label: <ReplayPrivate>{label}</ReplayPrivate>,
         description: <StandingLine host={host} book={book} joined={joined} />,
         landed: joined,
         end: chevron,
@@ -308,7 +309,7 @@ function ThisMacRow({
         actions={[]}
         row={{
           leading: <MachineMark platform={DEVICE_PLATFORM.DARWIN} standing={standing} />,
-          label: <ReplayUnmask>{THIS_MAC}</ReplayUnmask>,
+          label: THIS_MAC,
           description,
           end: chevron,
         }}
@@ -363,7 +364,6 @@ function ThisMacAgentsRow({
         </SettingsRowMark>
       }
       label={MACHINE_SETTINGS_WORDS.RUNS_AGENTS_SWITCH}
-      labelReplayUnmasked
       checked={on}
       onChange={onChange}
     />
@@ -391,7 +391,6 @@ function RemoveHostDialog({
       question={{
         ...removeMachineQuestion(asked?.label ?? ""),
         loss: CONFIRM_LOSS.IRREVERSIBLE,
-        replayUnmasked: true,
         titleReplayMasked: true,
       }}
     >
@@ -441,7 +440,7 @@ function AddHostSection({
       {joined === undefined ? null : (
         <SettingsLine>
           <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
-            <ReplayMask>{joined}</ReplayMask> {WORDS.CONNECTED}
+            <ReplayPrivate>{joined}</ReplayPrivate> {WORDS.CONNECTED}
           </SettingsRowStateLine>
         </SettingsLine>
       )}
@@ -479,10 +478,10 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
 
   useSecond();
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(hostsQuery(signedIn ? accountId : undefined));
-  const retry = useMutation(hostsRetryMutation());
-  const hosts = read.data?.hosts;
-  const installScriptUrl = read.data?.installScriptUrl;
+  const { held, retry } = useLiveRead(hostsQuery(signedIn ? accountId : undefined));
+  const read = heldValue(held);
+  const hosts = read?.hosts;
+  const installScriptUrl = read?.installScriptUrl;
   const book = useDevicePresence(signedIn);
   const landing = useSettingsMachineLanding();
 
@@ -523,11 +522,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     },
   );
 
-  const removing = useConfirmDialog(
-    { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },
-    removingAct,
-    confirmFailure(FAILURE_SURFACE.HOST_REMOVE),
-  );
+  const removing = useConfirmDialog(removingAct, confirmFailure(FAILURE_SURFACE.HOST_REMOVE), {
+    subject: asked !== undefined && asked.accountId === accountId,
+  });
 
   const askRemove = (host: HostLine, label: string) => {
     const offline =
@@ -553,7 +550,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         if (answer !== undefined && !("failure" in answer)) return;
         showToast({
           words: turnOnFailedWords(answer),
-          replayUnmasked: true,
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.THIS_MAC_SET, cause: answer },
         });
@@ -580,7 +576,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   const stillListedSaid = () =>
     showToast({
       words: THIS_MAC_WORDS.STILL_LISTED,
-      replayUnmasked: true,
       tone: STATUS_TONE.ATTENTION,
     });
 
@@ -622,11 +617,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     failed: () => UNREACHED,
   });
 
-  const turningOff = useConfirmDialog(
-    { subject: thisMac?.enrolled === true || keptMac !== undefined, surfaceOpen: true },
-    turningOffAct,
-    confirmFailure(FAILURE_SURFACE.THIS_MAC_SET),
-  );
+  const turningOff = useConfirmDialog(turningOffAct, confirmFailure(FAILURE_SURFACE.THIS_MAC_SET), {
+    subject: thisMac?.enrolled === true || keptMac !== undefined,
+  });
 
   const askRemoveThisMac = () => {
     setDeleteFolders(true);
@@ -809,12 +802,12 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             />
           ) : null}
         </>
-      ) : read.isError ? (
+      ) : held.standing === HELD_STANDING.NEVER_FAILED ? (
         <ReadFailed
           line={readFailedWords("your machines")}
           surface={FAILURE_SURFACE.HOSTS_READ}
-          error={read.error}
-          onRetry={() => retry.mutate()}
+          error={held}
+          onRetry={retry}
         />
       ) : (
         <SettingsRowsSkeleton label={loadingWords("your machines")} rows={HOSTS_SKELETON} />
@@ -850,7 +843,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       <ConfirmDialog
         open
         confirm={turningOff}
-        question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
+        question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE }}
       >
         {keptMac !== undefined && agentFolders === 0 ? (
           <Text tone={TEXT_TONE.MUTED}>{KEPT_DEVICE_VMS_WORDS}</Text>

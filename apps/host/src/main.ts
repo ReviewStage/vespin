@@ -10,10 +10,6 @@ import {
   NodePath,
   NodeRuntime,
 } from "@effect/platform-node";
-import { HOST_INSTALL_PATH, HOST_SMOLVM } from "@repo/features/host-release";
-import { HOST_COMMAND, HOST_WIRE, hostInstallCommand } from "@repo/features/host-wire";
-import { LINK_ORIGIN } from "@repo/features/link-home";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   APP_RUNS_HOST_WORDS,
   appRefusesCommand,
@@ -50,9 +46,13 @@ import {
   type SetupStatus,
   SMOLVM_SERVE_ROUTE,
   type SmolvmServeRoute,
-} from "@repo/host/daemon";
+} from "@repo/device/daemon";
+import { armedWatchLayer, reportedLine, reportToStderr } from "@repo/device/node";
+import { HOST_INSTALL_PATH, HOST_SMOLVM } from "@repo/features/host-release";
+import { HOST_COMMAND, HOST_WIRE, hostInstallCommand } from "@repo/features/host-wire";
+import { LINK_ORIGIN } from "@repo/features/link-home";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Environment, type ReportAttributes, reporterLayer } from "@repo/host/effect";
-import { armedWatchLayer, reportedLine, reportToStderr } from "@repo/host/node";
 import { sendLineToSentry } from "@repo/host/sentry-line";
 import * as Sentry from "@sentry/node";
 import { ConfigProvider, Duration, Effect, Exit, Layer, Option } from "effect";
@@ -130,7 +130,7 @@ const STATUS_READ_EVERY = Duration.seconds(2);
 
 const STATUS_WORDS = {
   [SETUP_STEP.SETTING_UP]:
-    "Setting up: fetching Claude Code, Codex, GitHub's CLI, and on a Mac Cursor's SDK…",
+    "Setting up: fetching Claude Code, Codex, GitHub's CLI, and on a Mac Grok Build's SDK…",
   [SETUP_STEP.FAILED]: "Failed",
   [SETUP_STEP.READY]: "Ready: this machine takes agents.",
 } as const;

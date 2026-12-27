@@ -1,7 +1,7 @@
 import { taskPageVersionAnswerSchema } from "@repo/features/page-wire";
 import type { TasksPageAnswer } from "@repo/features/tasks-view";
 import { Effect, Schema } from "effect";
-import { type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeptStore, keptAsIs } from "./held-kept.js";
 
 const KEPT_PAGE_VERSIONS = { ENTRIES: 12, CHARACTERS: 256 * 1024 } as const;
 
@@ -9,8 +9,6 @@ const keptPageSchema = Schema.Struct({
   taskId: Schema.String,
   page: taskPageVersionAnswerSchema.fields.page,
 });
-
-type KeptPage = typeof keptPageSchema.Type;
 
 interface PageAsked {
   readonly taskId: string;
@@ -30,15 +28,13 @@ export function pageVersionsKept(
   store: HeldKeptStore,
   keeps: (taskId: string) => boolean,
 ): PageVersionsKept {
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: "pageVersions",
     version: 2,
     entries: KEPT_PAGE_VERSIONS.ENTRIES,
     characters: KEPT_PAGE_VERSIONS.CHARACTERS,
     keyOf: (pageId: string) => pageId,
     schema: keptPageSchema,
-    keptOf: (page: KeptPage) => page,
-    rowsOf: (page): KeptPage => page,
   });
 
   let asked = 0;

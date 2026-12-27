@@ -9,7 +9,11 @@ import { Duration, Effect } from "effect";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import type { ComposerEditorHandle, ComposerMark } from "../description-editor/contract.js";
-import { MICROPHONE_REFUSAL, useOpenMicrophone } from "./use-open-microphone.js";
+import {
+  MICROPHONE_REFUSAL,
+  microphoneDeniedNote,
+  useOpenMicrophone,
+} from "./use-open-microphone.js";
 
 export const DICTATION_PHASE = {
   IDLE: "idle",
@@ -51,6 +55,7 @@ export interface DictationControl {
   start: () => void;
   finish: () => void;
   cancel: () => void;
+  toggle: () => void;
   onFieldKey: (event: KeyboardEvent) => boolean;
 }
 
@@ -209,7 +214,7 @@ export function useDictation(input: {
       return fail(
         asked,
         opened.refused === MICROPHONE_REFUSAL.DENIED
-          ? DICTATION_NOTE.MICROPHONE_DENIED
+          ? microphoneDeniedNote(DICTATION_NOTE.MICROPHONE_DENIED)
           : DICTATION_NOTE.MICROPHONE_FAILED,
       );
     }
@@ -294,6 +299,12 @@ export function useDictation(input: {
       });
   };
 
+  const toggle = () => {
+    if (phase === DICTATION_PHASE.IDLE) start();
+    else if (phase === DICTATION_PHASE.RECORDING && recording.current === undefined) cancel();
+    else finish();
+  };
+
   const onFieldKey = (event: KeyboardEvent): boolean => {
     if (phase === DICTATION_PHASE.IDLE) return false;
 
@@ -316,5 +327,5 @@ export function useDictation(input: {
     return false;
   };
 
-  return { phase, analyzer, startedAt, start, finish, cancel, onFieldKey };
+  return { phase, analyzer, startedAt, start, finish, cancel, toggle, onFieldKey };
 }

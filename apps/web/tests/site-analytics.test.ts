@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CaptureResult, PostHog } from "posthog-js";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { sanitizeAnalyticsUrls } from "../src/analytics";
@@ -14,6 +16,8 @@ const LANDING_WITH_CODE = `/?code=${AUTH_CODE}&state=s1&utm_source=hn`;
 const PROJECT_KEY = "phc_site_analytics_test";
 
 const RECORDING_FLUSH_MS = 5_000;
+
+const FLAGS_DEBOUNCE_MS = 1_000;
 
 const RRWEB_META = 4;
 
@@ -36,7 +40,7 @@ const EVERYTHING_ON = {
   hasFeatureFlags: true,
 } as const;
 
-const sent: URL[] = [];
+const flagRequests: string[] = [];
 const captured: CaptureResult[] = [];
 let posthog: PostHog;
 
@@ -48,11 +52,20 @@ function requestedScripts(): string[] {
   );
 }
 
+async function flagRequestBody(body: BodyInit | null | undefined): Promise<string> {
+  const posted = await new Response(body).text();
+  const packed = new URLSearchParams(posted).get("data");
+
+  return packed === null ? posted : Buffer.from(packed, "base64").toString("utf8");
+}
+
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.stubEnv("VITE_POSTHOG_PROJECT_API_KEY", PROJECT_KEY);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    sent.push(new URL(input instanceof Request ? input.url : String(input)));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const { pathname } = new URL(String(input), window.location.href);
+
+    if (pathname === "/k7x2/flags/") flagRequests.push(await flagRequestBody(init?.body));
 
     return new Response("{}", { status: 200 });
   });
@@ -72,6 +85,7 @@ beforeAll(async () => {
   await completeSiteSignIn(
     Promise.resolve({ session: { id: "session-1" }, user: { id: "user-1" } }),
   );
+  await vi.advanceTimersByTimeAsync(FLAGS_DEBOUNCE_MS);
 });
 
 afterAll(() => {
@@ -126,6 +140,36 @@ test("landing on the home page with a code sends no event that carries it", () =
   expect(JSON.stringify(captured)).not.toContain(AUTH_CODE);
 });
 
+test("flags are asked for the visitor and then the member, without the landing page's code", () => {
+  expect(flagRequests.length).toBeGreaterThan(0);
+  expect(JSON.parse(flagRequests.at(-1) ?? "")).toMatchObject({ distinct_id: "user-1" });
+  expect(flagRequests.join()).toContain("$initial_current_url");
+  expect(flagRequests.join()).not.toContain(AUTH_CODE);
+  expect(flagRequests.join()).not.toContain("state=s1");
+});
+
+test("a sign-in page's flag request leaves out the state inside its return address", async () => {
+  const state = "e".repeat(64);
+  const signIn = new URLSearchParams({ return: `/api/integrations/begin?state=${state}` });
+  window.history.replaceState(null, "", `/sign-in?${signIn}`);
+  posthog.unregister("$initial_person_info");
+  posthog.capture("$pageview");
+  flagRequests.length = 0;
+  posthog.reloadFeatureFlags();
+  await vi.advanceTimersByTimeAsync(FLAGS_DEBOUNCE_MS);
+  window.history.replaceState(null, "", LANDING_WITH_CODE);
+  expect(flagRequests.join()).toContain('"$initial_current_url":"http://localhost:3000/sign-in');
+  expect(flagRequests.join()).not.toContain(state);
+});
+
+test.each(["sign-in", "consent", "desktop-session", "accept-invitation"])(
+  "the %s page hands the next page its origin alone as referrer, which a flag request carries unmasked",
+  (name) => {
+    const html = readFileSync(join(import.meta.dirname, "..", `${name}.html`), "utf8");
+    expect(html).toContain('<meta name="referrer" content="strict-origin" />');
+  },
+);
+
 function recorded(): { type: number; data: { href?: string; tag?: string; payload?: unknown } }[] {
   return captured
     .filter((event) => event.event === "$snapshot")
@@ -150,6 +194,5 @@ test("a recording carries no console, network, or timing, whatever the project s
 
 test("a project that switches everything on loads nothing the privacy notice leaves out", () => {
   expect(requestedScripts()).toEqual([]);
-  expect(sent.filter((url) => url.pathname.startsWith("/flags"))).toEqual([]);
   expect(captured.map((event) => event.event)).not.toContain("$conversations_loaded");
 });

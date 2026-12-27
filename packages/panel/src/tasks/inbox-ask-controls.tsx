@@ -1,11 +1,9 @@
-import { draftKindOf } from "@repo/features/draft-text";
 import {
   INBOX_MISSING,
   type InboxMissing,
   STEP_WORDS,
   stepsDoneWords,
   stepsTallyWords,
-  unnamedStep,
   unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
 import {
@@ -24,15 +22,8 @@ import {
   withTick,
   withValue,
 } from "@repo/features/inbox-draft";
-import {
-  ANSWER_TONE,
-  type AnswerTone,
-  decideButtons,
-  type InboxKnownAsk,
-  RECOMMENDED,
-} from "@repo/features/inbox-list-model";
+import { decideButtons, type InboxKnownAsk, RECOMMENDED } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
-import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   answeredAsk,
   answerOfBoolean,
@@ -57,6 +48,8 @@ import {
   recommendedLabels,
   threadAnswered,
 } from "@repo/features/inbox-wire";
+import { namedPlainLinks } from "@repo/features/place-chip-model";
+import { plainWords } from "@repo/features/plain-words";
 import { SELECTION_WORDS } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -68,7 +61,6 @@ import {
   ChoiceList,
   type ChoiceOption,
   COMPOSER_LOOK,
-  CodeCard,
   ComposerFrame,
   DISCLOSURE_SUMMARY,
   Disclosure,
@@ -94,21 +86,18 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
-import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
+import { createContext, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
-import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
-import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
 import { useMentionLink } from "./task-mentions.js";
-import { DraftFence } from "./transcript-markdown.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const INBOX_ASK_PRESSES = "inbox-ask-presses flex flex-wrap gap-control-gap";
@@ -122,7 +111,11 @@ function useAskWords(): WordsDrawer {
   const link = useMentionLink();
 
   return useCallback(
-    (written: string) => <MarkdownMessage words={written} inline link={link} openLink={openLink} />,
+    (written: string) => (
+      <ReplayPrivate>
+        <MarkdownMessage words={written} inline link={link} openLink={openLink} />
+      </ReplayPrivate>
+    ),
     [link, openLink],
   );
 }
@@ -181,7 +174,7 @@ function ChoiceOptions({
   readOnly = false,
   onDraft,
 }: {
-  choice: Pick<InboxChoice, "options" | "multiple" | "recommended" | "recommendations">;
+  choice: InboxChoice;
   draft: InboxDraft;
   disabled: boolean;
   numbered?: boolean;
@@ -413,7 +406,7 @@ function FormFields({
   text,
   onDraft,
 }: {
-  form: Pick<InboxForm, "fields">;
+  form: InboxForm;
   draft: InboxDraft;
   disabled: boolean;
   readOnly?: boolean;
@@ -585,14 +578,12 @@ interface AskDoors {
 function AskPress({
   label,
   recommended = false,
-  tone,
   pressed,
   disabled = false,
   onPress,
 }: {
   label: string;
   recommended?: boolean;
-  tone: AnswerTone;
   pressed: boolean;
   disabled?: boolean;
   onPress?: (() => void) | undefined;
@@ -605,7 +596,6 @@ function AskPress({
       pressed={pressed}
       disabled={disabled}
       readOnly={onPress === undefined}
-      icon={<ToneGlyph tone={tone} pressed={pressed} />}
       onClick={onPress}
     >
       {label}
@@ -613,60 +603,36 @@ function AskPress({
   );
 }
 
-const STEP_CODE_TITLE = "code";
-
 function StepBox({
   step,
-  at,
   checked,
   disabled,
   readOnly,
   onChange,
 }: {
   step: string;
-  at: number;
   checked: boolean;
   disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
-  onChange?: (() => void) | undefined;
+  onChange: () => void;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const link = useMentionLink();
-  const { say, fences } = stepParts(step);
-
-  const detail =
-    fences.length === 0 ? undefined : (
-      <Stack gap={GAP.CONTROL}>
-        {fences.map((fence, place) => (
-          <Fragment key={place}>
-            {draftKindOf(fence.lang ?? "") === undefined ? (
-              <CodeCard
-                title={fence.lang ?? STEP_CODE_TITLE}
-                code={fence.code}
-                copy={copyThroughShell}
-              />
-            ) : (
-              <DraftFence language={fence.lang} code={fence.code} />
-            )}
-          </Fragment>
-        ))}
-      </Stack>
-    );
+  const names = usePlainLinkNames();
 
   return (
     <Checkbox
+      label={namedPlainLinks(plainWords(step), names)}
+      beside={
+        <ReplayPrivate>
+          <MarkdownMessage words={step} link={link} openLink={openLink} />
+        </ReplayPrivate>
+      }
       checked={checked}
       disabled={disabled}
       readOnly={readOnly}
-      onChange={() => onChange?.()}
-      detail={detail}
-    >
-      {say === "" ? (
-        unnamedStep(at)
-      ) : (
-        <MarkdownMessage words={say} inline link={link} openLink={openLink} />
-      )}
-    </Checkbox>
+      onChange={onChange}
+    />
   );
 }
 
@@ -743,7 +709,6 @@ function StepItems({
         <li key={at} data-inbox-step="">
           <StepBox
             step={step}
-            at={at}
             checked={ticked.has(at)}
             disabled={disabled}
             readOnly={readOnly}
@@ -763,7 +728,7 @@ function AskWords({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="inbox-ask-words contents" {...{ [REPLY_SCOPE]: "" }}>
+    <div className={`inbox-ask-words contents ${REPLAY_PRIVATE}`} {...{ [REPLY_SCOPE]: "" }}>
       <ReadableControls faded={faded}>{children}</ReadableControls>
     </div>
   );
@@ -801,7 +766,7 @@ function OpenControls({
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES} {...{ [OPTIONS_ATTRIBUTE]: "" }}>
-          {ask.options.map((option, at) => {
+          {ask.options.map((option) => {
             const picked = draft.choices.includes(option.label);
 
             return (
@@ -809,7 +774,6 @@ function OpenControls({
                 key={option.label}
                 label={option.label}
                 recommended={recommendedLabels(ask).includes(option.label)}
-                tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
                 pressed={picked}
                 disabled={disabled}
                 onPress={() => onDraft({ ...draft, choices: picked ? [] : [option.label] })}
@@ -858,21 +822,6 @@ function OpenControls({
   }
 }
 
-function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): React.JSX.Element {
-  return (
-    <span
-      className="inbox-ask-pressed inline-flex text-tone-ink"
-      data-tone={pressed ? ANSWER_STATUS_TONE[tone] : undefined}
-    >
-      {tone === ANSWER_TONE.AHEAD ? (
-        <CheckIcon aria-hidden="true" />
-      ) : (
-        <Undo2Icon aria-hidden="true" />
-      )}
-    </span>
-  );
-}
-
 export function HeldControls({
   faded = false,
   ...props
@@ -904,12 +853,11 @@ function LeftControls({
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES}>
-          {ask.options.map((option, at) => (
+          {ask.options.map((option) => (
             <AskPress
               key={option.label}
               label={option.label}
               recommended={recommendedLabels(ask).includes(option.label)}
-              tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
               pressed={draft.choices.includes(option.label)}
             />
           ))}
@@ -1033,7 +981,7 @@ function AnsweredSteps({
   const ticked = new Set(draft.steps ?? []);
 
   return (
-    <div className="inbox-ask-answered flex min-w-0 flex-col" data-inbox-answered="">
+    <div className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col" data-inbox-answered="">
       <Disclosure>
         <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
           {stepsTallyWords(ticked, steps.length)}
@@ -1050,15 +998,16 @@ function AnsweredSteps({
   );
 }
 
-function AnswerLead({
+export function ThreadAnswer({
   thread,
   answers,
   title,
 }: {
   thread: readonly InboxMessage[];
-  answers: InboxAnswers;
-  title: string | undefined;
+  answers: InboxAnswers | undefined;
+  title?: string | undefined;
 }): React.JSX.Element | null {
+  if (answers === undefined) return null;
   const picked = threadAnsweredAsk(thread, answers);
   const answered = picked ?? threadAnsweredInWords(thread, answers);
 
@@ -1077,42 +1026,6 @@ function AnswerLead({
     >
       <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
-  );
-}
-
-function answersDo(thread: readonly InboxMessage[], answers: InboxAnswers): boolean {
-  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
-
-  return answered?.ask.type === INBOX_ASK.DO;
-}
-
-export function ThreadAnswer({
-  thread,
-  answers,
-  title,
-  scope = (answer) => answer,
-  children,
-}: {
-  thread: readonly InboxMessage[];
-  answers: InboxAnswers | undefined;
-  title?: string | undefined;
-  scope?: ((answer: React.ReactNode) => React.ReactNode) | undefined;
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  if (answers === undefined) return <>{children}</>;
-
-  const answer = scope(<AnswerLead thread={thread} answers={answers} title={title} />);
-
-  return answersDo(thread, answers) ? (
-    <>
-      {children}
-      {answer}
-    </>
-  ) : (
-    <>
-      {answer}
-      {children}
-    </>
   );
 }
 

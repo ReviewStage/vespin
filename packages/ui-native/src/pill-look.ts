@@ -1,16 +1,17 @@
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { identityLetter } from "@repo/brand/identity";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { ENTITY_KIND, type EntityOf } from "@repo/features/entity-kind";
 import { isPictureName } from "@repo/features/file-marker";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import { PILL_KIND, type Pill } from "@repo/features/pill-words";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { Predicate } from "effect";
 import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { chipStanding } from "./chip-standing-model.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { firingLook } from "./firing-look.js";
-import { GLYPH, type Glyph } from "./glyph.js";
+import { GLYPH } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET, LINK_SITE_MARK_ASSET } from "./integration-marks.js";
+import type { LinkStandingOf } from "./link-standings.js";
 import {
   managerFaceAsset,
   managerFaceEdge,
@@ -33,30 +34,19 @@ import { tileHue } from "./workspace-tile-model.js";
 
 const FACE_PICTURE_PX = 64;
 
-interface PillLook {
+interface PillLook extends Omit<NativePill, "markdown" | "tint" | "dot"> {
   readonly tone?: StatusTone | undefined;
+  readonly dotTone?: StatusTone | undefined;
   readonly tintLight?: string | undefined;
   readonly tintDark?: string | undefined;
-  readonly words: string;
-  readonly glyph: Glyph | string;
-  readonly heard: string;
-  readonly thumbnail?: string | undefined;
-  readonly emoji?: string | undefined;
-  readonly emojiFill?: string | undefined;
-  readonly emojiFillDark?: string | undefined;
-  readonly emojiEdge?: string | undefined;
-  readonly faceLetter?: string | undefined;
-  readonly faceHue?: string | undefined;
-  readonly faceHueDark?: string | undefined;
-  readonly faceInk?: string | undefined;
-  readonly facePicture?: string | undefined;
-  readonly faceRound?: boolean | undefined;
 }
 
 const LINK_GLYPH = GLYPH.GLOBE;
 
+const GITHUB_PAGE_HOST = "github.com/";
+
 function facePictureOf(picture: string | undefined): string | undefined {
-  const pinned = pinnedPictureUrl(picture);
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
 
   return pinned === undefined ? undefined : accountPictureAt(pinned, FACE_PICTURE_PX);
 }
@@ -71,8 +61,9 @@ function chipLead(
     case CHIP_MARK.FILE:
       return { glyph: mark.asset };
     case CHIP_MARK.GLYPH:
-    case CHIP_MARK.MACHINE:
       return { glyph: mark.glyph, tone: mark.tone };
+    case CHIP_MARK.MACHINE:
+      return { glyph: mark.glyph, dotTone: mark.tone };
     case CHIP_MARK.HARNESS:
       return { glyph: HARNESS_MARK_ASSET[mark.harness] };
     case CHIP_MARK.PROVIDER:
@@ -136,18 +127,55 @@ function chipLead(
   }
 }
 
+function pillChip(pill: Pill, reading: MarkdownReading): MarkdownChip | undefined {
+  if (pill.kind !== PILL_KIND.MENTION) return undefined;
+  const [block] = markdownBlocks(pill.markdown, reading);
+  const run = block?.kind === MARKDOWN_BLOCK.PARAGRAPH ? block.runs[0] : undefined;
+
+  return run?.kind === MARKDOWN_RUN.CHIP ? run.chip : undefined;
+}
+
+export function pillMachine(
+  pills: readonly Pill[],
+  reading: MarkdownReading,
+): EntityOf<typeof ENTITY_KIND.MACHINE> | undefined {
+  for (const pill of pills) {
+    const entity = pillChip(pill, reading)?.of;
+
+    if (entity?.kind === ENTITY_KIND.MACHINE) return entity;
+  }
+
+  return undefined;
+}
+
+export function pillGithubPages(
+  pills: readonly Pill[],
+  reading: MarkdownReading,
+): readonly string[] {
+  const pages = pills
+    .filter(
+      (pill) =>
+        pill.kind === PILL_KIND.MENTION && pill.markdown.toLowerCase().includes(GITHUB_PAGE_HOST),
+    )
+    .flatMap((pill) => pillChip(pill, reading)?.github ?? []);
+
+  return [...new Set(pages)];
+}
+
 function mentionLook(
   pill: Extract<Pill, { readonly kind: typeof PILL_KIND.MENTION }>,
   reading: MarkdownReading,
   markOf: ChipMarkOf | undefined,
-  linkStanding: ((page: string) => LinkStanding | undefined) | undefined,
+  linkStanding: LinkStandingOf,
 ): PillLook {
-  const [block] = markdownBlocks(pill.markdown, reading);
-  const run = block?.kind === MARKDOWN_BLOCK.PARAGRAPH ? block.runs[0] : undefined;
+  const chip = pillChip(pill, reading);
 
-  if (run?.kind !== MARKDOWN_RUN.CHIP)
-    return { words: pill.name, glyph: LINK_GLYPH, heard: pill.name };
-  const standing = linkStanding === undefined ? undefined : chipStanding(run.chip, linkStanding);
+  if (chip === undefined) return { words: pill.name, glyph: LINK_GLYPH, heard: pill.name };
+
+  const standing = chipStanding(
+    chip,
+    chip.github === undefined ? undefined : linkStanding(chip.github),
+  );
 
   if (standing !== undefined)
     return {
@@ -157,14 +185,14 @@ function mentionLook(
       tone: standing.tone,
     };
 
-  return { words: run.chip.name, ...chipLead(run.chip, markOf), heard: run.chip.heard };
+  return { words: chip.name, ...chipLead(chip, markOf), heard: chip.heard };
 }
 
 function pillLook(
   pill: Pill,
   reading: MarkdownReading,
-  markOf?: ChipMarkOf,
-  linkStanding?: (page: string) => LinkStanding | undefined,
+  markOf: ChipMarkOf | undefined,
+  linkStanding: LinkStandingOf,
 ): PillLook {
   if (pill.kind === PILL_KIND.MENTION) return mentionLook(pill, reading, markOf, linkStanding);
 
@@ -180,12 +208,13 @@ export function nativePillLook(
   reading: MarkdownReading,
   tone: (tone: StatusTone) => string,
   dark: boolean,
-  markOf?: ChipMarkOf,
-  linkStanding?: (page: string) => LinkStanding | undefined,
+  markOf: ChipMarkOf | undefined,
+  linkStanding: LinkStandingOf,
   thumbnail?: string | undefined,
 ): NativePill {
   const {
     tone: markTone,
+    dotTone,
     tintLight,
     tintDark,
     ...look
@@ -205,5 +234,6 @@ export function nativePillLook(
     ...look,
     ...(thumbnail === undefined ? undefined : { thumbnail }),
     ...(tint === undefined ? undefined : { tint }),
+    ...(dotTone === undefined ? undefined : { dot: tone(dotTone) }),
   };
 }

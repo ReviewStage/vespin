@@ -7,7 +7,7 @@ test("PR and diff review switches across checks, chapters, files changed, and co
   const pageErrors = await openFixture(page, "agent-pull-request");
 
   const panel = page.getByRole("complementary", { name: "Panel" });
-  await expect(panel.getByRole("heading", { name: /#214/ })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: /#15190/ })).toBeVisible();
   await expect(panel.getByRole("listitem", { name: "charleslpan · Approved" })).toBeVisible();
   await expect(panel.getByRole("article", { name: "Review thread by review-bot" })).toBeVisible();
 
@@ -34,7 +34,7 @@ test("PR and diff review switches across checks, chapters, files changed, and co
 
   const commentBox = panel.getByRole("textbox", { name: "Comment" });
   await commentBox.click();
-  await commentBox.pressSequentially("Checked the expiry path and diff chapters.");
+  await commentBox.pressSequentially("Checked the region and diff chapters.");
   const submitButton = panel.getByRole("button", { name: "Comment", exact: true });
   await expect(submitButton).toBeEnabled();
   await submitButton.click();

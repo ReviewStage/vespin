@@ -72,7 +72,6 @@ function threadDeleteQuestion({ replies }: ThreadDeleteOffer): DialogQuestion {
     verb: replies === 0 ? CHAT_THREAD_DELETE_WORDS.MESSAGE : CHAT_THREAD_DELETE_WORDS.THREAD,
     running: CHAT_THREAD_DELETE_WORDS.RUNNING,
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -187,9 +186,9 @@ export function useMessageActions({
         };
 
   const deleting = useConfirmDialog(
-    { subject: deleteThread !== undefined, surfaceOpen: true },
     neverBusyAct(() => deleteThread?.onDelete()),
     confirmFailure(FAILURE_SURFACE.ACT),
+    { subject: deleteThread !== undefined },
   );
 
   const deleteItem: MenuAction | undefined =
@@ -291,7 +290,6 @@ export function useMessageActions({
             label={moreLabel(ACTION_WORDS.THING)}
             menu={more.drawn}
             groups={moreGroups()}
-            replayUnmasked
             onClose={more.close}
           />
         )}
@@ -300,7 +298,6 @@ export function useMessageActions({
             label={moreLabel(ACTION_WORDS.THING)}
             menu={menu.drawn}
             groups={groups()}
-            replayUnmasked
             onClose={menu.close}
           />
         )}

@@ -33,9 +33,8 @@ struct AgentsLiveActivity: Widget {
         }
       } compactLeading: {
         Image("ProductMark")
-          .resizable()
-          .scaledToFit()
-          .frame(width: LiveMetric.compactMark, height: LiveMetric.compactMark)
+          .font(.system(size: LiveMetric.compactMarkFont))
+          .imageScale(.small)
           .foregroundStyle(Color("Text"))
           .accessibilityHidden(true)
       } compactTrailing: {
@@ -68,8 +67,6 @@ struct ActivityContentView: View {
       }
       .padding(.horizontal, LiveMetric.lockHorizontal)
       .padding(.vertical, LiveMetric.lockVertical)
-      .activityBackgroundTint(Color("Ground"))
-      .activitySystemActionForegroundColor(Color("Text"))
     }
   }
 }
@@ -298,14 +295,13 @@ struct AgentRow: View {
 }
 
 struct AgentTileMark: View {
-  static let rounding: CGFloat = 0.28
   static let markScale: CGFloat = 0.72
   static let glyphScale: CGFloat = 0.5
 
   static let marks = [
     "anthropic": "ClaudeMark",
     "openai": "OpenAIMark",
-    "cursor": "CursorMark",
+    "cursor": "GrokMark",
     "google": "GeminiMark",
   ]
 
@@ -314,7 +310,6 @@ struct AgentTileMark: View {
 
   var body: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: size * Self.rounding).fill(Color("Well"))
       if let mark = harness.flatMap({ Self.marks[$0] }) {
         Image(mark)
           .resizable()
@@ -369,7 +364,7 @@ enum LiveMetric {
   static let mark: CGFloat = 24
   static let headerMark: CGFloat = 17
   static let headerGap: CGFloat = 12
-  static let markGap: CGFloat = 7
+  static let countScale: CGFloat = 0.75
   static let gap: CGFloat = 10
   static let rowSpacing: CGFloat = 9
   static let trailingRoom: CGFloat = 8
@@ -377,7 +372,7 @@ enum LiveMetric {
   static let lockVertical: CGFloat = 16
   static let islandSide: CGFloat = 10
   static let islandTop: CGFloat = 6
-  static let compactMark: CGFloat = 18
+  static let compactMarkFont: CGFloat = 25.3
   static let rows = 3
 }
 
@@ -385,14 +380,16 @@ struct LiveHeader: View {
   let state: AgentsActivityAttributes.ContentState
 
   var body: some View {
-    HStack(spacing: LiveMetric.markGap) {
+    HStack(spacing: LiveMetric.gap) {
       Image("ProductMark")
         .resizable()
         .scaledToFit()
         .frame(width: LiveMetric.headerMark, height: LiveMetric.headerMark)
+        .frame(width: LiveMetric.mark)
         .accessibilityHidden(true)
       Text(state.countText)
         .contentTransition(.numericText(value: Double(state.running)))
+        .minimumScaleFactor(LiveMetric.countScale)
     }
     .font(.headline)
     .monospacedDigit()
@@ -453,9 +450,11 @@ struct LiveRows: View {
 }
 
 struct NeedsYouTile: View {
+  static let rounding: CGFloat = 0.28
+
   var body: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: LiveMetric.mark * AgentTileMark.rounding).fill(Color("Well"))
+      RoundedRectangle(cornerRadius: LiveMetric.mark * Self.rounding).fill(Color("Well"))
       Image("Inbox")
         .font(.system(size: LiveMetric.mark * AgentTileMark.glyphScale))
         .foregroundStyle(Color("Text"))

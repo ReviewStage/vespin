@@ -17,11 +17,9 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 export const MANAGER_THREADS_PAGE = 25;
 
 export const MANAGER_THREADS_CLAIMS = {
-  API_VERSION: 22,
-  ASKS_API_VERSION: 28,
-  LOADED: "1",
+  PINS_API_VERSION: 37,
   ASKS: "2",
-  UNSERVED: "",
+  PINS: "3",
 } as const;
 
 export const MANAGER_THREAD_REPLIES_SHOWN = 3;
@@ -38,6 +36,7 @@ const threadRowSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   mentionsUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   asksReader: EffectSchema.optionalKey(EffectSchema.Boolean),
+  pinned: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.NullOr(countedNumber),
   markedUnread: EffectSchema.Boolean,
   remindAt: EffectSchema.NullOr(countedNumber),
@@ -174,12 +173,22 @@ function messagesByThread(
   return index;
 }
 
+export function threadPinned(
+  thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">,
+): boolean {
+  return (
+    thread.pinned === true ||
+    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned)
+  );
+}
+
 export function threadClaimsReader(
-  thread: Pick<ManagerThreadView, "mentionsUnread" | "asksReader" | "remindAt">,
+  thread: Pick<ManagerThreadView, "mentionsUnread" | "asksReader" | "pinned" | "remindAt">,
 ): boolean {
   return (
     thread.mentionsUnread === true ||
     thread.asksReader === true ||
+    thread.pinned === true ||
     (thread.remindAt ?? null) !== null
   );
 }
@@ -243,18 +252,15 @@ export function managerChatPinsOf(
 export function withChatReplies(
   thread: ManagerThreadView,
   chat: readonly ManagerChatLiveMessage[] | undefined,
-  readerId: string | undefined,
 ): ManagerThreadView {
-  if (chat === undefined || readerId === undefined) return thread;
+  if (chat === undefined) return thread;
   const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
   const newest = Math.max(...held.map((message) => message.seq));
 
   const laid = chat
     .filter(
       (message) =>
-        message.threadRoot === thread.rootId &&
-        message.authorUserId === readerId &&
-        message.seq > newest,
+        message.threadRoot === thread.rootId && message.settlesAsk !== true && message.seq > newest,
     )
     .toSorted((a, b) => a.seq - b.seq)
     .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));

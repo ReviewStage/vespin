@@ -1,10 +1,7 @@
 import {
   PRODUCT_EVENT,
   PRODUCT_PERMISSION_RESULT,
-  type ProductEventPropertiesFor,
   type ProductPermissionResult,
-  type ProductSurfaceEventName,
-  productEventFromWire,
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { FeedbackResult, FeedbackSubmission } from "@repo/features/feedback";
@@ -26,7 +23,6 @@ import {
 import type { AppCommand } from "@repo/settings/shortcuts";
 import { Effect } from "effect";
 import type { WebContents } from "electron";
-import type { ReportHandlers } from "../bridge-host";
 import type { MicrophoneRouteWatch } from "../native/microphone-route";
 import type { NotificationPrompt } from "../window/notification-prompt";
 import type { PanelManager } from "../window/panel-manager";
@@ -240,23 +236,5 @@ export function windowSurfaceProcedures(
     ].effect(function* ({ input }) {
       return yield* dependencies.deliverFeedback(input.submission);
     }),
-  };
-}
-
-export function windowSurfaceReports(
-  dependencies: Pick<WindowSurfaceDependencies, "recordProductEvent">,
-): Pick<ReportHandlers, "recordSurfaceEvent"> {
-  return {
-    recordSurfaceEvent(_context, name, properties) {
-      const read = productEventFromWire({ name, at: Date.now(), properties: properties ?? {} });
-
-      if (!read) return;
-      dependencies.recordProductEvent(
-        name,
-        // SAFETY: the reader above rebuilt these from this event's own
-        // allowlist, which is exactly the shape the name declares.
-        read.properties as ProductEventPropertiesFor<ProductSurfaceEventName>,
-      );
-    },
   };
 }

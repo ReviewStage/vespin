@@ -1,4 +1,4 @@
-import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-comment-notes";
+import { COMMENT_NOTE } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
@@ -7,16 +7,14 @@ import type { PageMark } from "@repo/features/page-pick";
 import { ACT_KIND } from "@repo/host/acts";
 import { alertFailure, BUZZ, buzz } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
-import { type Href, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Href } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import {
-  type AttachedPictures,
-  type HeldPicture,
-  useAttachedPictures,
-} from "../use-attached-pictures.js";
+import { type AttachedPictures, useAttachedPictures } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
-import { type SentReply, sameSend, threadOpen } from "./use-comments.js";
+import { openingThread, putsBack, sentBack } from "./comment-refusals.js";
+import type { SentStart, StartDraft } from "./comment-start-drafts.js";
+import { sameSend, startRefusal, threadOpen } from "./use-comments.js";
 
 export interface PageElement {
   readonly path: string;
@@ -30,26 +28,11 @@ export interface PageSpot {
   readonly element: PageElement | undefined;
 }
 
-interface SentStart extends SentReply {
-  readonly threadId: string;
-}
-
-interface PageDraft {
-  readonly words: string;
-  readonly pictures: readonly HeldPicture[];
-  readonly sent: SentStart | undefined;
-  readonly note?: string | undefined;
-}
+type PageDraft = Omit<StartDraft, "quote">;
 
 const WHOLE_PAGE = "";
 
 const pageDrafts = new Map<string, Map<string, Map<string, PageDraft>>>();
-
-const standingPageThreads = new Map<string, (to: Href) => void>();
-
-const openingPageThreads = new Set<string>();
-
-const earlyPageRefusals = new Map<string, Href>();
 
 let wasSignedIn = false;
 
@@ -58,8 +41,6 @@ let signOuts = 0;
 function followPageDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
     pageDrafts.clear();
-    openingPageThreads.clear();
-    earlyPageRefusals.clear();
     signOuts += 1;
   }
 
@@ -68,29 +49,6 @@ function followPageDraftsAccount(signedIn: boolean): void {
 
 export function usePageDraftsSignOut(signedIn: boolean): void {
   useEffect(() => followPageDraftsAccount(signedIn), [signedIn]);
-}
-
-export function useStandingPageThread(threadId: string | undefined): void {
-  const router = useRouter();
-
-  useFocusEffect(
-    useCallback(() => {
-      if (threadId === undefined) return;
-      const reopen = (to: Href) => router.replace(to);
-      standingPageThreads.set(threadId, reopen);
-      openingPageThreads.delete(threadId);
-      const early = earlyPageRefusals.get(threadId);
-
-      if (early !== undefined) {
-        earlyPageRefusals.delete(threadId);
-        reopen(early);
-      }
-
-      return () => {
-        standingPageThreads.delete(threadId);
-      };
-    }, [threadId, router]),
-  );
 }
 
 function draftOf(spot: PageSpot): PageDraft | undefined {
@@ -205,8 +163,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
 
       keepDraft(spot, undefined);
       const sentUnder = signOuts;
-      earlyPageRefusals.delete(start.threadId);
-      openingPageThreads.add(start.threadId);
+      openingThread(start.threadId);
       const { element } = spot;
 
       void write(
@@ -223,31 +180,18 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
             },
           }),
         {
-          refused: (answer) =>
-            "thread" in answer
-              ? undefined
-              : "refused" in answer
-                ? commentRefusalNote(answer.refused)
-                : COMMENT_NOTE.NOT_POSTED,
+          refused: startRefusal,
           unanswered: COMMENT_NOTE.NOT_POSTED,
           inPlace: (why, noticed) => {
             const since = draftOf(spot);
 
-            if (
-              sentUnder === signOuts &&
-              (since?.words ?? "").trim() === "" &&
-              (since?.pictures.length ?? 0) === 0
-            ) {
+            if (sentUnder === signOuts && putsBack(since)) {
               keepDraft(spot, { words: kept, pictures: carried, sent: start, note: why });
             }
 
-            const reopen =
-              sentUnder === signOuts ? standingPageThreads.get(start.threadId) : undefined;
+            if (sentUnder === signOuts && sentBack(start.threadId, field)) return;
 
-            if (reopen !== undefined) reopen(field);
-            else if (sentUnder === signOuts && openingPageThreads.delete(start.threadId)) {
-              earlyPageRefusals.set(start.threadId, field);
-            } else if (!noticed) alertFailure({ message: why });
+            if (!noticed) alertFailure({ message: why });
           },
           went: BUZZ.LIGHT,
         },

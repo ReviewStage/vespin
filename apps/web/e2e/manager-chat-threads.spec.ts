@@ -19,7 +19,7 @@ test("manager chat submits a message and navigates between managers", async ({ p
   await composer.press("Enter");
   await expect(composer).toHaveText("");
 
-  await page.getByRole("button", { name: "Docs manager", exact: true }).click();
+  await page.getByRole("button", { name: "Docs manager Private", exact: true }).click();
   await expect(main.getByRole("heading", { name: "Docs manager" }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Chief of Staff", exact: true }).click();
@@ -72,5 +72,30 @@ test("a Manager's setup card starts its title where an automation's card does", 
 
   if (managerBox === null || automationBox === null) throw new Error("a setup card did not draw");
   expect(managerBox.x).toBe(automationBox.x);
+  expect(errors).toEqual([]);
+});
+
+test("a reply held above a thread's open ask starts where the thread's messages do", async ({
+  page,
+}) => {
+  const errors = await openFixture(page, "inbox-manager-asked");
+  const main = page.getByRole("main");
+  await page.getByRole("button", { name: "Release manager", exact: true }).click();
+  await main.getByRole("button", { name: "Reply in thread, Needs you" }).click();
+
+  const thread = page.getByRole("region", { name: "Thread" });
+  const box = thread.getByRole("textbox", { name: "Add a note" });
+  await box.fill("What do you recommend?");
+  await box.press("Enter");
+
+  await expect(thread.getByText("Not delivered", { exact: true })).toBeVisible();
+  const held = thread.getByText("What do you recommend?", { exact: true });
+  const asked = thread.getByText(/^Left before it ships/);
+  await expect(held).toBeVisible();
+
+  const [heldBox, askedBox] = [await held.boundingBox(), await asked.boundingBox()];
+
+  if (heldBox === null || askedBox === null) throw new Error("a thread message did not draw");
+  expect(heldBox.x).toBe(askedBox.x);
   expect(errors).toEqual([]);
 });

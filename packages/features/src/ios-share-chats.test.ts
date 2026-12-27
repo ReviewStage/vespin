@@ -7,7 +7,7 @@ import {
   shareChatsRead,
   snapshotChatsOf,
 } from "./ios-share-chats.js";
-import { shareSnapshotOf } from "./ios-share-wire.js";
+import { shareSnapshotOf, shareSnapshotRead } from "./ios-share-wire.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
 function said(seq: number): ManagerChatLiveMessage {
@@ -46,7 +46,9 @@ describe("shareChatsRead", () => {
       new Map(),
     );
 
-    const json = JSON.stringify(shareSnapshotOf("account-1", "Stage", SERVICE, undefined, kept));
+    const json = JSON.stringify(
+      shareSnapshotOf("account-1", "Stage", SERVICE, undefined, new Map(), kept),
+    );
 
     const read = shareChatsRead(json).get("manager-1");
 
@@ -57,11 +59,23 @@ describe("shareChatsRead", () => {
   });
 });
 
+describe("shareSnapshotRead", () => {
+  it("reads back each member's picture the app kept, for the chat to draw beside their messages", () => {
+    const pictures = new Map([["user-dana", "https://avatars.githubusercontent.com/u/1?v=4"]]);
+
+    const json = JSON.stringify(
+      shareSnapshotOf("account-1", "Stage", SERVICE, undefined, pictures),
+    );
+
+    expect(shareSnapshotRead(json)?.pictures).toEqual(pictures);
+  });
+});
+
 describe("snapshotChatsOf", () => {
   const chatOf = (seq: number) => ({ kind: SHARE_CHAT_KIND.MANAGER, messages: [said(seq)] });
 
   const snapshotJson = (chats: ReturnType<typeof keptShareChats>) =>
-    JSON.stringify(shareSnapshotOf("account-1", "Stage", SERVICE, undefined, chats));
+    JSON.stringify(shareSnapshotOf("account-1", "Stage", SERVICE, undefined, new Map(), chats));
 
   it("keeps a chat an earlier launch wrote until this launch reads it again or its place goes", () => {
     const earlier = snapshotJson(

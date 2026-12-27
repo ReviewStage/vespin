@@ -10,6 +10,7 @@ import type { SkillForm } from "@repo/features/skill-form";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
+  removeSkillQuestion,
   SKILL_ACTION,
   SKILLS_LINE,
   type SkillAction,
@@ -20,9 +21,11 @@ import {
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
+  CONFIRM_LOSS,
   ConfirmDialog,
   PencilIcon,
   PlusIcon,
@@ -38,24 +41,17 @@ import {
   SettingsSectionsSkeleton,
   Tooltip,
   TrashIcon,
-  useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import {
-  installedSkillsQuery,
-  installedSkillsRetryMutation,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
+import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
-import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { useWithPendingSkills } from "./pending-skills.js";
@@ -63,7 +59,6 @@ import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SkillFileDialog } from "./skill-file-dialog.js";
 import { SkillFormDialog, type SkillFormSubject } from "./skill-form-dialog.js";
-import { removeQuestion } from "./skills-model.js";
 import type { WorkspaceSettingsControl } from "./workspace-page.js";
 
 const SKILL_ROW_SKELETON: SettingsRowSkeletonLayout = {
@@ -83,16 +78,14 @@ const SKILLS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   SKILL_GROUP_SKELETON,
 ];
 
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
 function rejected(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-const SKILL_NAMED_IN_REPLAY = {
-  replayUnmasked: true,
+const REMOVE_SKILL_ASK = {
   titleReplayMasked: true,
   bodyReplayMasked: true,
+  loss: CONFIRM_LOSS.IRREVERSIBLE,
 } as const;
 
 const UNANSWERED_LINE = failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED });
@@ -136,27 +129,17 @@ function SkillRowView({
   const edited = useDrawnThroughExit(editing);
 
   const removeAnswered = (answer: NonNullable<typeof removing.data>): ActionResult =>
-    "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED;
+    "failure" in answer ? rejected(failureLine(answer)) : ANSWER_ACCEPTED;
 
-  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_REMOVE);
-
-  const removalAct = useConfirmAct(
-    removing,
+  const removal = useConfirmAtOnce(
     {
       send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
-      answered: removeAnswered,
       failed: () => rejected(UNANSWERED_LINE),
     },
     {
-      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
-      said: removeRefusalToast,
+      surface: FAILURE_SURFACE.SKILL_REMOVE,
+      answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : removeAnswered(sent)),
     },
-  );
-
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.SKILL_REMOVE),
   );
 
   const press = {
@@ -191,13 +174,13 @@ function SkillRowView({
                   <SkillMark />
                 </SettingsRowMark>
               ),
-              label: <ReplayMask>{skill.name}</ReplayMask>,
+              label: <ReplayPrivate>{skill.name}</ReplayPrivate>,
               description: (
                 <>
-                  <ReplayMask>{skill.description}</ReplayMask>
+                  <ReplayPrivate>{skill.description}</ReplayPrivate>
                   {row.line === undefined ? null : (
                     <SettingsRowStateLine block>
-                      <ReplayMask>{row.line}</ReplayMask>
+                      <ReplayPrivate>{row.line}</ReplayPrivate>
                     </SettingsRowStateLine>
                   )}
                 </>
@@ -210,7 +193,7 @@ function SkillRowView({
       <ConfirmDialog
         open
         confirm={removal}
-        question={{ ...removeQuestion(skill, workspace), ...SKILL_NAMED_IN_REPLAY }}
+        question={{ ...removeSkillQuestion(skill, workspace), ...REMOVE_SKILL_ASK }}
       />
       {viewed.drawn ? (
         <SkillFileDialog
@@ -248,10 +231,10 @@ function PendingSkillRowView({ row }: { row: SkillRow }): React.JSX.Element {
             <SkillMark />
           </SettingsRowMark>
         ),
-        label: <ReplayMask>{skill.name}</ReplayMask>,
+        label: <ReplayPrivate>{skill.name}</ReplayPrivate>,
         description: (
           <>
-            <ReplayMask>{skill.description}</ReplayMask>
+            <ReplayPrivate>{skill.description}</ReplayPrivate>
             <SettingsRowStateLine block>{PENDING_SKILL_LINE}</SettingsRowStateLine>
           </>
         ),
@@ -267,8 +250,7 @@ function ShownSkills({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const held = useQuery(installedSkillsQuery(workspace.id));
-  const retry = useMutation(installedSkillsRetryMutation());
+  const { held, retry } = useLiveRead(installedSkillsQuery(workspace.id));
   const [adding, setAdding] = useState(false);
   const [opening, setOpening] = useState(0);
 
@@ -280,7 +262,7 @@ function ShownSkills({
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
-  const skills = useWithPendingSkills(readerId, workspace.id, held.data);
+  const skills = useWithPendingSkills(readerId, workspace.id, heldValue(held));
 
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
@@ -336,13 +318,13 @@ function ShownSkills({
           {SKILLS_LINE.NEW_SKILL}
         </Button>
       </SettingsPageAction>
-      {skills === undefined && held.isError ? (
+      {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
         <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
-            error={held.error}
-            onRetry={() => retry.mutate({ workspaceId: workspace.id })}
+            error={held}
+            onRetry={retry}
           />
         </SettingsSection>
       ) : (

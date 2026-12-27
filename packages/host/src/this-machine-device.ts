@@ -6,7 +6,11 @@ const DEVICE_IDS_FILE = "mac-device.json";
 
 const DeviceIdsSchema = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 
-const decodeDeviceIds = Schema.decodeUnknownOption(DeviceIdsSchema);
+type DeviceIds = typeof DeviceIdsSchema.Type;
+
+const NO_DEVICE_IDS: DeviceIds = {};
+
+const decodeDeviceIds = Schema.decodeUnknownEffect(DeviceIdsSchema);
 const encodeDeviceIds = Schema.encodeSync(DeviceIdsSchema);
 
 export interface ThisMachineDevice {
@@ -39,12 +43,23 @@ export const openThisMachineDevice = Effect.fnUntraced(function* (parts: ThisMac
   const file = path.join(parts.stateRoot, DEVICE_IDS_FILE);
   const settled = new Map<string, string>();
 
-  const kept = Effect.map(
-    fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
-    (text): Readonly<Record<string, string>> => Option.getOrElse(decodeDeviceIds(text), () => ({})),
+  const unreadable = (reason: string) =>
+    Effect.as(
+      Effect.logWarning(`${DEVICE_IDS_FILE} was not read and is left as it is: ${reason}`),
+      Option.none<DeviceIds>(),
+    );
+
+  const kept = fileSystem.readFileString(file).pipe(
+    Effect.flatMap(decodeDeviceIds),
+    Effect.asSome,
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedSome(NO_DEVICE_IDS)),
+    Effect.catchTags({
+      PlatformError: (error) => unreadable(error.reason._tag),
+      SchemaError: () => unreadable("it does not hold device ids"),
+    }),
   );
 
-  const keep = (ids: Readonly<Record<string, string>>) =>
+  const keep = (ids: DeviceIds) =>
     Effect.gen(function* () {
       yield* fileSystem.makeDirectory(parts.stateRoot, { recursive: true });
       const written = `${file}.writing`;
@@ -59,10 +74,18 @@ export const openThisMachineDevice = Effect.fnUntraced(function* (parts: ThisMac
 
         if (known !== undefined) return known;
         const ids = yield* kept;
-        const id = ids[userId] ?? (yield* fresh);
+        const held = Option.flatMap(ids, (all) => Option.fromUndefinedOr(all[userId]));
+
+        if (Option.isSome(held)) {
+          settled.set(userId, held.value);
+
+          return held.value;
+        }
+
+        const id = yield* fresh;
         settled.set(userId, id);
 
-        if (ids[userId] === undefined) yield* keep({ ...ids, [userId]: id });
+        if (Option.isSome(ids)) yield* keep({ ...ids.value, [userId]: id });
 
         return id;
       }),
@@ -76,7 +99,9 @@ export const openThisMachineDevice = Effect.fnUntraced(function* (parts: ThisMac
       Effect.gen(function* () {
         const id = parts.createId();
         settled.set(userId, id);
-        yield* keep({ ...(yield* kept), [userId]: id });
+        const ids = yield* kept;
+
+        if (Option.isSome(ids)) yield* keep({ ...ids.value, [userId]: id });
 
         return id;
       }),

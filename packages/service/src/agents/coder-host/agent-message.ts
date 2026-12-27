@@ -1,4 +1,4 @@
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, listVisibleAgentsByIdPrefix } from "@repo/database/models/agent-store";
 import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -37,14 +37,8 @@ import {
   onYourTaskOf,
   orStoreRefusal,
 } from "../agent-tools.js";
-import {
-  agentAnswerReach,
-  onPrivateSide,
-  PUBLIC_READ_ONLY,
-  privateToAnother,
-  writesAgent,
-} from "../answer-reach.js";
-import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
+import { agentViewer, PUBLIC_READ_ONLY, privateToAnother, writesAgent } from "../answer-reach.js";
+import { workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import {
   forwardedImageRefusalWords,
@@ -112,6 +106,10 @@ export const MESSAGE_AGENT_REFUSAL = {
   RETIRED:
     "Not sent: that agent's session has ended for good, so nothing reaches it; only a new agent goes on from its work, " +
     `which ${AGENT_TOOL.START_AGENT} starts with that agent's id as its from.`,
+  CREDENTIAL_MISSING:
+    "Not sent: no plan or API key is connected to pay for that agent, so it cannot run until its starter connects one in Settings.",
+  API_KEY_UNREADABLE:
+    "Not sent: the API key that pays for that agent is saved but cannot be read, so it cannot run until its starter saves it again in Settings.",
   PLAN_SIGNED_OUT:
     "Not sent: the plan that pays for that agent is signed out, so it cannot run until its starter signs in again in Settings.",
   PLAN_UNREACHABLE:
@@ -133,6 +131,8 @@ const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE, MESSAGE_AGENT_REFUSAL.NOT_REACHABLE],
   [HOSTED_API_ERROR.AGENT_NOT_READY, MESSAGE_AGENT_REFUSAL.NOT_READY],
   [HOSTED_API_ERROR.AGENT_RETIRED, MESSAGE_AGENT_REFUSAL.RETIRED],
+  [HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING, MESSAGE_AGENT_REFUSAL.CREDENTIAL_MISSING],
+  [HOSTED_API_ERROR.AGENT_API_KEY_UNREADABLE, MESSAGE_AGENT_REFUSAL.API_KEY_UNREADABLE],
   [HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, MESSAGE_AGENT_REFUSAL.PLAN_SIGNED_OUT],
   [HOSTED_API_ERROR.AGENT_PLAN_UNREACHABLE, MESSAGE_AGENT_REFUSAL.PLAN_UNREACHABLE],
   [HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED, MESSAGE_AGENT_REFUSAL.PLAN_LIMIT_REACHED],
@@ -225,7 +225,8 @@ export const MESSAGE_AGENT_TOOL = {
   description:
     "Send another agent of your workspace a message, by its id, on any task. It lands in that agent's " +
     "conversation under your name, opening with your mention link and closing with how to answer you where it can reach you, and " +
-    "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
+    "only the two of you see it: a running agent reads it at its next step, an idle one starts a turn on it, and " +
+    "an idle Manager first waits 30 seconds, so what reaches it meanwhile is read in the same turn, except from the Chief of Staff; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
     `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
     `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered. ` +
@@ -298,26 +299,27 @@ const steerAgentMessage = (
             : { origins: cause.origins.map((each) => each.originId) }),
         },
         ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
+        ...(isChiefOfStaff(sender) ? undefined : { gathers: true }),
       },
     ).pipe(Effect.result);
   });
 
 function hiddenFrom(sender: Agent, target: Agent): boolean {
-  return !isChiefOfStaff(target) && privateToAnother(agentAnswerReach(sender), target);
+  return !isChiefOfStaff(target) && privateToAnother(agentViewer(sender), target);
 }
 
 const sideRefusal = Effect.fnUntraced(function* (sender: Agent, target: Agent) {
   if (hiddenFrom(sender, target)) return MESSAGE_AGENT_REFUSAL.NO_AGENT;
 
-  if (!onPrivateSide(sender)) return undefined;
-
-  if (!isChiefOfStaff(target)) {
-    return writesAgent(agentAnswerReach(sender), target) ? undefined : PUBLIC_READ_ONLY;
-  }
-
   const { privateManagerId } = sender;
 
-  return privateManagerId !== null && (yield* isManagerMember(target.userId, privateManagerId))
+  if (privateManagerId === null) return undefined;
+
+  if (!isChiefOfStaff(target)) {
+    return writesAgent(agentViewer(sender), target) ? undefined : PUBLIC_READ_ONLY;
+  }
+
+  return (yield* isManagerMember(target.userId, privateManagerId))
     ? undefined
     : MESSAGE_AGENT_REFUSAL.NO_AGENT;
 });
@@ -329,12 +331,12 @@ const askedAgent = Effect.fnUntraced(function* (
   sender: Agent,
 ) {
   if (asked.kind === AGENT_ID_ASKED.WHOLE) {
-    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id);
+    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id, sender);
 
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
 
-    const near = (yield* workspaceAgentsByIdPrefix(
+    const near = (yield* listVisibleAgentsByIdPrefix(
       userId,
       workspaceId,
       head,
@@ -352,7 +354,7 @@ const askedAgent = Effect.fnUntraced(function* (
 
   const { prefix } = asked;
 
-  const matches = (yield* workspaceAgentsByIdPrefix(
+  const matches = (yield* listVisibleAgentsByIdPrefix(
     userId,
     workspaceId,
     prefix,
@@ -434,7 +436,7 @@ export function runMessageAgent(
 
       const answerable =
         Option.isSome(
-          yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id),
+          yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id, target),
         ) && (yield* sideRefusal(target, sender)) === undefined;
 
       const sent = yield* steerAgentMessage(

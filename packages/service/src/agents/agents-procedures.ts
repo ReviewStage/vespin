@@ -1,17 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { ContractedRouter } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   markAgentRead,
   markAgentSeen,
   markAgentUnread,
 } from "@repo/database/models/agent-chat-reads";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { besideOwn, readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   type AgentCommitted,
   type AgentLine,
-  hasRepository,
+  ARCHIVED_AGENTS,
+  hasHomeRepository,
   listAgentLines,
   listWorkspaceAgentLines,
   managerInstructionsOf,
@@ -32,11 +34,13 @@ import {
   markThreadSeen,
   markThreadUnread,
 } from "@repo/database/models/thread-reads";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { withWriteReceipt } from "@repo/database/models/write-receipts";
-import { storeWriter } from "@repo/database/models/writer";
+import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
+import { organization } from "@repo/database/schemas/auth";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
+import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -49,17 +53,22 @@ import {
   type AgentSummary,
   type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
+import { AGENT_START_STATUS, type HostedContract, hostedOperations } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
+import { apiKeyLookupOf } from "../accounts/own-api-key.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_AGENT_TOOL, SERVER_EVENT } from "../events/server-events.js";
+import { FAN_OUT } from "../fan-out.js";
 import { namedReviewOptions } from "../github/github-people.js";
 import { pullRequestReviewOptions } from "../github/pull-requests.js";
 import { afterResponse } from "../http/after-response.js";
@@ -83,7 +92,9 @@ import {
   hosted,
   writeReceiptMiddleware,
 } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
@@ -95,18 +106,19 @@ import {
 } from "./agent-lifecycle.js";
 import { reachedAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
-import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
+import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
+import {
+  askedPullRequest,
+  githubReadRefusal,
+  homeSubjectOf,
+  pullRequestNumberOf,
+} from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
-import { harnessTakesMode } from "./coder-host/permission-mode.js";
-import {
-  agentPullRequestReach,
-  instancePublishedCache,
-  type PublishedReach,
-} from "./coder-host/published.js";
+import { agentPullRequestReach, repositoryPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -134,7 +146,6 @@ import {
   recordedTerminalOpened,
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -147,12 +158,12 @@ import { listedPage } from "./workspace-agents.js";
 import { agentEnvironmentOf } from "./workspace-environment.js";
 import { defaultMachineChoices, runOnMacStanding } from "./workspace-tools.js";
 
-export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach {
+export interface AgentsProcedureSeams extends SandboxDeleteReach {
   resolveUserId: UserIdResolver;
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+    HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
   >;
   summaryModel?: SummaryModelOf;
 }
@@ -180,7 +191,7 @@ function pullRequestAsked(input: {
 }
 
 const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agents: readonly AgentLine[],
 ): Effect.fn.Return<{ agents: AgentSummary[] }, HostedRefusal, DatabaseServices> {
   const standing = yield* standingsOf(
@@ -191,7 +202,7 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
   const names = yield* hostedStoreOrUnavailable(readAccountNames(agents.flatMap(summaryAccounts)));
 
   const continuedBy = yield* continuedByOf(
-    userId,
+    db,
     agents.map((agent) => agent.id),
   );
 
@@ -208,6 +219,7 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
 function managerSlackAppPushed(
   userId: string,
   changed: Option.Option<AgentCommitted>,
+  previousTitle: string | null,
   request: Request,
 ) {
   const agent = Option.getOrUndefined(changed)?.agent;
@@ -216,16 +228,16 @@ function managerSlackAppPushed(
 
   return afterResponse(
     "a Manager's Slack app push",
-    pushedManagerSlackApp(userId, agent, new URL(request.url).origin),
+    pushedManagerSlackApp(userId, agent, previousTitle, new URL(request.url).origin),
   );
 }
 
 const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   changed: Option.Option<AgentCommitted>,
 ): Effect.fn.Return<{ agent: AgentSummary; txid?: string }, HostedRefusal, DatabaseServices> {
   if (Option.isNone(changed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const agent = yield* summaryOf(userId, changed.value.agent);
+  const agent = yield* summaryOf(db, changed.value.agent);
   const { txid } = changed.value;
 
   return txid === undefined ? { agent } : { agent, txid };
@@ -246,7 +258,7 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (request.unreadFrom === undefined) return undefined;
 
   const message = yield* hostedStoreOrUnavailable(
-    readManagerChatMessage(userId, agentId, request.unreadFrom),
+    readManagerChatMessage(yield* memberDb(userId), agentId, request.unreadFrom),
   );
 
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -268,7 +280,9 @@ const reachedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentId: string,
   root: string,
 ): Effect.fn.Return<readonly ManagerChatMessage[], HostedRefusal, DatabaseServices> {
-  const messages = yield* hostedStoreOrUnavailable(readManagerChatThread(userId, agentId, root));
+  const messages = yield* hostedStoreOrUnavailable(
+    readManagerChatThread(yield* memberDb(userId), agentId, root),
+  );
 
   if (messages.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -284,7 +298,9 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   const thread = managerThread(agentId, root);
 
   if (request.readMark !== READ_MARK.UNREAD) {
-    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, root));
+    const opened = yield* hostedStoreOrUnavailable(
+      readManagerChatMessage(yield* memberDb(userId), agentId, root),
+    );
 
     if (Option.isNone(opened) || opened.value.threadRoot !== null) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -339,6 +355,8 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
         ),
   );
 
+  yield* refreshLiveActivitiesAfterResponse([userId]);
+
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
 
@@ -371,8 +389,8 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-const reachedSession = (userId: string, id: string) =>
-  Effect.map(reachedShellSession(userId, id), ({ sessionId }) => sessionId);
+const reachedSession = (db: MemberDatabase, id: string) =>
+  Effect.map(reachedShellSession(db, id), ({ sessionId }) => sessionId);
 
 export const agentChangesOf = (
   userId: string,
@@ -380,588 +398,745 @@ export const agentChangesOf = (
   pullRequest: AgentPullRequest | null,
 ) =>
   Effect.gen(function* () {
-    if (pullRequest === null || !hasRepository(agent)) return { pullRequest: null };
+    if (pullRequest === null || !hasHomeRepository(agent)) return { pullRequest: null };
 
     const changes = yield* githubReadRefusal(
       Effect.gen(function* () {
         const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-        return yield* pullRequestChangesRead(bearer, agent, pullRequest);
+        return yield* pullRequestChangesRead(bearer, homeSubjectOf(agent), pullRequest);
       }),
     );
 
     return { pullRequest: changes };
   });
 
-export function agentsProcedures(
-  seams: AgentsProcedureSeams,
-): ContractedRouter<HostedContract["agents"], HostedProcedureContext> {
-  const writer = storeWriter({ tools: CODER_TOOL_SET });
-  const published = seams.published ?? instancePublishedCache();
-  const signedIn = hosted.agents.use(accountMiddleware(seams.resolveUserId));
+const otherChangesOf = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
 
-  const inSandbox = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provide(effect, seams.sandbox);
+    const read = yield* Effect.forEach(
+      besideOwn(agent.homeRepository, repositories),
+      ({ repository, pullRequest }) => {
+        if (pullRequest?.state !== PULL_REQUEST_STATE.OPEN) return Effect.succeed([]);
 
-  const summaryModelOf = Effect.map(
+        return Effect.gen(function* () {
+          const { bearer } = yield* repositoryPullRequestReach(userId, agent, repository);
+          const subject = { organizationId: agent.organizationId, repository, author: null };
+
+          return [yield* pullRequestChangesRead(bearer, subject, pullRequest)];
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.as(
+              Effect.logWarning(
+                `another repository's changes could not be read: ${failureKind(cause)}`,
+              ),
+              [],
+            ),
+          ),
+        );
+      },
+      { concurrency: FAN_OUT.GITHUB },
+    );
+
+    return read.flat();
+  });
+
+const summaryModelIn = (seams: AgentsProcedureSeams) =>
+  Effect.map(
     HostedEnvironment,
     (environment): SummaryModelOf =>
       seams.summaryModel ??
-      ((owner, chosen, effort) =>
-        productionSummaryModel(owner, chosen, effort).pipe(
+      ((owner, workspaceId, chosen, effort) =>
+        productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
           Effect.provideService(HostedEnvironment, environment),
         )),
   );
 
-  const startAnswer = (started: {
-    readonly agent: AgentSummary;
-    readonly created: boolean;
-    readonly txid?: string;
-  }) => ({
-    status: started.created ? AGENT_START_STATUS.CREATED : AGENT_START_STATUS.STARTED_BEFORE,
-    body: {
-      agent: started.agent,
-      ...(started.txid === undefined ? undefined : { txid: started.txid }),
-    },
+interface AgentsProcedureDeps {
+  readonly seams: AgentsProcedureSeams;
+  readonly writer: Effect.Effect<StoreWriter>;
+  readonly summaryModelOf: ReturnType<typeof summaryModelIn>;
+}
+
+const inSandbox = <A, E, R>(deps: AgentsProcedureDeps, effect: Effect.Effect<A, E, R>) =>
+  Effect.provide(effect, deps.seams.sandbox);
+
+const startAnswer = (started: {
+  readonly agent: AgentSummary;
+  readonly created: boolean;
+  readonly txid?: string;
+}) => ({
+  status: started.created ? AGENT_START_STATUS.CREATED : AGENT_START_STATUS.STARTED_BEFORE,
+  body: {
+    agent: started.agent,
+    ...(started.txid === undefined ? undefined : { txid: started.txid }),
+  },
+});
+
+const workspaceToolsOf = (db: MemberDatabase, agentId: string) =>
+  Effect.gen(function* () {
+    const { agent, target } = yield* reachedAgentById(db, agentId);
+    const runOnMac = yield* hostedStoreOrUnavailable(runOnMacStanding(agent, target));
+
+    if (runOnMac === undefined) return {};
+
+    return { runOnMac, machines: yield* hostedStoreOrUnavailable(defaultMachineChoices(target)) };
   });
 
-  const workspaceToolsOf = (userId: string, agentId: string) =>
-    Effect.gen(function* () {
-      const { agent, target } = yield* reachedAgentById(userId, agentId);
-      const visible = yield* hostedStoreOrUnavailable(readVisibleAgentWorkspace(userId, agent.id));
+const listOfWorkspaceProcedure = handle(
+  hostedOperations["agents.listOfWorkspace"],
+  function* ({ input, db }) {
+    const workspaceId = input.workspaceId ?? "";
+    const { repository, kind, startedBy, taskStatus } = input;
+    const words = input.words?.trim();
+    const pullRequest = pullRequestAsked(input);
 
-      if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const runOnMac = yield* hostedStoreOrUnavailable(runOnMacStanding(agent, target));
+    if (
+      workspaceId === "" ||
+      repository === "" ||
+      startedBy === "" ||
+      words === "" ||
+      (words?.length ?? 0) > AGENT_BOUNDS.MAX_SEARCH_CHARS ||
+      Option.isNone(pullRequest)
+    ) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
 
-      if (runOnMac === undefined) return {};
+    const [workspace] = yield* hostedStoreOrUnavailable(
+      db.selectWorkspaces({ id: organization.id }, eq(organization.id, workspaceId)),
+    );
 
-      return { runOnMac, machines: yield* hostedStoreOrUnavailable(defaultMachineChoices(target)) };
+    if (workspace === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    const offset = input.offset ?? 0;
+
+    const listed = yield* hostedStoreOrUnavailable(
+      listWorkspaceAgentLines(db, workspaceId, {
+        ...(repository === undefined ? undefined : { repository }),
+        ...(words === undefined ? undefined : { words }),
+        ...(kind === undefined ? undefined : { manager: kind === AGENT_LIST_KIND.MANAGER }),
+        ...(startedBy === undefined ? undefined : { startedBy }),
+        ...(taskStatus === undefined ? undefined : { taskStatus }),
+        ...(pullRequest.value === undefined ? undefined : { pullRequest: pullRequest.value }),
+        archived: listsArchived(input.archived) ? ARCHIVED_AGENTS.INCLUDE : ARCHIVED_AGENTS.EXCLUDE,
+        offset,
+        limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,
+      }),
+    );
+
+    const { page, nextOffset } = listedPage(listed, offset, AGENT_BOUNDS.MAX_WORKSPACE_AGENTS);
+    const summaries = yield* listedSummaries(db, page);
+
+    const instructions = yield* hostedStoreOrUnavailable(
+      managerInstructionsOf(
+        db,
+        page.flatMap((agent) => (agent.kind === AGENT_KIND.MANAGER ? [agent.id] : [])),
+      ),
+    );
+
+    const agents = summaries.agents.map((agent) => {
+      const read = instructions.get(agent.id);
+      const owns = read === undefined ? null : ownsOf({ kind: AGENT_KIND.MANAGER, ...read });
+
+      return owns === null ? agent : { ...agent, owns };
     });
 
-  return {
-    listOfWorkspace: signedIn.listOfWorkspace.effect(function* ({ input, context }) {
-      const workspaceId = input.workspaceId ?? "";
-      const { repository, kind, startedBy, taskStatus } = input;
-      const words = input.words?.trim();
-      const pullRequest = pullRequestAsked(input);
+    return nextOffset === null ? { agents } : { agents, nextOffset };
+  },
+);
 
-      if (
-        workspaceId === "" ||
-        repository === "" ||
-        startedBy === "" ||
-        words === "" ||
-        (words?.length ?? 0) > AGENT_BOUNDS.MAX_SEARCH_CHARS ||
-        Option.isNone(pullRequest)
-      ) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
+const listOfTaskProcedure = handle(
+  hostedOperations["agents.listOfTask"],
+  function* ({ input, db }) {
+    const taskId = yield* pathUuid(input.id);
+    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(db, taskId));
 
-      const member = yield* hostedStoreOrUnavailable(
-        isWorkspaceMember(context.userId, workspaceId),
-      );
+    if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const offset = input.offset ?? 0;
+    const agents = yield* hostedStoreOrUnavailable(
+      listAgentLines(db, taskId, {
+        includeArchived: listsArchived(input.archived),
+      }),
+    );
 
-      const listed = yield* hostedStoreOrUnavailable(
-        listWorkspaceAgentLines(context.userId, workspaceId, {
-          ...(repository === undefined ? undefined : { repository }),
-          ...(words === undefined ? undefined : { words }),
-          ...(kind === undefined ? undefined : { manager: kind === AGENT_LIST_KIND.MANAGER }),
-          ...(startedBy === undefined ? undefined : { startedBy }),
-          ...(taskStatus === undefined ? undefined : { taskStatus }),
-          ...(pullRequest.value === undefined ? undefined : { pullRequest: pullRequest.value }),
-          includeArchived: listsArchived(input.archived),
-          offset,
-          limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,
-        }),
-      );
+    return yield* listedSummaries(db, agents);
+  },
+);
 
-      const { page, nextOffset } = listedPage(listed, offset, AGENT_BOUNDS.MAX_WORKSPACE_AGENTS);
-      const summaries = yield* listedSummaries(context.userId, page);
+const startProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.start"], function* ({ input, userId }) {
+    const taskId = yield* pathUuid(input.params.id);
 
-      const instructions = yield* hostedStoreOrUnavailable(
-        managerInstructionsOf(
-          context.userId,
-          page.flatMap((agent) => (agent.kind === AGENT_KIND.MANAGER ? [agent.id] : [])),
-        ),
-      );
+    const started = yield* startRequestedAgent(
+      routedSessions(userId),
+      userId,
+      { taskId },
+      input.body,
+      yield* deps.summaryModelOf,
+    );
 
-      const agents = summaries.agents.map((agent) => {
-        const read = instructions.get(agent.id);
-        const owns = read === undefined ? null : ownsOf({ kind: AGENT_KIND.MANAGER, ...read });
+    return startAnswer(started);
+  });
 
-        return owns === null ? agent : { ...agent, owns };
-      });
+const createManagerProcedure = handle(
+  hostedOperations["agents.createManager"],
+  function* ({ input, userId }) {
+    const started = yield* startManager(routedSessions(userId), userId, input);
 
-      return nextOffset === null ? { agents } : { agents, nextOffset };
-    }),
-    listOfTask: signedIn.listOfTask.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.id);
-      const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.userId, taskId));
+    yield* settleProposalAsk(userId, input.workspaceId, PROPOSAL_SETUP_KEY.MANAGER, input.proposal);
 
-      if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    return startAnswer(started);
+  },
+);
 
-      const agents = yield* hostedStoreOrUnavailable(
-        listAgentLines(context.userId, taskId, {
-          includeArchived: listsArchived(input.archived),
-        }),
-      );
+const startFromProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.startFrom"], function* ({ input, userId, db }) {
+    const sourceId = yield* pathUuid(input.params.id);
 
-      return yield* listedSummaries(context.userId, agents);
-    }),
-    start: signedIn.start.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.params.id);
-
-      const started = yield* startRequestedAgent(
-        routedSessions<TypedTurn>(context.userId),
-        context.userId,
-        { taskId },
-        input.body,
-        yield* summaryModelOf,
-      );
-
-      return startAnswer(started);
-    }),
-    createManager: signedIn.createManager.effect(function* ({ input, context }) {
-      const started = yield* startManager(
-        routedSessions<TypedTurn>(context.userId),
-        context.userId,
-        input,
-      );
-
-      yield* settleProposalAsk(
-        context.userId,
-        input.workspaceId,
-        PROPOSAL_SETUP_KEY.MANAGER,
-        input.proposal,
-      );
-
-      return startAnswer(started);
-    }),
-    startFrom: signedIn.startFrom.effect(function* ({ input, context }) {
-      const sourceId = yield* pathUuid(input.params.id);
-
-      if (input.body.from?.agentId !== sourceId) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      yield* requestedChoice(input.body);
-
-      const made = yield* startedFromBefore(
-        context.userId,
-        input.body.idempotencyKey,
-        {
-          agentId: sourceId,
-          ...(input.body.from.messageId === undefined
-            ? undefined
-            : { messageId: input.body.from.messageId }),
-        },
-        undefined,
-      );
-
-      if (Option.isSome(made)) {
-        return startAnswer({ agent: yield* summaryOf(context.userId, made.value), created: false });
-      }
-
-      const { agent: source } = yield* reachedAgentById(context.userId, sourceId);
-
-      const started = yield* startRequestedAgent(
-        routedSessions<TypedTurn>(context.userId),
-        context.userId,
-        placeOfAgent(source),
-        input.body,
-        yield* summaryModelOf,
-      );
-
-      return startAnswer(started);
-    }),
-    readButton: signedIn.readButton.effect(function* () {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-    }),
-    pressButton: signedIn.pressButton.effect(function* () {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-    }),
-    read: signedIn.read.effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-
-      yield* afterResponse(
-        "an agent queue's hand-on at an open",
-        queueAtTouch(routedSessions, agent),
-      );
-      const standing = yield* standingsOf([agent.conversationId], [agent]);
-      const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
-      const continuedBy = yield* continuedByOf(userId, [agent.id]);
-      const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
-
-      const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
-
-      const now = yield* Clock.currentTimeMillis;
-
-      return {
-        agent: agentPage(
-          agent,
-          standing(agent.conversationId),
-          now,
-          names,
-          continuedBy(agent.id),
-          macs,
-          repositories.map((each) => each.repository),
-        ),
-      };
-    }),
-    change: signedIn.change.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
-      const { body } = input;
-
-      if ("title" in body && isChiefOfStaff(agent)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      if ("title" in body) {
-        const changed = yield* hostedChange(changedAgent(userId, agent, { title: body.title }));
-
-        yield* managerSlackAppPushed(userId, changed, context.request);
-
-        return yield* committedAgent(userId, changed);
-      }
-
-      if ("archived" in body) {
-        const why = body.reason === undefined ? undefined : { reason: body.reason };
-
-        return yield* committedAgent(
-          userId,
-          yield* archivedAgent(seams, writer, userId, agent, body.archived, {
-            by: AGENT_ARCHIVER.MEMBER,
-            userId,
-            ...why,
-          }),
-        );
-      }
-
-      if ("pinned" in body) {
-        const { pinned, position } = body;
-
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { pinned, position })),
-        );
-      }
-
-      if ("readMark" in body) {
-        const txid =
-          body.thread === undefined
-            ? yield* movedChatMark(userId, agent.id, body)
-            : yield* movedThreadMark(userId, agent.id, body.thread, body);
-
-        const marked = yield* summaryOf(userId, agent);
-
-        return txid === undefined ? { agent: marked } : { agent: marked, txid };
-      }
-
-      if ("disabledServers" in body) {
-        const { disabledServers } = body;
-
-        if (agent.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { disabledServers })),
-        );
-      }
-
-      if ("face" in body) {
-        if (agent.kind !== AGENT_KIND.MANAGER) {
-          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-        }
-
-        const { face } = body;
-        const changed = yield* hostedChange(changedAgent(userId, agent, { face }));
-
-        yield* managerSlackAppPushed(userId, changed, context.request);
-
-        return yield* committedAgent(userId, changed);
-      }
-
-      if ("instructions" in body) {
-        if (agent.kind !== AGENT_KIND.MANAGER) {
-          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-        }
-
-        const { instructions } = body;
-
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { instructions })),
-        );
-      }
-
-      if ("permissionMode" in body) {
-        const { permissionMode } = body;
-
-        const route = Option.getOrUndefined(
-          yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
-        );
-
-        if (!harnessTakesMode(route?.runtime, permissionMode)) {
-          return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
-        }
-
-        const changed = yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { permissionMode })),
-        );
-
-        return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
-      }
-
-      const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body, true));
-      const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));
-
-      return yield* committedAgent(userId, changed);
-    }),
-    remindThread: signedIn.remindThread.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
-
-      return yield* remindedThread(
-        userId,
-        agent.id,
-        input.params.thread,
-        input.body.until,
-        input.body.messageId ?? null,
-      );
-    }),
-    doneThread: signedIn.doneThread.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
-
-      return yield* doneThread(userId, agent.id, input.params.thread, input.body.done);
-    }),
-    delete: signedIn.delete.effect(function* ({ input, context }) {
-      return yield* deletedAgent(writer, context.userId, input.id);
-    }),
-    answerApproval: signedIn.answerApproval.effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
-
-      return yield* answeredApproval(userId, agent, input.params.approval, input.body);
-    }),
-    stop: signedIn.stop.effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-      yield* stoppedAgent(writer, userId, agent);
-
-      return { agent: yield* summaryOf(userId, agent) };
-    }),
-    boot: signedIn.boot.effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-      yield* retryBoot(agent);
-
-      return { agent: yield* summaryOf(userId, agent) };
-    }),
-    warm: signedIn.warm.effect(function* ({ input, context }) {
-      const { id, chat, holder } = input;
-      yield* warmedAgent(
-        context.userId,
-        id,
-        chat === undefined || holder === undefined ? undefined : { chat, holder },
-      );
-
-      return { warm: true as const };
-    }),
-    clear: signedIn.clear.effect(function* ({ input, context }) {
-      return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
-    }),
-    rewind: signedIn.rewind.effect(function* ({ input, context }) {
-      return {
-        agent: yield* inSandbox(
-          rewoundAgentById(
-            context.userId,
-            input.params.id,
-            input.body.messageId,
-            input.body.restoreFiles === true,
-          ),
-        ),
-      };
-    }),
-    turnChanges: signedIn.turnChanges.effect(function* ({ input, context }) {
-      yield* reachedAgentById(context.userId, input.id);
-
+    if (input.body.from?.agentId !== sourceId) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }),
-    changes: signedIn.changes.effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-      const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
-      const pullRequest = yield* askedPullRequest(yield* published, userId, agent, number);
+    }
 
-      return yield* agentChangesOf(userId, agent, pullRequest);
-    }),
-    reviewOptions: signedIn.reviewOptions.effect(function* ({ input, context }) {
-      const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
+    yield* requestedChoice(input.body);
 
-      if (!hasRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    const made = yield* startedFromBefore(
+      userId,
+      input.body.idempotencyKey,
+      {
+        agentId: sourceId,
+        ...(input.body.from.messageId === undefined
+          ? undefined
+          : { messageId: input.body.from.messageId }),
+      },
+      undefined,
+    );
 
-      return yield* githubReadRefusal(
-        Effect.gen(function* () {
-          const { bearer } = yield* agentPullRequestReach(userId, agent);
+    if (Option.isSome(made)) {
+      return startAnswer({ agent: yield* summaryOf(db, made.value), created: false });
+    }
 
-          return yield* namedReviewOptions(
-            agent,
-            yield* pullRequestReviewOptions(bearer, agent.repository),
-          );
+    const { agent: source } = yield* reachedAgentById(db, sourceId);
+
+    const started = yield* startRequestedAgent(
+      routedSessions(userId),
+      userId,
+      placeOfAgent(source),
+      input.body,
+      yield* deps.summaryModelOf,
+    );
+
+    return startAnswer(started);
+  });
+
+const readButtonProcedure = handle(hostedOperations["agents.readButton"], function* () {
+  return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+});
+
+const pressButtonProcedure = handle(hostedOperations["agents.pressButton"], function* () {
+  return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+});
+
+const readProcedure = handle(hostedOperations["agents.read"], function* ({ input, db }) {
+  const { userId, agent } = yield* reachedAgentById(db, input.id);
+
+  yield* afterResponse("an agent queue's hand-on at an open", queueAtTouch(routedSessions, agent));
+  const standing = yield* standingsOf([agent.conversationId], [agent]);
+  const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
+  const continuedBy = yield* continuedByOf(db, [agent.id]);
+  const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
+
+  const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
+
+  const now = yield* Clock.currentTimeMillis;
+
+  return {
+    agent: agentPage(
+      agent,
+      standing(agent.conversationId),
+      now,
+      names,
+      continuedBy(agent.id),
+      macs,
+      repositories,
+    ),
+  };
+});
+
+const changeProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.change"], function* ({ input, userId, db, request }) {
+    const { agent } = yield* reachedAgentById(db, input.params.id);
+    const { body } = input;
+
+    if ("title" in body) {
+      const changed = yield* hostedChange(changedAgent(db, agent, { title: body.title }));
+
+      yield* managerSlackAppPushed(userId, changed, agent.title, request);
+
+      return yield* committedAgent(db, changed);
+    }
+
+    if ("archived" in body) {
+      const why = body.reason === undefined ? undefined : { reason: body.reason };
+
+      return yield* committedAgent(
+        db,
+        yield* archivedAgent(deps.seams, deps.writer, db, agent, body.archived, {
+          by: AGENT_ARCHIVER.MEMBER,
+          userId,
+          ...why,
         }),
       );
-    }),
-    workspaceTools: signedIn.workspaceTools.effect(function* ({ input, context }) {
-      return yield* workspaceToolsOf(context.userId, input.id);
-    }),
-    setDefaultMachine: signedIn.setDefaultMachine.effect(function* ({ input, context }) {
-      const { userId, agent, target } = yield* reachedAgentById(context.userId, input.params.id);
+    }
 
-      const { machineId } = input.body;
-      const choices = yield* hostedStoreOrUnavailable(defaultMachineChoices(target));
+    if ("pinned" in body) {
+      const { pinned, position } = body;
 
-      if (!choices.some((machine) => machine.id === machineId)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { pinned, position })),
+      );
+    }
+
+    if ("readMark" in body) {
+      const txid =
+        body.thread === undefined
+          ? yield* movedChatMark(userId, agent.id, body)
+          : yield* movedThreadMark(userId, agent.id, body.thread, body);
+
+      const marked = yield* summaryOf(db, agent);
+
+      return txid === undefined ? { agent: marked } : { agent: marked, txid };
+    }
+
+    if ("disabledServers" in body) {
+      const { disabledServers } = body;
+
+      if (agent.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { disabledServers })),
+      );
+    }
+
+    if ("face" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      yield* hostedStoreOrUnavailable(updateAgentTargetDevice(userId, agent.id, machineId));
+      const { face } = body;
+      const changed = yield* hostedChange(changedAgent(db, agent, { face }));
 
-      return yield* workspaceToolsOf(userId, agent.id);
-    }),
-    sandboxResume: signedIn.sandboxResume.effect(function* ({ input, context }) {
-      return { sandbox: yield* inSandbox(resumedAgentSandbox(context.userId, input.id)) };
-    }),
-    terminals: signedIn.terminals.effect(function* ({ input, context }) {
-      const sessionId = yield* reachedSession(context.userId, input.id);
-      const listedAt = yield* Clock.currentTimeMillis;
-      const listed = yield* inSandbox(listedShells(sessionId));
+      yield* managerSlackAppPushed(userId, changed, agent.title, request);
 
-      if (sessionId !== undefined) {
-        yield* withRecordedSandbox(sessionId, (sandboxName) =>
-          keptSandboxTerminals(
-            sandboxName,
-            listed.terminals.map((terminal) => terminal.id),
-            listedAt,
-          ),
+      return yield* committedAgent(db, changed);
+    }
+
+    if ("instructions" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const { instructions } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { instructions })),
+      );
+    }
+
+    if ("credentialSource" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      if (agent.userId !== userId) {
+        yield* workspaceAs(db, agent.organizationId, WORKSPACE_ROLE.ADMIN);
+      }
+
+      const { credentialSource } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { credentialSource })),
+      );
+    }
+
+    if ("permissionMode" in body) {
+      const { permissionMode } = body;
+
+      const route = Option.getOrUndefined(
+        yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
+      );
+
+      if (!runtimeTakesMode(route?.runtime, permissionMode)) {
+        return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
+      }
+
+      const changed = yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { permissionMode })),
+      );
+
+      return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
+    }
+
+    const choice = yield* choiceOrInvalid(
+      acceptedAgentChoice(userId, agent.organizationId, body, true, apiKeyLookupOf(agent)),
+    );
+
+    const changed = yield* hostedChange(agentChoiceWritten(db, agent, choice));
+
+    return yield* committedAgent(db, changed);
+  }).use(writeReceiptMiddleware);
+
+const remindThreadProcedure = handle(
+  hostedOperations["agents.remindThread"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.params.id);
+
+    return yield* remindedThread(
+      userId,
+      agent.id,
+      input.params.thread,
+      input.body.until,
+      input.body.messageId ?? null,
+    );
+  },
+).use(writeReceiptMiddleware);
+
+const doneThreadProcedure = handle(
+  hostedOperations["agents.doneThread"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.params.id);
+
+    return yield* doneThread(userId, agent.id, input.params.thread, input.body.done);
+  },
+).use(writeReceiptMiddleware);
+
+const deleteProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.delete"], function* ({ input, db }) {
+    return yield* deletedAgent(deps.writer, db, input.id);
+  });
+
+const answerApprovalProcedure = handle(
+  hostedOperations["agents.answerApproval"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.params.id);
+
+    return yield* answeredApproval(userId, agent, input.params.approval, input.body);
+  },
+);
+
+const stopProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.stop"], function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.id);
+    yield* stoppedAgent(deps.writer, userId, agent);
+
+    return { agent: yield* summaryOf(db, agent) };
+  });
+
+const bootProcedure = handle(hostedOperations["agents.boot"], function* ({ input, db }) {
+  const { agent } = yield* reachedAgentById(db, input.id);
+  yield* retryBoot(agent);
+
+  return { agent: yield* summaryOf(db, agent) };
+});
+
+const warmProcedure = handle(hostedOperations["agents.warm"], function* ({ input, db }) {
+  const { id, chat, holder } = input;
+  yield* warmedAgent(
+    db,
+    id,
+    chat === undefined || holder === undefined ? undefined : { chat, holder },
+  );
+
+  return { warm: true as const };
+});
+
+const clearProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.clear"], function* ({ input, db }) {
+    return { agent: yield* clearedAgentById(deps.writer, db, input.id) };
+  });
+
+const rewindProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.rewind"], function* ({ input, db }) {
+    return {
+      agent: yield* inSandbox(
+        deps,
+        rewoundAgentById(
+          db,
+          input.params.id,
+          input.body.messageId,
+          input.body.restoreFiles === true,
+        ),
+      ),
+    };
+  });
+
+const turnChangesProcedure = handle(
+  hostedOperations["agents.turnChanges"],
+  function* ({ input, db }) {
+    yield* reachedAgentById(db, input.id);
+
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  },
+);
+
+const changesProcedure = handle(hostedOperations["agents.changes"], function* ({ input, db }) {
+  const { userId, agent } = yield* reachedAgentById(db, input.id);
+  const number = yield* pullRequestNumberOf(input.number);
+  const pullRequest = yield* askedPullRequest(userId, agent, number);
+
+  const [changes, otherPullRequests] = yield* Effect.all(
+    [
+      agentChangesOf(userId, agent, pullRequest),
+      number === undefined ? otherChangesOf(userId, agent) : Effect.succeed([]),
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  return { ...changes, otherPullRequests };
+});
+
+const reviewOptionsProcedure = handle(
+  hostedOperations["agents.reviewOptions"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.id);
+
+    if (!hasHomeRepository(agent))
+      return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+
+    return yield* githubReadRefusal(
+      Effect.gen(function* () {
+        const { bearer } = yield* agentPullRequestReach(userId, agent);
+
+        return yield* namedReviewOptions(
+          agent,
+          yield* pullRequestReviewOptions(bearer, agent.homeRepository),
         );
-      }
+      }),
+    );
+  },
+);
 
-      return listed;
-    }),
-    openTerminal: signedIn.openTerminal.effect(function* ({ input, context }) {
-      const { sessionId, agent, machine } = yield* reachedShellSession(
-        context.userId,
-        input.params.id,
-      );
+const workspaceToolsProcedure = handle(
+  hostedOperations["agents.workspaceTools"],
+  function* ({ input, db }) {
+    return yield* workspaceToolsOf(db, input.id);
+  },
+);
 
-      if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+const setDefaultMachineProcedure = handle(
+  hostedOperations["agents.setDefaultMachine"],
+  function* ({ input, db }) {
+    const { agent, target } = yield* reachedAgentById(db, input.params.id);
 
-      if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
-      const { title } = input.body;
+    const { machineId } = input.body;
+    const choices = yield* hostedStoreOrUnavailable(defaultMachineChoices(target));
 
-      const terminalId = randomUUID();
+    if (!choices.some((machine) => machine.id === machineId)) {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    }
 
+    yield* hostedStoreOrUnavailable(updateAgentTargetDevice(db, agent.id, machineId));
+
+    return yield* workspaceToolsOf(db, agent.id);
+  },
+);
+
+const sandboxResumeProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.sandboxResume"], function* ({ input, db }) {
+    return { sandbox: yield* inSandbox(deps, resumedAgentSandbox(db, input.id)) };
+  });
+
+const sandboxResetProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.sandboxReset"], function* ({ input, db }) {
+    return { agent: yield* resetAgentSandboxById(deps.writer, db, input.id) };
+  });
+
+const terminalsProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.terminals"], function* ({ input, db }) {
+    const sessionId = yield* reachedSession(db, input.id);
+    const listedAt = yield* Clock.currentTimeMillis;
+    const listed = yield* inSandbox(deps, listedShells(sessionId));
+
+    if (sessionId !== undefined) {
       yield* withRecordedSandbox(sessionId, (sandboxName) =>
-        recordedTerminalOpened(sandboxName, terminalId),
-      );
-
-      const environment = yield* agentEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
-        Effect.catch(() =>
-          Effect.as(Effect.logWarning("a terminal's variables were not read"), {}),
+        keptSandboxTerminals(
+          sandboxName,
+          listed.terminals.map((terminal) => terminal.id),
+          listedAt,
         ),
       );
+    }
 
-      const opened = yield* inSandbox(
-        Effect.gen(function* () {
-          const sandbox = yield* AgentSandbox;
+    return listed;
+  });
 
-          const started = yield* sandboxOrUpstream(
-            startedWaking(sessionId, sandbox.start(sessionId, terminalId, title, environment)),
-          );
+const openTerminalProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.openTerminal"], function* ({ input, userId, db }) {
+    const { sessionId, agent } = yield* reachedShellSession(db, input.params.id);
 
-          if (Result.isFailure(started)) {
-            yield* withRecordedSandbox(sessionId, (sandboxName) =>
-              recordedTerminalEnded(sandboxName, terminalId),
-            );
+    if (agent.machine !== AGENT_MACHINE.DEVICE)
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
-            return yield* Effect.fail(shellRefusal(started.failure));
-          }
+    if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+    const { title } = input.body;
 
-          yield* withRecordedSandbox(sessionId, (sandboxName) =>
-            recordedTerminalOpened(sandboxName, terminalId),
-          );
+    const terminalId = randomUUID();
 
-          return { terminal: started.success };
-        }),
-      );
+    yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      recordedTerminalOpened(sandboxName, terminalId),
+    );
 
-      yield* recordServerEventIn(
-        SERVER_EVENT.AGENT_TOOL_OPEN,
-        context.userId,
-        readVisibleAgentWorkspace(context.userId, input.params.id),
-        { tool: SERVER_AGENT_TOOL.TERMINAL },
-      );
+    const environment = yield* agentEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
+      Effect.catch(() => Effect.as(Effect.logWarning("a terminal's variables were not read"), {})),
+    );
 
-      return opened;
-    }),
-    renameTerminal: signedIn.renameTerminal.effect(function* ({ input, context }) {
-      const terminalId = yield* pathUuid(input.params.terminal);
-      const sessionId = yield* reachedSession(context.userId, input.params.id);
+    const opened = yield* inSandbox(
+      deps,
+      Effect.gen(function* () {
+        const sandbox = yield* AgentSandbox;
 
-      if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const { title } = input.body;
+        const started = yield* sandboxOrUpstream(
+          startedWaking(sessionId, sandbox.start(sessionId, terminalId, title, environment)),
+        );
 
-      return yield* inSandbox(
-        Effect.gen(function* () {
-          const sandbox = yield* AgentSandbox;
-          const renamed = yield* sandboxOrUpstream(sandbox.rename(sessionId, terminalId, title));
-
-          if (Result.isFailure(renamed)) return yield* Effect.fail(shellRefusal(renamed.failure));
-
-          return yield* listedShells(sessionId);
-        }),
-      );
-    }),
-    runAction: signedIn.runAction.effect(function* ({ input, context }) {
-      const actionId = yield* pathUuid(input.action);
-
-      return yield* inSandbox(ranRunAction(context.userId, input.id, actionId));
-    }),
-    stopRunAction: signedIn.stopRunAction.effect(function* ({ input, context }) {
-      const actionId = yield* pathUuid(input.action);
-
-      return yield* inSandbox(stoppedRunAction(context.userId, input.id, actionId));
-    }),
-    runActionOutput: signedIn.runActionOutput.effect(function* ({ input, context }) {
-      const actionId = yield* pathUuid(input.action);
-
-      return yield* inSandbox(runActionOutput(context.userId, input.id, actionId, input.at));
-    }),
-    endTerminal: signedIn.endTerminal.effect(function* ({ input, context }) {
-      const terminalId = yield* pathUuid(input.terminal);
-      const sessionId = yield* reachedSession(context.userId, input.id);
-
-      if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      return yield* inSandbox(
-        Effect.gen(function* () {
-          const sandbox = yield* AgentSandbox;
-          const killed = yield* sandboxOrUpstream(sandbox.kill(sessionId, terminalId));
+        if (Result.isFailure(started)) {
           yield* withRecordedSandbox(sessionId, (sandboxName) =>
             recordedTerminalEnded(sandboxName, terminalId),
           );
 
-          if (Result.isFailure(killed)) return yield* Effect.fail(shellRefusal(killed.failure));
-          const listed = yield* listedShells(sessionId);
-          yield* sandboxLetGo(sessionId);
+          return yield* Effect.fail(shellRefusal(started.failure));
+        }
 
-          return listed;
-        }),
-      );
-    }),
+        yield* withRecordedSandbox(sessionId, (sandboxName) =>
+          recordedTerminalOpened(sandboxName, terminalId),
+        );
+
+        return { terminal: started.success };
+      }),
+    );
+
+    yield* recordServerEventIn(
+      SERVER_EVENT.AGENT_TOOL_OPEN,
+      userId,
+      readVisibleAgentWorkspace(userId, input.params.id),
+      { tool: SERVER_AGENT_TOOL.TERMINAL },
+    );
+
+    return opened;
+  });
+
+const renameTerminalProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.renameTerminal"], function* ({ input, db }) {
+    const terminalId = yield* pathUuid(input.params.terminal);
+    const sessionId = yield* reachedSession(db, input.params.id);
+
+    if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    const { title } = input.body;
+
+    return yield* inSandbox(
+      deps,
+      Effect.gen(function* () {
+        const sandbox = yield* AgentSandbox;
+        const renamed = yield* sandboxOrUpstream(sandbox.rename(sessionId, terminalId, title));
+
+        if (Result.isFailure(renamed)) return yield* Effect.fail(shellRefusal(renamed.failure));
+
+        return yield* listedShells(sessionId);
+      }),
+    );
+  });
+
+const runActionProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.runAction"], function* ({ input, db }) {
+    const actionId = yield* pathUuid(input.action);
+
+    return yield* inSandbox(deps, ranRunAction(db, input.id, actionId));
+  });
+
+const stopRunActionProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.stopRunAction"], function* ({ input, db }) {
+    const actionId = yield* pathUuid(input.action);
+
+    return yield* inSandbox(deps, stoppedRunAction(db, input.id, actionId));
+  });
+
+const runActionOutputProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.runActionOutput"], function* ({ input, db }) {
+    const actionId = yield* pathUuid(input.action);
+
+    return yield* inSandbox(deps, runActionOutput(db, input.id, actionId, input.at));
+  });
+
+const endTerminalProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.endTerminal"], function* ({ input, db }) {
+    const terminalId = yield* pathUuid(input.terminal);
+    const sessionId = yield* reachedSession(db, input.id);
+
+    if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+    return yield* inSandbox(
+      deps,
+      Effect.gen(function* () {
+        const sandbox = yield* AgentSandbox;
+        const killed = yield* sandboxOrUpstream(sandbox.kill(sessionId, terminalId));
+        yield* withRecordedSandbox(sessionId, (sandboxName) =>
+          recordedTerminalEnded(sandboxName, terminalId),
+        );
+
+        if (Result.isFailure(killed)) return yield* Effect.fail(shellRefusal(killed.failure));
+        const listed = yield* listedShells(sessionId);
+        yield* sandboxLetGo(sessionId);
+
+        return listed;
+      }),
+    );
+  });
+
+export function agentsProcedures(
+  seams: AgentsProcedureSeams,
+): ContractedRouter<HostedContract["agents"], HostedProcedureContext> {
+  const deps: AgentsProcedureDeps = {
+    seams,
+    writer: storeWriter({ tools: CODER_TOOL_SET }),
+    summaryModelOf: summaryModelIn(seams),
   };
+
+  return hosted.agents.use(accountMiddleware(seams.resolveUserId)).router({
+    listOfWorkspace: listOfWorkspaceProcedure,
+    listOfTask: listOfTaskProcedure,
+    start: startProcedure(deps),
+    createManager: createManagerProcedure,
+    startFrom: startFromProcedure(deps),
+    readButton: readButtonProcedure,
+    pressButton: pressButtonProcedure,
+    read: readProcedure,
+    change: changeProcedure(deps),
+    remindThread: remindThreadProcedure,
+    doneThread: doneThreadProcedure,
+    delete: deleteProcedure(deps),
+    answerApproval: answerApprovalProcedure,
+    stop: stopProcedure(deps),
+    boot: bootProcedure,
+    warm: warmProcedure,
+    clear: clearProcedure(deps),
+    rewind: rewindProcedure(deps),
+    turnChanges: turnChangesProcedure,
+    changes: changesProcedure,
+    reviewOptions: reviewOptionsProcedure,
+    workspaceTools: workspaceToolsProcedure,
+    setDefaultMachine: setDefaultMachineProcedure,
+    sandboxResume: sandboxResumeProcedure(deps),
+    sandboxReset: sandboxResetProcedure(deps),
+    terminals: terminalsProcedure(deps),
+    openTerminal: openTerminalProcedure(deps),
+    renameTerminal: renameTerminalProcedure(deps),
+    runAction: runActionProcedure(deps),
+    stopRunAction: stopRunActionProcedure(deps),
+    runActionOutput: runActionOutputProcedure(deps),
+    endTerminal: endTerminalProcedure(deps),
+  });
 }

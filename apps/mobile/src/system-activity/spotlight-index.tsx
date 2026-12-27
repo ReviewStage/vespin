@@ -15,7 +15,7 @@ import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections } from "../host/host-provider.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { systemActivityModule } from "./system-activity-module.js";
 
 const NONE: readonly never[] = [];

@@ -1,4 +1,4 @@
-export { webResponseFromClientResponse } from "./http.js";
+export { fetchThrough, webResponseFromClientResponse } from "./http.js";
 
 export {
   declareReader,
@@ -9,7 +9,6 @@ export {
   type StandardSchemaWithJson,
   standardSchemaOf,
   verbatimJsonSchema,
-  wireKeys,
   wireRefusal,
 } from "./json-schema.js";
 

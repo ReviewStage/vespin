@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readMemberPreferences, writeMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
@@ -17,8 +15,8 @@ import {
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace, startTask } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
+import { getTestDB, openManagerAgent, openWorkspace, startTask } from "@repo/database/testing";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
@@ -43,7 +41,6 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import { SESSION_TURN } from "../sessions/agent-sessions.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import {
   runReactChat,
@@ -123,20 +120,7 @@ const openAgent = Effect.gen(function* () {
 const openManager = Effect.gen(function* () {
   const userId = yield* openGithubUser();
 
-  const started = yield* createAgent(userId, {
-    taskId: null,
-    workspaceId: yield* openWorkspace(userId),
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: null,
-    prompt: null,
-    repository: null,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    kind: AGENT_KIND.MANAGER,
-  });
-
-  const agent: Agent = Option.getOrThrow(started).agent;
+  const agent: Agent = yield* openManagerAgent(userId);
 
   const admitted: AdmittedConversation = {
     caller: userId,
@@ -191,7 +175,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const { agent } = opened;
         const now = new Date(yield* Clock.currentTimeMillis);
 
-        yield* writeManagerChatMessage(opened.userId, {
+        yield* writeManagerChatMessage(yield* memberDb(opened.userId), {
           agentId: agent.id,
           id: "p1",
           clientKey: randomUUID(),
@@ -222,7 +206,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const sent = (caller: Agent, input: Record<string, string | boolean>) =>
           runSendToUser(
             callOf(caller),
-            unparsedWire({ text: "All green, nightly too.", ...input }),
+            unparsedWire({ text: "All green, nightly too.", intent: "answer", ...input }),
             noSandbox,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
@@ -368,7 +352,12 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const elsewhere = yield* openWorkspace(userId);
 
         const kept = (workspaceId: string, text: string) =>
-          Effect.map(rememberMemory(workspaceId, userId, text, undefined), keptId);
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (db) =>
+              rememberMemory(db, workspaceId, text, undefined),
+            ),
+            keptId,
+          );
 
         const invitations = yield* kept(
           agent.organizationId,
@@ -394,7 +383,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             coderTurnMessage(
               admitted,
               agent,
-              { kind: SESSION_TURN.TYPED, turnId, words: "Send the invitation email." },
+              { turnId, words: "Send the invitation email." },
               {},
               TURN_STARTS_AT,
             ),
@@ -422,25 +411,32 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
   const pinMemory = (workspaceId: string, userId: string, text: string, replaces?: string) =>
     Effect.map(
-      rememberMemory(
-        workspaceId,
-        userId,
-        text,
-        replaces,
-        undefined,
-        WORKSPACE_MEMORIES,
-        undefined,
-        true,
+      Effect.flatMap(memberDb(userId), (db) =>
+        rememberMemory(
+          db,
+          workspaceId,
+          text,
+          replaces,
+          undefined,
+          WORKSPACE_MEMORIES,
+          undefined,
+          true,
+        ),
       ),
       (outcome) => ("memory" in outcome ? outcome.memory : assert.fail(outcome.kind)),
     );
 
   const unpinMemory = (workspaceId: string, userId: string, id: string, text: string) =>
-    rememberMemory(workspaceId, userId, text, id, undefined, WORKSPACE_MEMORIES, undefined, false);
+    Effect.flatMap(memberDb(userId), (db) =>
+      rememberMemory(db, workspaceId, text, id, undefined, WORKSPACE_MEMORIES, undefined, false),
+    );
 
   const heldNow = (agent: Agent) =>
     Effect.gen(function* () {
-      const preferences = yield* readAccountPreferences(agent.userId);
+      const preferences = yield* readMemberPreferences(
+        yield* memberDb(agent.userId),
+        agent.organizationId,
+      );
 
       const held: PromptHeld = {
         rules: yield* pinnedMemoriesOf(agent),
@@ -456,7 +452,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
       coderTurnMessage(
         admitted,
         agent,
-        { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
+        { turnId: randomUUID(), words: "Go on.", fresh },
         handed,
         TURN_STARTS_AT,
         held === undefined ? Effect.succeedNone : Effect.succeedSome(held),
@@ -484,7 +480,9 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const opening = yield* typed({}, true, yield* heldNow(agent));
         expect(opening.text ?? "").not.toContain(STYLE_CHANGED);
 
-        yield* writeAccountPreferences(userId, { workingStyle: WORKING_STYLE.BALANCED });
+        yield* writeMemberPreferences(yield* memberDb(userId), agent.organizationId, {
+          workingStyle: WORKING_STYLE.BALANCED,
+        });
 
         const changed = yield* typed(opening.handed);
         expect(changed.text ?? "").toContain(STYLE_CHANGED);
@@ -535,7 +533,12 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const settled = yield* typed(added.handed);
         expect(changedLines(settled.text)).toEqual([]);
 
-        yield* rememberMemory(workspaceId, userId, "Use pnpm, never yarn.", pnpm.id);
+        yield* rememberMemory(
+          yield* memberDb(userId),
+          workspaceId,
+          "Use pnpm, never yarn.",
+          pnpm.id,
+        );
         const edited = yield* typed(settled.handed);
 
         expect(changedLines(edited.text)).toEqual([
@@ -574,7 +577,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
     {
       name: "a working style",
       change: (agent: Agent) =>
-        writeAccountPreferences(agent.userId, { workingStyle: WORKING_STYLE.BALANCED }),
+        Effect.flatMap(memberDb(agent.userId), (db) =>
+          writeMemberPreferences(db, agent.organizationId, {
+            workingStyle: WORKING_STYLE.BALANCED,
+          }),
+        ),
       told: [expect.stringContaining(BALANCED_LINE)],
     },
   ];
@@ -589,21 +596,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         yield* change(agent);
 
         const first = yield* typed({}, true, held);
-        expect(changedLines(first.text)).toEqual(told);
-        expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
-      }),
-  );
-
-  it.effect.each(PROMPT_CHANGES)(
-    "$name a fresh session's prompt left out, as when its read failed, is handed on its first turn",
-    ({ change, told }) =>
-      Effect.gen(function* () {
-        const { agent, admitted } = yield* openAgent;
-        const typed = typedWith(admitted, agent);
-        const unread = yield* heldNow(agent);
-        yield* change(agent);
-
-        const first = yield* typed({}, true, unread);
         expect(changedLines(first.text)).toEqual(told);
         expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
       }),

@@ -1,0 +1,38 @@
+appId: dev.vespin.ios
+tags: [managers]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow: subflows/docs-manager-settings.yaml
+- scrollUntilVisible:
+    element: "Cloud environment"
+    direction: DOWN
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment-settings
+- tapOn: "Cloud environment"
+- extendedWaitUntil:
+    visible: "CMS_API_TOKEN"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment
+- tapOn: "Add variable"
+- inputText: "SENTRY_DSN"
+- tapOn: "Next"
+- extendedWaitUntil:
+    visible:
+      id: "variable-value-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment-value
+- tapOn:
+    id: "variable-value-field"
+- inputText: "example"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible:
+      id: "variable-value-field"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "SENTRY_DSN"
+    timeout: 10000

@@ -71,6 +71,7 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
+import { withAskStatus } from "@repo/features/status-ask-model";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -79,14 +80,7 @@ import {
   TASK_AGENTS_STATUS,
 } from "@repo/features/task-agents-model";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import {
-  CHANGE_REPOSITORY,
-  CHOOSE_REPOSITORY,
-  NO_REPOSITORY,
-  subTaskCount,
-  subTasksOf,
-  taskFinished,
-} from "@repo/features/task-list-model";
+import { subTaskCount, subTasksOf, taskFinished } from "@repo/features/task-list-model";
 import { TASK_MOVE_WORDS } from "@repo/features/task-move-model";
 import {
   CHANGE_RELATION,
@@ -109,15 +103,13 @@ import {
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import {
-  NO_REPOSITORY_KEY,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
-  type TaskBranch,
   type TaskRowFace,
   type TaskTree,
   type TaskTreeGroup,
-  taskBranches,
   taskRowLook,
+  visibleTaskRows,
 } from "@repo/features/task-tree-model";
 import {
   TASK_BOUNDS,
@@ -129,12 +121,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import {
-  deleteAgentWords,
-  REPOSITORY_TOP_WORDS,
-  repositoryPageUrl,
-  type StopAgentsWords,
-} from "@repo/features/tasks-model";
+import { deleteAgentWords, type StopAgentsWords } from "@repo/features/tasks-model";
 import { provenanceText } from "@repo/features/time-format";
 import {
   CHIEF_OF_STAFF_WORDS,
@@ -153,7 +140,6 @@ import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-mana
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
@@ -211,7 +197,6 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowAsker,
-  RowDisclosure,
   type RowDrop,
   type RowFold,
   RowForEach,
@@ -220,7 +205,6 @@ import {
   type RowSubmenu,
   type RowSwipe,
   releaseFields,
-  repositoryChoice,
   runsOnGlyph,
   Screen,
   SECTION_LOOK,
@@ -261,13 +245,15 @@ import {
 } from "react";
 import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
 import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
-import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
+import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { useTasksOpened } from "../agents/use-tasks-opened.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
 import {
@@ -293,6 +279,7 @@ import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useHandTask } from "../tasks/handed-task.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -302,8 +289,9 @@ import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
-  useAgentWindow,
+  useAgentsStartedBy,
 } from "../tasks/task-windows.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
@@ -330,7 +318,6 @@ import {
   useInlineEditing,
   useInlineMentions,
 } from "../tasks/use-inline-description.js";
-import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useListRead } from "../tasks/use-list-read.js";
 import { useOriginMessage, useTaskOriginTrail } from "../tasks/use-origin-trail.js";
 import {
@@ -343,6 +330,7 @@ import {
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
 import { useDevicePlatform } from "../tasks/use-start.js";
 import {
+  type AskingTaskOverview,
   type ReadListing,
   type RowAsks,
   type StatusQuestion,
@@ -360,9 +348,7 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
-  useTasksWorkspace,
   useTaskWrites,
-  useWaiting,
 } from "../tasks/use-tasks.js";
 import { readDroppedItems } from "../use-attached-pictures.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -545,47 +531,6 @@ function sectionSubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | u
   };
 }
 
-function repositorySubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | undefined {
-  const current = task.repository ?? null;
-
-  const listed =
-    current === null || placing.repositories.includes(current)
-      ? placing.repositories
-      : [current, ...placing.repositories];
-
-  if (listed.length === 0) return undefined;
-
-  return {
-    label: current === null ? CHOOSE_REPOSITORY : CHANGE_REPOSITORY,
-    symbol: GLYPH.REPOSITORY,
-    choices: listed.map((repository) =>
-      repositoryChoice(repository, placing.repositoryPictureOf(repository), {
-        on: repository === current,
-        onPress: () => {
-          if (repository !== current) placing.setRepository(task.id, repository);
-        },
-      }),
-    ),
-    actions:
-      current === null
-        ? []
-        : [
-            {
-              label: NO_REPOSITORY,
-              symbol: GLYPH.NO_REPOSITORY,
-              tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => placing.setRepository(task.id, null),
-            },
-          ],
-  };
-}
-
-function placingSubmenus(task: TaskSummary, placing: TaskPlacing): readonly RowSubmenu[] {
-  return [sectionSubmenu(task, placing), repositorySubmenu(task, placing)].filter(
-    (submenu): submenu is RowSubmenu => submenu !== undefined,
-  );
-}
-
 function present(submenu: RowSubmenu | undefined): readonly RowSubmenu[] {
   return submenu === undefined ? [] : [submenu];
 }
@@ -712,11 +657,7 @@ function moreSubmenu(
   return {
     ...WORDS.MORE,
     choices: [],
-    submenus: [
-      relationSubmenu(task, openRelation),
-      ...moveTo.filter(isRowSubmenu),
-      ...present(repositorySubmenu(task, listing.placing)),
-    ],
+    submenus: [relationSubmenu(task, openRelation), ...moveTo.filter(isRowSubmenu)],
     actions: [
       {
         label: WORDS.COPY_LINK,
@@ -887,11 +828,13 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
 export function TaskListRow({
   task,
   listing,
+  depth,
   fold,
   keyed,
 }: {
   readonly task: TaskSummary;
   readonly listing: TasksListing;
+  readonly depth?: number | undefined;
   readonly fold?: RowFold | undefined;
   readonly keyed: boolean;
 }) {
@@ -924,6 +867,7 @@ export function TaskListRow({
               listing.workspace.slug ?? listing.workspace.id,
             )
       }
+      depth={depth}
       fold={fold}
     />
   );
@@ -1037,57 +981,21 @@ function FoldedRows({
   readonly listing: TasksListing;
   readonly parents: OpenedParents;
 }) {
-  const branches = useMemo(() => taskBranches(rows), [rows]);
+  const { opened, toggle } = parents;
+  const visible = useMemo(() => visibleTaskRows(rows, opened), [rows, opened]);
 
   return (
-    <RowForEach data={branches} keyOf={(branch) => branch.row.task.id}>
-      {(branch) => <TaskBranchRows branch={branch} listing={listing} parents={parents} />}
-    </RowForEach>
-  );
-}
-
-function TaskBranchRows({
-  branch,
-  listing,
-  parents,
-}: {
-  readonly branch: TaskBranch;
-  readonly listing: TasksListing;
-  readonly parents: OpenedParents;
-}) {
-  const { task } = branch.row;
-
-  if (branch.branches.length === 0) {
-    return <TaskListRow task={task} listing={listing} keyed={false} />;
-  }
-
-  const open = parents.opened.has(task.id);
-  const toggle = () => parents.toggle(task.id);
-
-  return (
-    <RowDisclosure
-      open={open}
-      onOpenChange={(asked) => {
-        if (asked !== open) toggle();
-      }}
-      label={
+    <RowForEach data={visible} keyOf={({ row }) => row.task.id}>
+      {({ row: { task, depth }, hasChildren, open }) => (
         <TaskListRow
           task={task}
           listing={listing}
           keyed={false}
-          fold={{ open, onToggle: toggle }}
+          depth={depth}
+          fold={hasChildren ? { open, onToggle: () => toggle(task.id) } : undefined}
         />
-      }
-    >
-      {branch.branches.map((under) => (
-        <TaskBranchRows
-          key={under.row.task.id}
-          branch={under}
-          listing={listing}
-          parents={parents}
-        />
-      ))}
-    </RowDisclosure>
+      )}
+    </RowForEach>
   );
 }
 
@@ -1095,7 +1003,6 @@ const SECTION_MENU_WORDS = {
   NEW_TASK: "New task",
   RENAME_SECTION: "Rename section",
   DELETE_SECTION: "Delete section",
-  OPEN_ON_GITHUB: "Open on GitHub",
   CREATE_SECTION: "Create section",
 } as const;
 
@@ -1130,17 +1037,6 @@ function iconAct(
     symbol: GLYPH.CHANGE_ICON,
     tone: ROW_ACTION_TONE.NEUTRAL,
     onPress: () => askIcon(section.icon, (icon) => placing.setSectionIcon(section, icon)),
-  };
-}
-
-function keepAtTopAct(repository: string, placing: TaskPlacing): RowAction {
-  const kept = placing.pinnedRepositories.includes(repository);
-
-  return {
-    label: kept ? REPOSITORY_TOP_WORDS.STOP : REPOSITORY_TOP_WORDS.KEEP,
-    symbol: kept ? GLYPH.STOP_KEEPING_AT_TOP : GLYPH.KEEP_AT_TOP,
-    tone: ROW_ACTION_TONE.NEUTRAL,
-    onPress: () => placing.pinRepository(repository, !kept),
   };
 }
 
@@ -1212,21 +1108,6 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
     ];
   }
 
-  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return [
-      [
-        keepAtTopAct(group.key, placing),
-        {
-          label: SECTION_MENU_WORDS.OPEN_ON_GITHUB,
-          symbol: GLYPH.OPEN_EXTERNALLY,
-          tone: ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => openInSafari(repositoryPageUrl(group.key)),
-        },
-      ],
-      read,
-    ];
-  }
-
   return [read];
 }
 
@@ -1237,10 +1118,6 @@ function groupQuickAddInto(
   if (group.title === undefined) return undefined;
 
   if (group.kind === TASK_TREE_GROUP.SECTION) return { workspaceId, sectionId: group.key };
-
-  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return { workspaceId, repository: group.key };
-  }
 
   return undefined;
 }
@@ -1430,7 +1307,6 @@ function GroupSection({
         group.kind === TASK_TREE_GROUP.SECTION ? sectionGlyphColor(group.icon) : undefined
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
-      repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
       count={count}
@@ -1489,14 +1365,7 @@ function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
 }
 
 function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
-  const open: boolean[] = [];
-
-  return rows.flatMap((row) => {
-    const shown = row.depth === 0 || open[row.depth - 1] === true;
-    open[row.depth] = shown && hold.opened.has(row.task.id);
-
-    return shown ? [row.task.id] : [];
-  });
+  return visibleTaskRows(rows, hold.opened).map(({ row }) => row.task.id);
 }
 
 function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
@@ -1657,6 +1526,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   return (
     <RowList
       look={look}
+      headersPin
       selected={selected}
       onSelect={open}
       onRefresh={onRefresh}
@@ -1754,19 +1624,9 @@ function groupHeadGlyph(group: TaskTreeGroup): Glyph {
       return GLYPH.FOLLOW;
     case TASK_TREE_GROUP.SECTION:
       return sectionGlyph(group.icon);
-    case TASK_TREE_GROUP.REPOSITORY:
-      return group.key === NO_REPOSITORY_KEY ? GLYPH.NO_REPOSITORY : GLYPH.REPOSITORY;
     case TASK_TREE_GROUP.ALL:
       return GLYPH.TASK;
   }
-}
-
-function headPicture(group: TaskTreeGroup): string | undefined {
-  return group.kind === TASK_TREE_GROUP.REPOSITORY &&
-    group.title !== undefined &&
-    group.key !== NO_REPOSITORY_KEY
-    ? group.key
-    : undefined;
 }
 
 interface TaskMenuDoors extends TaskRowDoors {
@@ -1868,7 +1728,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
           })),
           ...[
             relationSubmenu(task, doors.openRelation),
-            ...placingSubmenus(task, overview.placing),
+            ...present(sectionSubmenu(task, overview.placing)),
           ].map(barSubmenu),
         ],
       },
@@ -1939,7 +1799,7 @@ function agentState(status: AgentStatus): AgentRowState {
 }
 
 function standingMenus(
-  overview: TaskOverview,
+  overview: AskingTaskOverview,
   members: readonly ListedMember[],
   photoOf: (userId: string) => MenuPhotoFile | undefined,
 ): StandingMenus {
@@ -1948,7 +1808,7 @@ function standingMenus(
   return {
     status: {
       label: WORDS.STATUS,
-      choices: statusSubmenu(task, overview.setStatus).choices,
+      choices: statusSubmenu(task, overview.askStatus).choices,
     },
     priority: {
       label: WORDS.PRIORITY,
@@ -2014,7 +1874,7 @@ function OverviewHead({
   overview,
   onUnderBar,
 }: {
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
 }) {
   const { task } = overview;
@@ -2110,7 +1970,7 @@ function RelatedTaskRow({
   kind,
   listing,
 }: {
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly id: string;
   readonly kind: TaskRelationKind;
   readonly listing: RowListing;
@@ -2139,7 +1999,7 @@ function RelatedTaskRow({
       name={other?.name ?? WORDS.UNLISTED_TASK}
       status={other?.status}
       faded={other !== undefined && taskFinished(other)}
-      statusMenu={other === undefined ? undefined : statusSubmenu(other, overview.setStatus)}
+      statusMenu={other === undefined ? undefined : statusSubmenu(other, overview.askStatus)}
       relation={sub ? undefined : TASK_RELATION_WORDS[kind]}
       relationMark={
         sub
@@ -2152,7 +2012,7 @@ function RelatedTaskRow({
             }
       }
       trailingActions={[
-        ...(sub && other !== undefined ? settleSwipes(other, overview.setStatus) : []),
+        ...(sub && other !== undefined ? settleSwipes(other, overview.askStatus) : []),
         ...relation,
       ]}
       menu={[relation, ...(acts?.menu ?? [])]}
@@ -2227,7 +2087,7 @@ function useRelatedRowsListing(
   );
 }
 
-function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
+function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview }) {
   const openRelation = useOpenRelation();
   const { task, document, tasks } = overview;
   const [subTasksFolded, setSubTasksFolded] = useState(false);
@@ -2338,7 +2198,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
 function agentSwipes(
   agent: TaskAgentLine["agent"],
   acts: ReturnType<typeof useAgentRowActs>,
-  onArchive: ((agentId: string) => void) | undefined,
+  onArchive: (() => void) | undefined,
 ): readonly RowSwipe[] {
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
@@ -2362,7 +2222,7 @@ function agentSwipes(
       label: WORDS.ARCHIVE,
       symbol: GLYPH.ARCHIVE,
       tone: ROW_ACTION_TONE.ARCHIVE,
-      onPress: () => onArchive(agent.id),
+      onPress: onArchive,
     },
   ];
 }
@@ -2386,7 +2246,6 @@ function agentMenu({
   name,
   link,
   acts,
-  askFace,
   asking,
   onCopyLink,
 }: {
@@ -2394,7 +2253,6 @@ function agentMenu({
   readonly name: string;
   readonly link: string | undefined;
   readonly acts: ReturnType<typeof useAgentRowActs>;
-  readonly askFace: FaceAsk | undefined;
   readonly asking: { readonly archive: () => void; readonly remove: () => void } | undefined;
   readonly onCopyLink: (link: string) => void;
 }): readonly LongPressGroup[] {
@@ -2444,27 +2302,11 @@ function agentMenu({
 
   const archived = agent.archivedAt !== undefined;
 
-  const face = agent.face;
-
-  const named: LongPressGroup = [
-    rename,
-    ...(face === undefined || archived || askFace === undefined
-      ? []
-      : [
-          {
-            label: CHANGE_FACE,
-            symbol: GLYPH.CHANGE_FACE,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => askFace(agent.id, face, isChiefOfStaff(agent) ? undefined : name),
-          },
-        ]),
-  ];
-
-  if (asking === undefined) return [links, named, archived ? [unarchiveAct(agent, acts)] : stop];
+  if (asking === undefined) return [links, [rename], archived ? [unarchiveAct(agent, acts)] : stop];
 
   return [
     links,
-    named,
+    [rename],
     archived
       ? [unarchiveAct(agent, acts)]
       : [
@@ -2511,12 +2353,15 @@ export function useAgentRowAsk(): AgentAsking {
   const [asked, setAsked] = useState<AskedAgent>();
   const archiveAsk = useArchiveAsk(asked?.agentId ?? "");
   const archiveAskNow = useRef(archiveAsk);
+  const readOpened = useTasksOpened();
+  const tasksOpened = useRef(readOpened);
   const raised = useRef(0);
   const { title, message, act } = archiveAsk.question;
 
   useEffect(() => {
     archiveAskNow.current = archiveAsk;
-  }, [archiveAsk]);
+    tasksOpened.current = readOpened;
+  }, [archiveAsk, readOpened]);
 
   return useMemo(() => {
     const letGo = () => setAsked((was) => (was === undefined ? was : { ...was, presented: false }));
@@ -2534,7 +2379,13 @@ export function useAgentRowAsk(): AgentAsking {
       },
       remove: ({ agentId, name, archived }, asker) => {
         raised.current += 1;
-        setAsked({ agentId, asker, presented: true, deleting: deleteAgentWords(name, archived) });
+        const mine = raised.current;
+        letGo();
+        void tasksOpened.current(agentId).then((opened) => {
+          if (raised.current !== mine) return;
+          const deleting = deleteAgentWords(name, archived, opened);
+          setAsked({ agentId, asker, presented: true, deleting });
+        });
       },
       question: (agentId, asker) => {
         if (asked === undefined || asked.agentId !== agentId || asked.asker !== asker) {
@@ -2583,12 +2434,11 @@ export function useAgentRowAsk(): AgentAsking {
   }, [acts, asked, title, message, act]);
 }
 
-function useManagerPin(
+function managerPin(
   agent: ListedAgent,
+  pinned: boolean,
   acts: ReturnType<typeof useAgentRowActs>,
 ): RowAction | undefined {
-  const pinned = useAgentPinned(agent.id);
-
   if (
     agent.kind !== AGENT_KIND.MANAGER ||
     agent.taskId !== null ||
@@ -2607,12 +2457,26 @@ function useManagerPin(
 
 function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking | undefined) {
   const agentActs = useAgentRowActs();
-  const askFace = useFaceAsk();
   const asker = useRowAsker();
   const keeping = useKeeping();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const linkStep = linkWorkspaceStep(agent.workspaceId, workspaces);
-  const pin = useManagerPin(agent, agentActs);
+  const openSettings = useOpenManagerSettings();
+  const pinned = useAgentPinned(agent.id);
+  const manager = agent.kind === AGENT_KIND.MANAGER;
+  const pin = managerPin(agent, pinned, agentActs);
+
+  const asked =
+    asking === undefined
+      ? undefined
+      : {
+          archive: () => asking.archive(agent.id, asker),
+          remove: () =>
+            asking.remove(
+              { agentId: agent.id, name, archived: agent.archivedAt !== undefined },
+              asker,
+            ),
+        };
 
   const link =
     linkStep === undefined
@@ -2632,44 +2496,42 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
       trailingActions: agentSwipes(
         agent,
         agentActs,
-        asking === undefined ? undefined : (agentId) => asking.archive(agentId, asker),
+        isChiefOfStaff(agent) ? undefined : asked?.archive,
       ),
       leadingActions: pin === undefined ? undefined : [pin],
       question: asking?.question(agent.id, asker),
-      menu: [
-        ...(pin === undefined ? [] : [[{ ...pin, tone: ROW_ACTION_TONE.NEUTRAL }]]),
-        ...agentMenu({
-          agent,
-          name,
-          link,
-          acts: agentActs,
-          askFace,
-          asking:
-            asking === undefined
-              ? undefined
-              : {
-                  archive: () => asking.archive(agent.id, asker),
-                  remove: () =>
-                    asking.remove(
-                      { agentId: agent.id, name, archived: agent.archivedAt !== undefined },
-                      asker,
-                    ),
-                },
-          onCopyLink: keeping.copyWords,
-        }),
-      ],
+      menu: manager
+        ? managerMenu({
+            agent,
+            pinned,
+            onSettings: () => openSettings(agent),
+            onPin: pin?.onPress,
+            onCopyLink: link === undefined ? undefined : () => keeping.copyWords(link),
+            onStop: offersStop(agent) ? () => agentActs.stop(agent.id) : undefined,
+            onArchive: asked?.archive,
+            onUnarchive: () => void agentActs.unarchive(agent.id),
+            onDelete: asked?.remove,
+          })
+        : agentMenu({
+            agent,
+            name,
+            link,
+            acts: agentActs,
+            asking: asked,
+            onCopyLink: keeping.copyWords,
+          }),
     },
   };
 }
 
 function useManagerPreviewFacts(agent: ListedAgent, name: string) {
-  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: agent.id });
+  const listedAgents = useAgentsStartedBy(agent.id);
 
   const pullRequests = useAgentPullRequestsOf(
     useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
   );
 
-  const waiting = useWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
+  const waiting = useInboxWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const shared = (workspaces.find((each) => each.id === agent.workspaceId)?.memberCount ?? 1) > 1;
@@ -2706,7 +2568,7 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   };
 }
 
-const UNNESTED: AgentTreeNest = { depth: 0, fold: undefined };
+const UNNESTED: AgentTreeNest = { depth: 0, fold: undefined, lineage: undefined };
 
 export const MANAGER_ROW_AMONG = {
   MANAGERS: "managers",
@@ -2754,6 +2616,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2764,6 +2627,7 @@ export function ManagerTaskRow({
       onDrop={onDrop}
       agentsFold={nest.fold}
       depth={nest.depth}
+      lineage={nest.lineage}
     />
   );
 }
@@ -2778,7 +2642,13 @@ function layDrop(agentId: string, drop: RowDrop): void {
   );
 }
 
-function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
+function PendingManagerRow({
+  agent,
+  nest,
+}: {
+  readonly agent: ListedAgent;
+  readonly nest: AgentTreeNest;
+}) {
   const name = agentName(agent);
 
   return (
@@ -2787,6 +2657,8 @@ function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
       name={name}
       agent={{ kind: KIND_BADGE.MANAGER, badged: false, face: agent.face, working: true }}
       at={agent.createdAt}
+      depth={nest.depth}
+      lineage={nest.lineage}
     />
   );
 }
@@ -2808,7 +2680,7 @@ export function AgentListRow({
 }) {
   const { agent } = line;
 
-  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} />;
+  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} nest={nest} />;
 
   return agent.kind === AGENT_KIND.MANAGER && agent.face !== undefined ? (
     <ManagerTaskRow
@@ -2819,18 +2691,18 @@ export function AgentListRow({
       nest={nest}
     />
   ) : (
-    <AgentLineRow line={line} asking={asking} depth={nest.depth} />
+    <AgentLineRow line={line} asking={asking} nest={nest} />
   );
 }
 
 function AgentLineRow({
   line,
   asking,
-  depth,
+  nest,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
-  readonly depth: number;
+  readonly nest: AgentTreeNest;
 }) {
   const { agent, needsYou, unread } = line;
   const router = useRouter();
@@ -2882,6 +2754,7 @@ function AgentLineRow({
         badged: false,
         harness,
         working: state === GLYPH_STATE.WORKING,
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2891,7 +2764,9 @@ function AgentLineRow({
       {...acts}
       menu={[...pullRequestMenu, ...acts.menu]}
       onDrop={onDrop}
-      depth={depth}
+      agentsFold={nest.fold}
+      depth={nest.depth}
+      lineage={nest.lineage}
       preview={agentPreview({
         name,
         harness,
@@ -3208,14 +3083,6 @@ function OverviewDescription({
   );
 
   const { pictureSource, videoAt, fileAt } = useDescriptionPictures(shown, files);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  const linkStanding = useLinkStandings(
-    useMemo(() => [shown], [shown]),
-    task.repository,
-    workspaces.find((each) => each.id === task.workspaceId),
-  );
-
   const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
@@ -3241,7 +3108,6 @@ function OverviewDescription({
           pictureSource={pictureSource}
           videoAt={videoAt}
           fileAt={fileAt}
-          linkStanding={linkStanding}
           onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
         />
       </ListSection>,
@@ -3263,7 +3129,6 @@ function OverviewDescription({
               pictureSource={pictureSource}
               videoAt={videoAt}
               fileAt={fileAt}
-              linkStanding={linkStanding}
               last={block.from === blocks.at(-1)?.from}
               marked={marked.get(block.from)}
               onOpenMarked={openThread}
@@ -3482,13 +3347,6 @@ function InlineDescriptionSection({
 
   const media = useDescriptionPictures(body, files);
   const openLink = useOpenLink(task.workspaceId);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  const linkStanding = useLinkStandings(
-    useMemo(() => [body], [body]),
-    task.repository,
-    workspaces.find((each) => each.id === task.workspaceId),
-  );
 
   const openCommentThread = useOpenCommentThread();
   const threads = useTaskComments(task.id);
@@ -3544,7 +3402,6 @@ function InlineDescriptionSection({
             tapsToEdit
             onFocusChange={inline.focused}
             onOpenLink={openLink}
-            linkStanding={linkStanding}
             keepClear={inline.mentions === undefined ? undefined : room}
             media={media}
             comments={comments}
@@ -3650,7 +3507,7 @@ function OverviewPage({
 }: {
   readonly chrome?: InlineChrome | undefined;
   readonly onHeadUnderBar?: ((under: boolean) => void) | undefined;
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly onRefresh: () => Promise<void>;
   readonly asking: AgentAsking;
   readonly drawn: DescriptionDrawn;
@@ -3684,40 +3541,42 @@ function OverviewPage({
   };
 
   return (
-    <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
-      <ListSection>
-        <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
-      </ListSection>
-      <OverviewOrigin overview={overview} />
-      <OverviewRelations overview={overview} />
-      <OverviewAgents overview={overview} asking={asking} />
-      <OverviewArchived overview={overview} asking={asking} />
-      <OverviewPages overview={overview} />
-      {drawn === DESCRIPTION_DRAWN.NONE ? null : !described ? (
-        <DescriptionReading />
-      ) : overview.documentRetry !== undefined ? (
-        <ListSection title={WORDS.DESCRIPTION}>
-          <ReadFailedRow words={WORDS.DESCRIPTION_UNREAD} onRetry={overview.documentRetry} />
+    <LinkWorkspace id={task.workspaceId}>
+      <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
+        <ListSection>
+          <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
         </ListSection>
-      ) : document === undefined ? (
-        <DescriptionReading />
-      ) : chrome !== undefined && inPlace ? (
-        <InlineDescriptionSection
-          overview={overview}
-          body={document.description.body}
-          chrome={chrome}
-        />
-      ) : document.description.body.trim() === "" ? (
-        <DescriptionPrompt overview={overview} onPress={inSheet} />
-      ) : (
-        <OverviewDescription
-          overview={overview}
-          body={document.description.body}
-          onPressBlock={inSheet}
-        />
-      )}
-      {described ? <OverviewComments overview={overview} comments={comments} /> : null}
-    </RowList>
+        <OverviewOrigin overview={overview} />
+        <OverviewRelations overview={overview} />
+        <OverviewAgents overview={overview} asking={asking} />
+        <OverviewArchived overview={overview} asking={asking} />
+        <OverviewPages overview={overview} />
+        {drawn === DESCRIPTION_DRAWN.NONE ? null : !described ? (
+          <DescriptionReading />
+        ) : overview.documentRetry !== undefined ? (
+          <ListSection title={WORDS.DESCRIPTION}>
+            <ReadFailedRow words={WORDS.DESCRIPTION_UNREAD} onRetry={overview.documentRetry} />
+          </ListSection>
+        ) : document === undefined ? (
+          <DescriptionReading />
+        ) : chrome !== undefined && inPlace ? (
+          <InlineDescriptionSection
+            overview={overview}
+            body={document.description.body}
+            chrome={chrome}
+          />
+        ) : document.description.body.trim() === "" ? (
+          <DescriptionPrompt overview={overview} onPress={inSheet} />
+        ) : (
+          <OverviewDescription
+            overview={overview}
+            body={document.description.body}
+            onPressBlock={inSheet}
+          />
+        )}
+        {described ? <OverviewComments overview={overview} comments={comments} /> : null}
+      </RowList>
+    </LinkWorkspace>
   );
 }
 
@@ -3847,7 +3706,7 @@ function useTaskDetail(
   const moveDoor = useMoveTaskDoor();
   const held = useTaskOverview(selected);
   const { setStatus, askDelete } = doors;
-  const overview = held === undefined ? undefined : { ...held, setStatus };
+  const overview = held === undefined ? undefined : withAskStatus(held, setStatus);
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
   const asking = useAgentRowAsk();
@@ -3975,17 +3834,15 @@ export function TasksListScreen() {
   const hold = useTreeHold();
 
   return (
-    <FaceAsking>
-      <SectionIconAsking>
-        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
-          <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
-        ) : (
-          <TasksStackList screen={screen} hold={hold} />
-        )}
-        <StatusQuestionAsk question={screen.status} />
-        <StatusQuestionAsk question={screen.deletion} />
-      </SectionIconAsking>
-    </FaceAsking>
+    <SectionIconAsking>
+      {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
+        <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
+      ) : (
+        <TasksStackList screen={screen} hold={hold} />
+      )}
+      <StatusQuestionAsk question={screen.status} />
+      <StatusQuestionAsk question={screen.deletion} />
+    </SectionIconAsking>
   );
 }
 
@@ -4011,7 +3868,7 @@ export function TaskScreen() {
 
   const { setStatus, question } = useStatusAsk(statusDoors);
 
-  const overview = held === undefined ? undefined : { ...held, setStatus };
+  const overview = held === undefined ? undefined : withAskStatus(held, setStatus);
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove, () => router.back());
   const newAgent = useNewAgent();

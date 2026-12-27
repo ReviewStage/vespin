@@ -5,7 +5,7 @@ import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views"
 import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { ChevronDownIcon, dropBelowStart, GearIcon, NavItem, PlusIcon, useMenu } from "@repo/ui";
 import { ShieldUserIcon, UserPlusIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 
 import type { ReactNode } from "react";
 import { selectDemoRun } from "../demo-run.js";
@@ -58,9 +58,9 @@ export function workspaceMenuGroups(
       key: workspace.id,
       replayMasked: true,
       icon: (
-        <ReplayMask>
+        <ReplayPrivate>
           <WorkspaceTile workspace={workspace} />
-        </ReplayMask>
+        </ReplayPrivate>
       ),
       detail: workspaceSharedWords(workspace.memberCount, workspace.id === first),
       card: <WorkspaceCard workspace={workspace} personal={workspace.id === first} />,
@@ -135,9 +135,9 @@ function workspaceHeadGroups(
             key: listed.id,
             replayMasked: true,
             icon: (
-              <ReplayMask>
+              <ReplayPrivate>
                 <WorkspaceTile workspace={listed} />
-              </ReplayMask>
+              </ReplayPrivate>
             ),
             detail: workspaceSharedWords(listed.memberCount, personal),
             onSelect: settings,
@@ -206,7 +206,6 @@ function WorkspaceHead({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={WORKSPACE_SWITCHER_WORDS.HEAD_MENU}
-          replayUnmasked
           menu={menu.drawn}
           groups={workspaceHeadGroups(
             listed,

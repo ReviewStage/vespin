@@ -9,7 +9,6 @@ import {
 import { openedUnderCredential } from "@repo/features/relay-credential";
 import type { OpenTerminalSocket, TerminalSocket } from "@repo/features/relay-socket";
 import {
-  carried,
   GATEWAY_EVENT,
   GATEWAY_METHOD,
   type GatewayMethodHandler,
@@ -17,6 +16,7 @@ import {
   readParams,
 } from "@repo/gateway";
 import { Effect, FiberMap, Stream } from "effect";
+import { gateOf } from "./account-gate.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
@@ -55,12 +55,12 @@ export function browserLiveConcern(
   const { kernel, account, openSocket } = dependencies;
   const connections = new Map<string, Connection>();
   const socketOrigin = webSocketOrigin(kernel.hostedServiceBaseUrl);
-  const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+  const gate = gateOf(dependencies);
 
   const closed = (connectionId: string, code: number) =>
     Effect.sync(() => {
       connections.delete(connectionId);
-      kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, carried({ connectionId, code }));
+      kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, { connectionId, code });
     });
 
   const session = (connectionId: string, connection: Connection, address: string) =>
@@ -80,10 +80,7 @@ export function browserLiveConcern(
           if (!("text" in arrival)) return Effect.void;
 
           return Effect.sync(() =>
-            kernel.emit(
-              GATEWAY_EVENT.BROWSER_LIVE_MESSAGE,
-              carried({ connectionId, text: arrival.text }),
-            ),
+            kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_MESSAGE, { connectionId, text: arrival.text }),
           );
         });
         yield* closed(connectionId, code ?? BROWSER_LIVE_ABNORMAL_CLOSE);
@@ -155,10 +152,10 @@ export function browserLiveConcern(
     yield* FiberMap.clear(fibers);
 
     for (const connectionId of ended) {
-      kernel.emit(
-        GATEWAY_EVENT.BROWSER_LIVE_CLOSED,
-        carried({ connectionId, code: BROWSER_LIVE_ABNORMAL_CLOSE }),
-      );
+      kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, {
+        connectionId,
+        code: BROWSER_LIVE_ABNORMAL_CLOSE,
+      });
     }
   });
 

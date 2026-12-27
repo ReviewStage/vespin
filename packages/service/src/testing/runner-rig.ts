@@ -32,6 +32,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import type { GitHubApp } from "../github/github-app.js";
 import type { AfterResponse } from "../http/after-response.js";
 import { NO_GITHUB } from "./github-app-fake.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 import {
   type FakeCommand,
   launchBearer,
@@ -51,19 +52,8 @@ const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 
 export const RIG_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 export const rigKeyRing = () => {
@@ -195,7 +185,6 @@ export const writtenLine = (agent: Agent, text: string, memberId?: string) =>
 
     return {
       conversationId: agent.conversationId,
-      turn: "typed" as const,
       message: text,
       lineId: sentLineId(clientKey),
     };

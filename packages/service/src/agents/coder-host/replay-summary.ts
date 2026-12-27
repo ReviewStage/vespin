@@ -78,6 +78,7 @@ const OTHER_PROVIDER_SUMMARY_WINDOW_TOKENS = 200_000;
 
 export type SummaryModelOf = (
   userId: string,
+  workspaceId: string,
   choice: ModelChoice,
   effort: string,
 ) => Effect.Effect<SummaryModel | undefined, never, DatabaseServices>;
@@ -355,6 +356,7 @@ export function withinWindow(
 
 export const productionSummaryModel = (
   userId: string,
+  workspaceId: string,
   choice: ModelChoice,
   effort: string,
   fetch?: typeof globalThis.fetch,
@@ -369,7 +371,7 @@ export const productionSummaryModel = (
       MODEL_API_PROVIDERS.find((provider) => provider === named.provider) ??
       MODEL_PROVIDER.ANTHROPIC;
 
-    const own = yield* ownKeyOf(userId, preferred, environment).pipe(
+    const own = yield* ownKeyOf(userId, workspaceId, preferred, environment).pipe(
       Effect.catch((failure) =>
         Effect.as(
           Effect.logWarning(`a replay summary's key could not be read: ${failureKind(failure)}`),

@@ -20,30 +20,29 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  MacDownloadLink,
   NoticeCard,
-  SetupCard,
   STATUS_TONE,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useRef, useState } from "react";
-import { type ActResult, askAct, toastActFailure } from "../act.js";
+import { type ActResult, askAct, toastActFailure, toastFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
+import { MacDownloadLink } from "../mac-download-link.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { showToast } from "../toast.js";
+import { SetupCard } from "../setup-card.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { OnMachine } from "./on-machine.js";
 import { TranscriptAgent } from "./transcript-agent.js";
-import { OnMachine } from "./transcript-blocks.js";
 import { useKnownNames } from "./use-known-names.js";
 import { MachineGlyph } from "./workspace-machines.js";
 
@@ -132,15 +131,6 @@ function WhyWords({
   }
 }
 
-function refused(words: string, agentId: string, cause: unknown): void {
-  showToast({
-    replayUnmasked: true,
-    words,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, cause, about: { agentId } },
-  });
-}
-
 async function moveDefault(
   agentId: string,
   machine: CallMachine,
@@ -152,7 +142,12 @@ async function moveDefault(
   });
 
   if ("failure" in answer) {
-    refused(MACHINE_REFUSAL_WORDS.REFUSED, agentId, answer);
+    toastFailure({
+      words: MACHINE_REFUSAL_WORDS.REFUSED,
+      surface: FAILURE_SURFACE.ACT,
+      cause: answer,
+      about: { agentId },
+    });
 
     return false;
   }
@@ -160,7 +155,12 @@ async function moveDefault(
   const sent = await send(tryAgainLine(machine)).catch((cause: unknown) => ({ failure: cause }));
 
   if (!("failure" in sent)) return true;
-  refused(MACHINE_REFUSAL_WORDS.UNSENT, agentId, sent.failure);
+  toastFailure({
+    words: MACHINE_REFUSAL_WORDS.UNSENT,
+    surface: FAILURE_SURFACE.ACT,
+    cause: sent.failure,
+    about: { agentId },
+  });
 
   return false;
 }
@@ -238,9 +238,9 @@ function useDefaultOffers(others: readonly CallMachine[], size?: ButtonSize) {
                 />{" "}
               </>
             )}
-            <ReplayWords masked>
+            <ReplayPrivate>
               {machineName({ deviceId: machine.id, name: machine.name }, listed, thisMac)}
-            </ReplayWords>
+            </ReplayPrivate>
           </Button>
         ));
 
@@ -282,28 +282,6 @@ function useOwnMac(
   return mac === undefined ? undefined : { id: mac.id, name: mac.name, owner };
 }
 
-function ConnectRow({
-  leading,
-  title,
-  description,
-  actions,
-}: {
-  leading: ReactNode;
-  title: ReactNode;
-  description?: ReactNode;
-  actions?: ReactNode;
-}): ReactNode {
-  return (
-    <SetupCard
-      label={MAC_CONNECT_WORDS.LABEL}
-      leading={leading}
-      title={title}
-      description={description}
-      actions={actions}
-    />
-  );
-}
-
 function MacConnectCard({
   owner,
   refused,
@@ -326,7 +304,8 @@ function MacConnectCard({
     const person = personActor(owner, members, readerId, former);
 
     return (
-      <ConnectRow
+      <SetupCard
+        label={MAC_CONNECT_WORDS.LABEL}
         leading={<GLYPH.DESKTOP />}
         title={
           <>
@@ -335,7 +314,7 @@ function MacConnectCard({
         }
         description={
           <>
-            <ReplayWords masked>{agent}</ReplayWords> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
+            <ReplayPrivate>{agent}</ReplayPrivate> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
             <ActorRef actor={person} possessive /> Mac.
           </>
         }
@@ -346,25 +325,26 @@ function MacConnectCard({
 
   if (mac !== undefined) {
     return (
-      <ConnectRow
+      <SetupCard
+        label={MAC_CONNECT_WORDS.LABEL}
         leading={<MachineGlyph machine={{ online: true }} />}
         title={
           <>
-            <ReplayWords masked>{mac.name}</ReplayWords> {MAC_CONNECT_WORDS.CONNECTED}
+            <ReplayPrivate>{mac.name}</ReplayPrivate> {MAC_CONNECT_WORDS.CONNECTED}
           </>
         }
         actions={
           refused ? (
             <Button
               size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
+              variant={BUTTON_VARIANT.INK}
               {...(pressing(mac)
                 ? { busy: true, busyLabel: MACHINE_REFUSAL_WORDS.USING }
                 : undefined)}
               disabled={pressed}
               onClick={() => use(mac)}
             >
-              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayWords masked>{mac.name}</ReplayWords>
+              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayPrivate>{mac.name}</ReplayPrivate>
             </Button>
           ) : undefined
         }
@@ -375,11 +355,12 @@ function MacConnectCard({
   const onMac = browserOnMac();
 
   return (
-    <ConnectRow
+    <SetupCard
+      label={MAC_CONNECT_WORDS.LABEL}
       leading={<GLYPH.DESKTOP />}
       title={
         <>
-          <ReplayWords masked>{agent}</ReplayWords>{" "}
+          <ReplayPrivate>{agent}</ReplayPrivate>{" "}
           {refused ? MAC_CONNECT_WORDS.NEEDS : MAC_CONNECT_WORDS.LOOKED}
         </>
       }
@@ -387,11 +368,11 @@ function MacConnectCard({
       actions={
         <>
           {onMac ? (
-            <MacDownloadLink size={BUTTON_SIZE.COMPACT} />
+            <MacDownloadLink size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.INK} />
           ) : (
             <Button
               size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
+              variant={BUTTON_VARIANT.INK}
               icon={<GLYPH.LINK />}
               onClick={() => copyLink(DESKTOP_DOWNLOAD_URL, LINK_COPY.COPIED)}
             >

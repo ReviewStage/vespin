@@ -1,42 +1,38 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
-import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import {
   agentAtWork,
   heldForDevice,
   newerTurn,
   turnAgentStatus,
+  turnHeld,
   turnOpen,
+  type UsageHold,
+  usageHoldOf,
 } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
-  AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentArchivedBy,
   type AgentFailure,
-  type AgentPayer,
   type AgentPullRequest,
   type AgentPullRequestAnswer,
-  type AgentRuntime,
   type AgentSender,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
   type AgentTurn,
-  type AgentUsage,
   CONTEXT_WINDOW,
   isUploadedAttachment,
   type MessageAttachment,
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
-import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -52,24 +48,18 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
-import { formatCompact, formatUsd } from "@repo/features/number-format";
+import { formatCompact } from "@repo/features/number-format";
 import { plainWords } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_STATUS,
-  type ProviderKeyKind,
-  type SubscriptionKeySummary,
-} from "@repo/features/provider-key-wire";
-import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-request-model";
+import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
-import { dueText } from "@repo/features/time-format";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
-import { planCapsWaitWords } from "@repo/features/usage-limit-words";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { Predicate } from "effect";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
@@ -79,121 +69,7 @@ import {
   githubLoginActor,
   personActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
-import { Predicate } from "effect";
-
-const PAYER_WORDS = {
-  ...PLAN_PAYER_WORDS,
-  [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
-  [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
-} as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
-
-const PLAN_PAYER_KIND = {
-  [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: PROVIDER_KEY_KIND.GEMINI_PLAN,
-} as const satisfies Partial<Record<AgentPayer, ProviderKeyKind>>;
-
-type PlanPayer = keyof typeof PLAN_PAYER_KIND;
-
-function planPayer(payer: AgentPayer | undefined): payer is PlanPayer {
-  return payer !== undefined && payer in PLAN_PAYER_KIND;
-}
-
-export function payerPlanOf(
-  payer: AgentPayer | undefined,
-  subscriptions: readonly SubscriptionKeySummary[] | undefined,
-  subscriptionId: string | undefined,
-  next: boolean,
-  teammate = false,
-): SubscriptionKeySummary | undefined {
-  if (teammate || !planPayer(payer) || subscriptions === undefined) return undefined;
-  const kind = PLAN_PAYER_KIND[payer];
-
-  return subscriptionId !== undefined
-    ? subscriptions.find((one) => one.id === subscriptionId && one.kind === kind)
-    : next
-      ? subscriptions
-          .filter((one) => one.kind === kind)
-          .toSorted((a, b) => a.position - b.position)
-          .find(
-            (one) =>
-              one.status === PROVIDER_KEY_STATUS.VERIFIED ||
-              one.status === PROVIDER_KEY_STATUS.UNVERIFIED,
-          )
-      : undefined;
-}
-
-export function planNameOf(plan: SubscriptionKeySummary | undefined): string | undefined {
-  return plan?.label ?? plan?.email;
-}
-
-export function apiKeyWords(provider: ModelProvider): string {
-  return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
-}
-
-const ANY_API_KEY = "API key";
-
-const PRICED_PAYERS: ReadonlySet<AgentPayer> = new Set([AGENT_PAYER.API_KEY, AGENT_PAYER.APP]);
-
-export const PAYER_MARK = {
-  PLAN: "plan",
-  KEY: "key",
-  MAC: "mac",
-} as const;
-
-export type PayerMark = (typeof PAYER_MARK)[keyof typeof PAYER_MARK];
-
-export interface PayerParts {
-  readonly mark: PayerMark;
-  readonly owned: boolean;
-  readonly words: string;
-  readonly cost: string | undefined;
-  readonly masked: boolean;
-}
-
-function costWords(payer: AgentPayer, costUsd: number | undefined): string | undefined {
-  if (costUsd === undefined) return undefined;
-
-  if (PRICED_PAYERS.has(payer)) return `${formatUsd(costUsd)} so far`;
-
-  if (!planPayer(payer) || costUsd === 0) return undefined;
-
-  return `${formatUsd(costUsd)} at API prices`;
-}
-
-export function agentPayerParts(
-  payer: AgentPayer | undefined,
-  provider: ModelProvider | undefined,
-  costUsd: number | undefined,
-  planName?: string | undefined,
-): PayerParts | undefined {
-  if (payer === undefined) return undefined;
-
-  const plan =
-    payer === AGENT_PAYER.API_KEY
-      ? provider === undefined
-        ? ANY_API_KEY
-        : apiKeyWords(provider)
-      : PAYER_WORDS[payer];
-
-  const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
-
-  const mark = planPayer(payer)
-    ? PAYER_MARK.PLAN
-    : payer === AGENT_PAYER.MAC_SIGN_IN
-      ? PAYER_MARK.MAC
-      : PAYER_MARK.KEY;
-
-  return {
-    mark,
-    owned: payer !== AGENT_PAYER.APP,
-    words: named,
-    cost: costWords(payer, costUsd),
-    masked: named !== plan,
-  };
-}
+} from "../actor-model.js";
 
 export function macOwnerOf(
   startedBy: DescriptionEditor | undefined,
@@ -260,6 +136,7 @@ export function agentActor(
   agent: {
     readonly model: string;
     readonly status?: AgentStatus | undefined;
+    readonly turn?: AgentTurn | undefined;
     readonly face?: ManagerFace | undefined;
   },
   name: string,
@@ -269,7 +146,7 @@ export function agentActor(
     name,
     provider: providerOf(agent.model),
     state:
-      agent.status === undefined
+      agent.status === undefined || turnHeld(agent.turn)
         ? ACTOR_STATE.REST
         : ACTOR_STATE_OF_GLYPH[agentGlyphState(agent.status)],
     ...(agent.face === undefined ? undefined : { face: agent.face }),
@@ -409,7 +286,7 @@ export interface ConnectFailure {
 const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "a Cursor API key",
+  [MODEL_PROVIDER.CURSOR]: "a Grok Build API key",
   [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 
@@ -458,14 +335,6 @@ export function unrunnableModel(
   const model = models.find((each) => each.id === base);
 
   return model === undefined ? undefined : modelConnectFailure(model);
-}
-
-export function paidByOf(
-  payer: AgentPayer | undefined,
-  usage: AgentUsage | undefined,
-  runtime: AgentRuntime | undefined,
-): AgentPayer | undefined {
-  return payer ?? usage?.payer ?? planPayerOf(runtime);
 }
 
 export function noteWhileOffline<Note extends Failure & { readonly cause?: unknown }>(
@@ -564,7 +433,6 @@ export const WORKING_PHASE = {
   STARTING: "starting",
   WORKING: "working",
   STOPPING: "stopping",
-  WAITING: "waiting",
 } as const;
 
 export type WorkingPhase = (typeof WORKING_PHASE)[keyof typeof WORKING_PHASE];
@@ -574,21 +442,10 @@ const WORKING_PHASE_WORDS = {
   [WORKING_PHASE.STARTING]: "Starting…",
   [WORKING_PHASE.WORKING]: "Working…",
   [WORKING_PHASE.STOPPING]: "Stopping…",
-  [WORKING_PHASE.WAITING]: "Waiting for your usage limit to reset…",
 } as const satisfies Record<WorkingPhase, string>;
 
-export function workingLineWords(
-  phase: WorkingPhase,
-  waitsUntil?: number,
-  waitsOnCap = false,
-  now: number = Date.now(),
-): string {
-  if (phase !== WORKING_PHASE.WAITING || waitsUntil === undefined)
-    return WORKING_PHASE_WORDS[phase];
-
-  if (waitsOnCap) return planCapsWaitWords(waitsUntil, now);
-
-  return `Waiting for your usage limit to reset at ${dueText(waitsUntil, now)}`;
+export function workingLineWords(phase: WorkingPhase): string {
+  return WORKING_PHASE_WORDS[phase];
 }
 
 export interface TabTurn {
@@ -596,9 +453,8 @@ export interface TabTurn {
   readonly working: boolean;
   readonly drawsLine: boolean;
   readonly heldForDevice: boolean;
+  readonly usageHold: UsageHold | undefined;
   readonly phase: WorkingPhase;
-  readonly waitsUntil: number | undefined;
-  readonly waitsOnCap: boolean;
   readonly status: AgentStatus;
   readonly failure: AgentFailure | undefined;
 }
@@ -613,6 +469,7 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   const turn = newerTurn(agent.turn, sends.turn);
   const open = turn === undefined ? agentAtWork(agent.status) : turnOpen(turn);
   const held = open && !sends.rewinding && heldForDevice(turn);
+  const usageHold = sends.rewinding ? undefined : usageHoldOf(turn);
 
   const status =
     turn === undefined
@@ -622,11 +479,10 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   return {
     turnId: turn?.id,
     working: open || sends.unanswered || sends.rewinding,
-    drawsLine: (open && !held) || sends.rewinding,
+    drawsLine: (open && !held && usageHold === undefined) || sends.rewinding,
     heldForDevice: held,
+    usageHold,
     phase: workingPhaseOf(turn, open, sends.rewinding),
-    waitsUntil: open ? turn?.waitsUntil : undefined,
-    waitsOnCap: open && turn?.waitsOnCap === true,
     status,
     failure: settledFailure({ status, turn }),
   };
@@ -642,8 +498,6 @@ function workingPhaseOf(
   if (turn === undefined || !open) return WORKING_PHASE.STARTING;
 
   if (turn.stopAsked === true) return WORKING_PHASE.STOPPING;
-
-  if (turn.waitsUntil !== undefined) return WORKING_PHASE.WAITING;
 
   return turn.status === TURN_STATUS.QUEUED ? WORKING_PHASE.STARTING : WORKING_PHASE.WORKING;
 }
@@ -712,9 +566,7 @@ export interface SentLine {
   readonly sentAt: number;
   readonly state: SentLineState;
   readonly rewinds?: string | undefined;
-  readonly rewound?: boolean | undefined;
   readonly comment?: MessageComment | undefined;
-  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 export function transcriptRowKey(message: AgentTranscriptMessage): string {
@@ -807,21 +659,7 @@ export function pullRequestNumberLabel(pullRequest: Pick<AgentPullRequest, "numb
 export function pullRequestStateWord(
   pullRequest: Pick<AgentPullRequest, "state" | "queued">,
 ): string | undefined {
-  const { state } = pullRequest;
-
-  if (state !== PULL_REQUEST_STATE.OPEN) return PULL_REQUEST_STATE_LABEL[state];
-
-  return pullRequest.queued === true ? QUEUED_LABEL : undefined;
-}
-
-export function pullRequestStateLabel(
-  pullRequest: Pick<AgentPullRequest, "state" | "queued">,
-): string {
-  return pullRequestStateWord(pullRequest) ?? PULL_REQUEST_STATE_LABEL[pullRequest.state];
-}
-
-export function pullRequestPillLabel(
-  pullRequest: Pick<AgentPullRequest, "number" | "state">,
-): string {
-  return `Pull request ${pullRequestNumberLabel(pullRequest)}, ${PULL_REQUEST_STATE_LABEL[pullRequest.state].toLowerCase()}`;
+  return pullRequestMarkState(pullRequest) === PULL_REQUEST_STATE.OPEN
+    ? undefined
+    : pullRequestMarkLabel(pullRequest);
 }

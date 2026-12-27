@@ -3,14 +3,7 @@ import { childTaskCounts } from "@repo/features/task-list-model";
 import type { TaskPullRequests, TaskSummary } from "@repo/features/task-wire";
 import { LIST_COLUMN, type ListColumn, TASK_PROPERTY } from "@repo/features/tasks-page-model";
 import { taskKey } from "@repo/features/workspace-key";
-import {
-  type ListRowFold,
-  RELATED_TASK_CELLS,
-  TASK_ROW_CELL,
-  type TaskRowCell,
-  taskRowFit,
-  VirtualTaskRows,
-} from "@repo/ui";
+import type { ListRowFold } from "@repo/ui";
 import { type ReactNode, useMemo, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useFindOpen } from "../find-in-tab.js";
@@ -22,8 +15,15 @@ import type { MenuEntry } from "./action-menu.js";
 import { useFittedColumns } from "./fitted-columns.js";
 import { nestsOf } from "./nested-rows.js";
 import { QUICK_ADD_ORDER, type QuickAdd, QuickAddLines, rowQuickAddLine } from "./quick-add.js";
-import { openedTaskOf, taskRowTab } from "./task-actions.js";
+import { openedTaskOf, type RowTabTasks, taskRowTab } from "./task-actions.js";
 import { OwnTask, openPullRequests, TaskListRow } from "./task-list-row.js";
+import {
+  RELATED_TASK_CELLS,
+  TASK_ROW_CELL,
+  type TaskRowCell,
+  taskRowFit,
+  VirtualTaskRows,
+} from "./task-row.js";
 import { useStandingDoor } from "./task-row-parts.js";
 import { useTasksSelection } from "./tasks-selection.js";
 
@@ -73,6 +73,9 @@ function drawnCells(
   return RELATED_TASK_CELLS.filter((cell) => filled[cell] ?? true);
 }
 
+export type RelatedTasksControl = RowTabTasks &
+  Pick<TasksControl, "workspace" | "typedNames" | "region" | "agents">;
+
 export function RelatedTasks({
   tasks,
   label,
@@ -81,7 +84,7 @@ export function RelatedTasks({
   room,
   onOpenTask,
 }: {
-  tasks: TasksControl;
+  tasks: RelatedTasksControl;
   label: string;
   rows: readonly RelatedTaskRow[];
   adding?: { readonly quick: QuickAdd; readonly label: string } | undefined;

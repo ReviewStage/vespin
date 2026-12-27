@@ -35,13 +35,10 @@ function repositoryTasksNow(
   return offered.sort((one, other) => other.createdAt - one.createdAt);
 }
 
-export type RepositoryMenuAsk = { readonly taskId: string; readonly request: number };
-
-export type RelationMenuAsk = {
+export interface TaskOpenMenu {
   readonly taskId: string;
   readonly kind: TaskRelationKind;
-  readonly request: number;
-};
+}
 
 export function openRepositoryOnGitHub(url: string): void {
   appPlatform().openGitHub(url);
@@ -79,31 +76,40 @@ export function useRepositoryChooser(workspaceId: string | undefined): Repositor
 }
 
 export interface TaskMenus {
-  readonly repositoryMenu: RepositoryMenuAsk | undefined;
-  readonly relationMenu: RelationMenuAsk | undefined;
-  readonly onChangeRepository: (taskId: string) => void;
+  readonly openMenu: TaskOpenMenu | undefined;
+  readonly onCloseMenu: () => void;
   readonly onAddRelation: (taskId: string, kind: TaskRelationKind) => void;
 }
 
 export function useTaskMenus(doors: {
   readonly activeTaskId: string | undefined;
-  readonly select: (taskId: string) => void;
-  readonly showTask: (taskId: string) => void;
+  readonly overviewShown: boolean;
+  readonly showOverview: (taskId: string) => void;
 }): TaskMenus {
-  const [repositoryMenu, setRepositoryMenu] = useState<RepositoryMenuAsk | undefined>(undefined);
-  const [relationMenu, setRelationMenu] = useState<RelationMenuAsk | undefined>(undefined);
-  const { activeTaskId, select, showTask } = doors;
+  const [openMenu, setOpenMenu] = useState<TaskOpenMenu | undefined>(undefined);
+  const [wasShown, setWasShown] = useState(false);
+  const { activeTaskId, overviewShown, showOverview } = doors;
+
+  const shownNow = openMenu !== undefined && overviewShown && openMenu.taskId === activeTaskId;
+
+  if (shownNow && !wasShown) {
+    setWasShown(true);
+  } else if (!shownNow && wasShown) {
+    setWasShown(false);
+
+    if (openMenu !== undefined) setOpenMenu(undefined);
+  }
 
   return {
-    repositoryMenu,
-    relationMenu,
-    onChangeRepository: (taskId) => {
-      if (taskId !== activeTaskId) select(taskId);
-      setRepositoryMenu((held) => ({ taskId, request: (held?.request ?? 0) + 1 }));
+    openMenu,
+    onCloseMenu: () => {
+      setWasShown(false);
+      setOpenMenu(undefined);
     },
     onAddRelation: (taskId, kind) => {
-      showTask(taskId);
-      setRelationMenu((held) => ({ taskId, kind, request: (held?.request ?? 0) + 1 }));
+      showOverview(taskId);
+      setWasShown(false);
+      setOpenMenu({ taskId, kind });
     },
   };
 }

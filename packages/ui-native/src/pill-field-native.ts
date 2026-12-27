@@ -19,6 +19,7 @@ export interface NativePill {
   readonly facePicture?: string | undefined;
   readonly faceRound?: boolean | undefined;
   readonly tint?: ColorValue | undefined;
+  readonly dot?: ColorValue | undefined;
 }
 
 export type NativeRun = { readonly text: string } | { readonly pill: NativePill };
@@ -77,6 +78,7 @@ export interface NativePillFieldDoors {
   rewriteWord(words: string, word: NativeWord | undefined): Promise<void>;
   focus(): Promise<void>;
   blur(): Promise<void>;
+  pastedPictures(paste: number): Promise<readonly string[]>;
 }
 
 interface NativePillFieldProps {
@@ -97,9 +99,7 @@ interface NativePillFieldProps {
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
     | undefined;
   readonly onPastePictures?:
-    | ((
-        event: NativeSyntheticEvent<{ readonly uris: readonly string[]; readonly dropped: number }>,
-      ) => void)
+    | ((event: NativeSyntheticEvent<{ readonly paste: number; readonly pasted: number }>) => void)
     | undefined;
   readonly offer?: string | undefined;
   readonly offerBare?: string | undefined;

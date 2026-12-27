@@ -1,0 +1,76 @@
+:root {
+  --ui-tf-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-tf-text: light-dark(rgba(0, 0, 0, 0.61), rgba(255, 255, 255, 0.62));
+  --ui-tf-muted: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-tf-icon: light-dark(rgba(0, 0, 0, 0.447), rgba(255, 255, 255, 0.5));
+  --ui-tf-faint: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3));
+  --ui-tf-surface: light-dark(#ffffff, #1c1c1e);
+  --ui-tf-wash: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.07));
+  --ui-tf-readonly: light-dark(rgba(0, 0, 0, 0.02), rgba(255, 255, 255, 0.03));
+  --ui-tf-danger: var(--ui-color-danger-text);
+  --ui-tf-danger-edge: color-mix(in srgb, var(--ui-color-danger) 55%, transparent);
+  --ui-tf-danger-edge-focus: light-dark(rgba(229, 72, 77, 0.8), rgba(255, 99, 105, 0.75));
+  --ui-tf-success: var(--ui-color-complete);
+  --ui-tf-focus: var(--ui-color-focus-ring);
+  --ui-tf-shadow:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.14)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-tf-shadow-hover:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.13), rgba(255, 255, 255, 0.2)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.12), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-tf-shadow-focus:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.28), rgba(255, 255, 255, 0.3)),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-tf-shadow-invalid:
+    0 0 0 1px var(--ui-tf-danger-edge),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-tf-shadow-invalid-focus:
+    0 0 0 1px var(--ui-tf-danger-edge-focus),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-tf-shadow-readonly: 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12));
+  --ui-tf-shadow-disabled: 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.12));
+  --ui-tf-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-tf-edge-ease: ease;
+  --ui-tf-edge-duration: 140ms;
+  --ui-tf-tone-duration: 140ms;
+  --ui-tf-nudge-duration: 320ms;
+  --ui-tf-reveal-duration: 260ms;
+  --ui-tf-swap-duration: 280ms;
+  --ui-tf-draw-duration: 320ms;
+  --ui-tf-draw-delay: 60ms;
+  --ui-tf-size: 13px;
+  --ui-tf-leading: 20px;
+  --ui-tf-md-height: 32px;
+  --ui-tf-md-inset: 10px;
+  --ui-tf-md-size: 13px;
+  --ui-tf-md-radius: 7px;
+  --ui-tf-sm-height: 28px;
+  --ui-tf-sm-inset: 8px;
+  --ui-tf-sm-size: 13px;
+  --ui-tf-sm-radius: 6px;
+  --ui-tf-action-radius: 5px;
+  --ui-tf-action-max: 26px;
+  --ui-tf-count-size: 12px;
+  --ui-tf-count-leading: 16px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-tf-md-height: 38px;
+    --ui-tf-md-size: 16px;
+    --ui-tf-sm-height: 34px;
+    --ui-tf-sm-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-tf-edge-duration: 1ms;
+    --ui-tf-nudge-duration: 1ms;
+    --ui-tf-reveal-duration: 1ms;
+    --ui-tf-swap-duration: 1ms;
+    --ui-tf-draw-duration: 1ms;
+  }
+}

@@ -12,7 +12,6 @@ import {
   type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
-  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -75,12 +74,12 @@ export const HARNESS_INFO = {
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.CURSOR].shortName,
     mark: MODEL_PROVIDER.CURSOR,
-    keyName: "Cursor",
-    keyNoun: "a Cursor key",
+    keyName: "Grok Build",
+    keyNoun: "a Grok Build key",
     keyUrl: "https://cursor.com/dashboard/api",
-    keySite: "Cursor's dashboard",
+    keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
-    keyLoss: "Cursor agents won't start without a Cursor API key.",
+    keyLoss: "Grok Build agents won't start without a Grok Build API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName,
@@ -129,6 +128,7 @@ export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
+  ADDING: "Adding",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
@@ -148,7 +148,6 @@ export const CREDENTIAL_WORDS = {
   CAPPED_WORDS: "Agents move on to your next plan once its 5-hour or weekly usage reaches this.",
   NO_CAP_WORDS:
     "No cap. Agents use this plan up to its usage limit, including any usage credits you've turned on.",
-  STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
   SAVE: "Save",
   SAVING: "Saving",
   STOPS_AT: "Stops at",
@@ -174,10 +173,14 @@ export const CREDENTIAL_WORDS = {
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
+  RUN_THEN_PASTE: "Run in a terminal, then paste the token",
+  TOKEN: "Token",
+  KEY: "Key",
+  ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
   BASE_URL: "Custom base URL",
+  BASE_URL_OPTIONAL: "Custom base URL (optional)",
   ENDPOINT_BASE_URL: "Base URL",
-  ENTER_BASE_URL: "Enter your endpoint's base URL",
   BASE_URL_EXAMPLE: "https://gateway.example.com",
   BASE_URL_INVALID: "Enter an http or https address.",
   SETUP_TOKEN_COMMAND: "claude setup-token",
@@ -195,6 +198,7 @@ export const CREDENTIAL_WORDS = {
   GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
+  CURSOR_FREE_PLAN: "Paid Grok Build plan required",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
@@ -331,17 +335,6 @@ function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
 }
 
-export function stopAtTyped(typed: string): number | undefined {
-  const trimmed = typed.trim().replace(/%$/u, "").trim();
-
-  if (!/^\d+$/u.test(trimmed)) return undefined;
-  const percent = Number(trimmed);
-
-  return percent >= PLAN_STOP_AT.MIN_PERCENT && percent <= PLAN_STOP_AT.MAX_PERCENT
-    ? percent
-    : undefined;
-}
-
 export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
   if (plan.stopAtPercent === undefined) return undefined;
   const at = stopAtLabel(plan.stopAtPercent);
@@ -378,6 +371,15 @@ export function planProblemWords(
   return planDownWords(provider, plan);
 }
 
+export function apiKeyDetail(
+  key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
+): string | undefined {
+  return (
+    key.baseUrl ??
+    (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
+  );
+}
+
 export function keyLineWords(
   provider: CredentialProvider,
   key: ProviderKeySummary,
@@ -388,9 +390,7 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
-      if (key.baseUrl !== undefined) return key.baseUrl;
-
-      return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
+      return apiKeyDetail(key);
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
@@ -398,8 +398,10 @@ export function keyLineWords(
         ? `Out of credit at ${name}.`
         : `${limitWords(key, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
-      return provider === PROVIDER_KEY_PROVIDER.GOOGLE
-        ? CREDENTIAL_WORDS.GEMINI_FREE_TIER
+      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return CREDENTIAL_WORDS.GEMINI_FREE_TIER;
+
+      return provider === PROVIDER_KEY_PROVIDER.CURSOR
+        ? CREDENTIAL_WORDS.CURSOR_FREE_PLAN
         : `Out of credit at ${name}.`;
     case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return `Out of credit at ${name}.`;
@@ -479,13 +481,19 @@ export function pastedKeyRejectionWords(
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
+export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
+
 export const CHATGPT_DEVICE_WORDS = {
-  TURN_ON: "In ChatGPT Settings → Security, turn on device code authorization for Codex",
+  NOT_WORKING: "Not working?",
+  SETTINGS_SECURITY: "ChatGPT Settings → Security",
+  TURN_ON_BEFORE: "Turn on device code authorization for Codex in ",
+  TURN_ON_AFTER: ".",
   TURN_ON_HINT:
-    "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI",
+    "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI.",
   CODE: "Code",
-  ENTER_CODE:
-    "Sign in with your Codex account, select your workspace if prompted, and enter the code:",
+  ENTER_CODE_ON: "Enter it on ",
+  SIGN_IN_PAGE: "OpenAI's sign-in page",
+  CHOOSE_WORKSPACE: "If OpenAI asks for a workspace, select yours.",
   VERIFICATION_PAGE: "Open the verification page",
   WAITING: "Waiting for Codex",
   GETTING_CODE: "Getting a code",

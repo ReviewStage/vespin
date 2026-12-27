@@ -7,8 +7,7 @@ import {
   roundOfAgent,
   roundsDueBy,
 } from "@repo/database/models/chief-of-staff-rounds";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isMorningRoundAt, ROUNDS_MODE, roundsDayOf } from "@repo/features/chief-of-staff-rounds";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
@@ -19,11 +18,7 @@ import {
   type DueCheckHandler,
   type DueCheckServices,
 } from "../due-checks/due-check-handler.js";
-import {
-  CHECK_IN_IDLE_AFTER,
-  CHECK_IN_LEARNING_LINES,
-  CHECK_IN_RANK_LINE,
-} from "./chief-of-staff-check-in.js";
+import { CHECK_IN_IDLE_AFTER, CHECK_IN_LEARNING_LINES } from "./chief-of-staff-check-in.js";
 import {
   bookedAfter,
   isServingChief,
@@ -36,9 +31,11 @@ import { steerAgent } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 
 const ROUND_LINES = [
-  `It's your round. Look across the member's tasks, agents, open PRs and Inbox (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`, \`${AGENT_TOOL.LIST_OPEN_ASKS}\`) against what they've said they want.`,
+  `It's your round. Look across the member's tasks, agents, open PRs and Inbox (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`, \`${AGENT_TOOL.LIST_OPEN_ASKS}\`), plus upcoming dates, deadlines, and replies they're waiting on, against what they've said they want.`,
   "Do the next useful thing yourself (nudge a stuck agent, relay a decision, start work that's now unblocked) or offer it as one short ask.",
+  "Hold back while your last proactive offer is still unanswered; don't stack proactive messages.",
   "Don't repeat what's already in their Inbox and don't send play-by-play. Message them only for a plan, finished usable work, or something that went wrong.",
+  "Whenever you message them, state what prompted it with a direct link.",
   "If nothing is worth their time, send nothing and end.",
 ] as const;
 
@@ -47,7 +44,6 @@ export const ROUND_PROMPT = {
   MORNING: [
     "It's your morning round, the first of the member's day.",
     ...ROUND_LINES,
-    CHECK_IN_RANK_LINE,
     ...CHECK_IN_LEARNING_LINES,
   ].join("\n"),
 } as const;
@@ -74,10 +70,7 @@ const steeredRound: RoundSteer = (userId, chief, line) =>
         {
           text: line.text,
           clientKey: line.clientKey,
-          sender: { kind: MESSAGE_SENDER.APP },
-          metadata: APP_LINE_METADATA,
-          serverWords: "",
-          mentionWords: "",
+          ...APP_LINE,
         },
       );
     }),

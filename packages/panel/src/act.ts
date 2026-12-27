@@ -16,7 +16,7 @@ import {
   portActUse,
 } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import type { ActionResult } from "@repo/wire";
 import { actPort } from "./app-bridge.js";
 import { inviteFromDemo } from "./demo-invite.js";
 import {
@@ -152,6 +152,19 @@ export function isDemoRefusal(cause: unknown): boolean {
   return cause instanceof DemoRefusal;
 }
 
+export function toastFailure({
+  words,
+  ...failure
+}: ShownFailure & {
+  readonly words: string;
+}): void {
+  showToast({
+    words,
+    tone: STATUS_TONE.DANGER,
+    failure,
+  });
+}
+
 export function toastActFailure(failure: ShownFailure): void {
   if (isDemoRefusal(failure.cause)) {
     inviteFromDemo();
@@ -159,11 +172,7 @@ export function toastActFailure(failure: ShownFailure): void {
     return;
   }
 
-  showToast({
-    words: actFailureWords(failure.cause),
-    tone: STATUS_TONE.DANGER,
-    failure,
-  });
+  toastFailure({ ...failure, words: actFailureWords(failure.cause) });
 }
 
 export function pressAct<Kind extends PortActKind>(
@@ -183,14 +192,6 @@ export function pressAct<Kind extends PortActKind>(
 }
 
 export type ActedResult = ActionResult & { readonly cause?: unknown };
-
-export async function askActResult(asked: Promise<ActionResult>): Promise<ActedResult> {
-  try {
-    return await asked;
-  } catch (error) {
-    return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(error), cause: error };
-  }
-}
 
 export type NotKept = { readonly kept: false; readonly cause: unknown };
 

@@ -8,7 +8,6 @@ import { type PinnedAgent, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-age
 import { TERM } from "@repo/features/words";
 import { DropSlot, GroupHeader } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { m } from "motion/react";
 import { useContext } from "react";
 import { usePhoneRoom } from "../stage-room.js";
@@ -75,19 +74,17 @@ export function PinnedSection({
     placePins(pinPositionsForMove(pinned, from, to, placeOf), tasks);
 
   const rows = (drawn: readonly ListedAgent[], movable: boolean) => (
-    <ReplayMask>
-      <AgentRun
-        tops={drawn}
-        tasks={tasks}
-        shown={shown}
-        runs={runs}
-        drops={movable && onDropOut !== undefined}
-        onMove={movable ? move : undefined}
-        onDropOut={onDropOut}
-        onCarried={onCarried}
-        folded={!movable}
-      />
-    </ReplayMask>
+    <AgentRun
+      tops={drawn}
+      tasks={tasks}
+      shown={shown}
+      runs={runs}
+      drops={movable && onDropOut !== undefined}
+      onMove={movable ? move : undefined}
+      onDropOut={onDropOut}
+      onCarried={onCarried}
+      folded={!movable}
+    />
   );
 
   return (

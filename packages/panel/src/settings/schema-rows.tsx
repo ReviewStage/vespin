@@ -83,7 +83,6 @@ function SchemaToggleRow({
     <SwitchRow
       {...(isAppSettingId(id) ? { anchor: id } : undefined)}
       label={label}
-      labelReplayUnmasked
       mark={mark}
       leading={leading}
       detail={detail}
@@ -120,7 +119,6 @@ function SchemaChoiceSwitchRow({
     <SwitchRow
       {...(isAppSettingId(id) ? { anchor: id } : undefined)}
       label={label}
-      labelReplayUnmasked
       detail={detail}
       checked={value !== turns.off}
       write={write}
@@ -198,7 +196,6 @@ function SchemaChoiceRow({
   return (
     <SelectRow
       label={label}
-      labelReplayUnmasked
       detail={detail}
       value={shown}
       options={listed}
