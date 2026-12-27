@@ -32,10 +32,12 @@ import {
   ActionRow,
   ConfirmAsk,
   EmptyState,
+  FORM_SPACING,
   GLYPH,
   ListSection,
   LoadingRow,
   NoteRow,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -145,62 +147,63 @@ function ProviderSections({
 
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (
-        <NoteRow
-          key={plan.id}
-          harness={provider}
-          words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
-          line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
-          remove={
-            plan.sending === true
-              ? undefined
-              : {
-                  label: CREDENTIAL_WORDS.DISCONNECT,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      kind: HARNESS_PLAN[provider].plan,
-                      subscriptionId: plan.id,
-                      ...PLAN_DISCONNECT_WORDS[provider],
-                    }),
-                }
-          }
-        />
+        <ListSection key={plan.id}>
+          <NoteRow
+            ground={ROW_GROUND.SYSTEM}
+            harness={provider}
+            words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
+            line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
+            remove={
+              plan.sending === true
+                ? undefined
+                : {
+                    label: CREDENTIAL_WORDS.DISCONNECT,
+                    onPress: () =>
+                      onRemove({
+                        provider,
+                        kind: HARNESS_PLAN[provider].plan,
+                        subscriptionId: plan.id,
+                        ...PLAN_DISCONNECT_WORDS[provider],
+                      }),
+                  }
+            }
+          />
+        </ListSection>
       ))
     : [];
 
   const keyRows = keysOf(answer, provider).map((key) => (
-    <NoteRow
-      key={key.id}
-      harness={provider}
-      words={key.label ?? apiKeyName(key)}
-      line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
-      remove={
-        key.sending === true
-          ? undefined
-          : {
-              label: CREDENTIAL_WORDS.DELETE_KEY,
-              onPress: () =>
-                onRemove({
-                  provider,
-                  ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-                  ...keyRemovalWords(provider),
-                }),
-            }
-      }
-    />
+    <ListSection key={key.id}>
+      <NoteRow
+        ground={ROW_GROUND.SYSTEM}
+        harness={provider}
+        words={key.label ?? apiKeyName(key)}
+        line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
+        remove={
+          key.sending === true
+            ? undefined
+            : {
+                label: CREDENTIAL_WORDS.DELETE_KEY,
+                onPress: () =>
+                  onRemove({
+                    provider,
+                    ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
+                    ...keyRemovalWords(provider),
+                  }),
+              }
+        }
+      />
+    </ListSection>
   ));
 
   return (
     <>
-      {planRows.length + keyRows.length === 0 ? null : (
-        <ListSection>
-          {planRows}
-          {keyRows}
-        </ListSection>
-      )}
+      {planRows}
+      {keyRows}
       <ListSection>
         {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
           <ActionRow
+            ground={ROW_GROUND.SYSTEM}
             label={WORDS.ADD_CLAUDE_PLAN}
             symbol={GLYPH.ADD}
             onPress={() => paste(PASTE_KIND.TOKEN)}
@@ -208,12 +211,14 @@ function ProviderSections({
         ) : null}
         {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
           <ActionRow
+            ground={ROW_GROUND.SYSTEM}
             label={WORDS.ADD_CODEX_PLAN}
             symbol={GLYPH.ADD}
             onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
           />
         ) : null}
         <ActionRow
+          ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.ADD_API_KEY}
           symbol={GLYPH.ADD}
           onPress={() => paste(PASTE_KIND.KEY)}
@@ -342,7 +347,7 @@ export function ProviderScreen() {
         }}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
+        <SettingsForm spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) => (
               <ProviderSections provider={provider} answer={answer} onRemove={removal.remove} />

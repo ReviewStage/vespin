@@ -705,7 +705,19 @@ export function ScriptRow({
   );
 }
 
+export const ROW_GROUND = {
+  RAISED: "raised",
+  SYSTEM: "system",
+} as const;
+
+export type RowGround = (typeof ROW_GROUND)[keyof typeof ROW_GROUND];
+
+function rowGround(ground: RowGround, colors: BrandColors) {
+  return ground === ROW_GROUND.SYSTEM ? [] : [listRowBackground(colors.RAISED)];
+}
+
 type ActionRowProps = {
+  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly destructive?: boolean | undefined;
@@ -724,13 +736,14 @@ export function ActionRow({
   heard = label,
   detail,
   centered = false,
+  ground = ROW_GROUND.RAISED,
   onPress,
 }: ActionRowProps) {
   const colors = useColors();
   const role = destructive ? "destructive" : "default";
 
   const modifiers = [
-    listRowBackground(colors.RAISED),
+    ...rowGround(ground, colors),
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
@@ -1235,6 +1248,7 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
 type NoteRowProps = {
+  readonly ground?: RowGround | undefined;
   readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
   readonly harness?: ModelProvider | undefined;
@@ -1258,6 +1272,7 @@ export function NoteRow({
   onPress,
   edit,
   remove,
+  ground = ROW_GROUND.RAISED,
 }: NoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
@@ -1321,7 +1336,7 @@ export function NoteRow({
     pressed === undefined ? content : <SwiftUIButton onPress={pressed}>{content}</SwiftUIButton>;
 
   const placed = [
-    listRowBackground(colors.RAISED),
+    ...rowGround(ground, colors),
     accessibilityElement("combine"),
     accessibilityLabel(words),
     accessibilityValue([detail, line].filter((part) => part !== undefined).join(", ")),
