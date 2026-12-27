@@ -98,8 +98,10 @@ function DefaultMachineSection({
 function MachinesPage({ accountId }: { readonly accountId: string }) {
   const acts = useHostActs();
   const router = useRouter();
+
   const { listed, settled, hostsStanding, machinesStanding, runsCommands } =
     useYourMachines(accountId);
+
   const settingsFailed = machinesStanding === HELD_STANDING.NEVER_FAILED;
 
   const retryHosts = () =>
