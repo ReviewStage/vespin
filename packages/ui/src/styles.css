@@ -17,6 +17,7 @@
 @import "./components/breadcrumbs/breadcrumbs.css";
 @import "./components/button/button.css";
 @import "./components/copy-button/copy-button.css";
+@import "./components/kbd/kbd.css";
 @import "./components/calendar/calendar.css";
 @import "./components/date-picker/date-picker.css";
 @import "./components/call/call-controls.css";
@@ -59,6 +60,7 @@
 @import "./marks/product-mark.css";
 @import "./marks/provider-mark.css";
 @import "./components/saved-tick/saved-tick.css";
+@import "./components/pagination/pagination.css";
 @import "./components/pdf-pages/pdf-pages.css";
 @import "./components/upload-cover/upload-cover.css";
 @import "./components/audio-player/audio-player.css";

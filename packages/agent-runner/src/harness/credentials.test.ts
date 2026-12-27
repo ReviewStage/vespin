@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withheldExcept } from "./launch.js";
+import { withheldExcept } from "./credentials.js";
 
 describe("withheldExcept", () => {
   it("names every provider credential but the ones kept, and never the bearer", () => {
