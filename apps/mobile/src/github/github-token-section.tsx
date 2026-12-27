@@ -136,7 +136,6 @@ export function GitHubTokenDisconnectAsk({
         void write(() => acts[ACT_KIND.GITHUB_TOKEN_REMOVE](), {
           refused: (answer) => ("failure" in answer ? GITHUB_TOKEN_WORDS.REMOVE_FAILED : undefined),
           unanswered: GITHUB_TOKEN_WORDS.REMOVE_FAILED,
-          retry: true,
         });
       }}
     />
