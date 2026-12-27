@@ -12,7 +12,7 @@ import { SANDBOX_GIT_CREDENTIAL, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
@@ -77,7 +77,6 @@ function namesMemberToken(written: string): boolean {
 
 it.effect("a member's own GitHub token reaches no file, command or environment of a sandbox", () =>
   Effect.gen(function* () {
-    vi.stubEnv("BETTER_AUTH_SECRET", "fixture-session-secret-of-the-member-token-test");
     const sandboxes = memorySandbox();
     const service = { ...sandboxes.service, gitCredential: SANDBOX_GIT_CREDENTIAL.HEADER_FILE };
 
@@ -173,9 +172,5 @@ it.effect("a member's own GitHub token reaches no file, command or environment o
     expect(written).toContain(`${ORIGIN}/api/sandbox/git-proxy/${OWN}.git`);
     expect(written).toContain(`${ORIGIN}/api/sandbox/git-proxy/${HELD}.git`);
     expect(namesMemberToken(written)).toBe(false);
-  }).pipe(
-    Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
-    Effect.provide(SERVICES),
-    Effect.provide(getTestDB()),
-  ),
+  }).pipe(Effect.provide(SERVICES), Effect.provide(getTestDB())),
 );
