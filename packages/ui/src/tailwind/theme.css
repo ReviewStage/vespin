@@ -532,10 +532,6 @@
   --spacing-banner-mark-row: var(--ui-type-label-leading);
   --spacing-banner-words-gap: var(--ui-space-2);
   --spacing-banner-row-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2);
-  --spacing-pagination-gap: var(--ui-space-4);
-  --spacing-pagination-steps-gap: var(--ui-space-16);
-  --spacing-pagination-item: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-6));
-  --spacing-pagination-item-inset: var(--ui-space-8);
 
   --color-complete: var(--ui-color-complete);
   --color-working: var(--ui-color-working);
