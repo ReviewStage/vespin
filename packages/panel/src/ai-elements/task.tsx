@@ -1,11 +1,4 @@
-import {
-  cn,
-  DISCLOSURE_TURN,
-  DisclosureChevron,
-  GlyphSlot,
-  OneLine,
-  useDisclosurePreviewShown,
-} from "@repo/ui";
+import { cn, DISCLOSURE_TURN, DisclosureChevron, GlyphSlot, OneLine } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ComponentProps, ReactNode } from "react";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
@@ -32,18 +25,16 @@ export interface TaskTriggerProps {
 }
 
 export function TaskTrigger({ icon, title, preview, status }: TaskTriggerProps): ReactNode {
-  const shown = useDisclosurePreviewShown(true) ? preview : undefined;
-
   return (
     <ToolSummary>
       <GlyphSlot>{icon}</GlyphSlot>
       <span className="flex min-w-0 flex-1 items-center gap-tight-gap">
         <span className="flex-none text-foreground">
-          {shown === undefined ? title.replace(/:$/u, "") : `${title} `}
+          {preview === undefined ? title.replace(/:$/u, "") : `${title} `}
         </span>
-        {shown === undefined ? null : (
+        {preview === undefined ? null : (
           <OneLine className="min-w-0">
-            <ReplayPrivate>{shown}</ReplayPrivate>
+            <ReplayPrivate>{preview}</ReplayPrivate>
           </OneLine>
         )}
         <DisclosureChevron turn={DISCLOSURE_TURN.DOWN} />
