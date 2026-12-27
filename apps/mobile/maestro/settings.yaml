@@ -13,8 +13,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Dean Stratakos"
@@ -87,8 +85,11 @@ env:
 - tapOn:
     id: "settings-notifications"
 - waitForAnimationToEnd
-- assertVisible: "Notifications, On"
-- assertVisible: "Open iOS notification settings"
+- assertVisible:
+    id: "notifications-ios-settings"
+    text: "Notifications.*"
+- assertVisible: "On"
+- assertNotVisible: "Open iOS notification settings"
 - takeScreenshot: settings-notifications
 - tapOn: "Always"
 - waitForAnimationToEnd
@@ -168,8 +169,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - tapOn:
@@ -221,8 +220,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
@@ -254,7 +251,20 @@ env:
     id: "settings-git"
 - waitForAnimationToEnd
 - assertVisible: "Commit author"
+- assertVisible: "Wake agents on GitHub activity"
+- assertVisible: "Merges and closes"
 - takeScreenshot: settings-git
+- tapOn:
+    id: "github-wake-comment"
+    point: "84%, 50%"
+- assertVisible:
+    id: "github-wake-comment"
+    checked: false
+- assertVisible:
+    id: "github-wake-review"
+    checked: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-git-wake-off
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -309,3 +319,15 @@ env:
 - assertNotVisible:
     id: "settings-about"
 - takeScreenshot: settings-search-feedback
+- eraseText
+- inputText: "notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "notifications-ios-settings"
+- extendedWaitUntil:
+    visible: "Accessibility"
+    timeout: 10000
+- takeScreenshot: settings-notifications-ios

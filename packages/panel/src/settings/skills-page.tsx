@@ -1,12 +1,10 @@
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import {
-  INSTALLED_SKILL_SCOPE,
-  type InstalledSkillScope,
-} from "@repo/features/installed-skill-wire";
+import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
 import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SkillForm } from "@repo/features/skill-form";
+import { startingScope } from "@repo/features/skill-form-model";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
@@ -255,7 +253,7 @@ function ShownSkills({
   const [opening, setOpening] = useState(0);
 
   const [addingFor, setAddingFor] = useState<SkillFormSubject>({
-    scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+    scope: startingScope(workspace),
   });
 
   const added = useDrawnThroughExit(adding);
@@ -300,9 +298,6 @@ function ShownSkills({
       )
     );
 
-  const first =
-    workspace.personal === true ? INSTALLED_SKILL_SCOPE.PERSONAL : INSTALLED_SKILL_SCOPE.WORKSPACE;
-
   return (
     <>
       <SettingsPageAction>
@@ -310,7 +305,7 @@ function ShownSkills({
           variant={BUTTON_VARIANT.PRIMARY}
           icon={<PlusIcon />}
           onClick={() => {
-            setAddingFor({ scope: first });
+            setAddingFor({ scope: startingScope(workspace) });
             setOpening((was) => was + 1);
             setAdding(true);
           }}

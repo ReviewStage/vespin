@@ -238,6 +238,7 @@ import {
   Message,
   MessageBeside,
   MessageContent,
+  MessageToolbar,
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
@@ -1608,14 +1609,14 @@ function TurnFoot({ workedFor, copy }: { workedFor: ReactNode; copy: ReactNode }
   if (workedFor === null && copy === null) return null;
 
   return (
-    <div className="agent-turn-foot mt-tight-gap" data-turn-foot="">
+    <MessageToolbar className="agent-turn-foot" data-turn-foot="">
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
         inset={MESSAGE_LINE_INSET.FLUSH}
         sender={<span className="flex min-w-0 flex-wrap items-center">{workedFor}</span>}
         actions={copy}
       />
-    </div>
+    </MessageToolbar>
   );
 }
 

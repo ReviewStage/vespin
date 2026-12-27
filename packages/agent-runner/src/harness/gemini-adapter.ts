@@ -32,6 +32,7 @@ import {
 } from "../acp.js";
 import { withFiledAnswers } from "../agy-answers.js";
 import { writeAgyContext } from "../agy-context.js";
+import { keepAgyChanges, linkAgyHome } from "../agy-home.js";
 import { agyInstallScript } from "../agy-install.js";
 import {
   type AgyToolPlan,
@@ -90,14 +91,14 @@ const AGY_ERROR = /^\n⚠ [^\n]+\n?$/u;
 
 const AGY_LOG_FILE = `${AGY_FOLDER.IN_HOME}/vespin-acp.log`;
 
-function agyArgs(home: string): readonly string[] {
+function agyArgs(home: string, credentialHome: string): readonly string[] {
   return [
     "acp",
     "--disable-telemetry",
     "--log-file",
     join(home, AGY_LOG_FILE),
     "--gemini-dir",
-    join(home, AGY_FOLDER.GEMINI),
+    join(credentialHome, AGY_FOLDER.GEMINI),
   ];
 }
 
@@ -399,6 +400,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   plan: AgyToolPlan,
 ) {
   const { config, env, bearer } = context;
+  const credentialHome = env[RUNNER_ENV.CREDENTIAL_HOME] ?? home;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const executable =
@@ -410,7 +412,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
 
   if (login.kind === GEMINI_LOGIN.MACHINE) {
     yield* Effect.try({
-      try: () => copyMachineSignIn(machineHome, home),
+      try: () => copyMachineSignIn(machineHome, credentialHome),
       catch: (cause) =>
         new AcpFailed({
           detail: `this machine's agy sign-in could not be copied: ${detailOf(cause)}`,
@@ -420,7 +422,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
 
   if (login.kind === GEMINI_LOGIN.PLAN) {
     yield* Effect.try({
-      try: () => writePlanSignIn(env, home),
+      try: () => writePlanSignIn(env, credentialHome),
       catch: (cause) =>
         new AcpFailed({
           detail: `agy's plan sign-in could not be written: ${detailOf(cause)}`,
@@ -433,6 +435,35 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     catch: (cause) =>
       new AcpFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
   });
+
+  yield* Effect.try({
+    try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
+    catch: (cause) =>
+      new AcpFailed({
+        detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
+      }),
+  });
+
+  if (credentialHome !== home) {
+    yield* Effect.try({
+      try: () => linkAgyHome(home, credentialHome),
+      catch: (cause) =>
+        new AcpFailed({ detail: `agy's folder could not be linked: ${detailOf(cause)}` }),
+    });
+  }
+
+  const changesKept =
+    credentialHome === home
+      ? Effect.void
+      : Effect.try(() => keepAgyChanges(home, credentialHome)).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(
+              `agent-runner: agy's changed files were not kept: ${detailOf(failure.cause)}`,
+            ),
+          ),
+        );
+
+  yield* Effect.addFinalizer(() => changesKept);
 
   const bashEnv = yield* Effect.try({
     try: writeBashEnv,
@@ -453,28 +484,20 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   });
 
   yield* Effect.try({
-    try: () => writeAgyMcpConfig(home, plan, AGY_RELAY, { bearer, listed }),
+    try: () => writeAgyMcpConfig(credentialHome, plan, AGY_RELAY, { bearer, listed }),
     catch: (cause) =>
       new AcpFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
   });
 
   yield* Effect.addFinalizer(() =>
-    Effect.try(() => clearAgyRelayAccess(home, { listed })).pipe(Effect.ignore),
+    Effect.try(() => clearAgyRelayAccess(credentialHome, { listed })).pipe(Effect.ignore),
   );
-
-  yield* Effect.try({
-    try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
-    catch: (cause) =>
-      new AcpFailed({
-        detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
-      }),
-  });
 
   return {
     name: "agy",
     command: {
       executable,
-      args: agyArgs(home),
+      args: agyArgs(home, credentialHome),
       cwd: config.cwd,
       env: agyEnvironment(env, login, bashEnv),
     },
@@ -491,15 +514,18 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
       login.kind === GEMINI_LOGIN.PLAN
         ? Effect.andThen(sayModels(context, session), applyModel(session, chosen))
         : applyModel(session, chosen),
-    rewriteUpdate: (update) => withFiledAnswers(home, update),
+    rewriteUpdate: (update) => withFiledAnswers(credentialHome, update),
     refusedSteer: ({ code, detail }) => code === JSON_RPC_INTERNAL && STEER_REFUSED.test(detail),
     errorSaid: agyErrorOf,
     afterPrompt: (failed) =>
-      login.kind === GEMINI_LOGIN.PLAN
-        ? sayQuota(context, executable, usageEnvironment(env, home), failed).pipe(
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          )
-        : Effect.void,
+      Effect.andThen(
+        changesKept,
+        login.kind === GEMINI_LOGIN.PLAN
+          ? sayQuota(context, executable, usageEnvironment(env, credentialHome), failed).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            )
+          : Effect.void,
+      ),
     sessionMessage: ({ id, made }, { model, effort }) => ({
       type: GEMINI_EVENT.SESSION,
       sessionId: id,

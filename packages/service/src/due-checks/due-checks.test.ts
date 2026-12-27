@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { Clock, Duration, Effect, Layer } from "effect";
+import { sql } from "drizzle-orm";
+import { Clock, Duration, Effect, Layer, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import {
   DUE_CHECK_ACTED,
@@ -170,6 +172,82 @@ it.layer(getTestDB())("a due check", (it) => {
         yield* TestClock.adjust(Duration.seconds(1));
         assert.equal(caught, 1);
         assert.deepEqual(rows.acted, [id]);
+      }),
+    ),
+  );
+
+  it.effect("whose query names a dropped column runs once, then waits for the catch-up", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const live = handlerOver(rows);
+        let runs = 0;
+
+        const ran = yield* Queue.unbounded<void>();
+
+        const stale: DueCheckHandler = {
+          ...live,
+          handle: () => {
+            runs += 1;
+
+            return Database.use((db) => db.execute(sql`select dropped_column from agent`)).pipe(
+              Effect.as(DUE_CHECK_ACTED),
+              Effect.ensuring(Queue.offer(ran, undefined)),
+            );
+          },
+        };
+
+        const id = yield* Effect.gen(function* () {
+          const armed = yield* armedAfter(rows, Duration.minutes(1));
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* Queue.take(ran);
+
+          for (let minute = 0; minute < 5; minute += 1) {
+            yield* TestClock.adjust(Duration.minutes(1));
+          }
+
+          return armed;
+        }).pipe(Effect.provideService(DueCheckRegistry, { [TEST_KIND]: stale }));
+
+        assert.equal(runs, 1);
+
+        const caught = yield* republishOverdueDueChecks(
+          yield* Clock.currentTimeMillis,
+          Duration.toMillis(Duration.minutes(2)),
+          10,
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.equal(caught, 1);
+        assert.deepEqual(rows.acted, [id]);
+      }),
+    ),
+  );
+
+  it.effect("that fails for any other reason is delivered again a minute later", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const live = handlerOver(rows);
+        let runs = 0;
+
+        yield* Effect.gen(function* () {
+          const id = yield* armedAfter(rows, Duration.minutes(1));
+          yield* TestClock.adjust(Duration.minutes(1));
+          assert.deepEqual(rows.acted, []);
+
+          yield* TestClock.adjust(Duration.minutes(1));
+          assert.deepEqual(rows.acted, [id]);
+        }).pipe(
+          Effect.provideService(DueCheckRegistry, {
+            [TEST_KIND]: {
+              ...live,
+              handle: (id, dueAt) => {
+                runs += 1;
+
+                return runs === 1 ? Effect.fail("unreachable") : live.handle(id, dueAt);
+              },
+            },
+          }),
+        );
       }),
     ),
   );
