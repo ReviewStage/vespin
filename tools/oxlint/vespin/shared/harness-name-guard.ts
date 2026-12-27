@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { RUNNER_HARNESS } from "../../../../packages/wire/src/runner-harness.ts";
 import { readPluginFile } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
@@ -9,9 +10,9 @@ const HARNESS_SETS: ReadonlySet<string> = new Set([
   "SENT_TURN_HARNESS",
 ]);
 
-const HARNESS_KEYS: ReadonlySet<string> = new Set(["CLAUDE_CODE", "CODEX", "CURSOR", "GEMINI"]);
+const HARNESS_KEYS: ReadonlySet<string> = new Set(Object.keys(RUNNER_HARNESS));
 
-const HARNESS_VALUES: ReadonlySet<string> = new Set(["claude_code", "codex", "cursor", "gemini"]);
+const HARNESS_VALUES: ReadonlySet<string> = new Set(Object.values(RUNNER_HARNESS));
 
 const HOLDS_HARNESS = /(?:harness|runtime)$/iu;
 

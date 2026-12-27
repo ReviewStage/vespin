@@ -3,6 +3,7 @@ import path from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
+import { RUNNER_HARNESS } from "../../../../packages/wire/src/runner-harness.ts";
 import { REPOSITORY_ROOT } from "../shared/repository-path.ts";
 import { noHarnessNameRule } from "./no-harness-name.ts";
 
@@ -32,6 +33,14 @@ tester.run("no-harness-name", noHarnessNameRule, {
     { code: BRANCH, filename: at("packages/service/src/testing/example.ts") },
   ],
   invalid: [
+    ...Object.entries(RUNNER_HARNESS).map(([key, value]) => ({
+      code: `const one = harness === RUNNER_HARNESS.${key};\nconst same = harness === "${value}";`,
+      filename: SERVICE_FILE,
+      errors: [
+        { messageId: "harnessName", data: { name: `RUNNER_HARNESS.${key}` } },
+        { messageId: "harnessName", data: { name: value } },
+      ],
+    })),
     {
       code: BRANCH,
       filename: SERVICE_FILE,
