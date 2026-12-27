@@ -96,6 +96,7 @@ export function useChatRowActions({
   return {
     bar: null,
     contextMenu: undefined,
+    forwards: false,
     held: false,
     menu: actions.menu,
     editor: <ChatRowEditor message={message} answer={answer} edit={edit} />,
