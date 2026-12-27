@@ -1825,7 +1825,9 @@ it.effect(
 
       yield* Effect.scoped(
         Effect.map(openLocalDatabase(stateRoot, "user-dana"), (database) =>
-          database.exec("UPDATE meta SET value = 'older shapes' WHERE key = 'schemaHash';"),
+          database.exec(
+            "UPDATE meta SET value = 'older shapes' WHERE key = 'schemaHash:inboxItem';",
+          ),
         ),
       );
 
