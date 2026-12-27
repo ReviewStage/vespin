@@ -30,7 +30,7 @@ import {
   type StartTitlePiece,
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
-import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
+import { MANAGER_CHAT_INTENT } from "./manager-chat-live.js";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
@@ -344,18 +344,11 @@ function threadsByMessage(
 }
 
 const THREAD_LANE = {
-  CALL: "call",
   LOOK: "look",
   QUIET: "quiet",
 } as const;
 
 type ThreadLane = (typeof THREAD_LANE)[keyof typeof THREAD_LANE];
-
-const LOOK_INTENTS: ReadonlySet<ManagerChatIntent> = new Set([
-  MANAGER_CHAT_INTENT.ANSWER,
-  MANAGER_CHAT_INTENT.RESULT,
-  MANAGER_CHAT_INTENT.ALERT,
-]);
 
 function threadMessagesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
   return [thread.root, ...thread.askedEarlier, ...thread.replies];
@@ -384,12 +377,6 @@ function quietMessage(message: ManagerThreadMessage): boolean {
   return message.intent === MANAGER_CHAT_INTENT.QUIET;
 }
 
-function lookMessage(message: ManagerThreadMessage): boolean {
-  const { intent } = message;
-
-  return intent !== undefined && intent !== null && LOOK_INTENTS.has(intent);
-}
-
 function settledAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
   return new Set(
     asks.flatMap((item) => {
@@ -415,10 +402,6 @@ function managerThreadLane(
       (readThrough === null || message.createdAt > readThrough),
   );
 
-  if (unread.some((message) => message.intent === MANAGER_CHAT_INTENT.ASK)) {
-    return THREAD_LANE.CALL;
-  }
-
   if (
     unread.length === 0 ||
     !unreadRepliesHeld(thread) ||
@@ -427,7 +410,7 @@ function managerThreadLane(
     return undefined;
   }
 
-  return unread.some(lookMessage) ? THREAD_LANE.LOOK : THREAD_LANE.QUIET;
+  return unread.every(quietMessage) ? THREAD_LANE.QUIET : THREAD_LANE.LOOK;
 }
 
 function quietThread(thread: ManagerThreadView, readerId: string | undefined): boolean {
@@ -453,11 +436,9 @@ function managerThreadNeeds(
   if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
   const lane = thread === undefined ? undefined : managerThreadLane(thread, readerId, asks);
-  const asked = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+  const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
-  if (!asked && thread?.setAside === true) return none;
-
-  const ask = asked || lane === THREAD_LANE.CALL;
+  if (!ask && thread?.setAside === true) return none;
 
   const mention =
     thread !== undefined &&
