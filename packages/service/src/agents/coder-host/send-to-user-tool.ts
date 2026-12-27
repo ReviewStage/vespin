@@ -762,7 +762,10 @@ export function sentToUser(
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
     yield* keepForwardedCopies(agentViewer(manager), manager, written.id, forwards.success);
-    yield* keepLinkedCopies(manager, written.id, words, forwards.success);
+
+    if (!written.repeated) {
+      yield* keepLinkedCopies(manager, written.id, words, forwards.success);
+    }
 
     if (noticed !== undefined && !written.repeated) {
       yield* afterResponse(

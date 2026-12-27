@@ -2229,10 +2229,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message link in chat_send's w
   const linkTo = (agentId: string, messageId: string = LINKED) =>
     `https://vespin.dev/acme/agent/${agentId}/message/${messageId}`;
 
-  const quotedBy = (manager: Agent, links: readonly string[], input: WireRecord) =>
+  const quotedBy = (
+    manager: Agent,
+    links: readonly string[],
+    input: WireRecord,
+    key = randomUUID(),
+  ) =>
     Effect.gen(function* () {
       const answer = yield* runSendToUser(
-        callOf(manager, randomUUID()),
+        callOf(manager, key),
         unparsedWire({ ...NEW_QUIET, ...input }),
         sandboxWithScreenshot,
       ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(posthogConfigured));
@@ -2344,6 +2349,19 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message link in chat_send's w
           expect(yield* quotedBy(holder, [link], { text: `See ${link}` }), link).toEqual([]);
         }
       }
+    }),
+  );
+
+  it.effect("keeps no copy of a link that only a repeated call names", () =>
+    Effect.gen(function* () {
+      const { shared, other } = yield* openPlaces;
+      const own = linkTo(shared.id);
+      const others = linkTo(other.id);
+      const links = [own, others];
+      const key = randomUUID();
+
+      expect(yield* quotedBy(shared, links, { text: `See ${own}` }, key)).toEqual([own]);
+      expect(yield* quotedBy(shared, links, { text: `See ${others}` }, key)).toEqual([own]);
     }),
   );
 
