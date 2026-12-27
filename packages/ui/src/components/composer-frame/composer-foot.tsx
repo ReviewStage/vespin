@@ -200,13 +200,17 @@ export function ComposerFootNote({ note }: { note: ComposerNote }): React.JSX.El
 const SendPlace = memo(function SendPlace({
   send,
   stop,
+  idle,
   refusalId,
 }: {
   send: ComposerSend;
   stop: ComposerStop | undefined;
+  idle: ReactNode;
   refusalId: string;
 }): React.JSX.Element {
   if (stop !== undefined) return <StopButton stop={stop} />;
+
+  if (idle !== undefined && send.empty && send.busy !== true) return <>{idle}</>;
 
   return <SendButton send={send} refusalId={refusalId} />;
 });
@@ -214,6 +218,7 @@ const SendPlace = memo(function SendPlace({
 export function ComposerFoot({
   send,
   stop,
+  idle,
   tools,
   actions,
   counter,
@@ -222,6 +227,7 @@ export function ComposerFoot({
 }: {
   send: ComposerSend;
   stop?: ComposerStop | undefined;
+  idle?: ReactNode;
   tools?: ReactNode;
   actions?: ReactNode;
   counter?: { readonly length: number; readonly limit: number } | undefined;
@@ -243,7 +249,7 @@ export function ComposerFoot({
                 <LengthCounter length={counter.length} limit={counter.limit} />
               )}
               {actions}
-              <SendPlace send={send} stop={stop} refusalId={refusalId} />
+              <SendPlace send={send} stop={stop} idle={idle} refusalId={refusalId} />
             </div>
           </>
         ) : (
