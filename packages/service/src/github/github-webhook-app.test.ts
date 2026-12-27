@@ -1720,7 +1720,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "a failing suite that finishes the head tells the agent once, and one that leaves checks running still tells it",
+    "a failing suite that finishes the head tells the agent once, and one whose failure the head's checks do not show still tells it",
     () =>
       Effect.gen(function* () {
         const failed = { name: "test", status: "completed", conclusion: "failure" };
@@ -1763,6 +1763,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         pull.runs = [failed, { name: "build", status: "completed", conclusion: "success" }];
         yield* failingSuite();
         expect(yield* told).toEqual(["A check failed on your branch", "Every check finished on"]);
+
+        pull.runs = [{ name: "test", status: "completed", conclusion: "success" }];
+        yield* failingSuite();
+        expect((yield* told).slice(2)).toEqual(["A check failed on your branch"]);
       }),
   );
 
