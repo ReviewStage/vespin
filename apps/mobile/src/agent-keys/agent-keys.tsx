@@ -614,7 +614,7 @@ export function ProviderScreen() {
         }}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm spacing={FORM_SPACING.COMPACT}>
+        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) => (
               <ProviderSections provider={provider} answer={answer} onRemove={removal.remove} />
