@@ -55,11 +55,13 @@ function ViewSwitch({
 export function TasksPage({
   tasks,
   room,
+  phoneStart,
   held,
   staged,
 }: {
   tasks: TasksControl;
   room: ShellRoom;
+  phoneStart: React.ReactNode;
   staged: boolean;
   held?: TasksPageHeld | undefined;
 }): React.JSX.Element {
@@ -95,7 +97,7 @@ export function TasksPage({
     <>
       <PhoneHead
         place="tasks"
-        start={null}
+        start={phoneStart}
         title={TASKS}
         end={
           <PlaceMore

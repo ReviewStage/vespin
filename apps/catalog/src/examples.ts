@@ -54,7 +54,6 @@ import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
 import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
-import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
 import { DROP_OVERLAYS_EXAMPLE } from "./examples/drop-overlays";
 import { DROP_SLOTS_EXAMPLE } from "./examples/drop-slots";
 import { EDGE_CLIPS_EXAMPLE } from "./examples/edge-clips";
@@ -238,7 +237,6 @@ export const EXAMPLES: readonly Example[] = [
   DISCLOSURES_EXAMPLE,
   DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
-  DRAWER_SWIPES_EXAMPLE,
   DROP_OVERLAYS_EXAMPLE,
   DROP_SLOTS_EXAMPLE,
   EDGE_CLIPS_EXAMPLE,
