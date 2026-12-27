@@ -693,7 +693,6 @@ function fakeService() {
     choosePermissionMode: unasked,
     changeFace: unasked,
     changeManager: unasked,
-    followers: () => Effect.succeed(UNANSWERED_CALL),
     viewers: () => Effect.succeed(UNANSWERED_CALL),
     members: () => Effect.succeed(UNANSWERED_CALL),
     addMember: () => Effect.succeed(UNANSWERED_CALL),

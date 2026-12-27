@@ -113,6 +113,7 @@ export function ClaudeSignIn() {
           <WordsField
             look={WORDS_LOOK.SECRET}
             placeholder={WORDS.CODE}
+            words={code}
             onWords={(words) => {
               setCode(words);
               finish.reset();
