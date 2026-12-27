@@ -450,6 +450,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).toContain("a finished turn's last action is a tool call");
         expect(coderText).not.toContain("a finished turn's last action is a tool call");
         expect(coderText).toContain("Save screenshots under");
+        expect(coderText).toContain(AGENT_TOOL.SEARCH_MEMORY);
+        expect(coderText).toContain(AGENT_TOOL.SAVE_MEMORY);
+        expect(coderText).toContain(AGENT_TOOL.WITHDRAW_ASK);
       }),
   );
 

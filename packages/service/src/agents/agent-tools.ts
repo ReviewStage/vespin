@@ -981,8 +981,8 @@ export const START_AGENT_TOOL = {
     "name another task only for work unrelated to it, or where the developer asked for that, and make " +
     `one with ${AGENT_TOOL.CREATE_TASK} first for work that should stand on its own. ` +
     `${REUSE_FIRST_WORDS} ` +
-    "The agent sets to work at once on what this call carries, so message it after only with something " +
-    "new, and it messages you when it finishes or needs you. " +
+    "The agent starts at once on what this call carries, so message it after only with something new; " +
+    "it messages you when it finishes or needs you. " +
     "It carries the connected apps of the developer you work for, or on a teammate's Mac that " +
     "teammate's. Use from to continue an agent that failed, ended, or ran out of context, or to fork " +
     "one; that start may take a minute to answer.",
@@ -1011,8 +1011,7 @@ export const LIST_MODELS_TOOL = {
 export const UPDATE_TASK_TOOL = {
   name: AGENT_TOOL.UPDATE_TASK,
   description:
-    "Change a task of your workspace on behalf of the developer you work for; several changes go in one " +
-    "call. Set status done when the developer asks, or once the work is done and you are confident they " +
+    "Change a task of your workspace for the developer you work for, several changes in one call. Set status done when the developer asks, or once the work is done and you are confident they " +
     "won't follow up, never just because you answered a question or ended a turn. done and canceled " +
     "withdraw every ask still open on the task's threads and archive its agents, one at work, you " +
     "included, as its turn ends; a later change of status brings the agents back, not the asks. " +
