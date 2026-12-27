@@ -28,7 +28,7 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
 private final class ShareNavigationController: UINavigationController {
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    guard let page = topViewController?.viewIfLoaded else { return }
+    guard !isNavigationBarHidden, let page = topViewController?.viewIfLoaded else { return }
     ShareExtensionBridge.tellBarRoom(navigationBar.convert(navigationBar.bounds, to: page).maxY)
   }
 }
@@ -186,11 +186,12 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     )
   }
 
-  func setBar(title: String, close: String, back: String?) {
+  func setBar(title: String, close: String, back: String?, hidden: Bool) {
     page?.navigationItem.title = title
     closeItem.accessibilityLabel = close
     backItem.accessibilityLabel = back
     page?.navigationItem.leftBarButtonItem = back == nil ? closeItem : backItem
+    page?.navigationController?.setNavigationBarHidden(hidden, animated: false)
   }
 
   func drawn() {
@@ -215,7 +216,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     tearDown()
   }
 
-  private func cancel() {
+  func cancel() {
     guard !ended else { return }
     ended = true
     extensionContext?.cancelRequest(
