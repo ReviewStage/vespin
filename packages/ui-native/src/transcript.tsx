@@ -2452,10 +2452,12 @@ function RowBody({
   item,
   held,
   drawing,
+  topmost,
 }: {
   readonly item: TranscriptItem;
   readonly held: HeldCall | undefined;
   readonly drawing: RowDrawing;
+  readonly topmost: boolean;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
@@ -2529,7 +2531,7 @@ function RowBody({
     case TRANSCRIPT_ITEM.RULE:
       if (item.look === RULE_LOOK.DAY)
         return (
-          <View style={[styles.row, { paddingTop: SPACE.S6 }]}>
+          <View style={[styles.row, { paddingTop: topmost ? 0 : SPACE.S6 }]}>
             <DayRule words={item.words} />
           </View>
         );
@@ -2754,13 +2756,15 @@ function RowBody({
 const TranscriptRow = memo(function TranscriptRow({
   item,
   drawing,
+  topmost = false,
 }: {
   readonly item: TranscriptItem;
   readonly drawing: RowDrawing;
+  readonly topmost?: boolean | undefined;
 }) {
   const held = item.kind === TRANSCRIPT_ITEM.CALL ? drawing.heldCall?.(item.callId) : undefined;
 
-  return <RowBody item={item} held={held} drawing={drawing} />;
+  return <RowBody item={item} held={held} drawing={drawing} topmost={topmost} />;
 });
 
 export type OlderPages = {
@@ -2988,15 +2992,17 @@ const RowLifts = createContext<Lifts>(new Map());
 function TranscriptCell({
   item,
   drawing,
+  topmost,
 }: {
   readonly item: TranscriptItem;
   readonly drawing: RowDrawing;
+  readonly topmost: boolean;
 }) {
   const landed = useContext(Landed);
   const lifts = useContext(RowLifts);
   const key = itemKey(item);
   const lift = item.kind === TRANSCRIPT_ITEM.SAID ? lifts.get(item.place.row) : undefined;
-  const row = <TranscriptRow item={item} drawing={drawing} />;
+  const row = <TranscriptRow item={item} drawing={drawing} topmost={topmost} />;
 
   return (
     <RecycledRow value={key}>
@@ -3373,11 +3379,13 @@ export function AgentTranscript({
 
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
 
+  const headed = head !== null;
+
   const renderItem = useCallback(
-    ({ item }: { readonly item: TranscriptItem }) => (
-      <TranscriptCell item={item} drawing={rowDrawing} />
+    ({ item, index }: { readonly item: TranscriptItem; readonly index: number }) => (
+      <TranscriptCell item={item} drawing={rowDrawing} topmost={index === 0 && !headed} />
     ),
-    [rowDrawing],
+    [rowDrawing, headed],
   );
 
   useEffect(() => {
