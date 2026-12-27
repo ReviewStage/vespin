@@ -19,8 +19,6 @@ import { agentViewer } from "../answer-reach.js";
 import { type MessageRead, readMessageAs } from "../message-quotes.js";
 import { workspaceStepOf } from "../written-mentions.js";
 
-const MAX_NAMED_CHARS = 2_000;
-
 const FORWARDED_LABEL = "Forwarded message";
 
 export const FORWARD_REFUSAL = {
@@ -29,9 +27,9 @@ export const FORWARD_REFUSAL = {
     `Not sent: forward names ${named}, which is no message you can read. Pass its link, or its id where it is in your own chat.`,
 } as const;
 
-const FORWARDED = Schema.Array(
-  Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_NAMED_CHARS)),
-).check(Schema.isMaxLength(MESSAGE_PREVIEW_BOUNDS.MAX_CARDS));
+const FORWARDED = Schema.Array(Schema.Trim.check(Schema.isNonEmpty())).check(
+  Schema.isMaxLength(MESSAGE_PREVIEW_BOUNDS.MAX_CARDS),
+);
 
 export const FORWARD_INPUT = Schema.optionalKey(
   describeWire(
@@ -84,7 +82,7 @@ export const withForwards = Effect.fnUntraced(function* (
   text: string,
   forwards: readonly MessageRead[],
 ) {
-  const linked = messageLinksIn(text);
+  const linked = messageLinksIn(text, Number.POSITIVE_INFINITY);
 
   const added = forwards.filter(
     ({ key }) =>

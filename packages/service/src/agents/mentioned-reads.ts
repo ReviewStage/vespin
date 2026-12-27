@@ -18,7 +18,6 @@ import {
   publicOrOwnAgentIds,
 } from "./answer-reach.js";
 import {
-  MENTIONED_BOUNDS,
   type MentionedAgent,
   type MentionedMessage,
   type MentionedPerson,
@@ -133,12 +132,12 @@ const readNumberedTasks = (userId: string, words: string) =>
   });
 
 const readMessages = (userId: string, place: MentionPlace) =>
-  Effect.forEach(messageLinksIn(place.senderWords, MENTIONED_BOUNDS.MESSAGES), (key) =>
+  Effect.forEach(messageLinksIn(place.senderWords, Number.POSITIVE_INFINITY), (key) =>
     Effect.map(
       readMessageAs({ userId, workspaceId: place.workspaceId, viewer: place.viewer }, key),
       (read): MentionedMessage => ({
         messageId: key.messageId,
-        preview: Option.getOrUndefined(read)?.preview,
+        read: Option.getOrUndefined(read),
       }),
     ),
   );

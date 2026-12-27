@@ -167,4 +167,45 @@ it.layer(getTestDB())("a message a message links", (it) => {
       assert.match(yield* handedTo(shared), /The message `a1a1a1a1`: not one you can read\.$/u);
     }),
   );
+
+  it.effect("is handed whole, however many the message links and however long each runs", () =>
+    Effect.gen(function* () {
+      const dean = yield* openAccount;
+      const workspace = yield* openWorkspace(dean);
+      const manager = yield* openManagerAgent(dean, workspace);
+
+      const said = Array.from({ length: 8 }, (_, at) => ({
+        chatId: `a1a1a1a${at}`,
+        words: `${"x".repeat(6_000)} end of ${at}`,
+      }));
+
+      for (const line of said) {
+        yield* takeChatLine(manager, { member: dean, turnId: null, ...line });
+      }
+
+      const words = said
+        .map(({ chatId }) =>
+          linkOf(
+            { kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId: chatId },
+            "acme",
+          ),
+        )
+        .join("\n");
+
+      const reads = yield* readMentioned(dean, words, {
+        senderWords: words,
+        task: undefined,
+        workspaceId: workspace,
+        viewer: agentViewer(manager),
+      });
+
+      const handed = mentionedContext(words, undefined, reads) ?? "";
+
+      assert.deepEqual(
+        said.filter((line) => !handed.includes(`> ${line.words}`)),
+        [],
+      );
+      assert.doesNotMatch(handed, /cut short|left out/u);
+    }),
+  );
 });

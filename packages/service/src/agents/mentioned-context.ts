@@ -42,7 +42,6 @@ export const MENTIONED_BOUNDS = {
   SECTION_CHARS: 4_000,
   DESCRIPTION_CHARS: 12_000,
   PART_CHARS: 24_000,
-  MESSAGES: 6,
 } as const;
 
 export interface MentionedAgent {
@@ -63,7 +62,7 @@ export interface MentionedPerson {
 
 export interface MentionedMessage {
   readonly messageId: string;
-  readonly preview: MessagePreview | undefined;
+  readonly read: { readonly preview: MessagePreview; readonly words: string } | undefined;
 }
 
 type MentionedTasks = ReadonlyMap<string, ReadonlyMap<number, string>>;
@@ -291,10 +290,11 @@ function numberedTaskNoteOf({ taskId, link }: NumberedTask): string {
   return `The link ${link} names the task whose id is \`${taskId}\`, which \`${AGENT_TOOL.READ_TASK}\` and the other task tools take.`;
 }
 
-function messageNoteOf({ messageId, preview }: MentionedMessage): string {
-  if (preview === undefined) return `The message \`${messageId}\`: not one you can read.`;
+function messageNoteOf({ messageId, read }: MentionedMessage): string {
+  if (read === undefined) return `The message \`${messageId}\`: not one you can read.`;
 
-  const { authorKind, authorName, at, sourceKind, sourceName, text, cut, pictures } = preview;
+  const { preview, words } = read;
+  const { authorKind, authorName, at, sourceKind, sourceName, pictures } = preview;
   const byAgent = authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const author = byAgent ? `the agent ${authorName}`.trimEnd() : authorName;
   const agent = preview.agentName ?? sourceName;
@@ -304,15 +304,12 @@ function messageNoteOf({ messageId, preview }: MentionedMessage): string {
       ? `${agent}'s Inbox thread "${sourceName}"`
       : `${agent}'s chat`;
 
-  const held = [
-    ...(cut === true ? ["cut short"] : []),
-    ...(pictures === undefined ? [] : [`pictures attached: ${pictures.length}`]),
-  ];
+  const held = pictures === undefined ? "" : ` (pictures attached: ${pictures.length})`;
 
   const head = `The message \`${messageId}\`, from ${author} in ${place}, sent ${new Date(at).toISOString()}`;
-  const quoted = text.replace(/^/gmu, "> ");
+  const quoted = words.replace(/^/gmu, "> ");
 
-  return `${head}${held.length === 0 ? "" : ` (${held.join(", ")})`}:\n\n${quoted}`;
+  return `${head}${held}:\n\n${quoted}`;
 }
 
 type CustomServerMention = Extract<Mention, { readonly server: string }>;
@@ -553,17 +550,12 @@ export function mentionedContext(
     }
   }
 
-  const notes = [
-    ...named.map((mention) => handedAs(mention, task, reads)),
-    ...reads.messages.map(messageNoteOf),
-  ];
-
-  if (notes.length === 0) return undefined;
+  if (named.length === 0 && reads.messages.length === 0) return undefined;
   let part = MENTIONED_HEADING;
   let left = 0;
 
-  for (const note of notes) {
-    const excerpt = `\n\n${note}`;
+  for (const mention of named) {
+    const excerpt = `\n\n${handedAs(mention, task, reads)}`;
 
     if (part.length + excerpt.length + LEFT_OUT_ROOM <= MENTIONED_BOUNDS.PART_CHARS)
       part += excerpt;
@@ -574,5 +566,5 @@ export function mentionedContext(
     part += `\n\n${left} more mention${left === 1 ? "" : "s"} left out, since this part is full; ask for what you need.`;
   }
 
-  return part;
+  return [part, ...reads.messages.map(messageNoteOf)].join("\n\n");
 }

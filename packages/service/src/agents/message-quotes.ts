@@ -64,8 +64,12 @@ export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePr
   };
 }
 
+function agentLineWords({ text }: LinkedAgentLine): string {
+  return agentMessageWords(text) ?? text;
+}
+
 export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): MessagePreview {
-  const words = agentMessageWords(line.text) ?? line.text;
+  const words = agentLineWords(line);
   const text = cutText(words, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
 
   return {
@@ -92,6 +96,7 @@ export interface MessageRead {
   readonly source: Agent;
   readonly inChat: boolean;
   readonly preview: MessagePreview;
+  readonly words: string;
 }
 
 const answersItem = Effect.fnUntraced(function* (viewer: AgentViewer, itemId: string) {
@@ -127,6 +132,7 @@ export const readMessageAs = Effect.fnUntraced(function* (
         source,
         inChat: true,
         preview: agentLinePreviewOf(source, line),
+        words: agentLineWords(line),
       }),
     );
   }
@@ -143,6 +149,7 @@ export const readMessageAs = Effect.fnUntraced(function* (
     source,
     inChat,
     preview: messagePreviewOf(source, linked.value),
+    words: linked.value.text,
   });
 });
 
