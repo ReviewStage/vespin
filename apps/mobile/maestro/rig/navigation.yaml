@@ -22,10 +22,15 @@ env:
           timeout: 15000
       - waitForAnimationToEnd
       - runFlow:
-          file: ../subflows/scroll-in.yaml
+          file: ../subflows/scroll-to.yaml
           env:
             ELEMENT: "3 replies.*"
             DIRECTION: UP
+      - scrollUntilVisible:
+          element: "3 replies.*"
+          direction: DOWN
+          centerElement: true
+          timeout: 10000
       - waitForAnimationToEnd
       - tapOn: "3 replies.*"
       - extendedWaitUntil:
