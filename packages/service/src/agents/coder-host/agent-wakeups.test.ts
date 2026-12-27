@@ -261,37 +261,49 @@ const wokenAgainst = (refused: PlanRefused, until: number, booting = false) =>
 it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
   "an agent's wakeup refused by its plan",
   (it) => {
-    it.effect("moves to the limit's reset and reaches the agent then, tried only twice", () =>
-      Effect.gen(function* () {
-        const resetsAt = T0 + Duration.toMillis(Duration.hours(3));
+    it.effect(
+      "moves to the limit's reset and reaches the agent then, tried only twice, another account's wakeup left alone",
+      () =>
+        Effect.gen(function* () {
+          const resetsAt = T0 + Duration.toMillis(Duration.hours(3));
+          const othersDueAt = resetsAt + Duration.toMillis(Duration.hours(2));
 
-        const { wakeupId, first, handled, harness, apns, reached, agentTurns } =
-          yield* wokenAgainst(
-            { planRefusal: PLAN_REFUSAL.LIMIT_REACHED, planResetsAt: resetsAt },
-            resetsAt,
+          const othersId = yield* bookAgentWakeup((yield* openRunningAgent).id, {
+            at: new Date(othersDueAt),
+            prompt: "Read the other checks.",
+          });
+
+          const { wakeupId, first, handled, harness, apns, reached, agentTurns } =
+            yield* wokenAgainst(
+              { planRefusal: PLAN_REFUSAL.LIMIT_REACHED, planResetsAt: resetsAt },
+              resetsAt,
+            );
+
+          expect(first).toEqual(dueCheckMoved(resetsAt));
+          expect(yield* agentTurns).toEqual([]);
+
+          const dueAtReset = yield* overdueAgentWakeups(
+            new Date(resetsAt),
+            new Date(othersDueAt + 1),
+            10,
           );
 
-        expect(first).toEqual(dueCheckMoved(resetsAt));
-        expect(yield* agentTurns).toEqual([]);
+          expect(dueAtReset).toEqual([
+            { id: wakeupId, dueAt: new Date(resetsAt) },
+            { id: othersId, dueAt: new Date(othersDueAt) },
+          ]);
 
-        const dueAtReset = yield* overdueAgentWakeups(
-          new Date(resetsAt),
-          new Date(resetsAt + 1),
-          10,
-        );
+          yield* minutesPass(30);
+          expect(yield* reconciled.pipe(Effect.provide(reached))).toBe(0);
+          expect(harness.tries()).toBe(1);
 
-        expect(dueAtReset).toEqual([{ id: wakeupId, dueAt: new Date(resetsAt) }]);
-
-        yield* minutesPass(30);
-        expect(yield* reconciled.pipe(Effect.provide(reached))).toBe(0);
-        expect(harness.tries()).toBe(1);
-
-        yield* TestClock.setTime(resetsAt);
-        expect(yield* Queue.take(handled)).toEqual(DUE_CHECK_ACTED);
-        expect(harness.tries()).toBe(2);
-        expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
-        expect(apns.sent).toEqual([]);
-      }),
+          yield* TestClock.setTime(resetsAt);
+          expect(yield* Queue.take(handled)).toEqual(DUE_CHECK_ACTED);
+          expect(harness.tries()).toBe(2);
+          expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
+          expect(Option.isSome(yield* standingAgentWakeup(othersId))).toBe(true);
+          expect(apns.sent).toEqual([]);
+        }),
     );
 
     it.effect("fails its turn and pushes its member once where the limit names no reset", () =>
