@@ -136,6 +136,15 @@ function listenForRefusals(say: EarlyReports<WebSentry>["say"]): void {
   });
 }
 
+function watchPageGone(): () => boolean {
+  let gone = false;
+
+  window.addEventListener("pagehide", () => (gone = true), { capture: true });
+  window.addEventListener("pageshow", () => (gone = false), { capture: true });
+
+  return () => gone;
+}
+
 export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   let standing: WebSentry | undefined;
   const started = build.dsn ? loadedSentry(build) : Promise.resolve(undefined);
@@ -150,6 +159,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   );
 
   if (build.dsn) listenForRefusals(say);
+  const pageGone = watchPageGone();
 
   return {
     reportBlankTab: (error) => say((sentry) => sentry.reportBlankTab(error)),
@@ -159,6 +169,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
       say((sentry) => sentry.recordSpan(span));
     },
     reportShownFailure: (report) => {
+      if (pageGone()) return undefined;
       let sent: ShownFailureSent | undefined;
       say((sentry) => {
         sent = sentry.reportShownFailure(report);
