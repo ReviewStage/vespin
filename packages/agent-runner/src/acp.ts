@@ -1096,7 +1096,9 @@ function withExchanges(launch: AcpLaunch, text: string): string {
   launch.telling = [...launch.telling, ...launch.exchanges];
   launch.exchanges = [];
 
-  for (const { thread } of launch.telling) launch.mainThreads.add(thread);
+  for (const { thread } of launch.telling) {
+    if (!launch.hearing.forks.has(thread)) launch.mainThreads.add(thread);
+  }
 
   return [text, ...launch.telling.map(exchangeWords)].join("\n\n");
 }
@@ -1289,19 +1291,24 @@ const takeForkEnded = Effect.fn("agent-runner/acp/takeForkEnded")(function* (
     );
     yield* fork.session.cancel;
     yield* closeFork(launch, fork);
-    yield* keepExchanges(launch);
     const handed = merged([prompt.outgoing, ...waiting]);
+    const cutOff = exchangeOf(fork, prompt, false);
+    const { state } = launch;
 
-    yield* handToMain(
-      launch,
-      prompt.calls.size === 0
-        ? handed
-        : {
-            ...handed,
-            text: `${handed.text}\n\n${exchangeWords(exchangeOf(fork, prompt, false))}`,
-          },
-      false,
-    );
+    if (
+      state.kind === LAUNCH_STATE.PROMPT &&
+      !state.stopping &&
+      steerable(launch, state.prompt, false)
+    ) {
+      launch.telling = [...launch.telling, cutOff];
+      yield* keepExchanges(launch);
+      const text = `${handed.text}\n\n${exchangeWords(cutOff)}`;
+      yield* steer(launch, state.prompt, { ...handed, text });
+    } else {
+      launch.exchanges = [...launch.exchanges, cutOff];
+      yield* keepExchanges(launch);
+      yield* handToMain(launch, handed, false);
+    }
 
     return undefined;
   }

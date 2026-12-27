@@ -2189,3 +2189,61 @@ it.effect("hands a failed fork's message back with what the fork had already don
     expect(handed).toContain("It is blue.");
   }),
 );
+
+it.effect("tells the next launch what a failed fork did where its hand-back failed too", () =>
+  Effect.gen(function* () {
+    const env = sandboxEnv();
+
+    const manager = yield* managerAtWork(
+      {
+        working: [{ hang: true }, { error: NO_ANSWER }],
+        forks: [[{ updates: [FORK_REPLY], error: NO_ANSWER }]],
+      },
+      MANAGER_CONFIG,
+      env,
+    );
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    expect(yield* Fiber.join(manager.run)).toBe(RUNNER_END.FAILED);
+
+    const next = yield* launch([{ sessions: [FAKE_SESSION], prompts: [{}] }], fakeService(), env);
+    yield* next.write({ ...CONFIG, manager: true, session: FAKE_SESSION });
+    yield* next.write(message("Go on.", LINE.FIRST, THREAD.A));
+    yield* Fiber.join(next.run);
+
+    const told = textOfPrompt(promptsTo(next.agy.spawned[0], FAKE_SESSION)[0]);
+    expect(told).toContain("was cut off before it finished");
+    expect(told).toContain("What color?");
+    expect(told).toContain("It is blue.");
+  }),
+);
+
+it.effect("keeps a thread with its fork while the fork works, though a record of it was told", () =>
+  Effect.gen(function* () {
+    const [mainGate, forkGate] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+
+    const manager = yield* managerAtWork({
+      working: [{ gate: mainGate }, { hang: true }, {}],
+      forks: [[FORK_TURN, { gate: forkGate }, {}]],
+    });
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* manager.write(message("And the size?", LINE.FOURTH, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 2);
+    yield* Deferred.succeed(mainGate, undefined);
+    yield* until(() => postedOf(manager.service.applied, GEMINI_EVENT.PROMPT_ENDED).length === 2);
+    yield* manager.write(message("Go on.", "10000000-0000-4000-8000-000000000005", THREAD.A));
+    yield* until(() => promptsTo(manager.agy, FAKE_SESSION).length === 3);
+    yield* manager.write(
+      message("And the shape?", "10000000-0000-4000-8000-000000000006", THREAD.B),
+    );
+    yield* manager.write(message("Then stop.", "10000000-0000-4000-8000-000000000007", THREAD.A));
+    yield* until(() => promptsTo(manager.agy, FAKE_SESSION).length === 4);
+    yield* Deferred.succeed(forkGate, undefined);
+    yield* until(() => manager.idles() === 2);
+
+    expect(promptsTo(manager.agy, FAKE_SESSION)[2]).toContain("It is blue.");
+    expect(promptsTo(manager.agy, FAKE_SESSION)[3]).toContain("Then stop.");
+    expect(promptsTo(manager.agy, FORK).at(-1)).toContain("And the shape?");
+  }),
+);
