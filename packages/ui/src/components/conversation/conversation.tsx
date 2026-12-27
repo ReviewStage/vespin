@@ -416,9 +416,20 @@ function ConversationFrame({
     [reader, askOlder, follow, release],
   );
 
+  useEffect(
+    () =>
+      reader.hear((towardTop) => {
+        const box = list.current;
+
+        if (towardTop) release();
+        else if (box !== null && gapOf(box) < UNMOVED_PX) follow();
+      }),
+    [reader, list, follow, release],
+  );
+
   const onIntent = useCallback(
     (event: SyntheticEvent<HTMLDivElement>) => {
-      if (gapOf(event.currentTarget) < UNMOVED_PX) follow();
+      if (!released.current && gapOf(event.currentTarget) < UNMOVED_PX) follow();
     },
     [follow],
   );
@@ -756,6 +767,7 @@ export const ConversationScrollButton = memo(function ConversationScrollButton()
       <Tooltip label={NEWEST_LABEL} fixedCopy>
         <MessageScrollerButton
           behavior="auto"
+          onClick={stick}
           render={
             <IconButton
               label={NEWEST_LABEL}

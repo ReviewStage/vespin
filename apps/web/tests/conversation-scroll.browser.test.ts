@@ -141,7 +141,7 @@ async function opened(kind: (typeof KINDS)[number], more: Partial<Shown> = {}): 
   return drawn;
 }
 
-const wheel = (drawn: Log, y: number) => userEvent.wheel(drawn.box(), { delta: { y }, times: 3 });
+const wheel = (drawn: Log, y: number) => userEvent.wheel(drawn.box(), { delta: { y } });
 
 const button = (drawn: Log) =>
   drawn.frameBox.querySelector<HTMLButtonElement>("button:not([inert])");
@@ -158,32 +158,57 @@ test.each(KINDS)("a %s log opens at its end and follows a streamed reply", async
   expect(button(drawn)).toBeNull();
 });
 
+function paintedGaps(drawn: Log): readonly number[] {
+  const gaps: number[] = [];
+  let laidOut = 0;
+  let next = 0;
+
+  const watching = new ResizeObserver(() => {
+    laidOut = drawn.gap();
+  });
+
+  const keep = () => {
+    gaps.push(laidOut);
+    next = requestAnimationFrame(keep);
+  };
+
+  watching.observe(drawn.box());
+
+  for (const inside of drawn.box().children) watching.observe(inside, { box: "border-box" });
+  next = requestAnimationFrame(keep);
+
+  onTestFinished(() => {
+    watching.disconnect();
+    cancelAnimationFrame(next);
+  });
+
+  return gaps;
+}
+
 test.each(KINDS)("a %s log never paints a streamed line below the fold", async (kind) => {
   const drawn = await opened(kind);
-  const late: number[] = [];
+  const gaps = paintedGaps(drawn);
+  await drawn.stream(30);
+  await settle(5);
 
-  for (let count = 0; count < 30; count++) {
-    drawn.show({ tail: ROW_PX + count * 12 });
-    await painted();
-    late.push(drawn.gap());
-  }
-
-  expect(Math.max(...late)).toBeLessThanOrEqual(AT_END_PX);
+  expect(gaps.length).toBeGreaterThan(30);
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(AT_END_PX);
 });
 
 test.each(KINDS)("a %s log keeps its end in the frame its box shrinks", async (kind) => {
   const drawn = await opened(kind);
+  const gaps = paintedGaps(drawn);
   drawn.frameBox.style.height = `${String(VIEW_PX - 60)}px`;
-  await painted();
+  await settle(5);
 
-  expect(drawn.gap()).toBeLessThanOrEqual(AT_END_PX);
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(AT_END_PX);
 });
 
 test.each(KINDS)("a reader who scrolls up a %s log mid-stream stays there", async (kind) => {
   const drawn = await opened(kind);
   const streaming = drawn.stream(60);
   await settle(5);
-  await wheel(drawn, -250);
+  await wheel(drawn, -600);
   await settle(5);
   const at = drawn.box().scrollTop;
   await streaming;
@@ -255,7 +280,7 @@ test.each(KINDS)("a %s log hidden as it opens stands at its end once shown", asy
 
 test("older rows landing above leave the row in view where it stood", async () => {
   const drawn = await opened("virtual");
-  await wheel(drawn, -800);
+  await wheel(drawn, -2400);
   await settle();
   const seen = drawn.handle.current?.drawnKeys().find((key) => drawn.top(key) >= 0);
 
@@ -286,7 +311,7 @@ test("a row brought in mid-stream holds, and a sent message returns to the end",
 test("a log reopens where its reader left it", async () => {
   const place = new ConversationPlace();
   const first = await opened("virtual", { place });
-  await wheel(first, -500);
+  await wheel(first, -1500);
   await settle();
   const key = place.at?.key;
 
