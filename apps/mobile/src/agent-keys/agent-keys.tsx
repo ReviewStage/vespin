@@ -1,12 +1,12 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  anyHarnessReady,
   CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type CredentialProvider,
   HARNESS_INFO,
   HARNESS_PLAN,
-  HARNESSES,
-  harnessReady,
+  HARNESSES_DRAWN,
   keepsPlan,
   keyLineWords,
   keyRemovalWords,
@@ -14,7 +14,9 @@ import {
   PLAN_DISCONNECT_WORDS,
   planProblemWords,
   plansOf,
+  providerSections,
 } from "@repo/features/agent-credentials-model";
+import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
@@ -31,18 +33,26 @@ import {
   ActionRow,
   ConfirmAsk,
   EmptyState,
+  FORM_SPACING,
   GLYPH,
   ListSection,
   LoadingRow,
   NoteRow,
+  ROW_GROUND,
+  SCREEN_GROUND,
+  Screen,
+  SettingsForm,
+  StackTitleMenu,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import { type ReactElement, useMemo, useState } from "react";
+import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { type ReactElement, type ReactNode, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import type { SETTINGS_ROUTE } from "../settings-button.js";
+import type { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
 
@@ -50,7 +60,6 @@ const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
-  ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
   READING: "Loading your keys",
 } as const;
 
@@ -59,6 +68,8 @@ const AGENT_KEY_ROUTE = {
   CHATGPT: "/chatgpt-sign-in",
   CLAUDE: "/claude-sign-in",
 } as const;
+
+type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -71,7 +82,7 @@ export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind
   return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
 }
 
-export interface Removal {
+interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
     | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
@@ -81,6 +92,7 @@ export interface Removal {
   readonly title: string;
   readonly body: string;
   readonly verb: string;
+  readonly failed: string;
 }
 
 interface AgentKeysRead {
@@ -117,12 +129,10 @@ export function useAgentKeys(followed = true, workspace?: string | undefined): A
 }
 
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
-  return answer === undefined
-    ? undefined
-    : HARNESSES.some((provider) => harnessReady(answer, provider));
+  return answer === undefined ? undefined : anyHarnessReady(answer);
 }
 
-function HarnessSection({
+function ProviderSections({
   provider,
   answer,
   onRemove,
@@ -138,79 +148,88 @@ function HarnessSection({
 
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (
-        <NoteRow
-          key={plan.id}
-          harness={provider}
-          words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
-          line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
-          remove={
-            plan.sending === true
-              ? undefined
-              : {
-                  label: CREDENTIAL_WORDS.DISCONNECT,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      kind: HARNESS_PLAN[provider].plan,
-                      subscriptionId: plan.id,
-                      ...PLAN_DISCONNECT_WORDS[provider],
-                    }),
-                }
-          }
-        />
+        <ListSection key={plan.id}>
+          <NoteRow
+            ground={ROW_GROUND.SYSTEM}
+            harness={provider}
+            words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
+            line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
+            remove={
+              plan.sending === true
+                ? undefined
+                : {
+                    label: CREDENTIAL_WORDS.DISCONNECT,
+                    onPress: () =>
+                      onRemove({
+                        provider,
+                        kind: HARNESS_PLAN[provider].plan,
+                        subscriptionId: plan.id,
+                        ...PLAN_DISCONNECT_WORDS[provider],
+                      }),
+                  }
+            }
+          />
+        </ListSection>
       ))
     : [];
 
   const keyRows = keysOf(answer, provider).map((key) => (
-    <NoteRow
-      key={key.id}
-      harness={provider}
-      words={key.label ?? apiKeyName(key)}
-      line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
-      remove={
-        key.sending === true
-          ? undefined
-          : {
-              label: CREDENTIAL_WORDS.DELETE_KEY,
-              onPress: () =>
-                onRemove({
-                  provider,
-                  ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-                  ...keyRemovalWords(provider),
-                }),
-            }
-      }
-    />
+    <ListSection key={key.id}>
+      <NoteRow
+        ground={ROW_GROUND.SYSTEM}
+        harness={provider}
+        words={key.label ?? apiKeyName(key)}
+        line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
+        remove={
+          key.sending === true
+            ? undefined
+            : {
+                label: CREDENTIAL_WORDS.DELETE_KEY,
+                onPress: () =>
+                  onRemove({
+                    provider,
+                    ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
+                    ...keyRemovalWords(provider),
+                  }),
+              }
+        }
+      />
+    </ListSection>
   ));
 
   return (
-    <ListSection title={HARNESS_INFO[provider].name}>
+    <>
       {planRows}
       {keyRows}
-      {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
+      <ListSection>
+        {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={WORDS.ADD_CLAUDE_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
+          />
+        ) : null}
+        {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={WORDS.ADD_CODEX_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
+          />
+        ) : null}
         <ActionRow
-          label={WORDS.ADD_CLAUDE_PLAN}
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.ADD_API_KEY}
           symbol={GLYPH.ADD}
-          onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
+          onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
         />
-      ) : null}
-      {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
-        <ActionRow
-          label={WORDS.ADD_CODEX_PLAN}
-          symbol={GLYPH.ADD}
-          onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
-        />
-      ) : null}
-      <ActionRow
-        label={WORDS.ADD_KEY(provider)}
-        symbol={GLYPH.ADD}
-        onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
-      />
-    </ListSection>
+      </ListSection>
+    </>
   );
 }
 
-export function useAgentKeyRemoval(): AgentKeyRemoval {
+function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
   const workspaceId = useTasksWorkspace()?.id;
@@ -226,7 +245,7 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
       onDismiss={() => setAsked(undefined)}
       onAct={() => {
         if (asked === undefined || workspaceId === undefined) return;
-        const { provider, kind, subscriptionId } = asked;
+        const { provider, kind, subscriptionId, failed } = asked;
         setAsked(undefined);
         void write(
           () =>
@@ -237,14 +256,7 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
               ...(subscriptionId === undefined ? undefined : { subscriptionId }),
             }),
           {
-            refused: (removed) =>
-              "failure" in removed
-                ? kind === undefined
-                  ? CREDENTIAL_WORDS.DELETE_KEY_FAILED
-                  : provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
-                    ? CREDENTIAL_WORDS.CLAUDE_DISCONNECT_FAILED
-                    : CREDENTIAL_WORDS.CHATGPT_DISCONNECT_FAILED
-                : undefined,
+            refused: (removed) => ("failure" in removed ? failed : undefined),
             retry: true,
           },
         );
@@ -255,27 +267,96 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
   return { ask, remove: setAsked };
 }
 
-export function AgentKeySections({ onRemove }: { readonly onRemove: (removal: Removal) => void }) {
+function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList) => ReactNode }) {
   const { answer, failed, retry } = useAgentKeys();
 
-  if (answer === undefined) {
-    return failed ? (
-      <ListSection>
+  if (answer !== undefined) return children(answer);
+
+  return (
+    <ListSection>
+      {failed ? (
         <EmptyState
           title={CREDENTIAL_WORDS.READ_FAILED}
           symbol={GLYPH.FAILED}
           readFailed
           retry={retry}
         />
-      </ListSection>
-    ) : (
-      <ListSection>
+      ) : (
         <LoadingRow words={WORDS.READING} />
-      </ListSection>
-    );
-  }
+      )}
+    </ListSection>
+  );
+}
 
-  return HARNESSES.map((provider) => (
-    <HarnessSection key={provider} provider={provider} answer={answer} onRemove={onRemove} />
-  ));
+export function ProvidersSection({
+  route,
+  bareUntilConnected = false,
+}: {
+  readonly route: ProviderRoute;
+  readonly bareUntilConnected?: boolean | undefined;
+}) {
+  const router = useRouter();
+  const now = useMinute();
+
+  return (
+    <KeysRead>
+      {(answer) => {
+        const sections = providerSections(answer, now);
+
+        const bare =
+          bareUntilConnected &&
+          sections.every((section) => section.heading === SERVER_SECTION.NOT_CONNECTED);
+
+        return sections.map(({ heading, rows }) => (
+          <ListSection key={heading} title={bare ? undefined : heading}>
+            {rows.map(({ provider, line }) => (
+              <NoteRow
+                key={provider}
+                harness={provider}
+                words={HARNESS_INFO[provider].name}
+                line={line}
+                onPress={() => router.push({ pathname: route, params: { provider } })}
+              />
+            ))}
+          </ListSection>
+        ));
+      }}
+    </KeysRead>
+  );
+}
+
+export function ProviderScreen() {
+  const { provider: asked = "" } = useLocalSearchParams<{ provider: string }>();
+  const removal = useAgentKeyRemoval();
+  const provider = HARNESSES_DRAWN.find((one) => one === asked);
+
+  if (provider === undefined) return <Redirect href="/" />;
+  const title = HARNESS_INFO[provider].name;
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title,
+          headerTitle: () => (
+            <StackTitleMenu
+              title={title}
+              menu={undefined}
+              face={{ face: undefined, harness: provider, working: false }}
+            />
+          ),
+        }}
+      />
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm spacing={FORM_SPACING.COMPACT}>
+          <KeysRead>
+            {(answer) => (
+              <ProviderSections provider={provider} answer={answer} onRemove={removal.remove} />
+            )}
+          </KeysRead>
+        </SettingsForm>
+      </Screen>
+      {removal.ask}
+    </>
+  );
 }

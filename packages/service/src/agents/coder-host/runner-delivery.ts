@@ -416,7 +416,7 @@ const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
     const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn !== undefined && turnStarted(turn)) return;
-    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);
+    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId, ctx.harness.ahead(agent));
 
     if (Option.isNone(found) || found.value.agentId !== agent.id) return;
 

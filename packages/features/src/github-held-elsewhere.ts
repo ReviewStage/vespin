@@ -50,6 +50,13 @@ export function githubApprovalPending(
   );
 }
 
+export function githubApprovalLine(workspace: Workspace): string | undefined {
+  if (!githubApprovalPending(workspace)) return undefined;
+  const { REQUESTED, CONNECT } = GITHUB_APPROVAL_WORDS;
+
+  return managesWorkspace(workspace) ? `${REQUESTED}. ${CONNECT}` : REQUESTED;
+}
+
 export function githubHeldElsewhere(
   workspaces: readonly Workspace[],
   workspaceId: string,

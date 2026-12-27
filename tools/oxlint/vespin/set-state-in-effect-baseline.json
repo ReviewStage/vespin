@@ -23,7 +23,6 @@
   "apps/mobile/src/sheet-stack.tsx": 1,
   "apps/mobile/src/split-columns.tsx": 1,
   "apps/mobile/src/split-route.ts": 1,
-  "apps/mobile/src/surface-open-span.ts": 1,
   "apps/mobile/src/system-activity/use-system-activity.ts": 1,
   "apps/mobile/src/tasks/use-comments.ts": 1,
   "apps/mobile/src/tasks/use-inline-description.ts": 1,

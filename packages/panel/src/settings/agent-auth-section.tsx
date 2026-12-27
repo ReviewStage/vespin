@@ -1,4 +1,5 @@
 import {
+  anyHarnessReady,
   apiKeyDetail,
   CREDENTIAL_WORDS,
   type CredentialProvider,
@@ -1934,7 +1935,7 @@ function useCredentials({
 
   useEffect(() => {
     if (answer === undefined || onConnected === undefined) return;
-    onConnected(HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider)));
+    onConnected(anyHarnessReady(answer));
   }, [answer, onConnected]);
 
   return {

@@ -32,7 +32,6 @@ import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
   type DueCheckAnswer,
-  dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
@@ -262,7 +261,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
   "an agent's wakeup refused by its plan",
   (it) => {
     it.effect(
-      "moves to the limit's reset and reaches the agent then, tried only twice, another account's wakeup left alone",
+      "moves to the limit's reset and reaches the agent then, tried only twice though its old message comes again, another account's wakeup left alone",
       () =>
         Effect.gen(function* () {
           const resetsAt = T0 + Duration.toMillis(Duration.hours(3));
@@ -279,7 +278,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
               resetsAt,
             );
 
-          expect(first).toEqual(dueCheckMoved(resetsAt));
+          expect(first).toEqual(DUE_CHECK_SETTLED);
           expect(yield* agentTurns).toEqual([]);
 
           const dueAtReset = yield* overdueAgentWakeups(
@@ -289,9 +288,15 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           );
 
           expect(dueAtReset).toEqual([
-            { id: wakeupId, dueAt: new Date(resetsAt) },
+            { id: expect.not.stringMatching(wakeupId), dueAt: new Date(resetsAt) },
             { id: othersId, dueAt: new Date(othersDueAt) },
           ]);
+
+          const again = yield* DUE_CHECK_HANDLERS[DUE_CHECK_KIND.AGENT_WAKEUP]
+            .handle(wakeupId, T0)
+            .pipe(Effect.provide(reached));
+
+          expect(again).toEqual(DUE_CHECK_SETTLED);
 
           yield* minutesPass(30);
           expect(yield* reconciled.pipe(Effect.provide(reached))).toBe(0);
@@ -300,7 +305,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           yield* TestClock.setTime(resetsAt);
           expect(yield* Queue.take(handled)).toEqual(DUE_CHECK_ACTED);
           expect(harness.tries()).toBe(2);
-          expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
+          expect(yield* standingAgentWakeup(dueAtReset[0]?.id ?? "")).toEqual(Option.none());
           expect(Option.isSome(yield* standingAgentWakeup(othersId))).toBe(true);
           expect(apns.sent).toEqual([]);
         }),

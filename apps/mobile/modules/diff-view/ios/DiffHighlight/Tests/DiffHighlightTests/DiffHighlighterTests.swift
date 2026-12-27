@@ -100,6 +100,17 @@ final class DiffHighlighterTests: XCTestCase {
     XCTAssertEqual(words(runs[0], of: .function, in: text), ["greet", "greet"])
   }
 
+  func testWholeCodeRunsAreMeasuredFromItsStart() {
+    let code = "# 🚀 tools\necho \"hi\""
+    let comment = "# 🚀 tools".utf16.count
+    let runs = highlighter.runs(for: code, in: .bash)
+
+    XCTAssertTrue(runs.contains(ColorRun(start: 0, length: comment, style: .comment)))
+    XCTAssertTrue(
+      runs.contains(ColorRun(start: comment + 1 + "echo ".utf16.count, length: 4, style: .string))
+    )
+  }
+
   func testEmbeddedCodeClearsAColorOnItsOwnWords() {
     let text = "$(cat command.txt) hello"
     let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .bash)

@@ -8,6 +8,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeysAnswer,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
@@ -46,6 +47,43 @@ export function fixtureResetPlan(now: number): SubscriptionKeySummary {
     forAgents: true,
     resetCredits: 2,
     resetCreditExpiries: [now + 7 * DAY, now + 21 * DAY],
+  };
+}
+
+export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
+  const kept = {
+    position: 0,
+    addedAt: now - 30 * DAY,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: now - HOUR,
+  };
+
+  return {
+    keys: [
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01",
+        hint: "…4d1a",
+      },
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f02",
+        hint: "…91ab",
+      },
+    ],
+    subscriptions: [
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03",
+        hint: "…7f2c",
+        forAgents: true,
+      },
+      fixtureResetPlan(now),
+    ],
   };
 }
 

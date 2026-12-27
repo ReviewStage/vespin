@@ -70,6 +70,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { withAskStatus } from "@repo/features/status-ask-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -264,6 +265,7 @@ import { useMenuPhotos } from "../menu-photos.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
+import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SwitcherBarLead, useAccountBarItem, useRailSwitcher } from "../settings-button.js";
@@ -284,6 +286,7 @@ import {
   useSectionIconAsk,
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
+import { taskOpenTiming } from "../tasks/task-open.js";
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
@@ -3839,6 +3842,8 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
   );
 }
 
+const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
+
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -3888,6 +3893,23 @@ export function TaskScreen() {
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
   useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
+  const described = held?.document !== undefined;
+
+  const taskOpenDrawn = useScreenOpenSpan(
+    taskOpenTiming({
+      routeId: id,
+      taskId: handing,
+      handed,
+      document: described ? { live: held.documentLive } : undefined,
+    }),
+  );
+
+  useEffect(() => {
+    if (!described) return;
+    const frame = requestAnimationFrame(taskOpenDrawn);
+
+    return () => cancelAnimationFrame(frame);
+  }, [described, taskOpenDrawn]);
 
   return (
     <>
@@ -3921,18 +3943,20 @@ export function TaskScreen() {
       </InlineBar>
       <InlineDock chrome={chrome}>
         <Screen>
-          {overview !== undefined ? (
-            <OverviewPage
-              overview={overview}
-              onRefresh={refreshTasks}
-              asking={asking}
-              drawn={drawn}
-              chrome={chrome}
-              onHeadUnderBar={setHeadUnder}
-            />
-          ) : (
-            <TaskMissing taskId={id} workspace={workspace} />
-          )}
+          <FocusedPlaceholderScope surfaces={TASK_SURFACES}>
+            {overview !== undefined ? (
+              <OverviewPage
+                overview={overview}
+                onRefresh={refreshTasks}
+                asking={asking}
+                drawn={drawn}
+                chrome={chrome}
+                onHeadUnderBar={setHeadUnder}
+              />
+            ) : (
+              <TaskMissing taskId={id} workspace={workspace} />
+            )}
+          </FocusedPlaceholderScope>
         </Screen>
       </InlineDock>
       <StatusQuestionAsk question={question} />

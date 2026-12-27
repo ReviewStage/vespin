@@ -49,6 +49,7 @@ tags: [settings]
 - runFlow: subflows/back.yaml
 - tapOn:
     id: "machine-computer-use"
+    point: "84%, 50%"
 - waitForAnimationToEnd
 - assertNotVisible:
     id: "machine-allowed-apps"

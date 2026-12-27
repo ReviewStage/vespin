@@ -7,7 +7,11 @@ export interface Pick {
   readonly from: ProductOpenedFrom;
 }
 
+const LED_WITHIN_MS = 10_000;
+
 const picks: Pick[] = [];
+
+let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 export function notePick(from: ProductOpenedFrom = PRODUCT_OPENED_FROM.ROW): void {
   picks.push({ at: performance.now(), from });
@@ -17,4 +21,12 @@ export function notePick(from: ProductOpenedFrom = PRODUCT_OPENED_FROM.ROW): voi
 
 export function picksBetween(from: number, to: number): readonly Pick[] {
   return picks.filter(({ at }) => at > from && at <= to);
+}
+
+export function noteOpen(at: number): void {
+  lastOpenAt = Math.max(lastOpenAt, at);
+}
+
+export function picksLeadFrom(renderedAt: number): number {
+  return Math.max(lastOpenAt, renderedAt - LED_WITHIN_MS);
 }

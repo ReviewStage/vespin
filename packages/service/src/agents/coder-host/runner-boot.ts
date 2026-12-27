@@ -22,6 +22,7 @@ import type { MachineLayout, ResumedPlace, SandboxSetup } from "../machine/agent
 import { takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { repositoryFolderOf } from "../repository-folder.js";
 import { agentPlacedSandbox } from "../sandbox-placement.js";
+import { recordedSandboxBootFailed } from "../sandbox-use.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { savedSetups } from "../worked-repositories.js";
 import { connectedRepositories } from "../workspace-drive.js";
@@ -249,6 +250,7 @@ export const relaunched = <PE, PR>(
     Effect.gen(function* () {
       const target = { userId: ctx.userId, conversationId: agent.conversationId };
       const created = yield* Deferred.make<boolean>();
+      const credential = yield* ctx.harness.launch(agent, layout);
 
       const [place, made] = yield* Effect.all(
         [
@@ -261,20 +263,18 @@ export const relaunched = <PE, PR>(
             ),
           ),
           Effect.exit(
-            Effect.flatMap(ctx.harness.launch(agent, layout), (credential) =>
-              prepared(
-                ctx,
-                agent,
-                sessionId,
-                kind,
-                layout,
-                sent,
-                credential,
-                replayed
-                  ? Effect.succeed({ replay: true } satisfies ResumedSession)
-                  : resumedSessionWhen(ctx, agent, layout, Deferred.await(created)),
-                queuedFirst,
-              ),
+            prepared(
+              ctx,
+              agent,
+              sessionId,
+              kind,
+              layout,
+              sent,
+              credential,
+              replayed
+                ? Effect.succeed({ replay: true } satisfies ResumedSession)
+                : resumedSessionWhen(ctx, agent, layout, Deferred.await(created)),
+              queuedFirst,
             ),
           ),
         ],
@@ -292,7 +292,9 @@ export const relaunched = <PE, PR>(
         );
       }
 
-      yield* Effect.flatMap(made, (ready) =>
+      const readied = made.pipe(Effect.tapError(() => recordedSandboxBootFailed(running.name)));
+
+      yield* Effect.flatMap(readied, (ready) =>
         launch(
           ctx,
           agent,

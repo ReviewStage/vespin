@@ -145,11 +145,14 @@ export default function SettingsLayout() {
           <Stack.Screen name="member" />
           <Stack.Screen name="invitation" />
           <Stack.Screen name="github" options={{ title: GITHUB_WORDS.NAME }} />
+          <Stack.Screen name="github-account" />
+          <Stack.Screen name="github-repositories" options={{ title: GITHUB_WORDS.REPOSITORIES }} />
           <Stack.Screen name="notifications" options={{ title: PUSH_NOTIFICATIONS_TITLE }} />
           <Stack.Screen
             name="agents"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
           />
+          <Stack.Screen name="provider" />
           <Stack.Screen name="voice" />
           <Stack.Screen
             name="connected-accounts"
@@ -174,6 +177,7 @@ export default function SettingsLayout() {
           <Stack.Screen name="skill-edit" />
           <Stack.Screen name="mcp" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MCP] }} />
           <Stack.Screen name="mcp-app" />
+          <Stack.Screen name="mcp-connect" />
           <Stack.Screen
             name="cloud-environment"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT] }}

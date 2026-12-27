@@ -92,8 +92,8 @@ import { useChiefAskLaid } from "./chief-ask.js";
 import {
   clearSentAgentDraft,
   heardAgentDraft,
-  keepDraft,
   keepPictures,
+  keepTypedDraft,
   keptDraft,
   keptPictures,
 } from "./composer-drafts.js";
@@ -263,7 +263,7 @@ export function useAgentComposer(
   const ownWords = editing?.words ?? rewriting?.words ?? words;
 
   useEffect(() => {
-    keepDraft(agentId, draftAs, ownWords === "" ? undefined : { words: ownWords });
+    keepTypedDraft(agentId, draftAs, ownWords === "" ? undefined : { words: ownWords });
   }, [agentId, draftAs, ownWords]);
 
   const [note, setNote] = useState<string | undefined>(undefined);

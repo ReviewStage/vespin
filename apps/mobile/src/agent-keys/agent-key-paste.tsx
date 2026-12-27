@@ -135,7 +135,7 @@ export function AgentKeyPaste({
         <SettingsForm>
           {token ? (
             <ListSection title={CREDENTIAL_WORDS.RUN_SETUP_TOKEN} footer={WORDS.TOKEN_FOOTER}>
-              <CodeRow code={CREDENTIAL_WORDS.SETUP_TOKEN_COMMAND} />
+              <CodeRow code={CREDENTIAL_WORDS.SETUP_TOKEN_COMMAND} spelled={false} />
             </ListSection>
           ) : (
             <ListSection footer={WORDS.KEY_FOOTER(provider)}>

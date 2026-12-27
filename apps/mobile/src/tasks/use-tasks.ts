@@ -896,6 +896,7 @@ export interface TaskOverview {
   readonly archived: readonly TaskAgentLine[];
   readonly pages: readonly PageLine[];
   readonly pagesKept: boolean;
+  readonly documentLive: boolean;
   readonly waitingElsewhere: number;
   readonly tasks: readonly TaskSummary[];
   readonly setStatus: SetStatus;
@@ -1075,6 +1076,7 @@ export function useTaskOverview(
     return {
       task,
       document: document !== undefined && "task" in document ? document.task : undefined,
+      documentLive: held?.document.standing === HELD_STANDING.LIVE,
       documentRetry,
       workspace: taskWorkspace,
       agents,

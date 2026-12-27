@@ -15,7 +15,7 @@ export function AppIconMark({
 
   return icon === undefined ? (
     <Image
-      {...glyphImage(GLYPH.APP)}
+      {...glyphImage(GLYPH.APP_ICON_MISSING)}
       size={size}
       color={colors.TEXT_MUTED}
       modifiers={[accessibilityHidden()]}

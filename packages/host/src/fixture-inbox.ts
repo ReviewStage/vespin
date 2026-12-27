@@ -92,6 +92,7 @@ import {
   type GitHubRepositoryIssueAnswer,
   type GitHubRepositoryPullRequestAnswer,
   ISSUE_STATE,
+  type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -418,7 +419,7 @@ export {
   threadResolveOf,
 } from "./fixture-pull-requests.js";
 
-export { fixtureResetPlan } from "./fixture-usage-limit-agent.js";
+export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;
@@ -2867,6 +2868,7 @@ const ATLAS_WORKSPACE: Workspace = {
   slug: "atlas",
   role: WORKSPACE_ROLE.MEMBER,
   github: null,
+  githubApprovalRequestedAt: LANDED - DAY,
   memberCount: 3,
   photoVersion: ATLAS_PHOTO.version,
 };
@@ -2916,7 +2918,7 @@ const BRAMBLE_MEMBERS: WorkspaceMembersAnswer = {
   ],
 };
 
-const FIXTURE_PREFERENCE_WORKSPACES = [
+const LISTED_WORKSPACE_IDS = [
   FIXTURE_WORKSPACE.id,
   PERSONAL_WORKSPACE.id,
   TEAM_WORKSPACE.id,
@@ -5003,6 +5005,27 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
+const SLACK_TEAMS = {
+  [FIXTURE_WORKSPACE.id]: { id: "T0STAGE", name: "Stage" },
+  [TEAM_WORKSPACE.id]: { id: "T0RELAY", name: "Relay" },
+} as const;
+
+let slackMemberConnected = false;
+
+const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] =
+  Object.fromEntries(
+    Object.entries(SLACK_TEAMS).map(([workspaceId, team]) => [
+      workspaceId,
+      {
+        rows: {
+          linear: { configured: false, organizations: [] },
+          sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
+          slack: { configured: true, team },
+        },
+      },
+    ]),
+  );
+
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
   return Object.fromEntries(
     [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE].map((workspace) => [
@@ -5070,6 +5093,15 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   ],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
+
+const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
+  {
+    fullName: "charleslpan/stage-scripts",
+    addedBy: LIVED_IN_PEOPLE.CHARLES.name,
+    addedAt: LANDED - 6 * DAY,
+    removable: true,
+  },
+];
 
 export function inboxAppState(
   state: AppStateSnapshot,
@@ -5240,14 +5272,14 @@ function stagedInboxAppState(
     },
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
-        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+        LISTED_WORKSPACE_IDS.map((workspaceId) => [workspaceId, { rows: MODELS }]),
       ),
     },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
       [DEAN.userId]: {
         ...Object.fromEntries(
-          FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [
+          LISTED_WORKSPACE_IDS.map((workspaceId) => [
             workspaceId,
             { rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])) },
           ]),
@@ -5264,6 +5296,7 @@ function stagedInboxAppState(
           ? fixtureSetupIntegrations(INTEGRATIONS)
           : INTEGRATIONS,
     }),
+    [LIVE_READ.WORKSPACE_INTEGRATIONS]: WORKSPACE_INTEGRATIONS,
     [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
     [LIVE_READ.WORKSPACE_MEMBERS]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS },
@@ -5321,13 +5354,18 @@ function stagedInboxAppState(
     },
     [LIVE_READ.AGENT_FOLLOWERS]: {
       [FIXTURE_IDS.WORKSPACE]: {
-        [AGENT.MANAGER]: { rows: managerFollowers },
-        [AGENT.DOCS_MANAGER]: { rows: managerFollowers },
+        ...Object.fromEntries(
+          [...followersOfManager].map(([agentId, rows]) => [agentId, { rows }]),
+        ),
       },
     },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
+    [LIVE_READ.TOKEN_REPOSITORIES]: {
+      ...noneHeldIn(LISTED_WORKSPACE_IDS),
+      [FIXTURE_IDS.WORKSPACE]: { rows: TOKEN_REPOSITORIES },
+    },
   };
 }
 
@@ -6015,6 +6053,7 @@ export interface AgentChange {
   readonly face?: ManagerFace;
   readonly archived?: boolean;
   readonly status?: AgentStatus;
+  readonly isPrivate?: boolean;
 }
 
 export type AgentChoices = ReadonlyMap<string, AgentChange>;
@@ -6071,6 +6110,12 @@ export function agentChangeOf(
       return { agentId, change: { archived } };
     }
 
+    case ACT_KIND.AGENTS_MAKE_PRIVATE:
+      return { agentId: act.payload.agentId, change: { isPrivate: true } };
+
+    case ACT_KIND.AGENTS_MAKE_PUBLIC:
+      return { agentId: act.payload.agentId, change: { isPrivate: false } };
+
     default:
       return undefined;
   }
@@ -6097,6 +6142,7 @@ const CHANGED_FIELDS = [
   "disabledServers",
   "title",
   "status",
+  "isPrivate",
 ] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
 
 function standsOn(agent: AgentSummary, change: AgentChange): boolean {
@@ -6475,19 +6521,30 @@ export function automationSwitchOf(
   return change.enabled === undefined ? undefined : { automationId, enabled: change.enabled };
 }
 
-let managerFollowers: readonly AgentFollowerWire[] = [
-  { userId: DEAN.userId, owner: true, machines: true },
-  { userId: CHARLES.userId, owner: false, machines: true },
-];
+const followersOfManager = new Map<string, readonly AgentFollowerWire[]>([
+  ...[AGENT.MANAGER, AGENT.DOCS_MANAGER, AGENT.TRIAGE_MANAGER].map(
+    (agentId): [string, readonly AgentFollowerWire[]] => [
+      agentId,
+      [
+        { userId: DEAN.userId, owner: true, machines: true },
+        { userId: CHARLES.userId, owner: false, machines: true },
+      ],
+    ],
+  ),
+  [AGENT.ALERTS_MANAGER, [{ userId: CHARLES.userId, owner: true, machines: true }]],
+]);
 
 function followersMoved(
   agentId: string,
   move: (followers: readonly AgentFollowerWire[]) => readonly AgentFollowerWire[],
 ): AgentFollowersAnswerView {
-  if (agentId !== AGENT.MANAGER) return { failure: AGENT_FOLLOWER_FAILURE.NOT_FOUND };
-  managerFollowers = move(managerFollowers);
+  const held = followersOfManager.get(agentId);
 
-  return { agentId, followers: managerFollowers };
+  if (held === undefined) return { failure: AGENT_FOLLOWER_FAILURE.NOT_FOUND };
+  const followers = move(held);
+  followersOfManager.set(agentId, followers);
+
+  return { agentId, followers };
 }
 
 const managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
@@ -7307,10 +7364,19 @@ const ANSWERS: StagedAnswers = {
 
     return membersMoved(agentId, (members) => members);
   },
-  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) =>
-    membersMoved(agentId, (members) =>
+  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) => {
+    followersMoved(agentId, (followers) =>
+      followerAdded(userId)(followers).map((each) =>
+        each.userId === userId
+          ? { ...each, owner: true, machines: true }
+          : { ...each, owner: false },
+      ),
+    );
+
+    return membersMoved(agentId, (members) =>
       members.map((each) => ({ ...each, owner: each.userId === userId })),
-    ),
+    );
+  },
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
   [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),
@@ -7332,6 +7398,18 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
+  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }) =>
+    workspaceId === TEAM_WORKSPACE.id
+      ? { connected: true, throughAgents: true }
+      : { connected: slackMemberConnected },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
+    slackMemberConnected = true;
+  },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => {
+    slackMemberConnected = false;
+
+    return { connected: false };
+  },
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
     followersMoved(agentId, followerRemoved(DEAN.userId)),

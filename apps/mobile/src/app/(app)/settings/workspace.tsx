@@ -129,7 +129,6 @@ function serviceConfigured(service: OutsideService, integrations: WorkspaceInteg
 function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) {
   const acts = useHostActs();
   const workspaceId = workspace.id;
-  const manages = managesWorkspace(workspace);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]({ workspaceId: id }),
@@ -149,8 +148,6 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
     (service) => integrations !== undefined && serviceConfigured(service, integrations),
   );
 
-  if (!manages && !failed && shown.length === 0) return null;
-
   const retry = () =>
     void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
       console.error("Failed to refetch workspace connections.", cause),
@@ -166,7 +163,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
 
   return (
     <ListSection title={WORKSPACE_CONNECTIONS_HEADING}>
-      {manages ? <GitHubPageRow workspaceId={workspaceId} /> : null}
+      <GitHubPageRow workspace={workspace} />
       {failed ? (
         <EmptyState
           title={WORKSPACE_READ_FAILED.CONNECTIONS}

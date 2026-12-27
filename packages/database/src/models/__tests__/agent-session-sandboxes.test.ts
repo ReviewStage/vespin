@@ -22,6 +22,7 @@ import {
   deletePendingAgentSandboxes,
   idleAgentSandboxes,
   pausedAgentSandboxesUnused,
+  recordAgentSandboxBooting,
   recordAgentSandboxDeleted,
   recordAgentSandboxOpen,
   recordAgentSandboxPutAway,
@@ -410,6 +411,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
+          new Date("2026-12-04T11:00:00Z"),
           10,
           [DEFAULT_SANDBOX_PROVIDER],
         );
@@ -420,6 +422,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           undefined,
+          new Date("2026-12-04T11:00:00Z"),
           3,
           [DEFAULT_SANDBOX_PROVIDER],
         );
@@ -601,6 +604,15 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         assert.equal(Exit.isFailure(recorded), true);
         assert.equal(yield* agentSandboxStillDeletePending(sandbox.sandboxName), true);
+
+        const pendingBooting = (since: string) =>
+          Effect.andThen(
+            recordAgentSandboxBooting(sandbox.agentId, sandbox.sandboxName, new Date(since)),
+            agentSandboxStillDeletePending(sandbox.sandboxName),
+          );
+
+        assert.equal(yield* pendingBooting("2026-12-04T11:54:00Z"), true);
+        assert.equal(yield* pendingBooting("2026-12-04T11:56:00Z"), false);
       }),
   );
   it.effect(

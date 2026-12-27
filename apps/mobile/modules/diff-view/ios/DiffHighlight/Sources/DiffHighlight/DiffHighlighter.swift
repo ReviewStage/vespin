@@ -168,6 +168,18 @@ public final class DiffHighlighter: @unchecked Sendable {
     return runs
   }
 
+  public func runs(for code: String, in language: DiffLanguage) -> [ColorRun] {
+    let texts = code.components(separatedBy: "\n")
+    let colored = runs(for: texts.map { DiffLine(text: $0, side: .new) }, in: language)
+    var start = 0
+
+    return zip(texts, colored).flatMap { text, lineRuns in
+      defer { start += text.utf16.count + 1 }
+
+      return lineRuns.map { ColorRun(start: start + $0.start, length: $0.length, style: $0.style) }
+    }
+  }
+
   private func query(for language: DiffLanguage) -> Query? {
     lock.lock()
     defer { lock.unlock() }

@@ -249,10 +249,12 @@ type Said = { words?: string };
 export function refusalOf<Answer>(
   write: Write,
   act: () => PromiseLike<Answer>,
+  refused?: (answer: Answer) => string | undefined,
 ): Promise<string | undefined> {
   const said: Said = {};
 
   return write(act, {
+    refused,
     inPlace: (words) => {
       said.words = words;
     },

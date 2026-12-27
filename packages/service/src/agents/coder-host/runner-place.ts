@@ -25,11 +25,11 @@ export function placeOfHandle(handle: RunnerHandle): MachinePlace {
   };
 }
 
-export const foundAwake = <E = never, R = never>(
+export const foundAwake = <E, R>(
   machine: MachineLifecycle,
   userId: string,
   sessionId: string,
-  beforeWake: Effect.Effect<unknown, E, R> = Effect.void,
+  beforeWake: Effect.Effect<unknown, E, R>,
 ) =>
   Effect.gen(function* () {
     const found = yield* machine.findPlace(userId, sessionId);

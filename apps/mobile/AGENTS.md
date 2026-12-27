@@ -12,6 +12,7 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 | `scripts/simulator-build.sh` | Build a Release app for the simulator, named on its last line |
 | `scripts/simulator-bundle.sh <base .app> <output .app>` | Put this checkout's JavaScript into an app already built: a minute, not thirty |
 | `scripts/simulator-screenshots.sh [--flows a,b \| --tags a,b] <app> <output> <simulator>...` | Run the Maestro flows, light and dark |
+| `scripts/navigation-lane.sh <simulator udid> <output>` | Open a chat, thread, transcript, and task on fixtures, and hold tap to push under 50 ms and tap to content under 100 ms |
 | `grep '^tags:' maestro/*.yaml maestro/notification/*.yaml` | List each flow's tags |
 | `pnpm export:ios` | Bundle as CI does, catching a module Hermes cannot resolve |
 

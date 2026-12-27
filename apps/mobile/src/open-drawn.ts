@@ -15,14 +15,10 @@ import { AppState } from "react-native";
 import type { AgentBodyAtFirst } from "./agents/use-agent.js";
 import { useHostCount } from "./host/host-provider.js";
 import { APP_BUILD } from "./installed-build.js";
-import { picksBetween } from "./row-picks.js";
+import { noteOpen, picksBetween, picksLeadFrom } from "./row-picks.js";
 import { lastTouchBetween } from "./taps.js";
 
 const openedKinds = new Set<ProductSurface>();
-
-const LED_WITHIN_MS = 10_000;
-
-let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 interface LedWindow {
   readonly from: number;
@@ -81,12 +77,12 @@ export function useOpenDrawnCount(
   const [bodyAtFirst] = useState(body);
 
   const [ledWindow] = useState(
-    (): LedWindow => ({ from: Math.max(lastOpenAt, renderedAt - LED_WITHIN_MS), to: renderedAt }),
+    (): LedWindow => ({ from: picksLeadFrom(renderedAt), to: renderedAt }),
   );
 
   useLayoutEffect(() => {
     if (surface === undefined) return;
-    lastOpenAt = Math.max(lastOpenAt, renderedAt);
+    noteOpen(renderedAt);
     let startedAt: number | undefined;
     let counted = false;
     const longTasks: PerformanceEntry[] = [];

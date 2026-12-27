@@ -84,7 +84,7 @@ function MachineAppsPage({
             <ConnectionRow
               key={app.bundleId}
               name={app.name}
-              app={{ icon: app.icon === undefined ? undefined : fileOf(app.icon) }}
+              macApp={{ icon: app.icon === undefined ? undefined : fileOf(app.icon) }}
               lines={[]}
               menu={[
                 {
