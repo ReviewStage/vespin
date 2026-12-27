@@ -400,8 +400,6 @@ function OwnAgentHead({
     />
   );
 
-  const call = <ListedAgentCallButton agent={agent} control={agents} />;
-
   const settings =
     onSettings === undefined ? null : (
       <Tooltip label={SETTINGS} fixedCopy>
@@ -426,7 +424,7 @@ function OwnAgentHead({
           tag={tag}
           actions={
             <>
-              {call}
+              <ListedAgentCallButton agent={agent} control={agents} />
               {settings}
               {more}
             </>
@@ -441,12 +439,7 @@ function OwnAgentHead({
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
           titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
-          end={
-            <>
-              {call}
-              {more}
-            </>
-          }
+          end={more}
           corners={TOOLBAR_CORNERS.FIT}
         />
       )}

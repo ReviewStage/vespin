@@ -152,6 +152,7 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type DelegationDoors, LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import { useCallableAgents } from "./agent-talk.js";
 import {
   ChannelMessage,
   NewMessagesRule,
@@ -1345,6 +1346,7 @@ function useManagerChatBox({
   });
 
   const pictures = useAgentPictureDoor(agent.id);
+  const calls = useCallableAgents(control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -1500,6 +1502,7 @@ function useManagerChatBox({
         takesDrops={wiring.takesDrops}
         suggestsIn={wiring.suggestsIn}
         modelAsked={wiring.modelAsked}
+        calls={calls}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (

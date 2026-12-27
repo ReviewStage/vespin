@@ -1640,6 +1640,80 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   }
 }
 
+.prompt-input[data-pill] {
+  --composer-pill-edge: var(--ui-space-4);
+  border-radius: calc(var(--ui-control-height) / 2 + var(--composer-pill-edge));
+}
+
+.prompt-input[data-pill] .ui-composer-foot {
+  padding: 0 var(--composer-pill-edge) var(--composer-pill-edge);
+}
+
+.prompt-input[data-resting] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: var(--composer-pill-edge);
+}
+
+.prompt-input[data-resting] > *,
+.prompt-input[data-resting] .ui-composer-foot > * {
+  grid-column: 1 / -1;
+}
+
+.prompt-input[data-resting] .ui-composer-foot > * {
+  order: 4;
+}
+
+.prompt-input[data-resting] :is(.ui-composer-foot, .ui-composer-foot-bar) {
+  display: contents;
+}
+
+.prompt-input[data-resting] .ui-composer-foot-tools {
+  order: 1;
+}
+
+.prompt-input[data-resting] > .agent-composer-field {
+  --agent-composer-field-block: calc(var(--ui-control-height) - var(--agent-composer-line));
+  grid-column: auto;
+  order: 2;
+}
+
+.prompt-input[data-resting] .ui-composer-foot-end {
+  order: 3;
+}
+
+.prompt-input[data-resting]
+  :is(.agent-composer-input, .agent-composer-placeholder, .agent-composer-suggestion) {
+  padding: calc(var(--agent-composer-field-block) / 2) var(--ui-space-4);
+}
+
+.prompt-input[data-resting] .agent-composer-suggestion {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-input[data-resting] .ui-composer-foot-tools > :not(.message-box-attach),
+.prompt-input[data-resting]
+  .message-box-actions
+  > :is(.agent-model-chip, .agent-context, .message-box-more) {
+  display: none;
+}
+
+.prompt-input[data-resting] .message-box-actions:has(.agent-context-button) .dictate-button {
+  display: flex;
+}
+
+@container composer (width < 346px) {
+  .prompt-input[data-pill]:not([data-resting]) :is(.message-box-attach, .dictate-button) {
+    display: none;
+  }
+
+  .prompt-input[data-pill]:not([data-resting]) .message-box-more {
+    display: inline-flex;
+  }
+}
+
 .ui-composer-foot-bar:has(> .ui-composer-foot-strip + .ui-composer-foot-call) {
   flex-wrap: wrap;
   row-gap: var(--ui-tight-gap);

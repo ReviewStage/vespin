@@ -328,6 +328,7 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { type CallableAgents, useCallableAgents } from "./agent-talk.js";
 import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
 import { useMessageActions } from "./chat-message-actions.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
@@ -2972,6 +2973,7 @@ function AgentTabView({
   openGitHub,
   onOpenApiKeys,
   keywords,
+  calls,
   skills,
   starter,
   readerId,
@@ -3008,6 +3010,7 @@ function AgentTabView({
   openGitHub: (url: string) => void;
   onOpenApiKeys?: ((provider: ModelProvider | undefined) => void) | undefined;
   keywords?: readonly string[] | undefined;
+  calls: CallableAgents;
   skills?: SkillSource | undefined;
   starter?: string | undefined;
   readerId?: string | undefined;
@@ -3501,6 +3504,7 @@ function AgentTabView({
             queue={dockQueue}
             place={dockPlace}
             modelAsked={modelAsked}
+            calls={calls}
             takesDrops
           />
         )}
@@ -3584,6 +3588,7 @@ function AgentTabBody({
 
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
+  const calls = useCallableAgents(control);
   const send = useApprovingSend(control.onMessage, approvals);
 
   const composer = useAgentComposer({
@@ -3711,6 +3716,7 @@ function AgentTabBody({
         openGitHub={openGitHub}
         onOpenApiKeys={control.onOpenApiKeys}
         keywords={control.keywords}
+        calls={calls}
         skills={control.readSkills}
         starter={starter}
         readerId={control.me}

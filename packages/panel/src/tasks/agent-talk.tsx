@@ -3,6 +3,7 @@ import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { CallButton, CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
+import { useMemo } from "react";
 import { actorName } from "../actor-model.js";
 import { confirmFailure } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -58,12 +59,18 @@ export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): Re
   );
 }
 
+export type CallableAgents = Pick<AgentsControl, "agents" | "archived" | "me">;
+
+export function useCallableAgents({ agents, archived, me }: CallableAgents): CallableAgents {
+  return useMemo(() => ({ agents, archived, me }), [agents, archived, me]);
+}
+
 export function ListedAgentCallButton({
   agent,
   control,
 }: {
   agent: AgentSummary;
-  control: Pick<AgentsControl, "agents" | "archived" | "me">;
+  control: CallableAgents;
 }): React.JSX.Element | null {
   const { members, former } = useMemberDirectory();
 

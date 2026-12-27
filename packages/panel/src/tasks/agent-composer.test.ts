@@ -6,6 +6,8 @@ import { Effect } from "effect";
 import { act, type ComponentProps, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { SHELL_ROOM } from "../shell-room.js";
+import { ShellRoomContext } from "../stage-room.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import {
   composerEditor,
@@ -184,4 +186,39 @@ test("Usage names the picked provider's plan before a send, not the last run's",
   );
   expect(panel?.textContent).toContain("Your Claude plan");
   expect(panel?.textContent).not.toContain("Codex");
+});
+
+test("a phone's box rests on one line until its field is focused, and again once an empty box is pressed away from", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(ShellRoomContext, { value: SHELL_ROOM.NARROW }, createElement(Composer)),
+      ),
+    ),
+  );
+
+  const resting = () => container.querySelector("form")?.hasAttribute("data-resting");
+
+  const press = (target: Element | null) =>
+    act(() => {
+      target?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+
+  expect(resting()).toBe(true);
+
+  act(() => composerEditor(container).focus());
+  expect(resting()).toBe(false);
+
+  press(container.querySelector('button[aria-label="Dictate"]'));
+  expect(resting()).toBe(false);
+
+  press(document.body);
+  expect(resting()).toBe(true);
+
+  typeInComposer(container, "Hold");
+  press(document.body);
+  expect(resting()).toBe(false);
 });

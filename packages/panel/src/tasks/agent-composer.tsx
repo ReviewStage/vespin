@@ -46,6 +46,7 @@ import { modEnterSends } from "../enter-sends.js";
 import { failureShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import type { AgentSpender } from "./agent-box.js";
@@ -258,6 +259,7 @@ export function AgentComposer({
   modelAsked?: number | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
+  const pill = usePhoneRoom() && !inPlace;
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
 
   const runtime =
@@ -344,14 +346,20 @@ export function AgentComposer({
     side: listSide,
     onSubmit: () => submit(),
     onKey: (event) => queueKey(event) || (!files.reading && onKey?.(event) === true),
-    takesFocus,
+    takesFocus: takesFocus && !pill,
     focusedByOwner,
+    pill,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
     pooledAs,
     takesDropsFor: takesDrops ? agentId : undefined,
   });
 
-  const { editor, room, frame, files } = box;
+  const { editor, room, frame, files, open } = box;
+  const asksModel = modelAsk + modelAsked;
+  useEffect(() => {
+    if (asksModel > 0) open();
+  }, [asksModel, open]);
+
   const takeDrop = useSteadyDoor(box.take);
   const inPane = useTakesPaneDrops(boxHeld || !box.takes ? undefined : takeDrop, !inPlace);
   const sendHeld = held || !sendable || unpaid !== undefined || files.reading;
@@ -568,7 +576,7 @@ export function AgentComposer({
 
   const narrowTools = box.folds(FOLD_WIDTH.TOOLS);
   const toolsDrawn = useMemo(() => tools?.(narrowTools), [tools, narrowTools]);
-  const narrowModel = box.folds(FOLD_WIDTH.MODEL);
+  const narrowModel = pill || box.folds(FOLD_WIDTH.MODEL);
 
   const modelChip = useMemo(
     () =>
@@ -584,7 +592,7 @@ export function AgentComposer({
           owner={owner}
           narrow={narrowModel}
           permissions={mode}
-          asked={modelAsk + modelAsked}
+          asked={asksModel}
         />
       ),
     [
@@ -598,8 +606,7 @@ export function AgentComposer({
       owner,
       narrowModel,
       mode,
-      modelAsk,
-      modelAsked,
+      asksModel,
     ],
   );
 
