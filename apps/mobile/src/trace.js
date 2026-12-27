@@ -30,6 +30,16 @@ const put = (value) => {
   what[slot] = value;
   next += 1;
 };
+// Who set the state: the fiber's component, and the stack once per caller.
+globalThis.__trS = (fiber, how) => {
+  const type = fiber.type;
+  const name = type?.displayName ?? type?.name ?? type?.type?.name ?? "?";
+  const stack = (new Error().stack ?? "")
+    .split("\n")
+    .slice(3, 9)
+    .map((line) => line.trim().replace(/\(.*[/:](\d+:\d+)\)/u, "$1"));
+  return idOf(`${how}:${name}|${stack.join(" < ")}`);
+};
 globalThis.__trB = put;
 globalThis.__trE = () => put(-1);
 globalThis.__trI = (name) => put(-2 - idOf(name));

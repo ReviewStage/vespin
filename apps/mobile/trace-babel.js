@@ -60,7 +60,18 @@ module.exports = ({ types: t, template }) => {
                 node.id?.name ?? (t.isVariableDeclarator(parent) ? parent.id.name : undefined);
               const top = path.getFunctionParent() === null;
               if (react) {
-                if (top && name === "renderWithHooks") {
+                if (
+                  top &&
+                  ["dispatchSetState", "dispatchReducerAction", "forceStoreRerender"].includes(name)
+                ) {
+                  time(
+                    path,
+                    t.callExpression(
+                      t.memberExpression(t.identifier("globalThis"), t.identifier("__trS")),
+                      [t.identifier("fiber"), t.stringLiteral(name)],
+                    ),
+                  );
+                } else if (top && name === "renderWithHooks") {
                   time(
                     path,
                     t.callExpression(
