@@ -22,6 +22,39 @@ tags: [settings]
 - waitForAnimationToEnd
 - assertVisible: "Commands run on, MacBook Air"
 - takeScreenshot: settings-machines-default-picked
+- tapOn:
+    text: "Dean's MacBook Pro"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Run agents here when picked"
+- takeScreenshot: settings-machine-permissions
+- tapOn: "Ask every time"
+- waitForAnimationToEnd
+- takeScreenshot: settings-machine-commands-menu
+- tapOn: "Always allow"
+- waitForAnimationToEnd
+- assertVisible: "Terminal commands, Always allow"
+- tapOn:
+    id: "machine-allowed-apps"
+- waitForAnimationToEnd
+- assertVisible: "Google Chrome"
+- takeScreenshot: settings-machine-allowed-apps
+- tapOn:
+    text: "More"
+    index: 0
+- waitForAnimationToEnd
+- tapOn: "Remove"
+- waitForAnimationToEnd
+- assertNotVisible: "Google Chrome"
+- runFlow: subflows/back.yaml
+- tapOn:
+    id: "machine-computer-use"
+    point: "84%, 50%"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "machine-allowed-apps"
+- takeScreenshot: settings-machine-computer-use-off
+- runFlow: subflows/back.yaml
 - tapOn: "build-box"
 - waitForAnimationToEnd
 - assertVisible: "Status, Offline"

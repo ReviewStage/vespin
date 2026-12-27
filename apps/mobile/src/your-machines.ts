@@ -4,6 +4,11 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { commandMachines, type MachineLine } from "@repo/features/machine-live";
 import { listedMachineOf, machineName } from "@repo/features/machine-name";
 import {
+  type MachinePermissions,
+  machinePermissions,
+  machineRunsAgents,
+} from "@repo/features/machine-permissions";
+import {
   type HostStanding,
   hostStanding,
   nextCallInLapse,
@@ -24,6 +29,8 @@ export interface YourMachine {
   readonly standing: HostStanding;
   readonly host: boolean;
   readonly away: boolean;
+  readonly runsAgents: boolean | undefined;
+  readonly permissions: MachinePermissions | undefined;
 }
 
 export interface YourMachines {
@@ -52,7 +59,8 @@ export function useYourMachines(accountId: string): YourMachines {
 
   const read = heldValue(hostsRead);
   const hosts = read?.hosts;
-  const runsCommands = commandMachines(heldValue(machinesRead) ?? NO_MACHINES);
+  const machines = heldValue(machinesRead) ?? NO_MACHINES;
+  const runsCommands = commandMachines(machines);
 
   const [lapsed, setLapsed] = useState(0);
   const now = Math.max(useMinute(), lapsed);
@@ -70,14 +78,21 @@ export function useYourMachines(accountId: string): YourMachines {
   const listed =
     hosts &&
     [
-      ...hosts.map((host) => ({
-        id: host.id,
-        label: machineName(listedMachineOf(host), named, undefined),
-        platform: host.platform ?? DEVICE_PLATFORM.LINUX,
-        standing: hostStanding(host, now),
-        host: true,
-        away: host.away === true,
-      })),
+      ...hosts.map((host) => {
+        const line = machines.find((machine) => machine.id === host.id);
+        const platform = host.platform ?? DEVICE_PLATFORM.LINUX;
+
+        return {
+          id: host.id,
+          label: machineName(listedMachineOf(host), named, undefined),
+          platform,
+          standing: hostStanding(host, now),
+          host: true,
+          away: host.away === true,
+          runsAgents: line && machineRunsAgents(line),
+          permissions: line && machinePermissions({ ...line, platform }),
+        };
+      }),
       ...commandOnly.map((machine) => ({
         id: machine.id,
         label: machineName(listedMachineOf(machine), named, undefined),
@@ -85,6 +100,8 @@ export function useYourMachines(accountId: string): YourMachines {
         standing: machine.listening ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE,
         host: false,
         away: !machine.listening,
+        runsAgents: undefined,
+        permissions: machinePermissions(machine),
       })),
     ].sort((one, other) => one.label.localeCompare(other.label));
 

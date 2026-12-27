@@ -55,6 +55,7 @@ import { type ReactElement, type ReactNode, useContext } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
+import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
@@ -94,7 +95,7 @@ import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { useReadingColumn } from "./reading-width.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
-import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
+import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
@@ -1622,6 +1623,7 @@ type ConnectionRowProps = {
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
+  readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1732,6 +1734,7 @@ export function ConnectionRow({
   mark,
   symbol,
   app,
+  macApp,
   lines,
   act,
   menu = [],
@@ -1741,6 +1744,7 @@ export function ConnectionRow({
 }: ConnectionRowProps) {
   const colors = useColors();
   const appSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const macAppSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1756,6 +1760,8 @@ export function ConnectionRow({
           <RowLead>
             <ConnectAppMark agent={app} size={appSize} />
           </RowLead>
+        ) : macApp !== undefined ? (
+          <AppIconMark icon={macApp.icon} size={macAppSize} />
         ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
         ) : symbol === undefined ? null : (

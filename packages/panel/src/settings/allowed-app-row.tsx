@@ -1,3 +1,4 @@
+import type { AllowedApp } from "@repo/features/machine-permissions";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { APP_ICON_SIZE, AppIcon, type SettingsRowIndent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -8,12 +9,6 @@ import { MenuRow } from "./menu-row.js";
 import type { SettingRefusal } from "./row-write.js";
 
 const REMOVE = "Remove";
-
-export interface AllowedApp {
-  readonly bundleId: string;
-  readonly name: string;
-  readonly iconPng?: string | undefined;
-}
 
 function AllowedAppRow({
   app,

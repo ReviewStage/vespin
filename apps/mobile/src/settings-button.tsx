@@ -37,6 +37,7 @@ export const SETTINGS_ROUTE = {
   CUSTOM_MCP_SERVER: "/settings/custom-mcp-server",
   MACHINES: "/settings/machines",
   MACHINE: "/settings/machine",
+  MACHINE_APPS: "/settings/machine-apps",
   MACHINE_ADD: "/settings/machine-add",
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",

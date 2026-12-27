@@ -41,6 +41,7 @@ import {
   type AgentTranscriptOlderAnswer,
   type AgentTranscriptOlderParams,
   INBOX_SCOPE_KIND,
+  type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
 } from "@repo/features/agent-view";
 import {
@@ -148,7 +149,11 @@ import type { LinkPreviewView } from "@repo/features/link-preview-view";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
-import { MACHINE_COMMAND_MODE, type MachineUsage } from "@repo/features/machine-command-wire";
+import {
+  type AllowedAppLook,
+  MACHINE_COMMAND_MODE,
+  type MachineUsage,
+} from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -2468,6 +2473,12 @@ function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMach
     : WORKSPACE_MACHINES.filter((machine) => machine.userId === userId);
 }
 
+const ALLOWED_LOOKS: readonly AllowedAppLook[] = [
+  { app: "com.google.Chrome", name: "Google Chrome" },
+  { app: "com.apple.Notes", name: "Notes" },
+  { app: "com.apple.dt.Xcode", name: "Xcode" },
+];
+
 const MACHINES: readonly MachineLine[] = [
   ...HOSTS.map((host, index) => ({
     id: host.id,
@@ -2476,7 +2487,10 @@ const MACHINES: readonly MachineLine[] = [
     host: true,
     listening: host.away !== true,
     isDefault: index === 0,
-    settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
+    settings: {
+      commandMode: MACHINE_COMMAND_MODE.ASK,
+      alwaysAllowedApps: index === 0 ? ALLOWED_LOOKS.map((look) => look.app) : [],
+    },
   })),
   {
     id: "b2d4f6a8-1c3e-4a5b-8d7f-9e0c2b4d6f81",
@@ -5996,11 +6010,35 @@ interface SavedMemoryWrite {
 
 export type SavedMemories = ReadonlyMap<string, SavedMemoryWrite>;
 
-export function defaultMachineAppState(
+function machineChanged(machine: MachineLine, change: MachineChangeParams): MachineLine {
+  const isDefault = change.makeDefault === true ? machine.id === change.id : machine.isDefault;
+
+  if (machine.id !== change.id) return { ...machine, isDefault };
+  const { agentsPaused, settings, ...rest } = machine;
+  const paused = change.runsAgents === undefined ? agentsPaused === true : !change.runsAgents;
+  const computerUse = change.computerUse ?? settings?.computerUse;
+
+  return {
+    ...rest,
+    isDefault,
+    ...(paused ? { agentsPaused: true as const } : undefined),
+    ...(settings === undefined
+      ? undefined
+      : {
+          settings: {
+            commandMode: change.commandMode ?? settings.commandMode,
+            ...(computerUse === undefined ? undefined : { computerUse }),
+            alwaysAllowedApps: settings.alwaysAllowedApps.filter((app) => app !== change.removeApp),
+          },
+        }),
+  };
+}
+
+export function changedMachinesAppState(
   state: AppStateSnapshot,
-  defaultId: string,
+  changes: readonly MachineChangeParams[],
 ): AppStateSnapshot {
-  const rows = MACHINES.map((machine) => ({ ...machine, isDefault: machine.id === defaultId }));
+  const rows = MACHINES.map((machine) => changes.reduce(machineChanged, machine));
 
   return { ...state, [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows } } };
 }
@@ -7635,7 +7673,14 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId, userId }) => ({
     machines: workspaceId === FIXTURE_IDS.WORKSPACE ? workspaceMachinesOf(userId) : [],
   }),
-  [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
+  [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({
+    machines: HOSTS.slice(0, 1).map((host) => ({
+      deviceId: host.id,
+      name: host.name,
+      apps: ALLOWED_LOOKS.map((look) => look.app),
+      looks: ALLOWED_LOOKS,
+    })),
+  }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {
     const held = stagedAgent(agentId);
