@@ -22,7 +22,7 @@ import { useScaledSize } from "./accessibility.js";
 import { Chip } from "./button.js";
 import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
-import { BAR_GLASS } from "./glass-bar.js";
+import { BAR_GLASS, BAR_MARGIN, useDockColumn } from "./glass-bar.js";
 import { type Glyph, glyphImage } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { KeyboardDockHead } from "./keyboard-dock.js";
@@ -112,6 +112,7 @@ export function RecipientField(props: RecipientFieldProps) {
   const { acts } = props;
   const colors = useColors();
   const { margin } = useRowInset();
+  const column = useDockColumn();
   const sidesInset = useStackSideInset();
   const holding = picked !== undefined;
   const text = useNativeState(holding ? HOLD : typed);
@@ -158,13 +159,20 @@ export function RecipientField(props: RecipientFieldProps) {
     >
       <SafeAreaView
         edges={edges}
-        style={barRoom === undefined ? undefined : { paddingTop: barRoom }}
+        style={[
+          acts === undefined ? undefined : column,
+          barRoom === undefined ? undefined : { paddingTop: barRoom },
+        ]}
       >
         <InlineHost matchContents={{ vertical: true }} style={styles.stands}>
           <HStack
             spacing={SPACE.S2}
             modifiers={[
-              padding({ horizontal: margin, top: SPACE_OFF_GRID.S2_5, bottom: SPACE.S2 }),
+              padding({
+                horizontal: acts === undefined ? margin : BAR_MARGIN,
+                top: SPACE_OFF_GRID.S2_5,
+                bottom: SPACE.S2,
+              }),
             ]}
           >
             {acts?.back === undefined ? null : <RoundAct act={acts.back} side={scaledHeight} />}

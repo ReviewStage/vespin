@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
-  column: { width: "100%" },
+  column: { width: "100%", alignSelf: "center" },
 });
 
 function currentKeyboardHeight(): number {
@@ -327,6 +327,12 @@ interface DockProps {
   readonly bar: ReactNode;
 }
 
+export function useDockColumn() {
+  const { left, right } = useSafeAreaInsets();
+
+  return [styles.column, { maxWidth: READING_WIDTH + left + right }];
+}
+
 function DockColumn({
   bar,
   onRoom,
@@ -334,10 +340,8 @@ function DockColumn({
   readonly bar: ReactNode;
   readonly onRoom: (room: number) => void;
 }) {
-  const { left, right } = useSafeAreaInsets();
-
   return (
-    <View style={[styles.column, { maxWidth: READING_WIDTH + left + right }]}>
+    <View style={useDockColumn()}>
       <DockMeasure value={onRoom}>{bar}</DockMeasure>
     </View>
   );
