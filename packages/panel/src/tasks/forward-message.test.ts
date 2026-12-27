@@ -59,11 +59,16 @@ const CHIEF = agentOf("a1e2a425-6d3f-4a07-92df-9eafb0c1d2e8", "Chief of Staff", 
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
 });
 
+const PRIVATE = agentOf("b1e2a425-6d3f-4a07-92df-9eafb0c1d2e8", "Hiring", {
+  ...MANAGER,
+  isPrivate: true,
+});
+
 const WORKER = agentOf("8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21", "Search ranking", {
   taskId: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
 });
 
-const AGENTS = [RELEASES, PRODUCT, CHIEF, WORKER];
+const AGENTS = [RELEASES, PRODUCT, CHIEF, PRIVATE, WORKER];
 
 const CHAT_MESSAGE = "11111111";
 
@@ -282,21 +287,22 @@ test("a forward to a coding agent with no note sends the link alone", async () =
 
 test.each([
   { from: "a Chief of Staff's chat", linked: { agentId: CHIEF.id, messageId: CHAT_MESSAGE } },
+  { from: "a private Manager's chat", linked: { agentId: PRIVATE.id, messageId: CHAT_MESSAGE } },
   { from: "an Inbox thread", linked: { agentId: RELEASES.id, messageId: THREAD_MESSAGE } },
   { from: "a coding agent", linked: { agentId: WORKER.id, messageId: CHAT_MESSAGE } },
-])(
-  "a message from $from leaves no copy with a Manager others read, and one with your Chief of Staff",
-  async ({ linked }) => {
-    const sent = await draw(linked);
-    await forwardTo(PRODUCT, "");
-    await forwardTo(CHIEF, "");
+])("a message from $from is forwarded with no copy of its words", async ({ linked }) => {
+  const sent = await draw(linked);
+  await forwardTo(PRODUCT, "");
+  await forwardTo(CHIEF, "");
 
-    expect(sent.map(({ payload }) => payload)).toEqual([
-      expect.not.objectContaining({ showLinked: true }),
-      expect.objectContaining({ agentId: CHIEF.id, showLinked: true }),
-    ]);
-  },
-);
+  expect(sent.map(({ payload }) => payload)).toEqual(
+    [PRODUCT, CHIEF].map(({ id }) => ({
+      agentId: id,
+      text: linkTo(linked.agentId, linked.messageId),
+      clientKey: expect.any(String),
+    })),
+  );
+});
 
 test("a forward that does not go through keeps the dialog and its note, and goes again as the same send", async () => {
   const sent = await draw(undefined, true);

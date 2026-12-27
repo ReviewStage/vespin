@@ -5,7 +5,7 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { forwardedMessageLine, type LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
-import { isChiefOfStaff, isManager, managersFirst } from "@repo/features/workspace-managers-model";
+import { isManager, managersFirst } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   CHIP_WIDTH,
@@ -83,13 +83,7 @@ function unanswered(cause: unknown): Refusal {
   return { words: actFailureWords(cause), cause };
 }
 
-function keepsCopy(
-  { messageId }: LinkedMessageKey,
-  source: AgentSummary | undefined,
-  to: AgentSummary,
-): boolean {
-  if (isChiefOfStaff(to)) return true;
-
+function keepsCopy({ messageId }: LinkedMessageKey, source: AgentSummary | undefined): boolean {
   return source !== undefined && isManager(source) && !closedToSome(source) && !isUuid(messageId);
 }
 
@@ -107,7 +101,7 @@ function useSendForward(linked: LinkedMessageKey, readerId: string | undefined) 
       | ActResult<typeof ACT_KIND.AGENTS_MESSAGE> = isManager(to)
       ? await chatSend({
           ...message,
-          ...(keepsCopy(linked, source, to) ? { showLinked: true } : undefined),
+          ...(keepsCopy(linked, source) ? { showLinked: true } : undefined),
         })
       : await agentMessage(message);
 

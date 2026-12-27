@@ -1,4 +1,5 @@
 import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { describe, expect, it } from "vitest";
 import { agentMenuRow } from "./agent-menu-row.js";
 import { mentionableAgent } from "./task-mentions.js";
@@ -27,5 +28,11 @@ describe("agentMenuRow", () => {
     const row = agentMenuRow(mentionableAgent(RELEASE_MANAGER, new Map(), undefined), PLACE);
 
     expect(row.detail).toBeUndefined();
+  });
+
+  it("keeps the names and activity on its hover card out of session replay", () => {
+    const row = agentMenuRow(mentionableAgent(RELEASE_MANAGER, new Map(), undefined), PLACE);
+
+    expect(row.card).toMatchObject({ type: ReplayPrivate });
   });
 });
