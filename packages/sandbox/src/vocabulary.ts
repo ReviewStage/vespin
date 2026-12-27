@@ -66,7 +66,7 @@ export const SNAPSHOT_PROGRESS = {
 } as const;
 
 export type SnapshotProgress =
-  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING }
+  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING; readonly snapshotId: string | undefined }
   | { readonly status: typeof SNAPSHOT_PROGRESS.TAKEN; readonly snapshotId: string }
   | { readonly status: typeof SNAPSHOT_PROGRESS.FAILED; readonly snapshotId: string | undefined }
   | { readonly status: typeof SNAPSHOT_PROGRESS.NONE };
@@ -112,6 +112,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly retryAfterSeconds?: number;
   readonly detail?: string;
   readonly hostOffline?: true;
+  readonly hostUnanswered?: true;
   readonly hostRemoved?: true;
   readonly imageDownloading?: true;
 }> {
@@ -120,6 +121,13 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
+}
+
+export function isHostAway(failure: unknown): failure is SandboxUnavailable {
+  return (
+    failure instanceof SandboxUnavailable &&
+    (failure.hostOffline === true || failure.hostUnanswered === true)
+  );
 }
 
 export function isStartLimited(

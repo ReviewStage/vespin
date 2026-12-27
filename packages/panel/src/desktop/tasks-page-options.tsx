@@ -610,7 +610,7 @@ export function TasksFilterChips({
 
   return (
     <div
-      className="tasks-filter-line flex min-w-0 flex-wrap items-center gap-control-gap [&[hidden]]:hidden"
+      className="tasks-filter-line flex min-w-0 flex-wrap items-center gap-control-gap pt-section-gap [&[hidden]]:hidden"
       hidden={listed.length === 0}
     >
       {listed.map((entry) =>

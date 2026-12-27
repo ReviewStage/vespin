@@ -1,3 +1,4 @@
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import type { ShellExit, TerminalSummary } from "@repo/features/terminal-wire";
 import { RUN_ACTION_OUTPUT } from "@repo/features/terminal-wire";
 import {
@@ -6,6 +7,7 @@ import {
   type CommandExit,
   type CommandRun,
   type DetachedCommandAsk,
+  sudoCommand,
 } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import { Result } from "effect";
@@ -160,7 +162,7 @@ const CLAIM_SCRIPT = [
   `claim="$1${CLAIM_SUFFIX}"`,
   `mkdir -p "$(dirname "$1")"`,
   `find "$claim" -maxdepth 0 -mmin +1 -exec rmdir {} + 2>/dev/null`,
-  `mkdir "$claim" 2>/dev/null || exit ${RUN_LOG_EXIT.CLAIMED}`,
+  `mkdir "$claim" || { [ -d "$claim" ] && exit ${RUN_LOG_EXIT.CLAIMED}; exit 1; }`,
   "own_claim=1",
   `[ -d "$1" ] || { printf '${RUN_STATE.ENDED} ${NO_COMMAND}'; exit 0; }`,
   `printf '%s %s' "$(state "$1" | tr ' ' ':')" "$(command_of "$1")"`,
@@ -188,6 +190,13 @@ const readId = readEither(wireUuidSchema);
 
 function shell(text: string, args: readonly string[]): CommandAsk {
   return { command: "sh", args: ["-c", text, "sh", ...args] };
+}
+
+function rootShell(text: string, args: readonly string[]): CommandAsk {
+  const asked = shell(text, args);
+  const [command, ...words] = sudoCommand(["-n"], [], [asked.command, ...asked.args]);
+
+  return { command, args: words };
 }
 
 function runFolderOf(runId: string): string {
@@ -259,7 +268,7 @@ export function runsOf(run: CommandRun): readonly ListedRun[] | undefined {
 }
 
 export function claimedRun(actionId: string): CommandAsk {
-  return shell(CLAIM_SCRIPT, [runFolderOf(actionId)]);
+  return rootShell(CLAIM_SCRIPT, [runFolderOf(actionId)]);
 }
 
 export function claimedPendingOf(run: CommandRun): RunPending | undefined {
@@ -270,13 +279,14 @@ export function claimedPendingOf(run: CommandRun): RunPending | undefined {
 }
 
 export function releasedClaim(actionId: string): CommandAsk {
-  return shell(`rmdir "$1${CLAIM_SUFFIX}" 2>/dev/null; exit 0`, [runFolderOf(actionId)]);
+  return rootShell(`rmdir "$1${CLAIM_SUFFIX}" 2>/dev/null; exit 0`, [runFolderOf(actionId)]);
 }
 
 export function preparedRun(run: RunActionStart): CommandAsk {
-  return shell(
+  return rootShell(
     [
-      `rm -rf "$1" && mkdir -p "$1" || exit 1`,
+      `[ -d "$3" ] || { echo "the repository's folder is not there" >&2; exit 1; }`,
+      `rm -rf "$1" && mkdir -p "$1" && chown ${AGENT_USER} "$1" || exit 1`,
       `printf '%s' "$2" > "$1/${FILE.TITLE}"`,
       `printf '%s' "$3" > "$1/${FILE.CWD}"`,
       `date +%s%N > "$1/${FILE.STARTED}"`,
@@ -299,12 +309,12 @@ export function runProcess(run: RunActionStart): DetachedCommandAsk {
     ],
     cwd: run.cwd,
     env: run.environment,
-    sudo: false,
+    user: AGENT_USER,
   };
 }
 
 export function recordedCommand(runId: string, commandId: string): CommandAsk {
-  return shell(`printf '%s' "$2" > "$1/${FILE.COMMAND}"`, [runFolderOf(runId), commandId]);
+  return rootShell(`printf '%s' "$2" > "$1/${FILE.COMMAND}"`, [runFolderOf(runId), commandId]);
 }
 
 export function stoppedShellTierRun(runId: string): CommandAsk {
@@ -315,7 +325,7 @@ export function endRecorded(runId: string, exit: CommandExit): CommandAsk {
   const code =
     exit === null || exit === COMMAND_GONE || exit < 0 ? RUN_ACTION_LOG.KILLED_EXIT : exit;
 
-  return shell(
+  return rootShell(
     `[ ! -d "$1" ] || [ -f "$1/${FILE.EXIT}" ] || printf '%s' "$2" > "$1/${FILE.EXIT}"`,
     [runFolderOf(runId), String(code)],
   );
@@ -326,7 +336,7 @@ export function commandOf(runId: string): CommandAsk {
 }
 
 export function forgottenRun(runId: string): CommandAsk {
-  return shell(`rm -rf "$1" "$1${CLAIM_SUFFIX}"`, [runFolderOf(runId)]);
+  return rootShell(`rm -rf "$1" "$1${CLAIM_SUFFIX}"`, [runFolderOf(runId)]);
 }
 
 export function holdsRun(runId: string): CommandAsk {
@@ -374,7 +384,10 @@ export function listKeptRunActions(): CommandAsk {
 }
 
 export function forgetKeptRunActions(actionIds: readonly string[]): CommandAsk {
-  return { command: "rm", args: ["-f", ...actionIds.map((id) => `${KEPT_RUN_ACTIONS}/${id}`)] };
+  return rootShell(
+    'rm -f "$@"',
+    actionIds.map((id) => `${KEPT_RUN_ACTIONS}/${id}`),
+  );
 }
 
 export function keptRunActionsOf(run: CommandRun): readonly string[] {

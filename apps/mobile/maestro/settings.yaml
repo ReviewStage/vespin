@@ -13,8 +13,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Dean Stratakos"
@@ -87,8 +85,11 @@ env:
 - tapOn:
     id: "settings-notifications"
 - waitForAnimationToEnd
-- assertVisible: "Notifications, On"
-- assertVisible: "Open iOS notification settings"
+- assertVisible:
+    id: "notifications-ios-settings"
+    text: "Notifications.*"
+- assertVisible: "On"
+- assertNotVisible: "Open iOS notification settings"
 - takeScreenshot: settings-notifications
 - tapOn: "Always"
 - waitForAnimationToEnd
@@ -168,8 +169,6 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - tapOn:
@@ -198,6 +197,7 @@ env:
           duration: 600
       - waitForAnimationToEnd
 - waitForAnimationToEnd
+- assertVisible: "Invited as Member, expires .*"
 - takeScreenshot: settings-workspace-invitations
 - tapOn: "katherine@example.com"
 - waitForAnimationToEnd
@@ -210,9 +210,20 @@ env:
 - tapOn: "Invite people"
 - waitForAnimationToEnd
 - assertVisible: "Invite to Stage"
+- assertVisible: "Admin"
+- tapOn:
+    id: "invite-emails"
+- inputText: "ada@example.com grace@example.com nobody"
+- waitForAnimationToEnd
 - takeScreenshot: settings-workspace-invite
+- tapOn: "Invite"
+- assertVisible: "nobody: Not an email address"
+- takeScreenshot: settings-workspace-invite-refused
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- tapOn: "Discard draft"
+- waitForAnimationToEnd
+- assertVisible: "Invite people"
 - launchApp:
     stopApp: true
     arguments:
@@ -220,8 +231,6 @@ env:
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
@@ -231,6 +240,19 @@ env:
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
+- assertNotVisible: "Context"
+- tapOn: ".*Opus 5\\.6"
+- waitForAnimationToEnd
+- tapOn: ".*GPT-6\\.1 Sol"
+- waitForAnimationToEnd
+- assertVisible: "Context"
+- assertVisible: "On 1M, prompts over 272K tokens cost .*"
+- tapOn: "1M"
+- waitForAnimationToEnd
+- tapOn: "272K"
+- waitForAnimationToEnd
+- assertVisible: "272K"
+- takeScreenshot: settings-agents-context
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -242,19 +264,109 @@ env:
       ELEMENT: "Follow-up behavior"
 - assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
+- scrollUntilVisible:
+    element: "Play the voice"
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-agents-voice
+- tapOn:
+    id: "settings-voice"
+- waitForAnimationToEnd
+- assertVisible: "English"
+- assertVisible: "Marin \\(default\\)"
+- takeScreenshot: settings-voice
+- runFlow:
+    when:
+      notVisible: "Search voices"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      notVisible: "Search voices"
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 55%"
+          duration: 800
+      - waitForAnimationToEnd
+- tapOn: "Search voices"
+- inputText: "british"
+- waitForAnimationToEnd
+- assertVisible: "British English"
+- assertVisible: "Vesper"
+- assertNotVisible: "Marin \\(default\\)"
+- takeScreenshot: settings-voice-search
+- tapOn: "Vesper"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "close"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Clear text"
+- waitForAnimationToEnd
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-voice"
+    text: "Default voice.*"
+- assertVisible: ".*Vesper"
+- takeScreenshot: settings-voice-picked
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: "settings-git"
-- assertNotVisible:
+- waitForAnimationToEnd
+- takeScreenshot: settings-personal
+- tapOn:
     id: "settings-preferences"
+- waitForAnimationToEnd
+- assertVisible: "Theme.*"
+- assertVisible: "Open pull requests in.*"
+- takeScreenshot: settings-preferences
+- tapOn: "System"
+- waitForAnimationToEnd
+- tapOn: "Light"
+- waitForAnimationToEnd
+- assertNotVisible: "System"
+- takeScreenshot: settings-preferences-light
+- tapOn: "Light"
+- waitForAnimationToEnd
+- tapOn: "System"
+- waitForAnimationToEnd
+- assertNotVisible: "Light"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-git"
 - tapOn:
     id: "settings-git"
 - waitForAnimationToEnd
 - assertVisible: "Commit author"
+- assertVisible: "Wake agents on GitHub activity"
+- assertVisible: "Merges and closes"
 - takeScreenshot: settings-git
+- tapOn:
+    id: "github-wake-comment"
+    point: "84%, 50%"
+- assertVisible:
+    id: "github-wake-comment"
+    checked: false
+- assertVisible:
+    id: "github-wake-review"
+    checked: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-git-wake-off
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -309,3 +421,15 @@ env:
 - assertNotVisible:
     id: "settings-about"
 - takeScreenshot: settings-search-feedback
+- eraseText
+- inputText: "notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "notifications-ios-settings"
+- extendedWaitUntil:
+    visible: "Accessibility"
+    timeout: 10000
+- takeScreenshot: settings-notifications-ios

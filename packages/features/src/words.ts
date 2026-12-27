@@ -29,6 +29,7 @@ export const TERM = {
   MACHINE: { one: "machine", many: "machines" },
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
+  MESSAGE: { one: "message", many: "messages" },
   STEP: { one: "step", many: "steps" },
   PICK: { one: "pick", many: "picks" },
   OPTION: { one: "option", many: "options" },

@@ -103,7 +103,6 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   return {
     harness: RUNNER_HARNESS.CURSOR,
-    sessionsOnDisk: false,
     launch,
     config,
     ahead,

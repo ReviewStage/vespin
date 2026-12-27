@@ -33,6 +33,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { landNativeTurnHandedValue } from "../agents/coder-host/turn-message.js";
 import { EXCESS_KEYS } from "../core.js";
+import { pastCredentialFolder } from "./credential-folder.js";
 
 const AGENT_TAG = "agentId";
 
@@ -97,7 +98,7 @@ type Hooks = {
 };
 
 function commandView(command: MemoryCommand): FakeCommand {
-  const { ask } = command;
+  const ask = pastCredentialFolder(command.ask);
 
   return {
     id: command.id,
@@ -119,11 +120,13 @@ function commandView(command: MemoryCommand): FakeCommand {
 }
 
 function runView(command: MemoryCommand): FakeRun {
+  const ask = pastCredentialFolder(command.ask);
+
   return {
     session: command.running,
-    command: command.ask.command,
-    args: command.ask.args,
-    env: command.ask.env ?? {},
+    command: ask.command,
+    args: ask.args,
+    env: ask.env ?? {},
   };
 }
 
@@ -200,7 +203,7 @@ export function runnerSandboxApi(
       return undefined;
     },
     run: async (command) => {
-      const { ask } = command;
+      const ask = pastCredentialFolder(command.ask);
       runs.push(runView(command));
       await hooks.onRun?.(ask.env ?? {}, ask.command, ask.args);
 

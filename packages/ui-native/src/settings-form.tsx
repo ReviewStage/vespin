@@ -168,6 +168,12 @@ function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   );
 }
 
+function RowLead({ children }: { readonly children: ReactNode }) {
+  const width = useScaledSize(MARK_SIZE.SETTINGS_LEAD);
+
+  return <HStack modifiers={[frame({ width })]}>{children}</HStack>;
+}
+
 function spokenValue(...parts: readonly (string | undefined)[]) {
   const said = parts.filter((part) => part !== undefined && part.length > 0).join(", ");
 
@@ -437,7 +443,9 @@ export function PushRow({ label, symbol, detail, goes, onPress, testId }: PushRo
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
         {symbol === undefined ? null : (
-          <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
+          <RowLead>
+            <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
+          </RowLead>
         )}
         <WordsAndEnd
           words={<Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>}
@@ -745,7 +753,11 @@ export function ActionRow({
   return (
     <SwiftUIButton role={role} onPress={onPress} modifiers={modifiers}>
       <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
-        {symbol === undefined ? null : <GlyphImage glyph={symbol} />}
+        {symbol === undefined ? null : (
+          <RowLead>
+            <GlyphImage glyph={symbol} />
+          </RowLead>
+        )}
         <VStack alignment="leading" spacing={0}>
           <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
           {detail === undefined ? null : (
@@ -1158,10 +1170,14 @@ export function MenuRow({ label, symbol, lead, person, detail, value, acts }: Me
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
       {person !== undefined ? (
         <Avatar name={label} id={person.id} picture={person.picture} size={personSize} />
-      ) : lead === undefined ? (
-        <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
       ) : (
-        <LeadMark lead={lead} />
+        <RowLead>
+          {lead === undefined ? (
+            <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
+          ) : (
+            <LeadMark lead={lead} />
+          )}
+        </RowLead>
       )}
       <WordsAndEnd
         words={
@@ -1246,6 +1262,15 @@ export function NoteRow({
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
+  const lead =
+    harness !== undefined ? (
+      <HarnessMark provider={harness} size={leadSize} />
+    ) : mark !== undefined ? (
+      <ProviderLead mark={mark} size={leadSize} />
+    ) : symbol === undefined ? null : (
+      <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
+    );
+
   const lines = (
     <VStack alignment="leading" spacing={SPACE.S1}>
       <Text
@@ -1285,13 +1310,7 @@ export function NoteRow({
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
-      {harness !== undefined ? (
-        <HarnessMark provider={harness} size={leadSize} />
-      ) : mark !== undefined ? (
-        <ProviderLead mark={mark} size={leadSize} />
-      ) : symbol === undefined ? null : (
-        <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
-      )}
+      {lead === null ? null : <RowLead>{lead}</RowLead>}
       {lines}
       <Spacer />
       {pressed === undefined ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}

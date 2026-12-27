@@ -30,6 +30,7 @@ const LAUNCH_ARGUMENT = {
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
+  OFFLINE: "offline",
   BUSY_ACCOUNT: "busyAccount",
   BUSY_ACCOUNT_ORIGIN: "busyAccountOrigin",
   BUSY_RENDER: "busyRender",
@@ -200,6 +201,10 @@ export function launchLiveActivity(): LaunchLiveActivity | undefined {
 
 export function launchHoldsTasksRead(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_TASKS_READ);
+}
+
+export function launchOffline(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE);
 }
 
 export function launchBusyAccount(): boolean {

@@ -65,11 +65,10 @@ import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hostedKeyRing, hostedPart, keyRingMiddleware } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
-import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
-  checkProviderKey,
   providerKeyHint,
   spelledForOther,
+  validateProviderApiKey,
 } from "../providers/provider-key-check.js";
 import {
   chatGptSigningKeys,
@@ -80,6 +79,7 @@ import {
 import { pollChatGptDeviceLogin, startChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { spentResetCredit } from "./chatgpt-reset-credits.js";
 import { readChatGptUsage, rereadPlanUsage } from "./chatgpt-usage.js";
+import { finishedClaudeLogin, startClaudeLogin } from "./claude-login.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
 import {
   cancelGeminiPlanLogin,
@@ -376,6 +376,50 @@ const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* keysAnswer(reader, rejected.rejection);
 });
 
+interface PlanPlacement {
+  readonly add?: boolean | undefined;
+  readonly subscriptionId?: string | undefined;
+}
+
+const claudePlanSaved = /* @__PURE__ */ Effect.fnUntraced(function* (
+  reader: KeysReader,
+  token: Redacted.Redacted<string>,
+  { add, subscriptionId }: PlanPlacement,
+) {
+  const { userId, workspaceId, ring } = reader;
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+  const kind = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
+
+  const savedId = yield* hostedStoreOrUnavailable(
+    saveProviderKey({
+      userId,
+      workspaceId,
+      provider,
+      kind,
+      sealed: sealProviderKey(ring, { userId, provider, kind }, token),
+      hint: providerKeyHint(token),
+      fastAccess: null,
+      now: yield* DateTime.nowAsDate,
+      placement: {
+        ...(subscriptionId === undefined ? undefined : { subscriptionId }),
+        ...(add === undefined ? undefined : { add }),
+      },
+    }),
+  );
+
+  yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+  yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+  const plans = yield* hostedStoreOrUnavailable(listProviderKeyRows(userId, workspaceId, kind));
+
+  yield* refreshStalePlanUsage(
+    userId,
+    plans.filter((row) => row.id === savedId),
+  );
+
+  return yield* keysAnswer(reader);
+});
+
 const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   polled: GeminiPlanPoll,
@@ -450,43 +494,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             return yield* rejectedKey(reader, { provider, kind, rejection: refused });
           }
 
-          const now = yield* DateTime.nowAsDate;
-          const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
-
-          const placement = {
-            ...(input.subscriptionId === undefined
-              ? undefined
-              : { subscriptionId: input.subscriptionId }),
-            ...(input.add === undefined ? undefined : { add: input.add }),
-          };
-
-          const savedId = yield* hostedStoreOrUnavailable(
-            saveProviderKey({
-              userId,
-              workspaceId,
-              provider,
-              kind,
-              sealed,
-              hint: providerKeyHint(key),
-              fastAccess: null,
-              now,
-              placement,
-            }),
-          );
-
-          yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-          yield* settleProviderKeyAsks(userId, workspaceId, provider);
-
-          const plans = yield* hostedStoreOrUnavailable(
-            listProviderKeyRows(userId, workspaceId, kind),
-          );
-
-          yield* refreshStalePlanUsage(
-            userId,
-            plans.filter((row) => row.id === savedId),
-          );
-
-          return yield* keysAnswer(reader);
+          return yield* claudePlanSaved(reader, key, input);
         }
 
         if (baseUrl === null && spelledForOther(provider, key)) {
@@ -497,22 +505,27 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           });
         }
 
-        const planRequired =
-          provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+        const checked = baseUrl === null ? yield* validateProviderApiKey(provider, key) : {};
 
-        const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
+        if (checked.refused === PROVIDER_KEY_STATUS.INVALID) {
+          return yield* rejectedKey(reader, {
+            provider,
+            kind,
+            rejection: PROVIDER_KEY_REJECTION.INVALID,
+          });
+        }
 
         const saved = {
           provider,
           hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          fastAccess: checked.fastAccess ?? null,
+          fastAccess: null,
           now: yield* DateTime.nowAsDate,
           placement: {
             ...(input.subscriptionId === undefined
               ? undefined
               : { subscriptionId: input.subscriptionId }),
             baseUrl,
-            status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
+            status: checked.refused,
           },
         };
 
@@ -799,6 +812,31 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         yield* hostedStoreOrUnavailable(dropChatGptDeviceLogin({ userId, loginId: input.loginId }));
 
         return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
+      },
+    ),
+
+    startClaudeLogin: handle(hostedOperations["account.startClaudeLogin"], function* ({ userId }) {
+      return yield* startClaudeLogin({ userId }, yield* hostedKeyRing);
+    }),
+
+    finishClaudeLogin: handle(
+      hostedOperations["account.finishClaudeLogin"],
+      function* ({ input, db, userId }) {
+        const reader = yield* readerOf(db, input.workspaceId);
+
+        const finished = (yield* brake.check(userId))
+          ? yield* finishedClaudeLogin({ userId }, reader.ring, input)
+          : { rejection: PROVIDER_KEY_REJECTION.TOO_MANY_TRIES };
+
+        if ("rejection" in finished) {
+          return yield* rejectedKey(reader, {
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+            ...finished,
+          });
+        }
+
+        return yield* claudePlanSaved(reader, finished.token, input);
       },
     ),
 

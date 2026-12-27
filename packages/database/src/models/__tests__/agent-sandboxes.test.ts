@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { SANDBOX_PROVIDER, SANDBOX_RECORD_KIND } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -34,7 +35,7 @@ const USED = new Date("2026-12-08T18:00:00Z");
 
 const DUE_AT = new Date("2026-12-08T19:00:00Z");
 
-const DUE = { usedBy: DUE_AT, archivedBy: DUE_AT } as const;
+const DUE = { usedBy: DUE_AT, savedUsedBy: DUE_AT, archivedBy: DUE_AT } as const;
 
 const SEEN_SINCE = new Date(0);
 
@@ -113,6 +114,34 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
     }),
   );
 
+  it.effect("reads a host VM only while its Mac can run VMs, live or releasing", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const host = yield* openHost(owner);
+      const live = yield* openedOn(host);
+      const marked = yield* openedOn(host);
+      yield* releasing(marked);
+
+      const readWhen = (stands: Partial<typeof device.$inferInsert>) =>
+        Effect.gen(function* () {
+          yield* Database.use((db) =>
+            db.update(device).set(stands).where(eq(device.id, host.deviceId)),
+          );
+
+          const read = yield* readNames;
+
+          return [live, marked].map((name) => read.includes(name));
+        });
+
+      const { RUNS_VMS } = DEVICE_CAPABILITY;
+      const { SMOLVM_FAILED } = DEVICE_VMS_UNAVAILABLE;
+
+      assert.deepEqual(yield* readWhen({ vmsUnavailable: SMOLVM_FAILED }), [false, false]);
+      assert.deepEqual(yield* readWhen({ vmsUnavailable: null, capabilities: [] }), [false, false]);
+      assert.deepEqual(yield* readWhen({ capabilities: [RUNS_VMS] }), [true, true]);
+    }),
+  );
+
   it.effect(
     "reads an agent's host VM its Mac missed the archive-time delete of, once the Mac is back",
     () =>
@@ -122,7 +151,8 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
         const agentId = yield* openAgentOnOwnTask(owner, host.organizationId);
         const row = hostSandboxOn(host, { agentId });
         const archivedAt = new Date("2026-12-08T18:30:00Z");
-        const bounds = { usedBy: new Date("2026-12-01T00:00:00Z"), archivedBy: DUE_AT };
+        const usedBy = new Date("2026-12-01T00:00:00Z");
+        const bounds = { usedBy, savedUsedBy: usedBy, archivedBy: DUE_AT };
         const seenSince = new Date("2026-12-08T18:55:00Z");
         yield* recordHostSandbox(row);
         yield* recordAgentSandboxOpen(agentId, {

@@ -29,6 +29,7 @@ import {
   type SnapshotSourceReader,
 } from "./compute-sandbox.js";
 import type { NativeCommands } from "./native-commands.js";
+import { type NativeShare, nativelyShared } from "./provider/native-share.js";
 import type { SandboxService } from "./sandbox.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
@@ -74,6 +75,7 @@ interface SandboxEntryTerms {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
+  readonly pausedSavedAfter?: Duration.Duration;
   readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
   readonly volumeStands?: SandboxVolumeReader;
 }
@@ -90,6 +92,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly snapshotSourceOf?: SnapshotSourceReader;
   readonly snapshotProgressOf?: SnapshotProgressReader;
   readonly vcpusOf?: SandboxVcpusReader;
+  readonly native?: NativeShare;
 }
 
 export interface SandboxServiceEntry extends SandboxEntryTerms {
@@ -148,7 +151,7 @@ function openedOver(
 ): SandboxService {
   if ("service" in entry) return entry.service;
 
-  return computeSandbox(entry.open(placement), {
+  const wrapped = computeSandbox(entry.open(placement), {
     name: entry.key,
     lifetime: options.unextendedCap,
     ids: entry.ids,
@@ -162,10 +165,15 @@ function openedOver(
     snapshotSourceOf: entry.snapshotSourceOf,
     snapshotProgressOf: entry.snapshotProgressOf,
     putAway: entry.putAway,
+    pausedSavedAfter: entry.pausedSavedAfter,
     portAuth: entry.declared.portAuth,
     snapshotExpiry: entry.snapshotExpiry,
     volumeStands: entry.volumeStands,
   });
+
+  return entry.native === undefined
+    ? wrapped
+    : nativelyShared(wrapped, entry.native.open(options.unextendedCap), entry.native.percent);
 }
 
 export const sandboxRegistry = Effect.fnUntraced(function* (

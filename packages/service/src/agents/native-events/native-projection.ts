@@ -11,7 +11,7 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import type { UsageLimitMove } from "@repo/wire/ui-messages";
+import type { CanonicalPartField, CanonicalToolCall, UsageLimitMove } from "@repo/wire/ui-messages";
 import { Effect, Schema } from "effect";
 import {
   addModelUsage,
@@ -30,6 +30,7 @@ import {
 } from "../../core.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
+  LIMIT_RESET,
   limitResetAt,
   NATIVE_ENDING,
   NATIVE_MOMENT,
@@ -325,6 +326,7 @@ export interface NativeProjectionContext {
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
   readonly resetsBeside?: number | undefined;
+  readonly canonicalCalls: ReadonlyMap<string, CanonicalToolCall>;
   readonly registered: (name: string) => boolean;
   readonly report: (message: string) => void;
 }
@@ -565,6 +567,7 @@ class Fold {
       callId: moment.callId,
       name,
       input,
+      ...this.#canonical(moment.callId, moment.name),
     });
 
     const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
@@ -573,6 +576,13 @@ class Fold {
         ? held
         : { ...held, running: { ...told.running, [moment.callId]: this.#context.now } },
     );
+  }
+
+  #canonical(callId: string, name: string): CanonicalPartField {
+    const { canonicalCalls } = this.#context;
+    const canonical = canonicalCalls.get(callId) ?? canonicalCalls.get(name);
+
+    return canonical === undefined ? {} : { canonical };
   }
 
   #outOfMemory(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.OUT_OF_MEMORY }>): void {
@@ -604,6 +614,7 @@ class Fold {
         ...(moment.input !== undefined && name !== UNKNOWN_TOOL
           ? { input: moment.input }
           : undefined),
+        ...this.#canonical(moment.callId, name),
       }),
     );
   }
@@ -812,7 +823,12 @@ class Fold {
     if (turn.limited !== true || openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
     const moved = this.#context.movedAfterLimit;
     const resetsBeside = this.#context.ownKey ? undefined : this.#context.resetsBeside;
-    const resets = [resetsAt, resetsBeside].filter((at) => at !== undefined);
+    const { now } = this.#context;
+
+    const resets = [resetsAt, resetsBeside].flatMap((at) =>
+      at === undefined || at <= now ? [] : [at],
+    );
+
     const until = moved !== undefined || resets.length === 0 ? undefined : Math.min(...resets);
 
     if (moved === undefined && until === undefined) return false;
@@ -1071,6 +1087,14 @@ class Fold {
                 documented: keyResetsAt,
               })
             : undefined;
+
+        if (
+          !this.#context.ownKey &&
+          moment.keyResets?.kind === LIMIT_RESET.STATED &&
+          resetsAt !== undefined
+        ) {
+          this.state = { ...this.state, quotaResetsAt: resetsAt };
+        }
 
         const turnOpenedAt = this.state.turn?.openedAt;
         const turn = this.state.turn;

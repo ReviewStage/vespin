@@ -194,7 +194,6 @@ type ManagerRowExclusions = {
 export const MANAGER_EXCLUSIONS = {
   account: {
     access: INTERNAL,
-    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     providerKeys: SECRET,
@@ -221,6 +220,8 @@ export const MANAGER_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
+    startClaudeLogin: NEEDS_BROWSER,
+    finishClaudeLogin: NEEDS_BROWSER,
     startGeminiPlanLogin: NEEDS_BROWSER,
     pollGeminiPlanLogin: NEEDS_BROWSER,
     sendGeminiPlanLoginCode: NEEDS_BROWSER,
@@ -525,6 +526,7 @@ export const MANAGER_EXCLUSIONS = {
 export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.UPDATES]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.CHANGELOG]: SCREEN_ONLY,
+  [SETTINGS_SEARCH_ROW.IOS_APP]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.GITHUB_ACCESS]: NEEDS_BROWSER,
   [SETTINGS_SEARCH_ROW.GITHUB_WAKES]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.MICROPHONE]: SCREEN_ONLY,

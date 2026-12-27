@@ -102,7 +102,11 @@ function Writing({
     side: MENTION_MENU_SIDE.BELOW,
     mentions,
     skills: undefined,
-    servers: { statuses: STATUSES, place: { disabled: [], handed: undefined } },
+    servers: {
+      statuses: STATUSES,
+      workspaceId: WORKSPACE.id,
+      place: { disabled: [], handed: undefined },
+    },
   });
 
   return null;
@@ -119,7 +123,7 @@ async function writing(mentions: TaskMentionsValue | undefined): Promise<Mention
     },
   );
   fakeActPort({});
-  testQueryClientNow().setQueryData(customMcpServersQuery(ADA.id).queryKey, {
+  testQueryClientNow().setQueryData(customMcpServersQuery(ADA.id, WORKSPACE.id).queryKey, {
     servers: [
       {
         name: "wiki",

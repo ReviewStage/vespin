@@ -72,6 +72,8 @@ import {
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
   type ChatSentAnswerView,
+  type ClaudeLoginFinishParams,
+  type ClaudeLoginStartAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -269,6 +271,7 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  claudeLoginFinishRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
@@ -290,7 +293,6 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
-import { type Rollouts, rolloutsFrom } from "./rollouts.js";
 import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import { agentGitHubImagePath, agentPicturePath, inboxAttachmentPath } from "./service-paths.js";
@@ -732,6 +734,20 @@ export class HostedAgentClient {
     );
   }
 
+  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
+  }
+
+  finishClaudeLogin(
+    params: ClaudeLoginFinishParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
+  }
+
   startGeminiPlanLogin(
     params: GeminiPlanStartParams,
   ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
@@ -884,14 +900,6 @@ export class HostedAgentClient {
 
   markActive(): Effect.Effect<void, never, HttpClient.HttpClient> {
     return Effect.asVoid(hostedCall(this.#hosted.account.active, undefined));
-  }
-
-  readRollouts(): Effect.Effect<Rollouts | undefined, never, HttpClient.HttpClient> {
-    return Effect.map(hostedCall(this.#hosted.account.rollouts, undefined), (answer) =>
-      "failure" in answer || answer.rollouts === undefined
-        ? undefined
-        : rolloutsFrom(answer.rollouts),
-    );
   }
 
   writeTimeZone(timeZone: string): Effect.Effect<boolean, never, HttpClient.HttpClient> {

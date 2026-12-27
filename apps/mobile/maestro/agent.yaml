@@ -275,7 +275,7 @@ env:
 - takeScreenshot: agent-model-menu
 - tapOn: ".*Sonnet 5.5"
 - assertVisible: "Effort.*"
-- assertVisible: "No fast version of Sonnet 5.5"
+- assertNotVisible: "Fast"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-model-picked

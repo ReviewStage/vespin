@@ -206,7 +206,12 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const sent = (caller: Agent, input: Record<string, string | boolean>) =>
           runSendToUser(
             callOf(caller),
-            unparsedWire({ text: "All green, nightly too.", intent: "answer", ...input }),
+            unparsedWire({
+              text: "All green, nightly too.",
+              intent: "answer",
+              to: `[@Owner](https://vespin.dev/acme/person/${caller.userId})`,
+              ...input,
+            }),
             noSandbox,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 

@@ -1131,12 +1131,14 @@ export function SectionFooter({
   const danger = tone === FOOTER_TONE.DANGER;
   useAnnounced(failure || danger ? words : undefined, true);
 
-  if (offline) return <Text>{OFFLINE_READ.title}</Text>;
+  const type = font({ textStyle: TYPE_ROLE.GROUP_FOOTER });
+
+  if (offline) return <Text modifiers={[type]}>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
 
   if (danger) {
-    const said = <Text modifiers={[foregroundStyle(colors.DANGER)]}>{words}</Text>;
+    const said = <Text modifiers={[type, foregroundStyle(colors.DANGER)]}>{words}</Text>;
 
     if (act === undefined) return said;
 
@@ -1149,7 +1151,7 @@ export function SectionFooter({
         >
           <Text
             modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+              font({ textStyle: TYPE_ROLE.GROUP_FOOTER, weight: "semibold" }),
               foregroundStyle(colors.ACCENT_TEXT),
             ]}
           >
@@ -1160,10 +1162,10 @@ export function SectionFooter({
     );
   }
 
-  if (link === undefined) return <Text>{words}</Text>;
+  if (link === undefined) return <Text modifiers={[type]}>{words}</Text>;
 
   return (
-    <Text modifiers={[tint(colors.ACCENT)]}>
+    <Text modifiers={[type, tint(colors.ACCENT)]}>
       {`${words} `}
       <Text markdownEnabled>{`[${link.label}](${link.address})`}</Text>
     </Text>

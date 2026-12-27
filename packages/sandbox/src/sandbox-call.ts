@@ -41,6 +41,8 @@ export const SANDBOX_CALL_SPAN = {
 export const SANDBOX_SPAN_ATTRIBUTE = {
   PROVIDER: "sandbox.provider",
   LEG: "sandbox.leg",
+  ADAPTER: "sandbox.adapter",
+  OPENING: "sandbox.opening",
 } as const;
 
 export const SANDBOX_LEG = {
