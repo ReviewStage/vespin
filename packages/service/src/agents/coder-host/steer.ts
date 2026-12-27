@@ -937,6 +937,17 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
     (sent.planRefusal !== undefined || sent.keyRefusal !== undefined)
   ) {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+    if (sent.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && sent.planResetsAt !== undefined) {
+      const held = yield* writer.holdTurn(target, {
+        turnId: turn.turnId,
+        until: new Date(sent.planResetsAt),
+        onCap: sent.planCapped,
+      });
+
+      if (Result.isSuccess(held) && held.success) return true;
+    }
+
     yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
 
     return false;
