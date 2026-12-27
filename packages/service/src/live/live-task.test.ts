@@ -1280,9 +1280,13 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const dana = yield* openUser;
         const eli = yield* openUser;
         const erin = yield* openUser;
-        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        const { id: taskId, workspaceId } = yield* startTask(dana, {
+          name: "Teammate invitations",
+        });
         yield* joinWorkspace(workspaceId, eli);
         yield* openWorkspace(erin);
+        const coderId = yield* openTaskAgent(dana, workspaceId, taskId);
+        const coderConversation = yield* conversationOf(coderId);
         const manager = yield* openManagerAgent(dana, workspaceId);
         const agent = Option.getOrThrow(yield* readAgent(dana, manager.id));
         const target = { userId: dana, conversationId: agent.conversationId };
@@ -1297,16 +1301,14 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
             ),
           )(part.rows);
 
-        const picked = { model: "openai/gpt-6.1-sol", effort: "high" };
+        const picked = { model: "openai/gpt-6.1-sol", effort: "low" };
+        const pending = { to: RUNNER_HARNESS.CODEX, choice: picked, account: dana };
 
-        yield* expectTopicsFire(
-          recordPendingSwitch(target, { to: RUNNER_HARNESS.CODEX, choice: picked, account: dana }),
-          [
-            [TOPIC.AGENT, agent.id],
-            [TOPIC.CONVERSATION, agent.conversationId],
-            [TOPIC.WORKSPACE, workspaceId],
-          ],
-        );
+        yield* expectTopicsFire(recordPendingSwitch(target, pending), [
+          [TOPIC.AGENT, agent.id],
+          [TOPIC.CONVERSATION, agent.conversationId],
+          [TOPIC.WORKSPACE, workspaceId],
+        ]);
 
         const switching = yield* askTasks(eli, past);
         assert.deepEqual(choicesOf(switching.agents), [{ id: agent.id, ...picked }]);
@@ -1321,6 +1323,16 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const erins = yield* Effect.forkChild(askTasks(erin, erinsPast));
         yield* TestClock.adjust(Duration.seconds(55));
         assert.deepEqual(idsOf((yield* Fiber.join(erins)).agents), []);
+
+        yield* expectTopicsFire(
+          recordPendingSwitch({ userId: dana, conversationId: coderConversation }, pending),
+          [
+            [TOPIC.AGENT, coderId],
+            [TOPIC.CONVERSATION, coderConversation],
+            [TOPIC.TASK, taskId],
+            [TOPIC.WORKSPACE, workspaceId],
+          ],
+        );
       }),
   );
 });
