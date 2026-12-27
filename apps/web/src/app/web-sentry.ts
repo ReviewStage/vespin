@@ -157,17 +157,18 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   if (build.dsn) listenForRefusals(say);
   const pageGone = watchPageGone();
 
+  const sayFailure: typeof say = (report) => !pageGone() && say(report);
+
   return {
-    reportBlankTab: (error) => say((sentry) => sentry.reportBlankTab(error)),
+    reportBlankTab: (error) => sayFailure((sentry) => sentry.reportBlankTab(error)),
     traceSend: (name, send) =>
       standing === undefined ? send(undefined) : standing.traceSend(name, send),
     recordSpan: (span) => {
       say((sentry) => sentry.recordSpan(span));
     },
     reportShownFailure: (report) => {
-      if (pageGone()) return undefined;
       let sent: ShownFailureSent | undefined;
-      say((sentry) => {
+      sayFailure((sentry) => {
         sent = sentry.reportShownFailure(report);
       });
 
@@ -175,7 +176,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
     },
     errorReporting: sentryReporterLayer({
       captureException: (error, hint) => {
-        say((sentry) => sentry.captureException(error, hint));
+        sayFailure((sentry) => sentry.captureException(error, hint));
 
         return "";
       },
