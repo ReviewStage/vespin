@@ -463,6 +463,8 @@ const ACCOUNT: AccountSnapshot = {
 
 const EXPIRED_THREAD = fixtureId(310);
 
+const DIALOG_THREAD = fixtureId(320);
+
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
   DIGEST: "3c9d5f7b-1e4a-4b62-8d8a-4f5a6b7c8d93",
@@ -3341,9 +3343,9 @@ const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
 
 const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   {
-    id: fixtureId(320),
+    id: DIALOG_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
-    quote: "",
+    quote: "The invite dialog.png",
     media: {
       id: FIXTURE_DIALOG_PICTURE_ID,
       region: { x: 0.18, y: 0.22, width: 0.42, height: 0.3 },
@@ -3639,7 +3641,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.SWEEP,
       clientKey: "fixture-manager-chat-6c9d4fb7",
-      seq: 12,
+      seq: 13,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3655,7 +3657,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.FLAKE,
       clientKey: "fixture-manager-chat-5b8c3ea6",
-      seq: 11,
+      seq: 12,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3671,7 +3673,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.DOCS,
       clientKey: "fixture-manager-chat-4a7b2d95",
-      seq: 10,
+      seq: 11,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3687,7 +3689,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.DIGEST,
       clientKey: "fixture-manager-chat-3f6a1c84",
-      seq: 9,
+      seq: 10,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3698,6 +3700,30 @@ const MANAGER_CHAT: AppManagerChat = {
       turnId: MANAGER_LATER_TURN,
       lineId: null,
       createdAt: MANAGER_STARTED + 20 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: "b6d3f9e2",
+      clientKey: "fixture-manager-chat-b6d3f9e2",
+      seq: 9,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: `[a picture](${linkOf(
+        {
+          kind: LINK_DESTINATION.COMMENT,
+          agentId: AGENT.MANAGER,
+          mediaId: FIXTURE_DIALOG_PICTURE_ID,
+          threadId: DIALOG_THREAD,
+        },
+        FIXTURE_WORKSPACE_SLUG,
+      )})\n\nYes: the email field now says who already has an invite, and since when.`,
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 9 * MINUTE,
       editedAt: null,
     },
     {
@@ -5351,7 +5377,7 @@ export function machineChipsAppState(state: AppStateSnapshot, on: boolean): AppS
 const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
   id: "f7a1c3e5",
   clientKey: "fixture-manager-chat-f7a1c3e5",
-  seq: 13,
+  seq: 14,
   authorKind: MANAGER_CHAT_AUTHOR.AGENT,
   authorUserId: null,
   authorName: "Release manager",
@@ -7165,7 +7191,6 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
-  [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
     followersMoved(agentId, followerRemoved(DEAN.userId)),

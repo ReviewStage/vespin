@@ -1,4 +1,11 @@
 import {
+  MESSAGE_AUTHOR,
+  MESSAGE_CHANNEL,
+  OBSERVATION_SOURCE,
+  START_LINE_BRIEF,
+  THREAD_LINE_EVENT,
+} from "@repo/wire";
+import {
   MESSAGE_PART,
   type Message,
   THREAD_AUTHOR,
@@ -7,6 +14,8 @@ import {
   type Thread,
 } from "@repo/wire/thread";
 import { describe, expect, it } from "vitest";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "../manager-chat-live.js";
+import { type ManagerChatLine, managerChatView } from "../manager-chat-view.js";
 import { type PendingSend, THREAD_FILTER, THREAD_LINE, threadView } from "./index.js";
 
 const MINUTE = 60_000;
@@ -399,5 +408,189 @@ describe("the filter", () => {
     const asked = lines.find(({ key }) => key === "asked");
 
     expect(asked).toMatchObject({ message: { parts: [ask] } });
+  });
+});
+
+describe("the chat view of a Manager's thread", () => {
+  const typed = { channel: MESSAGE_CHANNEL.TYPED };
+  const spoken = { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call", line_key: "line" };
+  const inboxLine = { channel: MESSAGE_CHANNEL.THREAD, item_id: "item" };
+  const modelTurn = { author: MESSAGE_AUTHOR.MODEL };
+
+  const ask = {
+    type: MESSAGE_PART.ASK,
+    ask: { type: "do", steps: ["Merge it"], status: "open" },
+  } as const;
+
+  const words = (text: string) => ({ type: MESSAGE_PART.TEXT, text }) as const;
+
+  function row(id: string, minute: number, rest: Partial<ManagerChatLiveMessage> = {}) {
+    return {
+      id,
+      seq: minute * 60,
+      clientKey: id,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "",
+      text: "Ok",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: minute * MINUTE,
+      editedAt: null,
+      ...rest,
+    } satisfies ManagerChatLiveMessage;
+  }
+
+  const byAda = { authorKind: MANAGER_CHAT_AUTHOR.PERSON, authorUserId: "ada" } as const;
+  const inSlack = { authorKind: MANAGER_CHAT_AUTHOR.PERSON, slackWritten: true } as const;
+  const underAsk = { parentMessageId: "asks" } as const;
+
+  const CONVERSATION: readonly {
+    readonly message: Message;
+    readonly today?: ManagerChatLiveMessage;
+  }[] = [
+    {
+      message: said("started", 0, ADA, {
+        metadata: { channel: MESSAGE_CHANNEL.START, brief: START_LINE_BRIEF.PROMPT },
+      }),
+      today: row("started", 0, byAda),
+    },
+    {
+      message: said("typed", 1, ADA, { metadata: typed, parts: [words("Ship it")] }),
+      today: row("typed", 1, { ...byAda, text: "Ship it" }),
+    },
+    { message: said("works", 2, MANAGER, { metadata: modelTurn, parts: [TOOL_CALL, TEXT] }) },
+    { message: said("narrates", 3, MANAGER, { metadata: modelTurn }) },
+    { message: said("replies", 4, MANAGER), today: row("replies", 4) },
+    { message: said("asks", 5, MANAGER, { parts: [TEXT, ask] }), today: row("asks", 5) },
+    {
+      message: said("answers", 6, ADA, {
+        ...underAsk,
+        metadata: { ...inboxLine, event: THREAD_LINE_EVENT.ANSWER },
+      }),
+      today: row("answers", 6, { ...byAda, threadRoot: "asks" }),
+    },
+    {
+      message: said("thanks", 7, MANAGER, underAsk),
+      today: row("thanks", 7, { threadRoot: "asks" }),
+    },
+    {
+      message: said("closes-elsewhere", 8, ADA, {
+        metadata: { ...inboxLine, event: THREAD_LINE_EVENT.CLOSE },
+      }),
+    },
+    { message: said("edited", 9, ADA, { metadata: { ...typed, app_words: true } }) },
+    {
+      message: said("comments", 10, ADA, {
+        metadata: { channel: MESSAGE_CHANNEL.COMMENT, thread_id: "comment" },
+      }),
+    },
+    {
+      message: said("reports", 11, CODER, {
+        role: "user",
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+      }),
+    },
+    { message: said("reviewed", 12, GITHUB) },
+    {
+      message: said(
+        "woken",
+        13,
+        { kind: "external", source: "app" },
+        {
+          metadata: { channel: MESSAGE_CHANNEL.APP },
+        },
+      ),
+    },
+    {
+      message: said(
+        "fired",
+        14,
+        { kind: "external", source: "automation" },
+        {
+          metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
+        },
+      ),
+    },
+    { message: said("noticed", 15, ADA, { metadata: { source: OBSERVATION_SOURCE.HOOK } }) },
+    {
+      message: said("slacked", 16, SLACK, {
+        metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "Ok" },
+      }),
+      today: row("slacked", 16, inSlack),
+    },
+    {
+      message: said("asks-aloud", 17, ADA, {
+        metadata: { ...spoken, author: MESSAGE_AUTHOR.DEVELOPER },
+      }),
+      today: row("asks-aloud", 17, byAda),
+    },
+    {
+      message: said("says-aloud", 18, MANAGER, {
+        parentMessageId: "asks-aloud",
+        metadata: { ...spoken, author: MESSAGE_AUTHOR.VOICE_MODEL },
+      }),
+      today: row("says-aloud", 18, { threadRoot: "asks-aloud" }),
+    },
+    {
+      message: said("hands-over", 19, ADA, {
+        metadata: { ...spoken, author: MESSAGE_AUTHOR.VOICE_MODEL },
+      }),
+    },
+  ];
+
+  const chatView = (messages: readonly Message[]) =>
+    view(messages, { filter: THREAD_FILTER.SAID_TO_PERSON });
+
+  function drawnNow(lines: ReturnType<typeof view>["lines"]) {
+    return lines.map(({ key, opens, closes, ...line }) => ({
+      id: key,
+      text:
+        line.kind === THREAD_LINE.MESSAGE
+          ? line.message.parts.flatMap((part) => (part.type === "text" ? part.text : [])).join("")
+          : undefined,
+      opens,
+      closes,
+    }));
+  }
+
+  function drawnToday(lines: readonly ManagerChatLine[]) {
+    return lines.map(({ message, place }) => ({ id: message.id, text: message.text, ...place }));
+  }
+
+  it("equals today's chat rows, message for message, with replies under the same parents", () => {
+    const rows = CONVERSATION.flatMap(({ today }) => today ?? []).toReversed();
+    const today = managerChatView(rows, [], { running: undefined });
+    const now = chatView(CONVERSATION.map(({ message }) => message));
+
+    expect(drawnNow(now.lines)).toEqual(drawnToday(today.top));
+
+    expect([...now.replies].map(([root, { lines }]) => [root, drawnNow(lines)])).toEqual(
+      [...today.threads].map(([root, lines]) => [root, drawnToday(lines)]),
+    );
+  });
+
+  it.each([
+    { pair: "the same client key", one: { clientKey: "key" }, twin: { clientKey: "key" } },
+    { pair: "the other's id as its client key", one: { clientKey: "twin" }, twin: {} },
+    { pair: "its id as the other's client key", one: {}, twin: { clientKey: "one" } },
+  ])("shows a twin pair once where one holds $pair", ({ one, twin }) => {
+    const { lines, replies } = chatView([
+      said("twin", 2, ADA, { ...underAsk, ...twin }),
+      said("asks", 0, MANAGER, { parts: [ask] }),
+      said("one", 1, ADA, { ...underAsk, ...one }),
+      said("next", 3, ADA, underAsk),
+    ]);
+
+    const under = replies.get("asks");
+
+    expect(lines).toHaveLength(1);
+    expect(under?.count).toBe(2);
+    expect(
+      under?.lines.map((line) => (line.kind === THREAD_LINE.MESSAGE ? line.message.id : line.kind)),
+    ).toEqual(["one", "next"]);
   });
 });

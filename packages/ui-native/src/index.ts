@@ -916,7 +916,9 @@ export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { TranscriptWarmup } from "./transcript-warmup.js";
 
-export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+
+export type { UndeliveredLine } from "./undelivered-menu-model.js";
 
 export {
   ASYNC_ACTION_STAGE,
@@ -949,11 +951,8 @@ export {
 
 export {
   adminAction,
-  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
-  SWITCHER_SETTINGS,
-  type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
   switcherHeard,
@@ -961,7 +960,6 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
-  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

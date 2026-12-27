@@ -1,10 +1,16 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
+import { said } from "../../said.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { Reveal } from "../reveal/reveal.js";
 import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
-import { TrayCard, TrayCardFooter, TrayCardHeader } from "../tray-card/tray-card.js";
+import {
+  TrayCard,
+  TrayCardContent,
+  TrayCardFooter,
+  TrayCardHeader,
+} from "../tray-card/tray-card.js";
 
 const SIDEBAR_CARD_COPY = {
   DISMISS: "Dismiss",
@@ -126,6 +132,7 @@ export function SidebarCard({
   clip,
   action,
   onDismiss,
+  children,
 }: {
   shown: boolean;
   label: string;
@@ -134,11 +141,13 @@ export function SidebarCard({
   clip: SidebarCardClip | undefined;
   action?: SidebarCardAction | undefined;
   onDismiss: () => void;
+  children?: ReactNode;
 }): React.JSX.Element {
   return (
     <Reveal shown={shown}>
-      <TrayCard as="section" className="ui-sidebar-card" aria-label={label}>
+      <TrayCard as="section" className="ui-sidebar-card gap-ui-8 p-ui-8" aria-label={label}>
         <TrayCardHeader
+          className="gap-ui-8"
           title={title}
           titleAs="p"
           description={line}
@@ -153,8 +162,9 @@ export function SidebarCard({
           }
         />
         {clip === undefined ? null : <SidebarCardClipArea clip={clip} />}
+        {said(children) ? <TrayCardContent>{children}</TrayCardContent> : null}
         {action === undefined ? null : (
-          <TrayCardFooter>
+          <TrayCardFooter className="min-h-0">
             <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
               {action.label}
             </TextButton>

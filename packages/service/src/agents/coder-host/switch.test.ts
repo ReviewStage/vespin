@@ -58,7 +58,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
-import { HOSTED_API_ERROR, type HostedApiError, TURN_FAILURE } from "../../core.js";
+import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
@@ -88,6 +88,7 @@ import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
 import { switchedAgent } from "./switch.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_SENT, TurnQueue } from "./turn-delivery.js";
+import { WAITED_TURN_DUE_CHECK } from "./waited-turn-due-check.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -98,6 +99,11 @@ const GEMINI = "google/gemini-4-neon";
 
 const PROMPT = "Fix the invitations.";
 const NEXT = "Start with the emails.";
+
+const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
+  Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
+  Effect.forever,
+);
 
 const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
 
@@ -768,13 +774,14 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
   );
 
   it.effect(
-    "a switch, while a turn waits out a usage limit, to a ChatGPT plan at its own limit ends the turn on that limit at once, and holds the next message with no payer left from the old harness",
+    "a switch, while a turn waits out a usage limit, to a ChatGPT plan at its own limit waits for that plan's reset with the next message, no payer left from the old harness, and goes on in Codex then",
     () =>
       Effect.gen(function* () {
         const { userId, agent } = yield* accountWith({ keys: [], model: CLAUDE });
         yield* claudePlan(userId, agent.organizationId);
         const now = yield* Clock.currentTimeMillis;
         const resetsAt = now + Duration.toMillis(Duration.hours(3));
+        const spentUntil = now + Duration.toMillis(Duration.hours(2));
 
         const { sealed, hint } = sealCodexDeviceCredentials(rigKeyRing(), userId, {
           accessToken: "access-fixture",
@@ -802,7 +809,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             .update(accountProviderKey)
             .set({
               status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
-              limitResetsAt: new Date(resetsAt),
+              limitResetsAt: new Date(spentUntil),
             })
             .where(eq(accountProviderKey.id, spent)),
         );
@@ -835,11 +842,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         );
         yield* Effect.repeat(kept.run, { times: 3 });
 
-        const ended = yield* latest;
+        const moved = yield* latest;
 
         assert.deepEqual(
-          [ended?.status, ended?.failure, harnesses.api.commands.length],
-          [TURN_STATUS.FAILED, TURN_FAILURE.PLAN_LIMIT, 1],
+          [moved?.status, moved?.waitsUntil?.getTime(), harnesses.api.commands.length],
+          [TURN_STATUS.PAUSED, spentUntil, 1],
         );
 
         yield* TestClock.adjust(Duration.seconds(1));
@@ -853,7 +860,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             }),
           ),
         ).pipe(Effect.provide(harnesses.reached));
-        yield* harnesses.codex.deliverTurn(opened.sessionId, agent.conversationId);
 
         const held = yield* latest;
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
@@ -866,8 +872,32 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             routing.payer,
             routing.subscriptionId,
           ],
-          [TURN_STATUS.PAUSED, resetsAt, CONVERSATION_RUNTIME.CODEX, null, null],
+          [TURN_STATUS.PAUSED, spentUntil, CONVERSATION_RUNTIME.CODEX, null, null],
         );
+        assert.equal(held?.id, moved?.id);
+
+        yield* TestClock.adjust(Duration.hours(2));
+        const due = keptAfterResponse();
+        yield* WAITED_TURN_DUE_CHECK.handle(held?.id ?? "", spentUntil).pipe(
+          Effect.provide(Layer.merge(harnesses.reached, due.layer)),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+        yield* Effect.raceFirst(due.run, clockMoving);
+        const [, resumedOn, ...later] = harnesses.api.commands;
+        assert.ok(resumedOn !== undefined);
+        assert.deepEqual(later, []);
+        const second = yield* sandboxLaunch(userId, resumedOn);
+
+        const handed = (yield* runnerLinesPast(userId, agent.id, {
+          launch: second.firstSequence,
+          after: 0,
+          limit: 50,
+        }))
+          .map((line) => line.text)
+          .join("\n");
+
+        assert.deepEqual([handed.includes(PROMPT), handed.includes(NEXT)], [true, true]);
+        assert.equal((yield* latest)?.status, TURN_STATUS.RUNNING);
       }),
   );
 

@@ -68,7 +68,7 @@ import {
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
-import type { StoredUIMessage } from "@repo/wire/ui-messages";
+import { CANONICAL_CALLS_KEY, CANONICAL_TOOL, type StoredUIMessage } from "@repo/wire/ui-messages";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, ErrorReporter, Layer, Metric, Option } from "effect";
 import { HttpRouter } from "effect/http";
@@ -560,6 +560,97 @@ it.layer(SUITE)("the runner events route", (it) => {
       }),
   );
 
+  it.effect("a call's canonical shape is stored beside its native one, running and settled", () =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentWithBearer;
+      const input = { filePath: `agent-probe/${NONCE}.txt`, content: NONCE };
+      const write = { tool: CANONICAL_TOOL.WRITE_FILE, input, traits: { name: "Write" } };
+      const written = { ...write, output: "File created" };
+
+      const wake = { tool: CANONICAL_TOOL.OTHER, input: {}, traits: { name: "ScheduleWakeup" } };
+
+      const calls = new Map<number, WireValue>([
+        [2, { toolu_Write: write }],
+        [3, { toolu_Write: written }],
+        [6, { toolu_Bash: { tool: "a tool named later", input: {}, traits: { name: "Bash" } } }],
+        [7, { toolu_wake: wake }],
+      ]);
+
+      const events = workflowTurn(agent.lineId).map((event) => ({
+        ...event,
+        message: { ...event.message, [CANONICAL_CALLS_KEY]: calls.get(event.sequence) },
+      }));
+
+      const canonicalOf = Effect.map(
+        transcriptOf(agent.target.conversationId),
+        ({ rows }) =>
+          new Map(
+            rows
+              .flatMap((row) => row.parts)
+              .flatMap((part) =>
+                "toolCallId" in part
+                  ? [[part.toolCallId, "canonical" in part ? part.canonical : undefined] as const]
+                  : [],
+              ),
+          ),
+      );
+
+      yield* post(agent.bearer, events.slice(0, 3));
+      const running = yield* canonicalOf;
+      yield* post(agent.bearer, events.slice(3, 7));
+      const settled = yield* canonicalOf;
+      yield* post(agent.bearer, events.slice(7));
+      const ended = yield* canonicalOf;
+
+      assert.deepEqual(running.get("toolu_Write"), write);
+      assert.deepEqual(settled.get("toolu_Write"), written);
+      assert.deepEqual(settled.get("toolu_inbox"), undefined);
+      assert.deepEqual(settled.get("toolu_Bash"), {
+        tool: CANONICAL_TOOL.OTHER,
+        input: {},
+        traits: { name: "Bash" },
+      });
+      assert.deepEqual(ended.get("toolu_wake"), wake);
+    }),
+  );
+
+  it.effect(
+    "a call the service settles as unanswered keeps the canonical shape it started with",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+        const args = { command: "ls" };
+        const canonical = { tool: CANONICAL_TOOL.BASH, input: args, traits: { name: "shell" } };
+
+        const messagesOfTurn: readonly WireValue[] = [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+          {
+            type: "tool_call",
+            agent_id: "agent-cursor",
+            call_id: "call-shell",
+            name: "shell",
+            status: "running",
+            args,
+            [CANONICAL_CALLS_KEY]: { "call-shell": canonical },
+          },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED },
+        ];
+
+        yield* post(
+          agent.bearer,
+          // SAFETY: each message above is one the Cursor runner emits, written in its JSON shape.
+          messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent),
+        );
+
+        const { rows } = yield* transcriptOf(agent.target.conversationId);
+        const call = rows.flatMap((row) => row.parts).find((part) => "toolCallId" in part);
+
+        expect(call).toMatchObject({ state: "output-error", canonical });
+      }),
+  );
+
   it.effect("one batch that starts and ends a turn reopens a done task and keeps its agent", () =>
     Effect.gen(function* () {
       const agent = yield* agentWithBearer;
@@ -1022,6 +1113,58 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   const GEMINI_EXHAUSTED =
     "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED";
 
+  const GEMINI_INDIVIDUAL_QUOTA =
+    "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.";
+
+  it.effect(
+    "a Gemini turn on an API key fails at its limit even where the refusal states a reset",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const key = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+          sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-key" },
+          hint: "AI…",
+          fastAccess: null,
+          now: new Date(0),
+        });
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              { type: GEMINI_EVENT.SESSION, sessionId: "agy-session", made: true, modelId: "m" },
+              {
+                type: RUNNER_EVENT.END,
+                reason: RUNNER_END.FAILED,
+                detail: GEMINI_INDIVIDUAL_QUOTA,
+              },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({ status: turns.status, waitsUntil: turns.waitsUntil })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        assert.deepEqual(written, [{ status: TURN_STATUS.FAILED, waitsUntil: null }]);
+      }),
+  );
+
   it.effect.each([
     {
       said: "the reset of its spent Gemini window",
@@ -1054,13 +1197,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     {
       said: "the reset its individual quota's refusal states",
       windows: [],
-      detail:
-        "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.",
+      detail: GEMINI_INDIVIDUAL_QUOTA,
       resetsAt: GEMINI_RESET.STATED,
-      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
+      turn: [TURN_STATUS.PAUSED, GEMINI_RESET.STATED, null],
     },
   ])(
-    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
+    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset Google named, and agy's read replaces the plan's bars",
     ({ windows, detail, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;

@@ -500,6 +500,26 @@ export const chatGptDevicePollAnswerSchema = EffectSchema.Struct({
 
 export type ChatGptDevicePollAnswer = typeof chatGptDevicePollAnswerSchema.Type;
 
+const CLAUDE_LOGIN_MAX_CHARS = 4096;
+
+export const claudeLoginStartAnswerSchema = EffectSchema.Struct({
+  authorizeUrl: EffectSchema.String,
+  challengeToken: EffectSchema.String,
+});
+
+const claudeLoginTextSchema = EffectSchema.String.check(
+  EffectSchema.isMinLength(1),
+  EffectSchema.isMaxLength(CLAUDE_LOGIN_MAX_CHARS),
+);
+
+export const claudeLoginFinishRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
+  add: EffectSchema.optionalKey(EffectSchema.Boolean),
+  subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
+  challengeToken: claudeLoginTextSchema,
+  code: claudeLoginTextSchema,
+});
+
 export const GEMINI_PLAN_LOGIN = {
   STARTING: "starting",
   AWAITING_CODE: "awaiting_code",

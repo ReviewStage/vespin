@@ -1,4 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { NO_OPTIONS_MATCH } from "@repo/settings";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   CHIP_WIDTH,
@@ -16,8 +17,6 @@ import { refusalShown } from "../failure-report.js";
 import { replayMaskedError } from "./marks.js";
 import { FIELD_WIDTH, PickerRow } from "./picker-row.js";
 import { type RowChange, useSettledWrite } from "./row-write.js";
-
-const NO_MATCH = "No options match";
 
 export function SelectRow<Value extends string | number>({
   label,
@@ -150,7 +149,7 @@ export function SelectRow<Value extends string | number>({
       }))}
       foot={foot}
       placeholder={placeholder}
-      noMatch={NO_MATCH}
+      noMatch={NO_OPTIONS_MATCH}
       replayUnmasked
       anchor={anchor}
       disabled={write?.busy === true}

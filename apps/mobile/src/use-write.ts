@@ -69,6 +69,7 @@ export const WRITE_SUBJECT = {
   SANDBOX_SIZE: "sandbox-size",
   AUTOMATION_SWITCH: "automation-switch",
   LATER: "later",
+  SETTING: "setting",
 } as const;
 
 type WriteSubjectKind = (typeof WRITE_SUBJECT)[keyof typeof WRITE_SUBJECT];

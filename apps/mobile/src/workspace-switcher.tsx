@@ -1,4 +1,3 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
@@ -9,7 +8,6 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
-  selectAccount,
   selectAdminAccess,
   selectWorkspaceOrder,
   selectWorkspaces,
@@ -21,7 +19,6 @@ import {
   newWorkspaceAction,
   type SwitcherWorkspace,
   type WorkspaceSwitcher,
-  workspaceSettingsAction,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -31,9 +28,6 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxWaitingIn } from "./inbox/inbox-groups.js";
 import { type MenuPictures, menuAddress, useMenuPictures } from "./menu-photos.js";
 import { openInSafari } from "./open-link.js";
-import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "./settings-button.js";
-
-const SIGNED_IN_PART = " · ";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
@@ -83,8 +77,6 @@ function menuPictureAddress(photo: string | undefined, picture: string | undefin
 
 export function useWorkspaceSwitcher(): SwitcherProps | undefined {
   const router = useRouter();
-  const openSettings = useOpenSettings();
-  const account = useSettingsAccount();
 
   const { data: workspaces = NO_WORKSPACES } = useQuery({
     ...appStateQuery,
@@ -95,38 +87,23 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
   const listed = useMemo(() => inWorkspaceOrder(workspaces, order), [workspaces, order]);
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const admin = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
-  const { data: signedInAccount } = useQuery({ ...appStateQuery, select: selectAccount });
-
-  const signedInAs =
-    signedInAccount?.status !== ACCOUNT_STATUS.SIGNED_IN
-      ? undefined
-      : signedInAccount.name === undefined
-        ? signedInAccount.email
-        : `${signedInAccount.name}${SIGNED_IN_PART}${signedInAccount.email}`;
 
   const { chosen, choose } = useChosenWorkspace(workspaces);
   const ids = useMemo(() => listed.map((workspace) => workspace.id), [listed]);
   const totals = useInboxWaitingIn(ids);
-  const signedIn = account !== undefined;
-  const accountName = account?.name;
-  const accountPicture = account?.picture;
 
-  const addresses = useMemo(() => {
-    const held = workspaces.flatMap((workspace) => {
-      const { photo, picture } = switcherWorkspace(workspace, false, photos);
-      const address = menuPictureAddress(photo, picture);
+  const addresses = useMemo(
+    () =>
+      workspaces.flatMap((workspace) => {
+        const { photo, picture } = switcherWorkspace(workspace, false, photos);
+        const address = menuPictureAddress(photo, picture);
 
-      return address === undefined ? [] : [address];
-    });
-
-    const own = menuAddress(accountPicture);
-
-    return own === undefined ? held : [...held, own];
-  }, [workspaces, photos, accountPicture]);
+        return address === undefined ? [] : [address];
+      }),
+    [workspaces, photos],
+  );
 
   const pictures = useMenuPictures(addresses);
-  const ownAddress = menuAddress(accountPicture);
-  const accountMenuPhoto = ownAddress === undefined ? undefined : pictures.fileOf(ownAddress);
 
   return useMemo(() => {
     if (chosen === undefined) return undefined;
@@ -148,18 +125,8 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
       chosen: switcherWorkspace(chosen, chosen.id === first, photos, pictures),
       waitingElsewhere: waiting.elsewhere,
       onChoose: choose,
-      account: signedIn
-        ? {
-            name: accountName ?? "",
-            signedInAs,
-            picture: accountPicture,
-            menuPhoto: accountMenuPhoto,
-            onPress: () => openSettings(),
-          }
-        : undefined,
       actions: [
         newWorkspaceAction(() => router.push("/new-workspace")),
-        workspaceSettingsAction(() => openSettings(SETTINGS_ROUTE.WORKSPACE)),
         ...(admin
           ? [
               adminAction(() =>
@@ -169,22 +136,5 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
           : []),
       ],
     };
-  }, [
-    workspaces,
-    listed,
-    ids,
-    totals,
-    photos,
-    chosen,
-    choose,
-    signedIn,
-    accountName,
-    accountPicture,
-    openSettings,
-    router,
-    pictures,
-    accountMenuPhoto,
-    admin,
-    signedInAs,
-  ]);
+  }, [workspaces, listed, ids, totals, photos, chosen, choose, router, pictures, admin]);
 }
