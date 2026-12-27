@@ -1,5 +1,5 @@
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
-import type { Agent } from "@repo/database/models/agent-store";
+import type { ShownAgent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
@@ -19,7 +19,11 @@ import {
   transcriptHeadOf,
 } from "./coder-host/transcript.js";
 
-export function pageSeenBy(page: TranscriptPage, reader: string, owner: string): TranscriptPage {
+export function pageSeenBy(
+  page: TranscriptPage,
+  reader: string,
+  owner: string | null,
+): TranscriptPage {
   if (page.hostAsleep?.host === undefined || reader === owner) return page;
 
   return { ...page, hostAsleep: {} };
@@ -69,7 +73,7 @@ export const agentBesideOf = (readerId: string, agentId: string) =>
 
 export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Agent,
+  agent: ShownAgent,
   target: ConversationTarget,
 ) {
   const standing = { createdAt: agent.createdAt, blank: startedBlank(agent) };
@@ -94,7 +98,7 @@ export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: Agent,
+  agent: ShownAgent,
   target: ConversationTarget,
   callId: string,
 ) {
@@ -115,7 +119,7 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
     };
   }
 
-  const worker = { userId: agent.userId, conversationId };
+  const worker = { userId: target.userId, conversationId };
   const started = { createdAt: read.delegation.createdAt };
 
   const { head, titles, rewound } = yield* hostedStoreOrUnavailable(
@@ -137,7 +141,7 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
 });
 
 export const workerStatusNow = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: Agent,
+  agent: ShownAgent,
   target: ConversationTarget,
   callId: string,
 ) {
@@ -147,7 +151,7 @@ export const workerStatusNow = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (read.delegation === undefined) return read.agentRuns ? AGENT_STATUS.STARTING : undefined;
 
   return yield* conversationStatusNow(
-    { userId: agent.userId, conversationId },
+    { userId: target.userId, conversationId },
     { createdAt: read.delegation.createdAt },
   );
 });

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -74,7 +74,7 @@ const findAgentOwner = SqlSchema.findOneOption({
       db
         .select({ organizationId: agentTable.organizationId, userId: agentTable.userId })
         .from(agentTable)
-        .where(eq(agentTable.id, agentId))
+        .where(and(eq(agentTable.id, agentId), isNotNull(agentTable.userId)))
         .limit(1),
     ),
 });

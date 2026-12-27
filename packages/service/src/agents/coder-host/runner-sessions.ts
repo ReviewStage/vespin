@@ -482,6 +482,8 @@ export const sandboxLetGo = (sessionId: string) =>
 
       if (Option.isNone(row)) return;
       const { userId, agentId } = row.value;
+
+      if (userId === null) return;
       yield* sandboxStoppedIfUnheld({ userId, agentId, sessionId });
     }),
   );

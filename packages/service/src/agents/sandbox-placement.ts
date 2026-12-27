@@ -79,7 +79,7 @@ const placementSite = (agentId: string) =>
   );
 
 const devicePlacement = ({ provider, userId, place }: AgentSandboxSite) =>
-  provider === null || place.kind !== AGENT_PLACE.DEVICE
+  provider === null || userId === null || place.kind !== AGENT_PLACE.DEVICE
     ? Effect.fail(unavailable(PLACEMENT.ON_DEVICE, false))
     : Effect.succeed({
         kind: SANDBOX_PLACEMENT.DEVICE,

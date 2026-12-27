@@ -199,7 +199,7 @@ const findOfAgent = findRowOption({
 
 const StandingSchema = Schema.Struct({
   agentId: Schema.String,
-  userId: Schema.String,
+  userId: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
   state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),

@@ -7,6 +7,7 @@ import {
   type AgentStartedFromIt,
   agentBriefOf,
   agentLineOf,
+  type ShownAgent,
 } from "@repo/database/models/agent-store";
 import type { Device } from "@repo/database/models/device-store";
 import type { StoredAutomationOrigin } from "@repo/database/schemas/agent";
@@ -71,13 +72,13 @@ type StatusAgent =
   | Pick<AgentLine, "createdAt" | "brief">
   | { readonly createdAt: Date; readonly blank: boolean };
 
-export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
+export function startedBlank(agent: ShownAgent | Pick<AgentLine, "brief">): boolean {
   const brief = "brief" in agent ? agent.brief : agentBriefOf(agent);
 
   return brief === AGENT_BRIEF.BLANK;
 }
 
-export function agentStartOf(agent: Agent) {
+export function agentStartOf(agent: ShownAgent) {
   return { createdAt: agent.createdAt, blank: startedBlank(agent) };
 }
 
@@ -416,7 +417,7 @@ function summaryFields(
 ): Omit<AgentSummary, "id" | "taskId"> {
   const agent = asSummaryReads(line, standing.pending);
   const runtime = standing.pending?.to ?? standing.runtime;
-  const starter = names.get(agent.userId);
+  const starter = agent.userId === null ? undefined : names.get(agent.userId);
   const mac = macOf(agent, macs);
 
   const owner = agentOwnerOf({
@@ -469,7 +470,9 @@ function summaryFields(
     ...(permissionModeOf(agent) === AGENT_PERMISSION_MODE.FULL_ACCESS
       ? undefined
       : { permissionMode: permissionModeOf(agent) }),
-    ...(starter === undefined ? undefined : { startedBy: { userId: agent.userId, name: starter } }),
+    ...(starter === undefined || agent.userId === null
+      ? undefined
+      : { startedBy: { userId: agent.userId, name: starter } }),
     ...(agent.startedByAgentId === null ? undefined : { startedByAgentId: agent.startedByAgentId }),
     ...(agent.automationId === null ? undefined : { automationId: agent.automationId }),
     ...(agent.automationName === null ? undefined : { automationName: agent.automationName }),
@@ -500,7 +503,7 @@ function summaryFields(
 }
 
 export function agentSummary(
-  agent: Agent | AgentLine,
+  agent: ShownAgent | AgentLine,
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
@@ -539,10 +542,10 @@ function originOf(origin: StoredAutomationOrigin, names: ReadonlyMap<string, str
 export function summaryAccounts(
   agent: Pick<AgentLine, "userId" | "archivedBy">,
 ): readonly string[] {
-  return agent.archivedBy === null ? [agent.userId] : [agent.userId, agent.archivedBy.userId];
+  return [agent.userId, agent.archivedBy?.userId ?? null].filter((id) => id !== null);
 }
 
-export function pageAccounts(agent: Agent): readonly string[] {
+export function pageAccounts(agent: ShownAgent): readonly string[] {
   const firing = agent.automationOrigin?.firing;
 
   return firing?.kind === AUTOMATION_FIRING.MANUAL && firing.userId !== undefined
@@ -551,7 +554,7 @@ export function pageAccounts(agent: Agent): readonly string[] {
 }
 
 export function agentPage(
-  agent: Agent,
+  agent: ShownAgent,
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
@@ -559,7 +562,10 @@ export function agentPage(
   macs: ReadonlyMap<string, Device>,
   repositories: readonly AgentRepository[],
 ): AgentPage {
-  const instructions = resolvedManagerInstructions(agent, names.get(agent.userId));
+  const instructions = resolvedManagerInstructions(
+    agent,
+    agent.userId === null ? undefined : names.get(agent.userId),
+  );
 
   return {
     id: agent.id,

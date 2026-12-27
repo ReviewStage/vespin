@@ -56,6 +56,7 @@ import {
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY, SEARCH_LIVE_READ } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
+import { NO_OWNER } from "./owner-wire.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -89,8 +90,6 @@ import {
 } from "./task-wire.js";
 
 const plan = taskSummarySchema.fields;
-
-export const NO_TASK_OWNER = "";
 
 const taskLiveRowSchema = EffectSchema.Struct({
   id: plan.id,
@@ -610,8 +609,8 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
-    ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
+    ...(row.ownerId === NO_OWNER ? undefined : { ownerId: row.ownerId }),
+    ...(row.ownerId === NO_OWNER || row.ownerName === null
       ? undefined
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),

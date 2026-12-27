@@ -587,13 +587,22 @@ it.layer(SUITE)("an automation's runs", (it) => {
       }),
   );
 
-  it.effect(
-    "a run of an automation whose creator left its workspace fails as creator-left and starts nothing, and the automation is turned off",
-    () =>
+  it.effect.each(["left its workspace", "deleted their account"])(
+    "a run of an automation whose creator %s fails as creator-left and starts nothing, and the automation is turned off",
+    (gone) =>
       Effect.gen(function* () {
         const { owner, automation, workspaceId } = yield* openAutomation();
         const agentSessions = fakeAgentSessions();
         yield* leaveWorkspace(workspaceId, owner);
+
+        if (gone === "deleted their account") {
+          yield* Database.use((db) =>
+            db
+              .update(automationTable)
+              .set({ userId: null })
+              .where(eq(automationTable.id, automation.id)),
+          );
+        }
 
         const outcome = yield* executeAutomationRun(
           agentSessions.sessionsFor,

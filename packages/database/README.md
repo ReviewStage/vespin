@@ -27,6 +27,8 @@ The hosted store's schema, queries, and migrations.
   disconnected. `memory.manager_id` is `CASCADE` because a memory without one is
   read by the whole workspace.
 - `user_id` on `agent`, `conversations`, `messages`, `turns`, `automation`, and
-  `automation_run` is still `CASCADE`: their readers must accept null first.
+  `automation_run` may be null and is still `CASCADE`: `SET NULL` waits until
+  readers that accept null are deployed. An agent with no owner is read-only:
+  finders that lead to a write skip it.
 - Keep the history table in `public`: an old migration drops the `drizzle`
   schema.

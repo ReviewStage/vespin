@@ -1,5 +1,5 @@
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, asc, eq, exists, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNull, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -95,7 +95,7 @@ const findFollowers = findRows({
         .where(
           and(
             eq(agentFollower.agentId, agentId),
-            ne(agentFollower.userId, agentTable.userId),
+            sql`${agentFollower.userId} is distinct from ${agentTable.userId}`,
             memberOfAgentWorkspace(agentFollower.userId),
             agentReadableBy(agentFollower.userId),
           ),
@@ -156,7 +156,7 @@ function followersOf(agent: ReachedAgent): AgentFollowerEffect<readonly AgentFol
       machines: row.machines,
     }));
 
-    if (!agent.ownerIsMember) return others;
+    if (agent.ownerId === null || !agent.ownerIsMember) return others;
 
     const owner = {
       userId: agent.ownerId,

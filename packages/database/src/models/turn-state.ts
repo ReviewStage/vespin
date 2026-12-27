@@ -546,6 +546,7 @@ const findAwaitingRunner = SqlSchema.findAll({
         .where(
           and(
             eq(turns.status, TURN_STATUS.QUEUED),
+            isNotNull(turns.userId),
             lt(turns.queuedAt, before),
             gte(turns.leaseUntil, at),
             isNull(turns.waitsUntil),
@@ -842,6 +843,7 @@ const releaseWaitedOne = SqlSchema.findOneOption({
           and(
             eq(turns.id, turnId),
             waitingTurn(),
+            isNotNull(turns.userId),
             relaunches ? undefined : isNull(turns.startedAt),
             lte(turns.waitsUntil, at),
           ),
@@ -1032,6 +1034,7 @@ const findOpenTurnDeadline = SqlSchema.findOneOption({
         .where(
           and(
             eq(turns.id, turnId),
+            isNotNull(agentTable.userId),
             inArray(turns.status, [...TURN_UNFINISHED]),
             isNotNull(turns.leaseUntil),
           ),

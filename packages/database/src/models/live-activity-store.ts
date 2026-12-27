@@ -457,6 +457,7 @@ const findRunningAgentsUnder = SqlSchema.findAll({
         .where(
           and(
             startedTurn(),
+            isNotNull(agentTable.userId),
             isNull(agentTable.archivedAt),
             under === RUNNING_UNDER.TASK
               ? eq(agentTable.taskId, id)

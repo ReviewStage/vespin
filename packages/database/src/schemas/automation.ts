@@ -33,9 +33,7 @@ export const automation = pgTable(
   "automation",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
@@ -82,9 +80,7 @@ export const automationRun = pgTable(
     automationId: uuid("automation_id")
       .notNull()
       .references(() => automation.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     dedupeKey: text("dedupe_key").notNull(),
     firing: jsonb("firing").$type<AutomationFiring>().notNull(),
     payload: text("payload"),
