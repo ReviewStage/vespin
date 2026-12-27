@@ -168,11 +168,18 @@ function FocusDeck({
   const [trail, setTrail] = useState<DeckTrail<InboxAnyHolder, InboxRow>>(deckTrailStart);
   const [letGo, setLetGo] = useState<string | undefined>(undefined);
 
-  if (letGo !== undefined && place.key !== letGo) setLetGo(undefined);
+  const [openEarlier, setOpenEarlier] = useState<string | undefined>(undefined);
+
+  const heldEarlier =
+    tasks.shown && openEarlier !== undefined && openEarlier === trail.viewing
+      ? openEarlier
+      : undefined;
+
+  if (letGo !== undefined && (place.key !== letGo || letGo === heldEarlier)) setLetGo(undefined);
 
   if (!tasks.shown && place.key !== undefined && letGo !== place.key) setLetGo(place.key);
 
-  const holding = tasks.shown && place.key !== letGo ? place.key : undefined;
+  const holding = heldEarlier ?? (tasks.shown && place.key !== letGo ? place.key : undefined);
   const view = deckView(deck, cards, place, now, holding);
 
   if (view.deck !== deck) setDeck(view.deck);
@@ -204,8 +211,10 @@ function FocusDeck({
 
   const acting = earlier ?? current;
 
+  const phone = phoneHead !== undefined;
+
   const sent: DeckSent | undefined =
-    acting === undefined
+    acting === undefined || !phone
       ? undefined
       : (answered) => {
           const settled = sendCard(acting, answered);
@@ -216,16 +225,13 @@ function FocusDeck({
         };
 
   const unhandled = acting !== undefined && remaining.some((card) => card.key === acting.key);
-  const [openEarlier, setOpenEarlier] = useState<string | undefined>(undefined);
   const earlierKey = earlier?.key;
+  const openNow = unhandled ? earlierKey : undefined;
 
-  if (earlierKey !== undefined && unhandled && openEarlier !== earlierKey)
-    setOpenEarlier(earlierKey);
+  if (openEarlier !== openNow) {
+    setOpenEarlier(openNow);
 
-  if (openEarlier !== undefined && openEarlier === earlierKey && !unhandled) {
-    setOpenEarlier(undefined);
-
-    if (forwardTo !== undefined) setTrail(forwardTo);
+    if (openEarlier === earlierKey && forwardTo !== undefined) setTrail(forwardTo);
   }
 
   const back =
@@ -248,7 +254,6 @@ function FocusDeck({
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
 
-  const phone = phoneHead !== undefined;
   const look = phone ? CARD_STACK_LOOK.PHONE : CARD_STACK_LOOK.PAGE;
   const left = remaining.length - pass.skipped;
   const head = phoneHead === undefined ? wideHead : phoneHead({ left, back, finish });
