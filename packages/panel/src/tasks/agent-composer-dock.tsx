@@ -110,7 +110,7 @@ function DrawnComposerDock({
   takesDrops?: boolean | undefined;
   suggestsIn?: string | undefined;
   modelAsked?: number | undefined;
-  calls: CallableAgents;
+  calls: CallableAgents | undefined;
 }): ReactNode {
   const phone = usePhoneRoom();
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
@@ -145,7 +145,9 @@ function DrawnComposerDock({
             {...box}
             modelAsked={modelAsked}
             beforeSend={
-              phone ? () => <ListedAgentCallButton agent={agent} control={calls} /> : undefined
+              phone && calls !== undefined
+                ? () => <ListedAgentCallButton agent={agent} control={calls} />
+                : undefined
             }
             uploadsMedia
             takesFocus={takesFocus}

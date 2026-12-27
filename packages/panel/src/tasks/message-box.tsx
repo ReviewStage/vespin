@@ -598,8 +598,14 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
   const wordless = useWordsOf(words, (text) => text === "");
 
   usePressAway(frame, () => undefined, {
-    onPressAway: pill && opened ? () => setOpened(false) : undefined,
+    onPressAway:
+      pill && opened
+        ? () => {
+            if (room.current?.contains(document.activeElement) !== true) setOpened(false);
+          }
+        : undefined,
     holds: (target) => target instanceof Element && target.closest(FLOATS_OVER_BOX) !== null,
+    onRelease: true,
   });
 
   const resting =

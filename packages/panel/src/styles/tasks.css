@@ -1689,8 +1689,8 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 }
 
 .prompt-input[data-resting] .agent-composer-suggestion {
-  text-overflow: ellipsis;
   white-space: nowrap;
+  mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
 }
 
 .prompt-input[data-resting] .ui-composer-foot-tools > :not(.message-box-attach),
@@ -1700,7 +1700,7 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   display: none;
 }
 
-.prompt-input[data-resting] .message-box-actions:has(.agent-context-button) .dictate-button {
+.prompt-input[data-resting] .message-box-actions .dictate-button {
   display: flex;
 }
 

@@ -1478,6 +1478,7 @@ function useManagerChatBox({
     readonly takesDrops?: boolean | undefined;
     readonly suggestsIn?: string | undefined;
     readonly modelAsked?: number | undefined;
+    readonly callable?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1502,7 +1503,7 @@ function useManagerChatBox({
         takesDrops={wiring.takesDrops}
         suggestsIn={wiring.suggestsIn}
         modelAsked={wiring.modelAsked}
-        calls={calls}
+        calls={wiring.callable === false ? undefined : calls}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -2566,6 +2567,7 @@ export function ManagerThreadBox({
               replyScope,
               takesFocus: false,
               suggestsIn: root,
+              callable: false,
             })}
           />
         </div>

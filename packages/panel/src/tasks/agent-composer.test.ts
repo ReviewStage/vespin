@@ -202,18 +202,32 @@ test("a phone's box rests on one line until its field is focused, and again once
 
   const resting = () => container.querySelector("form")?.hasAttribute("data-resting");
 
-  const press = (target: Element | null) =>
+  const field = composerEditor(container);
+
+  const press = (target: HTMLElement | null) =>
     act(() => {
       target?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+
+      const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      target?.dispatchEvent(down);
+
+      if (!down.defaultPrevented) field.blur();
+      target?.click();
     });
 
   expect(resting()).toBe(true);
 
-  act(() => composerEditor(container).focus());
+  act(() => field.focus());
   expect(resting()).toBe(false);
 
-  press(container.querySelector('button[aria-label="Dictate"]'));
+  act(() => {
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
   expect(resting()).toBe(false);
+
+  press(container.querySelector('button[aria-label="Attach files"]'));
+  expect(resting()).toBe(false);
+  expect(document.activeElement).toBe(field);
 
   press(document.body);
   expect(resting()).toBe(true);
