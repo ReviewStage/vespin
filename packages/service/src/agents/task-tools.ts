@@ -109,9 +109,9 @@ export const READ_TASK_TOOL = {
   name: AGENT_TOOL.READ_TASK,
   description:
     "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, " +
-    "Manager, repository, who started it, the brief it was started with, its blocks, its followers, and " +
+    "Manager, repository, starter, brief, blocks, followers, and " +
     `its description, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read. Read one before you start an agent on it, ` +
-    "or to learn what another task is about.",
+    `or to learn what another task is about; ${AGENT_TOOL.LOOK_AT_PICTURE} shows its pictures.`,
   inputSchema: READ_TASK_INPUT,
 } as const;
 

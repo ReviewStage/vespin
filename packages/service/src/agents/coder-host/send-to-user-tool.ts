@@ -150,12 +150,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   ),
   intent: describeWire(
     managerChatIntentSchema,
-    "What the message is for:\n" +
-      `- \`${MANAGER_CHAT_INTENT.ASK}\`: always with an ask, and never without one.\n` +
-      `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: answers what a person asked.\n` +
-      `- \`${MANAGER_CHAT_INTENT.RESULT}\`: finished work a person can use.\n` +
-      `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something went wrong or changed, with nothing to answer.\n` +
-      `- \`${MANAGER_CHAT_INTENT.QUIET}\`: an "On it" line, a handoff, or a note that something small is done; it leaves no Inbox card.`,
+    `What the message is for, as your instructions say; \`${MANAGER_CHAT_INTENT.ASK}\` always with an ask, and never without one.`,
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
   to: Schema.optionalKey(
@@ -201,8 +196,7 @@ const SEND_TO_USER_WORDS =
 const CHAT_TO_WORDS =
   `Name the member each message is for in to, save a ${MANAGER_CHAT_INTENT.QUIET} one: ` +
   "their [@Name](link), as the line they sent you, your instructions, " +
-  `or ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} writes it. ` +
-  "Where no member asked, such as on an automation's run, name the one it matters to.";
+  `or ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} writes it.`;
 
 const CHAT_ASK_WORDS =
   "Whenever you need someone to decide, answer, approve, or do something, even a small question, attach an ask rather than asking in prose: " +

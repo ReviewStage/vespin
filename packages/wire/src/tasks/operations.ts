@@ -166,7 +166,7 @@ export const taskOperations = [
       agentTool: {
         name: "read_task",
         description:
-          "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, Manager, repository, who started it, the brief it was started with, its blocks, its followers, and its description, at most 40000 characters a read. Read one before you start an agent on it, or to learn what another task is about.",
+          "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, Manager, repository, starter, brief, blocks, followers, and its description, at most 40000 characters a read. Read one before you start an agent on it, or to learn what another task is about; look_at_picture shows its pictures.",
       },
       cli: {
         command: ["task", "view"],
@@ -204,7 +204,7 @@ export const taskOperations = [
       agentTool: {
         name: "update_task",
         description:
-          "Change a task of your workspace on behalf of the developer you work for; several changes go in one call. Set status done when the developer asks, or once the work is done and you are confident they won't follow up, never just because you answered a question or ended a turn. done and canceled withdraw every ask still open on the task's threads and archive its agents, one at work, you included, as its turn ends; a later change of status brings the agents back, not the asks. Never change a teammate's task still in use unless the developer asked for it. Then say which tasks you changed and how.",
+          "Change a task of your workspace for the developer you work for, several changes in one call. Set status done when the developer asks, or once the work is done and you are confident they won't follow up, never just because you answered a question or ended a turn. done and canceled withdraw every ask still open on the task's threads and archive its agents, one at work, you included, as its turn ends; a later change of status brings the agents back, not the asks. Never change a teammate's task still in use unless the developer asked for it. Then say which tasks you changed and how.",
       },
       cli: {
         command: ["task", "update"],
@@ -326,7 +326,7 @@ export const taskOperations = [
       agentTool: {
         name: "edit_description",
         description:
-          "Edit the description of a task of your workspace, your own or another: add a point under a heading, or replace text copied exactly from it, which read_task reads. Name a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). A call's notes and pictures land together or not at all: where one names text or a heading the description does not hold exactly once, nothing is saved and the call answers the description as it stands, to retry from. A turn may take at most 40 notes across all its calls, each picture one: replace a whole section rather than line by line.",
+          "Edit the description of a task of your workspace, your own or another: add a point under a heading, or replace text copied exactly from it, which read_task reads. Name a file, a pull request, or an issue in it as a mention. A call's notes and pictures land together or not at all: where one names text or a heading the description does not hold exactly once, nothing is saved and the call answers the description as it stands, to retry from. A turn may take at most 40 notes across all its calls, each picture one: replace a whole section rather than line by line.",
       },
       cli: {
         command: ["description", "edit"],

@@ -108,10 +108,10 @@ export const EDIT_DESCRIPTION_TOOL = {
   description:
     "Edit the description of a task of your workspace, your own or another: add a point under a " +
     `heading, or replace text copied exactly from it, which ${AGENT_TOOL.READ_TASK} reads. ` +
-    "Name a file, a pull request, or an issue in it as a mention, such as " +
-    "[@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). A call's notes and pictures land " +
-    "together or not at all: where one names text or a heading the description does not hold exactly " +
-    "once, nothing is saved and the call answers the description as it stands, to retry from. " +
+    "Name a file, a pull request, or an issue in it as a mention. " +
+    "A call's notes and pictures land together or not at all: where one names text or a heading the " +
+    "description does not hold exactly once, nothing is saved and the call answers the description as " +
+    "it stands, to retry from. " +
     `A turn may take at most ${DESCRIPTION_EDIT.MAX_NOTES_PER_TURN} notes across all its calls, each picture one: ` +
     "replace a whole section rather than line by line.",
   inputSchema: EDIT_DESCRIPTION_INPUT,
