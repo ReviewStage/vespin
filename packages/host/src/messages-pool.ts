@@ -2152,6 +2152,7 @@ export function messagesPool(
         let laid: LaidWindow | undefined;
         let queried = true;
         let painted = on && key.kind === THREAD_KEY.CHAT;
+        let answeredLive = false;
         let drewPainted = painted;
 
         const lay = () => {
@@ -2190,6 +2191,12 @@ export function messagesPool(
           queried = false;
           at.lowest = laid.shownLowest;
 
+          if (
+            answeredLive &&
+            (laid.shown.length > 0 || !queries.some((query) => query.isLoadingSubset))
+          )
+            painted = false;
+
           if (gap !== undefined && gap.above !== prefetched) {
             prefetched = gap.above;
             Queue.offerUnsafe(prefetches, undefined);
@@ -2219,7 +2226,7 @@ export function messagesPool(
           held.rows.accepted,
           Effect.sync(() => {
             if (!painted) return;
-            painted = false;
+            answeredLive = true;
             lay();
           }),
         );
@@ -2244,6 +2251,13 @@ export function messagesPool(
           (subscriptions) =>
             Effect.sync(() => {
               for (const subscription of subscriptions) subscription.unsubscribe();
+            }),
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() => queries.map((query) => query.on("loadingSubset:change", lay))),
+          (stops) =>
+            Effect.sync(() => {
+              for (const stop of stops) stop();
             }),
         );
         yield* Effect.acquireRelease(

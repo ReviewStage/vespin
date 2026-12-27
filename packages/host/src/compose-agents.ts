@@ -2223,6 +2223,8 @@ function composed(
       null,
   });
 
+  const chatSentUnpooled = managerChats.sending(declaredWrite(dependencies.pool, chatSent));
+
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
@@ -2303,11 +2305,8 @@ function composed(
         ),
     }),
     AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
-    AGENTS_CHAT_SEND: managerChats.sending((params) =>
-      messageWritten.sends(params)
-        ? messageWritten.sent(params)
-        : declaredWrite(dependencies.pool, chatSent)(params),
-    ),
+    AGENTS_CHAT_SEND: (params) =>
+      messageWritten.sends(params) ? messageWritten.sent(params) : chatSentUnpooled(params),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
     AGENTS_INBOX_UNSEND: (params) =>

@@ -5039,8 +5039,10 @@ for (const messagesOn of [true, false]) {
   );
 }
 
+const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";
+
 it.effect(
-  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent",
+  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent, and one that went is kept nowhere as unsent",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool({
@@ -5124,6 +5126,15 @@ it.effect(
       yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
       yield* settled;
       expect(harness.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+
+      const delivered = yield* harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "Shipped",
+        clientKey: DELIVERED_KEY,
+      });
+
+      expect(delivered).not.toHaveProperty("failure");
+      expect(harness.refused.kept()).toEqual([]);
     }),
 );
 
