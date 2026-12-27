@@ -161,6 +161,8 @@ export const messageSchema = EffectSchema.Struct({
   withdrawnAt: EffectSchema.optionalKey(countedNumber),
 });
 
+export type Message = typeof messageSchema.Type;
+
 export const THREAD_KIND = {
   TRANSCRIPT: "transcript",
   MANAGER_CHAT: "manager_chat",
@@ -215,6 +217,8 @@ export const threadSchema = EffectSchema.Struct({
   createdAt: countedNumber,
   updatedAt: EffectSchema.optionalKey(countedNumber),
 });
+
+export type Thread = typeof threadSchema.Type;
 
 const THREAD_ANCHOR = {
   CONVERSATION: "conversation",
