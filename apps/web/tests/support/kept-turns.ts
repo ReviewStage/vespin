@@ -3,7 +3,7 @@ import { syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect } from "effect";
 
-export const KEPT_TURN = { name: "turn", version: 1 };
+export const KEPT_TURN = { name: "turn", version: 2 };
 
 export interface Turn {
   readonly id: string;

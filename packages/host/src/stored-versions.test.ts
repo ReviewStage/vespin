@@ -44,7 +44,7 @@ const RECORDED = {
   "revision@1": "1a8215b39bc9",
   "taskRecord@1": "e2d7eb67753f",
   "transcriptHead@1": "bf673f56d048",
-  "turn@1": "6ed9294ff288",
+  "turn@2": "14ede81b5560",
 };
 
 function fingerprintOf(name: string): string | undefined {
