@@ -6,8 +6,8 @@ index b10810d4207786561e53aa93e77cfa0adb2d8d3f..dccb38d80b47db2f925f56d0b26f614b
      DispatchQueue.main.async { [weak self] in
        guard let self = self else { return }
        self.hasPendingToolbarUpdate = false
-+      // Vespin: a host out of the window has cleared its screen's items, and didMoveToWindow sets them again as it
-+      // comes back. Setting them in between left them on a covered screen after React had removed them.
++      // Vespin: a host mounted on a covered screen is out of the window, so React removing it there never reaches
++      // didMoveToWindow to clear the items it set. didMoveToWindow sets them once the screen is back in front.
 +      guard self.window != nil else { return }
        self.performToolbarUpdate()
      }

@@ -389,7 +389,7 @@ patchedDependencies:
     hash: fe418a227e8491cc4072afd950418ae4e41785d10b6f724e141cf5056da8e0ac
     path: patches/expo-quick-actions@6.0.2.patch
   expo-router@58.0.30:
-    hash: 61d5dda2917a6e156c4225c48b0c99bab410b7d560e9758c21715cc05ff136b1
+    hash: 05df312703d140fd7972a7319e422b58a2dfa505b337ce2c375d49d514287f02
     path: patches/expo-router@58.0.30.patch
   expo-symbols@58.0.4:
     hash: 3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c
@@ -832,7 +832,7 @@ importers:
         version: 6.0.2(patch_hash=fe418a227e8491cc4072afd950418ae4e41785d10b6f724e141cf5056da8e0ac)(expo@58.0.23)(typescript@7.0.2)
       expo-router:
         specifier: 58.0.30
-        version: 58.0.30(patch_hash=61d5dda2917a6e156c4225c48b0c99bab410b7d560e9758c21715cc05ff136b1)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.30(patch_hash=05df312703d140fd7972a7319e422b58a2dfa505b337ce2c375d49d514287f02)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-secure-store:
         specifier: 58.0.2
         version: 58.0.2(expo@58.0.23)
@@ -13846,7 +13846,7 @@ snapshots:
       wrap-ansi: 7.0.0
       ws: 8.23.4
     optionalDependencies:
-      expo-router: 58.0.30(patch_hash=61d5dda2917a6e156c4225c48b0c99bab410b7d560e9758c21715cc05ff136b1)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      expo-router: 58.0.30(patch_hash=05df312703d140fd7972a7319e422b58a2dfa505b337ce2c375d49d514287f02)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
     transitivePeerDependencies:
       - '@expo/dom-webview'
@@ -14168,7 +14168,7 @@ snapshots:
       react: 19.3.0
     optionalDependencies:
       '@expo/metro-runtime': 58.0.17(@expo/log-box@58.0.15)(expo@58.0.23)(react-dom@19.2.8)(react-native@0.88.1)(react@19.3.0)
-      expo-router: 58.0.30(patch_hash=61d5dda2917a6e156c4225c48b0c99bab410b7d560e9758c21715cc05ff136b1)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      expo-router: 58.0.30(patch_hash=05df312703d140fd7972a7319e422b58a2dfa505b337ce2c375d49d514287f02)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       react-dom: 19.2.8(react@19.3.0)
     transitivePeerDependencies:
       - supports-color
@@ -16038,7 +16038,7 @@ snapshots:
       '@expo/env': 2.5.4
       dotenv: 17.4.2
       expo: 58.0.23(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.2.8)(react-native-webview@14.0.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)
-      expo-router: 58.0.30(patch_hash=61d5dda2917a6e156c4225c48b0c99bab410b7d560e9758c21715cc05ff136b1)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      expo-router: 58.0.30(patch_hash=05df312703d140fd7972a7319e422b58a2dfa505b337ce2c375d49d514287f02)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-updates: 58.0.21(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       metro: 0.87.3
       metro-config: 0.87.3
@@ -19020,7 +19020,7 @@ snapshots:
       - typescript
       - webpack
 
-  expo-router@58.0.30(patch_hash=61d5dda2917a6e156c4225c48b0c99bab410b7d560e9758c21715cc05ff136b1)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0):
+  expo-router@58.0.30(patch_hash=05df312703d140fd7972a7319e422b58a2dfa505b337ce2c375d49d514287f02)(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.6)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0):
     dependencies:
       '@expo/log-box': 58.0.15(@expo/dom-webview@58.0.2)(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       '@expo/metro-runtime': 58.0.17(@expo/log-box@58.0.15)(expo@58.0.23)(react-dom@19.2.8)(react-native@0.88.1)(react@19.3.0)
