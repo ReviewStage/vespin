@@ -1,4 +1,4 @@
-import { SYNC_FAMILY, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
+import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
@@ -36,96 +36,11 @@ export const GEMINI_GRADUATED_AT = Date.parse("2026-12-05T00:00:00Z");
 
 export const CUSTOM_MCP_SERVERS_GRADUATED_AT = Date.parse("2026-12-04T00:00:00Z");
 
-export const EXPERIMENT_SCOPE = {
-  WORKSPACE: "workspace",
-  ACCOUNT: "account",
-} as const;
+export const WORKSPACE_EXPERIMENT_LIST = [EXPERIMENT.QUIET_TASK_NUDGES] as const;
 
-export type ExperimentScope = (typeof EXPERIMENT_SCOPE)[keyof typeof EXPERIMENT_SCOPE];
+export type WorkspaceExperiment = (typeof WORKSPACE_EXPERIMENT_LIST)[number];
 
-export interface ExperimentEntry {
-  readonly key: Experiment;
-  readonly flags?: readonly Experiment[];
-  readonly scope: ExperimentScope;
-  readonly listed: boolean;
-  readonly name: string;
-  readonly detail: string;
-  readonly owner: string;
-  readonly since: string;
-}
-
-export const EXPERIMENTS = [
-  {
-    key: SYNC_FAMILY.TASKS.switch,
-    flags: SYNC_SWITCHES,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Instant sync",
-    detail:
-      "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
-    owner: "Charles",
-    since: "2026-12-08",
-  },
-  {
-    key: EXPERIMENT.QUIET_TASK_NUDGES,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Nudge quiet tasks",
-    detail:
-      "When an In progress task goes quiet for 30 minutes with nothing waiting on anyone, its Manager or agent is asked to move it on.",
-    owner: "Dean",
-    since: "2026-12-10",
-  },
-  {
-    key: EXPERIMENT.INBOX_VIEWS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Inbox views",
-    detail: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
-    owner: "Dean",
-    since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.SUGGESTED_REPLIES,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Suggested replies",
-    detail:
-      "After a Manager replies in a thread, suggest your likely next reply as gray text in the reply box. Press Tab to accept it.",
-    owner: "Charles",
-    since: "2026-12-20",
-  },
-] as const satisfies readonly ExperimentEntry[];
-
-export const LISTED_EXPERIMENTS: readonly ExperimentEntry[] = EXPERIMENTS.filter(
-  (entry) => entry.listed,
-);
-
-type RegisteredExperiment = (typeof EXPERIMENTS)[number];
-
-export type WorkspaceExperiment = Extract<
-  RegisteredExperiment,
-  { readonly scope: typeof EXPERIMENT_SCOPE.WORKSPACE }
->["key"];
-
-export type AccountExperiment = Exclude<Experiment, WorkspaceExperiment>;
-
-function workspaceKeyOf(entry: RegisteredExperiment): readonly WorkspaceExperiment[] {
-  return entry.scope === EXPERIMENT_SCOPE.WORKSPACE ? [entry.key] : [];
-}
-
-export const WORKSPACE_EXPERIMENT_LIST: readonly WorkspaceExperiment[] =
-  EXPERIMENTS.flatMap(workspaceKeyOf);
-
-const isWorkspaceExperimentKey = Schema.is(Schema.Literals(WORKSPACE_EXPERIMENT_LIST));
-
-export function isWorkspaceExperiment(experiment: Experiment): experiment is WorkspaceExperiment {
-  return isWorkspaceExperimentKey(experiment);
-}
-
-export function experimentScope(experiment: Experiment): ExperimentScope {
-  return isWorkspaceExperiment(experiment) ? EXPERIMENT_SCOPE.WORKSPACE : EXPERIMENT_SCOPE.ACCOUNT;
-}
+export const isWorkspaceExperiment = Schema.is(Schema.Literals(WORKSPACE_EXPERIMENT_LIST));
 
 export type ExperimentChoices = Readonly<Partial<Record<Experiment, boolean>>>;
 
@@ -154,56 +69,8 @@ export function experimentChoicesFrom(value: UnparsedWireValue): ExperimentChoic
   return choices;
 }
 
-export type AccountExperimentChoices = { readonly [Key in AccountExperiment]?: boolean };
-
-export type WorkspaceExperimentChoices = { readonly [Key in WorkspaceExperiment]?: boolean };
-
-export const NO_WORKSPACE_EXPERIMENTS: WorkspaceExperimentChoices = {};
-
-export function accountExperimentChoices(choices: ExperimentChoices): AccountExperimentChoices {
-  return Object.fromEntries(
-    Object.entries(choices).filter(([key]) => isExperiment(key) && !isWorkspaceExperiment(key)),
-  );
-}
-
-export function workspaceExperimentChoicesFrom(
-  entries: readonly { readonly experiment: string; readonly on: boolean }[] | undefined,
-): WorkspaceExperimentChoices {
-  const choices: Partial<Record<WorkspaceExperiment, boolean>> = {};
-
-  for (const { experiment, on } of entries ?? []) {
-    if (isWorkspaceExperimentKey(experiment)) choices[experiment] = on;
-  }
-
-  return choices;
-}
-
-export function experimentsIn(
-  account: ExperimentChoices,
-  workspace: WorkspaceExperimentChoices,
-): ExperimentChoices {
-  return { ...accountExperimentChoices(account), ...workspace };
-}
-
-export function experimentFlags(experiment: Experiment): readonly Experiment[] {
-  const entry: ExperimentEntry | undefined = EXPERIMENTS.find((each) => each.key === experiment);
-
-  return entry?.flags ?? [experiment];
-}
-
 const isSyncSwitch = Schema.is(Schema.Literals(SYNC_SWITCHES));
 
 export function flagOn(choices: ExperimentChoices, flag: Experiment): boolean {
   return isSyncSwitch(flag) ? choices[flag] !== false : choices[flag] === true;
-}
-
-export function experimentSwitchOn(choices: ExperimentChoices, experiment: Experiment): boolean {
-  return experimentFlags(experiment).every((flag) => flagOn(choices, flag));
-}
-
-export function experimentOn<Key extends Experiment>(
-  choices: { readonly [Each in Key]?: boolean },
-  experiment: NoInfer<Key>,
-): boolean {
-  return choices[experiment] === true;
 }

@@ -807,7 +807,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         focus,
         pool,
         githubMoved: integrations.githubMoved,
-        modelsMoved: agents.modelsMoved,
         recordProductEvent: settings.recordProductEvent,
         tasks: tasks.workspaces,
         client: {

@@ -1,13 +1,7 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
-import {
-  type ExperimentChoices,
-  experimentsIn,
-  HOST_CAPABILITY,
-  type HostCapability,
-} from "@repo/settings";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import { SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import type { SettingsSearchInput } from "../settings-search.js";
@@ -64,38 +58,31 @@ export function shownWorkspace(control: ListedWorkspaces): Workspace | undefined
   );
 }
 
-function experimentsShown(
-  experiments: ExperimentChoices,
-  workspace: Pick<Workspace, "id" | "experiments"> | undefined,
-): ExperimentChoices {
-  return experimentsIn(
-    experiments,
-    workspaceExperimentChoices(workspace === undefined ? [] : [workspace], workspace?.id),
-  );
-}
-
 export function settingsRowsInput({
   settings,
   account,
   capabilities,
   workspace,
   billing = false,
+  features,
 }: {
   settings?: AppSettingsView | undefined;
   account: AccountSnapshot;
   capabilities: readonly HostCapability[];
   workspace?: ListedWorkspaces | undefined;
   billing?: boolean;
+  features?: SettingsSearchInput["features"];
 }): SettingsSearchInput | undefined {
   if (!settings) return undefined;
   const accountDrawn = account.status === ACCOUNT_STATUS.SIGNED_IN;
   const shown = accountDrawn && workspace ? shownWorkspace(workspace) : undefined;
 
   return {
-    settings: { ...settings, experiments: experimentsShown(settings.experiments, shown) },
+    settings,
     accountDrawn,
     capabilities,
     workspace: shown,
     billing,
+    features,
   };
 }

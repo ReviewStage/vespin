@@ -760,7 +760,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return { ok: true, answer: RELAY } as const;
         }),
       rename: unasked,
-      setExperiment: unasked,
       setPullRequestFooter: unasked,
       setSlug: unasked,
       setPhoto: unasked,
@@ -1257,7 +1256,6 @@ export function subject(
       focus,
       pool,
       githubMoved: Effect.void,
-      modelsMoved: Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
       held: options.held,

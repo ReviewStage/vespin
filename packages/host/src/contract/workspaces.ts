@@ -24,7 +24,6 @@ import {
   tasksWorkspaceAppRepositoriesSetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
-  tasksWorkspaceExperimentSetParamsSchema,
   tasksWorkspaceInvitationCancelParamsSchema,
   tasksWorkspaceInviteBatchParamsSchema,
   tasksWorkspaceInviteParamsSchema,
@@ -70,7 +69,6 @@ import {
   workspaceMemberSchema,
   workspaceSchema,
 } from "@repo/features/workspace-wire";
-import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
@@ -90,16 +88,6 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceRenameParamsSchema,
     output: workspaceSchema,
     refusal: "Could not rename that workspace on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_EXPERIMENT_SET: hostAct({
-    input: EffectSchema.Struct({
-      ...tasksWorkspaceExperimentSetParamsSchema.fields,
-      experiment: EffectSchema.Literals(WORKSPACE_EXPERIMENT_LIST),
-    }),
-    output: workspaceSchema,
-    refusal: "Could not change that experiment on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),

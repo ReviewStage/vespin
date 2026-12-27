@@ -1,15 +1,32 @@
-import type { FeatureFlag } from "@repo/features/feature-flags";
-import { LISTED_EXPERIMENTS } from "@repo/settings";
+import { FEATURE_FLAG, type FeatureFlag } from "@repo/features/feature-flags";
 import type { EarlyAccessFeature } from "posthog-js/dist/module.no-external";
 import type { FlagClient } from "./feature-flags.js";
 
-const FEATURES: EarlyAccessFeature[] = LISTED_EXPERIMENTS.map(({ key, name, detail }) => ({
-  name,
-  description: detail,
+const LISTED = [
+  {
+    flagKey: FEATURE_FLAG.QUIET_TASK_NUDGES,
+    name: "Nudge quiet tasks",
+    description:
+      "When an In progress task goes quiet for 30 minutes with nothing waiting on anyone, its Manager or agent is asked to move it on.",
+  },
+  {
+    flagKey: FEATURE_FLAG.INBOX_VIEWS,
+    name: "Inbox views",
+    description: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
+  },
+  {
+    flagKey: FEATURE_FLAG.SUGGESTED_REPLIES,
+    name: "Suggested replies",
+    description:
+      "After a Manager replies in a thread, suggest your likely next reply as gray text in the reply box. Press Tab to accept it.",
+  },
+];
+
+const FEATURES: EarlyAccessFeature[] = LISTED.map((feature) => ({
+  ...feature,
   stage: "beta",
   documentationUrl: null,
   payload: null,
-  flagKey: key,
 }));
 
 export function fixtureFlagClient(enrolled: readonly FeatureFlag[] = []): FlagClient {

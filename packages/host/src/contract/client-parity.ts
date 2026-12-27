@@ -1,5 +1,4 @@
-import { bySyncSwitch } from "@repo/features/sync-families";
-import { EXPERIMENT, type Experiment } from "@repo/settings";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { PORT_ACT_KIND, type PortActKind } from "./kinds.js";
 
 export const CLIENT_GAP = {
@@ -551,7 +550,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PULL_REQUESTS_ACTION]: EVERYWHERE,
 
   [PORT_ACT_KIND.SETTING_UPDATE]: EVERYWHERE,
-  [PORT_ACT_KIND.EXPERIMENT_SET]: EVERYWHERE,
   [PORT_ACT_KIND.SETTINGS_WORKSPACE_SHOW]: EVERYWHERE,
 
   [PORT_ACT_KIND.TASKS_REFRESH]: EVERYWHERE,
@@ -680,7 +678,6 @@ export const CLIENT_PARITY = {
 
   [PORT_ACT_KIND.WORKSPACE_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_RENAME]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_PULL_REQUEST_FOOTER_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITE_BATCH]: EVERYWHERE,
@@ -745,15 +742,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: EVERYWHERE,
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
-const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
-  [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.SUGGESTED_REPLIES]: panel(IOS.SUGGESTED_REPLIES),
-  ...bySyncSwitch(() => EVERYWHERE),
-} as const satisfies Record<Experiment, ClientParityRow>;
+const IOS_FEATURE_GAP: ReadonlyMap<string, ClientGap> = new Map([
+  [FEATURE_FLAG.INBOX_VIEWS, IOS.INBOX_VIEWS.gap],
+  [FEATURE_FLAG.SUGGESTED_REPLIES, IOS.SUGGESTED_REPLIES.gap],
+]);
 
-export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {
-  const cell: ClientCell = EXPERIMENT_CLIENT_PARITY[experiment].ios;
-
-  return cell.offered ? undefined : cell.gap;
+export function iosFeatureGap(flag: string): ClientGap | undefined {
+  return IOS_FEATURE_GAP.get(flag);
 }

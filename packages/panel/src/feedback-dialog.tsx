@@ -20,7 +20,6 @@ import {
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { Experiment } from "@repo/settings";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   ALIGN,
@@ -56,6 +55,7 @@ import { actMutation } from "./act-mutations.js";
 import { enterKeyHint, enterSubmitKey } from "./enter-sends.js";
 import { failureShown } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
+import type { FeedbackFeature } from "./open-feedback.js";
 import { imageFiles } from "./picture-files.js";
 import { AttachFilesButton } from "./tasks/attach-files-button.js";
 
@@ -78,11 +78,13 @@ function accountSignature(account: AccountSnapshot | undefined): FeedbackSignatu
   return feedbackSignature(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
 }
 
-function dialogTitle(kind: FeedbackKind, about: Experiment | undefined): string {
-  return kind === FEEDBACK_KIND.CONNECTION ? CONNECTION_REQUEST_WORDS.TITLE : feedbackTitle(about);
+function dialogTitle(kind: FeedbackKind, about: FeedbackFeature | undefined): string {
+  return kind === FEEDBACK_KIND.CONNECTION
+    ? CONNECTION_REQUEST_WORDS.TITLE
+    : feedbackTitle(about?.name);
 }
 
-function kindChosen(kind: FeedbackKind, about: Experiment | undefined): boolean {
+function kindChosen(kind: FeedbackKind, about: FeedbackFeature | undefined): boolean {
   return about === undefined && kind !== FEEDBACK_KIND.CONNECTION;
 }
 
@@ -187,7 +189,7 @@ export function FeedbackDialog({
   onClose,
 }: {
   kind: FeedbackKind | undefined;
-  about?: Experiment | undefined;
+  about?: FeedbackFeature | undefined;
   workspace?: FeedbackWorkspace | undefined;
   account: AccountSnapshot | undefined;
   onKind: (kind: FeedbackKind) => void;
@@ -226,7 +228,7 @@ export function FeedbackDialog({
     [FEEDBACK_KIND.CONNECTION]: undefined,
   });
 
-  const subject = kind === FEEDBACK_KIND.CONNECTION ? workspace?.id : about;
+  const subject = kind === FEEDBACK_KIND.CONNECTION ? workspace?.id : about?.flag;
 
   useLayoutEffect(() => {
     if (kind === undefined || draftAbout.current[kind] === subject) return;
@@ -309,7 +311,7 @@ export function FeedbackDialog({
 
     const refusal = await sendFeedback({
       submission: draftSubmission(kind, current, signature, {
-        experiment: about,
+        experiment: about?.flag,
         workspace: kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
       }),
     }).then(
@@ -330,7 +332,7 @@ export function FeedbackDialog({
   };
 
   const standing = useRef<
-    { kind: FeedbackKind; about: Experiment | undefined; draft: FeedbackDraft } | undefined
+    { kind: FeedbackKind; about: FeedbackFeature | undefined; draft: FeedbackDraft } | undefined
   >(undefined);
 
   if (kind !== undefined) standing.current = { kind, about, draft };

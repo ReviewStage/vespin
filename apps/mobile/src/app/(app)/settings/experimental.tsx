@@ -1,6 +1,5 @@
 import { loadingWords } from "@repo/features/words";
-import { CLIENT_GAP, type ClientGap, iosExperimentGap } from "@repo/host/contract";
-import { isExperiment } from "@repo/settings";
+import { CLIENT_GAP, type ClientGap, iosFeatureGap } from "@repo/host/contract";
 import { EXPERIMENTAL_WORDS, featuresByName } from "@repo/settings/experimental-page";
 import {
   EmptyState,
@@ -37,8 +36,7 @@ function FeatureRow({
 }) {
   const router = useRouter();
   const on = useFeatureFlag(flag);
-  const experiment = isExperiment(flag) ? flag : undefined;
-  const gap = experiment === undefined ? undefined : iosExperimentGap(experiment);
+  const gap = iosFeatureGap(flag);
 
   return (
     <ToggleRow
@@ -46,15 +44,14 @@ function FeatureRow({
       detail={gap === undefined ? feature.description : `${feature.description}\n${GAP_WORDS[gap]}`}
       on={on}
       onChange={(next) => enrollInFeature(flag, next)}
-      {...(experiment === undefined
-        ? undefined
-        : {
-            link: {
-              label: EXPERIMENTAL_WORDS.SEND_FEEDBACK,
-              onPress: () =>
-                router.push({ pathname: SETTINGS_ROUTE.FEEDBACK, params: { experiment } }),
-            },
-          })}
+      link={{
+        label: EXPERIMENTAL_WORDS.SEND_FEEDBACK,
+        onPress: () =>
+          router.push({
+            pathname: SETTINGS_ROUTE.FEEDBACK,
+            params: { experiment: flag, experimentName: feature.name },
+          }),
+      }}
     />
   );
 }
