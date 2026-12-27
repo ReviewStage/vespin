@@ -44,7 +44,6 @@ export interface HarnessInfo {
   readonly mark: ModelProvider;
   readonly keyName: string;
   readonly keyNoun: string;
-  readonly addKey: string;
   readonly keyUrl: string;
   readonly keySite: string;
   readonly keyExample: string;
@@ -57,7 +56,6 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.ANTHROPIC,
     keyName: "Anthropic",
     keyNoun: "an Anthropic key",
-    addKey: "Add an Anthropic API key",
     keyUrl: "https://console.anthropic.com/settings/keys",
     keySite: "Anthropic Console",
     keyExample: "sk-ant-api03-…",
@@ -68,7 +66,6 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.OPENAI,
     keyName: "OpenAI",
     keyNoun: "an OpenAI key",
-    addKey: "Add an OpenAI API key",
     keyUrl: "https://platform.openai.com/api-keys",
     keySite: "OpenAI Platform",
     keyExample: "sk-proj-…",
@@ -79,7 +76,6 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.CURSOR,
     keyName: "Grok Build",
     keyNoun: "a Grok Build key",
-    addKey: "Add a Grok Build API key",
     keyUrl: "https://cursor.com/dashboard/api",
     keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
@@ -90,7 +86,6 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.GOOGLE,
     keyName: "Gemini",
     keyNoun: "a Gemini key",
-    addKey: "Add a Gemini API key",
     keyUrl: "https://aistudio.google.com/apikey",
     keySite: "Google AI Studio",
     keyExample: "AIza…",
@@ -126,6 +121,7 @@ export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
+  NOT_CONNECTED: "Not connected",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
   ADDING: "Adding",
@@ -533,4 +529,24 @@ export function credentialsLine(
     ...counted(keys.length - endpoints, CREDENTIAL_WORDS.API_KEY, "API keys"),
     ...counted(endpoints, CREDENTIAL_WORDS.CUSTOM_ENDPOINT, "custom endpoints"),
   ].join(" · ");
+}
+
+export function providerLine(
+  provider: CredentialProvider,
+  answer: ProviderKeysAnswer,
+  now: number,
+): string {
+  const plans = plansOf(answer, provider);
+  const keys = keysOf(answer, provider);
+
+  if (plans.length + keys.length === 0) return CREDENTIAL_WORDS.NOT_CONNECTED;
+
+  if (harnessReady(answer, provider)) return credentialsLine(provider, plans, keys);
+
+  const problems = [
+    ...(keepsPlan(provider) ? plans.map((plan) => planProblemWords(provider, plan, now)) : []),
+    ...keys.map((key) => keyLineWords(provider, key, now)),
+  ];
+
+  return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);
 }

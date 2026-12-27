@@ -13,6 +13,7 @@ import {
   PLAN_DISCONNECT_WORDS,
   planProblemWords,
   plansOf,
+  providerLine,
 } from "@repo/features/agent-credentials-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
@@ -34,14 +35,19 @@ import {
   ListSection,
   LoadingRow,
   NoteRow,
+  SCREEN_GROUND,
+  Screen,
+  SettingsForm,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactElement, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import type { SETTINGS_ROUTE } from "../settings-button.js";
+import type { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
 
@@ -57,6 +63,8 @@ const AGENT_KEY_ROUTE = {
   CHATGPT: "/chatgpt-sign-in",
 } as const;
 
+type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
+
 export const PASTE_KIND = {
   TOKEN: "token",
   KEY: "key",
@@ -68,7 +76,7 @@ function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
   return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
 }
 
-export interface Removal {
+interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
     | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
@@ -119,7 +127,7 @@ export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean 
     : HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
 }
 
-function HarnessSection({
+function ProviderSections({
   provider,
   answer,
   onRemove,
@@ -183,33 +191,39 @@ function HarnessSection({
   ));
 
   return (
-    <ListSection title={HARNESS_INFO[provider].name}>
-      {planRows}
-      {keyRows}
-      {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
+    <>
+      {planRows.length + keyRows.length === 0 ? null : (
+        <ListSection>
+          {planRows}
+          {keyRows}
+        </ListSection>
+      )}
+      <ListSection>
+        {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
+          <ActionRow
+            label={WORDS.ADD_CLAUDE_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => paste(PASTE_KIND.TOKEN)}
+          />
+        ) : null}
+        {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
+          <ActionRow
+            label={WORDS.ADD_CODEX_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
+          />
+        ) : null}
         <ActionRow
-          label={WORDS.ADD_CLAUDE_PLAN}
+          label={CREDENTIAL_WORDS.ADD_API_KEY}
           symbol={GLYPH.ADD}
-          onPress={() => paste(PASTE_KIND.TOKEN)}
+          onPress={() => paste(PASTE_KIND.KEY)}
         />
-      ) : null}
-      {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
-        <ActionRow
-          label={WORDS.ADD_CODEX_PLAN}
-          symbol={GLYPH.ADD}
-          onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
-        />
-      ) : null}
-      <ActionRow
-        label={HARNESS_INFO[provider].addKey}
-        symbol={GLYPH.ADD}
-        onPress={() => paste(PASTE_KIND.KEY)}
-      />
-    </ListSection>
+      </ListSection>
+    </>
   );
 }
 
-export function useAgentKeyRemoval(): AgentKeyRemoval {
+function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
   const workspaceId = useTasksWorkspace()?.id;
@@ -247,27 +261,80 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
   return { ask, remove: setAsked };
 }
 
-export function AgentKeySections({ onRemove }: { readonly onRemove: (removal: Removal) => void }) {
+function KeysRead({
+  children,
+}: {
+  readonly children: (answer: AppProviderKeyList) => ReactElement;
+}) {
   const { answer, failed, retry } = useAgentKeys();
 
-  if (answer === undefined) {
-    return failed ? (
-      <ListSection>
+  if (answer !== undefined) return children(answer);
+
+  return (
+    <ListSection>
+      {failed ? (
         <EmptyState
           title={CREDENTIAL_WORDS.READ_FAILED}
           symbol={GLYPH.FAILED}
           readFailed
           retry={retry}
         />
-      </ListSection>
-    ) : (
-      <ListSection>
+      ) : (
         <LoadingRow words={WORDS.READING} />
-      </ListSection>
-    );
-  }
+      )}
+    </ListSection>
+  );
+}
 
-  return HARNESSES_DRAWN.map((provider) => (
-    <HarnessSection key={provider} provider={provider} answer={answer} onRemove={onRemove} />
-  ));
+export function ProvidersSection({
+  title,
+  route,
+}: {
+  readonly title?: string | undefined;
+  readonly route: ProviderRoute;
+}) {
+  const router = useRouter();
+  const now = useMinute();
+
+  return (
+    <KeysRead>
+      {(answer) => (
+        <ListSection title={title}>
+          {HARNESSES_DRAWN.map((provider) => (
+            <NoteRow
+              key={provider}
+              harness={provider}
+              words={HARNESS_INFO[provider].name}
+              line={providerLine(provider, answer, now)}
+              onPress={() => router.push({ pathname: route, params: { provider } })}
+            />
+          ))}
+        </ListSection>
+      )}
+    </KeysRead>
+  );
+}
+
+export function ProviderScreen() {
+  const { provider: asked = "" } = useLocalSearchParams<{ provider: string }>();
+  const removal = useAgentKeyRemoval();
+  const provider = HARNESSES_DRAWN.find((one) => one === asked);
+
+  if (provider === undefined) return <Redirect href="/" />;
+
+  return (
+    <>
+      <Stack.Screen options={{ title: HARNESS_INFO[provider].name }} />
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm>
+          <KeysRead>
+            {(answer) => (
+              <ProviderSections provider={provider} answer={answer} onRemove={removal.remove} />
+            )}
+          </KeysRead>
+        </SettingsForm>
+      </Screen>
+      {removal.ask}
+    </>
+  );
 }

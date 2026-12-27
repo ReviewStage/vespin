@@ -5,8 +5,14 @@ import {
   keepsPlan,
   keyLineWords,
   PLAN_DISCONNECT_WORDS,
+  providerLine,
 } from "./agent-credentials-model.js";
-import { PLAN_NAME, PROVIDER_KEY_PROVIDER, PROVIDER_KEY_STATUS } from "./provider-key-wire.js";
+import {
+  PLAN_NAME,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
+} from "./provider-key-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -65,5 +71,29 @@ describe("PLAN_DISCONNECT_WORDS", () => {
     for (const provider of HARNESSES_DRAWN.filter(keepsPlan)) {
       expect(PLAN_DISCONNECT_WORDS[provider].failed).toContain(PLAN_NAME[provider]);
     }
+  });
+});
+
+describe("providerLine", () => {
+  const held = (status: ProviderKeyStatus, hint: string) => ({
+    id: hint,
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    hint,
+    addedAt: 0,
+    status,
+    statusAt: 0,
+  });
+
+  const line = (...keys: ReturnType<typeof held>[]) =>
+    providerLine(PROVIDER_KEY_PROVIDER.GOOGLE, { keys }, 0);
+
+  it("says what is connected, and what is wrong only once nothing works", () => {
+    const works = held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c");
+    const refused = held(PROVIDER_KEY_STATUS.INVALID, "…91ab");
+
+    expect(line()).toBe("Not connected");
+    expect(line(works)).toBe("API key · …7f2c");
+    expect(line(works, refused)).toBe("2 API keys");
+    expect(line(refused)).toBe("Gemini rejected this key.");
   });
 });

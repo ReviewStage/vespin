@@ -23,10 +23,16 @@ tags: [account]
 - tapOn: "Skip"
 - waitForAnimationToEnd
 - assertVisible: "Connect a provider"
-- assertVisible: "Paste a Claude token"
+- assertVisible: "Claude"
+- assertVisible: "Codex"
+- assertVisible: "Gemini"
+- assertVisible: "Grok Build"
 - takeScreenshot: setup-agent
-- scrollUntilVisible:
-    element: "Add a Gemini API key"
-- scrollUntilVisible:
-    element: "Add a Grok Build API key"
-- takeScreenshot: setup-agent-every-provider
+- tapOn: "Gemini"
+- waitForAnimationToEnd
+- assertVisible: "Add API key"
+- takeScreenshot: setup-provider-gemini
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- assertVisible: "Connect a provider"

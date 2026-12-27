@@ -32,6 +32,7 @@ import {
   settingFromOption,
   settingRowsForPage,
 } from "@repo/settings";
+import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ActionRow,
   footerToneOf,
@@ -50,9 +51,10 @@ import {
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
-import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-keys.js";
+import { ProvidersSection } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../../../tasks/use-start.js";
 import { useLatestWrites } from "../../../use-write.js";
@@ -113,7 +115,6 @@ const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
 
 export default function AgentsScreen() {
   const acts = useHostActs();
-  const removal = useAgentKeyRemoval();
   const sample = useVoiceSample();
   const calling = useCallStands();
   const listed = useModelCatalog()?.models ?? NO_MODELS;
@@ -233,96 +234,96 @@ export default function AgentsScreen() {
     );
 
   return (
-    <>
-      <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
-          {current === undefined && preferenceRows.length === 0 ? null : (
-            <ListSection
-              title={DEFAULT_WORDS.PREFERENCES}
-              footer={refusalOf(preferenceRows, write.said) ?? preferenceRows[0]?.entry.detail}
-              footerTone={footerToneOf(refusalOf(preferenceRows, write.said))}
-            >
-              {current === undefined || standard === undefined ? null : (
-                <Fragment key={defaultRound}>
+    <Screen ground={SCREEN_GROUND.GROUPED}>
+      <SettingsForm>
+        {current === undefined && preferenceRows.length === 0 ? null : (
+          <ListSection
+            title={DEFAULT_WORDS.PREFERENCES}
+            footer={refusalOf(preferenceRows, write.said) ?? preferenceRows[0]?.entry.detail}
+            footerTone={footerToneOf(refusalOf(preferenceRows, write.said))}
+          >
+            {current === undefined || standard === undefined ? null : (
+              <Fragment key={defaultRound}>
+                <MenuPickRow
+                  label={DEFAULT_WORDS.MODEL}
+                  options={modelOptions(catalog)}
+                  picked={standard}
+                  onPick={(id) => {
+                    const now = latest();
+
+                    if (now !== undefined && id !== readModelChoice(catalog, now.model).base) {
+                      choose(choiceAtModel(catalog, pickedModelId(catalog, id, now.model), now));
+                    }
+                  }}
+                />
+                {effortOptions(catalog, current.model).length <= 1 ? null : (
                   <MenuPickRow
-                    label={DEFAULT_WORDS.MODEL}
-                    options={modelOptions(catalog)}
-                    picked={standard}
-                    onPick={(id) => {
+                    label={DEFAULT_WORDS.EFFORT}
+                    options={effortOptions(catalog, current.model)}
+                    picked={current.effort}
+                    onPick={(effort) => {
                       const now = latest();
 
-                      if (now !== undefined && id !== readModelChoice(catalog, now.model).base) {
-                        choose(choiceAtModel(catalog, pickedModelId(catalog, id, now.model), now));
-                      }
+                      if (now === undefined) return;
+                      const fitted = effortFor(effortsOf(catalog, now.model), effort);
+
+                      if (fitted === undefined || fitted === now.effort) return;
+                      choose({
+                        model: now.model,
+                        effort: fitted,
+                        ...(now.contextWindow === undefined
+                          ? undefined
+                          : { contextWindow: now.contextWindow }),
+                      });
                     }}
                   />
-                  {effortOptions(catalog, current.model).length <= 1 ? null : (
-                    <MenuPickRow
-                      label={DEFAULT_WORDS.EFFORT}
-                      options={effortOptions(catalog, current.model)}
-                      picked={current.effort}
-                      onPick={(effort) => {
-                        const now = latest();
-
-                        if (now === undefined) return;
-                        const fitted = effortFor(effortsOf(catalog, now.model), effort);
-
-                        if (fitted === undefined || fitted === now.effort) return;
-                        choose({
-                          model: now.model,
-                          effort: fitted,
-                          ...(now.contextWindow === undefined
-                            ? undefined
-                            : { contextWindow: now.contextWindow }),
-                        });
-                      }}
-                    />
-                  )}
-                  {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
-                </Fragment>
-              )}
-              {preferenceRows.map(pickRow)}
-            </ListSection>
-          )}
-          {followUpRows.map((row) => (
-            <ListSection
-              key={row.entry.id}
-              footer={refusalOf([row]) ?? touchDetailOf(row)}
-              footerTone={footerToneOf(refusalOf([row]))}
-            >
-              {pickRow(row)}
-            </ListSection>
-          ))}
-          <AgentKeySections onRemove={removal.remove} />
-          {voiceRows.map((row) => (
-            <ListSection
-              key={row.entry.id}
-              title={DEFAULT_WORDS.VOICE}
-              footer={refusalOf([row])}
-              footerTone={footerToneOf(refusalOf([row]))}
-            >
-              {pickRow(row)}
-              <ActionRow
-                label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
-                symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}
-                disabled={calling && !sample.playing}
-                detail={calling && !sample.playing ? SAMPLE_WORDS.ON_CALL : undefined}
-                onPress={() => (sample.playing ? sample.stop() : sample.play(voice))}
-              />
-            </ListSection>
-          ))}
-          {managerRows.length === 0 ? null : (
-            <ListSection
-              title={DEFAULT_WORDS.MANAGERS}
-              footer={refusalOf(managerRows)}
-              footerTone={footerToneOf(refusalOf(managerRows))}
-            >
-              {managerRows.map(pickRow)}
-            </ListSection>
-          )}
-        </SettingsForm>
-      </Screen>
-      {removal.ask}
-    </>
+                )}
+                {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
+              </Fragment>
+            )}
+            {preferenceRows.map(pickRow)}
+          </ListSection>
+        )}
+        {followUpRows.map((row) => (
+          <ListSection
+            key={row.entry.id}
+            footer={refusalOf([row]) ?? touchDetailOf(row)}
+            footerTone={footerToneOf(refusalOf([row]))}
+          >
+            {pickRow(row)}
+          </ListSection>
+        ))}
+        <ProvidersSection
+          title={SETTINGS_SECTIONS[SECTION.PROVIDERS].head}
+          route={SETTINGS_ROUTE.PROVIDER}
+        />
+        {voiceRows.map((row) => (
+          <ListSection
+            key={row.entry.id}
+            title={DEFAULT_WORDS.VOICE}
+            footer={refusalOf([row])}
+            footerTone={footerToneOf(refusalOf([row]))}
+          >
+            {pickRow(row)}
+            <ActionRow
+              label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
+              symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}
+              disabled={calling && !sample.playing}
+              detail={calling && !sample.playing ? SAMPLE_WORDS.ON_CALL : undefined}
+              onPress={() => (sample.playing ? sample.stop() : sample.play(voice))}
+            />
+          </ListSection>
+        ))}
+        {managerRows.length === 0 ? null : (
+          <ListSection
+            title={DEFAULT_WORDS.MANAGERS}
+            footer={refusalOf(managerRows)}
+            footerTone={footerToneOf(refusalOf(managerRows))}
+          >
+            {managerRows.map(pickRow)}
+          </ListSection>
+        )}
+      </SettingsForm>
+    </Screen>
   );
 }

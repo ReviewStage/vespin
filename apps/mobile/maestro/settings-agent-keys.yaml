@@ -8,9 +8,17 @@ tags: [settings]
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
-- assertVisible: "Paste a Claude token"
-- assertVisible: "Sign in with ChatGPT"
+- scrollUntilVisible:
+    element: "Grok Build"
+- assertVisible: "Providers"
+- assertVisible: "Claude"
+- assertVisible: "Codex"
+- assertVisible: "Gemini"
 - takeScreenshot: settings-agent-keys
+- tapOn: "Claude"
+- waitForAnimationToEnd
+- assertVisible: "Paste a Claude token"
+- takeScreenshot: settings-provider-claude
 - tapOn: "Paste a Claude token"
 - waitForAnimationToEnd
 - assertVisible: "Run this in a terminal"
@@ -19,36 +27,43 @@ tags: [settings]
 - takeScreenshot: settings-agent-key-token
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- tapOn: "Add an Anthropic API key"
+- tapOn: "Add API key"
 - waitForAnimationToEnd
-- assertVisible: "Create an API key"
+- assertVisible: "Anthropic API key"
 - takeScreenshot: settings-agent-key-api
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Sign in with ChatGPT"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- tapOn: "Codex"
+- waitForAnimationToEnd
 - tapOn: "Sign in with ChatGPT"
 - waitForAnimationToEnd
 - assertVisible: "Codex plan"
 - takeScreenshot: settings-chatgpt-sign-in
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Paste a Claude token"
-- scrollUntilVisible:
-    element: "Add a Gemini API key"
-- tapOn: "Add a Gemini API key"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- tapOn: "Gemini"
+- waitForAnimationToEnd
+- tapOn: "Add API key"
 - waitForAnimationToEnd
 - assertVisible: "Gemini API key"
 - takeScreenshot: settings-agent-key-gemini
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Add a Grok Build API key"
-- takeScreenshot: settings-agent-keys-every-provider
-- tapOn: "Add a Grok Build API key"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- tapOn: "Grok Build"
+- waitForAnimationToEnd
+- tapOn: "Add API key"
 - waitForAnimationToEnd
 - assertVisible: "Grok Build API key"
 - takeScreenshot: settings-agent-key-grok-build
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Add a Grok Build API key"
+- assertVisible: "Add API key"
