@@ -4,12 +4,13 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Option,
   Queue,
   Ref,
   Result,
   Schema,
-  type Scope,
+  Scope,
   Struct,
 } from "effect";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
@@ -133,6 +134,7 @@ const REQUEST_TIMEOUT = {
 export class AcpFailed extends Data.TaggedError("AcpFailed")<{
   readonly detail: string;
   readonly code?: number | undefined;
+  readonly relaunch?: true;
 }> {}
 
 const InitializeResultSchema = Schema.Struct({
@@ -1368,8 +1370,26 @@ export const runAcp = Effect.fn("agent-runner/runAcp")(function* <R>(
 ) {
   const approvals = yield* openApprovals(context.sink);
 
+  const openAttempt = Effect.gen(function* () {
+    const attempt = yield* Scope.fork(yield* Scope.Scope);
+
+    return yield* openLaunch(context, approvals, prepare).pipe(
+      Scope.provide(attempt),
+      Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
+    );
+  });
+
   const outcome = yield* Effect.gen(function* () {
-    const opened = yield* openLaunch(context, approvals, prepare).pipe(Effect.result);
+    const opened = yield* openAttempt.pipe(
+      Effect.catchIf(
+        (failure) => failure.relaunch === true,
+        (failure) =>
+          Effect.logWarning(
+            `agent-runner: the agent is relaunched once as it could not open: ${failure.detail}`,
+          ).pipe(Effect.andThen(openAttempt)),
+      ),
+      Effect.result,
+    );
 
     if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
     const done = yield* control(opened.success);
