@@ -1847,7 +1847,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const posted = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -1939,14 +1939,14 @@ it.layer(SUITE)("our Slack route", (it) => {
             },
             unparsedWire({
               text: `Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not \`<@U0NOBODY>\`? <@U0PRODUCT> and <@U0CHARLES> too.`,
-              thread_ts: root,
+              thread: root,
               intent: "answer",
               to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
             }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
 
-        assert.equal((yield* chatAnswer()).thread_ts, root);
+        assert.equal((yield* chatAnswer()).thread, root);
         yield* chatAnswer();
 
         const mirroredPosts = calls
@@ -2069,7 +2069,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
         yield* answerOwn(bot, threadReply(slackUserId, "which tier?", "1700000007.000200", thread));
@@ -2094,7 +2094,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             },
             unparsedWire({
               text,
-              thread_ts: root,
+              thread: root,
               to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
               ask: asked,
             }),
@@ -2379,7 +2379,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -2530,7 +2530,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               writer: storeWriter({ tools: CODER_TOOL_SET }),
               clientKey,
             },
-            unparsedWire({ thread_ts: root?.id, ...asked }),
+            unparsedWire({ thread: root?.id, ...asked }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
 
@@ -2761,7 +2761,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -2929,7 +2929,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-react-1" },
-          { text: "Launch checklist ready.", channel: "C0001" },
+          { text: "Launch checklist ready.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -3114,7 +3114,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "mgr-call-1" },
-          { text: "Release cut.", channel: "C0001" },
+          { text: "Release cut.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -3305,7 +3305,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 

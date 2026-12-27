@@ -25,11 +25,16 @@ export const SETTINGS_ROUTE = {
   AGENTS: "/settings/agents",
   BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
+  SCRIPT: "/settings/script",
   VARIABLE: "/settings/variable",
   GITHUB: "/settings/github",
+  GITHUB_ACCOUNT: "/settings/github-account",
+  GITHUB_REPOSITORIES: "/settings/github-repositories",
+  GITHUB_TOKEN: "/github-token",
   CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",
   MACHINES: "/settings/machines",
+  MACHINE: "/settings/machine",
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",
   MCP_APP: "/settings/mcp-app",
@@ -48,6 +53,7 @@ export const SETTINGS_ROUTE = {
   SKILL_EDIT: "/settings/skill-edit",
   VOICE: "/settings/voice",
   WORKSPACE: "/settings/workspace",
+  WORKSPACE_URL: "/settings/workspace-url",
 } as const;
 
 export const EDITABLE = "true";

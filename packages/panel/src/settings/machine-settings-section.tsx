@@ -6,8 +6,8 @@ import {
   MACHINE_COMMAND_MODE_LIST,
   type MachineCommandMode,
 } from "@repo/features/machine-command-wire";
-import type { MachineLine } from "@repo/features/machine-live";
-import { type ListedMachine, machineName, type ThisMac } from "@repo/features/machine-name";
+import { commandMachines, type MachineLine } from "@repo/features/machine-live";
+import { listedMachineOf, machineName, type ThisMac } from "@repo/features/machine-name";
 import {
   MACHINE_SETTINGS_WORDS,
   MACHINES_WORDS,
@@ -86,15 +86,6 @@ function appsOnMachine(
   const platform = machine.platform ?? DEVICE_PLATFORM.DARWIN;
 
   return platform === DEVICE_PLATFORM.DARWIN ? apps : undefined;
-}
-
-export function machineListedOf(machine: MachineLine): ListedMachine {
-  return {
-    deviceId: machine.id,
-    name: machine.name,
-    machineId: machine.machineId,
-    model: machine.model,
-  };
 }
 
 interface RemoveAsked {
@@ -223,11 +214,11 @@ export function DefaultMachineRow({
   thisMac: ThisMac;
 }): React.JSX.Element | null {
   const picking = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
-  const offered = machines.filter((machine) => machine.settings !== undefined);
+  const offered = commandMachines(machines);
   const chosen = offered.find((machine) => machine.isDefault);
 
   if (chosen === undefined) return null;
-  const listed = offered.map(machineListedOf);
+  const listed = offered.map(listedMachineOf);
 
   return (
     <SettingsSection>
@@ -237,7 +228,7 @@ export function DefaultMachineRow({
         value={chosen.id}
         options={offered.map((machine) => ({
           value: machine.id,
-          label: machineName(machineListedOf(machine), listed, thisMac),
+          label: machineName(listedMachineOf(machine), listed, thisMac),
           icon: (
             <MachineGlyph
               machine={{

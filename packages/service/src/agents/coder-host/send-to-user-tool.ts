@@ -82,6 +82,7 @@ import {
   agentToolRejected,
   callerAgent,
   FROM_MESSAGE_INPUT,
+  NEW_THREAD,
 } from "../agent-tools.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfCall } from "./from-message.js";
@@ -107,7 +108,7 @@ const SEND_TO_USER_CHARS = 8_000;
 
 const SEND_TO_USER_ID_CHARS = 200;
 
-const NEW_THREAD = "new";
+export const RETIRED_SEND_KEYS = ["thread_ts"] as const;
 
 const UNASKED_INTENTS: readonly ManagerChatIntent[] = [
   MANAGER_CHAT_INTENT.ANSWER,
@@ -120,7 +121,8 @@ const SEND_TO_USER_REFUSAL = {
   UNREADABLE: "Not sent: pass text, the message's words in Markdown; nothing else is read.",
   TOO_LONG: (length: number) =>
     `Not sent: text is ${length} characters, over the ${SEND_TO_USER_CHARS} one message may spell; say it shorter, or in two messages.`,
-  NO_PLACE: `thread_ts is required: pass "<parent_message_id>" to reply in that message's thread, or "${NEW_THREAD}" to start a new topic at the top of your chat.`,
+  TWO_PLACES: `thread_ts is the old name of thread: pass thread alone, a parent message's id or "${NEW_THREAD}", and leave thread_ts out.`,
+  NO_PLACE: `thread is required: pass "<parent_message_id>" to reply in that message's thread, or "${NEW_THREAD}" to start a new topic at the top of your chat.`,
   NO_INTENT: `intent is required without an ask: pass one of ${UNASKED_INTENTS.map((intent) => `"${intent}"`).join(", ")}.`,
   NO_ADDRESSEE: `to is required unless intent is "${MANAGER_CHAT_INTENT.QUIET}": pass the member the message is for by their mention link, [@Name](link), as the line they sent you, your instructions, or ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} writes it.`,
   QUIET_ADDRESSEE: `a "${MANAGER_CHAT_INTENT.QUIET}" message takes no to, since it reaches no one's Inbox: leave to out, or pass the intent the message has for them.`,
@@ -142,7 +144,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_CHARS)),
     "One message in Markdown: a line or two making one point, with mention links for what they can open.",
   ),
-  thread_ts: describeWire(
+  thread: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_ID_CHARS)),
     `The parent message's id, to reply in its thread, or "${NEW_THREAD}", only for a new topic.`,
   ),
@@ -178,7 +180,7 @@ const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
 
 const CHAT_THREAD_WORDS =
-  "Follow up on a message in its thread: thread_ts is the top-level message's id, or the id of the thread it is in.";
+  "Follow up on a message in its thread: thread is the top-level message's id, or the id of the thread it is in.";
 
 const SLACK_THREAD_WORDS =
   " A thread that mirrors a Slack thread carries messages both ways, " +
@@ -204,7 +206,7 @@ const CHAT_TO_WORDS =
 
 const CHAT_ASK_WORDS =
   "Whenever you need someone to decide, answer, approve, or do something, even a small question, attach an ask rather than asking in prose: " +
-  "it shows in chat and their Inbox, and their reply arrives with the message id as thread_ts. " +
+  "it shows in chat and their Inbox, and their reply arrives in that message's thread. " +
   "title is its name in the Inbox (default: the first line of text). " +
   askWords("text") +
   `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW} (key = message id).`;
@@ -219,13 +221,23 @@ function isFilled(value: WireRecord[string] | undefined): boolean {
   return Predicate.isString(value) && value.trim() !== "";
 }
 
+export function withThreadNamed(input: UnparsedWireValue): UnparsedWireValue {
+  if (!isRecord(input) || input.thread !== undefined || input.thread_ts === undefined) return input;
+  const { thread_ts: thread, ...rest } = input;
+
+  return { ...rest, thread };
+}
+
 function misfitsOf(input: WireRecord): readonly string[] {
-  const { thread_ts: threadTs, intent, ask, to, title } = input;
+  const { thread, intent, ask, to, title } = input;
   const quiet = ask === undefined && intent === MANAGER_CHAT_INTENT.QUIET;
   const meant = ask !== undefined || UNASKED_INTENTS.some((each) => each === intent);
 
+  const placedTwice = RETIRED_SEND_KEYS.some((key) => input[key] !== undefined);
+  const unplaced = isFilled(thread) ? [] : [SEND_TO_USER_REFUSAL.NO_PLACE];
+
   return [
-    ...(isFilled(threadTs) ? [] : [SEND_TO_USER_REFUSAL.NO_PLACE]),
+    ...(placedTwice ? [SEND_TO_USER_REFUSAL.TWO_PLACES] : unplaced),
     ...(meant ? [] : [SEND_TO_USER_REFUSAL.NO_INTENT]),
     ...(quiet || isFilled(to) ? [] : [SEND_TO_USER_REFUSAL.NO_ADDRESSEE]),
     ...(quiet && to !== undefined ? [SEND_TO_USER_REFUSAL.QUIET_ADDRESSEE] : []),
@@ -592,8 +604,8 @@ export function runSendToUser(
   return sentToUser(call, read.success, input, sandbox);
 }
 
-export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask" | "thread_ts"> & {
-  readonly thread_ts?: string | undefined;
+export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask" | "thread"> & {
+  readonly thread?: string | undefined;
   readonly ask?: InboxAskPosted | undefined;
 };
 
@@ -624,13 +636,13 @@ export function sentToUser(
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
   const { ask, intent, to, title, replaces, fromMessage } = send;
-  const threadTs = send.thread_ts === NEW_THREAD ? undefined : send.thread_ts;
+  const threadTs = send.thread === NEW_THREAD ? undefined : send.thread;
 
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
     const placed =
-      send.thread_ts === undefined
+      send.thread === undefined
         ? yield* callThreadOf(manager, poster, ask !== undefined)
         : threadTs;
 
@@ -759,7 +771,7 @@ export function sentToUser(
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
       message_id: written.id,
-      thread_ts: written.threadRoot,
+      thread: written.threadRoot,
     };
 
     const posted =

@@ -11,6 +11,7 @@ import {
   variableDeleteTitle,
   variableSealTitle,
 } from "@repo/features/cloud-environment-words";
+import { FORMER_PEOPLE_KEY } from "@repo/features/people-filter-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
@@ -108,13 +109,7 @@ import { parseDotenv } from "./dotenv.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import {
-  type FiledUnder,
-  FORMER_PEOPLE_KEY,
-  filterPeople,
-  PeopleFilter,
-  PeopleFilterChips,
-} from "./people-filter.js";
+import { type FiledUnder, filterPeople, PeopleFilter, PeopleFilterChips } from "./people-filter.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export const VARIABLE_ROW_SKELETON: SettingsRowSkeletonLayout = {

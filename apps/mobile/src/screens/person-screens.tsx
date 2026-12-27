@@ -2,14 +2,12 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_DELETE_WORDS, automationDeleteTitle } from "@repo/features/automation-words";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { machineName } from "@repo/features/machine-name";
-import { MACHINE_STANDING_WORDS } from "@repo/features/machines-settings-words";
 import {
   agentStarter,
   PERSON_TASKS_SHOWN,
@@ -48,7 +46,6 @@ import {
   GLYPH,
   LIST_LOOK,
   ListSection,
-  NoteRow,
   PersonHead,
   RowList,
   Screen,
@@ -70,7 +67,7 @@ import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
-import { PLATFORM_SYMBOL } from "../machine-symbol.js";
+import { MachineRow } from "../machine-row.js";
 import { useHeldMembers, useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -202,14 +199,11 @@ function MachineRows({ machines }: { readonly machines: readonly WorkspaceMachin
   const listed = machines.map((machine) => ({ deviceId: machine.id, name: machine.name }));
 
   return machines.map((machine) => (
-    <NoteRow
+    <MachineRow
       key={machine.id}
-      symbol={PLATFORM_SYMBOL[machine.platform]}
-      words={machineName({ deviceId: machine.id, name: machine.name }, listed, undefined)}
-      detail={DEVICE_PLATFORM_NAME[machine.platform]}
-      line={
-        MACHINE_STANDING_WORDS[machine.online ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE]
-      }
+      label={machineName({ deviceId: machine.id, name: machine.name }, listed, undefined)}
+      platform={machine.platform}
+      standing={machine.online ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE}
     />
   ));
 }
