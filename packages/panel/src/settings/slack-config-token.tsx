@@ -1,11 +1,13 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  SLACK_CONFIG_TOKEN_APPS_URL,
-  type SlackConfigTokenAnswer,
-} from "@repo/features/slack-config-token-wire";
+  SLACK_CONFIG_TOKEN_REMOVE_QUESTION,
+  type SlackConfigTokenRead,
+  slackConfigTokenSaved,
+  SLACK_CONFIG_TOKEN_WORDS as WORDS,
+} from "@repo/features/slack-config-token-view";
+import { SLACK_CONFIG_TOKEN_APPS_URL } from "@repo/features/slack-config-token-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -39,24 +41,6 @@ import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-const SLACK_CONFIG_TOKEN_WORDS = {
-  REFUSED: "Slack refused your tokens.",
-  OPEN: "api.slack.com/apps",
-} as const;
-
-const WORDS = {
-  LABEL: "App configuration tokens",
-  NEEDED: "Needed for adding your Managers to Slack.",
-  ACCESS: "Access token",
-  REFRESH: "Refresh token",
-  SAVE: "Save tokens",
-  SAVING: "Saving",
-  REMOVE: "Remove",
-  REMOVING: "Removing",
-  SAVE_FAILED: "The tokens could not be saved. Check that you copied both, then try again.",
-  REMOVE_FAILED: "The tokens could not be removed. Try again.",
-} as const;
-
 export const SLACK_MARK = (
   <SettingsRowMark>
     <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
@@ -64,8 +48,6 @@ export const SLACK_MARK = (
 );
 
 const NEEDED_MARK = <SettingsInfoMark note={WORDS.NEEDED} />;
-
-type TokenAnswer = SlackConfigTokenAnswer | { readonly failure: string };
 
 interface SlackConfigTokenForm {
   readonly description: React.JSX.Element;
@@ -76,16 +58,9 @@ interface SlackConfigTokenForm {
 export function slackConfigTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
     queryKey: [ACT_KIND.SLACK_CONFIG_TOKEN_READ, workspaceId, accountId] as const,
-    queryFn: (): Promise<TokenAnswer> => askAct(ACT_KIND.SLACK_CONFIG_TOKEN_READ, { workspaceId }),
+    queryFn: (): Promise<SlackConfigTokenRead> =>
+      askAct(ACT_KIND.SLACK_CONFIG_TOKEN_READ, { workspaceId }),
   };
-}
-
-function slackConfigTokenSaved(answer: TokenAnswer | undefined): boolean {
-  return answer !== undefined && !("failure" in answer) && answer.saved;
-}
-
-export function slackConfigTokenMissing(answer: TokenAnswer | undefined): boolean {
-  return answer !== undefined && !("failure" in answer) && !answer.saved;
 }
 
 export function useSignedInAccountId(): string | undefined {
@@ -97,7 +72,7 @@ function AppsLink(): React.JSX.Element {
 
   return (
     <OutsideLink href={SLACK_CONFIG_TOKEN_APPS_URL} open={openLink}>
-      {SLACK_CONFIG_TOKEN_WORDS.OPEN}
+      {WORDS.OPEN}
     </OutsideLink>
   );
 }
@@ -111,8 +86,11 @@ function TokenSteps({
 }): React.JSX.Element {
   return (
     <>
-      {refused ? `${SLACK_CONFIG_TOKEN_WORDS.REFUSED} ` : null}Generate a configuration token for{" "}
-      <ReplayPrivate>{teamName}</ReplayPrivate> at <AppsLink />.
+      {refused ? `${WORDS.REFUSED} ` : null}
+      {WORDS.STEPS.LEAD}
+      <ReplayPrivate>{teamName}</ReplayPrivate>
+      {WORDS.STEPS.AT}
+      <AppsLink />.
     </>
   );
 }
@@ -270,9 +248,7 @@ function WorkspaceTokenRow({
         open
         confirm={removal}
         question={{
-          title: "Remove your Slack configuration tokens?",
-          body: `${PRODUCT_NAME} deletes the tokens it holds for you, and can't create Slack apps for your Managers until you add them again.`,
-          verb: "Remove tokens",
+          ...SLACK_CONFIG_TOKEN_REMOVE_QUESTION,
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
         }}

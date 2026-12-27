@@ -4,7 +4,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { failureKind } from "@repo/runtime/effect";
+import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Cause, Context, Effect, Exit, type Layer, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -99,9 +99,10 @@ async function throughDoor(
 ): Promise<CallToolResult> {
   const answered = work.pipe(
     Effect.map(toolResult),
+    Effect.withErrorReporting({ defectsOnly: true }),
     Effect.catchCause((cause) =>
       Effect.as(
-        Effect.logWarning(`${PRODUCT_NAME} MCP tool ${name} failed: ${failureKind(cause)}`),
+        Effect.logWarning(`${PRODUCT_NAME} MCP tool ${name} failed: ${causeKind(cause)}`),
         TOOL_FAILED_RESULT,
       ),
     ),

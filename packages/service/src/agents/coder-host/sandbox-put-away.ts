@@ -11,7 +11,7 @@ import {
   type TakingSessionSandbox,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
-import { hasOpenTurn } from "@repo/database/models/turn-state";
+import { hasOpenTurn, hasTurnAtWork } from "@repo/database/models/turn-state";
 import {
   isCloudProvider,
   SANDBOX_LEASE_TTL,
@@ -82,13 +82,13 @@ const claimedIn =
         : Option.none<ClaimedSandbox<S>>();
     });
 
-const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date) =>
+const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date, turnHolds: typeof hasTurnAtWork) =>
   Effect.gen(function* () {
     const row = yield* agentSandboxRelease(sandbox.sandboxName);
 
     if (Option.isNone(row) || row.value.usedAt > usedBy) return false;
 
-    if (yield* hasOpenTurn(row.value.conversationId)) {
+    if (yield* turnHolds(row.value.conversationId)) {
       yield* Effect.logInfo("an idle sandbox is left up: its agent has a turn open");
 
       return false;
@@ -110,7 +110,7 @@ const putAwayClaimed = (api: SandboxService, claimed: ClaimedSandbox, bounds: Sw
       return false;
     }
 
-    if (!(yield* stillIdle(claimed.sandbox, bounds.usedBy))) return false;
+    if (!(yield* stillIdle(claimed.sandbox, bounds.usedBy, hasTurnAtWork))) return false;
 
     return yield* sandboxPutAwayClaimed(claimed.sandbox);
   });
@@ -130,7 +130,7 @@ const savePutOff = (sandbox: IdleAgentSandbox, unusedSince: Date) =>
 
 const saveStartedClaimed = (api: SandboxService, { sandbox }: ClaimedSandbox, unusedSince: Date) =>
   Effect.gen(function* () {
-    const stillUnused = stillIdle(sandbox, unusedSince);
+    const stillUnused = stillIdle(sandbox, unusedSince, hasOpenTurn);
 
     if (!(yield* stillUnused)) return false;
 

@@ -53,8 +53,8 @@ const agentConversation = Effect.gen(function* () {
 
 it.layer(getTestDB())("sandbox keep-up", (it) => {
   it.effect.each([
-    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 15 },
-    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 12 },
+    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 19 },
+    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 16 },
     { name: "the idle window, for another account", deadlineIn: 15, keptFor: 10, other: true },
   ])("a running turn's heartbeat keeps its sandbox up past $name, by the put-away grace", (row) =>
     Effect.gen(function* () {

@@ -223,6 +223,7 @@ import {
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { GEMINI_PLAN_LOGIN } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
@@ -2364,6 +2365,8 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
   },
 ];
 
+const INSTALL_SCRIPT_URL = "https://vespin.dev/install.sh";
+
 const PENDING_PAIRING_CODE = "BCDFGHJK";
 
 const PENDING_PAIRING: HostPairingAnswer = {
@@ -2377,6 +2380,13 @@ const PENDING_PAIRING: HostPairingAnswer = {
 function pairingAnswer<Answer>(code: string, answer: Answer) {
   return code === PENDING_PAIRING_CODE ? answer : { failure: HOST_PAIRING_CALL_FAILURE.NOT_FOUND };
 }
+
+const PAIRED_HOST: HostLine = {
+  id: "00000000-0000-4000-8000-0000000000a1",
+  name: PENDING_PAIRING.name,
+  platform: DEVICE_PLATFORM.DARWIN,
+  calledIn: false,
+};
 
 const HOSTS: readonly HostLine[] = [
   {
@@ -5006,26 +5016,39 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
-const SLACK_TEAMS = {
-  [FIXTURE_WORKSPACE.id]: { id: "T0STAGE", name: "Stage" },
-  [TEAM_WORKSPACE.id]: { id: "T0RELAY", name: "Relay" },
-} as const;
+const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] = {
+  [FIXTURE_WORKSPACE.id]: {
+    rows: {
+      linear: {
+        configured: true,
+        organizations: [{ organizationId: "fixture-linear", name: "Stage" }],
+      },
+      sentry: {
+        configured: true,
+        installations: [{ installationId: "fixture-sentry", account: "stage" }],
+      },
+      slack: { configured: true, team: { id: "T0STAGE", name: "Stage" } },
+    },
+  },
+  [TEAM_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: false, organizations: [] },
+      sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
+      slack: { configured: true, team: { id: "T0RELAY", name: "Relay" } },
+    },
+  },
+  [BRAMBLE_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: true, organizations: [] },
+      sentry: { configured: true, installations: [] },
+      slack: { configured: true },
+    },
+  },
+};
+
+const slackConfigTokensSaved = new Set<string>();
 
 let slackMemberConnected = false;
-
-const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] =
-  Object.fromEntries(
-    Object.entries(SLACK_TEAMS).map(([workspaceId, team]) => [
-      workspaceId,
-      {
-        rows: {
-          linear: { configured: false, organizations: [] },
-          sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
-          slack: { configured: true, team },
-        },
-      },
-    ]),
-  );
 
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
   return Object.fromEntries(
@@ -5329,7 +5352,7 @@ function stagedInboxAppState(
     },
     [LIVE_READ.HOSTS]: {
       [DEAN.userId]: {
-        rows: { hosts: HOSTS, installScriptUrl: "https://vespin.dev/install-host.sh" },
+        rows: { hosts: HOSTS, installScriptUrl: INSTALL_SCRIPT_URL },
       },
     },
     [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows: MACHINES } },
@@ -5991,6 +6014,12 @@ export function changedMachinesAppState(
   const rows = MACHINES.map((machine) => changes.reduce(machineChanged, machine));
 
   return { ...state, [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows } } };
+}
+
+export function pairedHostAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const rows = { hosts: [...HOSTS, PAIRED_HOST], installScriptUrl: INSTALL_SCRIPT_URL };
+
+  return { ...state, [LIVE_READ.HOSTS]: { [DEAN.userId]: { rows } } };
 }
 
 export function machineAskAppState(
@@ -7143,9 +7172,16 @@ const ANSWERS: StagedAnswers = {
     note === undefined ? { decision } : { decision, note },
   [ACT_KIND.MACHINES_CHANGE]: () => ({ done: true as const }),
   [ACT_KIND.HOSTS_PAIRING_READ]: ({ code }) => pairingAnswer(code, PENDING_PAIRING),
-  [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) =>
-    pairingAnswer(code, { deviceId: "00000000-0000-4000-8000-0000000000a1" }),
+  [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) => pairingAnswer(code, { deviceId: PAIRED_HOST.id }),
   [ACT_KIND.HOSTS_PAIRING_DENY]: ({ code }) => pairingAnswer(code, { done: true as const }),
+  [ACT_KIND.GEMINI_PLAN_START]: () => ({
+    loginId: "gemini-login",
+    intervalSeconds: 3,
+    expiresAt: LANDED + 10 * MINUTE,
+    loginUrl: "https://accounts.google.com/",
+  }),
+  [ACT_KIND.GEMINI_PLAN_CODE]: () => ({ outcome: GEMINI_PLAN_LOGIN.CONNECTED }),
+  [ACT_KIND.GEMINI_PLAN_CANCEL]: () => ({ outcome: GEMINI_PLAN_LOGIN.CANCELED }),
   [ACT_KIND.INTEGRATIONS_RENAME]: ({ provider, connection, label }) => ({
     account: { provider, connection, label, status: INTEGRATION_STATUS.CONNECTED },
   }),
@@ -7399,6 +7435,19 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
+  [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: ({ workspaceId }) => ({
+    saved: slackConfigTokensSaved.has(workspaceId),
+  }),
+  [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: ({ workspaceId }) => {
+    slackConfigTokensSaved.add(workspaceId);
+
+    return { saved: true };
+  },
+  [ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: ({ workspaceId }) => {
+    slackConfigTokensSaved.delete(workspaceId);
+
+    return { saved: false };
+  },
   [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }) =>
     workspaceId === TEAM_WORKSPACE.id
       ? { connected: true, throughAgents: true }

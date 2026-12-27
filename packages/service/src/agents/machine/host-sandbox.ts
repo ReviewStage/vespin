@@ -61,7 +61,6 @@ import {
   SANDBOX_CAPABILITY,
   SANDBOX_GIT_CREDENTIAL,
   SANDBOX_IDS,
-  SANDBOX_LEASE_TTL,
   SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
   type SandboxCall,
@@ -153,7 +152,7 @@ const SAID = {
   REMOVED: "the machine was removed from its account",
 } as const;
 
-export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
+export const HOST_SANDBOX_IDLE = Duration.minutes(5);
 
 const READ_EXIT = { NO_FILE: 3 } as const;
 

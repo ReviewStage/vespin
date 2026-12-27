@@ -4,6 +4,7 @@ import {
   CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type CredentialProvider,
+  GEMINI_PLAN_LOGIN_WORDS,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -60,6 +61,7 @@ const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
+  ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
   READING: "Loading your keys",
 } as const;
 
@@ -67,6 +69,7 @@ const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
   CLAUDE: "/claude-sign-in",
+  GEMINI: "/gemini-sign-in",
 } as const;
 
 type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
@@ -216,6 +219,14 @@ function ProviderSections({
             label={WORDS.ADD_CODEX_PLAN}
             symbol={GLYPH.ADD}
             onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
+          />
+        ) : null}
+        {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={WORDS.ADD_GEMINI_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(AGENT_KEY_ROUTE.GEMINI)}
           />
         ) : null}
         <ActionRow

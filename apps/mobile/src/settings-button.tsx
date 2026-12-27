@@ -38,6 +38,7 @@ export const SETTINGS_ROUTE = {
   MACHINES: "/settings/machines",
   MACHINE: "/settings/machine",
   MACHINE_APPS: "/settings/machine-apps",
+  MACHINE_ADD: "/settings/machine-add",
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",
   MCP_APP: "/settings/mcp-app",
@@ -57,6 +58,7 @@ export const SETTINGS_ROUTE = {
   SKILL_EDIT: "/settings/skill-edit",
   VOICE: "/settings/voice",
   WORKSPACE: "/settings/workspace",
+  WORKSPACE_SERVICE: "/settings/workspace-service",
   WORKSPACE_URL: "/settings/workspace-url",
 } as const;
 

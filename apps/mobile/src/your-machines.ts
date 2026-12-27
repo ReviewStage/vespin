@@ -35,6 +35,7 @@ export interface YourMachine {
 
 export interface YourMachines {
   readonly listed: readonly YourMachine[] | undefined;
+  readonly installScriptUrl: string | undefined;
   readonly settled: boolean;
   readonly hostsStanding: HeldStanding;
   readonly machinesStanding: HeldStanding;
@@ -56,7 +57,8 @@ export function useYourMachines(accountId: string): YourMachines {
     useCallback((state: AppStateSnapshot) => state[LIVE_READ.MACHINES][accountId], [accountId]),
   );
 
-  const hosts = heldValue(hostsRead)?.hosts;
+  const read = heldValue(hostsRead);
+  const hosts = read?.hosts;
   const machines = heldValue(machinesRead) ?? NO_MACHINES;
   const runsCommands = commandMachines(machines);
 
@@ -105,6 +107,7 @@ export function useYourMachines(accountId: string): YourMachines {
 
   return {
     listed,
+    installScriptUrl: read?.installScriptUrl,
     settled:
       hostsRead.standing === HELD_STANDING.NEVER_FAILED ||
       (hosts !== undefined && machinesRead.standing !== HELD_STANDING.NEVER),

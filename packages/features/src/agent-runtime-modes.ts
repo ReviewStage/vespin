@@ -39,16 +39,13 @@ export interface AgentModeSelection {
   readonly modes: readonly AgentPermissionMode[];
 }
 
-export function agentModeSelection(
-  agent:
-    | {
-        readonly kind?: AgentKind | undefined;
-        readonly runtime?: AgentRuntime | undefined;
-        readonly permissionMode?: AgentPermissionMode | undefined;
-      }
-    | undefined,
-): AgentModeSelection | undefined {
-  if (agent === undefined || agent.kind === AGENT_KIND.MANAGER) return undefined;
+interface ModedAgent {
+  readonly runtime?: AgentRuntime | undefined;
+  readonly permissionMode?: AgentPermissionMode | undefined;
+}
+
+export function agentModeSelection(agent: ModedAgent | undefined): AgentModeSelection | undefined {
+  if (agent === undefined) return undefined;
   const modes = modesOf(agent.runtime);
 
   if (modes.length < 2) return undefined;
@@ -59,13 +56,8 @@ export function agentModeSelection(
   };
 }
 
-export function agentSwitchPermissionMode(
-  agent:
-    | {
-        readonly kind?: AgentKind | undefined;
-        readonly permissionMode?: AgentPermissionMode | undefined;
-      }
-    | undefined,
-): AgentPermissionMode | undefined {
-  return agent?.kind === AGENT_KIND.MANAGER ? undefined : agent?.permissionMode;
+export function composerModeSelection(
+  agent: (ModedAgent & { readonly kind?: AgentKind | undefined }) | undefined,
+): AgentModeSelection | undefined {
+  return agent?.kind === AGENT_KIND.MANAGER ? undefined : agentModeSelection(agent);
 }

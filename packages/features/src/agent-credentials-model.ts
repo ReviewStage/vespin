@@ -531,6 +531,18 @@ export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): stri
   }
 }
 
+export const GEMINI_PLAN_LOGIN_WORDS = {
+  STARTING: "Starting Google sign in. This may take a few seconds.",
+  SIGN_IN: "Sign in with Google",
+  CODE: "Code",
+  SENDING: "Signing in",
+  SIGNING_IN: "Waiting for Gemini to sign in",
+  START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
+  START_UNSUPPORTED: "Gemini's sign-in can't run on this deployment's sandboxes.",
+  WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
+  CODE_FAILED: "Couldn't send the code. Try again.",
+} as const;
+
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
 
 export const CHATGPT_DEVICE_WORDS = {

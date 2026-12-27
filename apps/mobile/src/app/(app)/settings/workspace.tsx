@@ -1,15 +1,13 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LINK_HOME } from "@repo/features/link-home";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { readerFirst } from "@repo/features/member-order";
 import { ACT_UNREACHED_WORDS, IRREVERSIBLE_WORDS, loadingWords } from "@repo/features/words";
-import {
-  linearReachable,
-  type WorkspaceIntegrations,
-} from "@repo/features/workspace-integrations-live";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
+import {
+  WORKSPACE_SERVICES,
+  workspaceServiceAccounts,
+  workspaceServiceOffered,
+} from "@repo/features/workspace-services";
 import {
   INVITATION_WORDS,
   invitationLine,
@@ -28,20 +26,17 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { SETTINGS_VIEW, WORKSPACE_CONNECTIONS_HEADING } from "@repo/settings/settings-views";
+import { WORKSPACE_CONNECTIONS_HEADING } from "@repo/settings/settings-views";
 import {
   ActionRow,
   askForName,
   ConfirmAsk,
-  ConnectionRow,
   EmptyState,
   FOOTER_TONE,
   footerToneOf,
   GLYPH,
-  INTEGRATION_MARK_ASSET,
   ListSection,
   LoadingRow,
   MemberRow,
@@ -64,11 +59,11 @@ import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
 import { useHeld } from "../../../host/use-held.js";
-import { openInSafari } from "../../../open-link.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
 import { heldInvitations, heldMembers } from "../../../workspace-people.js";
 import { pickWorkspacePhoto } from "../../../workspace-photo.js";
+import { ServicePageRow, useWorkspaceIntegrations } from "../../../workspace-services.js";
 import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -107,59 +102,8 @@ const DELETE_MESSAGE = [
   WORKSPACE_DELETE_WORDS.STAYS,
 ].join(" ");
 
-const OUTSIDE_SERVICES = [
-  INTEGRATION_PROVIDER.SLACK,
-  INTEGRATION_PROVIDER.SENTRY,
-  INTEGRATION_PROVIDER.LINEAR,
-] as const;
-
-type OutsideService = (typeof OUTSIDE_SERVICES)[number];
-
-function serviceConfigured(service: OutsideService, integrations: WorkspaceIntegrations) {
-  switch (service) {
-    case INTEGRATION_PROVIDER.SLACK:
-      return integrations.slack.configured;
-    case INTEGRATION_PROVIDER.SENTRY:
-      return integrations.sentry.configured;
-    case INTEGRATION_PROVIDER.LINEAR:
-      return linearReachable(integrations.linear);
-  }
-}
-
 function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) {
-  const acts = useHostActs();
-  const workspaceId = workspace.id;
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]({ workspaceId: id }),
-  );
-
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId],
-      [workspaceId],
-    ),
-  );
-
-  const integrations = heldValue(held);
-  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
-
-  const shown = OUTSIDE_SERVICES.filter(
-    (service) => integrations !== undefined && serviceConfigured(service, integrations),
-  );
-
-  const retry = () =>
-    void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Failed to refetch workspace connections.", cause),
-    );
-
-  const open = (service: OutsideService) =>
-    openInSafari(
-      linkOf(
-        { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_VIEW.WORKSPACE, sub: service },
-        linkWorkspaceStep(workspaceId, workspaces),
-      ),
-    );
+  const { integrations, failed, retry } = useWorkspaceIntegrations(workspace.id);
 
   return (
     <ListSection title={WORKSPACE_CONNECTIONS_HEADING}>
@@ -174,14 +118,14 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
       ) : null}
       {integrations === undefined
         ? null
-        : shown.map((service) => (
-            <ConnectionRow
+        : WORKSPACE_SERVICES.filter((service) =>
+            workspaceServiceOffered(service, integrations),
+          ).map((service) => (
+            <ServicePageRow
               key={service}
-              name={INTEGRATION_NAME[service]}
-              mark={INTEGRATION_MARK_ASSET[service]}
-              lines={[]}
-              goes={PUSH_ROW_GOES.OUT}
-              onOpen={() => open(service)}
+              workspace={workspace}
+              service={service}
+              connected={workspaceServiceAccounts(service, integrations).length > 0}
             />
           ))}
     </ListSection>

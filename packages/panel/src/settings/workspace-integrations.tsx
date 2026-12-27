@@ -1,12 +1,20 @@
 import { activeGitHubAccounts, githubApprovalLine } from "@repo/features/github-held-elsewhere";
+import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import { noneYetWords, TERM } from "@repo/features/words";
 import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import {
+  LINEAR_CONNECTED_LINE,
+  WORKSPACE_SERVICE_OPENING,
+  WORKSPACE_SERVICE_WORDS,
+  WORKSPACE_SERVICES,
+  type WorkspaceServiceQuestion,
+  workspaceServiceDisconnectQuestion,
+} from "@repo/features/workspace-services";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -49,18 +57,14 @@ import {
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
 
-const WORKSPACE_SERVICES = [
+const CONNECTIONS = [
   INTEGRATION_PROVIDER.GITHUB,
-  INTEGRATION_PROVIDER.SLACK,
-  INTEGRATION_PROVIDER.SENTRY,
-  INTEGRATION_PROVIDER.LINEAR,
+  ...WORKSPACE_SERVICES,
 ] as const satisfies readonly SettingsSubPage[];
 
-type WorkspaceService = (typeof WORKSPACE_SERVICES)[number];
+type Connection = (typeof CONNECTIONS)[number];
 
-export const WORKSPACE_SERVICE_COUNT = WORKSPACE_SERVICES.length;
-
-const CONNECT = "Connect";
+export const WORKSPACE_SERVICE_COUNT = CONNECTIONS.length;
 
 const MARK = {
   [INTEGRATION_PROVIDER.GITHUB]: (
@@ -83,12 +87,7 @@ const MARK = {
       <ProviderMark provider={INTEGRATION_PROVIDER.LINEAR} />
     </SettingsRowMark>
   ),
-} as const satisfies Record<WorkspaceService, ReactNode>;
-
-const DISCONNECT = {
-  PRESS: "Disconnect",
-  RUNNING: "Disconnecting",
-} as const;
+} as const satisfies Record<Connection, ReactNode>;
 
 export function ConnectButton({
   running,
@@ -109,7 +108,7 @@ export function ConnectButton({
       busyLabel={busyLabel}
       onClick={onConnect}
     >
-      {CONNECT}
+      {WORKSPACE_SERVICE_WORDS.CONNECT}
     </Button>
   );
 }
@@ -275,7 +274,7 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
         manages ? (
           <ConnectButton
             running={installing.running}
-            busyLabel="Opening Slack"
+            busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SLACK]}
             onConnect={installing.connect}
           />
         ) : null
@@ -309,12 +308,6 @@ type DisconnectKind =
   | typeof ACT_KIND.WORKSPACE_SENTRY_DISCONNECT
   | typeof ACT_KIND.WORKSPACE_LINEAR_DISCONNECT;
 
-interface DisconnectWords {
-  readonly title: string;
-  readonly body: string;
-  readonly verb: string;
-}
-
 function ServiceDisconnect<Kind extends DisconnectKind>({
   kind,
   variables,
@@ -324,7 +317,7 @@ function ServiceDisconnect<Kind extends DisconnectKind>({
   kind: Kind;
   variables: ActVariables<Kind>;
   surface: FailureSurface;
-  words: DisconnectWords;
+  words: WorkspaceServiceQuestion;
 }): React.JSX.Element {
   const { mutateAsync: sendDisconnect } = useMutation(actMutation(kind));
 
@@ -338,10 +331,10 @@ function ServiceDisconnect<Kind extends DisconnectKind>({
       <Button
         variant={BUTTON_VARIANT.DANGER_OUTLINE}
         busy={disconnect.busy}
-        busyLabel={DISCONNECT.RUNNING}
+        busyLabel={WORKSPACE_SERVICE_WORDS.DISCONNECTING}
         onClick={disconnect.ask}
       >
-        {DISCONNECT.PRESS}
+        {WORKSPACE_SERVICE_WORDS.DISCONNECT}
       </Button>
       <ConfirmDialog
         open
@@ -351,7 +344,7 @@ function ServiceDisconnect<Kind extends DisconnectKind>({
           titleReplayMasked: true,
           body: words.body,
           verb: words.verb,
-          running: DISCONNECT.RUNNING,
+          running: WORKSPACE_SERVICE_WORDS.DISCONNECTING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
@@ -391,11 +384,10 @@ function SlackPage({
                 kind={ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT}
                 variables={{ workspaceId: workspace.id }}
                 surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT}
-                words={{
-                  title: `Disconnect the Slack bot from ${workspace.name}?`,
-                  body: `${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed in Slack until a Slack admin removes it.`,
-                  verb: "Disconnect Slack bot",
-                }}
+                words={workspaceServiceDisconnectQuestion(
+                  INTEGRATION_PROVIDER.SLACK,
+                  workspace.name,
+                )}
               />
             ) : null
           }
@@ -426,7 +418,7 @@ function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
         manages ? (
           <ConnectButton
             running={installing.running}
-            busyLabel="Opening Sentry"
+            busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SENTRY]}
             onConnect={installing.connect}
           />
         ) : null
@@ -495,11 +487,10 @@ function SentryPage({
                   installationId: installation.installationId,
                 }}
                 surface={FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT}
-                words={{
-                  title: `Disconnect Sentry from ${workspace.name}?`,
-                  body: `Its alerts and new issues stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Sentry's settings to remove it there too.`,
-                  verb: "Disconnect Sentry",
-                }}
+                words={workspaceServiceDisconnectQuestion(
+                  INTEGRATION_PROVIDER.SENTRY,
+                  workspace.name,
+                )}
               />
             ) : null
           }
@@ -529,7 +520,7 @@ function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
         manages ? (
           <ConnectButton
             running={installing.running}
-            busyLabel="Opening Linear"
+            busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.LINEAR]}
             onConnect={installing.connect}
           />
         ) : null
@@ -588,7 +579,7 @@ function LinearPage({
               <ReplayPrivate>{organization.name}</ReplayPrivate>
             )
           }
-          description="Its issues and comments start this workspace's automations"
+          description={LINEAR_CONNECTED_LINE}
         >
           {() =>
             manages ? (
@@ -599,11 +590,10 @@ function LinearPage({
                   organizationId: organization.organizationId,
                 }}
                 surface={FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT}
-                words={{
-                  title: `Disconnect Linear from ${workspace.name}?`,
-                  body: `Its issues and comments stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Linear's settings to remove it there too.`,
-                  verb: "Disconnect Linear",
-                }}
+                words={workspaceServiceDisconnectQuestion(
+                  INTEGRATION_PROVIDER.LINEAR,
+                  workspace.name,
+                )}
               />
             ) : null
           }
@@ -613,13 +603,13 @@ function LinearPage({
   );
 }
 
-function UnavailableRow({ service }: { service: WorkspaceService }): React.JSX.Element {
+function UnavailableRow({ service }: { service: Connection }): React.JSX.Element {
   return (
     <SettingsSection>
       <SettingsRow
         leading={MARK[service]}
         label={INTEGRATION_NAME[service]}
-        description={`${INTEGRATION_NAME[service]} isn't available here.`}
+        description={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[service])}
       />
     </SettingsSection>
   );
