@@ -41,7 +41,6 @@ import {
   IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
@@ -260,7 +259,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import {
   type PullRequestKey,
   usePullRequestsRead,
@@ -838,6 +837,7 @@ const AgentConversation = memo(function AgentConversation({
   useSurfaceOpen(shown === undefined ? undefined : surface, id);
 
   const openLink = useOpenLink(shown?.workspaceId);
+  const openPullRequestOf = useOpenPullRequest();
   const pullRequests = useAgentPullRequests(id);
 
   const workspaceId = shown?.workspaceId;
@@ -1602,18 +1602,8 @@ const AgentConversation = memo(function AgentConversation({
     readChatGap,
   ]);
 
-  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
-    const key = keyOf(url);
-
-    if (key === undefined) {
-      openInSafari(url);
-
-      return;
-    }
-
-    if (from !== undefined) notePick(from);
-    router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
-  };
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
+    openPullRequestOf({ url, workspaceId, agentId: id, from });
 
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 

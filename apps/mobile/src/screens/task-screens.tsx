@@ -44,7 +44,6 @@ import {
   IOS_TAB,
   iosAgentRoute,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { taskActivity } from "@repo/features/ios-system-activity";
@@ -53,7 +52,6 @@ import {
   type LinkDestination,
   linkOf,
   linkWorkspaceStep,
-  pullRequestAddressOf,
   readLink,
   taskLinkStep,
   taskNumberOf,
@@ -264,7 +262,7 @@ import {
 } from "../member-pictures.js";
 import { useMenuPhotos } from "../menu-photos.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
@@ -2705,8 +2703,7 @@ function AgentLineRow({
   readonly nest: AgentTreeNest;
 }) {
   const { agent, needsYou, unread } = line;
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const name = agentName(agent);
   const harness = providerOf(agent.model);
   const state = agentGlyphState(agent.status);
@@ -2729,18 +2726,12 @@ function AgentLineRow({
               symbol: GLYPH.PULL_REQUEST,
               detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
               tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => {
-                const named = pullRequestAddressOf(pullRequest.url);
-
-                if (named === undefined) {
-                  openInSafari(pullRequest.url);
-
-                  return;
-                }
-
-                const key = { workspaceId: agent.workspaceId, ...named };
-                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
-              },
+              onPress: () =>
+                openPullRequest({
+                  url: pullRequest.url,
+                  workspaceId: agent.workspaceId,
+                  agentId: agent.id,
+                }),
             },
           ],
         ];
@@ -2799,8 +2790,7 @@ export function TaskAgentRow({
   readonly named?: boolean | undefined;
   readonly asking?: AgentAsking | undefined;
 }) {
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
   const name = agentName(agent);
@@ -2834,18 +2824,12 @@ export function TaskAgentRow({
               queued: pullRequest.queued,
               additions: pullRequest.additions,
               deletions: pullRequest.deletions,
-              onPress: () => {
-                const named = pullRequestAddressOf(pullRequest.url);
-
-                if (named === undefined) {
-                  openInSafari(pullRequest.url);
-
-                  return;
-                }
-
-                const key = { workspaceId: agent.workspaceId, ...named };
-                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
-              },
+              onPress: () =>
+                openPullRequest({
+                  url: pullRequest.url,
+                  workspaceId: agent.workspaceId,
+                  agentId: agent.id,
+                }),
             }
       }
       {...acts}
