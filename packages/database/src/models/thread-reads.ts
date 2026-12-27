@@ -231,54 +231,50 @@ export function markAsksInThreads(
   asks: SQL | undefined,
   mark: AskMarkKind,
   unreadThrough: Date | null = null,
-): AgentStoreEffect<string | undefined> {
+): AgentStoreEffect<ReadonlyArray<{ readonly txid: string }>> {
   const askedAt = sql<Date>`max(${chatColumns.createdAt})`;
   const threadId = sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`;
   const through = sql<Date>`${unreadThrough?.toISOString() ?? null}::timestamptz`;
   const unread = mark === ASK_MARK.UNREAD;
   const moves = askMarkMoves(mark, unreadThrough);
 
-  return Effect.map(
-    Database.use((store) =>
-      store
-        .insert(threadRead)
-        .select(
-          db
-            .selectInboxItems(
-              {
-                userId: sql<string>`${db.userId}::text`.as(threadRead.userId.name),
-                agentId: inboxItem.agentId,
-                threadKind: sql<ThreadKind>`${THREAD_KIND.MANAGER_CHAT}::text`.as(
-                  threadRead.threadKind.name,
-                ),
-                threadId: threadId.as(threadRead.threadId.name),
-                readThrough: (unread ? through : askedAt).as(threadRead.readThrough.name),
-                markedUnread: sql<boolean>`${unread}::boolean`.as(threadRead.markedUnread.name),
-                doneThrough: (mark === ASK_MARK.SETTLED
-                  ? askedAt
-                  : sql<Date>`null::timestamptz`
-                ).as(threadRead.doneThrough.name),
-              },
-              asks,
-            )
-            .innerJoin(
-              inboxMessage,
-              and(
-                eq(chatColumns.agentId, inboxItem.agentId),
-                eq(chatColumns.id, inboxItem.key),
-                eq(inboxMessage.itemId, inboxItem.id),
+  return Database.use((store) =>
+    store
+      .insert(threadRead)
+      .select(
+        db
+          .selectInboxItems(
+            {
+              userId: sql<string>`${db.userId}::text`.as(threadRead.userId.name),
+              agentId: inboxItem.agentId,
+              threadKind: sql<ThreadKind>`${THREAD_KIND.MANAGER_CHAT}::text`.as(
+                threadRead.threadKind.name,
               ),
-            )
-            .groupBy(inboxItem.agentId, threadId),
-        )
-        .onConflictDoUpdate({
-          target: THREAD_KEY,
-          set: moves,
-          setWhere: sql`(${threadRead.readThrough}, ${threadRead.markedUnread}, ${threadRead.doneThrough}) is distinct from (${moves.readThrough}, ${moves.markedUnread}, ${moves.doneThrough})`,
-        })
-        .returning(TXID_RETURNING),
-    ),
-    txidOf,
+              threadId: threadId.as(threadRead.threadId.name),
+              readThrough: (unread ? through : askedAt).as(threadRead.readThrough.name),
+              markedUnread: sql<boolean>`${unread}::boolean`.as(threadRead.markedUnread.name),
+              doneThrough: (mark === ASK_MARK.SETTLED ? askedAt : sql<Date>`null::timestamptz`).as(
+                threadRead.doneThrough.name,
+              ),
+            },
+            asks,
+          )
+          .innerJoin(
+            inboxMessage,
+            and(
+              eq(chatColumns.agentId, inboxItem.agentId),
+              eq(chatColumns.id, inboxItem.key),
+              eq(inboxMessage.itemId, inboxItem.id),
+            ),
+          )
+          .groupBy(inboxItem.agentId, threadId),
+      )
+      .onConflictDoUpdate({
+        target: THREAD_KEY,
+        set: moves,
+        setWhere: sql`(${threadRead.readThrough}, ${threadRead.markedUnread}, ${threadRead.doneThrough}) is distinct from (${moves.readThrough}, ${moves.markedUnread}, ${moves.doneThrough})`,
+      })
+      .returning(TXID_RETURNING),
   );
 }
 

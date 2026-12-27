@@ -2894,8 +2894,9 @@ function markedOn(
   return Effect.flatMap(item, (marked) =>
     Option.isSome(marked)
       ? Effect.succeed(marked)
-      : Effect.map(markAsksInThreads(db, eq(inboxItem.id, itemId), mark, unreadThrough), (txid) =>
-          txid === undefined ? Option.none() : Option.some({ txid }),
+      : Effect.map(
+          markAsksInThreads(db, eq(inboxItem.id, itemId), mark, unreadThrough),
+          ([thread]) => Option.fromUndefinedOr(thread),
         ),
   );
 }
@@ -4052,7 +4053,7 @@ export function markInboxRead(
 export function markUnreadAsksRead(
   db: MemberDatabase,
   workspaceId: string | undefined,
-): InboxStoreEffect<string | undefined> {
+): InboxStoreEffect<ReadonlyArray<{ readonly txid: string }>> {
   return markAsksInThreads(
     db,
     and(

@@ -1115,8 +1115,9 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.equal((yield* itemOf(reader))[0], false);
         yield* markInboxAndThreadsRead(yield* memberDb(outsider), undefined);
         assert.equal((yield* itemOf(owner))[0], true);
-        yield* markInboxAndThreadsRead(yield* memberDb(owner), workspace);
-        assert.equal((yield* itemOf(owner))[0], false, "a thread they are not in");
+        const owned = yield* markInboxAndThreadsRead(yield* memberDb(owner), workspace);
+        assert.equal(owned.marked, 6, "each thread with an unread ask and no unread reply");
+        assert.equal((yield* itemOf(owner))[0], false);
 
         const itemMarks = yield* (yield* Database).select().from(inboxItemRead);
         assert.deepEqual(

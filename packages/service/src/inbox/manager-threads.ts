@@ -306,9 +306,9 @@ export function markInboxAndThreadsRead(
       ),
     );
 
-    const asksTxid = yield* markUnreadAsksRead(db, workspaceId);
-    const txid = items.txid ?? asksTxid ?? txids.findLast((id) => id !== undefined);
-    const marked = items.marked + threads.length;
+    const asked = yield* markUnreadAsksRead(db, workspaceId);
+    const txid = items.txid ?? asked[0]?.txid ?? txids.findLast((id) => id !== undefined);
+    const marked = items.marked + threads.length + asked.length;
 
     return txid === undefined ? { marked } : { marked, txid };
   });
