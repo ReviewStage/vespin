@@ -557,7 +557,8 @@
     "./agent-servers-model": "./src/agent-servers-model.js",
     "./integration-search": "./src/integration-search.js",
     "./read-failed": "./src/read-failed.js",
-    "./skill-mention": "./src/skill-mention.js"
+    "./skill-mention": "./src/skill-mention.js",
+    "./owner-wire": "./src/owner-wire.js"
   },
   "types": "./src/index.ts",
   "scripts": {

@@ -1,7 +1,7 @@
 import { RUN_EVENT, RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_UNFINISHED } from "@repo/wire";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Result, Schema } from "effect";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows } from "../core/rows.js";
@@ -63,6 +63,7 @@ export const RUNNER_REPLACED_DETAIL = "a newer launch replaced the runner the tu
 
 const agentRunningTurns = findRows({
   Request: Schema.Struct({ conversationId: Schema.String }),
+  decode: { userId: Schema.String },
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
@@ -72,6 +73,7 @@ const agentRunningTurns = findRows({
         .where(
           and(
             eq(turns.conversationId, conversationId),
+            isNotNull(turns.userId),
             eq(conversations.kind, CONVERSATION_KIND.AGENT),
             inArray(turns.status, [...TURN_UNFINISHED]),
           ),

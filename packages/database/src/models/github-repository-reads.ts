@@ -79,7 +79,7 @@ const findUnaskedAgentRepositories = findRows({
           and(
             eq(member.userId, userId),
             eq(agentTable.githubAccess, GITHUB_ACCESS.TOKEN),
-            ne(agentTable.userId, userId),
+            sql`${agentTable.userId} is distinct from ${userId}`,
             notExists(askedSince(userId, agentRepository.repository, since)),
           ),
         ),

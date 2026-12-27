@@ -9,7 +9,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { agentFollowerSync, agentSync, memberSync } from "@repo/database/sync/tables";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
-import { and, eq, exists, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { liveRowsStatement } from "../live-read-binding.js";
@@ -32,7 +32,7 @@ function ownerStatement(db: ScopedQueries, ordered: boolean, agentId: string, na
     AGENT_FOLLOWERS_READ.parts.owner,
     {
       ordered,
-      columns: { userId: agentTable.userId },
+      columns: { userId: sql<string>`${agentTable.userId}` },
       instants: { startedAt: agentTable.createdAt },
     },
     (selection) =>
@@ -63,7 +63,7 @@ function followersStatement(db: ScopedQueries, ordered: boolean, agentId: string
           and(
             eq(agentTable.id, agentId),
             isNull(agentTable.taskId),
-            ne(agentFollower.userId, agentTable.userId),
+            sql`${agentFollower.userId} is distinct from ${agentTable.userId}`,
             memberOfAgentWorkspace(agentFollower.userId),
             agentReadableBy(agentFollower.userId),
             narrowed,

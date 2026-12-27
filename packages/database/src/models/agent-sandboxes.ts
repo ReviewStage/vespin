@@ -394,6 +394,7 @@ const findRunningOfWorkspace = SqlSchema.findAll({
           and(
             eq(agentTable.organizationId, organizationId),
             isNotNull(conversations.runtimeSessionId),
+            isNotNull(agentTable.userId),
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
             isNull(agentSandboxTable.bootingSince),
             gt(agentSandboxTable.usedAt, usedSince),
@@ -611,6 +612,7 @@ const findIdle = SqlSchema.findAll({
         )
         .where(
           and(
+            isNotNull(agentTable.userId),
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
             notBootingSince(bootingBy),
             lte(agentSandboxTable.usedAt, usedBy),
@@ -661,6 +663,7 @@ const findPausedUnused = SqlSchema.findAll({
         )
         .where(
           and(
+            isNotNull(agentTable.userId),
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
             notBootingSince(unusedSince),
             isNull(agentSandboxTable.deletePendingSince),

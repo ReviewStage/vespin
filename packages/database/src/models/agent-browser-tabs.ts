@@ -5,7 +5,7 @@ import {
 import { BROWSER_SHOWN_MAX_CHARS } from "@repo/features/browser-acts";
 import { BROWSER_CURSOR_KIND, type BrowserCursorMove } from "@repo/features/browser-agent-actions";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
-import { and, asc, eq, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -128,7 +128,11 @@ const findReachedTabs = SqlSchema.findAll({
           agentUserId: agentTable.userId,
           agentGithubAccess: agentTable.githubAccess,
         },
-        and(agentOfPlace(place), tabId === undefined ? undefined : eq(agentBrowserTab.id, tabId)),
+        and(
+          agentOfPlace(place),
+          isNotNull(agentTable.userId),
+          tabId === undefined ? undefined : eq(agentBrowserTab.id, tabId),
+        ),
       )
       .innerJoin(agentBrowserTab, eq(agentBrowserTab.conversationId, agentTable.conversationId))
       .orderBy(asc(agentBrowserTab.createdAt), asc(agentBrowserTab.id)),
