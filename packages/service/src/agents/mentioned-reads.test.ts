@@ -62,6 +62,7 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
       const { workspace, task, words } = yield* numberedSection(dean);
 
       const reads = yield* readMentioned(stranger, words, {
+        senderWords: words,
         task,
         workspaceId: workspace,
         viewer: undefined,
@@ -81,6 +82,7 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
         const { workspace, task } = yield* agentTask(stranger);
 
         const reads = yield* readMentioned(stranger, words, {
+          senderWords: words,
           task,
           workspaceId: workspace,
           viewer: undefined,
@@ -122,6 +124,7 @@ it.layer(getTestDB())("a page a message names", (it) => {
       const words = `Read [@Seats](${link}), not [@Draft](${stale}).`;
 
       const reads = yield* readMentioned(dean, words, {
+        senderWords: words,
         task,
         workspaceId: workspace,
         viewer: undefined,
@@ -149,6 +152,7 @@ it.layer(getTestDB())("a message a message links", (it) => {
       const handedTo = (receiver: typeof shared) =>
         Effect.map(
           readMentioned(dean, words, {
+            senderWords: words,
             task: undefined,
             workspaceId: workspace,
             viewer: agentViewer(receiver),

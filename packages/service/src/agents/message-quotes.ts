@@ -26,6 +26,7 @@ import { eq } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type AgentViewer, answerableAgents, viewerDb } from "./answer-reach.js";
+import { workspaceAgent } from "./workspace-agents.js";
 
 type QuoteHolderPlace =
   | { readonly kind: typeof QUOTE_PLACE.CHAT; readonly agentId: string }
@@ -104,11 +105,9 @@ export const readMessageAs = Effect.fnUntraced(function* (
   { agentId, messageId }: LinkedMessageKey,
 ) {
   if (!isUuid(agentId)) return Option.none<MessageRead>();
-  const found = yield* readVisibleAgent(userId, agentId);
+  const found = yield* workspaceAgent(userId, workspaceId, agentId, undefined);
 
-  if (Option.isNone(found) || found.value.organizationId !== workspaceId) {
-    return Option.none<MessageRead>();
-  }
+  if (Option.isNone(found)) return Option.none<MessageRead>();
 
   const [source] = yield* answerableAgents(viewer, [found.value]);
 

@@ -230,6 +230,7 @@ import type { InboxSandboxDoor } from "./inbox-image.js";
 import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
+import { type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const NOW = 1_800_000_000_000;
@@ -3175,6 +3176,50 @@ test("message_agent forwards a message its sender can read, hands its receiver t
     expect(lastBody()).not.toContain(said);
     expect(await copyOf(passed.messageId, agentId, owner)).toEqual(Option.none());
   }
+});
+
+test("a linked message's words are handed over only where the sender's own words link it, never a Slack guest's", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentId = await idOfAgent(manager);
+  const chatId = "a1a1a1a1";
+
+  await database.run(
+    takeChatLine({ ...manager, id: agentId }, { member: owner, chatId, turnId: null }),
+  );
+
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const receiver = Option.getOrThrow(await database.run(readAgent(owner, agents.caller.id)));
+  const text = `See https://vespin.dev/acme/agent/${agentId}/message/${chatId}`;
+  const member = { kind: MESSAGE_SENDER.MEMBER, userId: owner } as const;
+
+  const handsWords = async (line: Pick<SteerLine, "sender" | "serverWords">) => {
+    await database.run(
+      Effect.gen(function* () {
+        const sessions = (yield* sessionsRouter)(owner);
+
+        yield* steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), owner, receiver, {
+          text,
+          clientKey: randomUUID(),
+          ...line,
+        });
+      }).pipe(
+        Effect.provide(Layer.mergeAll(agentSessions.services, UNREACHED, memorySandbox().layer)),
+      ),
+    );
+
+    const body = agentSessions.sent.at(-1)?.body ?? "";
+    expect(body).toContain(text);
+
+    return body.includes("Look over what changed today.");
+  };
+
+  expect([
+    await handsWords({ sender: member }),
+    await handsWords({ sender: member, serverWords: "What do you think?" }),
+    await handsWords({ sender: { kind: MESSAGE_SENDER.SLACK, name: "Hunter" }, serverWords: text }),
+  ]).toEqual([true, false, false]);
 });
 
 test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {

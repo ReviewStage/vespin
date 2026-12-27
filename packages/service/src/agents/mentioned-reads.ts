@@ -32,6 +32,7 @@ export interface MentionPlace {
   readonly task: Task | undefined;
   readonly workspaceId: string;
   readonly viewer: AgentViewer | undefined;
+  readonly senderWords: string;
 }
 
 const uuidOf = Schema.decodeUnknownOption(wireUuidSchema);
@@ -131,8 +132,8 @@ const readNumberedTasks = (userId: string, words: string) =>
     return found;
   });
 
-const readMessages = (userId: string, place: MentionPlace, words: string) =>
-  Effect.forEach(messageLinksIn(words, MENTIONED_BOUNDS.MESSAGES), (key) =>
+const readMessages = (userId: string, place: MentionPlace) =>
+  Effect.forEach(messageLinksIn(place.senderWords, MENTIONED_BOUNDS.MESSAGES), (key) =>
     Effect.map(
       readMessageAs({ userId, workspaceId: place.workspaceId, viewer: place.viewer }, key),
       (read): MentionedMessage => ({
@@ -151,7 +152,7 @@ export function readMentioned(
     const { task } = place;
     const tasks = yield* readNumberedTasks(userId, words);
     const named = mentionedIds(words, task, tasks);
-    const messages = yield* readMessages(userId, place, words);
+    const messages = yield* readMessages(userId, place);
 
     if (named.pages.length === 0 && named.agents.length === 0 && named.people.length === 0) {
       return { ...NO_MENTIONED_READS, tasks, messages };
