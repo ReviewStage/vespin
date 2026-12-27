@@ -52,6 +52,18 @@ tags: [settings]
 - waitForAnimationToEnd
 - tapOn: "Gemini"
 - waitForAnimationToEnd
+- assertVisible: "Sign in with Google"
+- takeScreenshot: settings-provider-gemini
+- tapOn: "Sign in with Google"
+- waitForAnimationToEnd
+- assertVisible: "Google AI plan"
+- takeScreenshot: settings-gemini-sign-in
+- tapOn:
+    id: "gemini-code-field"
+- inputText: "4/code"
+- tapOn: "Connect"
+- waitForAnimationToEnd
+- assertNotVisible: "Google AI plan"
 - tapOn: "Add API key"
 - waitForAnimationToEnd
 - assertVisible: "Gemini API key"

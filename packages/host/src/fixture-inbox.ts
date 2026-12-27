@@ -218,6 +218,7 @@ import {
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { GEMINI_PLAN_LOGIN } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
@@ -7121,6 +7122,14 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) =>
     pairingAnswer(code, { deviceId: "00000000-0000-4000-8000-0000000000a1" }),
   [ACT_KIND.HOSTS_PAIRING_DENY]: ({ code }) => pairingAnswer(code, { done: true as const }),
+  [ACT_KIND.GEMINI_PLAN_START]: () => ({
+    loginId: "gemini-login",
+    intervalSeconds: 3,
+    expiresAt: LANDED + 10 * MINUTE,
+    loginUrl: "https://accounts.google.com/",
+  }),
+  [ACT_KIND.GEMINI_PLAN_CODE]: () => ({ outcome: GEMINI_PLAN_LOGIN.CONNECTED }),
+  [ACT_KIND.GEMINI_PLAN_CANCEL]: () => ({ outcome: GEMINI_PLAN_LOGIN.CANCELED }),
   [ACT_KIND.INTEGRATIONS_RENAME]: ({ provider, connection, label }) => ({
     account: { provider, connection, label, status: INTEGRATION_STATUS.CONNECTED },
   }),
