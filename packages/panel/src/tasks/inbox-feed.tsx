@@ -111,7 +111,7 @@ import {
   threadWroteThrough,
   wroteThroughOf,
 } from "@repo/features/new-line-model";
-import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
+import { OLDER_READ } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -313,7 +313,7 @@ import {
   type SharedOpenFile,
 } from "./task-mentions.js";
 import { ThreadFromMessage } from "./thread-from-message.js";
-import { useMessagesOpenSpan } from "./thread-rows.js";
+import { olderStanding, useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
@@ -1999,15 +1999,17 @@ function ManagerThreadCard({
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
 
-  const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
-    entry.thread.agentId,
-    near,
-    near ? entry.thread.rootId : undefined,
-  );
+  const {
+    chat,
+    threadPage,
+    threadOnDevice,
+    pooledThread,
+    threadRead,
+    threadOlder,
+    threadOlderAsk,
+  } = useManagerChatReads(entry.thread.agentId, near, near ? entry.thread.rootId : undefined);
 
   const [earlierOpen, openEarlier] = useEarlierOpen(entry.key, false);
-  const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
-  const threadOlder = threadOnDevice ? pooledThread.older : heldThreadOlder;
 
   const read = useMemo(
     () => cardThreadOf(entry.thread, chat?.messages, threadPage),
@@ -2149,23 +2151,7 @@ function ManagerThreadCard({
     : threadRead.standing === HELD_STANDING.NEVER_FAILED;
 
   const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
-  const earlierBefore = threadPage?.gaps?.[0]?.above ?? threadPage?.before;
-
-  const earlierAsk =
-    earlierBefore === undefined
-      ? undefined
-      : { agentId: thread.agentId, root: thread.rootId, before: earlierBefore };
-
-  const earlierOlderFailed =
-    olderAskedHere(
-      {
-        pending: threadOlder.isPending,
-        threw: threadOlder.isError,
-        answer: threadOlder.data,
-        of: threadOlder.variables,
-      },
-      earlierAsk,
-    ) === OLDER_READ.FAILED;
+  const earlierOlderFailed = olderStanding(threadOlder, threadOlderAsk) === OLDER_READ.FAILED;
 
   const readEarlier = () => {
     if (!earlierOpen) {
@@ -2180,11 +2166,11 @@ function ManagerThreadCard({
       return;
     }
 
-    if (earlierAsk !== undefined) threadOlder.mutate(earlierAsk);
+    if (threadOlderAsk !== undefined) threadOlder.mutate(threadOlderAsk);
   };
 
   const earlierFolded =
-    earlierOpen && threadPage !== undefined && earlierBefore === undefined ? 0 : earlier;
+    earlierOpen && threadPage !== undefined && threadOlderAsk === undefined ? 0 : earlier;
 
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
     (message) => message.id,
