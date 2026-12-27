@@ -13,7 +13,6 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   CopyIcon,
-  HeldMessageAction,
   MoreButton,
   moreLabel,
   useConfirmDialog,
@@ -51,7 +50,7 @@ const ACTION_WORDS = {
 
 function BarItem({ item }: { item: MenuAction }): ReactNode {
   return (
-    <MessageAction label={item.label} tooltip onClick={item.onSelect}>
+    <MessageAction label={item.label} onClick={item.onSelect}>
       {item.icon}
     </MessageAction>
   );
@@ -267,9 +266,11 @@ export function useMessageActions({
         <BarItem key={key} item={item} />
       ))}
       {moreOffered ? (
-        <HeldMessageAction>
-          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
-        </HeldMessageAction>
+        <MessageAction
+          render={
+            <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
+          }
+        />
       ) : null}
     </>
   );
