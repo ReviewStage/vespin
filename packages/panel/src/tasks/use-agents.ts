@@ -1097,9 +1097,8 @@ export function useAgents(input: {
   const held = taskId !== undefined && started?.taskId === taskId ? seed : undefined;
   const collections = useTaskListCollections();
   const startedListed = useTaskListRow(collections.agents, started?.agent.id) !== undefined;
-  useEffect(() => {
-    if (startedListed) setStarted(undefined);
-  }, [startedListed]);
+
+  if (startedListed) setStarted(undefined);
   const places = useAgentPlaces(collections, taskId);
   const standing = useStanding<AgentPlace>(taskId, input.agentsFollowed ? places : undefined, held);
 
