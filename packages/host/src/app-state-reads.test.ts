@@ -6,8 +6,14 @@ import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
+import {
+  APP_SETTING_DEFAULTS,
+  NO_EXPERIMENTS,
+  PULL_REQUEST_OPEN,
+  type PullRequestOpen,
+} from "@repo/settings";
 import { expect } from "vitest";
-import type { AppState } from "./app-state.js";
+import type { AppState, AppStateSnapshot } from "./app-state.js";
 import {
   answerKeeper,
   inboxAttentionSelect,
@@ -16,6 +22,7 @@ import {
   openThreadAskIn,
   selectItemMarks,
   selectMessageSlice,
+  selectPullRequestsOnGitHub,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
@@ -318,4 +325,26 @@ it("a chat's slice has older messages past one page, and an unread chat's is emp
     [paged.items.length, paged.hasOlder, paged.before, paged.synced],
     [50, true, 2, true],
   );
+});
+
+it("pull requests open on GitHub only for a signed-in account that chose it", () => {
+  const signedIn = signedInWithAttention(false);
+
+  const choosing = (state: AppState, pullRequestOpen?: PullRequestOpen): AppStateSnapshot => ({
+    ...state,
+    window: { fullScreen: false },
+    settings: {
+      stored: { ...APP_SETTING_DEFAULTS, ...(pullRequestOpen && { pullRequestOpen }) },
+      experiments: NO_EXPERIMENTS,
+      accountRead: true,
+    },
+  });
+
+  expect({
+    chosen: selectPullRequestsOnGitHub(choosing(signedIn, PULL_REQUEST_OPEN.GITHUB)),
+    untouched: selectPullRequestsOnGitHub(choosing(signedIn)),
+    signedOut: selectPullRequestsOnGitHub(
+      choosing({ ...initialAppState(TEST_RUN, true, []), version: 1 }, PULL_REQUEST_OPEN.GITHUB),
+    ),
+  }).toEqual({ chosen: true, untouched: false, signedOut: false });
 });

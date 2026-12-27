@@ -1,11 +1,15 @@
 import {
+  CONFIG_VARIABLE_WORDS,
   SECRET_VARIABLE_WORDS,
   setByVespinNote,
+  VARIABLE_KIND,
   VARIABLE_WORDS,
+  type VariableKind,
   variableChanger,
   variableChangeWord,
   variableCreatedAt,
   variableDeleteTitle,
+  variableSealTitle,
 } from "@repo/features/cloud-environment-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TIME_LOOK } from "@repo/features/time-look";
@@ -127,14 +131,14 @@ const WORDS = {
   ADD_ANOTHER: "Add another",
   IMPORT: "Import .env",
   OR_PASTE: "or paste into Name",
-  SEARCH: "Search variables",
+  SEARCH: VARIABLE_WORDS.SEARCH,
   UPDATED_BY: "Updated by",
   VIEW_OPTIONS: "View options",
   ORDER_BY: "Order by",
   NONE: VARIABLE_WORDS.NONE,
-  NO_MATCH: "No variables match",
-  KIND: "Type",
-  MAKE_SECRET: "Make secret",
+  NO_MATCH: VARIABLE_WORDS.NO_MATCH,
+  KIND: VARIABLE_WORDS.KIND,
+  MAKE_SECRET: VARIABLE_WORDS.MAKE_SECRET,
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
   MASKED: "••••••••",
@@ -153,9 +157,8 @@ export interface VariablesWords {
 const WORKSPACE_VARIABLES_WORDS: VariablesWords = {
   saved: "Saved. Agents pick it up from their next message.",
   secretDetail: SECRET_VARIABLE_WORDS.DETAIL,
-  configDetail: "Its value stays visible to everyone in the workspace.",
-  sealBody:
-    "Its value will be hidden from everyone in the workspace, for good. Agents still get it.",
+  configDetail: CONFIG_VARIABLE_WORDS.DETAIL,
+  sealBody: SECRET_VARIABLE_WORDS.SEAL_BODY,
 };
 
 interface VariablesSaveRequest {
@@ -182,14 +185,10 @@ function showSaved(words: string): void {
   });
 }
 
-const KIND = { SECRET: "secret", CONFIG: "config" } as const;
-
-type Kind = (typeof KIND)[keyof typeof KIND];
-
 const KIND_SHOWN = {
-  [KIND.SECRET]: { label: SECRET_VARIABLE_WORDS.LABEL, detail: "secretDetail" },
-  [KIND.CONFIG]: { label: "Config", detail: "configDetail" },
-} as const satisfies Record<Kind, { label: string; detail: keyof VariablesWords }>;
+  [VARIABLE_KIND.SECRET]: { label: SECRET_VARIABLE_WORDS.LABEL, detail: "secretDetail" },
+  [VARIABLE_KIND.CONFIG]: { label: CONFIG_VARIABLE_WORDS.LABEL, detail: "configDetail" },
+} as const satisfies Record<VariableKind, { label: string; detail: keyof VariablesWords }>;
 
 const ORDER = { NAME: "name", UPDATED: "updated", CREATED: "created" } as const;
 
@@ -393,7 +392,7 @@ function VariableRow({
   });
 
   const copyName: MenuAction = {
-    label: "Copy name",
+    label: VARIABLE_WORDS.COPY_NAME,
     icon: <CopyIcon />,
     onSelect: () => void copyThroughShell(name),
   };
@@ -403,7 +402,11 @@ function VariableRow({
       ? [copyName]
       : [
           copyName,
-          { label: "Copy value", icon: <CopyIcon />, onSelect: () => void copyThroughShell(value) },
+          {
+            label: VARIABLE_WORDS.COPY_VALUE,
+            icon: <CopyIcon />,
+            onSelect: () => void copyThroughShell(value),
+          },
         ];
 
   const editing: MenuAction = { label: "Edit", icon: <PencilIcon />, onSelect: edit.ask };
@@ -474,7 +477,7 @@ function VariableRow({
             open
             confirm={seal}
             question={{
-              title: `Make ${name} secret?`,
+              title: variableSealTitle(name),
               body: writes.words.sealBody,
               verb: WORDS.MAKE_SECRET,
               running: "Saving",
@@ -623,9 +626,9 @@ function useAddDialog(
   onWritten: (names: readonly string[]) => void,
 ) {
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => [blankDraft()]);
-  const [kind, setKind] = useState<Kind>(KIND.SECRET);
+  const [kind, setKind] = useState<VariableKind>(VARIABLE_KIND.SECRET);
   const firstName = useRef<HTMLInputElement | null>(null);
-  const secret = kind === KIND.SECRET;
+  const secret = kind === VARIABLE_KIND.SECRET;
   const typedNames = drafts.map((draft) => draft.name.trim());
   const filled = drafts.filter((draft) => draft.name.trim() !== "");
 
@@ -706,7 +709,7 @@ function useAddDialog(
 
   const reset = () => {
     setDrafts([blankDraft()]);
-    setKind(KIND.SECRET);
+    setKind(VARIABLE_KIND.SECRET);
   };
 
   const count = filled.length;
@@ -752,13 +755,13 @@ function useAddDialog(
       <Stack>
         <Stack gap={GAP.TIGHT}>
           <div>
-            <ChoiceBar<Kind>
+            <ChoiceBar<VariableKind>
               label={WORDS.KIND}
               look={CHOICE_BAR_LOOK.SEGMENTED}
               value={kind}
               disabled={form.settling}
               onChange={setKind}
-              items={Object.values(KIND).map((each) => ({
+              items={Object.values(VARIABLE_KIND).map((each) => ({
                 value: each,
                 label: KIND_SHOWN[each].label,
               }))}

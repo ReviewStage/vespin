@@ -67,6 +67,13 @@ import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
 import { AGENT_PAGES_READ } from "@repo/features/task-pages-live";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, type WireBoundaryInput } from "@repo/wire";
+import {
+  CANONICAL_TOOL,
+  type CanonicalPartField,
+  type StoredToolPart,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -595,6 +602,57 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       };
 
       assert.deepEqual(yield* senders(), [{ sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" }]);
+    }),
+  );
+
+  it.effect("a call whose output is cut leaves its canonical output out too", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Build log" });
+
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Build log\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        }),
+      );
+
+      const input = { command: "pnpm build" };
+      const output = "built one more file\n".repeat(1_000);
+      const canonical = { tool: CANONICAL_TOOL.BASH, input, traits: { name: "Bash" } };
+      const { OUTPUT_AVAILABLE: state } = TOOL_PART_STATE;
+      const call = { type: toolPartType("Bash"), toolCallId: "call-1", state, input };
+
+      const stored: StoredToolPart & CanonicalPartField = {
+        ...call,
+        output,
+        canonical: { ...canonical, output: { stdout: output } },
+      };
+
+      yield* (yield* Database).insert(messages).values({
+        userId: owner,
+        conversationId: agent.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [stored],
+        placedAt: new Date(0),
+      });
+
+      const { body } = yield* askTranscript({ bearer: owner, agentId: agent.id });
+      const answer = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body);
+
+      const parts = Schema.decodeUnknownSync(
+        Schema.Array(Schema.Struct({ part: Schema.Unknown, cutField: Schema.String })),
+      )(answer.queries.windowParts?.rows);
+
+      assert.deepEqual(parts, [{ part: { ...call, canonical }, cutField: "output" }]);
     }),
   );
 

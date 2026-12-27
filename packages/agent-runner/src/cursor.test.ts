@@ -32,7 +32,12 @@ import {
   sentToCursor,
 } from "./testing/fake-cursor.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { type Answer, makeFakeService } from "./testing/fake-service.js";
+import {
+  type Answer,
+  canonicalToolsOf,
+  makeFakeService,
+  nativeEvents,
+} from "./testing/fake-service.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -305,8 +310,12 @@ it.effect.each([
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(sentToCursor(cursor), sent);
       assert.deepEqual(
-        service.applied,
+        nativeEvents(service.applied),
         posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["read_file running", "read_file answered"] : [],
       );
     }),
 );

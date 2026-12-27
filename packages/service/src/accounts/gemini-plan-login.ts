@@ -51,13 +51,14 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
+import { type CredentialFolder, withCredentialFolder } from "../agents/credential-folder.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import {
-  AGY_BOX_ENV,
-  AGY_FILES,
   AGY_HOME,
   AGY_INSTALLED,
+  agyBoxEnv,
+  agyFilesIn,
   planBoxClaimed,
   planBoxDeleted,
   planBoxDeletedLater,
@@ -155,8 +156,10 @@ function sandboxNameOf(loginId: string): string {
   return `${SANDBOX_NAME}${createHash("sha256").update(loginId).digest("hex").slice(0, 32)}`;
 }
 
-function readFilesScript(): string {
-  return [AGY_FILES.TOKEN, AGY_FILES.AUTH_STATE]
+function readFilesScript(folder: CredentialFolder): string {
+  const { token, authState } = agyFilesIn(folder);
+
+  return [token, authState]
     .map(
       (file) =>
         `if [ -s ${shellQuoted(file)} ] && [ "$(stat -c %s ${shellQuoted(file)})" -le ${MAX_FILE_BYTES} ]; then base64 -w0 ${shellQuoted(file)}; fi; echo`,
@@ -198,9 +201,19 @@ const agyExitLogged = (exit: Option.Option<CommandExit>) =>
     },
   );
 
-const asRoot = (sandboxName: string, step: LoginStep, script: string) =>
+const asRoot = (
+  sandboxName: string,
+  step: LoginStep,
+  scriptIn: (folder: CredentialFolder) => string,
+) =>
   Effect.flatMap(Sandbox, (api) =>
-    api.run(sandboxName, { command: "sudo", args: ["-n", "sh", "-c", script] }),
+    api.run(
+      sandboxName,
+      withCredentialFolder(api, (folder) => ({
+        command: "sudo",
+        args: ["-n", "sh", "-c", scriptIn(folder)],
+      })),
+    ),
   ).pipe(
     Effect.flatMap((ran) =>
       ran.exitCode === 0
@@ -210,7 +223,7 @@ const asRoot = (sandboxName: string, step: LoginStep, script: string) =>
   );
 
 const outputRead = (sandboxName: string) =>
-  asRoot(sandboxName, LOGIN_STEP.OUTPUT_READ, `cat ${shellQuoted(LOGIN_OUTPUT)}`);
+  asRoot(sandboxName, LOGIN_STEP.OUTPUT_READ, () => `cat ${shellQuoted(LOGIN_OUTPUT)}`);
 
 const addressIn = (printed: Option.Option<string>) =>
   Option.flatMap(printed, (text) => Option.fromNullishOr(SIGN_IN_ADDRESS.exec(text)?.[0]));
@@ -254,14 +267,17 @@ const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentB
     );
 
     const commandId = yield* api
-      .start(name, {
-        user: AGENT_USER,
-        command: "sh",
-        args: ["-c", loginScript()],
-        cwd: AGY_HOME,
-        env: AGY_BOX_ENV,
-        stdin: true,
-      })
+      .start(
+        name,
+        withCredentialFolder(api, (folder) => ({
+          user: AGENT_USER,
+          command: "sh",
+          args: ["-c", loginScript()],
+          cwd: AGY_HOME,
+          env: agyBoxEnv(folder),
+          stdin: true,
+        })),
+      )
       .pipe(Effect.tapError(() => planBoxDeleted(name)));
 
     return { name, commandId };
@@ -574,7 +590,7 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       : answerIn(row, GEMINI_PLAN_LOGIN.AWAITING_CODE, { loginUrl: address.value });
   }
 
-  const printed = yield* asRoot(row.sandboxName, LOGIN_STEP.FILES_READ, readFilesScript()).pipe(
+  const printed = yield* asRoot(row.sandboxName, LOGIN_STEP.FILES_READ, readFilesScript).pipe(
     Effect.tapError(loginFailureLogged("files read")),
     Effect.option,
   );
@@ -596,7 +612,7 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (Option.isSome(printed) && Option.isSome(exit) && exit.value === 0) {
-    yield* Effect.logError(`agy wrote no login file at ${AGY_FILES.TOKEN}`);
+    yield* Effect.logError("agy wrote no login file");
 
     return yield* refused;
   }

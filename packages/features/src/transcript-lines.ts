@@ -31,6 +31,8 @@ import {
   REVIEW_STATE,
   type ReviewState,
 } from "./agent-wire.js";
+import { MEDIA_EXTENSION } from "./conversation-picture-wire.js";
+import type { DescriptionCommentThread } from "./description-comment-wire.js";
 import {
   GITHUB_PAGE,
   gitHubPageLink,
@@ -174,7 +176,7 @@ export function commentLineOf(message: AgentTranscriptMessage): CommentLineMetad
 }
 
 export interface MediaCommentReplyLine {
-  readonly line: CommentLineMetadata;
+  readonly line: CommentLineMetadata & { readonly media_id: string };
   readonly words: string;
 }
 
@@ -548,6 +550,22 @@ export function commentLineSubject(line: CommentLineMetadata): string {
   if (line.page_title !== undefined) return line.page_title;
 
   return line.media_id === undefined ? DESCRIPTION_WORDS : PICTURE_WORDS;
+}
+
+const MEDIA_FILE_ENDING = new RegExp(
+  `\\.(?:${[
+    ...Object.values(MEDIA_EXTENSION),
+    ...Object.keys(MEDIA_EXTENSION).map((type) => type.slice(type.indexOf("/") + 1)),
+  ].join("|")})$`,
+  "iu",
+);
+
+export function commentedMediaName(
+  thread: Pick<DescriptionCommentThread, "quote">,
+): string | undefined {
+  const name = thread.quote.replace(MEDIA_FILE_ENDING, "").trim();
+
+  return name === "" ? undefined : name;
 }
 
 export const SLACK_LINE_LEAD = {

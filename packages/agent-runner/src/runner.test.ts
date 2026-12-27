@@ -43,7 +43,13 @@ import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
-import { ANSWER, type Answer, makeFakeService } from "./testing/fake-service.js";
+import {
+  ANSWER,
+  type Answer,
+  canonicalToolsOf,
+  makeFakeService,
+  nativeEvents,
+} from "./testing/fake-service.js";
 import {
   ASKED_COMMAND,
   ASKED_STOPPED_TURN,
@@ -201,8 +207,12 @@ it.effect.each([RECORDED_LAUNCH.FRESH, RECORDED_LAUNCH.RESUMED])(
 
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(
-        service.applied,
+        nativeEvents(service.applied),
         messages.map((message, index) => ({ sequence: FIRST_SEQUENCE + index, message })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
       );
       assert.equal(cli.options?.resume, recorded === RECORDED_LAUNCH.RESUMED ? resume : undefined);
     }),

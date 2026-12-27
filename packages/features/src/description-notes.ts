@@ -165,6 +165,9 @@ interface Span {
 }
 
 function spansOf(text: string, find: string): readonly Span[] {
+  const words = find.split(/\s+/u).filter((word) => word.length > 0);
+
+  if (words.length === 0) return [];
   const exact: Span[] = [];
 
   for (let at = text.indexOf(find); at !== -1; at = text.indexOf(find, at + find.length)) {
@@ -172,9 +175,6 @@ function spansOf(text: string, find: string): readonly Span[] {
   }
 
   if (exact.length > 0) return exact;
-  const words = find.split(/\s+/u).filter((word) => word.length > 0);
-
-  if (words.length === 0) return [];
   const pattern = new RegExp(words.map(escapePattern).join("\\s+"), "gu");
 
   return [...text.matchAll(pattern)].map((match) => ({

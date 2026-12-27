@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
-import { act, createElement } from "react";
+import { act, createElement, memo } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
 import {
   askPageComment,
+  askPictureComment,
   settlePageComment,
   useAnsweredAsk,
+  useOpenOnPictureAsk,
   usePageCommentAsk,
 } from "./page-section-ask.js";
 
@@ -42,4 +44,22 @@ test("An ask waits until its view is ready, is answered once, and is not answere
   act(() => askPageComment("page-1", "thread-1"));
   expect(answered).toEqual(["thread-1", "thread-1"]);
   act(() => second.unmount());
+});
+
+test("A picture read after its memoized view first drew opens from the view's newest pictures", () => {
+  const opened: number[] = [];
+
+  const View = memo(function View({ ids }: { ids: readonly string[] }) {
+    useOpenOnPictureAsk(ids, (id) => opened.push(ids.indexOf(id)));
+
+    return null;
+  });
+
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(View, { ids: [] })));
+  act(() => root.render(createElement(View, { ids: ["picture-1"] })));
+  act(() => askPictureComment("picture-1", "thread-1"));
+
+  expect(opened).toEqual([0]);
+  act(() => root.unmount());
 });

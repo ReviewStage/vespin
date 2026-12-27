@@ -6,7 +6,14 @@ import {
 import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { Sandbox, type SandboxRunning, type SandboxService, UP_STATUSES } from "@repo/sandbox";
+import {
+  type CommandAsk,
+  type CommandRun,
+  Sandbox,
+  type SandboxRunning,
+  type SandboxService,
+  UP_STATUSES,
+} from "@repo/sandbox";
 import { sameRepository } from "@repo/wire";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { agentMember } from "../github/workspace-repository.js";
@@ -14,6 +21,7 @@ import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
 import { boxCredentials } from "./box-git-env.js";
+import { ranReadyingFolder } from "./credential-folder.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
@@ -21,7 +29,7 @@ import {
   COPY_STATE,
   type CopyPace,
   copiesCleared,
-  copiesStarted,
+  copiesStartedOn,
   copyCredentialsWritten,
   copyPaced,
   copyPaceFrom,
@@ -142,23 +150,22 @@ export const runningSandbox = (sessionId: string) =>
     };
   });
 
-const heldIn = (api: SandboxService, place: SandboxRunning, checkoutFolder: string) =>
-  Effect.gen(function* () {
-    const ran = yield* api.run(place, {
-      command: "bash",
-      args: ["-c", HELD_SCRIPT, "held", checkoutFolder],
-    });
+const heldAsk = (checkoutFolder: string): CommandAsk => ({
+  command: "bash",
+  args: ["-c", HELD_SCRIPT, "held", checkoutFolder],
+});
 
-    const prefix = `${SANDBOX_PATH.WORKSPACE}/`;
-    const lines = ran.stdout.split("\n");
+function heldOf({ stdout }: CommandRun) {
+  const prefix = `${SANDBOX_PATH.WORKSPACE}/`;
+  const lines = stdout.split("\n");
 
-    return {
-      folders: new Set(
-        lines.flatMap((line) => (line.startsWith(prefix) ? [line.slice(prefix.length)] : [])),
-      ),
-      checkoutAwaited: lines.includes(CHECKOUT_AWAITED),
-    };
-  });
+  return {
+    folders: new Set(
+      lines.flatMap((line) => (line.startsWith(prefix) ? [line.slice(prefix.length)] : [])),
+    ),
+    checkoutAwaited: lines.includes(CHECKOUT_AWAITED),
+  };
+}
 
 const extrasMissing = (
   userId: string,
@@ -192,7 +199,7 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
 
     if (Option.isNone(agent) || opened === undefined) return;
     const checkoutFolder = ownFolderOf(agent.value);
-    const held = yield* heldIn(opened.api, opened.place, checkoutFolder);
+    const held = heldOf(yield* opened.api.run(opened.place, heldAsk(checkoutFolder)));
     const extras = yield* extrasMissing(userId, agent.value, held);
 
     yield* copiesFailedMarked(
@@ -269,15 +276,16 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
 
   const checkoutFolder = ownFolderOf(agent.value);
 
-  const [wanted, held, repositories] = yield* Effect.all(
+  const [wanted, { ran, readied }, repositories] = yield* Effect.all(
     [
       connectedRepositories({ workspaceId, userId }),
-      heldIn(api, place, checkoutFolder),
+      ranReadyingFolder(api, place, heldAsk(checkoutFolder)),
       readAgentRepositories(userId, agentId),
     ],
     { concurrency: "unbounded" },
   );
 
+  const held = heldOf(ran);
   const checkout = hasRepository(agent.value) ? agent.value : undefined;
   const inPlace = wanted.find((each) => folderPathOf(each.fullName) === checkoutFolder);
 
@@ -380,7 +388,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
 
-  yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
+  yield* copiesStartedOn(readied, api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
     Effect.onError(() =>
       Effect.andThen(
         copyCredentialsWritten(opened.api, opened.place, run, []).pipe(

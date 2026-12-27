@@ -165,7 +165,7 @@ export interface AgentListFilter
   readonly offset: number;
 }
 
-const RETIRED_LIST_KEYS = [
+export const RETIRED_LIST_KEYS = [
   { key: "thisTask", refusal: AGENT_LIST_FILTER_REFUSAL.THIS_TASK_KEY },
   { key: "mine", refusal: AGENT_LIST_FILTER_REFUSAL.MINE_KEY },
 ] as const;

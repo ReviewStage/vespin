@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type CarriedOrigin,
@@ -10,7 +9,6 @@ import {
   type TurnCause,
   type TurnLine,
 } from "@repo/database/models/from-message";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { latestTurnOf, openTurnIdsOf, turnPeopleOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
@@ -22,7 +20,6 @@ import {
 import { turnAsker } from "@repo/database/models/turn-asker";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect, Option, Result } from "effect";
 import { runningTurnOf } from "./manager-chat-row.js";
 
@@ -251,84 +248,6 @@ export function causeOfCall(
     }
 
     return Result.succeed(yield* managerCause(caller, cause));
-  });
-}
-
-const threadMemberLine = (manager: Agent, threadTs: string): CauseEffect<Option.Option<TurnLine>> =>
-  Effect.gen(function* () {
-    const parent = yield* readManagerChatMessage(
-      yield* memberDb(manager.userId),
-      manager.id,
-      threadTs,
-    );
-
-    if (Option.isNone(parent)) return Option.none();
-
-    if (parent.value.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
-      return Option.some({ chatId: parent.value.id, requesterUserId: parent.value.authorUserId });
-    }
-
-    if (parent.value.threadRoot === null) return Option.none();
-
-    const root = yield* readManagerChatMessage(
-      yield* memberDb(manager.userId),
-      manager.id,
-      parent.value.threadRoot,
-    );
-
-    if (Option.isSome(root) && root.value.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
-      return Option.some({ chatId: root.value.id, requesterUserId: root.value.authorUserId });
-    }
-
-    return Option.none();
-  });
-
-const soleSaidInThread = (
-  manager: Agent,
-  threadTs: string,
-): CauseEffect<Option.Option<CauseOrigin>> =>
-  Effect.gen(function* () {
-    const cause = yield* turnCauseOf(manager, undefined);
-
-    if (cause.kind !== TURN_CAUSE.LINE && cause.kind !== TURN_CAUSE.CARRIED) return Option.none();
-
-    const [only, ...others] = (yield* saidOrigins(manager, cause)).filter(
-      ({ said }) => said?.managerId === manager.id,
-    );
-
-    if (only?.said == null || others.length > 0) return Option.none();
-    const db = yield* memberDb(manager.userId);
-    const said = yield* readManagerChatMessage(db, manager.id, only.said.chatId);
-    const parent = yield* readManagerChatMessage(db, manager.id, threadTs);
-
-    if (Option.isNone(said) || Option.isNone(parent)) return Option.none();
-
-    const sameThread =
-      (said.value.threadRoot ?? said.value.id) === (parent.value.threadRoot ?? parent.value.id);
-
-    return sameThread ? Option.some(only) : Option.none();
-  });
-
-export function causeOfChatAsk(
-  manager: Agent,
-  ask: { readonly threadTs: string | undefined; readonly fromMessage: string | undefined },
-): CauseEffect<Result.Result<WorkCause, string>> {
-  if (ask.fromMessage !== undefined) return causeOfCall(manager, ask.fromMessage);
-
-  if (ask.threadTs === undefined) return causeOfCall(manager, undefined);
-  const { threadTs } = ask;
-
-  return Effect.gen(function* () {
-    const said = yield* soleSaidInThread(manager, threadTs);
-
-    if (Option.isSome(said)) return Result.succeed({ origins: [said.value] });
-
-    const line = yield* threadMemberLine(manager, threadTs);
-
-    if (Option.isNone(line)) return Result.succeed(NO_CAUSE);
-    const origins = yield* lineOrigin(manager, line.value, ORIGIN_LINK_HOW.INFERRED);
-
-    return Result.succeed({ origins });
   });
 }
 

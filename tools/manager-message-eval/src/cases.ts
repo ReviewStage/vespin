@@ -115,9 +115,11 @@ interface SendExtra {
 }
 
 export function send(text: string, intent: ManagerChatIntent, extra: SendExtra = {}): ToolCall {
+  const to = intent === MANAGER_CHAT_INTENT.QUIET ? undefined : { to: MEMBER_MENTION };
+
   return {
     name: AGENT_TOOL.SEND_TO_USER,
-    input: { text, thread_ts: NEW_THREAD, intent, ...extra },
+    input: { text, thread_ts: NEW_THREAD, intent, ...to, ...extra },
   };
 }
 
@@ -134,6 +136,7 @@ const OPEN_ASK_HISTORY: readonly Anthropic.MessageParam[] = [
           text: "Which pricing table layout should ship?",
           thread_ts: NEW_THREAD,
           intent: MANAGER_CHAT_INTENT.ASK,
+          to: MEMBER_MENTION,
           ask: {
             type: ASK_KIND.DECIDE,
             options: [
@@ -937,6 +940,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
               text: "On it: an agent is indexing product titles; I'll measure search again once it lands.",
               thread_ts: NEW_THREAD,
               intent: MANAGER_CHAT_INTENT.ANSWER,
+              to: MEMBER_MENTION,
             },
           },
         ],

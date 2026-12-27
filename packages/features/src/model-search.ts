@@ -1,4 +1,4 @@
-import { CATALOG_ID_SEPARATOR, modelLabel } from "./model-label.js";
+import { CATALOG_ID_SEPARATOR, modelLabel, providerOf } from "./model-label.js";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -217,31 +217,20 @@ export function speedOffer(
 
 const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
 
-export function fastRestingNote(
-  baseId: string,
-  offered: OfferedModel | undefined,
-  models: readonly CatalogModel[],
-): string | undefined {
-  if (offered?.fast !== undefined) return undefined;
-
-  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
-
-  return `No fast version of ${modelLabel(baseId, models)}`;
+export function fastRestingNote(offered: OfferedModel | undefined): string | undefined {
+  return offered?.fast === undefined && offered?.model.fastNotEnabled === true
+    ? FAST_NOT_ENABLED_NOTE
+    : undefined;
 }
 
 type SpeedRead = SpeedOffer | { readonly resting: string };
 
 export function speedRead(models: readonly CatalogModel[], modelId: string): SpeedRead | undefined {
-  if (models.length === 0) return undefined;
   const offer = speedOffer(models, modelId);
 
   if (offer !== undefined) return offer;
 
-  const resting = fastRestingNote(
-    readModelChoice(models, modelId).base,
-    offeredModelOf(models, modelId),
-    models,
-  );
+  const resting = fastRestingNote(offeredModelOf(models, modelId));
 
   return resting === undefined ? undefined : { resting };
 }
@@ -268,6 +257,23 @@ export function unsearchedModels(
     ...cursor.map((model) => model.id),
     ...(chosen === undefined ? [] : [chosen]),
   ]);
+}
+
+export interface UnlistedModel {
+  readonly id: string;
+  readonly label: string;
+  readonly provider: ModelProvider | undefined;
+}
+
+export function unlistedModel(
+  models: readonly CatalogModel[],
+  saved: string,
+): UnlistedModel | undefined {
+  const { base } = readModelChoice(models, saved);
+
+  return offeredModels(models).some(({ model }) => model.id === base)
+    ? undefined
+    : { id: base, label: modelLabel(base, models), provider: providerOf(base) };
 }
 
 export function modelSearchRows(

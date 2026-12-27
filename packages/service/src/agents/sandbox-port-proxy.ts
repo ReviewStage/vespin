@@ -14,6 +14,7 @@ import { Context, Data, Duration, Effect, Option, Redacted, Schema, type Scope }
 import { WebSocket } from "ws";
 import { authSecrets } from "../auth/auth-deployment.js";
 import { SANDBOX_BROWSER } from "./browser/sandbox-browser.js";
+import { type CredentialFolder, ranWithCredentialFolder } from "./credential-folder.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const SANDBOX_SERVICE_PORT = {
@@ -159,11 +160,12 @@ const START_SCRIPT = [
   'mkdir -p "$dir" && chmod 700 "$dir"',
   'exec 9>"$dir/start.lock"',
   "flock -w 30 9 || exit",
-  'bearer="$HOME/$5"',
+  'if [ -n "$6" ]; then bearer="$6/$(id -un)/$5"; else bearer="$HOME/$5"; fi',
+  '(umask 077 && mkdir -p "$(dirname "$bearer")")',
   'script="$dir/port-proxy-$hash.cjs"',
   'pid=$(cat "$dir/pid" 2>/dev/null)',
   `cmdline=$(tr '\\0' '\\n' <"/proc/$pid/cmdline" 2>/dev/null)`,
-  `if ! printf '%s\\n' "$cmdline" | grep -qxF "$script"; then`,
+  `if ! printf '%s\\n' "$cmdline" | grep -qxF "$script" || ! printf '%s\\n' "$cmdline" | grep -qxF "$bearer"; then`,
   `  if printf '%s\\n' "$cmdline" | grep -q '/port-proxy-[0-9a-f]*\\.cjs$' && kill "$pid" 2>/dev/null; then`,
   "    tries=0",
   '    while kill -0 "$pid" 2>/dev/null && [ "$tries" -le 20 ]; do tries=$((tries + 1)); sleep 0.1; done',
@@ -208,7 +210,7 @@ export type PortRouteLock = <A, E>(
   rotation: Effect.Effect<A, E>,
 ) => Effect.Effect<A, E | PortProxyRefused>;
 
-function startPortProxy(): CommandAsk {
+function startPortProxy(folder: CredentialFolder): CommandAsk {
   return {
     command: "bash",
     args: [
@@ -220,6 +222,7 @@ function startPortProxy(): CommandAsk {
       String(PORT_PROXY.PORT),
       PORT_PROXY.STATE_DIRECTORY,
       PORT_PROXY.BEARER_FILE,
+      folder.homes,
     ],
   };
 }
@@ -430,7 +433,7 @@ export function openPortProxy(
       return yield* new PortProxyRefused({ detail: "the service holds no key for its bearer" });
     }
 
-    const bearerFile = bearerFileOf(yield* api.run(running, startPortProxy()));
+    const bearerFile = bearerFileOf(yield* ranWithCredentialFolder(api, running, startPortProxy));
 
     if (bearerFile === undefined) {
       return yield* new PortProxyRefused({ detail: "the proxy did not start" });

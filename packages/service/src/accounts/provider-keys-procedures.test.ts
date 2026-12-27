@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
@@ -48,6 +48,7 @@ import {
   Option,
   Redacted,
   Result,
+  Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -60,6 +61,7 @@ import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CODEX_DEVICE_OAUTH } from "./chatgpt-credentials.js";
 import { CHATGPT_USAGE_URL } from "./chatgpt-usage.js";
+import { CLAUDE_OAUTH } from "./claude-login.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -158,6 +160,7 @@ const openAccounts = (
     cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
+    claudeLogin?: () => Response;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -185,9 +188,11 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === CLAUDE_USAGE_URL
             ? (options.claudeUsage?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
-              ? options.cursor.clone()
-              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : request.url === CLAUDE_OAUTH.TOKEN_URL && options.claudeLogin !== undefined
+              ? options.claudeLogin()
+              : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
+                ? options.cursor.clone()
+                : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -428,6 +433,34 @@ function keysOf(answered: Answer): ProviderKeysAnswer {
   if (Result.isFailure(read)) return assert.fail(`not the wire's: ${read.failure.refusal}`);
 
   return read.success;
+}
+
+const CLAUDE_LOGIN_PATH = {
+  START: "/api/account/claude/login",
+  FINISH: "/api/account/claude/login/finish",
+} as const;
+
+const CLAUDE_CODE = "test-claude-authorization-code-0000000000cod";
+
+const claudeConnects = () => jsonResponse({ access_token: SETUP_TOKEN });
+
+const startClaude = (userId: string) =>
+  request(userId, { method: "POST", path: CLAUDE_LOGIN_PATH.START });
+
+const finishClaude = (userId: string, body: WireBoundaryInput) =>
+  request(userId, { method: "POST", path: CLAUDE_LOGIN_PATH.FINISH, body });
+
+function claudeStartOf(answered: Answer) {
+  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
+
+  const { authorizeUrl, challengeToken } = Schema.decodeUnknownSync(
+    Schema.Struct({ authorizeUrl: Schema.String, challengeToken: Schema.String }),
+  )(answered.body);
+
+  const address = new URL(authorizeUrl);
+  const state = address.searchParams.get("state");
+
+  return { address, state, finish: { challengeToken, code: `${CLAUDE_CODE}#${state}` } };
 }
 
 const refusal = (status: number, error: string) => ({ status, body: { error } });
@@ -2141,5 +2174,156 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.equal(keysOf(ownerDelete).workspaceKeys, undefined);
         assert.ok(logged.every((line) => !line.includes(KEY.ANTHROPIC)));
       }),
+  );
+
+  it.effect("a Claude sign-in trades the pasted code for a token and seals it", () =>
+    Effect.gen(function* () {
+      const { owner, ownerWorkspace, ask, checks, logged } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const started = yield* ask(startClaude(owner));
+      const { address, state, finish } = claudeStartOf(started);
+      const { code_challenge: codeChallenge, ...asked } = Object.fromEntries(address.searchParams);
+
+      expect(`${address.origin}${address.pathname}`).toBe(CLAUDE_OAUTH.AUTHORIZE_URL);
+      expect(asked).toEqual({
+        code: "true",
+        client_id: CLAUDE_OAUTH.CLIENT_ID,
+        response_type: "code",
+        redirect_uri: CLAUDE_OAUTH.REDIRECT_URI,
+        scope: "user:inference",
+        code_challenge_method: "S256",
+        state,
+      });
+
+      const finished = yield* ask(finishClaude(owner, finish));
+      expect(keysOf(finished).rejected).toBeUndefined();
+
+      const exchange = checks.find((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL);
+      const sent = yield* Effect.promise(() => new Response(exchange?.init.body).json());
+      const verifier = String(sent.code_verifier);
+      expect(sent).toEqual({
+        grant_type: "authorization_code",
+        code: CLAUDE_CODE,
+        redirect_uri: CLAUDE_OAUTH.REDIRECT_URI,
+        client_id: CLAUDE_OAUTH.CLIENT_ID,
+        code_verifier: verifier,
+        state,
+        expires_in: 31_536_000,
+      });
+      expect(createHash("sha256").update(verifier).digest("base64url")).toBe(codeChallenge);
+
+      const db = yield* Database;
+
+      const [row] = yield* db
+        .select()
+        .from(accountProviderKey)
+        .where(eq(accountProviderKey.userId, owner));
+
+      assert(row !== undefined);
+      expect(row.organizationId).toBe(ownerWorkspace);
+
+      const opened = openProviderKey(
+        Result.getOrThrow(parseKeyRing(Redacted.make(KEK.ONE))),
+        {
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        },
+        row,
+      );
+
+      expect(Redacted.value(Result.getOrThrow(opened))).toBe(SETUP_TOKEN);
+      expect(countedProviders(owner)).toEqual([{ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC }]);
+
+      const told = [started.text, finished.text, ...logged].join("\n");
+
+      for (const secret of [verifier, SETUP_TOKEN, CLAUDE_CODE]) expect(told).not.toContain(secret);
+    }),
+  );
+
+  it.effect("a Claude sign-in adds a plan, and one naming a plan replaces that one", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE, claudeLogin: claudeConnects });
+      yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
+
+      const signIn = (placement: { readonly add: true } | { readonly subscriptionId: string }) =>
+        Effect.gen(function* () {
+          const { finish } = claudeStartOf(yield* ask(startClaude(owner)));
+          const finished = yield* ask(finishClaude(owner, { ...finish, ...placement }));
+
+          return (keysOf(finished).subscriptions ?? []).map((plan) => plan.id);
+        });
+
+      const added = yield* signIn({ add: true });
+      assert.equal(added.length, 2);
+      expect(yield* signIn({ subscriptionId: added[1] ?? "" })).toEqual(added);
+    }),
+  );
+
+  it.effect("a Claude sign-in finishes only for its member, with its own code, in time", () =>
+    Effect.gen(function* () {
+      const { owner, other, ownerWorkspace, ask, checks } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const { finish } = claudeStartOf(yield* ask(startClaude(owner)));
+      const another = claudeStartOf(yield* ask(startClaude(owner)));
+
+      const rejectedOf = (userId: string, body: WireBoundaryInput) =>
+        Effect.map(ask(finishClaude(userId, body)), (answered) => keysOf(answered).rejected);
+
+      const rejections = [
+        yield* rejectedOf(other, finish),
+        yield* rejectedOf(owner, { ...finish, challengeToken: "not-a-challenge" }),
+        yield* rejectedOf(owner, { ...finish, code: another.finish.code }),
+        yield* rejectedOf(owner, { ...finish, code: CLAUDE_CODE }),
+      ];
+
+      yield* TestClock.adjust(Duration.minutes(31));
+      rejections.push(yield* rejectedOf(owner, finish));
+
+      expect(rejections).toEqual(rejections.map(() => PROVIDER_KEY_REJECTION.INVALID));
+
+      const { finish: elsewhere } = claudeStartOf(yield* ask(startClaude(other)));
+
+      const outside = yield* ask(
+        finishClaude(other, { ...elsewhere, workspaceId: ownerWorkspace }),
+      );
+
+      assert.equal(outside.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+      expect(checks.filter((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL)).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      named: "a refused code",
+      answer: () => jsonResponse({ error: "invalid_grant" }, HTTP_STATUS.BAD_REQUEST),
+      rejected: PROVIDER_KEY_REJECTION.INVALID,
+    },
+    {
+      named: "a server error",
+      answer: () => jsonResponse({}, HTTP_STATUS.SERVER_ERROR),
+      rejected: PROVIDER_KEY_REJECTION.UNREACHABLE,
+    },
+    {
+      named: "a page in place of a token",
+      answer: () => new Response("<html>"),
+      rejected: PROVIDER_KEY_REJECTION.UNREACHABLE,
+    },
+  ])("$named saves no Claude plan", ({ answer, rejected }) =>
+    Effect.gen(function* () {
+      const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE, claudeLogin: answer });
+      const { finish } = claudeStartOf(yield* ask(startClaude(owner)));
+      const keys = keysOf(yield* ask(finishClaude(owner, finish)));
+
+      expect(keys.rejected).toBe(rejected);
+      expect(keys.subscriptions).toBeUndefined();
+      expect(logged.join("\n")).not.toContain(CLAUDE_CODE);
+    }),
   );
 });
