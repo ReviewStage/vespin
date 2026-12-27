@@ -2,7 +2,10 @@ import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS } from "@repo/features/words";
-import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
+import {
+  NEW_WORKSPACE_WORDS,
+  WORKSPACE_DELETE_WORDS,
+} from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
@@ -51,7 +54,6 @@ import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
-import { DELETE_WORDS } from "../settings/workspace-page.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
   selectAppSettingsView,
@@ -549,9 +551,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         <ConfirmConsequences
           lines={[
             TEAM_DELETE_WORDS.JOINED(joined),
-            DELETE_WORDS.GONE,
-            DELETE_WORDS.AGENTS,
-            DELETE_WORDS.INSTALLED,
+            WORKSPACE_DELETE_WORDS.GONE,
+            WORKSPACE_DELETE_WORDS.AGENTS,
+            WORKSPACE_DELETE_WORDS.INSTALLED,
           ]}
         />
       </ConfirmDialog>
