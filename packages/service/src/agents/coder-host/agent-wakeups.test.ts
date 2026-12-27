@@ -1,22 +1,54 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import { createAgent } from "@repo/database/models/agent-store";
-import { bookAgentWakeup, standingAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import {
+  bookAgentWakeup,
+  overdueAgentWakeups,
+  standingAgentWakeup,
+} from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
+import { SettledTurnListener } from "@repo/database/models/writer";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
+import { TURN_FAILURE } from "@repo/features/turn-run";
+import { causeKind } from "@repo/runtime/effect";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Clock, Duration, Effect, Layer, Option, Queue } from "effect";
+import { eq } from "drizzle-orm";
+import { Clock, Duration, Effect, Exit, Layer, Option, Queue } from "effect";
 import { TestClock } from "effect/testing";
-import { DUE_CHECK_ACTED, type DueCheckAnswer } from "../../due-checks/due-check-handler.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckAnswer,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
-import { DueCheckRegistry, republishOverdueDueChecks } from "../../due-checks/due-checks.js";
+import {
+  DueCheckRegistry,
+  dueCheckListener,
+  republishOverdueDueChecks,
+} from "../../due-checks/due-checks.js";
 import { MAINTENANCE_RECONCILE } from "../../maintenance/maintenance-bounds.js";
+import { pushSettledTurn } from "../../push/inbox-pushes.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
-import { recordingHarness } from "../../testing/native-harness-fake.js";
+import { recordingApnsSender } from "../../testing/apns-fake.js";
+import { recordingHarness, scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
+import {
+  PLAN_REFUSAL,
+  type PlanRefusal,
+  SESSION_CANCEL_OUTCOME,
+  SESSION_RESET_OUTCOME,
+  SESSION_SEND_OUTCOME,
+} from "../sessions/agent-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 
 const T0 = Date.UTC(2026, 11, 10, 12);
@@ -104,6 +136,177 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           expect(yield* standingAgentWakeup(lostId)).toEqual(Option.none());
           expect(Option.isSome(yield* standingAgentWakeup(strandedId))).toBe(true);
         }),
+    );
+  },
+);
+
+interface PlanRefused {
+  readonly planRefusal: PlanRefusal;
+  readonly planResetsAt?: number;
+}
+
+function harnessRefusing(refused: PlanRefused, until: number) {
+  let tries = 0;
+
+  const answered = <A>(accepted: A) =>
+    Effect.gen(function* () {
+      tries += 1;
+
+      return (yield* Clock.currentTimeMillis) < until
+        ? ({ outcome: SESSION_SEND_OUTCOME.FAILED, status: 409, ...refused } as const)
+        : accepted;
+    });
+
+  const layer = scriptedHarnessLayer(() => ({
+    open: () =>
+      answered({
+        outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+        sessionId: `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`,
+      } as const),
+    send: (sessionId) =>
+      answered({
+        outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+        sessionId,
+        deliveryId: randomUUID(),
+      } as const),
+    cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
+    reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
+  }));
+
+  return { layer, tries: () => tries };
+}
+
+const minutesPass = (minutes: number) =>
+  Effect.repeat(TestClock.adjust(Duration.minutes(1)), { times: minutes - 1 });
+
+const wokenAgainst = (refused: PlanRefused, until: number) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(T0);
+    const agent = yield* openRunningAgent;
+    const harness = harnessRefusing(refused, until);
+    const apns = recordingApnsSender();
+    const handled = yield* Queue.unbounded<DueCheckAnswer | string>();
+    const wakeups = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.AGENT_WAKEUP];
+
+    yield* registerPushDevice(yield* memberDb(agent.userId), {
+      token: randomUUID().replaceAll("-", "").repeat(2),
+      environment: PUSH_ENVIRONMENT.SANDBOX,
+      bundleId: "dev.vespin.ios",
+    });
+
+    const pushes = Layer.succeed(SettledTurnListener, {
+      heard: (turn) =>
+        readAgentOfConversation(turn.userId, turn.conversationId).pipe(
+          Effect.flatMap((found) => pushSettledTurn(turn, found)),
+          Effect.provide(apns.layer),
+          Effect.orDie,
+        ),
+    });
+
+    const registry = Layer.succeed(DueCheckRegistry, {
+      [DUE_CHECK_KIND.AGENT_WAKEUP]: {
+        ...wakeups,
+        handle: (id, dueAt) =>
+          wakeups
+            .handle(id, dueAt)
+            .pipe(
+              Effect.onExit((exit) =>
+                Queue.offer(handled, Exit.isSuccess(exit) ? exit.value : causeKind(exit.cause)),
+              ),
+            ),
+      },
+    });
+
+    const woken = Layer.mergeAll(harness.layer, pushes, registry);
+
+    const armed = yield* Layer.build(dueCheckListener.pipe(Layer.provide(woken)));
+
+    const reached = Layer.merge(woken, Layer.succeedContext(armed));
+
+    const wakeupId = yield* bookAgentWakeup(agent.id, {
+      at: new Date(T0 + Duration.toMillis(Duration.minutes(1))),
+      prompt: "Read the checks.",
+    }).pipe(Effect.provide(reached));
+
+    yield* TestClock.adjust(Duration.minutes(1));
+    const first = yield* Queue.take(handled);
+
+    const agentTurns = Database.use((db) =>
+      db
+        .select({ status: turns.status, failure: turns.failure })
+        .from(turns)
+        .where(eq(turns.conversationId, agent.conversationId)),
+    );
+
+    return { wakeupId, first, handled, harness, apns, reached, agentTurns };
+  });
+
+it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
+  "an agent's wakeup refused by its plan",
+  (it) => {
+    it.effect("moves to the limit's reset and reaches the agent then, tried only twice", () =>
+      Effect.gen(function* () {
+        const resetsAt = T0 + Duration.toMillis(Duration.hours(3));
+
+        const { wakeupId, first, handled, harness, apns, reached, agentTurns } =
+          yield* wokenAgainst(
+            { planRefusal: PLAN_REFUSAL.LIMIT_REACHED, planResetsAt: resetsAt },
+            resetsAt,
+          );
+
+        expect(first).toEqual(dueCheckMoved(resetsAt));
+        expect(yield* agentTurns).toEqual([]);
+
+        const dueAtReset = yield* overdueAgentWakeups(
+          new Date(resetsAt),
+          new Date(resetsAt + 1),
+          10,
+        );
+
+        expect(dueAtReset).toEqual([{ id: wakeupId, dueAt: new Date(resetsAt) }]);
+
+        yield* minutesPass(30);
+        expect(yield* reconciled.pipe(Effect.provide(reached))).toBe(0);
+        expect(harness.tries()).toBe(1);
+
+        yield* TestClock.setTime(resetsAt);
+        expect(yield* Queue.take(handled)).toEqual(DUE_CHECK_ACTED);
+        expect(harness.tries()).toBe(2);
+        expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
+        expect(apns.sent).toEqual([]);
+      }),
+    );
+
+    it.effect("fails its turn and pushes its member once where the limit names no reset", () =>
+      Effect.gen(function* () {
+        const { wakeupId, first, harness, apns, reached, agentTurns } = yield* wokenAgainst(
+          { planRefusal: PLAN_REFUSAL.LIMIT_REACHED },
+          Number.POSITIVE_INFINITY,
+        );
+
+        expect(first).toEqual(DUE_CHECK_SETTLED);
+        yield* minutesPass(10);
+        expect(yield* reconciled.pipe(Effect.provide(reached))).toBe(0);
+
+        expect(harness.tries()).toBe(1);
+        expect(apns.sent).toHaveLength(1);
+        expect(yield* agentTurns).toEqual([
+          { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.PLAN_LIMIT },
+        ]);
+        expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
+      }),
+    );
+
+    it.effect("names any other refusal it is delivered again on", () =>
+      Effect.gen(function* () {
+        const { wakeupId, first } = yield* wokenAgainst(
+          { planRefusal: PLAN_REFUSAL.UNREACHABLE },
+          Number.POSITIVE_INFINITY,
+        );
+
+        expect(first).toBe("AgentWakeupRefused: agent_plan_unreachable");
+        expect(Option.isSome(yield* standingAgentWakeup(wakeupId))).toBe(true);
+      }),
     );
   },
 );
