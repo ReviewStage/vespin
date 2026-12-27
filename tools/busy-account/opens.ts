@@ -29,7 +29,10 @@ interface OpenMark {
 function median(values: readonly number[]): number | null {
   const sorted = [...values].sort((left, right) => left - right);
 
-  return sorted[Math.max(0, Math.ceil(sorted.length / 2) - 1)] ?? null;
+  const upper = sorted[Math.floor(sorted.length / 2)];
+  const lower = sorted[Math.ceil(sorted.length / 2) - 1];
+
+  return upper === undefined || lower === undefined ? null : Math.round((lower + upper) / 2);
 }
 
 function times(opens: readonly OpenMark[]) {

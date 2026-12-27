@@ -236,3 +236,16 @@ it("marks no content for an open left before it drew", async () => {
   expect(screen.marks()).toMatchObject([{ push_ms: 0, content_ms: undefined }]);
   expect(screen.spans).toEqual([]);
 });
+
+it("never times a row that lands after an open ended on an up-to-date empty screen", async () => {
+  const shown = { of: "a", kind: SURFACE_KIND.CHAT, held: HELD };
+  const screen = screenOn();
+  notePick();
+  await screen.show({ ...shown, draw: { newest: true, rows: 0 } });
+  await screen.draws();
+  vi.advanceTimersByTime(5_000);
+  await screen.show({ ...shown, draw: { newest: true, rows: 1 } });
+
+  expect(screen.spans).toHaveLength(1);
+  expect(screen.marks()).toMatchObject([{ content_ms: undefined }]);
+});

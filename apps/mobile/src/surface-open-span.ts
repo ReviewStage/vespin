@@ -214,7 +214,7 @@ export function useSurfaceOpenSpan({
       tell(run);
     };
 
-    if (rows > 0 && !run.contentAwaited) {
+    if (rows > 0 && !run.contentAwaited && !run.ended) {
       run.contentAwaited = true;
 
       if (drawn.rows > 0) keepContent(drawn.at);
