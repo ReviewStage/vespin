@@ -31,10 +31,11 @@ const styles = StyleSheet.create({
   words: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
 });
 
-function undeliveredWords(newThread: boolean): string {
-  return newThread
-    ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
-    : UNDELIVERED_WORDS.NOT_DELIVERED;
+function undeliveredWords(
+  newThread: boolean,
+  status: string = UNDELIVERED_WORDS.NOT_DELIVERED,
+): string {
+  return newThread ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${status}` : status;
 }
 
 function undeliveredHeard(line: UndeliveredLine): string {
@@ -43,7 +44,13 @@ function undeliveredHeard(line: UndeliveredLine): string {
   return line.why === "" ? words : `${words}. ${line.why}`;
 }
 
-export function UndeliveredStatusLabel({ newThread }: { readonly newThread: boolean }) {
+export function UndeliveredStatusLabel({
+  newThread,
+  status,
+}: {
+  readonly newThread: boolean;
+  readonly status?: string | undefined;
+}) {
   const colors = useColors();
 
   return (
@@ -60,7 +67,7 @@ export function UndeliveredStatusLabel({ newThread }: { readonly newThread: bool
           foregroundStyle(colors.DANGER_TEXT),
         ]}
       >
-        {undeliveredWords(newThread)}
+        {undeliveredWords(newThread, status)}
       </Text>
     </HStack>
   );
