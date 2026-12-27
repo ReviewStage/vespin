@@ -38,6 +38,7 @@ export const SETTINGS_ROUTE = {
   INVITATION: "/settings/invitation",
   NOTIFICATIONS: "/settings/notifications",
   GIT: "/settings/git",
+  PREFERENCES: "/settings/preferences",
   MEMORY: "/settings/memory",
   MEMORY_EDIT: "/settings/memory-edit",
   EXPERIMENTAL: "/settings/experimental",

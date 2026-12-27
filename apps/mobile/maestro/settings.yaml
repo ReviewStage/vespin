@@ -247,9 +247,30 @@ env:
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-git"
-- assertNotVisible:
+      id: "settings-preferences"
+- tapOn:
     id: "settings-preferences"
+- waitForAnimationToEnd
+- assertVisible: "Theme.*"
+- assertVisible: "Open pull requests in.*"
+- takeScreenshot: settings-preferences
+- tapOn: "System"
+- waitForAnimationToEnd
+- tapOn: "Light"
+- waitForAnimationToEnd
+- assertNotVisible: "System"
+- takeScreenshot: settings-preferences-light
+- tapOn: "Light"
+- waitForAnimationToEnd
+- tapOn: "System"
+- waitForAnimationToEnd
+- assertNotVisible: "Light"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-git"
 - tapOn:
     id: "settings-git"
 - waitForAnimationToEnd
