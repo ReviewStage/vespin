@@ -24,6 +24,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
@@ -63,6 +64,7 @@ import {
   type AgentChoices,
   type AutomationSwitches,
   agentChangeOf,
+  agentDefaultAppState,
   automationSwitchOf,
   chosenTasksView,
   dueLaterKept,
@@ -323,6 +325,8 @@ const NO_CHOICES: AgentChoices = new Map();
 const QUEUES = new WeakMap<object, KeptQueues>();
 
 const NO_QUEUES: KeptQueues = new Map();
+
+const AGENT_DEFAULTS = new WeakMap<object, ModelChoice>();
 
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
@@ -1037,7 +1041,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const chosen = laterAppState(
-    viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES),
+    viewChoicesAppState(
+      agentDefaultAppState(reminded, AGENT_DEFAULTS.get(state)),
+      VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES,
+    ),
     LATER.get(state) ?? FIXTURE_LATER,
   );
 
@@ -1595,6 +1602,12 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepAgentDefault(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.AGENTS_DEFAULT_WRITE) return;
+  AGENT_DEFAULTS.set(state, act.payload);
+  stageFixture(state);
+}
+
 function keepQueue(state: FixtureState, act: PortActCall): void {
   const held = QUEUES.get(state) ?? NO_QUEUES;
   const after = queueAfter(held, act);
@@ -1883,6 +1896,7 @@ export function fixtureActs(
         keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
+        keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);

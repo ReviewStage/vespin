@@ -22,6 +22,7 @@ export function searchAnchorProps(id: string) {
 export const SETTINGS_SEARCH_ROW = {
   UPDATES: "updates",
   CHANGELOG: "changelog",
+  IOS_APP: "ios-app",
   SIGN_OUT: "sign-out",
   GITHUB_ACCESS: "github-access",
   GITHUB_WAKES: "github-wakes",

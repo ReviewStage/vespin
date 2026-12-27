@@ -3,13 +3,12 @@ import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-pictu
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { COMMENT_LINE_REPLY_LEAD, mediaCommentReplyOf } from "@repo/features/transcript-lines";
-import { SUBJECT_FIT } from "@repo/ui";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
 import { ChatPictures, KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
 import { chatFileChips } from "./chat-file-chips.js";
-import { CommentLineHead } from "./line-cards.js";
+import { MediaCommentReplyHead } from "./line-cards.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { QuoteHolder } from "./message-preview-read.js";
@@ -101,13 +100,7 @@ function ChatMessageBodyOf({
 
   const replyHead =
     commentReply === undefined ? null : (
-      <CommentLineHead
-        line={commentReply.line}
-        received={false}
-        fit={SUBJECT_FIT.OWN}
-        lead={COMMENT_LINE_REPLY_LEAD}
-        agentId={agentId}
-      />
+      <MediaCommentReplyHead line={commentReply.line} agentId={agentId} />
     );
 
   if (replyText === "" || shown.length === 0 || lonePageLink(replyText)) {

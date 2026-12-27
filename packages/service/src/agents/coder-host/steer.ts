@@ -106,6 +106,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
+import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import { chatOfLine } from "./manager-chat-line.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
@@ -897,7 +898,44 @@ const refusedTurnSettled = (
     );
   });
 
-export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
+const RETRY_DECLINED = {
+  NO_AGENT: "no_agent",
+  NO_RUNTIME: "no_runtime",
+  RUNTIME_NOT_HERE: "runtime_not_here",
+  NO_SESSION: "no_session",
+  REFUSED: "refused",
+  NOT_ACCEPTED: "not_accepted",
+} as const;
+
+interface RetryDeclined {
+  readonly reason: (typeof RETRY_DECLINED)[keyof typeof RETRY_DECLINED];
+  readonly detail?: string;
+}
+
+type LineSent = Effect.Success<ReturnType<AgentSessions["send"]>>;
+
+function declined(why: RetryDeclined): Result.Result<void, RetryDeclined> {
+  return Result.fail(why);
+}
+
+function sentDetail(sent: LineSent): string {
+  if (sent.outcome !== SESSION_SEND_OUTCOME.FAILED) return sent.outcome;
+
+  return (
+    sent.planRefusal ?? sent.keyRefusal ?? sent.runtimeRefusal ?? `${sent.outcome} ${sent.status}`
+  );
+}
+
+function linelessTurnMessage(conversationId: string, turnId: string): SessionMessage {
+  return {
+    conversationId,
+    message: `${PROMPT_LEAD} your turn was cut short before it ended, and goes on now. ${PICK_UP_WORDS}`,
+    lineId: sentLineId(JSON.stringify(["lineless-turn", turnId])),
+    turnId,
+  };
+}
+
+const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
   turn: {
     readonly userId: string;
     readonly conversationId: string;
@@ -908,27 +946,33 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   const target = { userId: turn.userId, conversationId: turn.conversationId };
   const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
-  if (Option.isNone(agent)) return false;
+  if (Option.isNone(agent)) return declined({ reason: RETRY_DECLINED.NO_AGENT });
   const routing = yield* readAgentRouting(turn.userId, agent.value.id);
   const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
 
-  if (runtime === undefined) return false;
+  if (runtime === undefined) return declined({ reason: RETRY_DECLINED.NO_RUNTIME });
   const native = yield* Effect.serviceOption(NativeAgentSessions);
 
   const reached = Option.flatMap(native, (service) =>
     service.sessions(runtime, agent.value.userId),
   );
 
-  if (Option.isNone(reached)) return false;
+  if (Option.isNone(reached)) return declined({ reason: RETRY_DECLINED.RUNTIME_NOT_HERE });
   const sessionId = yield* recordedRuntimeSession(target);
 
-  if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return false;
+  if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) {
+    return declined({ reason: RETRY_DECLINED.NO_SESSION });
+  }
+
   const opening = yield* turnOpeningLine(target, turn.turnId);
   const waiting = yield* turnWaitingLines(target, turn.turnId);
   const [first, ...rest] = Option.isSome(opening) ? [opening.value, ...waiting] : waiting;
 
-  if (first === undefined) return false;
-  const message = yield* lostLineMessage(target, agent.value, first);
+  const message =
+    first === undefined
+      ? linelessTurnMessage(turn.conversationId, turn.turnId)
+      : yield* lostLineMessage(target, agent.value, first);
+
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
 
@@ -937,30 +981,49 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
     (sent.planRefusal !== undefined || sent.keyRefusal !== undefined)
   ) {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+    if (sent.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && sent.planResetsAt !== undefined) {
+      const held = yield* writer.holdTurn(target, {
+        turnId: turn.turnId,
+        until: new Date(sent.planResetsAt),
+        onCap: sent.planCapped,
+      });
+
+      if (Result.isSuccess(held) && held.success) return Result.succeed(undefined);
+    }
+
     yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
 
-    return false;
+    return declined({ reason: RETRY_DECLINED.REFUSED, detail: sentDetail(sent) });
   }
 
-  if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return false;
+  if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+    return declined({ reason: RETRY_DECLINED.NOT_ACCEPTED, detail: sentDetail(sent) });
+  }
 
   for (const each of rest) {
     yield* sessions.send(sessionId, yield* lostLineMessage(target, agent.value, each));
   }
 
-  return true;
+  return Result.succeed(undefined);
 });
+
+export const turnRetryLogged = (what: string, ...retry: Parameters<typeof turnRetried>) =>
+  turnRetried(...retry).pipe(
+    Effect.flatMap((went) =>
+      Result.isSuccess(went)
+        ? Effect.void
+        : Effect.logWarning(`${what} was not retried: ${went.failure.reason}`).pipe(
+            Effect.annotateLogs({ ...went.failure }),
+          ),
+    ),
+    Effect.catch((failure) => Effect.logWarning(`${what} was not retried: ${failure._tag}`)),
+  );
 
 const waitedTurnResumed = (turn: WaitedTurn) =>
   turn.status === TURN_STATUS.QUEUED
     ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
-    : turnRetried(turn).pipe(
-        Effect.flatMap((went) =>
-          went ? Effect.void : Effect.logWarning("a released waiting turn was not retried"),
-        ),
-        Effect.catch((failure) =>
-          Effect.logWarning(`a released waiting turn was not retried: ${failure._tag}`),
-        ),
+    : turnRetryLogged("a released waiting turn", turn).pipe(
         Effect.annotateLogs({ conversationId: turn.conversationId, turnId: turn.turnId }),
       );
 

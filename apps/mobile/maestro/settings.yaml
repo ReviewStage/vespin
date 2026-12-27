@@ -240,6 +240,19 @@ env:
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
+- assertNotVisible: "Context"
+- tapOn: ".*Opus 5\\.6"
+- waitForAnimationToEnd
+- tapOn: ".*GPT-6\\.1 Sol"
+- waitForAnimationToEnd
+- assertVisible: "Context"
+- assertVisible: "On 1M, prompts over 272K tokens cost .*"
+- tapOn: "1M"
+- waitForAnimationToEnd
+- tapOn: "272K"
+- waitForAnimationToEnd
+- assertVisible: "272K"
+- takeScreenshot: settings-agents-context
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -251,6 +264,60 @@ env:
       ELEMENT: "Follow-up behavior"
 - assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
+- scrollUntilVisible:
+    element: "Play the voice"
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-agents-voice
+- tapOn:
+    id: "settings-voice"
+- waitForAnimationToEnd
+- assertVisible: "English"
+- assertVisible: "Marin \\(default\\)"
+- takeScreenshot: settings-voice
+- runFlow:
+    when:
+      notVisible: "Search voices"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      notVisible: "Search voices"
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 55%"
+          duration: 800
+      - waitForAnimationToEnd
+- tapOn: "Search voices"
+- inputText: "british"
+- waitForAnimationToEnd
+- assertVisible: "British English"
+- assertVisible: "Vesper"
+- assertNotVisible: "Marin \\(default\\)"
+- takeScreenshot: settings-voice-search
+- tapOn: "Vesper"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "close"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Clear text"
+- waitForAnimationToEnd
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-voice"
+    text: "Default voice.*"
+- assertVisible: ".*Vesper"
+- takeScreenshot: settings-voice-picked
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
