@@ -378,8 +378,10 @@ env:
 - tapOn: "Bramble, 4 members"
 - waitForAnimationToEnd
 - runFlow:
-    file: subflows/switcher.yaml
-- tapOn: "Workspace settings"
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-workspace"
 - waitForAnimationToEnd
 - assertVisible:
     id: "workspace-url"
