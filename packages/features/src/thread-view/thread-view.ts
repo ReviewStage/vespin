@@ -242,12 +242,11 @@ export function threadView<Send extends PendingSend>({
 }: ThreadViewInput<Send>): ThreadView<Send> {
   const landed = new Set(messages.flatMap(({ id, clientKey }) => [id, clientKey]));
 
-  const shown = messages
+  const held = messages
     .filter((message) => standing(message) && drawn(message))
-    .flatMap((message) =>
-      filter === THREAD_FILTER.ALL ? message : (saidToPerson(message, thread.subject.kind) ?? []),
-    )
     .toSorted((one, other) => one.seq - other.seq);
+
+  const shown = filter === THREAD_FILTER.ALL ? held : saidToPerson(held, thread.subject.kind);
 
   const sends = pending
     .filter(({ clientKey }) => !landed.has(clientKey))
