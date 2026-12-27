@@ -230,7 +230,7 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
         action={kept.size === 0 ? undefined : { label: CLEAR_FILTER, onPress: clearFilter }}
       />
     ) : (
-      <SettingsForm>
+      <SettingsForm privateContent>
         {pinned.length === 0 ? null : (
           <ListSection
             title={MEMORY_GROUP.PINNED}
