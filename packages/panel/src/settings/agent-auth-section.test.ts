@@ -928,9 +928,16 @@ test("a plan whose usage was never read holds its place with a skeleton until th
 
   const down = { ...plan("Down", 2), status: PROVIDER_KEY_STATUS.INVALID };
 
+  const limited = {
+    ...plan("Limited", 3),
+    status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+    limitResetsAt: Date.now() + 3_600_000,
+  };
+
   const reads = new Map([
     [heard.id, Promise.withResolvers<FakeActAnswer>()],
     [failed.id, Promise.withResolvers<FakeActAnswer>()],
+    [limited.id, Promise.withResolvers<FakeActAnswer>()],
   ]);
 
   const asked: string[] = [];
@@ -957,7 +964,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
     },
   });
 
-  handState({}, state([heard, failed, down]));
+  handState({}, state([heard, failed, down, limited]));
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -971,8 +978,13 @@ test("a plan whose usage was never read holds its place with a skeleton until th
 
   const pending = () => container.querySelectorAll('[aria-busy="true"]');
 
+  await vi.waitFor(() => expect(pending()).toHaveLength(3));
+  expect(asked.toSorted()).toEqual([failed.id, heard.id, limited.id]);
+  expect(container.textContent).toContain("At its limit, back at");
+
+  await act(async () => reads.get(limited.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(2));
-  expect(asked.toSorted()).toEqual([failed.id, heard.id]);
+  expect(container.textContent).toContain("At its limit, back at");
 
   await act(async () => reads.get(failed.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(1));
@@ -983,6 +995,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
       { ...heard, usageWindows: [{ usedPercent: 38, windowMins: 300 }], usageHeardAt: Date.now() },
       failed,
       down,
+      limited,
     ],
   };
 
@@ -992,7 +1005,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
   });
   await vi.waitFor(() => expect(container.textContent).toContain("38%"));
   expect(pending()).toHaveLength(0);
-  expect(asked).toHaveLength(2);
+  expect(asked).toHaveLength(3);
 });
 
 test("a refused key removal closes the question and shows its toast", async () => {

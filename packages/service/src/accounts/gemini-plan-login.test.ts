@@ -75,18 +75,22 @@ const USAGE_RESETS_AT = Date.UTC(2100, 0, 1);
 
 const usagePrinted = (remaining: number) =>
   JSON.stringify({
-    groups: [
-      {
-        name: "Gemini",
-        buckets: [
+    command: {
+      data: {
+        groups: [
           {
-            window: "5h",
-            remaining_fraction: remaining,
-            reset_time: new Date(USAGE_RESETS_AT).toISOString(),
+            name: "Gemini",
+            buckets: [
+              {
+                window: "5h",
+                remaining_fraction: remaining,
+                reset_time: new Date(USAGE_RESETS_AT).toISOString(),
+              },
+            ],
           },
         ],
       },
-    ],
+    },
   });
 
 const windowsUsed = (usedPercent: number) => [
@@ -899,6 +903,8 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         ).toEqual([{ instanceId: left }]);
 
         const read = sandbox.state.commands.at(-1) ?? assert.fail("agy never ran");
+        expect(read.ask.cwd).toBeUndefined();
+        expect(read.ask.args.at(-1)).toContain("cd '/home/agent'\n");
         expect(read.ask.env).toMatchObject({
           [RUNNER_ENV.AGY_TOKEN]: TOKEN_FILE,
           [RUNNER_ENV.AGY_AUTH_STATE]: AUTH_STATE_FILE,

@@ -44,20 +44,24 @@ const READ_WITHIN = { SIGNED_IN: Duration.seconds(15), FRESH_BOX: Duration.secon
 
 const WINDOW_SPENT_PERCENT = 100;
 
-const USAGE_SCRIPT = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+const AGY_USAGE = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+
+const inAgyHome = (...lines: readonly string[]) =>
+  ["set -eu", `cd ${shellQuoted(AGY_HOME)}`, ...lines].join("\n");
+
+const USAGE_SCRIPT = inAgyHome(AGY_USAGE);
 
 const fileWritten = (variable: string, file: string): string =>
   `if [ -n "\${${variable}:-}" ]; then mkdir -p ${shellQuoted(dirname(file))}; printf %s "$${variable}" > ${shellQuoted(file)}; fi`;
 
-const SIGNED_IN_USAGE_SCRIPT = [
-  "set -eu",
+const SIGNED_IN_USAGE_SCRIPT = inAgyHome(
   "umask 077",
   fileWritten(RUNNER_ENV.AGY_TOKEN, AGY_FILES.TOKEN),
   fileWritten(RUNNER_ENV.AGY_AUTH_STATE, AGY_FILES.AUTH_STATE),
   `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
   `{ ${AGY_INSTALLED}; } > /dev/null`,
-  USAGE_SCRIPT,
-].join("\n");
+  AGY_USAGE,
+);
 
 const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   sandboxName: string,
@@ -72,7 +76,6 @@ const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
     agentUserCommand({
       command: "sh",
       args: ["-c", script],
-      cwd: AGY_HOME,
       env: { ...AGY_BOX_ENV, ...env },
       within,
     }),

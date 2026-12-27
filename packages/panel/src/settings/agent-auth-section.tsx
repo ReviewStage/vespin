@@ -248,22 +248,20 @@ interface PlanLine {
 }
 
 function usageNeverRead(plan: SubscriptionKeySummary): boolean {
-  return (
-    plan.usageHeardAt === undefined &&
-    plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
-    standing(plan)
-  );
+  return plan.usageHeardAt === undefined && standing(plan);
 }
 
 function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: number): PlanLine {
   const usage = planUsageMeters(plan, now);
 
   if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED) {
+    if (usage !== undefined) return { ok: false, usage };
+    const words = planProblemWords(provider, plan, now);
+
     return {
       ok: false,
-      ...(usage === undefined
-        ? { meter: { value: 100, tone: PROGRESS_TONE.ATTENTION } }
-        : { usage }),
+      ...(words === undefined ? undefined : { words }),
+      meter: { value: 100, tone: PROGRESS_TONE.ATTENTION },
     };
   }
 
