@@ -78,16 +78,17 @@ export function useYourMachines(accountId: string): YourMachines {
     [
       ...hosts.map((host) => {
         const line = machines.find((machine) => machine.id === host.id);
+        const platform = host.platform ?? DEVICE_PLATFORM.LINUX;
 
         return {
           id: host.id,
           label: machineName(listedMachineOf(host), named, undefined),
-          platform: host.platform ?? DEVICE_PLATFORM.LINUX,
+          platform,
           standing: hostStanding(host, now),
           host: true,
           away: host.away === true,
           runsAgents: line && machineRunsAgents(line),
-          permissions: line && machinePermissions(line),
+          permissions: line && machinePermissions({ ...line, platform }),
         };
       }),
       ...commandOnly.map((machine) => ({

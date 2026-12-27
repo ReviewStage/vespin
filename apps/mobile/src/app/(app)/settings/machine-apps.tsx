@@ -11,7 +11,7 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { allowedAppsQuery, appIconAddress } from "../../../allowed-apps.js";
@@ -46,7 +46,9 @@ function MachineAppsPage({
   const acts = useHostActs();
   const { listed, settled } = useYourMachines(accountId);
   const write = useWrite();
-  const { data: machines } = useQuery(allowedAppsQuery(acts, accountId));
+  const client = useQueryClient();
+  const appsRead = allowedAppsQuery(acts, accountId);
+  const { data: machines } = useQuery(appsRead);
 
   const allowed =
     listed?.find((each) => each.id === machineId)?.permissions?.allowedApps ?? NO_APPS;
@@ -71,6 +73,7 @@ function MachineAppsPage({
     void write(() => acts[ACT_KIND.MACHINES_CHANGE]({ id: machineId, removeApp }), {
       refused: machineChangeRefused,
       retry: true,
+      done: () => void client.invalidateQueries({ queryKey: appsRead.queryKey }),
     });
 
   return (
