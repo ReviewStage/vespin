@@ -28,7 +28,7 @@ const closedWith = (close: number) => ({
 
 const failedMirror = (
   listed: boolean,
-  opening: typeof REFUSED | ReturnType<typeof closedWith> = REFUSED,
+  opening: () => typeof REFUSED | ReturnType<typeof closedWith> = () => REFUSED,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -48,7 +48,7 @@ const failedMirror = (
         runMode: { sendsNetwork: true },
       },
       account: { credential: fixedBearer("token-fixture") },
-      openSocket: () => Effect.succeed(opening),
+      openSocket: () => Effect.sync(opening),
       platform: {
         folder,
         prefetchScript: SCRIPT_FAILS,
@@ -98,19 +98,26 @@ it.effect("a listed agent's refused mirror is counted", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a mirror closed over a put-away sandbox is not counted, and one unanswered is", () =>
-  Effect.gen(function* () {
-    for (const [code, events] of [
-      [TUNNEL_CLOSE.NOT_RUNNING, []],
-      [TUNNEL_CLOSE.UNAVAILABLE, [PRODUCT_EVENT.MIRROR_FAIL]],
-    ] as const) {
-      const { agentId, counted, mirrors, settled } = yield* failedMirror(true, closedWith(code));
-      yield* Effect.exit(mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }));
-      yield* settled;
+it.effect(
+  "a put-away sandbox's mirror is not counted, and the same failure after it is again",
+  () =>
+    Effect.gen(function* () {
+      let code: number = TUNNEL_CLOSE.UNAVAILABLE;
+      const { agentId, counted, mirrors } = yield* failedMirror(true, () => closedWith(code));
 
-      expect(counted).toEqual(events);
-    }
-  }).pipe(Effect.provide(NodeServices.layer)),
+      const countedAfter = (close: number) =>
+        Effect.gen(function* () {
+          code = close;
+          yield* Effect.exit(mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }));
+
+          return counted.length;
+        });
+
+      expect(yield* countedAfter(TUNNEL_CLOSE.UNAVAILABLE)).toBe(1);
+      expect(yield* countedAfter(TUNNEL_CLOSE.UNAVAILABLE)).toBe(1);
+      expect(yield* countedAfter(TUNNEL_CLOSE.NOT_RUNNING)).toBe(1);
+      expect(yield* countedAfter(TUNNEL_CLOSE.UNAVAILABLE)).toBe(2);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const frameText = (frame: MirrorFrame) =>
