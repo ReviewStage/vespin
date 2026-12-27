@@ -158,13 +158,14 @@ function VariableForm({
     opened?.sending !== true &&
     name !== "" &&
     problem === undefined &&
-    (opened !== undefined || value !== "") &&
+    (opened !== undefined || kind === VARIABLE_KIND.CONFIG || value !== "") &&
     value.length <= WORKSPACE_ENVIRONMENT_BOUNDS.MAX_VALUE_CHARS;
 
   const kept = useKeptWords(changed);
   const dismiss = () => setAsking(undefined);
 
   const save = () => {
+    if (!ready) return;
     setSent(true);
     kept.release();
     close();
