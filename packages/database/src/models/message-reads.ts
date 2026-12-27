@@ -32,13 +32,12 @@ import {
   lte,
   max,
   not,
-  notExists,
   or,
   type SQL,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
-import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -1100,30 +1099,6 @@ export function lastSettledTurnsOfReached(
   return Effect.map(
     findLastSettledTurns({ conversationIds }),
     (rows) => new Map(rows.map((row) => [row.conversationId, row.settledAt])),
-  );
-}
-
-export const COALESCED_LINE_SEPARATOR = "\n\n";
-
-const receipt = alias(messages, "receipt");
-
-const fencedWords = (parts: AnyPgColumn) =>
-  sql`${COALESCED_LINE_SEPARATOR} || (${parts} -> 0 ->> 'text') || ${COALESCED_LINE_SEPARATOR}`;
-
-export function noReceiptOfLine() {
-  return notExists(
-    queryBuilder
-      .select({ id: receipt.id })
-      .from(receipt)
-      .where(
-        and(
-          eq(receipt.conversationId, messages.conversationId),
-          eq(receipt.role, MESSAGE_ROLE.USER),
-          isNotNull(receipt.turnId),
-          gt(receipt.seq, messages.seq),
-          sql`strpos(${fencedWords(receipt.parts)}, ${fencedWords(messages.parts)}) > 0`,
-        ),
-      ),
   );
 }
 

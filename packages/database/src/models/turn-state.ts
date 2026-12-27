@@ -40,7 +40,6 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
-import { noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
@@ -590,7 +589,6 @@ const findUntaken = SqlSchema.findAll({
             eq(messages.awaitsTurnId, turnId),
             isNull(messages.turnId),
             isNull(messages.withdrawnAt),
-            noReceiptOfLine(),
           ),
         ),
     ),

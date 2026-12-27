@@ -6,7 +6,7 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { storeWriter } from "@repo/database/models/writer";
+import { storeWriter, turnWaitingLines } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
@@ -1067,8 +1067,10 @@ export const agentStartedOn = (
         trigger: TURN_TRIGGER.ASK,
         at: 0,
       });
-      const taken = yield* writer.takeAwaitingLine(target, { text: SNAPSHOT, turnId });
-      assert.equal(Result.getOrUndefined(taken)?.length, 1);
+      const [opening] = yield* turnWaitingLines(target, turnId);
+      assert.ok(opening !== undefined);
+      const taken = yield* writer.takeAwaitingLine(target, { clientId: opening.clientId, turnId });
+      assert.equal(Result.getOrUndefined(taken), true);
 
       if (!turn.running) {
         yield* writer.consume(target, {
