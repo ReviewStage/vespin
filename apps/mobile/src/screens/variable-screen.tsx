@@ -75,15 +75,7 @@ export function VariableScreen({ read, name, ...rest }: VariableScreenProps) {
   if (opened === undefined && variable !== undefined) setOpened(variable);
 
   if (saved !== undefined && (name === undefined || opened !== undefined)) {
-    return (
-      <VariableForm
-        {...rest}
-        saved={saved}
-        opened={opened}
-        sending={variable?.sending === true}
-        leave={leave}
-      />
-    );
+    return <VariableForm {...rest} saved={saved} held={variable ?? opened} leave={leave} />;
   }
 
   return (
@@ -120,26 +112,35 @@ function VariablePage({
 
 function VariableForm({
   saved,
-  opened,
-  sending,
+  held,
   manages,
   words,
   writes,
   leave,
 }: Pick<VariableScreenProps, "manages" | "words" | "writes"> & {
   readonly saved: readonly AppWorkspaceVariable[];
-  readonly opened: AppWorkspaceVariable | undefined;
-  readonly sending: boolean;
+  readonly held: AppWorkspaceVariable | undefined;
   readonly leave: () => void;
 }) {
   const close = useCloseSheet();
+  const [sent, setSent] = useState(false);
+  const [opened, setOpened] = useState(held);
+
+  if (!sent && opened !== held) setOpened(held);
+
   const savedKind = opened === undefined ? undefined : variableKind(opened);
   const savedValue = opened?.value;
   const [typedName, setTypedName] = useState("");
-  const [value, setValue] = useState(savedValue ?? "");
-  const [kind, setKind] = useState<VariableKind>(savedKind ?? VARIABLE_KIND.SECRET);
+  const [typedValue, setTypedValue] = useState<string | undefined>(undefined);
+  const [pickedKind, setPickedKind] = useState<VariableKind | undefined>(undefined);
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
-  const [sent, setSent] = useState(false);
+
+  const value = typedValue ?? savedValue ?? "";
+
+  const kind =
+    savedKind === VARIABLE_KIND.SECRET
+      ? VARIABLE_KIND.SECRET
+      : (pickedKind ?? savedKind ?? VARIABLE_KIND.SECRET);
 
   const name = opened?.name ?? typedName.trim();
 
@@ -154,7 +155,7 @@ function VariableForm({
   const ready =
     changed &&
     !sent &&
-    !sending &&
+    opened?.sending !== true &&
     name !== "" &&
     problem === undefined &&
     (opened !== undefined || value !== "") &&
@@ -211,8 +212,8 @@ function VariableForm({
               }
               placeholder={savedKind === VARIABLE_KIND.SECRET ? SAVED_MASK : VARIABLE_WORDS.VALUE}
               label={VARIABLE_WORDS.VALUE}
-              initialWords={savedValue}
-              onWords={setValue}
+              words={typedValue === undefined ? savedValue : undefined}
+              onWords={setTypedValue}
               verbatim
               testId={VALUE_FIELD_ID}
             />
@@ -225,7 +226,9 @@ function VariableForm({
               options={KIND_OPTIONS}
               picked={kind}
               onPick={(id) =>
-                setKind(id === VARIABLE_KIND.CONFIG ? VARIABLE_KIND.CONFIG : VARIABLE_KIND.SECRET)
+                setPickedKind(
+                  id === VARIABLE_KIND.CONFIG ? VARIABLE_KIND.CONFIG : VARIABLE_KIND.SECRET,
+                )
               }
             />
           ) : (

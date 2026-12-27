@@ -7,9 +7,9 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { VariableScreen } from "../../../screens/variable-screen.js";
+import { useBackWhenGone } from "../../../workspace-people.js";
 import { useWorkspaceVariables, useWorkspaceVariableWrites } from "../../../workspace-variables.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -21,13 +21,14 @@ const WORDS = {
 } as const;
 
 export default function WorkspaceVariableRoute() {
-  const { name } = useLocalSearchParams<{ name?: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
+  const { workspace = "", name } = useLocalSearchParams<{ workspace: string; name?: string }>();
+  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const opened = workspaces?.find((each) => each.id === workspace);
+  useBackWhenGone(workspaces !== undefined && opened === undefined);
 
-  if (chosen === undefined) return null;
+  if (opened === undefined) return null;
 
-  return <WorkspaceVariable key={chosen.id} workspace={chosen} name={name} />;
+  return <WorkspaceVariable workspace={opened} name={name} />;
 }
 
 function WorkspaceVariable({

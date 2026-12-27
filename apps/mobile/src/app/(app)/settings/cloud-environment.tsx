@@ -148,7 +148,7 @@ function CloudEnvironmentPage({
     onOpen: (name) =>
       router.push({
         pathname: SETTINGS_ROUTE.VARIABLE,
-        params: name === undefined ? {} : { name },
+        params: { workspace: workspaceId, ...(name !== undefined && { name }) },
       }),
     onDelete: remove,
   });
