@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AGENT_KIND } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE } from "./composer-draft-wire.js";
 import {
@@ -293,6 +293,20 @@ describe("draft helpers and workspaceDrafts", () => {
       [`agent:${AGENT_1}`, "Agent note", 1],
       ["inbox:item-1", "Inbox reply draft", 0],
     ]);
+  });
+
+  it("looks up no ask for a draft holding only words, since a drafts count reruns as they change", () => {
+    const threadAskOf = vi.fn(() => undefined);
+
+    const listed = workspaceDrafts({
+      drafts: [draftOf({ text: "Agent note" })],
+      agentIds: new Set([AGENT_1]),
+      inboxItemOf: () => undefined,
+      threadAskOf,
+    });
+
+    expect(listed).toHaveLength(1);
+    expect(threadAskOf).not.toHaveBeenCalled();
   });
 
   it("checks draft content and sorts stably by updatedAt descending", () => {

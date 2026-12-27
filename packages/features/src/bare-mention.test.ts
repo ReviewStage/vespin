@@ -119,4 +119,29 @@ describe("bareMentionMatches", () => {
       "प्रिया शर्मा",
     ]);
   });
+
+  it("reads each candidate's name once, however many keys are typed", () => {
+    const { name, ...rest } = personCandidate(
+      { userId: "u-grace", name: "Grace Hopper" },
+      false,
+      WORKSPACE,
+    );
+
+    let reads = 0;
+
+    const candidate = {
+      ...rest,
+      get name() {
+        reads += 1;
+
+        return name;
+      },
+    };
+
+    for (const typed of ["Ask g", "Ask gr", "Ask gra", "Ask grac"]) {
+      bareMentionMatches([candidate], typed, "", "u-ada");
+    }
+
+    expect(reads).toBe(1);
+  });
 });
