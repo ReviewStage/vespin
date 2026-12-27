@@ -78,7 +78,6 @@ const SHEET_ROUTE = {
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
   CLAUDE_SIGN_IN: "claude-sign-in",
-  VARIABLE_VALUE: "variable-value",
   INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
@@ -281,10 +280,6 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.VARIABLE_VALUE}
-            options={{ ...shortSheet, title: "Add variable" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.INVITE_PEOPLE}
