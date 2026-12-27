@@ -1,6 +1,6 @@
+import type { StoreFailure } from "@repo/database/core/query";
 import {
   agentSandboxRelease,
-  type DeletePendingAgentSandbox,
   deletePendingAgentSandboxes,
   type IdleAgentSandbox,
   idleAgentSandboxes,
@@ -8,23 +8,28 @@ import {
 } from "@repo/database/models/agent-sandboxes";
 import {
   recordSessionSandboxPaused,
-  type TakingSessionSandbox,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
 import { hasOpenTurn, hasTurnAtWork } from "@repo/database/models/turn-state";
+import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import {
   isCloudProvider,
   SANDBOX_LEASE_TTL,
   SANDBOX_STOP_AFTER,
   Sandbox,
   SandboxRegistry,
-  type SandboxRegistryService,
   type SandboxService,
 } from "@repo/sandbox";
-import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
-import { Array as Arr, Clock, DateTime, Duration, Effect, Exit, Option, Scope } from "effect";
-import { afterResponse } from "../../http/after-response.js";
-import { MAINTENANCE_SWEEP } from "../../maintenance/maintenance-bounds.js";
+import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
+import { Clock, DateTime, Duration, Effect, Exit, Option } from "effect";
+import { DUE_CHECK } from "../../due-checks/due-check-bounds.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckHandler,
+  type DueCheckServices,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
 import {
   pausedSandboxResumedForSave,
   pausedSandboxSaveStarted,
@@ -33,87 +38,172 @@ import {
   SNAPSHOT_TAKING_GRACE,
   withSaveClaim,
 } from "../agent-sandbox-open.js";
-import { sandboxHome } from "../sandbox-home.js";
-import { runnerLeaseIfFreeScoped } from "./runner-lease.js";
+import { homeOf } from "../sandbox-home.js";
+import { SANDBOX_BOOT_LIMIT } from "../sandbox-use.js";
+import { holdingRunnerIfFree } from "./runner-lease.js";
 import { pausedRunnerRetired, sandboxPutAwayClaimed } from "./runner-sessions.js";
 
-const PUT_AWAY_SWEEP = {
-  LIMIT: 50,
-  SAVE_LIMIT: 3,
-  CONCURRENCY: 10,
-  CLEANUP_MARGIN: Duration.seconds(30),
-  SNAPSHOT_BOUND: Duration.minutes(2),
-  BOOT_LIMIT: Duration.hours(1),
+const PUT_AWAY = {
+  AGAIN: SANDBOX_LEASE_TTL,
+  RUN_BOUND: Duration.subtract(
+    Duration.seconds(DUE_CHECK.MAX_DURATION_SECONDS),
+    Duration.seconds(30),
+  ),
+  SAVES_PER_RECONCILE: 30,
+  SAVES_AT_ONCE: 3,
+  SAVES_APART: Duration.minutes(1),
 } as const;
 
 const CLOUD_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter(isCloudProvider);
 
-interface SweepBounds {
-  readonly usedBy: Date;
-  readonly unusedSince: Date;
-  readonly until: number;
-}
-
-interface LeasedSandbox {
-  readonly agentId: string;
-}
-
-interface ClaimedSandbox<S extends LeasedSandbox = IdleAgentSandbox> {
+interface Placed<S> {
+  readonly api: SandboxService;
   readonly sandbox: S;
-  readonly lease: Scope.Closeable;
 }
 
-interface ClaimedSweep {
-  readonly idle: readonly ClaimedSandbox[];
-  readonly unused: readonly ClaimedSandbox[];
-  readonly pending: readonly ClaimedSandbox<DeletePendingAgentSandbox>[];
-  readonly taking: readonly ClaimedSandbox<TakingSessionSandbox>[];
-}
+const earlier = (now: number, by: Duration.Duration) => new Date(now - Duration.toMillis(by));
 
-const claimedIn =
-  (leases: Scope.Scope) =>
-  <S extends LeasedSandbox>(sandbox: S) =>
+const checkedAgain = Effect.map(Clock.currentTimeMillis, (now) => {
+  const every = Duration.toMillis(PUT_AWAY.AGAIN);
+
+  return dueCheckMoved((Math.floor(now / every) + 1) * every);
+});
+
+const onEachProvider = <S>(
+  read: (api: SandboxService) => Effect.Effect<readonly S[], StoreFailure, DueCheckServices>,
+): Effect.Effect<readonly Placed<S>[], StoreFailure, DueCheckServices> =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+
+    const placed = yield* Effect.forEach(registry.cloudProviders, (provider) =>
+      registry.cloud(provider).pipe(
+        Effect.option,
+        Effect.tap((api) =>
+          Option.isNone(api)
+            ? Effect.logWarning("a provider's sandboxes were not read: it did not open").pipe(
+                Effect.annotateLogs({ provider }),
+              )
+            : Effect.void,
+        ),
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeed([]),
+            onSome: (api) =>
+              Effect.map(read(api), (sandboxes) => sandboxes.map((sandbox) => ({ api, sandbox }))),
+          }),
+        ),
+      ),
+    );
+
+    return placed.flat();
+  });
+
+const holdingFreeRunner = <E, R>(agentId: string, body: Effect.Effect<boolean, E, R>) =>
+  Effect.map(
+    holdingRunnerIfFree(agentId, body.pipe(Effect.timeout(PUT_AWAY.RUN_BOUND))),
+    Option.getOrElse(() => false),
+  );
+
+const idleSandboxes = (now: number, usedBy: Date, limit: number, only?: string) =>
+  onEachProvider((api) => {
+    const usedAfter =
+      api.untouchedLifetime === undefined || api.pausedSavedAfter !== undefined
+        ? undefined
+        : earlier(now, Duration.sum(api.untouchedLifetime, SANDBOX_STOP_AFTER));
+
+    return idleAgentSandboxes(
+      homeOf(api),
+      usedBy,
+      usedAfter,
+      earlier(now, SANDBOX_BOOT_LIMIT),
+      limit,
+      CLOUD_PROVIDERS,
+      only,
+    );
+  });
+
+const idleNamed = (sandboxName: string) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const [idle] = yield* idleSandboxes(now, earlier(now, SANDBOX_LEASE_TTL), 1, sandboxName);
+
+    return idle;
+  });
+
+const heldByTurn = (sandboxName: string) =>
+  Effect.gen(function* () {
+    const row = yield* agentSandboxRelease(sandboxName);
+
+    if (Option.isNone(row) || row.value.state !== AGENT_SANDBOX_STATE.LIVE) return false;
+    const usedBy = earlier(yield* Clock.currentTimeMillis, SANDBOX_LEASE_TTL);
+
+    return row.value.usedAt <= usedBy && (yield* hasTurnAtWork(row.value.conversationId));
+  });
+
+const idlePutAway = (sandboxName: string) =>
+  Effect.gen(function* () {
+    const idle = yield* idleNamed(sandboxName);
+
+    if (idle === undefined) return false;
+
+    return yield* holdingFreeRunner(
+      idle.sandbox.agentId,
+      Effect.gen(function* () {
+        if ((yield* idleNamed(sandboxName)) === undefined) return false;
+
+        return yield* Effect.provideService(sandboxPutAwayClaimed(idle.sandbox), Sandbox, idle.api);
+      }),
+    );
+  });
+
+export const SANDBOX_IDLE_CHECK: DueCheckHandler = {
+  handle: (sandboxName) =>
     Effect.gen(function* () {
-      const lease = yield* Scope.fork(leases);
-      const claimed = yield* Scope.provide(runnerLeaseIfFreeScoped(sandbox.agentId), lease);
+      if (yield* idlePutAway(sandboxName)) return DUE_CHECK_ACTED;
 
-      return claimed
-        ? Option.some<ClaimedSandbox<S>>({ sandbox, lease })
-        : Option.none<ClaimedSandbox<S>>();
-    });
+      const held =
+        (yield* heldByTurn(sandboxName)) || (yield* idleNamed(sandboxName)) !== undefined;
 
-const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date, turnHolds: typeof hasTurnAtWork) =>
-  Effect.gen(function* () {
-    const row = yield* agentSandboxRelease(sandbox.sandboxName);
+      return held ? yield* checkedAgain : DUE_CHECK_SETTLED;
+    }),
+  overdue: (now, graceMs, limit) =>
+    Effect.map(
+      idleSandboxes(
+        now,
+        earlier(now, Duration.sum(SANDBOX_LEASE_TTL, Duration.millis(graceMs))),
+        limit,
+      ),
+      (idle) => idle.map(({ sandbox }) => ({ id: sandbox.sandboxName, dueAt: now })),
+    ),
+};
 
-    if (Option.isNone(row) || row.value.usedAt > usedBy) return false;
+const takingSandboxes = (since: Date, limit: number, only?: string) =>
+  onEachProvider((api) => takingSessionSandboxes(homeOf(api), since, limit, only));
 
-    if (yield* turnHolds(row.value.conversationId)) {
-      yield* Effect.logInfo("an idle sandbox is left up: its agent has a turn open");
+export const SANDBOX_SNAPSHOT_CHECK: DueCheckHandler = {
+  handle: (sessionId) =>
+    Effect.gen(function* () {
+      const by = earlier(yield* Clock.currentTimeMillis, SNAPSHOT_TAKING_GRACE);
+      const [taking] = yield* takingSandboxes(by, 1, sessionId);
 
-      return false;
-    }
+      if (taking === undefined) return DUE_CHECK_SETTLED;
 
-    return true;
-  });
+      const settled = yield* holdingFreeRunner(
+        taking.sandbox.agentId,
+        putAwayResumed(taking.api, taking.sandbox),
+      );
 
-const putAwayClaimed = (api: SandboxService, claimed: ClaimedSandbox, bounds: SweepBounds) =>
-  Effect.gen(function* () {
-    const left = bounds.until - (yield* Clock.currentTimeMillis);
-
-    if (
-      !api.capabilities.snapshotEventual &&
-      left < Duration.toMillis(PUT_AWAY_SWEEP.SNAPSHOT_BOUND)
-    ) {
-      yield* Effect.logInfo("an idle sandbox is left for the next sweep, too late to snapshot");
-
-      return false;
-    }
-
-    if (!(yield* stillIdle(claimed.sandbox, bounds.usedBy, hasTurnAtWork))) return false;
-
-    return yield* sandboxPutAwayClaimed(claimed.sandbox);
-  });
+      return settled ? DUE_CHECK_ACTED : yield* checkedAgain;
+    }),
+  overdue: (now, graceMs, limit) =>
+    Effect.map(
+      takingSandboxes(
+        earlier(now, Duration.sum(SNAPSHOT_TAKING_GRACE, Duration.millis(graceMs))),
+        limit,
+      ),
+      (taking) => taking.map(({ sandbox }) => ({ id: sandbox.sessionId, dueAt: now })),
+    ),
+};
 
 const savePutOff = (sandbox: IdleAgentSandbox, unusedSince: Date) =>
   Effect.gen(function* () {
@@ -128,17 +218,26 @@ const savePutOff = (sandbox: IdleAgentSandbox, unusedSince: Date) =>
     ),
   );
 
-const saveStartedClaimed = (api: SandboxService, { sandbox }: ClaimedSandbox, unusedSince: Date) =>
+const stillUnused = (sandbox: IdleAgentSandbox, unusedSince: Date) =>
   Effect.gen(function* () {
-    const stillUnused = stillIdle(sandbox, unusedSince, hasOpenTurn);
+    const row = yield* agentSandboxRelease(sandbox.sandboxName);
 
-    if (!(yield* stillUnused)) return false;
+    if (Option.isNone(row) || row.value.usedAt > unusedSince) return false;
+
+    return !(yield* hasOpenTurn(row.value.conversationId));
+  });
+
+const saveStarted = (api: SandboxService, sandbox: IdleAgentSandbox, unusedSince: Date) =>
+  Effect.gen(function* () {
+    const unused = stillUnused(sandbox, unusedSince);
+
+    if (!(yield* unused)) return false;
 
     return yield* withSaveClaim(
       sandbox.sessionId,
       Effect.gen(function* () {
         const resumed = yield* pausedRunnerRetired(sandbox, (command) =>
-          pausedSandboxResumedForSave(api, sandbox, command, stillUnused),
+          pausedSandboxResumedForSave(api, sandbox, command, unused),
         );
 
         if (resumed === undefined) return false;
@@ -152,187 +251,59 @@ const saveStartedClaimed = (api: SandboxService, { sandbox }: ClaimedSandbox, un
     ),
   );
 
-const settledBefore = <S extends LeasedSandbox, E extends { readonly _tag: string }, R>(
-  claimed: ClaimedSandbox<S>,
-  sandboxName: string,
-  bounds: SweepBounds,
-  settled: Effect.Effect<boolean, E, R>,
-) =>
-  Effect.gen(function* () {
-    const left = Math.max(0, bounds.until - (yield* Clock.currentTimeMillis));
-    const done = yield* settled.pipe(Effect.timeoutOption(Duration.millis(left)));
-
-    if (Option.isNone(done)) {
-      yield* Effect.logWarning("an idle sandbox was not settled before the sweep's end");
-
-      return false;
-    }
-
-    return done.value;
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.as(Effect.logWarning(`an idle sandbox was not settled: ${failure._tag}`), false),
-    ),
-    Effect.ensuring(Scope.close(claimed.lease, Exit.void)),
-    Effect.annotateLogs({ sandboxName }),
+const unusedSandboxes = (now: number, limit: number, only?: string) =>
+  onEachProvider((api) =>
+    api.pausedSavedAfter === undefined
+      ? Effect.succeed([])
+      : pausedAgentSandboxesUnused(homeOf(api), earlier(now, api.pausedSavedAfter), limit, only),
   );
 
-const claimedSettled = (api: SandboxService, claimed: ClaimedSweep, bounds: SweepBounds) =>
-  Effect.gen(function* () {
-    const options = { concurrency: PUT_AWAY_SWEEP.CONCURRENCY };
+export const SANDBOX_SAVE_CHECK: DueCheckHandler = {
+  handle: (sandboxName) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const [unused] = yield* unusedSandboxes(now, 1, sandboxName);
 
-    const [putAway, saving, deleted, resumed] = yield* Effect.all(
-      [
-        Effect.forEach(
-          claimed.idle,
-          (each) =>
-            settledBefore(
-              each,
-              each.sandbox.sandboxName,
-              bounds,
-              putAwayClaimed(api, each, bounds),
-            ),
-          options,
-        ),
-        Effect.forEach(
-          claimed.unused,
-          (each) =>
-            settledBefore(
-              each,
-              each.sandbox.sandboxName,
-              bounds,
-              saveStartedClaimed(api, each, bounds.unusedSince),
-            ),
-          options,
-        ),
-        Effect.forEach(
-          claimed.pending,
-          (each) =>
-            settledBefore(
-              each,
-              each.sandbox.sandboxName,
-              bounds,
-              putAwayDeleteRetried(api, each.sandbox.sandboxName),
-            ),
-          options,
-        ),
-        Effect.forEach(
-          claimed.taking,
-          (each) =>
-            settledBefore(each, each.sandbox.instanceId, bounds, putAwayResumed(api, each.sandbox)),
-          options,
-        ),
-      ],
-      { concurrency: "unbounded" },
-    );
+      if (unused === undefined) return DUE_CHECK_SETTLED;
+      const { api, sandbox } = unused;
 
-    yield* Effect.logInfo("the sweep put idle sandboxes away").pipe(
-      Effect.annotateLogs({
-        claimed: claimed.idle.length,
-        putAway: putAway.filter(Boolean).length,
-        unused: claimed.unused.length,
-        saving: saving.filter(Boolean).length,
-        deletePending: claimed.pending.length,
-        deleted: deleted.filter(Boolean).length,
-        taking: claimed.taking.length,
-        resumed: resumed.filter(Boolean).length,
-      }),
-    );
-  });
-
-export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSandboxes")(
-  function* (now: number) {
-    const api = yield* Sandbox;
-
-    const usedAfter =
-      api.untouchedLifetime === undefined || api.pausedSavedAfter !== undefined
-        ? undefined
-        : new Date(
-            now - Duration.toMillis(Duration.sum(api.untouchedLifetime, SANDBOX_STOP_AFTER)),
-          );
-
-    const usedBy = new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL));
-
-    const home = yield* sandboxHome;
-
-    const idle = yield* idleAgentSandboxes(
-      home,
-      usedBy,
-      usedAfter,
-      new Date(now - Duration.toMillis(PUT_AWAY_SWEEP.BOOT_LIMIT)),
-      PUT_AWAY_SWEEP.LIMIT,
-      CLOUD_PROVIDERS,
-    );
-
-    const savedAfter = api.pausedSavedAfter;
-    const unusedSince = new Date(now - Duration.toMillis(savedAfter ?? Duration.zero));
-
-    const unused =
-      savedAfter === undefined
-        ? []
-        : yield* pausedAgentSandboxesUnused(home, unusedSince, PUT_AWAY_SWEEP.SAVE_LIMIT);
-
-    const pending = yield* deletePendingAgentSandboxes(home, PUT_AWAY_SWEEP.LIMIT);
-    const takingBy = new Date(now - Duration.toMillis(SNAPSHOT_TAKING_GRACE));
-    const taking = yield* takingSessionSandboxes(home, takingBy, PUT_AWAY_SWEEP.LIMIT);
-
-    const sweepEnds = Duration.subtract(
-      Duration.seconds(MAINTENANCE_SWEEP.MAX_DURATION_SECONDS),
-      PUT_AWAY_SWEEP.CLEANUP_MARGIN,
-    );
-
-    const bounds = { usedBy, unusedSince, until: now + Duration.toMillis(sweepEnds) };
-
-    const leases = yield* Scope.make();
-
-    const claimedOf = <S extends LeasedSandbox>(sandboxes: readonly S[]) =>
-      Effect.map(
-        Effect.forEach(sandboxes, claimedIn(leases), { concurrency: PUT_AWAY_SWEEP.CONCURRENCY }),
-        Arr.getSomes,
+      const started = yield* holdingFreeRunner(
+        sandbox.agentId,
+        saveStarted(api, sandbox, earlier(now, api.pausedSavedAfter ?? Duration.zero)),
       );
 
-    return yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        const claimed: ClaimedSweep = yield* restore(
-          Effect.all({
-            idle: claimedOf(idle),
-            unused: claimedOf(unused),
-            pending: claimedOf(pending),
-            taking: claimedOf(taking),
-          }),
-        ).pipe(Effect.onError((cause) => Scope.close(leases, Exit.failCause(cause))));
-
-        yield* afterResponse(
-          "the sweep's put-aways",
-          restore(claimedSettled(api, claimed, bounds)).pipe(
-            Effect.onExit((exit) => Scope.close(leases, exit)),
-          ),
-        );
-
-        return Object.values(claimed).reduce((total, each) => total + each.length, 0);
-      }),
-    );
-  },
-);
-
-const putAwayIdleOn =
-  (registry: SandboxRegistryService, now: number) => (provider: SandboxProviderKey) =>
-    Effect.flatMap(registry.cloud(provider), (sandbox) =>
-      Effect.provideService(putAwayIdleSandboxes(now), Sandbox, sandbox),
-    ).pipe(
-      Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(`a provider's idle sandboxes were not swept: ${failure._tag}`).pipe(
-            Effect.annotateLogs({ provider }),
-          ),
-          0,
-        ),
-      ),
-    );
-
-export const putAwayIdleSandboxesOfEachProvider = (now: number) =>
-  Effect.flatMap(SandboxRegistry, (registry) =>
-    Effect.forEach(registry.cloudProviders, putAwayIdleOn(registry, now), {
-      concurrency: "unbounded",
+      return started ? DUE_CHECK_ACTED : yield* checkedAgain;
     }),
-  ).pipe(Effect.map(Arr.reduce(0, (total, claimed) => total + claimed)));
+  overdue: (now, _graceMs, limit) =>
+    Effect.map(unusedSandboxes(now, limit), (unused) =>
+      unused.slice(0, PUT_AWAY.SAVES_PER_RECONCILE).map(({ sandbox }, place) => ({
+        id: sandbox.sandboxName,
+        dueAt:
+          now +
+          Math.floor(place / PUT_AWAY.SAVES_AT_ONCE) * Duration.toMillis(PUT_AWAY.SAVES_APART),
+      })),
+    ),
+};
+
+const deletePendingSandboxes = (limit: number, only?: string) =>
+  onEachProvider((api) => deletePendingAgentSandboxes(homeOf(api), limit, only));
+
+export const SANDBOX_DELETE_CHECK: DueCheckHandler = {
+  handle: (sandboxName) =>
+    Effect.gen(function* () {
+      const [pending] = yield* deletePendingSandboxes(1, sandboxName);
+
+      if (pending === undefined) return DUE_CHECK_SETTLED;
+
+      const deleted = yield* holdingFreeRunner(
+        pending.sandbox.agentId,
+        putAwayDeleteRetried(pending.api, sandboxName),
+      );
+
+      return deleted ? DUE_CHECK_ACTED : yield* checkedAgain;
+    }),
+  overdue: (now, _graceMs, limit) =>
+    Effect.map(deletePendingSandboxes(limit), (pending) =>
+      pending.map(({ sandbox }) => ({ id: sandbox.sandboxName, dueAt: now })),
+    ),
+};

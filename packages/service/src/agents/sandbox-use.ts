@@ -10,6 +10,8 @@ import {
   releaseAgentSandboxBeat,
 } from "@repo/database/models/agent-sandbox-holds";
 import {
+  type AgentSandboxStandingUse,
+  type AgentSandboxUse,
   recordAgentSandboxBooted,
   recordAgentSandboxBootFailed,
   recordAgentSandboxBooting,
@@ -20,10 +22,17 @@ import {
   recordAgentSandboxStopped,
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
+import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { endPersistentTurnBy, runningTurnDeadline } from "@repo/database/models/turn-state";
 import type { BootStep } from "@repo/features/agent-boot";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
-import { SANDBOX_STOP_AFTER, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
+import {
+  SANDBOX_LEASE_TTL,
+  SANDBOX_STOP_AFTER,
+  Sandbox,
+  type SandboxError,
+  touchSandbox,
+} from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 
@@ -31,7 +40,32 @@ const SANDBOX_USE = {
   WRITE_EVERY: Duration.seconds(30),
 } as const;
 
+export const SANDBOX_BOOT_LIMIT = Duration.hours(1);
+
 export const RUNNING_TURN_LEASE_TTL = Duration.minutes(10);
+
+function idleDueAt({ usedAt, bootingSince }: AgentSandboxStandingUse): number {
+  return Math.max(
+    usedAt.getTime() + Duration.toMillis(SANDBOX_LEASE_TTL),
+    bootingSince === null ? 0 : bootingSince.getTime() + Duration.toMillis(SANDBOX_BOOT_LIMIT),
+  );
+}
+
+const armingIdleCheck = <E>(
+  sandboxName: string,
+  write: Effect.Effect<Option.Option<AgentSandboxStandingUse>, E, DatabaseServices>,
+): Effect.Effect<void, E, DatabaseServices> =>
+  Effect.gen(function* () {
+    const standing = yield* write;
+
+    if (Option.isNone(standing)) return;
+
+    yield* armDueCheck({
+      kind: DUE_CHECK_KIND.SANDBOX_IDLE,
+      id: sandboxName,
+      dueAt: Math.max(idleDueAt(standing.value), yield* Clock.currentTimeMillis),
+    });
+  });
 
 const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -54,13 +88,20 @@ export const recordedSandboxOpen = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
-    Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use)),
+    Effect.flatMap(usedNow(sandboxName), (use) =>
+      armingIdleCheck(sandboxName, recordAgentSandboxOpen(agentId, use)),
+    ),
   );
+
+export const agentSandboxUsed = (
+  use: AgentSandboxUse,
+): Effect.Effect<void, StoreFailure, DatabaseServices> =>
+  armingIdleCheck(use.sandboxName, recordAgentSandboxUse(use));
 
 export const recordedSandboxUse = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
-  loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
+  loggedIfFailed(Effect.flatMap(usedNow(sandboxName), agentSandboxUsed));
 
 export const touchAgentSandbox = (
   sandboxName: string,
@@ -129,7 +170,7 @@ export const recordedSandboxBooting = (
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      recordAgentSandboxBooting(agentId, sandboxName, new Date(now)),
+      armingIdleCheck(sandboxName, recordAgentSandboxBooting(agentId, sandboxName, new Date(now))),
     ),
   );
 
@@ -154,14 +195,14 @@ export const recordedSandboxBooted = (
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      recordAgentSandboxBooted(sandboxName, new Date(now)),
+      armingIdleCheck(sandboxName, recordAgentSandboxBooted(sandboxName, new Date(now))),
     ),
   );
 
 export const recordedSandboxBootFailed = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
-  loggedIfFailed(recordAgentSandboxBootFailed(sandboxName));
+  loggedIfFailed(armingIdleCheck(sandboxName, recordAgentSandboxBootFailed(sandboxName)));
 
 export const recordedSandboxDiscarded = (
   sandboxName: string,

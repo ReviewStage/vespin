@@ -135,8 +135,21 @@ const UseSchema = Schema.Struct({
 
 export type AgentSandboxUse = typeof UseSchema.Type;
 
-const upsertOpen = SqlSchema.void({
+const StandingUseSchema = Schema.Struct({
+  usedAt: Schema.Date,
+  bootingSince: Schema.NullOr(Schema.Date),
+});
+
+export type AgentSandboxStandingUse = typeof StandingUseSchema.Type;
+
+const STANDING_USE_COLUMNS = {
+  usedAt: agentSandboxTable.usedAt,
+  bootingSince: agentSandboxTable.bootingSince,
+};
+
+const upsertOpen = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...UseSchema.fields, agentId: Schema.String }),
+  Result: StandingUseSchema,
   execute: ({ sandboxName, agentId, at, writtenBefore }) =>
     Database.use((db) =>
       db
@@ -149,12 +162,14 @@ const upsertOpen = SqlSchema.void({
             AGENT_SANDBOX_STATE.LIVE,
             false,
           )}`,
-        }),
+        })
+        .returning(STANDING_USE_COLUMNS),
     ),
 });
 
-const updateUse = SqlSchema.void({
+const updateUse = SqlSchema.findOneOption({
   Request: UseSchema,
+  Result: StandingUseSchema,
   execute: ({ sandboxName, at, writtenBefore }) =>
     Database.use((db) =>
       db
@@ -165,7 +180,8 @@ const updateUse = SqlSchema.void({
             eq(agentSandboxTable.sandboxName, sandboxName),
             lt(agentSandboxTable.usedAt, writtenBefore),
           ),
-        ),
+        )
+        .returning(STANDING_USE_COLUMNS),
     ),
 });
 
@@ -419,8 +435,9 @@ const settleReleasing = SqlSchema.void({
     ),
 });
 
-const upsertBooting = SqlSchema.void({
+const upsertBooting = SqlSchema.findOneOption({
   Request: Schema.Struct({ sandboxName: Schema.String, agentId: Schema.String, at: Schema.Date }),
+  Result: StandingUseSchema,
   execute: ({ sandboxName, agentId, at }) =>
     Database.use((db) =>
       db
@@ -436,12 +453,14 @@ const upsertBooting = SqlSchema.void({
           target: agentSandboxTable.sandboxName,
           set: { agentId, state: AGENT_SANDBOX_STATE.LIVE, bootingSince: at },
           setWhere: mayWrite(AGENT_SANDBOX_STATE.LIVE, true),
-        }),
+        })
+        .returning(STANDING_USE_COLUMNS),
     ),
 });
 
-const clearBooting = SqlSchema.void({
+const clearBooting = SqlSchema.findOneOption({
   Request: Schema.Struct({ sandboxName: Schema.String, usedAt: Schema.NullOr(Schema.Date) }),
+  Result: StandingUseSchema,
   execute: ({ sandboxName, usedAt }) =>
     Database.use((db) =>
       db
@@ -452,7 +471,8 @@ const clearBooting = SqlSchema.void({
             eq(agentSandboxTable.sandboxName, sandboxName),
             isNotNull(agentSandboxTable.bootingSince),
           ),
-        ),
+        )
+        .returning(STANDING_USE_COLUMNS),
     ),
 });
 
@@ -586,11 +606,12 @@ const findIdle = SqlSchema.findAll({
     usedBy: Schema.Date,
     usedAfter: Schema.UndefinedOr(Schema.Date),
     bootingBy: Schema.Date,
+    only: Schema.UndefinedOr(Schema.String),
     limit: Schema.Int,
     providers: Schema.Array(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
   }),
   Result: IdleSandboxSchema,
-  execute: ({ provider, namespace, usedBy, usedAfter, bootingBy, limit, providers }) =>
+  execute: ({ provider, namespace, usedBy, usedAfter, bootingBy, only, limit, providers }) =>
     Database.use((db) =>
       db
         .select({
@@ -614,6 +635,7 @@ const findIdle = SqlSchema.findAll({
           and(
             isNotNull(agentTable.userId),
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            only === undefined ? undefined : eq(agentSandboxTable.sandboxName, only),
             notBootingSince(bootingBy),
             lte(agentSandboxTable.usedAt, usedBy),
             usedAfter === undefined ? undefined : gt(agentSandboxTable.usedAt, usedAfter),
@@ -638,10 +660,11 @@ const findPausedUnused = SqlSchema.findAll({
     provider: Schema.String,
     namespace: Schema.String,
     unusedSince: Schema.Date,
+    only: Schema.UndefinedOr(Schema.String),
     limit: Schema.Int,
   }),
   Result: IdleSandboxSchema,
-  execute: ({ provider, namespace, unusedSince, limit }) =>
+  execute: ({ provider, namespace, unusedSince, only, limit }) =>
     Database.use((db) =>
       db
         .select({
@@ -665,6 +688,7 @@ const findPausedUnused = SqlSchema.findAll({
           and(
             isNotNull(agentTable.userId),
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            only === undefined ? undefined : eq(agentSandboxTable.sandboxName, only),
             notBootingSince(unusedSince),
             isNull(agentSandboxTable.deletePendingSince),
             isNull(agentSessionSandboxTable.instanceDeletedAt),
@@ -726,9 +750,14 @@ const DeletePendingSandboxSchema = Schema.Struct({
 export type DeletePendingAgentSandbox = typeof DeletePendingSandboxSchema.Type;
 
 const findDeletePending = SqlSchema.findAll({
-  Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String, limit: Schema.Int }),
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    only: Schema.UndefinedOr(Schema.String),
+    limit: Schema.Int,
+  }),
   Result: DeletePendingSandboxSchema,
-  execute: ({ provider, namespace, limit }) =>
+  execute: ({ provider, namespace, only, limit }) =>
     Database.use((db) =>
       db
         .select({
@@ -739,6 +768,7 @@ const findDeletePending = SqlSchema.findAll({
         .where(
           and(
             unusedSinceDeletePending(),
+            only === undefined ? undefined : eq(agentSandboxTable.sandboxName, only),
             exists(
               db
                 .select({ sessionId: agentSessionSandboxTable.sessionId })
@@ -780,15 +810,20 @@ export function recordAgentSandboxBooting(
   agentId: string,
   sandboxName: string,
   at: Date,
-): SandboxUseEffect<void> {
+): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
   return upsertBooting({ sandboxName, agentId, at });
 }
 
-export function recordAgentSandboxBooted(sandboxName: string, at: Date): SandboxUseEffect<void> {
+export function recordAgentSandboxBooted(
+  sandboxName: string,
+  at: Date,
+): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
   return clearBooting({ sandboxName, usedAt: at });
 }
 
-export function recordAgentSandboxBootFailed(sandboxName: string): SandboxUseEffect<void> {
+export function recordAgentSandboxBootFailed(
+  sandboxName: string,
+): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
   return clearBooting({ sandboxName, usedAt: null });
 }
 
@@ -814,11 +849,13 @@ export function recordAgentSandboxReplacedUndeleted(
 export function recordAgentSandboxOpen(
   agentId: string,
   use: AgentSandboxUse,
-): SandboxUseEffect<void> {
+): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
   return upsertOpen({ ...use, agentId });
 }
 
-export function recordAgentSandboxUse(use: AgentSandboxUse): SandboxUseEffect<void> {
+export function recordAgentSandboxUse(
+  use: AgentSandboxUse,
+): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
   return updateUse(use);
 }
 
@@ -954,8 +991,9 @@ export function recordAgentSandboxDeleted(
 export function deletePendingAgentSandboxes(
   home: SandboxHome,
   limit: number,
+  only?: string,
 ): SandboxUseEffect<readonly DeletePendingAgentSandbox[]> {
-  return findDeletePending({ ...home, limit });
+  return findDeletePending({ ...home, limit, only });
 }
 
 export function agentSandboxStillDeletePending(sandboxName: string): SandboxUseEffect<boolean> {
@@ -969,14 +1007,16 @@ export function idleAgentSandboxes(
   bootingBy: Date,
   limit: number,
   providers: readonly SandboxProviderKey[],
+  only?: string,
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ ...home, usedBy, usedAfter, bootingBy, limit, providers });
+  return findIdle({ ...home, usedBy, usedAfter, bootingBy, limit, providers, only });
 }
 
 export function pausedAgentSandboxesUnused(
   home: SandboxHome,
   unusedSince: Date,
   limit: number,
+  only?: string,
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findPausedUnused({ ...home, unusedSince, limit });
+  return findPausedUnused({ ...home, unusedSince, limit, only });
 }
