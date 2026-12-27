@@ -5,10 +5,33 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireValue } from "@repo/wire";
+import { Schema } from "effect";
+import { START_AGENT_TOOL } from "../agents/agent-tools.js";
 
 const KEY = "0f0e0d0c-0b0a-4908-8706-050403020104";
 
 const personLink = (userId: string) => `${LINK_ORIGIN}/words/person/${userId}`;
+
+const { taskId, repository, branch, model, effort, ...alone } = START_AGENT_TOOL.inputSchema.fields;
+
+export const SCHEMAS_OF_HANDLER = new Map<string, readonly Schema.Top[]>([
+  [
+    "agentTools.start_agent",
+    [
+      ...Object.entries(alone).map(([name, field]) => Schema.Struct({ taskId, [name]: field })),
+      Schema.Struct({
+        taskId,
+        repository: Schema.requiredKey(repository),
+        branch: Schema.requiredKey(branch),
+      }),
+      Schema.Struct({
+        taskId,
+        model: Schema.requiredKey(model),
+        effort: Schema.requiredKey(effort),
+      }),
+    ],
+  ],
+]);
 
 export const INPUTS_NO_SCHEMA_SAYS = new Map<
   string,
@@ -121,10 +144,6 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
   ],
   ["agentTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
   ["agentTools.message_agent", ({ agentId }) => ({ agentId, text: "words", fromMessage: "none" })],
-  [
-    "agentTools.start_agent",
-    ({ taskId }) => ({ taskId, prompt: "words", branch: "main", fromMessage: "none" }),
-  ],
   [
     "agentTools.save_automation",
     ({ automationId }) => ({ automationId, name: "words", prompt: "words" }),

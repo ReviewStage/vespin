@@ -54,7 +54,6 @@ const REFUSED_TO_ITS_OWNER = {
     "memberTools.list_repository_folder",
     "memberTools.read_repository_file",
     "agentTools.show_media",
-    "agentTools.start_agent",
   ],
   NEEDS_A_RUNNING_SANDBOX: [
     "agentBrowserTabs.agentOpen",
@@ -97,4 +96,4 @@ const REFUSED_TO_ITS_OWNER = {
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 82;
+export const MOST_UNREACHED = 81;
