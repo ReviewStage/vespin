@@ -8,6 +8,7 @@ import { memo, type ReactNode, type RefObject } from "react";
 import type { Actor } from "../actor-model.js";
 import { useFeatureFlag } from "../feature-flags.js";
 import { agentSuggestionQuery } from "../live-reads.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
@@ -18,6 +19,7 @@ import {
   AgentPicturesProvider,
   ComputerAppsProvider,
 } from "./agent-pictures.js";
+import { agentCallable, type CallableAgents, ListedAgentCallButton } from "./agent-talk.js";
 import { ArchivedDock, type SharedUnarchive, useSharedUnarchive } from "./archived-dock.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -73,6 +75,7 @@ function DrawnComposerDock({
   takesDrops = false,
   suggestsIn,
   modelAsked,
+  calls,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -107,7 +110,9 @@ function DrawnComposerDock({
   takesDrops?: boolean | undefined;
   suggestsIn?: string | undefined;
   modelAsked?: number | undefined;
+  calls: CallableAgents | undefined;
 }): ReactNode {
+  const phone = usePhoneRoom();
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
   const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES) === true;
@@ -139,6 +144,11 @@ function DrawnComposerDock({
           <AgentComposer
             {...box}
             modelAsked={modelAsked}
+            idle={
+              phone && calls !== undefined && agentCallable(agent, calls) ? (
+                <ListedAgentCallButton agent={agent} control={calls} inSendPlace />
+              ) : undefined
+            }
             uploadsMedia
             takesFocus={takesFocus}
             sendable={sendable}

@@ -10,6 +10,7 @@ import { useAsyncAction } from "@repo/ui/use-async-action";
 import type { Store } from "@tanstack/react-store";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
@@ -17,7 +18,7 @@ import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { agentName, modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import type { TranscriptCards } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import type { NewAgentTalk } from "./agent-talk.js";
+import { AgentCallButton, type NewAgentTalk } from "./agent-talk.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { ForkChip } from "./fork-action.js";
@@ -159,6 +160,7 @@ export function DraftAgentTab({
     });
   });
 
+  const phone = usePhoneRoom();
   const talks = fork === undefined;
 
   const talkHeld =
@@ -229,6 +231,11 @@ export function DraftAgentTab({
             onOpenSettings: control.onOpenIntegrations,
           }}
           onStop={NOTHING_TO_STOP}
+          idle={
+            phone && talks ? (
+              <AgentCallButton into={{ start: talk, held: talkHeld }} inSendPlace />
+            ) : undefined
+          }
           followsUp={false}
           keywords={control.keywords}
           skills={control.readSkills}

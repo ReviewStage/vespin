@@ -10,15 +10,18 @@ import {
 } from "@repo/features/agent-wire";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
-import { type ReactNode, useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import type { Actor } from "../actor-model.js";
+import type { MenuEntry } from "../desktop/action-menu.js";
 import { usePerson } from "../member-directory.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { type AgentModeControl, useAgentPermissionMode } from "./agent-approvals.js";
-import { ForwardChip } from "./agent-forward.js";
+import { ForwardChip, usePortsMenuEntry } from "./agent-forward.js";
 import { modelsRunOn } from "./agent-model.js";
-import { AgentPlace } from "./agent-place.js";
+import { AgentPlace, placeMenuPanel } from "./agent-place.js";
+import { AgentSandboxResetDialog, type SandboxResetDoor } from "./agent-sandbox-reset.js";
 import type { AgentServersControl } from "./agent-servers.js";
 import { type AgentModelControl, useAgentModel } from "./use-agent-model.js";
 import { useAgentServers } from "./use-agent-servers.js";
@@ -47,10 +50,13 @@ export interface AgentBox {
   readonly onClear: (() => Promise<boolean>) | undefined;
   readonly approvalsWaiting: number;
   readonly tools: (narrow: boolean) => ReactNode;
+  readonly toolRows: readonly MenuEntry[];
   readonly place: (narrow: boolean) => ReactNode;
 }
 
 const NO_TOOLS = (): null => null;
+
+const NO_TOOL_ROWS: readonly MenuEntry[] = [];
 
 export function threadReplyBox(box: AgentBox): AgentBox {
   return {
@@ -62,6 +68,7 @@ export function threadReplyBox(box: AgentBox): AgentBox {
     onClear: undefined,
     servers: undefined,
     tools: NO_TOOLS,
+    toolRows: NO_TOOL_ROWS,
   };
 }
 
@@ -124,15 +131,30 @@ export function useAgentBox(input: {
 
   const models = useMemo(() => modelsRunOn(agents.models, device), [agents.models, device]);
 
+  const phone = usePhoneRoom();
+  const resetDoor = useRef<SandboxResetDoor>(null);
+
   const tools = useCallback(
     (narrow: boolean) =>
-      agent === undefined ? null : (
+      agent === undefined ? null : phone ? (
+        <AgentSandboxResetDialog agentId={agent.id} door={resetDoor} />
+      ) : (
         <>
           <AgentPlace agent={agent} narrow={narrow} />
           <ForwardChip agent={agent} own={own} />
         </>
       ),
-    [agent, own],
+    [agent, own, phone],
+  );
+
+  const ports = usePortsMenuEntry(phone ? agent : undefined, own);
+
+  const toolRows = useMemo(
+    () =>
+      phone && agent !== undefined
+        ? [placeMenuPanel(agent, resetDoor), ports].filter((row) => row !== undefined)
+        : NO_TOOL_ROWS,
+    [phone, agent, ports],
   );
 
   const drawPlace = useCallback(
@@ -173,6 +195,7 @@ export function useAgentBox(input: {
       onClear,
       approvalsWaiting,
       tools,
+      toolRows,
       place: drawPlace,
     }),
     [
@@ -192,6 +215,7 @@ export function useAgentBox(input: {
       onClear,
       approvalsWaiting,
       tools,
+      toolRows,
       drawPlace,
     ],
   );

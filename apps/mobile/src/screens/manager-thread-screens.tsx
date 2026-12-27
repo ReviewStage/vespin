@@ -125,6 +125,7 @@ import { useInboxThread } from "../inbox/use-inbox.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
+import { clientKeyOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -739,6 +740,8 @@ export function ManagerThread({
     [sending, refusedAgent, readerId],
   );
 
+  const waiting = useWaitingSend(sending, clientKeyOf);
+
   const { threadMessages, drawnMessages } = useMemo(() => {
     const held = (chatPage?.messages ?? [])
       .filter((each) => each.id === root || each.threadRoot === root)
@@ -886,6 +889,7 @@ export function ManagerThread({
                 onReact={onReact}
                 onOpenEditHistory={editHistory.open}
                 undelivered={undelivered}
+                waiting={waiting}
                 inboxReply={askDrawing.inboxReply}
                 chatAsk={chatAsk}
                 chatAskMedia={askDrawing.chatAskMedia}

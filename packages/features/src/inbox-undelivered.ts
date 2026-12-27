@@ -38,6 +38,11 @@ export const UNDELIVERED_WORDS = {
   NEW_THREAD: "New thread",
 } as const;
 
+export const WAITING_SEND_WORDS = {
+  OFFLINE: "Waiting for connection",
+  SENDING: "Sending",
+} as const;
+
 const undeliveredFailureSchema = Schema.Struct({
   failure: Schema.String,
   cause: Schema.optionalKey(failureFactsSchema),

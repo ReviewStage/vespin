@@ -53,6 +53,7 @@ import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { CatchUpHead } from "./catch-up-head.js";
+import { InboxThreadHead } from "./inbox-thread-head.js";
 import {
   INBOX_HEAD_VIEW,
   INBOX_VIEW_WORDS,
@@ -353,6 +354,18 @@ const DrawnInbox = memo(function DrawnInbox({
     paneTab === undefined ? null : (
       <ThreadPane
         tab={paneTab}
+        head={
+          phone ? (
+            <InboxThreadHead
+              tasks={tasks}
+              agents={named}
+              groups={shownGroups}
+              workspaceId={workspaceId}
+              tab={paneTab}
+              back={{ label: INBOX_TITLE, onPress: closeThread }}
+            />
+          ) : undefined
+        }
         alone={split.crowded}
         findable={tasks.shown && threadFocused}
         doneKey={

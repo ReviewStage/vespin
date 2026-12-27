@@ -146,7 +146,6 @@ import {
   mainTabLabel,
   newAgentStarts,
   showAgentsColumn,
-  TabCallButton,
   TaskTopbar,
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
@@ -1335,17 +1334,12 @@ function DescriptionDocument({
         },
       }}
       actions={
-        <>
-          {pane === TASK_PANE.AGENT ? (
-            <TabCallButton tab={tab} agents={agents} views={views} />
-          ) : null}
-          <PlaceMore
-            thing={PHONE_THING[pane]}
-            shown={tasks.shown}
-            groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
-            ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
-          />
-        </>
+        <PlaceMore
+          thing={PHONE_THING[pane]}
+          shown={tasks.shown}
+          groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
+          ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
+        />
       }
     />
   ) : null;
