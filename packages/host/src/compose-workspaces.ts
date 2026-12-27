@@ -71,6 +71,7 @@ import {
   type WorkspaceSandboxSizeAnswer,
   workspaceSandboxSizeAnswerSchema,
 } from "@repo/features/workspace-sandbox-size-wire";
+import { ALREADY_INVITED_REFUSAL } from "@repo/features/workspace-settings-words";
 import {
   WORKSPACE_SLUG_PROBLEM,
   type Workspace,
@@ -100,7 +101,6 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import { gateOf } from "./account-gate.js";
 import {
-  ALREADY_INVITED_REFUSAL,
   GITHUB_LAST_SIGN_IN_REFUSAL,
   WORKSPACE_NOT_PERMITTED_REFUSAL,
   WORKSPACE_SLUG_REFUSAL,

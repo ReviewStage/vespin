@@ -36,6 +36,7 @@ export const SETTINGS_ROUTE = {
   MCP_APP: "/settings/mcp-app",
   MEMBER: "/settings/member",
   INVITATION: "/settings/invitation",
+  INVITE_PEOPLE: "/invite-people",
   NOTIFICATIONS: "/settings/notifications",
   GIT: "/settings/git",
   MEMORY: "/settings/memory",
