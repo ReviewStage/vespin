@@ -590,6 +590,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
         const reader = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, reader);
         const manager = yield* openManager(owner, workspace);
@@ -604,9 +605,9 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         yield* say(reader, manager, "Ship it", 5, mentionedAgain);
         yield* say(owner, manager, mention, 6, mentionedAgain);
 
-        const answeredAt = (key: string, minutes: number) =>
+        const answeredAt = (key: string, minutes: number, by = reader) =>
           Effect.gen(function* () {
-            const id = yield* askKeyedBy(owner, workspace, manager, key, reader, { by: reader });
+            const id = yield* askKeyedBy(owner, workspace, manager, key, by, { by });
             yield* (yield* Database)
               .update(inboxItem)
               .set({ settledAt: at(minutes) })
@@ -626,13 +627,19 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         yield* answeredAt(answeredBefore, 15);
         yield* say(owner, manager, mention, 16, answeredBefore);
 
+        const answeredByOutsider = yield* say(owner, manager, "Ship the page?", 17);
+        yield* say(owner, manager, mention, 18, answeredByOutsider);
+        yield* answeredAt(answeredByOutsider, 19, outsider);
+
         const mentioned = (yield* threadsOf(reader)).map((thread) => [
           thread.rootId,
           thread.mentionsUnread,
           thread.unread,
         ]);
 
+        assert.deepEqual(yield* threadsOf(outsider), []);
         assert.deepEqual(mentioned, [
+          [answeredByOutsider, true, true],
           [answeredBefore, true, true],
           [answeredInside, false, true],
           [answered, false, true],
@@ -649,7 +656,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           (yield* threadsOf(reader))
             .filter((thread) => thread.mentionsUnread)
             .map((thread) => thread.rootId),
-          [answeredBefore],
+          [answeredByOutsider, answeredBefore],
         );
       }),
   );
