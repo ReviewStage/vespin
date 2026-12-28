@@ -33,6 +33,17 @@ export const VOICE_CALL_FAILURE = {
   DROPPED: "dropped",
 } as const;
 
+const VOICE_CALL_FAULT = {
+  CONNECT: "connect",
+  OFFER: "offer",
+  OPEN: "open",
+  ANSWER: "answer",
+  CLOSED: "closed",
+  CONNECTION_FAILED: "connection-failed",
+} as const;
+
+type VoiceCallFault = (typeof VOICE_CALL_FAULT)[keyof typeof VOICE_CALL_FAULT];
+
 export type VoiceCallFailure = (typeof VOICE_CALL_FAILURE)[keyof typeof VOICE_CALL_FAILURE];
 
 export interface VoiceCallState {
@@ -85,6 +96,7 @@ type VoiceCallOpened =
       readonly failure:
         | typeof VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
         | typeof VOICE_CALL_FAILURE.NOT_STARTED;
+      readonly cause: unknown;
       readonly words?: string | undefined;
     };
 
@@ -165,8 +177,15 @@ function connectingInto(into: VoiceCallInto): VoiceCallState {
 
 interface Attempt<Screen> {
   readonly asked: number;
+  step: VoiceCallFault;
   made: VoiceCallPeer<Screen> | undefined;
   abandoned: boolean;
+}
+
+function failedWithoutQuotedSdp(step: VoiceCallFault, cause: unknown) {
+  if (step === VOICE_CALL_FAULT.OPEN) return { code: step, cause };
+
+  return { code: step, errorName: cause instanceof Error ? cause.name : undefined };
 }
 
 export function voiceCallSession<Screen = never>(
@@ -207,9 +226,9 @@ export function voiceCallSession<Screen = never>(
     seams.onFailure(failure, cause, words);
   };
 
-  const failUnstarted = (asked: number, cause: string) => {
+  const failUnstarted = (asked: number) => {
     if (generation !== asked || call?.stage !== VOICE_CALL_STAGE.CONNECTING) return false;
-    fail(asked, VOICE_CALL_FAILURE.NOT_STARTED, cause);
+    fail(asked, VOICE_CALL_FAILURE.NOT_STARTED, { code: VOICE_CALL_FAULT.CLOSED });
 
     return true;
   };
@@ -223,7 +242,7 @@ export function voiceCallSession<Screen = never>(
       if (type === LIVE_EVENT.CLOSED) {
         releaseAbandoned(held);
 
-        if (!failUnstarted(held.asked, "closed")) drop(held.asked);
+        if (!failUnstarted(held.asked)) drop(held.asked);
 
         return;
       }
@@ -245,11 +264,13 @@ export function voiceCallSession<Screen = never>(
     onChannelClosed: () => {
       held.made?.release();
 
-      if (!failUnstarted(held.asked, "closed")) drop(held.asked);
+      if (!failUnstarted(held.asked)) drop(held.asked);
     },
     onFailed: () => {
       releaseAbandoned(held);
-      fail(held.asked, VOICE_CALL_FAILURE.DROPPED, "failed");
+      fail(held.asked, VOICE_CALL_FAILURE.DROPPED, {
+        code: VOICE_CALL_FAULT.CONNECTION_FAILED,
+      });
     },
   });
 
@@ -289,18 +310,23 @@ export function voiceCallSession<Screen = never>(
     const { made } = got;
 
     if (generation !== held.asked) return made.release();
+    held.step = VOICE_CALL_FAULT.OFFER;
     const sdp = await made.offer();
 
     if (generation !== held.asked) return made.release();
+
+    held.step = VOICE_CALL_FAULT.OPEN;
     const answer = await seams.open({ agentId: into.agentId, sdp, starter: into.starter });
 
     if ("failure" in answer) {
       releaseAbandoned(held);
 
-      return fail(held.asked, answer.failure, answer.failure, answer.words);
+      return fail(held.asked, answer.failure, answer.cause, answer.words);
     }
 
     if (generation === held.asked && call !== undefined) change({ ...call, callId: answer.callId });
+
+    held.step = VOICE_CALL_FAULT.ANSWER;
     await made.answer(answer.sdp);
   };
 
@@ -318,7 +344,14 @@ export function voiceCallSession<Screen = never>(
     if (call !== undefined) end();
     else if (attempt !== undefined) drop(generation);
     generation += 1;
-    const held: Attempt<Screen> = { asked: generation, made: undefined, abandoned: false };
+
+    const held: Attempt<Screen> = {
+      asked: generation,
+      step: VOICE_CALL_FAULT.CONNECT,
+      made: undefined,
+      abandoned: false,
+    };
+
     attempt = held;
     sessionStarted = false;
 
@@ -328,7 +361,7 @@ export function voiceCallSession<Screen = never>(
   const opened = (held: Attempt<Screen>, landing: Promise<VoiceCallInto | undefined>) => {
     open(held, landing).catch((cause: unknown) => {
       releaseAbandoned(held);
-      fail(held.asked, VOICE_CALL_FAILURE.NOT_STARTED, cause);
+      fail(held.asked, VOICE_CALL_FAILURE.NOT_STARTED, failedWithoutQuotedSdp(held.step, cause));
     });
   };
 
