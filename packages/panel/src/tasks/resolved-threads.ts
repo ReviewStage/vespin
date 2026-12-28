@@ -4,10 +4,11 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useMemo } from "react";
-import { actMutation } from "../act-mutations.js";
+import { pressMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { keptKey, useKeptFollowed } from "../use-kept.js";
 import { keptRecord } from "./kept-schema.js";
+import { THREAD_MARK_REFUSED } from "./manager-chat-looks.js";
 
 type ResolvedMarks = Readonly<Record<string, number>>;
 
@@ -49,7 +50,10 @@ export interface ResolvedThreads {
 
 export function useResolvedThreads(agentId: string): ResolvedThreads {
   const [marks, , change] = useKeptFollowed(RESOLVED_THREADS, NONE_RESOLVED);
-  const { mutate: markThread } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
+
+  const { mutate: markThread } = useMutationCalls(
+    pressMutation(ACT_KIND.AGENTS_MARK_READ, { words: () => THREAD_MARK_REFUSED }),
+  );
 
   const holds = useCallback(
     (root: string, { count, lastAt }: ThreadStanding) => {

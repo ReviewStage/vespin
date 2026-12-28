@@ -86,7 +86,7 @@ import {
   ManagerAsksProvider,
 } from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
-import { ThreadDoorsProvider, ThreadSummary } from "./manager-chat-threads.js";
+import { ThreadDoorsProvider, ThreadResolveButton, ThreadSummary } from "./manager-chat-threads.js";
 import { MessageRevealProvider } from "./message-links.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
@@ -3221,6 +3221,12 @@ test("resolving a thread folds it to one line, neighbours fold together, and a n
       (button) => button.textContent === name || button.getAttribute("aria-label") === name,
     );
 
+  const drawn = (check: () => void) =>
+    vi.waitFor(async () => {
+      await settle();
+      check();
+    });
+
   const press = async (button: HTMLButtonElement | undefined) => {
     assert.ok(button !== undefined, container.innerHTML);
     await act(async () => button.click());
@@ -3231,14 +3237,14 @@ test("resolving a thread folds it to one line, neighbours fold together, and a n
   const plain = { ...SAID, id: "00000005", seq: 5, clientKey: "key-5", text: "No replies." };
   await renderWith([plain, later, asked("00000003", 3, "First thread.", 30_000)]);
 
-  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2));
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
 
   expect(marked).toHaveBeenLastCalledWith(
     { agentId: MANAGER, thread: "00000003", readMark: READ_MARK.READ },
     undefined,
   );
-  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
+  await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
   assert.ok(container.textContent?.includes("First thread."));
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
@@ -3247,16 +3253,128 @@ test("resolving a thread folds it to one line, neighbours fold together, and a n
 
   await press(fold);
   assert.ok(container.textContent?.includes("First thread."));
-  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
 
   await renderWith([
     plain,
     { ...later, thread: { ...later.thread, count: 3, lastAt: 50_000 } },
     asked("00000003", 3, "First thread.", 30_000),
   ]);
-  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
-  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1);
+  await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT)[0]);
-  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0);
+  await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0));
+});
+
+test("a thread's head offers Resolve over an unread mention, and not while an ask waits on the reader", async () => {
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const askedId = "5e6f7a8b";
+
+  const root = kept("root-row", "a1b2c3d4", 1, {
+    thread: { count: 2, lastAt: 1_800_000_000_002, repliers: [], asked: [askedId] },
+  });
+
+  const reply = kept("reply-row", "b2c3d4e5", 2, { threadRoot: "a1b2c3d4", topLevel: false });
+
+  const mentioned = {
+    ...threadRow("root", []),
+    rootId: "a1b2c3d4",
+    root,
+    replies: [reply],
+    agentId: MANAGER,
+    unread: true,
+    mentionsUnread: true,
+  };
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+        [POOL_KIND.MANAGER_THREAD]: {
+          [POOL_INDEX.WHOLE]: { "user-dana": { rows: [mentioned] } },
+        },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [reply, root] } } },
+    },
+  );
+
+  const waiting: InboxItem = {
+    id: ASKED_ITEM_ID,
+    agentId: MANAGER,
+    key: askedId,
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Cut the release tonight?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    thread: [
+      {
+        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Cut the release tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: INBOX_ASK_STATUS.OPEN,
+          options: [{ label: "Cut it" }],
+        },
+        createdAt: 2_000,
+      },
+    ],
+    postedAt: 2_000,
+    updatedAt: 2_000,
+  };
+
+  function Head({ byMessage }: { byMessage: ReadonlyMap<string, InboxItem> }): ReactNode {
+    useDraftsOwner(undefined);
+
+    const inbox = useTaskInbox({
+      taskId: undefined,
+      agentId: MANAGER,
+      shown: false,
+      waiting: false,
+      readerId: "user-dana",
+      agents: control,
+    });
+
+    const asks: ManagerAsks = {
+      byMessage,
+      inbox,
+      agents: control,
+      readerId: "user-dana",
+      workspaceId: "workspace-1",
+      onResolve: () => undefined,
+    };
+
+    return createElement(
+      ManagerAsksProvider,
+      { value: asks },
+      createElement(ThreadResolveButton, {
+        agentId: MANAGER,
+        root: "a1b2c3d4",
+        onResolved: () => undefined,
+      }),
+    );
+  }
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  const draw = async (byMessage: ReadonlyMap<string, InboxItem>) => {
+    await act(async () => rendered.render(withQueryClient(createElement(Head, { byMessage }))));
+    await settle();
+  };
+
+  const offered = () =>
+    container.querySelector(`[aria-label="${CHAT_THREAD_RESOLVE_WORDS.RESOLVE}"]`) !== null;
+
+  await draw(new Map());
+  assert.equal(offered(), true);
+
+  await draw(new Map([[askedId, waiting]]));
+  assert.equal(offered(), false);
 });
