@@ -411,6 +411,7 @@ export function FeedList<Entry>({
   }, [rowKeys]);
 
   const scrolledTo = useRef(-top);
+  const listHeight = useRef(0);
 
   const placeOf = useCallback((key: string) => {
     const layout = list.current?.getLayout(keysNow.current.indexOf(key));
@@ -430,11 +431,11 @@ export function FeedList<Entry>({
       const height = place.bottom - place.top;
 
       return {
-        shown: height > 0 && y < viewport && y + height > 0,
-        read: standsInView(y, height, viewport),
+        shown: height > 0 && y < listHeight.current && y + height > 0,
+        read: standsInView(y, height, listHeight.current),
       };
     },
-    [placeOf, viewport],
+    [placeOf],
   );
 
   const { look, watch } = useFeedSight(sightOf);
@@ -541,6 +542,8 @@ export function FeedList<Entry>({
         style={[styles.list, { backgroundColor: colors.GROUND }]}
         onLayout={({ nativeEvent }) => {
           setWidth(nativeEvent.layout.width);
+          listHeight.current = nativeEvent.layout.height;
+          lookAround();
           field.onLayout();
         }}
       >

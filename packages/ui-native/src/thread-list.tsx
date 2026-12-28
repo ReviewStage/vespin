@@ -203,6 +203,7 @@ export function ThreadList({
   );
 
   const olderNow = useRef(onOlderShown);
+  const olderTold = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => {
     olderNow.current = onOlderShown;
@@ -213,7 +214,11 @@ export function ThreadList({
       !keysNow.current.includes(THREAD_ASK_KEY) || inView(THREAD_ASK_KEY, ASK_SEEN_REACH),
     );
 
-    if (inView(THREAD_OLDER_KEY, 0)) olderNow.current?.();
+    const older = inView(THREAD_OLDER_KEY, 0) ? olderNow.current : undefined;
+
+    if (olderTold.current === older) return;
+    olderTold.current = older;
+    older?.();
   }, [inView]);
 
   useEffect(() => {
