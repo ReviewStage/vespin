@@ -53,6 +53,13 @@
     align-self: center;
   }
 
+  .ui-toolbar:not([data-look="phone"]) > .ui-toolbar-heading > .ui-toolbar-tag:has(> .ui-badge) {
+    display: flex;
+    contain: layout;
+    font-size: var(--ui-type-toolbar-title-size);
+    translate: 0 calc(50% - 1cap / 2);
+  }
+
   .ui-toolbar-heading:has(> :is(.ui-toolbar-tag, .ui-toolbar-detail))
     > :is(.ui-toolbar-title, .ui-toolbar-title-menu > .ui-toolbar-title) {
     min-width: 0;
