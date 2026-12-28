@@ -121,6 +121,7 @@ export interface InboxRowsSource {
   readonly standing: () => StandingRows<PlacedInboxRow> | undefined;
   readonly messages: () => RowCollection<ThreadMessage, string> | undefined;
   readonly watch: (heard: () => void) => () => void;
+  readonly moves: () => number;
   readonly row: (id: string) => PlacedInboxRow | undefined;
   readonly threadsSaying: (
     tokens: readonly string[],
@@ -134,6 +135,7 @@ export function inboxRowsSource(
       kind: RowKind<Row, Change>,
     ) => StandingRows<Row> | undefined;
     readonly watch: (heard: () => void) => () => void;
+    readonly moves: () => number;
     readonly row: <Row extends object, Change>(
       kind: RowKind<Row, Change>,
       key: string,
@@ -145,6 +147,7 @@ export function inboxRowsSource(
     standing: () => pool.standing(INBOX_THREAD),
     messages: () => pool.standing(INBOX_MESSAGE)?.collection,
     watch: pool.watch,
+    moves: pool.moves,
     row: (id) => {
       const standing = pool.standing(INBOX_THREAD);
       const pending = standing?.pending.get(id);

@@ -16,7 +16,7 @@ import {
   type RowSubmenu,
   useToday,
 } from "@repo/ui-native";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -64,6 +64,21 @@ function heardLater(label: string): string {
   return `${LATER_WORDS.LATER} ${label.toLowerCase()}`;
 }
 
+function remindDetails(today: number): readonly (string | undefined)[] {
+  return REMIND_TIMES.map((time) => (time.steady ? remindWords(time.at(today), today) : undefined));
+}
+
+let remindDay:
+  | { readonly today: number; readonly details: ReturnType<typeof remindDetails> }
+  | undefined;
+
+function remindDetailsOf(today: number): ReturnType<typeof remindDetails> {
+  const held = remindDay?.today === today ? remindDay : { today, details: remindDetails(today) };
+  remindDay = held;
+
+  return held.details;
+}
+
 export function useLaterPick(): LaterPick {
   const [held, setHeld] = useState<Held>();
   const [opened, setOpened] = useState(false);
@@ -71,11 +86,7 @@ export function useLaterPick(): LaterPick {
 
   if (held !== undefined && !opened) setOpened(true);
 
-  const details = useMemo(
-    () =>
-      REMIND_TIMES.map((time) => (time.steady ? remindWords(time.at(today), today) : undefined)),
-    [today],
-  );
+  const details = remindDetailsOf(today);
 
   const pickOf = useCallback(
     ({ onLater, standing }: Omit<LaterChoice, "onRemove">) =>
