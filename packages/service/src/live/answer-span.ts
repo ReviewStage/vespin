@@ -18,7 +18,6 @@ export const WHOLE_REASON = {
   BELOW_LOG: "below_log",
   TOO_FAR_BEHIND: "too_far_behind",
   ADMISSION_MOVED: "admission_moved",
-  MOVED: "moved",
   WITHHELD_HELD: "withheld_held",
 } as const;
 

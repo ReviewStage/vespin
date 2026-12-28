@@ -819,11 +819,11 @@ export function composeAgents(
     });
 
     const suggestions = yield* heldAgentSuggestions({
-      seal: (agentId, poll, userId, after) =>
+      seal: (agentId, poll, userId, after, sync) =>
         asked(
           client.liveRead(
             AGENT_SUGGESTION_READ,
-            { id: agentId, userId },
+            { id: agentId, userId, sync },
             poll ? { after } : undefined,
           ),
         ),

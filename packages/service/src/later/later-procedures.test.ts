@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
@@ -27,6 +28,7 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
 import { laterRead } from "../live/reads/later.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { askHeld, idsOf } from "../testing/live-asks.js";
 import { laterProcedures } from "./later-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -150,6 +152,19 @@ const liveLaterOf = (userId: string) =>
     return items.map((row: LaterRow) => row.id);
   });
 
+const past = (userId: string, sync: string) =>
+  Effect.map(askHeld(userId, LATER_READ.path, sync), (body) => {
+    const { items } = Schema.decodeUnknownSync(LATER_READ.answer)(body).queries;
+
+    return {
+      ids: idsOf(items),
+      gone: items.gone ?? [],
+      whole: items.sync?.past === undefined,
+      next: items.sync?.next ?? "",
+      rows: Schema.decodeUnknownSync(LATER_READ.rows)({ items: items.rows }).items,
+    };
+  });
+
 it.layer(getTestDB())("the account's Later items", (it) => {
   it.effect(
     "are put on a message their reader reaches, once per message, drawn by its place, and changed and removed by their owner alone",
@@ -250,5 +265,85 @@ it.layer(getTestDB())("the account's Later items", (it) => {
       );
       assert.deepEqual(yield* liveLaterOf(teammate), []);
     }),
+  );
+
+  it.effect(
+    "past a sync id, answers only the items whose own row or words moved, a removed one gone, and never another account's",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, workspaceId, item, chat } = yield* openSubjects;
+        const db = yield* Database;
+        const onItem = written(yield* put(owner, item));
+        const onChat = written(yield* put(owner, chat));
+        const theirs = written(yield* put(teammate, chat));
+
+        const whole = yield* past(owner, "");
+        assert.deepEqual(whole.ids, [onItem.id, onChat.id].toSorted());
+
+        yield* put(owner, item, 60_000);
+        const reminded = yield* past(owner, whole.next);
+        assert.deepEqual([reminded.whole, reminded.ids], [false, [onItem.id]]);
+
+        yield* db
+          .update(inboxMessage)
+          .set({ text: "Tag it v3?", editedAt: new Date("2026-12-07T21:00:00Z") })
+          .where(eq(inboxMessage.chatId, chat.chatId));
+        const edited = yield* past(owner, reminded.next);
+        assert.deepEqual(
+          edited.rows.map(({ id, subject }) => [
+            id,
+            subject.kind === LATER_SUBJECT.MESSAGE && subject.preview,
+          ]),
+          [[onChat.id, "Tag it v3?"]],
+        );
+
+        yield* db.update(agentTable).set({ title: "Relay" }).where(eq(agentTable.id, chat.agentId));
+        const retitled = yield* past(owner, edited.next);
+        assert.deepEqual(retitled.ids, [onItem.id, onChat.id].toSorted());
+
+        yield* asked(owner, HTTP_METHOD.DELETE, itemPath(onItem.id));
+        const removed = yield* past(owner, retitled.next);
+        assert.deepEqual([removed.ids, removed.gone], [[], [onItem.id]]);
+
+        const teammates = yield* past(teammate, "");
+        assert.deepEqual(teammates.ids, [theirs.id]);
+        yield* leaveWorkspace(workspaceId, teammate);
+        const left = yield* past(teammate, teammates.next);
+        assert.deepEqual([left.whole, left.ids], [true, []]);
+      }),
+  );
+
+  it.effect(
+    "past a sync id, drops an item whose message left the only chat its owner reached",
+    () =>
+      Effect.gen(function* () {
+        const { teammate, chat } = yield* openSubjects;
+        const unreached = yield* openSubjects;
+        const db = yield* Database;
+        const chatId = randomUUID();
+
+        yield* db.insert(inboxMessage).values({
+          agentId: chat.agentId,
+          chatId,
+          itemId: unreached.item.itemId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          authorName: "Manager",
+          text: "Ship it?",
+          clientKey: randomUUID(),
+          createdAt: new Date("2026-12-07T20:00:00Z"),
+        });
+
+        const saved = written(yield* put(teammate, { ...chat, chatId }));
+        const held = yield* past(teammate, "");
+        assert.deepEqual(held.ids, [saved.id]);
+
+        yield* db
+          .update(inboxMessage)
+          .set({ agentId: null, chatId: null })
+          .where(eq(inboxMessage.chatId, chatId));
+
+        const left = yield* past(teammate, held.next);
+        assert.deepEqual([left.whole, left.ids], [true, []]);
+      }),
   );
 });

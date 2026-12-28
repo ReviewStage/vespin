@@ -70,7 +70,8 @@ export interface LaterFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<LaterLiveAnswer | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -89,9 +90,9 @@ export function heldLater(
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed(LIVE_SIGNED_OUT),
           rows: LATER_READ.rows,
           part: "items",

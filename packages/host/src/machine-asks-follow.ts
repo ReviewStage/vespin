@@ -17,7 +17,8 @@ export interface MachineAsksFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<MachineAsksLiveAnswer | { readonly failure: string }>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -36,9 +37,9 @@ export function heldMachineAsks(
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed(LIVE_SIGNED_OUT),
           rows: MACHINE_ASKS_READ.rows,
           part: "asks",
