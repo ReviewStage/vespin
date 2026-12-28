@@ -40,8 +40,9 @@ import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import { line, queued, stopWritten } from "./runner-lines.js";
 import { messageLine, messageMissed, type RunnerMessage } from "./runner-message.js";
 import { openedLine } from "./runner-opening.js";
-import { foundAwake, letGo, onAnotherMode, placeOfHandle, wokenInTime } from "./runner-place.js";
+import { letGo, onAnotherMode, placeOfHandle, wokenInTime } from "./runner-place.js";
 import { experimentsChanged, lostSessionMarked, queuedSessionOf } from "./runner-resume.js";
+import { frozenWoken } from "./runner-wake.js";
 
 const SEND_PLACE = {
   FOUND: "found",
@@ -62,16 +63,23 @@ const placeForSend = (
   handsOn: boolean,
   wakes: boolean,
 ) =>
-  (wakes
-    ? foundAwake(
-        ctx.machine,
-        ctx.userId,
-        sessionId,
-        handsOn ? ctx.harness.ahead(agent) : ctx.harness.launch(agent, layout),
-      )
-    : ctx.machine.findPlace(ctx.userId, sessionId)
-  ).pipe(
-    (found) => (handsOn ? wokenInTime(found) : found),
+  Effect.gen(function* () {
+    const find = ctx.machine.findPlace(ctx.userId, sessionId);
+    const found = yield* handsOn ? wokenInTime(find) : find;
+
+    if (
+      !wakes ||
+      Option.isNone(found) ||
+      found.value.agentId !== agent.id ||
+      found.value.frozen === undefined
+    ) {
+      return found;
+    }
+
+    yield* handsOn ? ctx.harness.ahead(agent) : ctx.harness.launch(agent, layout);
+
+    return yield* frozenWoken(ctx, sessionId, agent, found.value);
+  }).pipe(
     Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
     Effect.catchIf(
       (failure) => handsOn && cloudSandboxUnavailable(failure),

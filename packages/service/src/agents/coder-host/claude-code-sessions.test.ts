@@ -276,6 +276,7 @@ import {
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
+  type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import {
   mintedSeedBuilderName,
@@ -5499,6 +5500,23 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  const reportLine = (agent: Agent) =>
+    Effect.map(
+      writtenLine(agent, "Read the report."),
+      (line): SessionMessage => ({
+        ...line,
+        message: [
+          { type: "text", text: "Read the report." },
+          {
+            type: "file",
+            mediaType: "application/pdf",
+            filename: "report.pdf",
+            data: Buffer.from("%PDF-1.7").toString("base64"),
+          },
+        ],
+      }),
+    );
+
   const frozenIdle = Effect.gen(function* () {
     const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
 
@@ -5545,6 +5563,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       [SANDBOX_STATUS.STOPPED],
     );
 
+    yield* TestClock.adjust(Duration.minutes(1));
+
     return { placed, userId, agent, sessionId, sessionsOver, frozen };
   });
 
@@ -5581,18 +5601,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             ),
         }));
 
-        const first = yield* sessions.send(sessionId, {
-          ...(yield* writtenLine(agent, "Read the report.")),
-          message: [
-            { type: "text", text: "Read the report." },
-            {
-              type: "file",
-              mediaType: "application/pdf",
-              filename: "report.pdf",
-              data: Buffer.from("%PDF-1.7").toString("base64"),
-            },
-          ],
-        });
+        const first = yield* sessions.send(sessionId, yield* reportLine(agent));
 
         const second = yield* sessions.send(
           sessionId,
@@ -5722,6 +5731,62 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a message to a started turn whose runner is frozen wakes it with the earlier message's files written before either is read",
+    () =>
+      Effect.gen(function* () {
+        const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+        const database = yield* Effect.context<DatabaseServices>();
+        const texts = Effect.map(sandboxLaunch(userId, frozen), (launched) => launched.texts);
+        const readAtReport: (readonly string[])[] = [];
+
+        const sessions = yield* sessionsOver((api) => ({
+          ...api,
+          writeFiles: (place, files) =>
+            texts.pipe(
+              Effect.provide(database),
+              Effect.orDie,
+              Effect.tap((read) =>
+                Effect.sync(() => {
+                  if (files.some((file) => file.path.endsWith("report.pdf"))) {
+                    readAtReport.push(read);
+                  }
+                }),
+              ),
+              Effect.andThen(api.writeFiles(place, files)),
+            ),
+        }));
+
+        yield* sessions.send(sessionId, yield* reportLine(agent));
+        const attempt = yield* runnerLaunchOf(agent.id);
+        const startedAt = new Date(yield* Clock.currentTimeMillis);
+
+        yield* Database.use((db) =>
+          db
+            .update(turns)
+            .set({ status: TURN_STATUS.RUNNING, attempt, startedAt })
+            .where(
+              and(
+                eq(turns.conversationId, agent.conversationId),
+                eq(turns.status, TURN_STATUS.QUEUED),
+              ),
+            ),
+        );
+
+        const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+        const read = (yield* texts).join("\n");
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.deepEqual(readAtReport, [[]]);
+        assert.ok(read.includes("Read the report."));
+        assert.ok(read.indexOf("Read the report.") < read.indexOf("Now the emails."));
+        assert.deepEqual(
+          placed.commands.map((command) => command.exitCode),
+          [null],
+        );
+      }),
+  );
+
+  it.effect(
     "a woken runner whose waiting files are not written is ended by the launch that takes its message",
     () =>
       Effect.gen(function* () {
@@ -5742,18 +5807,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             }),
         }));
 
-        yield* sessions.send(sessionId, {
-          ...(yield* writtenLine(agent, "Read the report.")),
-          message: [
-            { type: "text", text: "Read the report." },
-            {
-              type: "file",
-              mediaType: "application/pdf",
-              filename: "report.pdf",
-              data: Buffer.from("%PDF-1.7").toString("base64"),
-            },
-          ],
-        });
+        yield* sessions.send(sessionId, yield* reportLine(agent));
 
         const failed = yield* Effect.exit(sessions.deliverTurn(sessionId, agent.conversationId));
         const readByWoken = (yield* sandboxLaunch(userId, frozen)).texts;
