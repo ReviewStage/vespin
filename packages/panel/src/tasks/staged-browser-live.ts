@@ -4,6 +4,7 @@ import {
   BROWSER_LIVE_SERVER,
   BROWSER_VIEWPORT_PRESET,
   BROWSER_VIEWPORT_PRESET_SIZE,
+  type BrowserLivePickedElement,
   type BrowserLiveServerMessage,
   browserLiveClientMessageSchema,
 } from "@repo/features/browser-live-wire";
@@ -34,6 +35,42 @@ const INK = {
   MARK_TEXT: "#ffffff",
 } as const;
 
+const SIGN_IN_BUTTONS = ["Continue with Google", "Continue with GitHub"] as const;
+
+const CARD = { width: 360, height: 300 } as const;
+
+const BUTTON = { INSET: 32, TOP: 186, STEP: 48, HEIGHT: 38 } as const;
+
+const PICKED_BOX = {
+  x: PAGE.width / 2 - (CARD.width / 2 - BUTTON.INSET) * CARD_ZOOM,
+  y: PAGE.height / 2 - (CARD.height / 2 - BUTTON.TOP) * CARD_ZOOM,
+  width: (CARD.width - 2 * BUTTON.INSET) * CARD_ZOOM,
+  height: BUTTON.HEIGHT * CARD_ZOOM,
+} as const;
+
+function pickedButton(shownWidth: number): BrowserLivePickedElement {
+  const scale = shownWidth / PAGE.width;
+  const [name] = SIGN_IN_BUTTONS;
+
+  return {
+    box: {
+      x: PICKED_BOX.x * scale,
+      y: PICKED_BOX.y * scale,
+      width: PICKED_BOX.width * scale,
+      height: PICKED_BOX.height * scale,
+    },
+    pageBox: PICKED_BOX,
+    tab: "1",
+    ref: "e1",
+    selector: "button",
+    role: "button",
+    name,
+    tag: "<button>",
+    text: name,
+    crop: "",
+  };
+}
+
 const readClient = readEither(browserLiveClientMessageSchema);
 
 function rounded(
@@ -59,19 +96,18 @@ function signInPage(shownWidth: number): string {
   context.fillStyle = INK.GROUND;
   context.fillRect(0, 0, width, height);
 
-  const card = { width: 360, height: 300 };
   context.translate(width / 2, height / 2);
   context.scale(CARD_ZOOM, CARD_ZOOM);
-  const left = -card.width / 2;
-  const top = -card.height / 2;
-  rounded(context, { x: left, y: top, ...card }, 14);
+  const left = -CARD.width / 2;
+  const top = -CARD.height / 2;
+  rounded(context, { x: left, y: top, ...CARD }, 14);
   context.fillStyle = INK.CARD;
   context.fill();
   context.strokeStyle = INK.EDGE;
   context.lineWidth = 1;
   context.stroke();
 
-  const middle = left + card.width / 2;
+  const middle = left + CARD.width / 2;
   rounded(context, { x: middle - 22, y: top + 32, width: 44, height: 44 }, 10);
   context.fillStyle = INK.MARK;
   context.fill();
@@ -88,10 +124,14 @@ function signInPage(shownWidth: number): string {
   context.font = `400 13px ${font}`;
   context.fillText("Use the account your team invited.", middle, top + 138);
 
-  const buttons = ["Continue with Google", "Continue with GitHub"];
+  for (const [at, words] of SIGN_IN_BUTTONS.entries()) {
+    const box = {
+      x: left + BUTTON.INSET,
+      y: top + BUTTON.TOP + at * BUTTON.STEP,
+      width: CARD.width - 2 * BUTTON.INSET,
+      height: BUTTON.HEIGHT,
+    };
 
-  for (const [at, words] of buttons.entries()) {
-    const box = { x: left + 32, y: top + 186 + at * 48, width: card.width - 64, height: 38 };
     rounded(context, box, 8);
     context.fillStyle = INK.CARD;
     context.fill();
@@ -107,6 +147,7 @@ function signInPage(shownWidth: number): string {
 
 export const openStagedBrowserLive: OpenBrowserLive = (_target, listener) => {
   let closed = false;
+  let shownWidth: number = PAGE.width;
 
   const say = (message: BrowserLiveServerMessage) => {
     if (!closed) queueMicrotask(() => listener.message(JSON.stringify(message)));
@@ -135,12 +176,17 @@ export const openStagedBrowserLive: OpenBrowserLive = (_target, listener) => {
       const message = read.success;
 
       if (message.type === BROWSER_LIVE_CLIENT.VIEWPORT) {
+        shownWidth = message.width;
         say({
           type: BROWSER_LIVE_SERVER.FRAME,
           data: signInPage(message.width),
           pageWidth: PAGE.width,
           pageHeight: PAGE.height,
         });
+      }
+
+      if (message.type === BROWSER_LIVE_CLIENT.PICK) {
+        say({ type: BROWSER_LIVE_SERVER.PICKED, element: pickedButton(shownWidth) });
       }
 
       if (message.type === BROWSER_LIVE_CLIENT.TAKE_OVER) drive(true);
