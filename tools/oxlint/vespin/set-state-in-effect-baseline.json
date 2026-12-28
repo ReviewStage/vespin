@@ -40,7 +40,6 @@
   "packages/panel/src/last-sign-in.ts": 1,
   "packages/panel/src/machine-ask-card.tsx": 1,
   "packages/panel/src/onboarding/setup-github.tsx": 1,
-  "packages/panel/src/onboarding/setup-steps.tsx": 2,
   "packages/panel/src/places/routed-doors.ts": 1,
   "packages/panel/src/places/window-history.ts": 2,
   "packages/panel/src/settings/picker-row.tsx": 1,
