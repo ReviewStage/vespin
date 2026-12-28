@@ -33,7 +33,7 @@ const ON_MACHINE_LOGIN: NextPayer = {
   workspace: false,
 };
 
-export interface ShownPayer {
+interface ShownPayer {
   readonly payer: (PayerParts & { readonly whose: string }) | undefined;
   readonly provider: ModelProvider | undefined;
   readonly plan: SubscriptionKeySummary | undefined;
