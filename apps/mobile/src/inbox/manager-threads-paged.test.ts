@@ -1,5 +1,8 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import type {
+  ManagerThreadsPageView,
+  ManagerThreadView,
+} from "@repo/features/manager-threads-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -14,6 +17,9 @@ import { type ManagerThreadsPaged, useManagerThreadsPagedOver } from "./manager-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+// SAFETY: paging counts the threads and reads none of their fields.
+const THREAD = {} as ManagerThreadView;
 
 async function mounted(syncApplied: AppStateSnapshot["syncApplied"], more: readonly boolean[]) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -69,6 +75,18 @@ it("threads kept on the device are paged until an older read finds none, and a l
   await feed.show({ threads: [] });
   expect(feed.now()?.onAtEnd).toBeUndefined();
   expect(feed.service).not.toHaveBeenCalled();
+});
+
+it("a list the device rebuilds shorter after its end offers older threads again", async () => {
+  const feed = await mounted([SYNC_FAMILY.MESSAGES.switch], [false]);
+  const whole = { threads: [THREAD, THREAD] };
+
+  await feed.show(whole);
+  await feed.reachEnd();
+  expect(feed.now()?.onAtEnd).toBeUndefined();
+
+  await feed.show({ threads: [THREAD] });
+  expect(feed.now()?.onAtEnd).toBeDefined();
 });
 
 it("threads the service serves are paged by the page's own cursor", async () => {
