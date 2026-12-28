@@ -150,11 +150,7 @@ import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
-import {
-  CloudBrowserDraftPane,
-  type CloudBrowserOwner,
-  CloudBrowserPane,
-} from "../tasks/cloud-browser-pane.js";
+import type { CloudBrowserOwner } from "../tasks/cloud-browser-pane.js";
 import {
   type CloudBrowserDraft,
   type CloudDesktop,
@@ -172,7 +168,7 @@ import { FileView, SkillFileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
 import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
 import { PageAskDock } from "../tasks/page-ask-dock.js";
-import { PagePane } from "../tasks/page-pane.js";
+import type { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import {
   type PhonePullRequestHead,
@@ -240,7 +236,12 @@ import { AgentMenuTab } from "./main-tabs.js";
 import {
   AGENT_SUBAGENT_TAB,
   agentTabLoaded,
+  CLOUD_BROWSER_DRAFT_PANE,
+  CLOUD_BROWSER_PANE,
+  cloudBrowserLoaded,
+  PAGE_PANE,
   PULL_REQUEST_TAB,
+  pagePaneLoaded,
   pullRequestTabLoaded,
 } from "./pages-on-demand.js";
 import { PanelHeadRoomContext } from "./panel-head-room.js";
@@ -1908,8 +1909,8 @@ function TaskPagePane({
   doors,
   agents,
   ...pane
-}: Omit<Parameters<typeof PagePane>[0], "comments" | "dock"> & {
-  doors: NonNullable<Parameters<typeof PagePane>[0]["comments"]>["doors"];
+}: Omit<ComponentProps<typeof PagePane>, "comments" | "dock"> & {
+  doors: NonNullable<ComponentProps<typeof PagePane>["comments"]>["doors"];
   agents: AgentsControl;
 }): React.JSX.Element {
   const taskId = "taskId" in pane.place ? pane.place.taskId : undefined;
@@ -1927,11 +1928,17 @@ function TaskPagePane({
 
   return (
     <PagePlaceMentions place={pane.place}>
-      <PagePane
-        {...pane}
-        comments={control === undefined ? undefined : { control, doors }}
-        dock={<PageAskDock pageId={pageId} agents={agents} />}
-      />
+      <LazyBoundary
+        fallback={<SpinnerRegion delay label={loadingWords("the page")} />}
+        loaded={pagePaneLoaded}
+        landedFailure={LANDED_FAILURE.PASSED_UP}
+      >
+        <PAGE_PANE
+          {...pane}
+          comments={control === undefined ? undefined : { control, doors }}
+          dock={<PageAskDock pageId={pageId} agents={agents} />}
+        />
+      </LazyBoundary>
     </PagePlaceMentions>
   );
 }
@@ -2128,27 +2135,39 @@ function TabContent({
 
       if ("draft" in drawn) {
         return (
-          <CloudBrowserDraftPane
+          <LazyBoundary
             key={drawn.id}
-            place={drawn.place}
-            draft={drawn.draft}
-            owner={drawn.owner}
-            onOpened={(opened) => cloudDrafts.onOpened(drawn.place, drawn.id, opened)}
-            onDiscard={() => cloudDrafts.onDiscard(drawn.place, drawn.id)}
-          />
+            fallback={<SpinnerRegion delay label={loadingWords("the browser")} />}
+            loaded={cloudBrowserLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <CLOUD_BROWSER_DRAFT_PANE
+              place={drawn.place}
+              draft={drawn.draft}
+              owner={drawn.owner}
+              onOpened={(opened) => cloudDrafts.onOpened(drawn.place, drawn.id, opened)}
+              onDiscard={() => cloudDrafts.onDiscard(drawn.place, drawn.id)}
+            />
+          </LazyBoundary>
         );
       }
 
       return (
-        <CloudBrowserPane
+        <LazyBoundary
           key={tab.cloudBrowser}
-          tab={drawn.tab}
-          owner={drawn.owner}
-          shown={shown}
-          memberName={(userId) =>
-            directory.members?.find((member) => member.userId === userId)?.name
-          }
-        />
+          fallback={<SpinnerRegion delay label={loadingWords("the browser")} />}
+          loaded={cloudBrowserLoaded}
+          landedFailure={LANDED_FAILURE.PASSED_UP}
+        >
+          <CLOUD_BROWSER_PANE
+            tab={drawn.tab}
+            owner={drawn.owner}
+            shown={shown}
+            memberName={(userId) =>
+              directory.members?.find((member) => member.userId === userId)?.name
+            }
+          />
+        </LazyBoundary>
       );
     }
 
