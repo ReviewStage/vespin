@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "preview/resolve-manager-threads": true,
       "**": false
     }
   },
