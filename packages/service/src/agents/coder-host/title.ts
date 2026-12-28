@@ -29,8 +29,7 @@ import { CURSOR_START } from "./transcript.js";
 const AGENT_TITLE = {
   MAX_OUTPUT_TOKENS: 64,
   TIMEOUT: CODER.TITLE_TIMEOUT,
-  EFFORT: "low",
-  THINKING: "disabled",
+  EFFORT: "none",
   FALLBACK_WORDS: 4,
   EXCERPT_CHARS: 2_000,
   AUTOMATION_PROMPT_EXCERPT_CHARS: 1_000,
@@ -310,9 +309,7 @@ function generateAgentTitle(
       system: INSTRUCTIONS,
       prompt: `${TEXT_MARK.OPEN}\n${named}\n${TEXT_MARK.CLOSE}`,
       maxOutputTokens: AGENT_TITLE.MAX_OUTPUT_TOKENS,
-      providerOptions: {
-        anthropic: { effort: AGENT_TITLE.EFFORT, thinking: { type: AGENT_TITLE.THINKING } },
-      },
+      providerOptions: { openai: { reasoningEffort: AGENT_TITLE.EFFORT } },
     }),
   ).pipe(
     Effect.map((answer) => tidyAgentTitle(answer.text)),
