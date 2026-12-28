@@ -233,7 +233,12 @@ import { PhoneDock } from "./phone-dock.js";
 import { threadIn, useReaderThreads } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { ResolvedThreadRow, ResolvedThreadsFold } from "./resolved-thread-row.js";
-import { type ResolvedThreads, threadStandingOf, useResolvedThreads } from "./resolved-threads.js";
+import {
+  type ResolvedThreads,
+  resolvedSince,
+  threadStandingOf,
+  useResolvedThreads,
+} from "./resolved-threads.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
@@ -848,6 +853,8 @@ function rowAt(row: ChatRow): number | undefined {
 
   if (row.kind === CHAT_ROW.HELD) return row.held.reply.at;
 
+  if (row.kind === CHAT_ROW.FOLD) return row.lines[0]?.message.createdAt;
+
   return row.kind === CHAT_ROW.SENDING ? row.line.sentAt : undefined;
 }
 
@@ -877,15 +884,11 @@ function withDayRows(rows: readonly ChatRow[]): readonly ChatRow[] {
 }
 
 function chatRowsOf(
-  start: boolean,
   lines: readonly ManagerChatLine[],
   headed: Set<string>,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
-  const laid = messageRowsOf(lines, headed);
-  const intro = start ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : [];
-
-  return [...intro, ...withDayRows([...laid, ...sent])];
+  return [...messageRowsOf(lines, headed), ...sent];
 }
 
 function withResolvedFolds(
@@ -1807,14 +1810,8 @@ function ManagerChatTabBody({
   }, [seeksStart, onNearTop]);
 
   const laidRows = useMemo(
-    () =>
-      chatRowsOf(
-        before === undefined,
-        view.top,
-        headed.current,
-        sendingRowsOf(composer.sent, view.sending.channel),
-      ),
-    [before, view.top, composer.sent, view.sending],
+    () => chatRowsOf(view.top, headed.current, sendingRowsOf(composer.sent, view.sending.channel)),
+    [view.top, composer.sent, view.sending],
   );
 
   const finding = useFindOpen();
@@ -1825,13 +1822,17 @@ function ManagerChatTabBody({
     [view.threads],
   );
 
-  const rows = useMemo(
-    () =>
+  const rows = useMemo(() => {
+    const folded =
       finding || opener === undefined
         ? laidRows
-        : withResolvedFolds(laidRows, (line) => resolved.holds(line.message.id, standingOf(line))),
-    [laidRows, finding, opener, resolved, standingOf],
-  );
+        : withResolvedFolds(laidRows, (line) => resolved.holds(line.message.id, standingOf(line)));
+
+    const intro =
+      before === undefined ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : NO_ROWS;
+
+    return [...intro, ...withDayRows(folded)];
+  }, [before, laidRows, finding, opener, resolved, standingOf]);
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   const ownLast = ownLastOf(laidRows, control.me);
@@ -1847,6 +1848,13 @@ function ManagerChatTabBody({
   useRevealedAskRead(sought, shown);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(NONE_UNFOLDED);
   const [unfoldedFor, setUnfoldedFor] = useState<number | undefined>(undefined);
+  const [foldedFor, setFoldedFor] = useState(resolved.marks);
+
+  if (foldedFor !== resolved.marks) {
+    setFoldedFor(resolved.marks);
+
+    if (resolvedSince(foldedFor, resolved.marks)) setUnfolded(NONE_UNFOLDED);
+  }
 
   if (asked !== undefined && asked.ask !== unfoldedFor) {
     setUnfoldedFor(asked.ask);

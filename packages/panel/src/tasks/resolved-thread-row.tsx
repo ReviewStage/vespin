@@ -12,8 +12,8 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  ChevronDownIcon,
-  ChevronRightIcon,
+  DISCLOSURE_TURN,
+  DisclosureChevron,
   LineButton,
   OneLine,
 } from "@repo/ui";
@@ -95,9 +95,10 @@ export function ResolvedThreadsFold({
     <div className={ROW_CLASS}>
       <LineButton aria-expanded={open} onClick={onToggle}>
         <span className={MARK_CLASS}>
-          {open ? <ChevronDownIcon aria-hidden="true" /> : <ChevronRightIcon aria-hidden="true" />}
+          <GLYPH.RESOLVED aria-hidden="true" />
         </span>
         <span>{resolvedThreadsWords(count)}</span>
+        <DisclosureChevron open={open} turn={DISCLOSURE_TURN.DOWN} />
       </LineButton>
     </div>
   );

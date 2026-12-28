@@ -10,7 +10,7 @@ import { keptKey, useKeptFollowed } from "../use-kept.js";
 import { keptRecord } from "./kept-schema.js";
 import { THREAD_MARK_REFUSED } from "./manager-chat-looks.js";
 
-type ResolvedMarks = Readonly<Record<string, number>>;
+export type ResolvedMarks = Readonly<Record<string, number>>;
 
 const RESOLVED_THREADS = keptKey<ResolvedMarks>(
   "app.resolvedThreads",
@@ -42,7 +42,12 @@ export function threadStandingOf(
   };
 }
 
+export function resolvedSince(was: ResolvedMarks, now: ResolvedMarks): boolean {
+  return Object.entries(now).some(([key, through]) => was[key] !== through);
+}
+
 export interface ResolvedThreads {
+  readonly marks: ResolvedMarks;
   readonly holds: (root: string, standing: ThreadStanding) => boolean;
   readonly resolve: (root: string, standing: ThreadStanding) => void;
   readonly reopen: (root: string) => void;
@@ -80,5 +85,5 @@ export function useResolvedThreads(agentId: string): ResolvedThreads {
     [agentId, change],
   );
 
-  return useMemo(() => ({ holds, resolve, reopen }), [holds, resolve, reopen]);
+  return useMemo(() => ({ marks, holds, resolve, reopen }), [marks, holds, resolve, reopen]);
 }
