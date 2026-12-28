@@ -3221,6 +3221,12 @@ test("resolving a thread folds it to one line, neighbours fold together, and a n
       (button) => button.textContent === name || button.getAttribute("aria-label") === name,
     );
 
+  const drawn = (check: () => void) =>
+    vi.waitFor(async () => {
+      await settle();
+      check();
+    });
+
   const press = async (button: HTMLButtonElement | undefined) => {
     assert.ok(button !== undefined, container.innerHTML);
     await act(async () => button.click());
@@ -3231,14 +3237,14 @@ test("resolving a thread folds it to one line, neighbours fold together, and a n
   const plain = { ...SAID, id: "00000005", seq: 5, clientKey: "key-5", text: "No replies." };
   await renderWith([plain, later, asked("00000003", 3, "First thread.", 30_000)]);
 
-  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2));
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
 
   expect(marked).toHaveBeenLastCalledWith(
     { agentId: MANAGER, thread: "00000003", readMark: READ_MARK.READ },
     undefined,
   );
-  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
+  await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
   assert.ok(container.textContent?.includes("First thread."));
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
@@ -3247,16 +3253,16 @@ test("resolving a thread folds it to one line, neighbours fold together, and a n
 
   await press(fold);
   assert.ok(container.textContent?.includes("First thread."));
-  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
 
   await renderWith([
     plain,
     { ...later, thread: { ...later.thread, count: 3, lastAt: 50_000 } },
     asked("00000003", 3, "First thread.", 30_000),
   ]);
-  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
-  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1);
+  await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT)[0]);
-  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0);
+  await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0));
 });
