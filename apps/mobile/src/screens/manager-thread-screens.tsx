@@ -1,4 +1,3 @@
-import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import {
   keptRefusedAgent,
   messageRefusalWords,
@@ -104,6 +103,7 @@ import {
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
+import { type AgentApprovals, useAgentApprovals } from "../agents/use-agent-approvals.js";
 import {
   type AgentComposer,
   type UndeliveredActs,
@@ -151,6 +151,8 @@ import { InboxItemBox } from "./inbox-item-box.js";
 const NO_CHAT: AppManagerChat = { messages: [] };
 
 const NO_ROWS: readonly TranscriptItem[] = [];
+
+const NO_CALLS: ReadonlySet<string> = new Set();
 
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
 
@@ -272,6 +274,7 @@ function ManagerThreadComposerArea({
   undeliveredActs,
   ask,
   askInThread,
+  messageSent,
   onUnarchive,
 }: {
   readonly id: string;
@@ -284,9 +287,10 @@ function ManagerThreadComposerArea({
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly ask: ReturnType<typeof useChatThreadAsk>["ask"];
   readonly askInThread: boolean;
+  readonly messageSent: AgentApprovals["messageSent"];
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
-  const composer = useAgentComposer(id, agent, transcript, status, undefined, root, named);
+  const composer = useAgentComposer(id, agent, transcript, status, messageSent, root, named);
 
   useEffect(() => {
     editMessage.current = composer.editMessage;
@@ -636,15 +640,12 @@ export function ManagerThread({
     ],
   );
 
-  const waitingCount = agent?.pendingApprovals?.length ?? 0;
+  const approvals = useAgentApprovals(agent, id, NO_CALLS);
+  const waitingWords = approvals.waiting?.words;
 
   const waitingItems = useMemo(
-    () =>
-      withWaitingLine(
-        items ?? NO_ROWS,
-        waitingCount === 0 ? undefined : waitingOnYouWords(waitingCount),
-      ),
-    [items, waitingCount],
+    () => withWaitingLine(items ?? NO_ROWS, waitingWords),
+    [items, waitingWords],
   );
 
   const rows = useKept(waitingItems, shareAppState);
@@ -873,6 +874,7 @@ export function ManagerThread({
             undeliveredActs={undeliveredActs}
             ask={ask}
             askInThread={seat !== THREAD_ASK_SEAT.COMPOSER}
+            messageSent={approvals.messageSent}
             onUnarchive={onUnarchive}
           />
         }
