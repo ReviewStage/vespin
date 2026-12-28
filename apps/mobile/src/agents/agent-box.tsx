@@ -171,6 +171,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const { onDismissed, ...plan } = useSheetPlan({
     paying: pick.paying,
     models: pick.models,
+    shown,
     pops,
     dismiss,
   });

@@ -112,4 +112,14 @@ describe("nextPayer", () => {
     expect(nextPayer({ keys: [], subscriptions }, ANTHROPIC, NOW)?.plan).toBe(FULL_SOON);
     expect(nextPayer({ keys: [], subscriptions }, OPENAI, NOW)).toBeUndefined();
   });
+
+  it("falls to a key out of quota before a plan out of room, as cloud turns do", () => {
+    const spent = key({ status: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED });
+
+    expect(nextPayer({ keys: [spent], subscriptions: [FULL_SOON] }, ANTHROPIC, NOW)?.payer).toBe(
+      AGENT_PAYER.API_KEY,
+    );
+    expect(nextPayer({ keys: [spent], subscriptions: [ROOMY] }, ANTHROPIC, NOW)?.plan).toBe(ROOMY);
+    expect(providerOutOfRoomWords({ keys: [spent] }, ANTHROPIC, NOW)).toBe("At its limit");
+  });
 });

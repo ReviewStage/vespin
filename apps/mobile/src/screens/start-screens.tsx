@@ -447,6 +447,7 @@ export function NewAgentScreen({
   const plan = useSheetPlan({
     paying: useStartPaying(taskWorkspace, provider, pick.device),
     models: pick.models,
+    shown: modelsShown,
     pops: useModelPopover(pick),
     dismiss: () => setModelsShown(false),
   });

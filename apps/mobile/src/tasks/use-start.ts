@@ -14,7 +14,6 @@ import { modelsRunOn } from "@repo/features/model-connect";
 import {
   choiceAtModel,
   choiceOn,
-  choiceRequest,
   contextWindowsOf,
   effortDescription,
   effortLabel,
@@ -72,6 +71,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
+import { startRequest } from "./start-request.js";
 import { useRecentTasks } from "./task-windows.js";
 import { useTasksWorkspace } from "./tasks-workspace.js";
 
@@ -369,23 +369,21 @@ interface StartAsk {
   readonly runsOn: string;
 }
 
-function briefOf(prompt: string | undefined) {
-  return prompt === undefined ? { blank: true } : { prompt };
-}
-
 export function useStartAgent(taskId: string): (ask: StartAsk) => Promise<StartAnswer> {
   const acts = useHostActs();
   const [key] = useState(randomUUID);
 
   return async ({ prompt, attachments, picked, runsOn }) => {
-    const answer = await acts[ACT_KIND.AGENTS_START]({
-      taskId,
-      idempotencyKey: key,
-      ...briefOf(prompt),
-      ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
-      ...(picked === undefined ? undefined : choiceRequest(picked)),
-      ...(runsOn === CLOUD ? undefined : { runsOn: runsOnOf(runsOn) }),
-    }).catch(unanswered("The agent's start"));
+    const answer = await acts[ACT_KIND.AGENTS_START](
+      startRequest({
+        taskId,
+        idempotencyKey: key,
+        prompt,
+        attachments,
+        picked,
+        runsOn: runsOn === CLOUD ? undefined : runsOnOf(runsOn),
+      }),
+    ).catch(unanswered("The agent's start"));
 
     if ("failure" in answer) return { refused: startRefusalWords(answer, taskId) };
 

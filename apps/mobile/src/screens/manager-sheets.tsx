@@ -1,4 +1,4 @@
-import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -53,7 +53,12 @@ import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
-import { ModelPlanSection, menuModelOptions, useConnectProvider } from "../agents/model-plan.js";
+import {
+  ModelPlanSection,
+  menuModelOptions,
+  useConnectProvider,
+  useFreshKeys,
+} from "../agents/model-plan.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
@@ -329,7 +334,10 @@ function NewManagerForm({
     workspace?.id,
     choice === undefined ? undefined : providerOf(choice.model),
     model.device,
+    AGENT_KIND.MANAGER,
   );
+
+  useFreshKeys(true);
 
   const trimmed = name.trim();
 
@@ -371,7 +379,7 @@ function NewManagerForm({
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm privateContent>
           <ListSection
             title={WORDS.NAME}
             footer={
@@ -532,6 +540,7 @@ export function ManagerSettingsScreen() {
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
+  useFreshKeys(model.paying.own);
   const permissions = useManagerMode(agentId, agent);
   const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);

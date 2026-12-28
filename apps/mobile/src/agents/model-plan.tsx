@@ -41,6 +41,14 @@ export function useConnectProvider(): (provider: ModelProvider) => void {
     router.push({ pathname: SETTINGS_ROUTE.PROVIDER, params: { provider } }, { withAnchor: true });
 }
 
+export function useFreshKeys(shown: boolean): void {
+  const { retry } = useAgentKeys(false);
+
+  useEffect(() => {
+    if (shown) retry();
+  }, [shown, retry]);
+}
+
 export function ModelPlanSection({
   paying,
   models,
@@ -51,13 +59,8 @@ export function ModelPlanSection({
   readonly onConnect: (provider: ModelProvider) => void;
 }) {
   const now = useMinute();
-  const { retry } = useAgentKeys(false);
   const manageUsage = useManageChatGptUsage();
-  const { payer, provider, plan, own, managesUsage } = paying;
-
-  useEffect(() => {
-    if (own) retry();
-  }, [own, retry]);
+  const { payer, provider, plan, managesUsage } = paying;
 
   if (provider !== undefined && unconnected(models, provider)) {
     return (
@@ -104,17 +107,20 @@ type SheetPlan = Pick<ModelChoices, "plan" | "standingOf"> & { readonly onDismis
 export function useSheetPlan({
   paying,
   models,
+  shown,
   pops,
   dismiss,
 }: {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
+  readonly shown: boolean;
   readonly pops: boolean;
   readonly dismiss: () => void;
 }): SheetPlan {
   const connect = useConnectProvider();
   const connecting = useRef<ModelProvider | undefined>(undefined);
   const { keys, provider: chosen } = paying;
+  useFreshKeys(shown && paying.own);
 
   const onConnect = (provider: ModelProvider) => {
     dismiss();

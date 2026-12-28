@@ -9,9 +9,11 @@ import {
 import { teammateStarter } from "@repo/features/agent-starter";
 import {
   AGENT_CREDENTIAL_SOURCE,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentContext,
+  type AgentKind,
   type AgentPayer,
   type ListedAgent,
 } from "@repo/features/agent-wire";
@@ -73,12 +75,22 @@ function nextShown(
   };
 }
 
+function keysPaying(
+  answer: ProviderKeysAnswer | undefined,
+  kind: AgentKind | undefined,
+): ProviderKeysAnswer | undefined {
+  return answer === undefined || kind !== AGENT_KIND.MANAGER
+    ? answer
+    : { ...answer, workspaceKeys: [] };
+}
+
 export function useStartPaying(
   workspaceId: string | undefined,
   provider: ModelProvider | undefined,
   device: { readonly providers: readonly ModelProvider[] } | undefined,
+  kind?: AgentKind | undefined,
 ): ModelPaying {
-  const { answer } = useAgentKeys(true, workspaceId);
+  const answer = keysPaying(useAgentKeys(true, workspaceId).answer, kind);
 
   if (provider !== undefined && device?.providers.includes(provider) === true) {
     return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys: undefined };
@@ -101,7 +113,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const provider = agent === undefined ? undefined : providerOf(agent.model);
   const onDevice = agent?.machine === AGENT_MACHINE.DEVICE;
   const onWorkspace = agent?.credentialSource === AGENT_CREDENTIAL_SOURCE.WORKSPACE;
-  const keys = own && !onDevice && !onWorkspace ? answer : undefined;
+  const keys = own && !onDevice && !onWorkspace ? keysPaying(answer, agent?.kind) : undefined;
   const standing = { own, keys, recorded };
 
   if (agent === undefined) {

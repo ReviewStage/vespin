@@ -12,6 +12,7 @@ import { percentWords } from "./plan-usage-model.js";
 import {
   CONNECTED_PROVIDER_KEY_STATUSES,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
   type ProviderKeysAnswer,
   planRoomResetsAt,
   planStopped,
@@ -20,6 +21,11 @@ import {
   planStanding as statusAt,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
+
+const PAYING_STATUSES: readonly ProviderKeyStatus[] = [
+  ...CONNECTED_PROVIDER_KEY_STATUSES,
+  PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+];
 
 const ROOM_WORDS = {
   ALL_AT_LIMITS: "All at their limits",
@@ -32,7 +38,11 @@ function rowOf(credential: Credential): StoppablePlan {
 }
 
 function atLimit(row: StoppablePlan, now: number): boolean {
-  return statusAt(row, now) === PROVIDER_KEY_STATUS.LIMIT_REACHED;
+  const status = statusAt(row, now);
+
+  return (
+    status === PROVIDER_KEY_STATUS.LIMIT_REACHED || status === PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
+  );
 }
 
 function hasRoom(row: StoppablePlan, now: number): boolean {
@@ -51,7 +61,7 @@ function payingCredentials(
   );
 
   return [...own, ...shared].filter((credential) =>
-    CONNECTED_PROVIDER_KEY_STATUSES.includes(rowOf(credential).status),
+    PAYING_STATUSES.includes(rowOf(credential).status),
   );
 }
 
@@ -117,6 +127,7 @@ export function nextPayer(
 
   const next =
     credentials.find((credential) => hasRoom(rowOf(credential), now)) ??
+    credentials.find((credential) => "key" in credential) ??
     credentials.toSorted((a, b) => back(a) - back(b))[0];
 
   if (next === undefined) return undefined;
