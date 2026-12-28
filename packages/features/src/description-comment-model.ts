@@ -3,10 +3,13 @@ import {
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentEntry,
+  type DescriptionCommentReaction,
   type DescriptionCommentThread,
   type MediaRegion,
 } from "./description-comment-wire.js";
 import { markersAsNames } from "./file-marker.js";
+import { groupedBy } from "./grouped-by.js";
+import { MANAGER_CHAT_REACTION_NAMES, type ManagerChatReactionCount } from "./manager-chat-live.js";
 import { askedInWords } from "./mention-link.js";
 import { plainWords } from "./plain-words.js";
 import { READ_MARK, type ReadMark } from "./read-mark.js";
@@ -267,4 +270,28 @@ export function commentThreadPlace(
           },
         }),
   };
+}
+
+export function commentReactionCounts(
+  reactions: readonly DescriptionCommentReaction[],
+  readerId: string | undefined,
+): readonly ManagerChatReactionCount[] {
+  return [...groupedBy(reactions, (reaction) => reaction.kind)].flatMap(([kind, given]) => {
+    const [first] = given;
+
+    if (first === undefined) return [];
+    const others = given.filter(({ by }) => by.userId !== readerId);
+    const named = others.slice(0, MANAGER_CHAT_REACTION_NAMES);
+
+    return [
+      {
+        kind,
+        count: given.length,
+        reacted: others.length < given.length,
+        emoji: first.emoji,
+        by: named.map(({ by }) => by.name),
+        byUserIds: named.map(({ by }) => by.userId),
+      },
+    ];
+  });
 }
