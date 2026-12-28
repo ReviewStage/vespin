@@ -11,11 +11,12 @@ tags: [inbox]
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000005?message=81e2a425-6d9f-4ab7-92df-00000000006c"
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000005?message=81e2a425-6d9f-4ab7-92df-00000000006b"
 - extendedWaitUntil:
-    visible: "Yes, but only while Maya is still a member.*"
+    visible: "Done: .*"
     timeout: 60000
 - waitForAnimationToEnd:
     timeout: 5000
-- assertNotVisible: "Done: .*Should it offer to ask Maya for a new one\\?"
+- assertVisible: "Done: .*"
+- assertNotVisible: "The expired-invite page needs words.*"
 - takeScreenshot: thread-message-link

@@ -31,6 +31,7 @@ import {
   onDisappear,
   onGeometryChange,
   onScrollPhaseChange,
+  opacity,
   overlay,
   padding,
   scrollDismissesKeyboard,
@@ -1403,7 +1404,8 @@ function ThreadPageBody(props: ThreadPageProps) {
 
   const [away, setAway] = useState(false);
   const [opened] = useState(() => threadOpening(messages, focusMessage));
-  const position = useNativeState<string | null>(opened.at ?? null);
+  const opensOn = opened.at;
+  const position = useNativeState<string | null>(null);
   const keys = useMemo(() => messages.map((message) => message.id), [messages]);
   const landed = useLandedBelow(keys, away);
 
@@ -1411,13 +1413,23 @@ function ThreadPageBody(props: ThreadPageProps) {
   const [pin, setPin] = useState<ThreadPin>(opened.pin);
 
   const [scrolled, setScrolled] = useState(false);
+  const [placed, setPlaced] = useState(opensOn === undefined);
 
   const measureOpening = useScrollGeometryChange(
-    opened.at === undefined
+    opensOn === undefined
       ? undefined
       : (at) => {
+          if (!placed && at.containerHeight > 0 && at.contentHeight > 0) position.value = opensOn;
+
           if (!scrolled) setAway(fromEndOf(at) > LATEST_REACH);
         },
+  );
+
+  const onPosition = useCallback(
+    (id: string | null) => {
+      if (id !== null && (id === opensOn || id === focusMessage)) setPlaced(true);
+    },
+    [opensOn, focusMessage],
   );
 
   const settled = useMemo(
@@ -1558,8 +1570,12 @@ function ThreadPageBody(props: ThreadPageProps) {
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landed]);
 
-  const shown = useDeferredValue(runs, newestRuns(runs, FIRST_DRAWN, opened.at));
-  const focusedRef = useRef(opened.at);
+  const shown = useDeferredValue(
+    runs,
+    opensOn === undefined ? newestRuns(runs, FIRST_DRAWN) : runs,
+  );
+
+  const focusedRef = useRef(opensOn);
 
   useEffect(() => {
     if (focusMessage === undefined || focusedRef.current === focusMessage) return;
@@ -1596,7 +1612,7 @@ function ThreadPageBody(props: ThreadPageProps) {
               defaultScrollAnchorForRole(opened.anchor, "initialOffset"),
               defaultScrollAnchorForRole(sizeChangeAnchor(pin, olderShown), "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
-              scrollPosition(position, { anchor: aim.anchor }),
+              scrollPosition(position, { anchor: aim.anchor, onChange: onPosition }),
               settled,
               ...(measureOpening === null ? [] : [measureOpening]),
             ]}
@@ -1608,6 +1624,7 @@ function ThreadPageBody(props: ThreadPageProps) {
                 scrollTargetLayout(),
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
+                ...(opensOn === undefined ? [] : [opacity(placed ? 1 : 0)]),
                 ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
               ]}
             >
