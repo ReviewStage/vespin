@@ -22,6 +22,7 @@ import {
   KEEP_AWAKE,
   PULL_REQUEST_OPEN,
   SOUND_WHEN,
+  snapshotAccountPreferences,
   THEME,
   WORKING_STYLE,
 } from "@repo/settings";
@@ -291,6 +292,38 @@ test("mode, working style and voice stay with the workspace they were chosen in,
   await reopened.showWorkspace(TEST_ACCOUNT.email, "workspace-b");
   expect(await reopened.get("voice")).toBe(LIVE_VOICE.ASH);
   expect((await reopened.showWorkspace(TEST_ACCOUNT.email, "workspace-b")).moved).toBe(false);
+});
+
+test("Developer mode turned on before it followed the account stays on at the first sync, and then follows the account", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const store = storeIn(directory);
+  await store.setAccount(TEST_ACCOUNT);
+  await store.set("developerMode", true);
+  await store.setAccountPreferencesSyncBaseline(TEST_ACCOUNT.email, {});
+
+  const held = JSON.parse(await readSettingsFile(directory));
+  held.accountPreferencesSync.fields = held.accountPreferencesSync.fields.filter(
+    (field: string) => field !== "developerMode",
+  );
+  await fs.writeFile(path.join(directory, SETTINGS_FILE_NAME), JSON.stringify(held));
+
+  const updated = storeIn(directory);
+
+  const follow = async (remote: AccountPreferences) => {
+    const preferences = await updated.accountPreferencesSyncBaseline(TEST_ACCOUNT.email);
+    assert(preferences !== undefined);
+
+    return updated.applyAccountPreferences(
+      snapshotAccountPreferences(remote, await updated.accountPreferences()),
+      { accountEmail: TEST_ACCOUNT.email, preferences },
+    );
+  };
+
+  await follow({});
+  expect(await updated.get("developerMode")).toBe(true);
+
+  await follow({ developerMode: false });
+  expect(await updated.get("developerMode")).toBe(false);
 });
 
 test("round-trips an encrypted account without exposing either token in snapshots", async (t) => {

@@ -261,6 +261,21 @@ it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
   );
 });
 
+it.layer(getTestDB())("a member who turns Developer mode on", (it) => {
+  it.effect("finds it on from every client until they turn it off, and no other account does", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+
+      yield* ask(request(owner, { developerMode: true }));
+      assert.equal(partOf(yield* ask(request(owner)), "developerMode"), true);
+      assert.equal(partOf(yield* ask(request(other)), "developerMode"), undefined);
+
+      yield* ask(request(owner, { developerMode: false }));
+      assert.equal(partOf(yield* ask(request(owner)), "developerMode"), false);
+    }),
+  );
+});
+
 it.layer(getTestDB())("a member who finishes setup", (it) => {
   it.effect("is counted once, however many clients send the finish", () =>
     Effect.gen(function* () {
@@ -297,6 +312,7 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
     newAgentServersOff: JSON.stringify(["linear"]),
     workspaceOrder: JSON.stringify(["workspace-a"]),
     inbox: true,
+    developerMode: true,
     lineNumbers: false,
   };
 
