@@ -40,10 +40,6 @@ export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
 
 export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 
-export function rowTime(at: number): ModifierConfig {
-  return createModifier(MODIFIER.ROW_TIME, { at });
-}
-
 export function workingBreath(): ModifierConfig {
   return createModifier(MODIFIER.WORKING_BREATH, {});
 }
@@ -58,23 +54,6 @@ export interface DictationWaveOptions {
 
 export function dictationWave(options: DictationWaveOptions): ModifierConfig {
   return createModifier(MODIFIER.DICTATION_WAVE, { ...options });
-}
-
-export interface SparedMarksOptions {
-  readonly drops: readonly number[];
-  readonly ends: readonly boolean[];
-  readonly endGap: number;
-  readonly gap: number;
-  readonly bareGap: number;
-  readonly endInset: number;
-}
-
-export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
-  return createModifier(MODIFIER.SPARED_MARKS, {
-    ...options,
-    drops: [...options.drops],
-    ends: [...options.ends],
-  });
 }
 
 export interface CornerDotOptions {
@@ -97,10 +76,6 @@ export function replayShownGlyph(
   color: string,
 ): ModifierConfig {
   return createModifier(MODIFIER.REPLAY_SHOWN_GLYPH, { ...image, color });
-}
-
-export function cellFocusRingOff(): ModifierConfig {
-  return createModifier(MODIFIER.CELL_FOCUS_RING_OFF, {});
 }
 
 export type OwnInk = { readonly color: string } | { readonly secondary: true };
@@ -162,32 +137,14 @@ export function sideMargins(length: number): ModifierConfig {
   return createModifier(MODIFIER.SIDE_MARGINS, { length });
 }
 
-export function rowMinHeight(height: number): ModifierConfig {
-  return createModifier(MODIFIER.ROW_MIN_HEIGHT, { height });
-}
-
-export function holdsPlace(): ModifierConfig {
-  return createModifier(MODIFIER.HOLDS_PLACE, {});
-}
-
 export function keepsPlace(): ModifierConfig {
   return createModifier(MODIFIER.KEEPS_PLACE, {});
-}
-
-export function floatingFieldRoom(): ModifierConfig {
-  return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
-}
-
-export function dragLink(url: string): ModifierConfig {
-  return createModifier(MODIFIER.DRAG_LINK, { url });
 }
 
 const DroppedPicturesSchema = Schema.Struct({
   uris: Schema.Array(Schema.String),
   dropped: Schema.optionalKey(Schema.Number),
 });
-
-const DroppedLinkSchema = Schema.Struct({ url: Schema.String });
 
 const DroppedFileSchema = Schema.Struct({
   uri: Schema.String,
@@ -206,7 +163,7 @@ export type DroppedFile = typeof DroppedFileSchema.Type;
 
 export type RowDrop = typeof RowDropSchema.Type;
 
-const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
+export const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
 
 const PressedPlaceSchema = Schema.Struct({ path: Schema.Array(Schema.Number) });
 
@@ -220,7 +177,6 @@ const HeaderMenuEventSchema = Schema.Union([
 const decodeHeaderMenuEvent = Schema.decodeUnknownOption(HeaderMenuEventSchema);
 
 const decodeDroppedPictures = Schema.decodeUnknownOption(DroppedPicturesSchema);
-const decodeDroppedLink = Schema.decodeUnknownOption(DroppedLinkSchema);
 
 export interface DroppedPictures {
   readonly uris: readonly string[];
@@ -246,43 +202,8 @@ export function dropPictures(onDrop: (pictures: DroppedPictures) => void): Modif
   );
 }
 
-export function dropLink(onDrop: (url: string) => void): ModifierConfig {
-  return createModifierWithEventListener(
-    MODIFIER.DROP_LINK,
-    flow(
-      decodeDroppedLink,
-      Option.map(({ url }) => onDrop(url)),
-    ),
-  );
-}
-
-export interface RowDropFill {
-  readonly color: string;
-  readonly corner: number;
-  readonly leading: number;
-  readonly trailing: number;
-  readonly vertical: number;
-}
-
 export function rowDropCarries(drop: RowDrop): boolean {
   return drop.pictures.length + drop.files.length + drop.texts.length > 0 || drop.unreadable > 0;
-}
-
-export function dropOnRow(fill: RowDropFill, onDrop: (drop: RowDrop) => void): ModifierConfig {
-  return createModifierWithEventListener(
-    MODIFIER.DROP_ON_ROW,
-    flow(
-      decodeRowDrop,
-      Option.map((drop) => (rowDropCarries(drop) ? onDrop(drop) : undefined)),
-    ),
-    {
-      fill: fill.color,
-      corner: fill.corner,
-      leading: fill.leading,
-      trailing: fill.trailing,
-      vertical: fill.vertical,
-    },
-  );
 }
 
 export function rowMenu(
@@ -298,31 +219,6 @@ export function rowMenu(
       Option.map(({ path }) => onPress(path)),
     ),
     { menu, previewed, card },
-  );
-}
-
-export function rowSwipes(
-  swipes: string,
-  onPress: (path: readonly number[]) => void,
-): ModifierConfig {
-  return createModifierWithEventListener(
-    MODIFIER.ROW_SWIPES,
-    flow(
-      decodePressedPlace,
-      Option.map(({ path }) => onPress(path)),
-    ),
-    { swipes },
-  );
-}
-
-export function rowHeard(menu: string, onPress: (path: readonly number[]) => void): ModifierConfig {
-  return createModifierWithEventListener(
-    MODIFIER.ROW_HEARD,
-    flow(
-      decodePressedPlace,
-      Option.map(({ path }) => onPress(path)),
-    ),
-    { menu },
   );
 }
 

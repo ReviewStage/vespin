@@ -56,7 +56,6 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
-import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
   Avatar,
   type Face,
@@ -65,7 +64,8 @@ import {
   ToneGlyph,
   UnassignedMark,
 } from "./marks.js";
-import { ROW_ACTION_TONE } from "./row-menu-model.js";
+import { type MenuChoice, ROW_ACTION_TONE } from "./row-menu-model.js";
+import { choiceContent, LongPressMenu } from "./swift-row.js";
 import { Text } from "./text.js";
 import { type BrandColors, clearOf, type StatusTone, useColors } from "./tokens/colors.js";
 import {

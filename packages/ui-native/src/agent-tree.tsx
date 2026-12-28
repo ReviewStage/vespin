@@ -8,9 +8,10 @@ import {
   type RowLineage,
 } from "./agent-tree-model.js";
 import type { Glyph } from "./glyph.js";
-import type { LongPressGroup } from "./list-row.js";
-import { HomeSections, ListSection, RowForEach, SECTION_LOOK } from "./row-list.js";
+import { HomeSections, ListSection, RowForEach } from "./list-section.js";
+import type { LongPressGroup } from "./row-menu-model.js";
 import { RowApartContext } from "./row-open.js";
+import { SECTION_LOOK } from "./section-look.js";
 import { LINK_ROW_TONE, LinkRow } from "./task-rows.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 
@@ -45,7 +46,7 @@ export type AgentTreeNest = {
 
 type AgentRowDraw<Agent> = (agent: Agent, nest: AgentTreeNest) => ReactElement;
 
-export function AgentTree<Agent>({
+export function agentTreeSections<Agent>({
   groups,
   keyOf,
   row,
@@ -53,7 +54,7 @@ export function AgentTree<Agent>({
   readonly groups: readonly AgentTreeGroup<Agent>[];
   readonly keyOf: (agent: Agent) => string;
   readonly row: AgentRowDraw<Agent>;
-}) {
+}): ReactElement {
   return (
     <HomeSections>
       {groups.map((group, index) => {

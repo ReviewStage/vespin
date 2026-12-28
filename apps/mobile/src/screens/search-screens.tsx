@@ -56,6 +56,7 @@ import {
   GLYPH,
   type Glyph,
   HomeSections,
+  HostedPage,
   LIST_LOOK,
   LinkRow,
   ListColumn,
@@ -86,12 +87,15 @@ import {
 import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
+  memo,
+  type ReactElement,
   type ReactNode,
   startTransition,
   useCallback,
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -127,8 +131,8 @@ import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TasksListing, useListingAsks } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
-import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
-import { MessageHitSections, useSearchFilters } from "./message-search-rows.js";
+import { InboxItemRow, inboxItemRows } from "./inbox-screens.js";
+import { messageHitSection, useSearchFilters } from "./message-search-rows.js";
 import {
   type AgentAsking,
   MANAGER_ROW_AMONG,
@@ -136,7 +140,7 @@ import {
   StatusQuestionAsk,
   TaskAgentRow,
   TaskListRow,
-  TaskRows,
+  taskRows,
   useAgentRowAsk,
   useTaskRowDoors,
 } from "./task-screens.js";
@@ -309,7 +313,7 @@ function useOpenPicked(
   const onTab = useOnTabHeld();
   const heldRoute = useHeldRoute();
 
-  return (id) => {
+  const open = (id: string) => {
     lowerKeyboard();
     const route = routes.get(id);
 
@@ -327,6 +331,13 @@ function useOpenPicked(
     leave();
     router.push(onTab(route));
   };
+
+  const opens = useRef(open);
+  useLayoutEffect(() => {
+    opens.current = open;
+  });
+
+  return useCallback((id) => opens.current(id), []);
 }
 
 function useGoTo(leave: (() => void) | undefined) {
@@ -371,15 +382,11 @@ const GO_TO_LOOK_WORDS = {
   { readonly title: string; readonly label: (place: GoTo) => string }
 >;
 
-function GoToSection({
-  places,
-  look,
-  onGo,
-}: {
-  readonly places: readonly GoTo[];
-  readonly look: GoToLook;
-  readonly onGo: (place: GoTo) => void;
-}) {
+function goToSection(
+  places: readonly GoTo[],
+  look: GoToLook,
+  onGo: (place: GoTo) => void,
+): ReactElement | null {
   if (places.length === 0) return null;
 
   const words = GO_TO_LOOK_WORDS[look];
@@ -431,14 +438,14 @@ function scopeUnread(
   }
 }
 
-function FoundAutomationRow({
+const FoundAutomationRow = memo(function FoundAutomationRow({
   automation,
   beside,
   onOpen,
 }: {
   readonly automation: AutomationSummary;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   const now = useMinute();
 
@@ -451,12 +458,16 @@ function FoundAutomationRow({
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}
       faded={!automation.enabled}
-      onPress={onOpen}
+      onPress={() => onOpen(automation.id)}
     />
   );
-}
+});
 
-function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
+const FoundSettingsRow = memo(function FoundSettingsRow({
+  view,
+}: {
+  readonly view: DeviceSettingsRow;
+}) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -472,9 +483,9 @@ function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
       }}
     />
   );
-}
+});
 
-function FoundPersonRow({
+const FoundPersonRow = memo(function FoundPersonRow({
   member,
   readerId,
   beside,
@@ -483,7 +494,7 @@ function FoundPersonRow({
   readonly member: WorkspaceMember;
   readonly readerId: string | undefined;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   return (
     <MemberRow
@@ -491,10 +502,10 @@ function FoundPersonRow({
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
-      onOpen={onOpen}
+      onOpen={() => onOpen(member.userId)}
     />
   );
-}
+});
 
 type FoundHere = SearchFound & {
   readonly settings: readonly DeviceSettingsRow[];
@@ -574,7 +585,6 @@ function FoundList({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
-      barStands={picked === undefined}
       searched={query}
       filters={filters}
       selected={picked?.picked}
@@ -596,17 +606,18 @@ function FoundList({
             count={found.agents.length}
             {...cut(SEARCH_SECTION.AGENTS)}
           >
-            {shown.agents.map((line) => (
-              <TaskAgentRow
-                key={line.agent.id}
-                line={line}
-                task={
-                  line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)
-                }
-                named
-                asking={asking}
-              />
-            ))}
+            <RowForEach data={shown.agents} keyOf={(line) => line.agent.id}>
+              {(line) => (
+                <TaskAgentRow
+                  line={line}
+                  task={
+                    line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)
+                  }
+                  named
+                  asking={asking}
+                />
+              )}
+            </RowForEach>
           </ListSection>
         )}
         {shown.inbox.length === 0 ? null : (
@@ -616,28 +627,28 @@ function FoundList({
             count={found.inbox.length}
             {...cut(SEARCH_SECTION.INBOX)}
           >
-            <InboxItemRows
-              listed={shown.inbox}
-              readerId={found.readerId}
-              pictureOf={pictureOf}
-              onMark={mark}
-              laterMenu={laterMenu}
-              onResolve={resolve}
-              compact
-            />
+            {inboxItemRows({
+              listed: shown.inbox,
+              readerId: found.readerId,
+              pictureOf,
+              onMark: mark,
+              laterMenu: laterMenu,
+              onResolve: resolve,
+              compact: true,
+            })}
           </ListSection>
         )}
-        {(shown.messages ?? []).length === 0 ? null : (
-          <MessageHitSections
-            hits={shown.messages ?? []}
-            total={found.messages.length}
-            titled={titled}
-            title={SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES]}
-            cut={cut(SEARCH_SECTION.MESSAGES)}
-            workspaceName={listing.workspace?.name}
-            pictureOf={pictureOf}
-          />
-        )}
+        {(shown.messages ?? []).length === 0
+          ? null
+          : messageHitSection({
+              hits: shown.messages ?? [],
+              total: found.messages.length,
+              titled,
+              title: SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES],
+              cut: cut(SEARCH_SECTION.MESSAGES),
+              workspaceName: listing.workspace?.name,
+              pictureOf,
+            })}
         {shown.settings.length === 0 ? null : (
           <ListSection
             look={SECTION_LOOK.HOME}
@@ -645,9 +656,9 @@ function FoundList({
             count={found.settings.length}
             {...cut(SEARCH_SECTION.SETTINGS)}
           >
-            {shown.settings.map((view) => (
-              <FoundSettingsRow key={view} view={view} />
-            ))}
+            <RowForEach data={shown.settings} keyOf={(view) => view}>
+              {(view) => <FoundSettingsRow view={view} />}
+            </RowForEach>
           </ListSection>
         )}
         {shown.automations.length === 0 ? null : (
@@ -657,14 +668,15 @@ function FoundList({
             count={found.automations.length}
             {...cut(SEARCH_SECTION.AUTOMATIONS)}
           >
-            {shown.automations.map((automation) => (
-              <FoundAutomationRow
-                key={automation.id}
-                automation={automation}
-                beside={picked !== undefined}
-                onOpen={() => onOpen(automation.id)}
-              />
-            ))}
+            <RowForEach data={shown.automations} keyOf={(automation) => automation.id}>
+              {(automation) => (
+                <FoundAutomationRow
+                  automation={automation}
+                  beside={picked !== undefined}
+                  onOpen={onOpen}
+                />
+              )}
+            </RowForEach>
           </ListSection>
         )}
         {shown.tasks.length === 0 ? null : (
@@ -674,7 +686,7 @@ function FoundList({
             count={found.tasks.length}
             {...cut(SEARCH_SECTION.TASKS)}
           >
-            <TaskRows tasks={shown.tasks} listing={listing} />
+            {taskRows(shown.tasks, listing)}
           </ListSection>
         )}
         {shown.people.length === 0 ? null : (
@@ -684,15 +696,16 @@ function FoundList({
             count={found.people.length}
             {...cut(SEARCH_SECTION.PEOPLE)}
           >
-            {shown.people.map((member) => (
-              <FoundPersonRow
-                key={member.userId}
-                member={member}
-                readerId={found.readerId}
-                beside={picked !== undefined}
-                onOpen={() => onOpen(member.userId)}
-              />
-            ))}
+            <RowForEach data={shown.people} keyOf={(member) => member.userId}>
+              {(member) => (
+                <FoundPersonRow
+                  member={member}
+                  readerId={found.readerId}
+                  beside={picked !== undefined}
+                  onOpen={onOpen}
+                />
+              )}
+            </RowForEach>
           </ListSection>
         )}
         {after}
@@ -723,18 +736,17 @@ function useRecentScreen(opens: SearchOpens) {
   const results = (
     <RowList
       look={LIST_LOOK.PLAIN}
-      barStands={opens.beside === undefined}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
         await Promise.all([refresh(), refreshTasks()]);
       }}
     >
-      <StartSections
-        managers={managers}
-        asking={asking}
-        goTo={goTo}
-        recent={
+      {startSections({
+        managers,
+        asking,
+        goTo,
+        recent:
           recent.rows.length === 0 ? null : (
             <ListSection
               look={SECTION_LOOK.HOME}
@@ -779,16 +791,15 @@ function useRecentScreen(opens: SearchOpens) {
                 }}
               </RowForEach>
             </ListSection>
-          )
-        }
-      />
+          ),
+      })}
     </RowList>
   );
 
   return { results, status, deletion, later };
 }
 
-function StartSections({
+function startSections({
   managers,
   asking,
   goTo,
@@ -798,7 +809,7 @@ function StartSections({
   readonly asking: AgentAsking;
   readonly goTo: ReturnType<typeof useGoTo>;
   readonly recent?: ReactNode;
-}) {
+}): ReactElement {
   return (
     <HomeSections>
       {recent}
@@ -814,7 +825,7 @@ function StartSections({
           ))}
         </ListSection>
       )}
-      <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
+      {goToSection(goTo.reached, GO_TO_LOOK.PLACES, goTo.go)}
     </HomeSections>
   );
 }
@@ -830,11 +841,9 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
   );
 
   return (
-    <Screen>
-      <RowList look={LIST_LOOK.PLAIN} barStands onSelect={open}>
-        <StartSections managers={managers} asking={asking} goTo={goTo} />
-      </RowList>
-    </Screen>
+    <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+      {startSections({ managers, asking, goTo })}
+    </RowList>
   );
 }
 
@@ -851,7 +860,7 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 
   return (
     <>
-      <Screen>{results}</Screen>
+      {results}
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {later.sheet}
@@ -945,7 +954,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
       picked={opens.beside}
       filters={typing ? undefined : filters}
       searchRow={searchRow}
-      after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
+      after={goToSection(places, GO_TO_LOOK.COMMANDS, goTo.go)}
       empty={
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
@@ -973,7 +982,7 @@ function SearchStackFound({
 
   return (
     <>
-      <Screen>{results}</Screen>
+      {results}
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {later.sheet}
@@ -1097,7 +1106,11 @@ function SearchColumnRows({ picked, pick, ...held }: SearchHeld) {
   return (
     <>
       <ListColumn
-        view={<OwnTabContext value={IOS_TAB.SEARCH}>{shown.results}</OwnTabContext>}
+        view={
+          <HostedPage>
+            <OwnTabContext value={IOS_TAB.SEARCH}>{shown.results}</OwnTabContext>
+          </HostedPage>
+        }
         bar={{
           title: SEARCH_TITLE,
           search: {

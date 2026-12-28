@@ -1,25 +1,14 @@
-import {
-  Circle,
-  Gauge,
-  HStack,
-  Image,
-  Rectangle,
-  RoundedRectangle,
-  ZStack,
-} from "@expo/ui/swift-ui";
+import { Circle, Image, Rectangle, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityLabel,
   fixedSize,
   foregroundStyle,
   frame,
-  gaugeStyle,
   lineLimit,
-  monospacedDigit,
   offset,
   opacity,
   resizable,
-  scaleEffect,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter } from "@repo/brand/identity";
@@ -40,6 +29,7 @@ import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { FACE_KIND, type FaceKind } from "./face-kind.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
@@ -65,7 +55,7 @@ import {
   TILE_ROUNDING,
   WORKING_SIDE,
 } from "./mark-look.js";
-import { useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
+import { useImageInk, useRowInk } from "./selection-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -75,7 +65,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -251,13 +241,6 @@ export function UnassignedMark({ size }: { readonly size: number }) {
     </ZStack>
   );
 }
-
-export const FACE_KIND = {
-  PERSON: "person",
-  APP: "app",
-} as const;
-
-export type FaceKind = (typeof FACE_KIND)[keyof typeof FACE_KIND];
 
 export type Face = {
   readonly name: string;
@@ -641,46 +624,6 @@ export function MachineMark({
   );
 }
 
-const GAUGE_SIDE = 58;
-
 export function subTasksHeard(done: number, total: number): string {
   return `${done} of ${total} sub-tasks finished`;
-}
-
-export function SubTaskProgress({
-  done,
-  total,
-}: {
-  readonly done: number;
-  readonly total: number;
-}) {
-  const colors = useColors();
-  const ink = useRowInk(colors.TEXT_MUTED);
-  const ring = useRowTint(colors.WORKING);
-  const size = useScaledSize(MARK_SIZE.INLINE_GLYPH);
-
-  return (
-    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityHidden(true)]}>
-      <Gauge
-        value={total > 0 ? done / total : 0}
-        modifiers={[
-          gaugeStyle("circularCapacity"),
-          ...ring,
-          scaleEffect(size / GAUGE_SIDE),
-          frame({ width: size, height: size }),
-        ]}
-      />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME }),
-          monospacedDigit(),
-          ...ink,
-          lineLimit(1),
-          fixedSize(),
-        ]}
-      >
-        {`${done}/${total}`}
-      </Text>
-    </HStack>
-  );
 }

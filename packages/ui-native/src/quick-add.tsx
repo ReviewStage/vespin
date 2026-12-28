@@ -1,30 +1,16 @@
-import { HStack, Overlay, TextField, useNativeState } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  accessibilityIdentifier,
-  accessibilityLabel,
-  frame,
-  hidden,
-  lineLimit,
-  onSubmit,
-  submitLabel,
-  textFieldStyle,
-} from "@expo/ui/swift-ui/modifiers";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { type Key, type ReactNode, useContext, useEffect, useState } from "react";
-import { useScaledSize } from "./accessibility.js";
-import { noteFieldFocus, useTrackedField } from "./field-focus.js";
-import { font } from "./font.js";
-import { useRowInset } from "./layout-margin.js";
-import { ROW_HEAD_LOOK, RowHead, rowPlacement, StatusRing } from "./list-row.js";
-import { ProblemLine } from "./problem-line.js";
-import { replayPrivate } from "./replay-private.js";
-import { RowSystemLookContext } from "./row-open.js";
+import { Fragment, type ReactElement, type ReactNode } from "react";
+import { StyleSheet, TextInput, View } from "react-native";
+import { useAnnounced, useScaledSize } from "./accessibility.js";
+import { RowGround } from "./native-row-frame.js";
+import { NativeRowHead } from "./native-row-head.js";
+import { NativeProblemLine, NativeTaskStatusMark } from "./native-row-marks.js";
+import { ReplayPrivate } from "./replay-private.js";
+import { ROW_HEAD_LOOK } from "./row-look.js";
 import { LINK_ROW_LOOK, type LinkRowLook } from "./task-rows.js";
-import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE, TEXT_FONT } from "./tokens/type.js";
 
 const QUICK_ADD_WORDS = {
   PLACEHOLDER: "Task title",
@@ -54,19 +40,13 @@ type TitleFieldProps = {
   readonly maxLength: number;
 };
 
+const styles = StyleSheet.create({
+  title: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  field: { padding: 0, fontFamily: TEXT_FONT, fontSize: ROLE_SIZE.ROW_TITLE },
+});
+
 function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldProps) {
-  const text = useNativeState(words);
-  const field = useTrackedField();
-  const [added, setAdded] = useState(0);
-  const [refocusing, setRefocusing] = useState(false);
-
-  useEffect(() => {
-    if (added === 0) return;
-    const drawn = field.current;
-
-    if (drawn === null) return;
-    void drawn.focus().finally(() => setRefocusing(false));
-  }, [added, field]);
+  const colors = useColors();
 
   const submit = () => {
     const name = words.trim();
@@ -79,52 +59,28 @@ function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldPro
 
     onAdd(name);
     onWords("");
-    text.set("");
-    setRefocusing(true);
-    setAdded((was) => was + 1);
-  };
-
-  const onFocusChange = (holds: boolean) => {
-    if (field.current !== null) noteFieldFocus(field.current, holds);
-
-    if (holds) setRefocusing(false);
-    else if (!refocusing && words.trim() === "") onClose();
   };
 
   return (
-    <Overlay alignment="leading">
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-          lineLimit(1),
-          hidden(),
-          accessibilityHidden(true),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
-        {QUICK_ADD_WORDS.PLACEHOLDER}
-      </Text>
-      <Overlay.Content>
-        <TextField
-          ref={field}
-          text={text}
-          placeholder={QUICK_ADD_WORDS.PLACEHOLDER}
-          maxLength={maxLength}
-          autoFocus
-          onTextChange={onWords}
-          onFocusChange={onFocusChange}
-          modifiers={[
-            replayPrivate(),
-            font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-            textFieldStyle("plain"),
-            submitLabel("return"),
-            onSubmit(submit),
-            accessibilityLabel(QUICK_ADD_WORDS.LABEL),
-            accessibilityIdentifier(QUICK_ADD_TEST_ID.FIELD),
-          ]}
-        />
-      </Overlay.Content>
-    </Overlay>
+    <ReplayPrivate style={styles.title}>
+      <TextInput
+        value={words}
+        onChangeText={onWords}
+        placeholder={QUICK_ADD_WORDS.PLACEHOLDER}
+        placeholderTextColor={colors.TEXT_MUTED}
+        maxLength={maxLength}
+        autoFocus
+        returnKeyType="default"
+        submitBehavior="submit"
+        onSubmitEditing={submit}
+        onBlur={() => {
+          if (words.trim() === "") onClose();
+        }}
+        accessibilityLabel={QUICK_ADD_WORDS.LABEL}
+        testID={QUICK_ADD_TEST_ID.FIELD}
+        style={[styles.field, { color: colors.TEXT }]}
+      />
+    </ReplayPrivate>
   );
 }
 
@@ -140,7 +96,56 @@ type QuickAddRowsProps = {
   readonly look?: LinkRowLook | undefined;
 };
 
-export function QuickAddRows({
+function QuickAddLineRow({
+  look,
+  title = "",
+  field,
+  faded,
+  ringed = true,
+}: {
+  readonly look: LinkRowLook;
+  readonly title?: string | undefined;
+  readonly field?: ReactNode;
+  readonly faded: boolean;
+  readonly ringed?: boolean | undefined;
+}) {
+  const colors = useColors();
+  const head = HEAD_LOOK[look];
+  const dot = look === LINK_ROW_LOOK.LIST;
+  const lead = useScaledSize(head.column.width);
+
+  return (
+    <RowGround
+      dot={dot}
+      column={head.column}
+      vertical={head.vertical}
+      indent={dot ? 0 : head.column.gutter + lead - LEAD_COLUMN.ROW.span}
+    >
+      <NativeRowHead
+        look={head}
+        dot={dot}
+        unread={false}
+        faded={faded}
+        lead={ringed ? <NativeTaskStatusMark status={TASK_STATUS.TODO} size={head.mark} /> : null}
+        title={title}
+        field={field}
+        ink={colors.TEXT_MUTED}
+      />
+    </RowGround>
+  );
+}
+
+function QuickAddNote({ note }: { readonly note: string }) {
+  useAnnounced(note, true);
+
+  return (
+    <View testID={QUICK_ADD_TEST_ID.NOTE}>
+      <NativeProblemLine text={note} />
+    </View>
+  );
+}
+
+export function quickAddRows({
   drafting,
   words,
   onWords,
@@ -150,79 +155,37 @@ export function QuickAddRows({
   note,
   maxLength,
   look = LINK_ROW_LOOK.HOME,
-}: QuickAddRowsProps) {
-  const colors = useColors();
-  const inset = useRowInset();
-  const head = HEAD_LOOK[look];
-  const dot = look === LINK_ROW_LOOK.LIST;
-  const lead = useScaledSize(head.column.width);
-  const system = useContext(RowSystemLookContext);
-
-  const indent = dot ? 0 : head.column.gutter + lead - LEAD_COLUMN.ROW.span;
-
-  const placement = rowPlacement(colors, inset, {
-    dot,
-    column: head.column,
-    vertical: head.vertical,
-    indent,
-    system,
-  });
-
-  const ring = (
-    <StatusRing
-      status={TASK_STATUS.TODO}
-      menu={undefined}
-      edge={inset.margin + head.column.gutter}
-      look={head}
-    />
-  );
-
-  const line = (key: Key, field: ReactNode, title = "") => (
-    <HStack key={key} modifiers={placement}>
-      <RowHead
-        look={head}
-        dot={dot}
-        unread={false}
-        faded={field === undefined}
-        lead={ring}
-        title={title}
-        field={field}
-        ink={colors.TEXT_MUTED}
-        end={null}
-      />
-    </HStack>
-  );
-
+}: QuickAddRowsProps): ReactElement {
   return (
-    <>
-      {drafting
-        ? line(
-            "draft",
+    <Fragment key="quick-add">
+      {drafting ? (
+        <QuickAddLineRow
+          key="draft"
+          look={look}
+          faded={false}
+          field={
             <TitleField
               words={words}
               onWords={onWords}
               onAdd={onAdd}
               onClose={onClose}
               maxLength={maxLength}
-            />,
-          )
-        : null}
-      {pending.map((each) => line(each.id, undefined, each.name))}
+            />
+          }
+        />
+      ) : null}
+      {pending.map((each) => (
+        <QuickAddLineRow key={each.id} look={look} title={each.name} faded />
+      ))}
       {note === undefined ? null : (
-        <HStack modifiers={placement}>
-          <RowHead
-            look={head}
-            dot={dot}
-            unread={false}
-            faded={false}
-            lead={null}
-            title=""
-            field={<ProblemLine text={note} id={QUICK_ADD_TEST_ID.NOTE} />}
-            ink={colors.TEXT_MUTED}
-            end={null}
-          />
-        </HStack>
+        <QuickAddLineRow
+          key="note"
+          look={look}
+          faded={false}
+          ringed={false}
+          field={<QuickAddNote note={note} />}
+        />
       )}
-    </>
+    </Fragment>
   );
 }

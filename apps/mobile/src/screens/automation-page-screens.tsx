@@ -43,7 +43,6 @@ import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   type BarMenu,
   ConfirmAsk,
@@ -93,6 +92,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useBarRoom } from "../use-bar-room.js";
 
 const NO_BAR_TITLE = "";
 
@@ -484,44 +484,41 @@ export function AutomationRunsScreen({
     [loadOlder],
   );
 
+  const empty =
+    runs === undefined ? (
+      read.failed ? (
+        <EmptyState
+          title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
+          symbol={GLYPH.FAILED}
+          readFailed
+          retry={read.retry}
+        />
+      ) : (
+        <EmptyState title={AUTOMATION_PHONE_WORDS.READING_RUNS} symbol={GLYPH.HISTORY} loading />
+      )
+    ) : runs.length === 0 ? (
+      <EmptyState title={AUTOMATION_PHONE_WORDS.NO_RUNS} symbol={GLYPH.HISTORY} />
+    ) : undefined;
+
   return (
     <>
       <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.ALL_RUNS }} />
-      <Screen ground={SCREEN_GROUND.GROUPED}>
-        {runs === undefined ? (
-          read.failed ? (
-            <EmptyState
-              title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
-              symbol={GLYPH.FAILED}
-              readFailed
-              retry={read.retry}
-            />
-          ) : (
-            <EmptyState
-              title={AUTOMATION_PHONE_WORDS.READING_RUNS}
-              symbol={GLYPH.HISTORY}
-              loading
-            />
-          )
-        ) : runs.length === 0 ? (
-          <EmptyState title={AUTOMATION_PHONE_WORDS.NO_RUNS} symbol={GLYPH.HISTORY} />
-        ) : (
-          <SettingsForm>
-            <ListSection title={name} count={runs.length}>
-              <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
-                {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
-              </RowForEach>
-              {older.failed ? (
-                <FailedReadRow
-                  label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
-                  act={TRY_AGAIN_WORDS}
-                  onPress={older.retry}
-                />
-              ) : null}
-            </ListSection>
-          </SettingsForm>
+      <RowList look={LIST_LOOK.DETAIL} empty={empty}>
+        {runs === undefined || runs.length === 0 ? null : (
+          <ListSection title={name} count={runs.length}>
+            <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
+              {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
+            </RowForEach>
+            {older.failed ? (
+              <FailedReadRow
+                label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+                act={TRY_AGAIN_WORDS}
+                onPress={older.retry}
+              />
+            ) : null}
+          </ListSection>
         )}
-      </Screen>
+      </RowList>
     </>
   );
 }
@@ -545,6 +542,7 @@ export function WorkspaceRunsList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
+  const bar = useBarRoom();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
   const older = useWorkspaceOlderRuns(workspaceId, rows?.at(-1)?.id);
@@ -605,6 +603,7 @@ export function WorkspaceRunsList({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      bar={bar}
       scopes={tabs}
       narrowing={narrowing}
       searched={search}
@@ -614,7 +613,6 @@ export function WorkspaceRunsList({
       <RowForEach data={kept} keyOf={runKey} onAtEnd={atEnd}>
         {(run) => (
           <AutomationRow
-            look={AUTOMATION_ROW_LOOK.LIST}
             title={run.automation.name}
             line={`${automationRunTitle(run)} · ${automationRunLine(run)}`}
             standing={automationRunStanding(run)}

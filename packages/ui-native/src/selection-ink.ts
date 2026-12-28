@@ -1,4 +1,4 @@
-import { foregroundStyle, type ModifierConfig, tint } from "@expo/ui/swift-ui/modifiers";
+import { foregroundStyle, type ModifierConfig } from "@expo/ui/swift-ui/modifiers";
 import { createContext, useContext } from "react";
 import { prominentInk } from "./interactions.js";
 
@@ -8,12 +8,6 @@ export function useRowInk(ink: string): readonly ModifierConfig[] {
   return useContext(RowOnSelectionContext)
     ? [prominentInk({ color: ink })]
     : [foregroundStyle(ink)];
-}
-
-export function useRowTint(ink: string): readonly ModifierConfig[] {
-  return useContext(RowOnSelectionContext)
-    ? [prominentInk({ color: ink }, { tint: true })]
-    : [tint(ink)];
 }
 
 export function useImageInk(ink: string): {

@@ -1,0 +1,247 @@
+import { VERB } from "@repo/features/words";
+import { type ReactElement, type ReactNode, useContext } from "react";
+import { PixelRatio, StyleSheet, useColorScheme, View } from "react-native";
+import { useSizeScale } from "./accessibility.js";
+import { ConfirmAsk, type RowQuestion } from "./asks.js";
+import { ContextMenu } from "./context-menu.js";
+import { GLYPH } from "./glyph.js";
+import { type RowDrop, rowDropCarries } from "./interactions.js";
+import { useRowInset } from "./layout-margin.js";
+import { RowPress } from "./press.js";
+import { RowDragDrop } from "./row-drag-drop.js";
+import { heardValue, type RowActs } from "./row-look.js";
+import { heardActs, type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
+import {
+  RowApartContext,
+  RowGroupedContext,
+  RowOpenContext,
+  RowPickContext,
+  RowSelectedContext,
+  RowSidebarPickedContext,
+  RowSystemLookContext,
+  RowWidthContext,
+} from "./row-open.js";
+import { previewTree } from "./row-preview-model.js";
+import { SwipeRow } from "./swipe-row.js";
+import { toneColor, useColors } from "./tokens/colors.js";
+import {
+  LEAD_COLUMN,
+  type LeadColumn,
+  RADIUS,
+  ROW_INSET,
+  ROW_MIN_HEIGHT,
+  SPACE,
+} from "./tokens/space.js";
+
+const NO_ACTS: LongPressGroup = [];
+
+const styles = StyleSheet.create({
+  row: { justifyContent: "center" },
+  fill: { position: "absolute" },
+  rule: { position: "absolute", right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
+});
+
+export interface RowPlace {
+  readonly vertical?: number | undefined;
+  readonly indent?: number | undefined;
+  readonly dot?: boolean | undefined;
+  readonly column?: LeadColumn | undefined;
+  readonly rule?: boolean | undefined;
+  readonly sidebarVertical?: number | undefined;
+}
+
+export function RowGround({
+  vertical = ROW_INSET.VERTICAL,
+  indent = 0,
+  dot = true,
+  column = LEAD_COLUMN.ROW,
+  rule = true,
+  sidebarVertical = ROW_INSET.VERTICAL,
+  filled = false,
+  children,
+}: RowPlace & { readonly filled?: boolean | undefined; readonly children: ReactNode }) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const system = useContext(RowSystemLookContext);
+  const grouped = useContext(RowGroupedContext);
+  const apart = useContext(RowApartContext);
+
+  const cardVertical = vertical === ROW_INSET.VERTICAL ? ROW_INSET.CARD_VERTICAL : vertical;
+
+  const place = system
+    ? { paddingHorizontal: inset.margin, paddingVertical: sidebarVertical }
+    : grouped
+      ? {
+          paddingHorizontal: ROW_INSET.CARD_HORIZONTAL,
+          paddingVertical: cardVertical,
+          backgroundColor: filled ? colors.SELECTED : colors.RAISED,
+        }
+      : {
+          paddingLeft: dot ? inset.dotted : inset.margin + column.gutter,
+          paddingRight: inset.margin,
+          paddingVertical: vertical,
+        };
+
+  const ruled = rule && !filled && !system;
+
+  return (
+    <View style={{ paddingTop: apart && !system && !grouped ? SPACE.S4 : 0 }}>
+      <View style={[styles.row, place, { minHeight: system ? 0 : ROW_MIN_HEIGHT }]}>
+        {filled && !grouped ? (
+          <View
+            style={[
+              styles.fill,
+              {
+                top: 0,
+                bottom: 0,
+                left: ROW_INSET.FILL,
+                right: ROW_INSET.FILL,
+                borderRadius: system ? RADIUS.L : RADIUS.M,
+                backgroundColor: colors.SELECTED,
+              },
+            ]}
+          />
+        ) : null}
+        {children}
+      </View>
+      {ruled ? (
+        <View
+          style={[
+            styles.rule,
+            {
+              left: (grouped ? inset.cardText : inset.text) + indent,
+              backgroundColor: colors.CHIP_EDGE,
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function RowAsk({ question }: { readonly question: RowQuestion | undefined }) {
+  return question === undefined ? null : (
+    <ConfirmAsk {...question} destructive={question.destructive !== false} />
+  );
+}
+
+export function NativeRowFrame({
+  id,
+  onPress,
+  row,
+  heard,
+  trailingActions = [],
+  leadingActions = [],
+  menu: given,
+  preview,
+  link,
+  question,
+  onDrop,
+  testId,
+  menuOpens = true,
+  heardActs: heardFirst = NO_ACTS,
+  ...place
+}: RowActs &
+  RowPlace & {
+    readonly id?: string | undefined;
+    readonly onPress?: (() => void) | undefined;
+    readonly row: ReactElement;
+    readonly testId?: string | undefined;
+    readonly menuOpens?: boolean | undefined;
+    readonly heardActs?: LongPressGroup | undefined;
+  }) {
+  const colors = useColors();
+  const dark = useColorScheme() === "dark";
+  const scale = useSizeScale();
+  const width = useContext(RowWidthContext);
+  const open = useContext(RowOpenContext);
+  const picked = useContext(RowPickContext);
+  const system = useContext(RowSystemLookContext);
+  const chosen = useContext(RowSelectedContext);
+  const sidebarChosen = useContext(RowSidebarPickedContext);
+  const selected = id !== undefined && (chosen === id || (system && sidebarChosen === id));
+  const groups = given ?? [[...trailingActions, ...leadingActions]];
+
+  const opens =
+    onPress ??
+    (open === undefined || id === undefined
+      ? undefined
+      : () => {
+          picked?.();
+          open(id);
+        });
+
+  const opening: LongPressGroup =
+    !menuOpens || preview === undefined || opens === undefined
+      ? NO_ACTS
+      : [
+          {
+            label: VERB.OPEN,
+            symbol: GLYPH.OPEN,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: opens,
+          },
+        ];
+
+  const drawn = [opening, ...groups];
+  const acts = heardActs([heardFirst, ...drawn]);
+
+  const value = heard === undefined ? undefined : heardValue(heard.value);
+
+  const dropped =
+    onDrop === undefined
+      ? undefined
+      : (drop: RowDrop) => {
+          const others = { ...drop, texts: drop.texts.filter((each) => each !== link) };
+
+          if (!rowDropCarries(others)) return;
+          onDrop(others);
+
+          if (id !== undefined) open?.(id);
+        };
+
+  const peek =
+    preview === undefined
+      ? undefined
+      : {
+          tree: previewTree(preview, {
+            colors,
+            tone: (tone) => toneColor(colors, tone),
+            scale,
+            dark,
+            pixelRatio: PixelRatio.get(),
+          }),
+          onPress: () => opens?.(),
+        };
+
+  return (
+    <RowDragDrop link={link} onDrop={dropped}>
+      {(targeted) => (
+        <SwipeRow swipes={{ leading: leadingActions, trailing: trailingActions }} width={width}>
+          <ContextMenu groups={drawn} preview={peek}>
+            <RowPress onPress={opens}>
+              <View
+                accessible={heard !== undefined}
+                accessibilityRole={opens === undefined ? undefined : "button"}
+                accessibilityLabel={heard?.label}
+                accessibilityValue={value === undefined ? undefined : { text: value }}
+                accessibilityState={{ selected }}
+                accessibilityActions={acts.map(({ name }) => ({ name, label: name }))}
+                onAccessibilityAction={({ nativeEvent }) =>
+                  acts.find(({ name }) => name === nativeEvent.actionName)?.onPress()
+                }
+                onAccessibilityTap={opens}
+                testID={testId}
+              >
+                <RowGround {...place} filled={selected || targeted}>
+                  {row}
+                </RowGround>
+              </View>
+            </RowPress>
+          </ContextMenu>
+          <RowAsk question={question} />
+        </SwipeRow>
+      )}
+    </RowDragDrop>
+  );
+}

@@ -26,14 +26,19 @@ import {
   type Kept,
   keepActs,
 } from "./keep-model.js";
-import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses, Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import { filledGroups, type LongPressGroup } from "./row-menu-model.js";
+import {
+  filledGroups,
+  type LongPressGroup,
+  ROW_ACTION_TONE,
+  type RowAction,
+} from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
+import { LongPressMenu } from "./swift-row.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
@@ -181,6 +186,12 @@ export function usePictureOrigin(): PictureOrigin | undefined {
   return useContext(OriginDoor);
 }
 
+function OwnPictureSet({ children }: { readonly children: ReactNode }) {
+  const [members] = useState(() => new Set<SetMember>());
+
+  return <SetDoor value={members}>{children}</SetDoor>;
+}
+
 export function PictureSetProvider({
   apart = false,
   children,
@@ -189,9 +200,8 @@ export function PictureSetProvider({
   readonly children: ReactNode;
 }) {
   const outer = useContext(SetDoor);
-  const [members] = useState(() => new Set<SetMember>());
 
-  return outer === undefined || apart ? <SetDoor value={members}>{children}</SetDoor> : children;
+  return outer === undefined || apart ? <OwnPictureSet>{children}</OwnPictureSet> : children;
 }
 
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {

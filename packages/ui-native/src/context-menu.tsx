@@ -6,9 +6,9 @@ import {
   useColorScheme,
   type ViewStyle,
 } from "react-native";
-import { longPressTree } from "./list-row.js";
 import { filledGroups, type LongPressGroup, menuPressAt } from "./row-menu-model.js";
 import type { PreviewTree } from "./row-preview-model.js";
+import { longPressTree } from "./swift-row.js";
 import { useColors } from "./tokens/colors.js";
 
 interface PressedPlace {

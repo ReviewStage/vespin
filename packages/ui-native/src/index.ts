@@ -12,11 +12,11 @@ export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-
 export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
-  AgentTree,
   type AgentTreeFold,
   type AgentTreeGroup,
   type AgentTreeNest,
   type AgentTreeTop,
+  agentTreeSections,
 } from "./agent-tree.js";
 
 export {
@@ -245,6 +245,10 @@ export { EditHistorySheet } from "./edit-history-sheet.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
+export { FACE_KIND, type FaceKind } from "./face-kind.js";
+
+export { FailedReadRow } from "./failed-read-row.js";
+
 export {
   createOfflineAlertGate,
   failureAlertWords,
@@ -332,7 +336,7 @@ export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-va
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
-export { HostedCard } from "./hosted-views.js";
+export { HostedCard, HostedPage } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -376,19 +380,11 @@ export { changesSubtitle } from "./line-counts.js";
 
 export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
 
-export {
-  ListRow,
-  type LongPressGroup,
-  LongPressMenu,
-  ROW_ACTION_TONE,
-  type RowAction,
-  type RowActionTone,
-  type RowFold,
-  type RowSubmenu,
-  type RowSwipe,
-  TaskRow,
-  THREAD_ROW_LOOK,
-} from "./list-row.js";
+export { ListRow, TaskRow, THREAD_ROW_LOOK } from "./list-row.js";
+
+export type { ListFilter, ListFilters } from "./list-scopes.js";
+
+export { HomeSections, ListSection, PartedSections, RowForEach } from "./list-section.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
@@ -400,6 +396,8 @@ export {
 } from "./manager-face-picker.js";
 
 export { recentFaces } from "./manager-face-picker-model.js";
+
+export { MarkRow, type RowCount, WriteNoteRow } from "./mark-row.js";
 
 export {
   DiffExcerpt,
@@ -420,9 +418,7 @@ export { MarkdownPage } from "./markdown-page.js";
 export {
   AgentTile,
   Avatar,
-  FACE_KIND,
   type Face,
-  type FaceKind,
   FacesAtRest,
   FailedMark,
   TaskStatusMark,
@@ -445,6 +441,8 @@ export {
   type WorkspaceMentions,
 } from "./mention-source-model.js";
 
+export { MergeActRow, type MergeMethodChoice } from "./merge-act-row.js";
+
 export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-hit-row.js";
 
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
@@ -465,6 +463,8 @@ export {
 } from "./model-choice-sheet.js";
 
 export { MarksInFront } from "./native-marks.js";
+
+export { NativeProblemLine } from "./native-row-marks.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
 
@@ -551,15 +551,12 @@ export {
   type HeadPicker,
   type HeadReviewer,
   type HeadStack,
-  MarkRow,
-  MergeActRow,
-  type MergeMethodChoice,
   PullRequestHead,
-  type RowCount,
-  WriteNoteRow,
 } from "./pull-request-page.js";
 
 export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
+
+export { PUSH_ROW_GOES, type PushRowGoes } from "./push-row-goes.js";
 
 export {
   type PushTransitionEvents,
@@ -568,7 +565,7 @@ export {
 
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
-export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+export { type QuickAddPending, quickAddRows } from "./quick-add.js";
 
 export { type RawTextLook, RawTextSheet } from "./raw-text-sheet.js";
 
@@ -587,25 +584,9 @@ export { ReviewSheet } from "./review-sheet.js";
 
 export { RowHost } from "./row-host.js";
 
-export {
-  FOOTER_TONE,
-  type FooterTone,
-  footerToneOf,
-  HomeSections,
-  LIST_LOOK,
-  type ListFilter,
-  type ListFilters,
-  type ListLook,
-  ListSection,
-  PartedSections,
-  type RowChoosing,
-  RowForEach,
-  RowList,
-  type RowPicking,
-  SECTION_LOOK,
-  type SectionLook,
-  SidebarRule,
-} from "./row-list.js";
+export { LIST_LOOK, type ListLook, RowList, SidebarRule } from "./row-list.js";
+
+export type { RowFold } from "./row-look.js";
 
 export {
   agentLead,
@@ -613,6 +594,7 @@ export {
   type ChoiceLook,
   type ChoiceMark,
   choiceLook,
+  type LongPressGroup,
   MENU_ICON,
   type MenuChoice,
   type MenuLead,
@@ -621,6 +603,11 @@ export {
   menuPhotoFile,
   personChoice,
   priorityChoice,
+  ROW_ACTION_TONE,
+  type RowAction,
+  type RowActionTone,
+  type RowSubmenu,
+  type RowSwipe,
   repositoryChoice,
   runActionLead,
   sectionChoice,
@@ -663,13 +650,21 @@ export { SectionIconSheet } from "./section-icon-picker.js";
 
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
+export {
+  FOOTER_TONE,
+  type FooterTone,
+  footerToneOf,
+  SECTION_LOOK,
+  type SectionLook,
+  type SectionOptions,
+} from "./section-look.js";
+
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 
 export {
   AccountHead,
   AccountRow,
   ActionRow,
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   ButtonsRow,
   CodeRow,
@@ -691,9 +686,7 @@ export {
   PersonPickRows,
   type PickOption,
   PickRows,
-  PUSH_ROW_GOES,
   PushRow,
-  type PushRowGoes,
   ReadFailedSection,
   ROW_GROUND,
   type RowGround,
@@ -774,6 +767,8 @@ export {
 
 export { SteppedBack } from "./stepped-back.js";
 
+export { LongPressMenu } from "./swift-row.js";
+
 export {
   SWIPE_SIDE,
   SWIPE_WAY,
@@ -810,11 +805,11 @@ export {
 
 export { takeDropped } from "./take-dropped.js";
 
+export { TaskHead } from "./task-head.js";
+
 export {
   AddRow,
   AgentRow,
-  FailedReadRow,
-  FieldRow,
   LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LinkRow,
@@ -823,15 +818,10 @@ export {
   PullRequestRow,
   RelationRow,
   SectionMoreRow,
-  TaskHead,
   ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
-  WORDS_EDGE,
-  type WordsEdge,
-  WordsRow,
-  WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {
@@ -959,6 +949,8 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./window-size-class.js";
+
+export { FieldRow, WORDS_EDGE, type WordsEdge, WordsRow, WordsRowSkeleton } from "./words-row.js";
 
 export {
   type MentionMember,

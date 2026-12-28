@@ -7,14 +7,13 @@ import {
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
-import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { font } from "./font.js";
-import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
-import { glyphBox } from "./glyph-box-model.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { heldItem, useMessageActsHere } from "./held-menu.js";
 import { MenuButton } from "./menu-button.js";
+import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -44,7 +43,7 @@ function undeliveredHeard(line: UndeliveredLine): string {
   return line.why === "" ? words : `${words}. ${line.why}`;
 }
 
-export function UndeliveredStatusLabel({
+function UndeliveredStatusLabel({
   newThread,
   status,
 }: {
@@ -73,24 +72,30 @@ export function UndeliveredStatusLabel({
   );
 }
 
-export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+export function NativeUndeliveredStatus({
+  newThread,
+  status,
+}: {
+  readonly newThread: boolean;
+  readonly status?: string | undefined;
+}) {
   const colors = useColors();
-  const heard = undeliveredHeard(line);
-  const groups = undeliveredMenu(line, useMessageActsHere());
 
-  const label = (
+  return (
     <View style={styles.label}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.FAILED)}
-        size={glyphBox(GLYPH.FAILED, MARK_SIZE.INLINE_GLYPH)}
-        tintColor={colors.DANGER}
-        accessibilityElementsHidden
-      />
+      <NativeGlyph glyph={GLYPH.FAILED} size={MARK_SIZE.INLINE_GLYPH} color={colors.DANGER} />
       <NativeText style={[styles.words, { color: colors.DANGER_TEXT }]}>
-        {undeliveredWords(line.newThread)}
+        {undeliveredWords(newThread, status)}
       </NativeText>
     </View>
   );
+}
+
+export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+  const heard = undeliveredHeard(line);
+  const groups = undeliveredMenu(line, useMessageActsHere());
+
+  const label = <NativeUndeliveredStatus newThread={line.newThread} />;
 
   if (groups.length === 0)
     return (

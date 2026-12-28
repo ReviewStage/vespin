@@ -1,11 +1,3 @@
-import { HStack, Image } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  accessibilityLabel,
-  fixedSize,
-  foregroundStyle,
-  monospacedDigit,
-} from "@expo/ui/swift-ui/modifiers";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { LATER_SECTION_LABEL } from "@repo/features/later-list-words";
 import { LATER_FILTER } from "@repo/features/later-model";
@@ -14,15 +6,12 @@ import { dueText } from "@repo/features/time-format";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { font } from "./font.js";
-import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
-import { useMinuteWhile, useToday } from "./minute.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
-import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
-import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 export const MESSAGE_MARK_LOOK = {
   REMINDER: "reminder",
@@ -49,8 +38,6 @@ export const REMINDER_MARK_TONE = {
 } as const;
 
 export type ReminderMarkTone = (typeof REMINDER_MARK_TONE)[keyof typeof REMINDER_MARK_TONE];
-
-const WEEKDAY_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
 const SEPARATOR = " · ";
 
@@ -167,36 +154,6 @@ export function NativeReminderMark({
         </Press>
       )}
     </View>
-  );
-}
-
-export function ReminderDue({ at }: { readonly at: number }) {
-  const colors = useColors();
-  useToday();
-  useMinuteWhile(at - Date.now() >= WEEKDAY_AHEAD_MS);
-  const words = dueText(at, Date.now());
-  const clock = useScaledSize(MARK_SIZE.SMALL_GLYPH);
-
-  return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
-      <Image
-        {...glyphImage(GLYPH.TIME)}
-        size={clock}
-        color={colors.ACCENT_TEXT}
-        modifiers={[accessibilityHidden(true)]}
-      />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME }),
-          monospacedDigit(),
-          foregroundStyle(colors.ACCENT_TEXT),
-          accessibilityLabel(`${REMIND_WORDS.DUE} ${words}`),
-          fixedSize(),
-        ]}
-      >
-        {words}
-      </Text>
-    </HStack>
   );
 }
 

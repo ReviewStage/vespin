@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ANCHOR_REACH,
+  dockPinsEnd,
   nextIntent,
   openedIntent,
   rowInView,
@@ -93,5 +94,25 @@ describe("whether a transcript's row stands in view", () => {
     expect(rowInView(newest, view, undefined, 120)).toBe(true);
     expect(rowInView(newest, view, 0, 120)).toBe(false);
     expect(rowInView({ bottom: 900, end: 2_000 }, view, undefined, 120)).toBe(false);
+  });
+});
+
+describe("who pins the end as a followed transcript's content changes height", () => {
+  const view = { height: 800, fromEnd: 0 };
+
+  it("leaves growth at the end to the dock", () => {
+    expect(dockPinsEnd({ was: 2000, now: 2040 }, view)).toBe(true);
+  });
+
+  it.each([
+    ["shrinks", { was: 2040, now: 2000 }, view],
+    ["grows past the window from under it", { was: 700, now: 900 }, view],
+    [
+      "grows while the view still stands far from its end",
+      { was: 2000, now: 2040 },
+      { ...view, fromEnd: FAR },
+    ],
+  ])("leaves it to the transcript as content %s", (_, content, seen) => {
+    expect(dockPinsEnd(content, seen)).toBe(false);
   });
 });

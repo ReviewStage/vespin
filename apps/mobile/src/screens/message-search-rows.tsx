@@ -29,9 +29,10 @@ import {
   MESSAGE_HIT_LEAD,
   type MessageHitLead,
   MessageHitRow,
+  RowForEach,
   SECTION_LOOK,
 } from "@repo/ui-native";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, type ReactElement, useMemo } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { type PictureOf, useHeldMembers } from "../member-pictures.js";
 
@@ -130,7 +131,7 @@ function FoundMessageRow({
 
 type SectionCut = Pick<ComponentProps<typeof ListSection>, "more" | "footer">;
 
-export function MessageHitSections({
+export function messageHitSection({
   hits,
   total,
   titled,
@@ -146,20 +147,19 @@ export function MessageHitSections({
   readonly cut: SectionCut;
   readonly workspaceName: string | undefined;
   readonly pictureOf: PictureOf;
-}) {
-  if (hits.length === 0) return null;
-
+}): ReactElement {
   return (
     <ListSection look={SECTION_LOOK.HOME} title={titled ? title : undefined} count={total} {...cut}>
-      {hits.map((opened) => (
-        <FoundMessageRow
-          key={opened.hit.id}
-          opened={opened}
-          wraps={!titled}
-          workspaceName={workspaceName}
-          pictureOf={pictureOf}
-        />
-      ))}
+      <RowForEach data={hits} keyOf={(opened) => opened.hit.id}>
+        {(opened) => (
+          <FoundMessageRow
+            opened={opened}
+            wraps={!titled}
+            workspaceName={workspaceName}
+            pictureOf={pictureOf}
+          />
+        )}
+      </RowForEach>
     </ListSection>
   );
 }

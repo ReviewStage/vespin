@@ -44,3 +44,9 @@ export const INTEGRATION_MARK_TEMPLATE: ReadonlySet<IntegrationProvider | LinkSi
   INTEGRATION_PROVIDER.VERCEL,
   LINK_SITE.X,
 ]);
+
+export const TEMPLATE_MARK_ASSETS: ReadonlySet<string> = new Set(
+  Object.values(INTEGRATION_PROVIDER)
+    .filter((provider) => INTEGRATION_MARK_TEMPLATE.has(provider))
+    .map((provider) => INTEGRATION_MARK_ASSET[provider]),
+);

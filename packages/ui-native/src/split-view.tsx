@@ -1,6 +1,7 @@
 import {
   ControlGroup,
   Divider,
+  Group,
   Host,
   HStack,
   Image,
@@ -13,7 +14,6 @@ import {
   Toolbar,
   ToolbarItem,
   useNativeState,
-  VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -54,7 +54,7 @@ import {
   useEffect,
   useEffectEvent,
 } from "react";
-import { useWindowDimensions } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScaledSize } from "./accessibility.js";
 import { BarContent } from "./bar-content.js";
@@ -62,7 +62,7 @@ import { type ColumnWidth, listColumnWidth } from "./column-width-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
-import { choiceContent, type MenuChoice } from "./list-row.js";
+import { InlineHost } from "./inline-host.js";
 import { TILE_MARK_SCALE } from "./mark-look.js";
 import {
   AgentTile,
@@ -72,7 +72,8 @@ import {
   PrivateMark,
   TaskStatusMark,
 } from "./marks.js";
-import type { MenuLead } from "./row-menu-model.js";
+import type { MenuChoice, MenuLead } from "./row-menu-model.js";
+import { choiceContent } from "./swift-row.js";
 import { Text } from "./text.js";
 import { titleMenuWidth } from "./title-menu-model.js";
 import { useColors } from "./tokens/colors.js";
@@ -230,7 +231,7 @@ function MenuActs({ group }: { readonly group: BarMenuGroup }) {
   );
 }
 
-export function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
+function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
   const colors = useColors();
 
   return (
@@ -678,11 +679,11 @@ export function SidebarColumn({
   const colors = useColors();
 
   return (
-    <Host style={{ flex: 1 }} ignoreSafeArea="keyboard" modifiers={[tint(colors.TEXT)]}>
-      <VStack spacing={0}>
-        {view}
-        {foot}
-      </VStack>
-    </Host>
+    <View style={{ flex: 1 }}>
+      {view}
+      <InlineHost matchContents={{ vertical: true }}>
+        <Group modifiers={[tint(colors.TEXT)]}>{foot}</Group>
+      </InlineHost>
+    </View>
   );
 }

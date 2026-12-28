@@ -27,26 +27,40 @@ function refusedWords(name: string, why: string): string {
   return `Could not add “${name}”. ${why}`;
 }
 
-export function useQuickAdd(
-  into: QuickAddInto,
-  placeStarted: (taskId: string, sectionId: string) => void,
-): QuickAdd {
-  const acts = useHostActs();
-  const [drafting, setDrafting] = useState(false);
-  const [words, setWords] = useState("");
-  const [pending, setPending] = useState<readonly QuickAddPending[]>([]);
-  const [note, setNote] = useState<string | undefined>(undefined);
-  const ids = useRef(0);
-  const [draftedIn, setDraftedIn] = useState(into.workspaceId);
+interface QuickAddHeld {
+  readonly drafting: boolean;
+  readonly words: string;
+  readonly pending: readonly QuickAddPending[];
+  readonly note: string | undefined;
+}
 
-  if (draftedIn !== into.workspaceId) {
-    setDraftedIn(into.workspaceId);
-    setDrafting(false);
-    setWords("");
-    setNote(undefined);
+const NOTHING_ADDED: QuickAddHeld = { drafting: false, words: "", pending: [], note: undefined };
+
+function placeKey({ sectionId, parentTaskId }: QuickAddInto): string {
+  return sectionId ?? parentTaskId ?? "";
+}
+
+function draftsDropped(held: ReadonlyMap<string, QuickAddHeld>): ReadonlyMap<string, QuickAddHeld> {
+  return new Map(
+    [...held].map(([key, { pending }]) => [key, { ...NOTHING_ADDED, pending }] as const),
+  );
+}
+
+export function useQuickAdds(
+  workspaceId: string | undefined,
+  placeStarted: (taskId: string, sectionId: string) => void,
+): (into: QuickAddInto) => QuickAdd {
+  const acts = useHostActs();
+  const [held, setHeld] = useState<ReadonlyMap<string, QuickAddHeld>>(new Map());
+  const ids = useRef(0);
+  const [draftedIn, setDraftedIn] = useState(workspaceId);
+
+  if (draftedIn !== workspaceId) {
+    setDraftedIn(workspaceId);
+    setHeld(draftsDropped);
   }
 
-  const start = async (name: string): Promise<string | undefined> => {
+  const start = async (name: string, into: QuickAddInto): Promise<string | undefined> => {
     const answer = await acts[ACT_KIND.TASKS_START]({
       name,
       ...(into.workspaceId === undefined ? undefined : { workspaceId: into.workspaceId }),
@@ -68,35 +82,42 @@ export function useQuickAdd(
     return undefined;
   };
 
-  const add = (name: string) => {
-    ids.current += 1;
-    const id = ids.current;
-    setPending((out) => [...out, { id, name }]);
-    setNote(undefined);
+  return (into) => {
+    const key = placeKey(into);
 
-    void start(name).then((refused) => {
-      setPending((out) => out.filter((each) => each.id !== id));
+    const change = (next: (was: QuickAddHeld) => Partial<QuickAddHeld>) =>
+      setHeld((all) => {
+        const was = all.get(key) ?? NOTHING_ADDED;
 
-      if (refused !== undefined) setNote(refusedWords(name, refused));
-    });
+        return new Map(all).set(key, { ...was, ...next(was) });
+      });
+
+    return {
+      ...(held.get(key) ?? NOTHING_ADDED),
+      setWords: (words) => change(() => ({ words })),
+      open: () => change(() => ({ note: undefined, drafting: true })),
+      close: () => change(() => ({ words: "", drafting: false })),
+      add: (name) => {
+        ids.current += 1;
+        const id = ids.current;
+        change(({ pending }) => ({ pending: [...pending, { id, name }], note: undefined }));
+
+        void start(name, into).then((refused) =>
+          change(({ pending, note }) => ({
+            pending: pending.filter((each) => each.id !== id),
+            note: refused === undefined ? note : refusedWords(name, refused),
+          })),
+        );
+      },
+    };
   };
+}
 
-  return {
-    drafting,
-    words,
-    setWords,
-    pending,
-    note,
-    open: () => {
-      setNote(undefined);
-      setDrafting(true);
-    },
-    close: () => {
-      setWords("");
-      setDrafting(false);
-    },
-    add,
-  };
+export function useQuickAdd(
+  into: QuickAddInto,
+  placeStarted: (taskId: string, sectionId: string) => void,
+): QuickAdd {
+  return useQuickAdds(into.workspaceId, placeStarted)(into);
 }
 
 const SUB_TASK_ASK_WAITS_MS = 5000;
