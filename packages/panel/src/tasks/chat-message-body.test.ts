@@ -231,6 +231,7 @@ test("in the Inbox, pressing the chip opens the picture with its comment and lea
 
   const viewer = document.querySelector(".attachment-viewer");
   expect(viewer?.closest("[role=dialog]")?.textContent).toContain("Inbox header.png");
+  expect(viewer?.querySelector("h2")?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
   expect(viewer?.querySelector("aside[aria-label=Comments]")).not.toBeNull();
   expect(opened).toEqual([]);
 });

@@ -58,7 +58,7 @@ import {
 } from "@repo/ui";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH, MessageSquarePlusIcon, MessageSquareTextIcon } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isTypingKey } from "@repo/ui/typing-target";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -1093,7 +1093,7 @@ export function AttachmentViewer({
     >
       <div
         ref={setViewerNode}
-        className="attachment-viewer relative flex size-full min-h-0 flex-col gap-ui-16"
+        className={`attachment-viewer ${REPLAY_PRIVATE} relative flex size-full min-h-0 flex-col gap-ui-16`}
         data-view={view}
         data-opening={opening}
         data-hug={hug}
