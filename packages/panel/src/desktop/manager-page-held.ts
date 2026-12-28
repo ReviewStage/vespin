@@ -1,13 +1,13 @@
-import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_VIEW,
+  type ManagerView,
+  shownManagerView,
+} from "@repo/features/manager-overview-model";
 import { ConversationPlace } from "@repo/ui/conversation";
 import { Store, useSelector } from "@tanstack/react-store";
 import { useMemo } from "react";
 import type { ManagerStep } from "../places/task-step.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
-
-export function shownManagerView(view: ManagerView, developer: boolean): ManagerView {
-  return view === MANAGER_VIEW.TRANSCRIPT && !developer ? MANAGER_VIEW.MESSAGES : view;
-}
 
 export function managerViewOf(
   chosen: ManagerView | undefined,

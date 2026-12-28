@@ -573,6 +573,8 @@ export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
 
+export { type RawTextLook, RawTextSheet } from "./raw-text-sheet.js";
+
 export {
   type ReadingColumn,
   readingSides,

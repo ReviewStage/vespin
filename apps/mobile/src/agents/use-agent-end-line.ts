@@ -112,7 +112,7 @@ export function useAgentEndLine({
   hostLost,
   hostAsleep,
   taskId,
-  archived,
+  offersPress,
   loaded,
   onContinue,
   onOpenKeys,
@@ -124,7 +124,7 @@ export function useAgentEndLine({
   readonly hostLost: { readonly host: string } | undefined;
   readonly hostAsleep: HostAsleep | undefined;
   readonly taskId: string | undefined;
-  readonly archived: boolean;
+  readonly offersPress: boolean;
   readonly loaded: boolean;
   readonly onContinue: () => void;
   readonly onOpenKeys: () => void;
@@ -146,7 +146,7 @@ export function useAgentEndLine({
     hostAsleep,
     offersContinue: taskId !== undefined,
     loaded,
-    offersPress: !archived,
+    offersPress,
   });
 
   const turnId = agent?.turn?.id;

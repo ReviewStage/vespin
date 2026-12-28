@@ -6,6 +6,7 @@ import {
   managerOverviewHolds,
   managerViewOnInbox,
   managerViewsShown,
+  shownManagerView,
 } from "./manager-overview-model.js";
 import { standsLive, TASK_LIVE_WINDOW_MILLIS } from "./task-list-live.js";
 import { TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
@@ -53,6 +54,14 @@ describe("managerViewsShown", () => {
       );
     },
   );
+});
+
+describe("shownManagerView", () => {
+  it("falls back from Transcript to Messages once Developer mode is off", () => {
+    expect(shownManagerView(MANAGER_VIEW.TRANSCRIPT, true)).toBe(MANAGER_VIEW.TRANSCRIPT);
+    expect(shownManagerView(MANAGER_VIEW.TRANSCRIPT, false)).toBe(MANAGER_VIEW.MESSAGES);
+    expect(shownManagerView(MANAGER_VIEW.OVERVIEW, false)).toBe(MANAGER_VIEW.OVERVIEW);
+  });
 });
 
 describe("managerViewOnInbox", () => {

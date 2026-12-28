@@ -38,6 +38,7 @@ import {
   SETTINGS_VIEW,
   type SettingsView,
   settingsPageFormerTitles,
+  TOUCH_ABOUT_FIELDS,
   TOUCH_GIT_FIELDS,
   TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
@@ -65,7 +66,13 @@ const PREFERENCE_WORDS = TOUCH_PREFERENCE_FIELDS.flatMap((field) => settingLabel
 
 const VOICE_WORDS = [APP_SETTING_SCHEMA.voice.field].flatMap((field) => settingLabel(field) ?? []);
 
-const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
+const ABOUT_WORDS = [
+  "Version",
+  "What's new",
+  "Help",
+  "Email us",
+  ...TOUCH_ABOUT_FIELDS.flatMap((field) => settingLabel(field) ?? []),
+];
 
 function ownedWords(workspace: Workspace | undefined): readonly string[] {
   if (workspace === undefined) return [];

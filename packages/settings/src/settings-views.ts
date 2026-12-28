@@ -87,6 +87,10 @@ export const TOUCH_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.pullRequestOpen.field,
 ] as const satisfies readonly AppSettingField[];
 
+export const TOUCH_ABOUT_FIELDS = [
+  APP_SETTING_SCHEMA.developerMode.field,
+] as const satisfies readonly AppSettingField[];
+
 const FOLDED_PAGE = {
   APPEARANCE: "appearance",
   CLI: "cli",

@@ -121,6 +121,7 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
+import { useChatRawText } from "../agents/use-raw-text.js";
 import { attachMenu } from "../attach-menu.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -709,6 +710,12 @@ export function ManagerThread({
     [chatMessages, reacting, itemMarks],
   );
 
+  const rawText = useChatRawText({
+    agentId: id,
+    messages: chatPage?.messages,
+    asks: askDrawing.asks,
+  });
+
   const messageActs = useMessageActs({
     agentId: id,
     agent: shown,
@@ -719,6 +726,7 @@ export function ManagerThread({
     chatMessages,
     markUnread,
     resolveOf,
+    rawOf: rawText.rawOf,
   });
 
   const reminders = useChatReminders({ agentId: id, chatMessages });
@@ -917,6 +925,7 @@ export function ManagerThread({
         </PicturesProvider>
         {reminders.sheet}
         {editHistory.sheet}
+        {rawText.sheet}
         {subtitled ? (
           <StackSubtitle
             words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}

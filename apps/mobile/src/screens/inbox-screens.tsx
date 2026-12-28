@@ -165,6 +165,7 @@ import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.j
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { useInboxRawText } from "../agents/use-raw-text.js";
 import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -753,6 +754,7 @@ export function useThreadDrawn(
   const writerOpen = useWriterOpen();
   const later = useLater();
   const reacting = useItemReactions(item.id, item.agentId);
+  const rawText = useInboxRawText(item);
 
   const root = carried[0];
   const whole = listed.reading !== true && carried.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
@@ -832,6 +834,7 @@ export function useThreadDrawn(
       acts: chatMessageActs({
         markUnread: markUnread === undefined ? undefined : () => markUnread(id, at),
         resolve: id === openAskMessageId ? answer.resolve : undefined,
+        raw: rawText.rawOf?.(id),
       }),
       reactions: offered.groups,
       later: [later.messageGroup(subject, extra?.onLater)],
@@ -996,6 +999,7 @@ export function useThreadDrawn(
     later,
     laterMenu: later.threadMenu(item, extra?.onLater),
     reacting,
+    rawText,
     replies,
     opening: eventsOf(-1),
     messages: drawn,
@@ -1102,7 +1106,7 @@ function ThreadDetail({
     thread.older.load();
   }, [focusMessage, thread.messages, thread.older]);
   const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
-  const { reacting, asking, askInThread, composes, askDoors, withPictures } = thread;
+  const { reacting, rawText, asking, askInThread, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
@@ -1201,6 +1205,7 @@ function ThreadDetail({
         {page}
         {later.sheet}
         {reacting.sheet}
+        {rawText.sheet}
       </>,
     );
   }
@@ -1242,6 +1247,7 @@ function ThreadDetail({
       </GlassDock>
       {later.sheet}
       {reacting.sheet}
+      {rawText.sheet}
     </>,
   );
 }

@@ -75,6 +75,7 @@ const PLAIN_PREFERENCE_FIELDS = [
   "newAgentServersOff",
   "workspaceOrder",
   "inbox",
+  "developerMode",
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
 
