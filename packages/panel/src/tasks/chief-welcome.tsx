@@ -133,16 +133,18 @@ export function useChiefStart(
     [listed],
   );
 
-  const repositoryLeft = listed === undefined ? undefined : mend !== undefined;
+  const repositoryLeft = listed === undefined ? undefined : listed.repositories.length === 0;
 
   const modelsUnread = models === undefined && agent.machine !== AGENT_MACHINE.DEVICE;
 
   const managersLeft = managers === undefined ? undefined : managers.length === 0;
 
   const environmentLeft =
-    manages === undefined || environment === undefined
-      ? undefined
-      : manages && environment.install === null && environment.setups.length === 0;
+    manages === false
+      ? false
+      : manages === undefined || environment === undefined
+        ? undefined
+        : environment.install === null && environment.setups.length === 0;
 
   const state = {
     managersLeft,
@@ -160,7 +162,7 @@ export function useChiefStart(
         (chooser.scope !== undefined &&
           ((manages === undefined && workspacesUnread) ||
             (managers === undefined && agentsListed !== AGENTS_LISTED.FAILED) ||
-            environmentRead.standing === HELD_STANDING.NEVER ||
+            (environmentLeft === undefined && environmentRead.standing === HELD_STANDING.NEVER) ||
             repositoryLists.standing === HELD_STANDING.NEVER))),
     managersLeft,
     environmentLeft,

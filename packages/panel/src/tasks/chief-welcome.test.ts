@@ -127,4 +127,5 @@ test("the environment step waits for the member's role, and is never a plain mem
 
   const member = await startRead([TEAM], TASKS_READ.READY);
   expect(member.manages).toBe(false);
+  expect(member.environmentLeft).toBe(false);
 });
