@@ -56,13 +56,13 @@ export function usePrefetchBundles(): void {
   useWhenIdle(() => {
     void prefetchDescriptionComments().catch(() => undefined);
     void Promise.all([loadMarkdown().catch(() => undefined), prefetchAgentPlaces()])
-      .then(prefetchPanes)
       .then(prefetchManagerSettings)
       .catch(() => undefined)
       .then(() => {
         releasePullRequestTabPrefetch();
         prefetchEditorBundle();
         prefetchMarkdownHtmlParser();
+        void prefetchPanes().catch(() => undefined);
       });
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }

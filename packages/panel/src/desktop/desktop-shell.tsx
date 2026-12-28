@@ -28,6 +28,7 @@ import {
   SettingsPageSkeleton,
   type SettingsSectionSkeletonLayout,
   SidebarIcon,
+  SpinnerRegion,
   TOOLBAR_LOOK,
   Toolbar,
   Tooltip,
@@ -120,7 +121,9 @@ import {
   AGENT_ROUTE_PAGE,
   agentPageLoaded,
   NEW_WORKSPACE_STEPS,
+  newWorkspaceStepsLoaded,
   SETUP_STEPS,
+  setupStepsLoaded,
 } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneBack, PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
@@ -1077,14 +1080,20 @@ export function DesktopShell({
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
           {setup === SETUP_GATE.OWED ? (
-            <SETUP_STEPS
-              tasks={tasks}
-              accountId={signedInId}
-              onFinish={() => {
-                setFinishedHere(signedInId);
-                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
-              }}
-            />
+            <LazyBoundary
+              fallback={<SpinnerRegion delay label={loadingWords("setup")} />}
+              loaded={setupStepsLoaded}
+              landedFailure={LANDED_FAILURE.PASSED_UP}
+            >
+              <SETUP_STEPS
+                tasks={tasks}
+                accountId={signedInId}
+                onFinish={() => {
+                  setFinishedHere(signedInId);
+                  tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
+                }}
+              />
+            </LazyBoundary>
           ) : null}
         </div>
       </ScrollArea>
@@ -1125,7 +1134,13 @@ export function DesktopShell({
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
-          <NEW_WORKSPACE_STEPS tasks={tasks} onClose={newWorkspace.onClose} />
+          <LazyBoundary
+            fallback={<SpinnerRegion delay label={loadingWords("setup")} />}
+            loaded={newWorkspaceStepsLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <NEW_WORKSPACE_STEPS tasks={tasks} onClose={newWorkspace.onClose} />
+          </LazyBoundary>
         </div>
       </ScrollArea>
     );

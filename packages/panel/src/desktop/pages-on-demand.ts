@@ -213,13 +213,13 @@ export const MANAGER_SETTINGS_BODY: ComponentType<ManagerSettingsBodyProps> = dr
   (loaded) => loaded.ManagerSettingsBody,
 );
 
-export const SETUP_STEPS: ComponentType<ComponentProps<typeof SetupSteps>> = boundedOnDemand(
+export const SETUP_STEPS: ComponentType<ComponentProps<typeof SetupSteps>> = drawnOnDemand(
   setupSteps,
   (loaded) => loaded.SetupSteps,
 );
 
 export const NEW_WORKSPACE_STEPS: ComponentType<ComponentProps<typeof NewWorkspaceSteps>> =
-  boundedOnDemand(newWorkspaceSteps, (loaded) => loaded.NewWorkspaceSteps);
+  drawnOnDemand(newWorkspaceSteps, (loaded) => loaded.NewWorkspaceSteps);
 
 export const PAGE_PANE: ComponentType<ComponentProps<typeof PagePane>> = drawnOnDemand(
   pagePane,
@@ -294,6 +294,10 @@ export const agentTabLoaded = agentTab.loaded;
 export const managerChatLoaded = managerChat.loaded;
 
 export const managerSettingsLoaded = managerSettings.loaded;
+
+export const setupStepsLoaded = setupSteps.loaded;
+
+export const newWorkspaceStepsLoaded = newWorkspaceSteps.loaded;
 
 export const pagePaneLoaded = pagePane.loaded;
 
