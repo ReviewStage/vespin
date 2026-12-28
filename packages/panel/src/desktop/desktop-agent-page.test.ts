@@ -514,9 +514,9 @@ test("off a phone, a Manager's title is no button, and its bar keeps the actions
   expect(menuWords()).toEqual([
     "Copy link",
     "Copy transcript",
-    "Rename",
-    "Change face",
     "Archive",
+    "Pin",
+    "Move to",
     "Permanently delete",
   ]);
 });
