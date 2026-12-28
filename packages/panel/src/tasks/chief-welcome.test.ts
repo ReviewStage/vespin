@@ -63,7 +63,7 @@ test("on a phone the Chief of Staff's asks show their whole title and drop the d
   }
 });
 
-test("the setup checklist opens on making Managers and the cloud environment, ahead of the connections and the first task", () => {
+test("the setup checklist puts the connections first, then making Managers and the cloud environment that need them, then the first task", () => {
   const words = askWords(SHELL_ROOM.WIDE, {
     ...START,
     shown: CHIEF_START_SHOWN.CHECKLIST,
@@ -72,10 +72,10 @@ test("the setup checklist opens on making Managers and the cloud environment, ah
   });
 
   const places = [
-    CHIEF_START.MANAGERS,
-    CHIEF_START.ENVIRONMENT,
     CHIEF_START.AGENT,
     CHIEF_START.GITHUB,
+    CHIEF_START.MANAGERS,
+    CHIEF_START.ENVIRONMENT,
     CHIEF_START.FIRST_TASK,
   ].map((title) => words.indexOf(title));
 

@@ -292,20 +292,6 @@ function Checklist({
 
   return (
     <List label={CHIEF_START.SETUP_TITLE} variant={LIST_VARIANT.CARD}>
-      <AskStep
-        title={CHIEF_START.MANAGERS}
-        ask={MANAGERS_ASK}
-        left={start.managersLeft}
-        fill={fill}
-      />
-      {start.manages ? (
-        <AskStep
-          title={CHIEF_START.ENVIRONMENT}
-          ask={environmentAsk(start.repositories)}
-          left={start.environmentLeft}
-          fill={fill}
-        />
-      ) : null}
       {unpaid === undefined || models === undefined ? (
         <DoneStep title={CHIEF_START.AGENT} />
       ) : (
@@ -323,6 +309,20 @@ function Checklist({
           onPress={mend.open}
         />
       )}
+      <AskStep
+        title={CHIEF_START.MANAGERS}
+        ask={MANAGERS_ASK}
+        left={start.managersLeft}
+        fill={fill}
+      />
+      {start.manages ? (
+        <AskStep
+          title={CHIEF_START.ENVIRONMENT}
+          ask={environmentAsk(start.repositories)}
+          left={start.environmentLeft}
+          fill={fill}
+        />
+      ) : null}
       <ListRow
         leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
         title={CHIEF_START.FIRST_TASK}
