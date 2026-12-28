@@ -53,37 +53,24 @@ function renamedAgents(moved: SyncMoved): readonly string[] {
     .flatMap(({ key, topics }) => (topics.length === 0 ? [] : [key]));
 }
 
-function placedIn(agents: readonly string[], tasks: readonly string[]): SQL | undefined {
-  return or(liveKeysIn(LATER_AGENT, agents), liveKeysIn(LATER_TASK, tasks));
-}
-
 function movedLater(moved: SyncMoved): SQL | undefined {
   return or(
     liveKeysIn(laterItem.id, moved.keys(laterItemSync, laterItem.id)),
     liveKeysIn(laterItem.messageId, moved.keys(inboxMessageSync, inboxMessage.id)),
     liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
     liveKeysIn(inboxMessage.userId, moved.keys(userSync, user.id)),
-    placedIn(
-      [...renamedAgents(moved), ...moved.topics(agentSync, TOPIC.REACH)],
-      moved.topics(taskSync, TOPIC.REACH),
-    ),
+    liveKeysIn(LATER_AGENT, [...renamedAgents(moved), ...moved.topics(agentSync, TOPIC.REACH)]),
+    liveKeysIn(LATER_TASK, moved.topics(taskSync, TOPIC.REACH)),
   );
 }
 
 function lostLater(userId: string, moved: SyncMoved) {
-  const agents = moved.topics(agentSync, TOPIC.REACH);
-  const tasks = moved.topics(taskSync, TOPIC.REACH);
-
-  if (agents.length === 0 && tasks.length === 0) return undefined;
-
   return liveStatementOf(
     queryBuilder
       .select({ id: laterItem.id })
       .from(laterItem)
       .innerJoin(inboxMessage, LATER_SUBJECT_JOINED)
-      .where(
-        and(eq(laterItem.userId, userId), placedIn(agents, tasks), not(laterReachedBy(userId))),
-      ),
+      .where(and(eq(laterItem.userId, userId), movedLater(moved), not(laterReachedBy(userId)))),
   );
 }
 

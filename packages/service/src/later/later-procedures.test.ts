@@ -152,6 +152,19 @@ const liveLaterOf = (userId: string) =>
     return items.map((row: LaterRow) => row.id);
   });
 
+const past = (userId: string, sync: string) =>
+  Effect.map(askHeld(userId, LATER_READ.path, sync), (body) => {
+    const { items } = Schema.decodeUnknownSync(LATER_READ.answer)(body).queries;
+
+    return {
+      ids: idsOf(items),
+      gone: items.gone ?? [],
+      whole: items.sync?.past === undefined,
+      next: items.sync?.next ?? "",
+      rows: Schema.decodeUnknownSync(LATER_READ.rows)({ items: items.rows }).items,
+    };
+  });
+
 it.layer(getTestDB())("the account's Later items", (it) => {
   it.effect(
     "are put on a message their reader reaches, once per message, drawn by its place, and changed and removed by their owner alone",
@@ -264,19 +277,6 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         const onChat = written(yield* put(owner, chat));
         const theirs = written(yield* put(teammate, chat));
 
-        const past = (userId: string, sync: string) =>
-          Effect.map(askHeld(userId, LATER_READ.path, sync), (body) => {
-            const { items } = Schema.decodeUnknownSync(LATER_READ.answer)(body).queries;
-
-            return {
-              ids: idsOf(items),
-              gone: items.gone ?? [],
-              whole: items.sync?.past === undefined,
-              next: items.sync?.next ?? "",
-              rows: Schema.decodeUnknownSync(LATER_READ.rows)({ items: items.rows }).items,
-            };
-          });
-
         const whole = yield* past(owner, "");
         assert.deepEqual(whole.ids, [onItem.id, onChat.id].toSorted());
 
@@ -309,6 +309,40 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         assert.deepEqual(teammates.ids, [theirs.id]);
         yield* leaveWorkspace(workspaceId, teammate);
         const left = yield* past(teammate, teammates.next);
+        assert.deepEqual([left.whole, left.ids], [true, []]);
+      }),
+  );
+
+  it.effect(
+    "past a sync id, drops an item whose message left the only chat its owner reached",
+    () =>
+      Effect.gen(function* () {
+        const { teammate, chat } = yield* openSubjects;
+        const unreached = yield* openSubjects;
+        const db = yield* Database;
+        const chatId = randomUUID();
+
+        yield* db.insert(inboxMessage).values({
+          agentId: chat.agentId,
+          chatId,
+          itemId: unreached.item.itemId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          authorName: "Manager",
+          text: "Ship it?",
+          clientKey: randomUUID(),
+          createdAt: new Date("2026-12-07T20:00:00Z"),
+        });
+
+        const saved = written(yield* put(teammate, { ...chat, chatId }));
+        const held = yield* past(teammate, "");
+        assert.deepEqual(held.ids, [saved.id]);
+
+        yield* db
+          .update(inboxMessage)
+          .set({ agentId: null, chatId: null })
+          .where(eq(inboxMessage.chatId, chatId));
+
+        const left = yield* past(teammate, held.next);
         assert.deepEqual([left.whole, left.ids], [true, []]);
       }),
   );
