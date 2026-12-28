@@ -17,10 +17,10 @@ import {
   useMutation,
   useMutationState,
 } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { type PullRequestKey, partIn } from "./use-pull-request.js";
 
 const MUTATION_ROOT = "pull-request-viewed";
@@ -95,7 +95,7 @@ function useMarks(key: PullRequestKey): Marks {
   const reread = usePullRequestViewedRefresh(key);
   const { workspaceId, repository, number } = key;
 
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(

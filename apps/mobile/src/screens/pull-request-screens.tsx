@@ -145,7 +145,7 @@ import {
 
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useShownAgentRead } from "../agents/use-agent.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useAppState } from "../host/use-app-state.js";
@@ -178,6 +178,7 @@ import {
 } from "../pull-requests/use-pull-request-viewed.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -685,11 +686,17 @@ function reviewItem(
       : `${REVIEW_SUBMIT_WORDS.REVIEW}, ${pendingCommentsWords(pending)}`;
 
   return busy ? (
-    <Stack.Toolbar.Button {...look} disabled accessibilityLabel={heard} onPress={() => undefined}>
+    <Stack.Toolbar.Button
+      key="review"
+      {...look}
+      disabled
+      accessibilityLabel={heard}
+      onPress={() => undefined}
+    >
       {label}
     </Stack.Toolbar.Button>
   ) : (
-    <Stack.Toolbar.Menu {...look} accessibilityLabel={heard}>
+    <Stack.Toolbar.Menu key="review" {...look} accessibilityLabel={heard}>
       <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
       <Stack.Toolbar.MenuAction onPress={onApprove}>
         {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
@@ -717,33 +724,40 @@ function PullRequestToolbar({
   readonly review: ReviewPress | undefined;
 }) {
   const colors = useColors();
+  const press = useSteady(review);
 
-  return (
-    <Stack.Toolbar placement="right">
-      {review === undefined ? null : reviewItem(review, colors)}
-      {stackBarMenu({
-        label: MENU_WORDS.MORE,
-        symbol: GLYPH.MORE,
-        choices: [],
-        disabled: url === undefined,
-        actions:
-          url === undefined
-            ? []
-            : [
-                {
-                  label: MENU_WORDS.COPY_GITHUB_LINK,
-                  symbol: GLYPH.LINK,
-                  onPress: () => copyLink(url),
-                },
-                {
-                  label: MENU_WORDS.OPEN_ON_GITHUB,
-                  symbol: GLYPH.OPEN_EXTERNALLY,
-                  onPress: () => openInSafari(url),
-                },
-              ],
-      })}
-    </Stack.Toolbar>
+  const items = useMemo(
+    () => [
+      press === undefined ? null : reviewItem(press, colors),
+      stackBarMenu(
+        {
+          label: MENU_WORDS.MORE,
+          symbol: GLYPH.MORE,
+          choices: [],
+          disabled: url === undefined,
+          actions:
+            url === undefined
+              ? []
+              : [
+                  {
+                    label: MENU_WORDS.COPY_GITHUB_LINK,
+                    symbol: GLYPH.LINK,
+                    onPress: () => copyLink(url),
+                  },
+                  {
+                    label: MENU_WORDS.OPEN_ON_GITHUB,
+                    symbol: GLYPH.OPEN_EXTERNALLY,
+                    onPress: () => openInSafari(url),
+                  },
+                ],
+        },
+        "more",
+      ),
+    ],
+    [press, url, colors],
   );
+
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
 function reviewThreadsOf(
@@ -1041,6 +1055,15 @@ function PullRequestPage({
         ),
   );
   const path = [key.repository, `#${key.number}`];
+  const barTitle = path.join(PATH_PART);
+
+  const barOptions = useMemo(
+    () => ({
+      title: barTitle,
+      headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
+    }),
+    [barTitle, colors],
+  );
 
   const page = (view: ReactNode, asks?: ReactNode, composes = false) => (
     <LinkWorkspace id={key.workspaceId}>
@@ -1067,12 +1090,7 @@ function PullRequestPage({
 
   const bar = (
     <>
-      <Stack.Screen
-        options={{
-          title: path.join(PATH_PART),
-          headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
-        }}
-      />
+      <Stack.Screen options={barOptions} />
       <PullRequestToolbar
         url={url}
         review={

@@ -67,10 +67,8 @@ export interface DmsShown {
   readonly list: SidebarAgentList;
   readonly drawn: readonly ListedAgent[];
   readonly needsYou: (agentId: string) => number;
-  readonly unread: (agent: ListedAgent) => boolean;
-  readonly unreadCount: number;
+  readonly unreadBeside: (shown: string | undefined) => (agent: ListedAgent) => boolean;
   readonly folds: AgentListFolds;
-  readonly shown: string | undefined;
   readonly workspaceId: string | undefined;
   readonly sorting: ManagerSortControl;
   readonly read: ListRead;
@@ -139,9 +137,23 @@ function useSteadySorting(workspaceId: string | undefined): ManagerSortControl {
   return useMemo(() => ({ sort, onSort: (next) => choose.current(next) }), [sort]);
 }
 
+const shownBeside = heldValue<string | undefined>(undefined);
+
+export function useHoldShownBeside(shown: string | undefined): void {
+  useLayoutEffect(() => {
+    shownBeside.set(shown);
+
+    return () => shownBeside.set(undefined);
+  }, [shown]);
+}
+
+export function useShownBeside(): string | undefined {
+  return useHeldValue(shownBeside);
+}
+
 export const AgentListContext = createContext<HeldValue<DmsShown> | undefined>(undefined);
 
-function useAgentListRead(shown: string | undefined): DmsShown {
+function useAgentListRead(): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
   const managers = useWithPendingManagers(workspaceId, listed.managers);
@@ -176,21 +188,20 @@ function useAgentListRead(shown: string | undefined): DmsShown {
 
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
 
-  const watched = useMemo(
-    () => agents.find((agent) => agent.id === shown)?.taskId ?? undefined,
-    [agents, shown],
-  );
-
   const rowUnread = useMemo(
-    () => (agent: ListedAgent) => {
-      const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
+    () => (shown: string | undefined) => {
+      const watched = agents.find((agent) => agent.id === shown)?.taskId ?? undefined;
 
-      return agentRowUnread(agent, task === undefined ? undefined : unreadTaskOf(task), {
-        watched,
-        staged: false,
-      });
+      return (agent: ListedAgent) => {
+        const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
+
+        return agentRowUnread(agent, task === undefined ? undefined : unreadTaskOf(task), {
+          watched,
+          staged: false,
+        });
+      };
     },
-    [taskById, watched],
+    [taskById, agents],
   );
 
   const list = useMemo(() => {
@@ -217,28 +228,29 @@ function useAgentListRead(shown: string | undefined): DmsShown {
         : LIST_READ.READING;
 
   return useMemo(() => {
-    const drawn = sidebarAgentsDrawn(list);
     const needsYou = (agentId: string) => byAgent.get(agentId) ?? 0;
 
-    const unread = (agent: ListedAgent) => needsYou(agent.id) > 0 || rowUnread(agent);
+    const unreadBeside = (shown: string | undefined) => {
+      const unread = rowUnread(shown);
+
+      return (agent: ListedAgent) => needsYou(agent.id) > 0 || unread(agent);
+    };
 
     return {
       list,
-      drawn,
+      drawn: sidebarAgentsDrawn(list),
       needsYou,
-      unread,
-      unreadCount: drawn.filter(unread).length,
+      unreadBeside,
       folds,
-      shown,
       workspaceId,
       sorting,
       read,
     };
-  }, [list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
+  }, [list, byAgent, rowUnread, folds, workspaceId, sorting, read]);
 }
 
-export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {
-  const dms = useAgentListRead(shown);
+export function useAgentListHeld(): HeldValue<DmsShown> {
+  const dms = useAgentListRead();
   const [held] = useState(() => heldValue(dms));
 
   useLayoutEffect(() => held.set(dms), [held, dms]);

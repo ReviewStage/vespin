@@ -40,7 +40,8 @@ import {
   useRootNavigationState,
   useRouter,
 } from "expo-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
@@ -125,9 +126,15 @@ interface Subject {
   readonly threadUnread: boolean;
 }
 
-function useSubject(signedIn: boolean): Subject {
-  const pathname = usePathname();
-  const params = useGlobalSearchParams<MenuRouteParams>();
+type MenuPlace = {
+  readonly pathname: string;
+  readonly params: MenuRouteParams;
+  readonly backs: boolean;
+};
+
+const NO_PLACE: MenuPlace = { pathname: "", params: {}, backs: true };
+
+function useSubject(signedIn: boolean, { pathname, params }: MenuPlace): Subject {
   const focus: MenuFocus = signedIn ? menuFocusOf(pathname, params) : { kind: MENU_SUBJECT.NONE };
   const ownPage = signedIn ? menuOwnPageOf(pathname, params) : undefined;
 
@@ -244,15 +251,46 @@ function useWorkingAgents(task: TaskSummary | undefined): number {
   return task === undefined ? 0 : taskAgentsWorking(listed, task);
 }
 
-export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
+export const MenuCommands = memo(function MenuCommands({
+  signedIn,
+}: {
+  readonly signedIn: boolean;
+}) {
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+
+  return Platform.OS === "ios" && (Platform.isPad || regular) ? (
+    <PlacedMenuCommands signedIn={signedIn} />
+  ) : (
+    <MenuCommandsAt signedIn={signedIn} place={NO_PLACE} />
+  );
+});
+
+function PlacedMenuCommands({ signedIn }: { readonly signedIn: boolean }) {
+  const pathname = usePathname();
+  const params = useGlobalSearchParams<MenuRouteParams>();
+  const root: NavigatorState = useRootNavigationState();
+  const tabs = tabsInFront(root);
+  const detailBeside = useAppSidebar();
+  const backs = tabs !== undefined && tabStackBacks(tabs, detailBeside);
+
+  return <MenuCommandsAt signedIn={signedIn} place={{ pathname, params, backs }} />;
+}
+
+function MenuCommandsAt({
+  signedIn,
+  place,
+}: {
+  readonly signedIn: boolean;
+  readonly place: MenuPlace;
+}) {
+  const { pathname } = place;
   const router = useRouter();
   const onTab = useOnTab();
-  const pathname = usePathname();
   const inbox = useInboxActs();
   const agentActs = useAgentRowActs();
   const signOut = useSignOut();
   const openSettings = useOpenSettings();
-  const subject = useSubject(signedIn);
+  const subject = useSubject(signedIn, place);
   const switcher = useWorkspaceSwitcher();
   const workspaces = signedIn ? (switcher?.workspaces ?? []) : [];
   const workspaceNames = workspaces.map(({ name }) => name);
@@ -262,12 +300,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const appSidebar = useAppSidebar();
   const sidebarStands = signedIn && regular && !appSidebar;
 
-  const root: NavigatorState = useRootNavigationState();
   const navigation = useNavigationContainerRef();
-  const tabs = tabsInFront(root);
-
   const detailBeside = appSidebar && regular;
-  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
+  const backs = signedIn && place.backs;
 
   const steps = useFrontSteps();
 

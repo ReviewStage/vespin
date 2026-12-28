@@ -49,7 +49,7 @@ import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../.
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
-import { useSessionReplay } from "../../session-replay.js";
+import { SessionReplayKeeper } from "../../session-replay.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
@@ -159,7 +159,6 @@ function RootKept({
   useHandedTaskSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
-  useSessionReplay();
   useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
@@ -342,6 +341,7 @@ export default function GuardedScreens() {
         </Stack.Protected>
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
+      <SessionReplayKeeper />
     </>
   );
 }
