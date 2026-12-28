@@ -1805,6 +1805,44 @@ it.effect(
     }),
 );
 
+const wokenManager = (script: Pick<FakeAgyScript, "forks" | "prompts">) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const replay = [
+      {
+        sessionUpdate: GEMINI_UPDATE.USER_MESSAGE_CHUNK,
+        content: { type: "text", text: withInstructions(INSTRUCTIONS, "Hello.") },
+      },
+      said("Ready.", "step-1"),
+    ];
+
+    const ran = yield* launch([{ ...script, sessions: [FAKE_SESSION], replay }], service);
+    const idles = () => postedOf(service.applied, RUNNER_EVENT.IDLE).length;
+    yield* ran.write({ ...MANAGER_CONFIG, session: FAKE_SESSION });
+    yield* ran.write(message("Plan the release.", LINE.FIRST, THREAD.A));
+    yield* until(() => promptsTo(ran.agy.spawned[0], FAKE_SESSION).length === 1);
+
+    return { ...ran, service, idles, agy: ran.agy.spawned[0] };
+  });
+
+it.effect("a Manager woken in a new runner forks on its first turn", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const manager = yield* wokenManager({ prompts: [{ gate }], forks: [[FORK_TURN]] });
+    yield* manager.write(message("What color?", LINE.SECOND, THREAD.B));
+    yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length === 1);
+
+    expect(receivedParams(manager.agy, "session/fork")).toMatchObject([
+      { sessionId: FAKE_SESSION, _meta: { jetbrains: { air: { fork: { messageId: "step-1" } } } } },
+    ]);
+    expect(manager.idles()).toBe(0);
+    yield* Deferred.succeed(gate, undefined);
+    yield* until(() => manager.idles() === 1);
+    expect(promptsTo(manager.agy, FAKE_SESSION)).toHaveLength(1);
+  }),
+);
+
 it.effect(
   "keeps each thread in order: the running thread's message steers, the other's waits",
   () =>
