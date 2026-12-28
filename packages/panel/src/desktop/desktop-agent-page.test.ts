@@ -735,6 +735,7 @@ test("a Manager's thread on its own ends on the Manager's working line, and one 
   const { container, held } = await mountManagerPage(true, undefined, false, undefined, working);
 
   const lines = () => container.querySelectorAll("[data-manager-working]");
+
   const threadLines = () =>
     container.querySelectorAll(".manager-thread-pane [data-manager-working]");
 

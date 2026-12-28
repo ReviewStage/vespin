@@ -1119,6 +1119,7 @@ describe("a Manager's thread on its own", () => {
 
   const thread = (writing: boolean, liveWork = false) => {
     const reply = { ...said(2), threadRoot: idOf(1) };
+
     const view = managerChatView([reply, said(1)], messages, {
       running: writing ? TURN_ID : undefined,
     });
