@@ -1,3 +1,4 @@
+import { HELD_WORDS } from "@repo/features/agent-approval-model";
 import {
   CUT_PART_WORDS,
   cutPartText,
@@ -74,6 +75,7 @@ import {
 import { keyWordsIn } from "@repo/features/workspace-key";
 import {
   APP_ICON_STAND_IN,
+  Confirmation,
   DISCLOSURE_BODY,
   DISCLOSURE_LOOK,
   DISCLOSURE_SUMMARY,
@@ -208,6 +210,7 @@ import {
   ToolStateMark,
   ToolSummary,
   ToolTerminal,
+  ToolWords,
 } from "../ai-elements/tool.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -1585,6 +1588,7 @@ export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> 
     cut?: CutBody | undefined;
     held?: HeldCall | undefined;
     answered?: ReactNode;
+    "data-call-id"?: string | undefined;
   };
 
 export interface HeldCall {
@@ -1618,6 +1622,7 @@ export function TranscriptTool({
   cut,
   held,
   answered,
+  "data-call-id": callId,
   ...props
 }: TranscriptToolProps): ReactNode {
   const { kind, subject, input, output } = view;
@@ -1695,29 +1700,95 @@ export function TranscriptTool({
       />
     ) : undefined;
 
-  const row = (
-    <Tool {...props} {...(held === undefined ? undefined : opened)}>
+  const icon =
+    provider !== undefined ? (
+      <ProviderMark provider={provider} />
+    ) : view.kind === CALL_KIND.COMPUTER ? (
+      <KeptAppIcon id={view.appIcon} standIn={APP_ICON_STAND_IN.COMPUTER_USE} />
+    ) : (
+      (reacted?.icon ?? <Icon aria-hidden="true" />)
+    );
+
+  const words = {
+    label: line.verb,
+    labelReplayMasked: line.verb === callDescription(view),
+    chip,
+    subjectIsCode: line.code,
+    placeChip: onMachineChip ?? serverChip,
+  };
+
+  const subjectInBody =
+    (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject));
+
+  const body =
+    notRun !== undefined ? (
+      <>
+        {input.kind === TOOL_BLOCK.COMMAND ? (
+          <ToolTerminal input={input} block={undefined} errorText={undefined} />
+        ) : (
+          <ToolInput block={input} markdown={toolMarkdown} />
+        )}
+        <MachineNotRunNote notRun={notRun} machine={machine} />
+      </>
+    ) : input.kind === TOOL_BLOCK.COMMAND ? (
+      cut === undefined ? (
+        <ToolTerminal input={input} block={output} errorText={errorText} />
+      ) : (
+        <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
+          <ToolTerminal
+            input={input}
+            block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
+            errorText={undefined}
+          />
+        </CutWords>
+      )
+    ) : (
+      <>
+        <ToolInput block={input} markdown={toolMarkdown} />
+        {cut === undefined ? (
+          <ToolOutput block={output} errorText={errorText} markdown={toolMarkdown} />
+        ) : (
+          <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
+            <ToolOutput
+              block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
+              errorText={undefined}
+              markdown={toolMarkdown}
+            />
+          </CutWords>
+        )}
+      </>
+    );
+
+  if (held?.actions !== undefined) {
+    return (
+      <Confirmation
+        className="my-tight-gap"
+        data-call-id={callId}
+        label={HELD_WORDS.WAITING}
+        icon={<GlyphSlot label={reacted?.iconLabel}>{icon}</GlyphSlot>}
+        title={<ToolWords {...words} subject={subjectInBody ? undefined : line.subject} />}
+        description={
+          held.about === undefined ? undefined : <ReplayPrivate>{held.about}</ReplayPrivate>
+        }
+        actions={held.actions}
+      >
+        <ReplayPrivate>
+          {body}
+          {answered}
+        </ReplayPrivate>
+      </Confirmation>
+    );
+  }
+
+  return (
+    <Tool {...props} data-call-id={callId} {...(held === undefined ? undefined : opened)}>
       <ToolHeader
+        {...words}
         state={state}
-        icon={
-          provider !== undefined ? (
-            <ProviderMark provider={provider} />
-          ) : view.kind === CALL_KIND.COMPUTER ? (
-            <KeptAppIcon id={view.appIcon} standIn={APP_ICON_STAND_IN.COMPUTER_USE} />
-          ) : (
-            (reacted?.icon ?? <Icon aria-hidden="true" />)
-          )
-        }
+        icon={icon}
         iconLabel={reacted?.iconLabel}
-        label={line.verb}
-        labelReplayMasked={line.verb === callDescription(view)}
         subject={line.subject}
-        chip={chip}
-        subjectIsCode={line.code}
-        subjectInBody={
-          (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
-        }
-        placeChip={onMachineChip ?? serverChip}
+        subjectInBody={subjectInBody}
         status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
         paused={held?.waiting}
         refused={"refused" in view && view.refused}
@@ -1728,55 +1799,10 @@ export function TranscriptTool({
             <ReplayPrivate>{held.about}</ReplayPrivate>
           </NoteLine>
         )}
-        {notRun !== undefined ? (
-          <>
-            {input.kind === TOOL_BLOCK.COMMAND ? (
-              <ToolTerminal input={input} block={undefined} errorText={undefined} />
-            ) : (
-              <ToolInput block={input} markdown={toolMarkdown} />
-            )}
-            <MachineNotRunNote notRun={notRun} machine={machine} />
-          </>
-        ) : input.kind === TOOL_BLOCK.COMMAND ? (
-          cut === undefined ? (
-            <ToolTerminal input={input} block={output} errorText={errorText} />
-          ) : (
-            <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
-              <ToolTerminal
-                input={input}
-                block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
-                errorText={undefined}
-              />
-            </CutWords>
-          )
-        ) : (
-          <>
-            <ToolInput block={input} markdown={toolMarkdown} />
-            {cut === undefined ? (
-              <ToolOutput block={output} errorText={errorText} markdown={toolMarkdown} />
-            ) : (
-              <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
-                <ToolOutput
-                  block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
-                  errorText={undefined}
-                  markdown={toolMarkdown}
-                />
-              </CutWords>
-            )}
-          </>
-        )}
+        {body}
         {answered}
       </ToolContent>
     </Tool>
-  );
-
-  if (held?.actions === undefined || held.actions === null) return row;
-
-  return (
-    <>
-      {row}
-      <div className="tool-held ml-transcript-gutter">{held.actions}</div>
-    </>
   );
 }
 

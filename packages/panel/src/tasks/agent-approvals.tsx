@@ -387,7 +387,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
     <MessageBox
       box={box}
       look={COMPOSER_LOOK.CARD}
-      className="comment-field approval-deny-note"
+      className="comment-field"
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
           {DENY_NOTE_WORDS.CANCEL}
