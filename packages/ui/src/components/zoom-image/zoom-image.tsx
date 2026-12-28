@@ -135,7 +135,13 @@ function pointIn(frame: HTMLElement, clientX: number, clientY: number): FramePoi
 export function useImageZoom(
   name: string,
   url: string,
-  opening: ImageOpening = IMAGE_OPENING.FITTED,
+  {
+    opening = IMAGE_OPENING.FITTED,
+    onPress,
+  }: {
+    readonly opening?: ImageOpening | undefined;
+    readonly onPress?: (() => void) | undefined;
+  } = {},
 ): ImageZoom {
   const [stored, setShown] = useState<Shown>({
     subject: { name, url },
@@ -346,6 +352,12 @@ export function useImageZoom(
         press.current = undefined;
 
         if (held?.moved === true) return;
+
+        if (onPress !== undefined) {
+          onPress();
+
+          return;
+        }
 
         if (frame.current === null) return;
         const at = pointIn(frame.current, event.clientX, event.clientY);

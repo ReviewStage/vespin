@@ -97,6 +97,7 @@ import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
+  holdsFiles,
   unreadComments,
   unreadLabel,
 } from "./comment-focus.js";
@@ -160,6 +161,12 @@ const VIEWER_CHORD = {
   NEXT: { key: SHORTCUT_KEY.RIGHT, plain: true },
   CLOSE: { key: SHORTCUT_KEY.ESCAPE, bare: true },
 } as const satisfies Record<string, ShortcutChord>;
+
+const EMPTY_COMMENT_FIELD = '.comment-field[data-words="false"][data-held="false"]';
+
+function inEmptyComment(event: React.KeyboardEvent): boolean {
+  return event.target instanceof Element && event.target.closest(EMPTY_COMMENT_FIELD) !== null;
+}
 
 const NO_NOTES: readonly WholeFileNote[] = [];
 
@@ -817,7 +824,6 @@ export function AttachmentViewer({
   };
 
   const picture = view === ATTACHMENT_VIEW.IMAGE ? file?.url : diagram.picture;
-  const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", opening);
   const words = picture === undefined ? text : undefined;
   const [opened] = useState({ at, url: file?.url });
   const [railOpen, setRailOpen] = useState(true);
@@ -868,16 +874,15 @@ export function AttachmentViewer({
   }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
-  const resetFor = useRef({ at, mediaId });
+  const [commentsFor, setCommentsFor] = useState({ at, mediaId });
 
-  useEffect(() => {
-    if (resetFor.current.at === at && resetFor.current.mediaId === mediaId) return;
-    resetFor.current = { at, mediaId };
+  if (commentsFor.at !== at || commentsFor.mediaId !== mediaId) {
+    setCommentsFor({ at, mediaId });
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
     setPointedThreadId(undefined);
-  }, [at, mediaId]);
+  }
 
   const pressedAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
 
@@ -957,6 +962,17 @@ export function AttachmentViewer({
     return false;
   };
 
+  const cardOverPicture = pending !== undefined || (openThreadId !== undefined && !commentsOpen);
+
+  const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", {
+    opening,
+    onPress: cardOverPicture
+      ? () => {
+          if (!holdsFiles(viewer)) dismissComment();
+        }
+      : undefined,
+  });
+
   const toggleCommenting = () => {
     if (commenting) {
       setCommenting(false);
@@ -1035,15 +1051,21 @@ export function AttachmentViewer({
   const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || isTypingKey(event)) return;
+    if (event.defaultPrevented) return;
 
-    if (image && !commenting && zoom.keyDown(event)) {
+    const typing = isTypingKey(event);
+
+    if (typing && !inEmptyComment(event)) return;
+
+    if (image && !typing && zoom.keyDown(event)) {
       event.preventDefault();
 
       return;
     }
 
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+
+    if (typing && (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) return;
 
     if (
       event.target instanceof HTMLVideoElement ||

@@ -39,7 +39,13 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { playheadText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "@repo/features/words";
-import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import {
+  APP_COMMAND,
+  commandKeys,
+  SHORTCUT_KEY,
+  type ShortcutChord,
+  shortcutKeys,
+} from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -138,6 +144,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -4278,6 +4285,11 @@ function SelectedReply({
   );
 }
 
+const STOP_PICKING_CHORD = {
+  key: SHORTCUT_KEY.ESCAPE,
+  bare: true,
+} as const satisfies ShortcutChord;
+
 const VIDEO_TIMESTAMP_WINDOW_MS = 1_500;
 
 const MEDIA_COMMENT_WORDS = {
@@ -4482,6 +4494,13 @@ export function MediaCommentLayer({
   const full = { ...doors, control, review: shownReview };
   const starting = useRef<HTMLDivElement>(null);
   const pins = useRef(new Map<string, HTMLElement>());
+  const [, followGlide] = useReducer((glides: number) => glides + 1, 0);
+
+  useEffect(() => {
+    media?.addEventListener("transitionend", followGlide);
+
+    return () => media?.removeEventListener("transitionend", followGlide);
+  }, [media]);
 
   const regionAnchor = (threadId: string, region: MediaRegionBox) =>
     (isBoxRegion(region) ? undefined : pinBox(pins.current, threadId)) ??
@@ -4633,14 +4652,6 @@ export function MediaCommentLayer({
           </div>
         )}
       </RectFloat>
-      {picking ? (
-        <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="page-comment-hint">
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-            {video ? MEDIA_COMMENT_WORDS.PICKING_VIDEO : MEDIA_COMMENT_WORDS.PICKING_IMAGE}
-          </Text>
-          <Button onClick={onStopPick}>{COMMENT_WORDS.CANCEL}</Button>
-        </MenuSurface>
-      ) : null}
     </>
   );
 
@@ -4662,6 +4673,16 @@ export function MediaCommentLayer({
         }}
         onRegionHover={onPointed}
       />
+      {picking ? (
+        <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="page-comment-hint">
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+            {video ? MEDIA_COMMENT_WORDS.PICKING_VIDEO : MEDIA_COMMENT_WORDS.PICKING_IMAGE}
+          </Text>
+          <Tooltip label={COMMENT_WORDS.CANCEL} keys={shortcutKeys(STOP_PICKING_CHORD)}>
+            <Button onClick={onStopPick}>{COMMENT_WORDS.CANCEL}</Button>
+          </Tooltip>
+        </MenuSurface>
+      ) : null}
       {floatRoom === null ? floatsNode : createPortal(floatsNode, floatRoom)}
     </>
   );
