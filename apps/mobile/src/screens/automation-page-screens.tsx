@@ -41,7 +41,6 @@ import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   AUTOMATION_ROW_LOOK,
@@ -69,7 +68,7 @@ import {
   useMinute,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
@@ -89,9 +88,9 @@ import {
   useWorkspaceOlderRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 
@@ -194,7 +193,7 @@ function automationMenu(
 }
 
 function useAutomationWorkspace(named: string | undefined): Workspace | undefined {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   return (named === undefined ? undefined : workspaceOfSlug(workspaces, named)) ?? chosen;

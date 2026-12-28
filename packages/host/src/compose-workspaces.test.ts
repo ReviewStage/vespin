@@ -734,6 +734,41 @@ it.effect(
     }),
 );
 
+it.effect(
+  "Discord leaves a workspace's integrations once the service stops naming it, with no row moved",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const configured = { linearConfigured: true, sentryConfigured: true, slackConfigured: true };
+      service.integrationsConfigured = { ...configured, discordConnected: true };
+      service.live.integrations.set({
+        linearOrganizations: [],
+        sentryInstallations: [],
+        slackInstallation: [],
+      });
+      const { workspaces, pushed, settled } = yield* subject(service);
+
+      const shown = () =>
+        pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1];
+
+      const rows = {
+        linear: { configured: true, organizations: [] },
+        sentry: { configured: true, installations: [] },
+        slack: { configured: true },
+      };
+
+      yield* workspaces.acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      expect(shown()).toEqual({ [ACME.id]: { rows: { ...rows, discordConnected: true } } });
+
+      service.integrationsConfigured = configured;
+      service.live.integrations.move();
+      yield* nextPoll(settled);
+      expect(shown()).toEqual({ [ACME.id]: { rows } });
+    }),
+);
+
 it.effect("a workspace integrations read ends when the service refuses with not permitted", () =>
   Effect.gen(function* () {
     const service = fakeService([]);

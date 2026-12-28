@@ -13,9 +13,9 @@ import {
 } from "@repo/features/surface-open";
 import type { SyncSwitch } from "@repo/features/sync-families";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { noteOpen, picksBetween, picksLeadFrom } from "./row-picks.js";
 import { lastPressInBetween, lastTouchBetween } from "./taps.js";
 
@@ -160,7 +160,7 @@ export function useSurfaceOpenSpan({
   record,
   mark,
 }: SurfaceOpenTiming): () => void {
-  const { data: applied = NO_SWITCHES } = useQuery({ ...appStateQuery, select: selectApplied });
+  const applied = useAppState(selectApplied) ?? NO_SWITCHES;
   const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held));
 
   if (snapshot.of !== of) setSnapshot(snapshotOf(of, held));

@@ -348,6 +348,18 @@ const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
         settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
       );
 
+const unreachedIfDeleted = <E>(ctx: RunnerContext, agent: Agent, failure: E) =>
+  Effect.flatMap(
+    readAgentOfConversation(ctx.userId, agent.conversationId).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.option,
+    ),
+    (read) =>
+      Option.isSome(read) && Option.isNone(read.value)
+        ? Effect.succeed(TURN_HANDOVER.UNREACHED)
+        : Effect.fail(failure),
+  );
+
 const heldForDevice = (ctx: RunnerContext, agent: Agent, failure: { readonly _tag: string }) =>
   Effect.gen(function* () {
     if (runtimeRefusalOf(failure) !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
@@ -406,6 +418,7 @@ export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationI
             ),
         }),
       ),
+      Effect.catch((failure) => unreachedIfDeleted(ctx, agent.value, failure)),
       Effect.catch((failure) =>
         Effect.flatMap(heldForDevice(ctx, agent.value, failure), (held) =>
           held ? Effect.succeed(TURN_HANDOVER.WAITING) : settledIfDeviceAway(agent.value, failure),

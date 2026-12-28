@@ -162,7 +162,7 @@ export function ThreadPanel() {
     <SafeAreaProvider>
       <OwnTabContext value={open.tab}>
         <PlaceholderScope surfaces={THREAD_SURFACES}>
-          <ManagerThread key={open.root} id={open.agentId} root={open.root} />
+          <ManagerThread key={open.root} id={open.agentId} root={open.root} chatBeside />
         </PlaceholderScope>
       </OwnTabContext>
     </SafeAreaProvider>

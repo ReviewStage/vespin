@@ -6,7 +6,6 @@ import {
 import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import { COLORED_CODE_MAX_CHARS } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   CODE_LANGUAGE,
   EmptyState,
@@ -19,10 +18,10 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { sameRepository } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { useSandboxSetup } from "../../../sandbox-setup.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
@@ -30,7 +29,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 export default function ScriptScreen() {
   const { repository } = useLocalSearchParams<{ repository?: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   return (

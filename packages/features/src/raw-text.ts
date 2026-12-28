@@ -1,4 +1,5 @@
-import { type MarkedPicture, wordsWithPictures } from "./chat-picture-places.js";
+import type { CreatingCall } from "@repo/wire/messages";
+import { markedPictures, wordsWithPictures } from "./chat-picture-places.js";
 import { HARNESS_SPEC } from "./harness-spec.js";
 import { inboxAskingThread } from "./inbox-digest.js";
 import type { InboxItem, InboxMessage } from "./inbox-wire.js";
@@ -23,6 +24,9 @@ export const RAW_TEXT_WORDS = {
   VERSIONS_UNREAD: "Couldn't load earlier versions.",
   SENT: "Sent to the model",
   SENT_UNREAD: "Couldn't read what was sent to the model. Only the agent's owner can see it.",
+  READING_CALL: "Reading the tool call",
+  UNREAD_CALL: "Couldn't read the tool call that created this message.",
+  UNCALLED: "No tool call found for this message.",
   UNSENT: "This message didn't reach the model as a turn.",
   INSTRUCTIONS: "Instructions",
   NOT_KEPT: "Not kept as an attachment, so it can't be drawn here.",
@@ -123,6 +127,10 @@ export interface RawBlock {
   readonly text: string;
 }
 
+function creatingCallBlock({ tool, input }: CreatingCall): RawBlock {
+  return { title: `Tool call · ${tool}`, text: JSON.stringify(input, null, 2) };
+}
+
 export type RawAsk = Pick<InboxMessage, "ask" | "addressedTo">;
 
 export interface RawSource {
@@ -145,19 +153,21 @@ export function rawVersionBlocks(earlier: readonly EditVersion[]): readonly RawB
   );
 }
 
-function markedPictures(pictures: readonly ManagerChatAttachment[]): readonly MarkedPicture[] {
-  return pictures.flatMap((picture) => {
-    if (!("id" in picture)) return [];
-    const caption = picture.caption ?? "";
-
-    return [{ key: picture.id, name: picture.name ?? caption, caption, at: picture.at }];
-  });
-}
-
 function sentText({ text, pictures = [] }: RawSource): string {
   const marked = markedPictures(pictures);
 
   return marked.length === 0 ? text : wordsWithPictures(text, marked).markdown;
+}
+
+export function calledBlocks(
+  source: RawSource,
+  call: CreatingCall | undefined,
+  edited: boolean,
+): readonly RawBlock[] {
+  if (call === undefined) return rawTextBlocks(source);
+  const created = creatingCallBlock(call);
+
+  return edited ? [{ title: RAW_TEXT_WORDS.TEXT, text: sentText(source) }, created] : [created];
 }
 
 export function rawTextBlocks(source: RawSource): readonly RawBlock[] {

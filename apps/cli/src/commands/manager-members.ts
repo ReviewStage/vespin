@@ -3,11 +3,11 @@ import { closedToSome } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { agentServerNamed } from "@repo/features/integration-wire";
-import { managerHeir } from "@repo/features/manager-members-view";
 import type {
   ManagerMembersAnswer,
   ManagerServersAnswer,
 } from "@repo/features/manager-members-wire";
+import { everyoneIn } from "@repo/features/skills-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
 import { Argument, Command } from "effect/cli";
@@ -15,13 +15,10 @@ import { yesFlag } from "../flags.js";
 import { memberNamed } from "../members.js";
 import { answer, CommandFailed, columns, confirmOrYes, usage } from "../output.js";
 import { askService, session } from "../session.js";
-import { signedInMemberId } from "../tasks.js";
 
 const OWNER_WORD = "owner";
 
 const MEMBER_WORD = "member";
-
-const EVERYONE_ROW = ["everyone", MEMBER_WORD, "Everyone in the workspace"] as const;
 
 export const OWN_SETTINGS_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "No Manager you can open has that id, or it has none of its own.",
@@ -37,17 +34,17 @@ const MANAGER_REFUSAL_WORDS = {
 } as const;
 
 const OWNER_STAYS_WORDS =
-  "The Manager's owner can't be removed; they alone can leave, and only a private one.";
+  "The Manager's owner can't be removed; they can hand it over in its Sharing settings.";
 
 const REMOVE_REFUSAL_WORDS = {
   ...MANAGER_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]: OWNER_STAYS_WORDS,
 } as const;
 
-const MAKE_PRIVATE_REFUSAL_WORDS = {
+const LIMIT_REFUSAL_WORDS = {
   ...MANAGER_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]:
-    "A Manager whose owner left the workspace can't be made private.",
+    "A Manager whose owner left the workspace can't have its access limited.",
 } as const;
 
 const ALLOW_REFUSAL_WORDS = {
@@ -77,7 +74,15 @@ const managerAccess = Effect.fnUntraced(function* (id: string) {
     workspaceId: agent.workspaceId,
   });
 
-  return { people: members, everyone: !closedToSome(agent) };
+  if (closedToSome(agent)) return { people: members, everyone: undefined };
+  const { workspaces } = yield* askService(hosted.workspaces.list, undefined);
+  const workspace = workspaces.find((each) => each.id === agent.workspaceId);
+
+  if (workspace === undefined) {
+    return yield* Effect.die(new Error(`Workspace ${agent.workspaceId} is not listed`));
+  }
+
+  return { people: members, everyone: everyoneIn(workspace) };
 });
 
 function shownAs(people: readonly WorkspaceMember[], userId: string): string {
@@ -88,13 +93,19 @@ function shownAs(people: readonly WorkspaceMember[], userId: string): string {
 
 function membersAnswer(
   { agentId, members }: ManagerMembersAnswer,
-  { people, everyone }: { readonly people: readonly WorkspaceMember[]; readonly everyone: boolean },
+  {
+    people,
+    everyone,
+  }: {
+    readonly people: readonly WorkspaceMember[];
+    readonly everyone: string | undefined;
+  },
   said: readonly string[],
 ) {
   return answer({
     json: {
       agentId,
-      everyone,
+      everyone: everyone !== undefined,
       members: members.map(({ userId, owner }) => {
         const person = people.find((each) => each.userId === userId);
 
@@ -104,7 +115,7 @@ function membersAnswer(
     lines: [
       ...said,
       ...columns([
-        ...(everyone ? [EVERYONE_ROW] : []),
+        ...(everyone === undefined ? [] : [["everyone", MEMBER_WORD, everyone]]),
         ...members.map(({ userId, owner }) => [
           userId,
           owner ? OWNER_WORD : MEMBER_WORD,
@@ -116,40 +127,47 @@ function membersAnswer(
   });
 }
 
-export const privateCommand = Command.make(
-  "make-private",
-  {
-    manager: managerArgument,
-    yes: yesFlag("Make it private"),
-  },
-  ({ manager: id, yes }) =>
-    Effect.gen(function* () {
-      const access = yield* managerAccess(id);
-      yield* confirmOrYes(
-        "Make this Manager private? Only its owner, the people added to it (vespin manager members), and you can open it and its tasks.",
-        yes,
-        "Nothing was changed.",
-      );
-      const { hosted } = yield* session;
+const limitAccess = <const Name extends string>(name: Name) =>
+  Command.make(
+    name,
+    {
+      manager: managerArgument,
+      yes: yesFlag("Limit access"),
+    },
+    ({ manager: id, yes }) =>
+      Effect.gen(function* () {
+        const access = yield* managerAccess(id);
+        yield* confirmOrYes(
+          "Limit access to this Manager? Only its owner, the people added to it (vespin manager members), and you can open it and its tasks.",
+          yes,
+          "Nothing was changed.",
+        );
+        const { hosted } = yield* session;
 
-      const made = yield* askService(
-        hosted.managerMembers.makePrivate,
-        { id },
-        HOSTED_DEADLINE.USUAL,
-        MAKE_PRIVATE_REFUSAL_WORDS,
-      );
+        const made = yield* askService(
+          hosted.managerMembers.makePrivate,
+          { id },
+          HOSTED_DEADLINE.USUAL,
+          LIMIT_REFUSAL_WORDS,
+        );
 
-      yield* membersAnswer(made, { ...access, everyone: false }, [
-        `Manager ${made.agentId} is private to:`,
-      ]);
-    }),
-).pipe(
-  Command.withDescription("Make a Manager private to its owner, the people added to it, and you"),
-  Command.withExamples([
-    { command: "vespin manager make-private <id>", description: "After you confirm" },
-    { command: "vespin manager make-private <id> --yes", description: "From a script" },
-  ]),
-);
+        yield* membersAnswer(made, { ...access, everyone: undefined }, [
+          `Manager ${made.agentId} has limited access:`,
+        ]);
+      }),
+  ).pipe(
+    Command.withDescription(
+      "Limit a Manager's access to its owner, the people added to it, and you",
+    ),
+    Command.withExamples([
+      { command: `vespin manager ${name} <id>`, description: "After you confirm" },
+      { command: `vespin manager ${name} <id> --yes`, description: "From a script" },
+    ]),
+  );
+
+export const limitAccessCommand = limitAccess("limit-access");
+
+export const privateAliasCommand = limitAccess("make-private").pipe(Command.unlisted);
 
 const addCommand = Command.make(
   "add",
@@ -178,25 +196,6 @@ const addCommand = Command.make(
   ]),
 );
 
-function removalQuestion(
-  members: ManagerMembersAnswer["members"],
-  people: readonly WorkspaceMember[],
-  userId: string,
-): string {
-  const asked = `Remove ${shownAs(people, userId)}?`;
-
-  if (members.length === 1) {
-    return `${asked} They are the last member: the Manager is archived, and nobody can open it again.`;
-  }
-
-  const lost = `${asked} They can no longer open the Manager or its tasks, and their agents under it stop.`;
-  const heir = managerHeir(members, userId);
-
-  return heir === undefined
-    ? lost
-    : `${lost} ${shownAs(people, heir.userId)} will own it and pay for it.`;
-}
-
 const removeCommand = Command.make(
   "remove",
   {
@@ -223,12 +222,12 @@ const removeCommand = Command.make(
         return yield* usage(`${shownAs(access.people, userId)} is not a member of that Manager.`);
       }
 
-      if (removed.owner && (yield* signedInMemberId) !== userId) {
+      if (removed.owner) {
         return yield* new CommandFailed({ exit: CLI_EXIT.REFUSED, message: OWNER_STAYS_WORDS });
       }
 
       yield* confirmOrYes(
-        removalQuestion(members, access.people, userId),
+        `Remove ${shownAs(access.people, userId)}? They can no longer open the Manager or its tasks, and their agents under it stop.`,
         yes,
         "Nobody was removed.",
       );
@@ -244,7 +243,7 @@ const removeCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and the last to leave archives it",
+    "Remove someone added to a Manager, or leave it yourself; its owner can't be removed",
   ),
   Command.withExamples([
     {

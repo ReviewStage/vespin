@@ -6,9 +6,9 @@ import { type PlainLinkNames, placesSpelledIn } from "@repo/features/place-chip-
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentRowsOf, useTaskRowsOf, useTaskWindow } from "../tasks/task-windows.js";
@@ -46,7 +46,7 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
   const ids = useMemo(() => lineIdsOf(places), [places]);
   const byId = useTaskRowsOf(ids.tasks);
   const agentRows = useAgentRowsOf(ids.agents);
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
   const member = useMemberFaces();
 
   const byNumber = useTaskWindow(

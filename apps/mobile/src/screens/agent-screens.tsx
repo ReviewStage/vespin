@@ -15,9 +15,8 @@ import {
   messageRefusalWords,
   type RefusedAgent,
 } from "@repo/features/agent-refusal-words";
-import { usageLimitAgentOf, usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
-import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -90,7 +89,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
+import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -159,7 +158,6 @@ import {
   transcriptItems,
   transcriptOriginOf,
   type UndeliveredLine,
-  type UsageHoldReading,
   useAnnounced,
   useChipMarkOf,
   useColors,
@@ -171,7 +169,7 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
 import {
   type NativeStackHeaderItem,
@@ -255,11 +253,12 @@ import { useChatRawText } from "../agents/use-raw-text.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
+import { useUsageHold } from "../agents/use-usage-hold.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
 import { useDeveloperMode } from "../developer-mode.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
@@ -433,7 +432,7 @@ function useAgentAddress(
   workspaceId: string | undefined,
   taskId: string | undefined,
 ): string | undefined {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const step = linkWorkspaceStep(workspaceId, workspaces);
 
   const place =
@@ -448,7 +447,7 @@ function useAutomationAddress(
   automationId: string | undefined,
   workspaceId: string | undefined,
 ): string | undefined {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const step = linkWorkspaceStep(workspaceId, workspaces);
 
   if (step === undefined || automationId === undefined) return undefined;
@@ -922,7 +921,7 @@ const AgentConversation = memo(function AgentConversation({
   const [merging, setMerging] = useState<PullRequestKey | undefined>(undefined);
   const asked = merging === undefined ? undefined : offers(merging);
   const held = useAgentTranscript(id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -1077,21 +1076,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
-  const turn = shown?.turn;
-  const payer = transcript?.word?.payer;
-
-  const payingHarness = shown === undefined ? undefined : usagePayingHarness(payer, shown);
-
-  const usageHold = useMemo((): UsageHoldReading | undefined => {
-    const hold = usageHoldOf(turn);
-
-    return hold === undefined
-      ? undefined
-      : {
-          hold,
-          agent: payingHarness === undefined ? undefined : usageLimitAgentOf(payingHarness),
-        };
-  }, [turn, payingHarness]);
+  const usageHold = useUsageHold(shown, transcript);
 
   const chatView = useMemo(
     () =>

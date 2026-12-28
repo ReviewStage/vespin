@@ -1,11 +1,11 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { type EditedMessage, EditHistorySheet } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 
 const CHAT_VERSIONS_QUERY = "chat-versions";
 
@@ -26,10 +26,7 @@ export function useChatVersions(
   const acts = useHostActs();
   const messageId = versioned?.messageId;
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   const versions = useQuery({
     queryKey: [CHAT_VERSIONS_QUERY, accountId, agentId, messageId, versioned?.editedAt],

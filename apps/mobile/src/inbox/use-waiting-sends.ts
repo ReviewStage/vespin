@@ -1,8 +1,8 @@
 import { selectQueuedMessageSends } from "@repo/host/app-state-reads";
 import { useServiceReached } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 
 interface SendingLine {
   readonly refused?: unknown;
@@ -13,7 +13,7 @@ export const clientKeyOf = (line: { readonly clientKey: string }): string => lin
 export const lineIdOf = (line: { readonly id: string }): string => line.id;
 
 export function useQueuedSend(): (key: string) => boolean {
-  const { data: queued } = useQuery({ ...appStateQuery, select: selectQueuedMessageSends });
+  const queued = useAppState(selectQueuedMessageSends);
 
   return useCallback((key) => queued?.some((send) => send.key === key) === true, [queued]);
 }

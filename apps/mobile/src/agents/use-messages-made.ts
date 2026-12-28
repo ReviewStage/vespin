@@ -8,11 +8,10 @@ import {
   messagesMade,
   NOTHING_MADE,
 } from "@repo/features/message-made-model";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import type { WorkspaceStepOf } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import {
   useAgentPullRequestsOf,
   useAgentsAskedByManager,
@@ -30,7 +29,7 @@ export interface ChatMade {
 const NOTHING_IN_CHAT: ChatMade = { own: NOTHING_MADE, rolled: NOTHING_MADE };
 
 export function useWorkspaceStepOf(): WorkspaceStepOf {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
 
   return useCallback(
     (workspaceId: string) => linkWorkspaceStep(workspaceId, workspaces),

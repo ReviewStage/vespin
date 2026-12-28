@@ -242,6 +242,15 @@ test("a changelog or email image URL redirects to the same path on the public Ve
   expect(servedFile("/changelog/rss.xml")).toBeUndefined();
 });
 
+test("/discord redirects to the Discord invite rather than opening as a workspace", () => {
+  for (const path of ["/discord", "/discord/"]) {
+    expect(servedBy(path), path).toEqual({
+      status: 302,
+      location: "https://discord.gg/vttY29RUbP",
+    });
+  }
+});
+
 test("a guide image URL redirects to the same path on the public Vercel Blob store, while guide pages stay served", () => {
   const BLOB_ORIGIN = "https://iaomubpshw77mzxr.public.blob.vercel-storage.com";
 

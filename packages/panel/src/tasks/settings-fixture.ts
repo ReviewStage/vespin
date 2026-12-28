@@ -2026,6 +2026,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
         configured: acmeSlackBot.configured,
         ...(acmeSlackBot.team === undefined ? undefined : { team: acmeSlackBot.team }),
       },
+      discordConnected: true,
     },
   },
   [WORKSPACE.PERSONAL]: {

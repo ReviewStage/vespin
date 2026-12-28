@@ -19,7 +19,12 @@ import { resolveWorkspace } from "../workspace.js";
 import { cloudFlag, onFlag, runsOnOf } from "./agent.js";
 import { agentListFilterFlags, listWorkspaceAgents } from "./agent-list.js";
 import { managerEnvCommand } from "./manager-env.js";
-import { membersCommand, privateCommand, serversCommand } from "./manager-members.js";
+import {
+  limitAccessCommand,
+  membersCommand,
+  privateAliasCommand,
+  serversCommand,
+} from "./manager-members.js";
 
 const readModelChoice = Schema.decodeUnknownOption(modelChoiceSchema);
 
@@ -105,16 +110,16 @@ function draftOf(asked: ManagerAsked) {
 
 const privateToOf = Effect.fnUntraced(function* (
   workspaceId: string,
-  isPrivate: boolean,
+  limited: boolean,
   named: readonly string[],
 ) {
-  if (!isPrivate && named.length > 0) {
+  if (!limited && named.length > 0) {
     return yield* usage(
-      "--member names who else can open a private Manager; pass --private with it.",
+      "--member names who else can open a Manager with limited access; pass --limited with it.",
     );
   }
 
-  if (!isPrivate) return undefined;
+  if (!limited) return undefined;
 
   if (named.length === 0) return [];
   const { hosted } = yield* session;
@@ -152,14 +157,17 @@ const createCommand = Command.make(
       Flag.optional,
       Flag.withDescription("The reasoning effort, with --model"),
     ),
-    private: Flag.Boolean("private").pipe(
+    limited: Flag.Boolean("limited").pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Only you, and each --member, can open it and its tasks"),
+      Flag.withDescription(
+        "Limited access: only you, and each --member, can open it and its tasks",
+      ),
     ),
+    private: Flag.Boolean("private").pipe(Flag.withDefault(false), Flag.withHidden),
     member: Flag.String("member").pipe(
       Flag.atLeast(0),
       Flag.withDescription(
-        "Someone else who can open it, by email, name, or account id, with --private; again for each",
+        "Someone else who can open it, by email, name, or account id, with --limited; again for each",
       ),
     ),
     cloud: cloudFlag,
@@ -171,7 +179,8 @@ const createCommand = Command.make(
     instructions: source,
     model,
     effort,
-    private: isPrivate,
+    limited: limitedFlag,
+    private: privateAlias,
     member,
     cloud,
     on,
@@ -188,7 +197,8 @@ const createCommand = Command.make(
       }
 
       const { workspace } = yield* resolveWorkspace;
-      const privateTo = yield* privateToOf(workspace.id, isPrivate, member);
+      const limited = limitedFlag || privateAlias;
+      const privateTo = yield* privateToOf(workspace.id, limited, member);
       const choice = yield* modelChoiceOf(model, effort);
 
       const runsOn: AgentRunsOnRequest = (yield* runsOnOf(cloud, on)) ?? {
@@ -229,7 +239,7 @@ const createCommand = Command.make(
       yield* answer({
         json: agent,
         lines: [
-          `Made ${isPrivate ? "private " : ""}Manager ${agent.id} (${agent.title ?? draft.name.value}) on ${agent.model} (${agent.effort}).`,
+          `Made Manager ${agent.id} (${agent.title ?? draft.name.value})${limited ? " with limited access" : ""} on ${agent.model} (${agent.effort}).`,
           `Hand it work with vespin agent send ${agent.id} -F -, then vespin agent wait ${agent.id} and vespin agent chat ${agent.id}.`,
         ],
         ids: [agent.id],
@@ -250,7 +260,7 @@ const createCommand = Command.make(
       description: "A Manager from a starter template",
     },
     {
-      command: "vespin manager create Payroll --private --member ada@example.com",
+      command: "vespin manager create Payroll --limited --member ada@example.com",
       description: "A Manager only you and Ada can open",
     },
   ]),
@@ -258,12 +268,13 @@ const createCommand = Command.make(
 
 export const managerCommand = Command.make("manager").pipe(
   Command.withDescription(
-    `Find and make ${PRODUCT_NAME}'s Managers, and set who can open a private one, its MCP servers, and its variables; message one and read its chat with vespin agent send and vespin agent chat`,
+    `Find and make ${PRODUCT_NAME}'s Managers, and set who can open one with limited access, its MCP servers, and its variables; message one and read its chat with vespin agent send and vespin agent chat`,
   ),
   Command.withSubcommands([
     listCommand,
     createCommand,
-    privateCommand,
+    limitAccessCommand,
+    privateAliasCommand,
     membersCommand,
     serversCommand,
     managerEnvCommand,

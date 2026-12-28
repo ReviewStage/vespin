@@ -846,6 +846,12 @@ function OwnAgentPage({
     return () => root.removeEventListener("focusin", claim);
   }, []);
   const alone = split.alone;
+
+  const chatBeside =
+    (view === MANAGER_VIEW.MESSAGES || view === MANAGER_VIEW.TRANSCRIPT) &&
+    !alone &&
+    !sidePanel.fullScreen;
+
   const phone = usePhoneRoom();
   useEffect(() => {
     const root = area.current;
@@ -917,6 +923,7 @@ function OwnAgentPage({
                   control={agents}
                   shown={tasks.shown && !sidePanel.fullScreen}
                   root={besideThread}
+                  chatBeside={chatBeside}
                   onOpenTarget={openTarget}
                   cards={cards.agent(agent.id)}
                   onGone={() => closeGone(besideThread)}
@@ -942,6 +949,7 @@ function OwnAgentPage({
                   control={agents}
                   shown={tasks.shown}
                   root={tab.thread}
+                  chatBeside={chatBeside}
                   onOpenTarget={openTarget}
                   cards={cards.agent(agent.id)}
                   takesFocus={

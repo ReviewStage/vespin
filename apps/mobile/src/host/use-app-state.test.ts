@@ -2,8 +2,10 @@ import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { AppStateBridgeReads } from "@repo/host/app-state-reads";
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it } from "vitest";
-import { appStateQuery, followAppStateInto } from "./app-state-query.js";
+import { act, createElement } from "react";
+import { create } from "react-test-renderer";
+import { expect, it, vi } from "vitest";
+import { appState, followAppStateInto, useAppState } from "./use-app-state.js";
 
 type Delivered = Parameters<Parameters<AppStateBridgeReads["onAppState"]>[0]>[0];
 
@@ -42,6 +44,41 @@ it("lets go every read of the account that left, and keeps the host's document",
 
   deliver({ version: 3, entries: { account: signedInAs("sam") } });
   expect(client.getQueryData(history)).toBeUndefined();
-  expect(client.getQueryData(appStateQuery.queryKey)?.account).toEqual(signedInAs("sam"));
+  expect(appState.now()?.account).toEqual(signedInAs("sam"));
   following.stop();
+});
+
+it("draws a reader again only when its own answer moves, and keeps the document after it leaves", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const write = (version: number, updateNeeded: boolean) =>
+    act(async () => {
+      // SAFETY: the reader selects only the network.
+      appState.write({ version, network: { updateNeeded } } as AppStateSnapshot);
+      await new Promise((told) => setTimeout(told, 0));
+    });
+
+  await write(1, false);
+  const drawn: unknown[] = [];
+  const selectNetwork = (state: AppStateSnapshot) => ({ needed: state.network.updateNeeded });
+
+  function Reader() {
+    drawn.push(useAppState(selectNetwork));
+
+    return null;
+  }
+
+  const page = await act(async () => create(createElement(Reader)));
+  expect(drawn).toEqual([{ needed: false }]);
+
+  await write(2, false);
+  expect(drawn).toHaveLength(1);
+
+  await write(3, true);
+  expect(drawn).toEqual([{ needed: false }, { needed: true }]);
+
+  await act(async () => page.unmount());
+  await write(4, false);
+  expect(drawn).toHaveLength(2);
+  expect(appState.now()?.version).toBe(4);
 });

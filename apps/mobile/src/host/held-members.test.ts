@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { appStateQuery } from "./app-state-query.js";
 import { type HeldMembers, useHeldMembersOver } from "./held-members.js";
+import { appState } from "./use-app-state.js";
 
 const WORKSPACE_ID = "workspace-1";
 
@@ -18,7 +18,7 @@ it("fills a workspace's members where no other screen follows them", async () =>
 
   const lay = (workspaceMembers: AppStateSnapshot["workspaceMembers"]) =>
     // SAFETY: the hook reads only the members' slice of the document.
-    client.setQueryData(appStateQuery.queryKey, { workspaceMembers } as AppStateSnapshot);
+    appState.write({ workspaceMembers } as AppStateSnapshot);
 
   lay({});
 

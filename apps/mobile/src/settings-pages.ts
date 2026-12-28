@@ -43,9 +43,9 @@ import {
   TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useChosenWorkspace } from "./chosen-workspace.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { NOTIFICATION_STANDING, useNotificationPermission } from "./notification-permission.js";
 import {
   notificationsAllowed,
@@ -257,8 +257,8 @@ export function useNotificationsDetail(): string {
 }
 
 export function useFoundSettingsPages(tokens: readonly string[], active: boolean) {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const account = useAppState(selectAccount);
+  const listed = useAppState(selectWorkspaces);
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
   const billingRead = useHeldBilling(active ? chosen : undefined);
   const billing = billingShown(billingRead);

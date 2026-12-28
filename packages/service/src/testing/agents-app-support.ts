@@ -78,6 +78,7 @@ import {
   TURN_TRIGGER,
   userMetadataOf,
 } from "../core.js";
+import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { LINK_OUTCOME } from "../github/github-installations.js";
@@ -437,6 +438,7 @@ export const standing = (
       pullRequestLinksLayer,
       Layer.succeed(SlackBot, slackBotOver(slack)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
+      Layer.succeed(DiscordServer, discordServerOver(undefined)),
       ANALYTICS.layer,
     );
 

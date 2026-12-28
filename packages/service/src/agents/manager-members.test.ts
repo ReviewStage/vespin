@@ -143,11 +143,15 @@ it.layer(services)("a private Manager's members", (it) => {
         ]),
         taskCount: 0,
       });
-      expect(
-        yield* Effect.flip(
-          removeManagerMemberAsked(yield* memberDb(teammate), manager.id, starter),
-        ),
-      ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
+
+      for (const userId of [teammate, starter]) {
+        expect(
+          yield* Effect.flip(
+            removeManagerMemberAsked(yield* memberDb(userId), manager.id, starter),
+          ),
+        ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
+      }
+
       expect(
         yield* removeManagerMemberAsked(yield* memberDb(starter), manager.id, teammate),
       ).toEqual({
@@ -237,6 +241,9 @@ it.layer(services)("a private Manager's members", (it) => {
       ]);
       expect(yield* waitsOn).toEqual([admin]);
       expect(yield* standing).toEqual([{ status: TURN_STATUS.QUEUED }]);
+      expect(
+        yield* Effect.flip(removeManagerMemberAsked(yield* memberDb(starter), manager.id, starter)),
+      ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
       expect(yield* listManagerMembersAsked(yield* memberDb(admin), manager.id)).toMatchObject({
         agentId: manager.id,
       });
@@ -358,23 +365,13 @@ it.layer(services)("a private Manager's members", (it) => {
   );
 
   it.effect(
-    "the last member to leave it, or the workspace, leaves it archived with its automations off",
+    "its last member leaving the workspace leaves it archived with its automations off",
     () =>
       Effect.gen(function* () {
         const { owner, starter, workspace } = yield* openTeam;
-        const left = yield* openPrivateManager(starter, workspace);
-        const onLeft = yield* automatedOn(starter, workspace, left.id);
         const stranded = yield* openPrivateManager(starter, workspace);
         const onStranded = yield* automatedOn(starter, workspace, stranded.id);
 
-        expect(yield* removeManagerMemberAsked(yield* memberDb(starter), left.id, starter)).toEqual(
-          {
-            agentId: left.id,
-            members: [],
-            taskCount: 0,
-          },
-        );
-        expect(yield* closed(left.id, onLeft.id)).toEqual({ archived: true, enabled: false });
         expect(yield* closed(stranded.id, onStranded.id)).toEqual({
           archived: false,
           enabled: true,

@@ -941,8 +941,8 @@ export const LIST_AGENTS_TOOL = {
   description:
     "List your workspace's agents, whoever started them, but you: each with its id, title, model, " +
     "effort, status and why where it failed, branch, what it last did, its task, and whether it is " +
-    "archived or private (seen only by its private Manager's members). The agent that started you " +
-    "and those you started come first, then those on your task, then the rest, newest first, " +
+    "archived or has limited access (isPrivate: not everyone in the workspace can open it). The " +
+    "agent that started you and those you started come first, then those on your task, then the rest, newest first, " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
     `${PAUSED_STATUS_WORDS}. ` +
     "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +

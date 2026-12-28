@@ -1647,7 +1647,7 @@ it.effect(
           plugin,
           ada,
           acme,
-          EXPERIMENT.SUGGESTED_REPLIES,
+          EXPERIMENT.INBOX_VIEWS,
           true,
         );
 

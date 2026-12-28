@@ -13,6 +13,7 @@ import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
 import { agentRead } from "../schemas/agent-read.js";
+import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -649,6 +650,15 @@ const runnerLineSync = defineSyncTable(runnerLine, {
   ignore: [runnerLine.acceptedAt],
 });
 
+const agentRunnerRecordSync = defineSyncTable(agentRunnerRecord, {
+  topics: [{ kind: TOPIC.AGENT, column: agentRunnerRecord.agentId }],
+  ignore: [
+    agentRunnerRecord.sandboxName,
+    agentRunnerRecord.fingerprint,
+    agentRunnerRecord.commandId,
+  ],
+});
+
 export const agentQueueSync = defineSyncTable(agentQueue, {
   topics: [{ kind: TOPIC.AGENT, column: agentQueue.agentId }],
 });
@@ -1087,6 +1097,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   accountViewChoiceSync,
   integrationConnectionSync,
   runnerLineSync,
+  agentRunnerRecordSync,
   agentQueueSync,
   agentSandboxSync,
   agentBootSync,

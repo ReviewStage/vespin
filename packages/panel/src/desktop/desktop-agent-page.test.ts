@@ -19,7 +19,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -723,6 +723,46 @@ test.each([true, false])(
     ).toBe(developer);
   },
 );
+
+test("a Manager's thread on its own ends on the Manager's working line, and one beside the chat leaves the line to the chat", async () => {
+  const working: ListedAgent = {
+    ...MANAGER,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-working",
+    turn: { id: "turn-working", queuedAt: 1_000, status: TURN_STATUS.RUNNING },
+  };
+
+  const { container, held } = await mountManagerPage(true, undefined, false, undefined, working);
+
+  const lines = () => container.querySelectorAll("[data-manager-working]");
+
+  const threadLines = () =>
+    container.querySelectorAll(".manager-thread-pane [data-manager-working]");
+
+  act(() => held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane")).not.toBeNull();
+  expect(lines()).toHaveLength(1);
+  expect(threadLines()).toHaveLength(0);
+
+  const expand = container.querySelector<HTMLElement>('[aria-label="Expand thread"]');
+  act(() => expand?.click());
+  await settleFrames();
+
+  expect(threadLines()).toHaveLength(1);
+  expect(threadLines()[0]?.textContent).toContain("is working…");
+
+  act(() => container.querySelector<HTMLElement>('[aria-label="Collapse thread"]')?.click());
+  await settleFrames();
+  expect(threadLines()).toHaveLength(0);
+
+  act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.INBOX));
+  await settleQueries();
+  await settleFrames();
+  expect(threadLines()).toHaveLength(1);
+});
 
 test("a thread beside its Manager's chat is marked in Slack, linked to the Slack thread its device row names", async () => {
   const slackThreadUrl = "https://slack.com/archives/C0123/p1700000000000100";

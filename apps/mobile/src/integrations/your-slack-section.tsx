@@ -12,7 +12,7 @@ import {
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ConnectionRow,
@@ -22,9 +22,9 @@ import {
   useAsyncAction,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { refusalOf, useWrite } from "../use-write.js";
 
 function selectWorkspaceIntegrations(state: AppStateSnapshot) {
@@ -33,9 +33,9 @@ function selectWorkspaceIntegrations(state: AppStateSnapshot) {
 
 export function useConnectedSlacks(): readonly ConnectedSlack[] {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: held } = useQuery({ ...appStateQuery, select: selectWorkspaceIntegrations });
+  const accountId = useAppState(selectAccountId);
+  const workspaces = useWorkspaces();
+  const held = useAppState(selectWorkspaceIntegrations);
 
   useLiveFollows(
     workspaces.map((workspace) => workspace.id),
@@ -49,7 +49,7 @@ export function useConnectedSlacks(): readonly ConnectedSlack[] {
 function YourSlackRow({ workspace, team }: ConnectedSlack) {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
   const moving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const workspaceId = workspace.id;
 
