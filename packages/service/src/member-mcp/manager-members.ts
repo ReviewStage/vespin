@@ -40,7 +40,7 @@ const REMOVE_REFUSAL: ManagerRefusalWords = {
     `Not removed: ${NO_MANAGER}, or the person is not one of its members; ` +
     `${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} names them.`,
   notPermitted:
-    "Not removed: nobody removes a Manager's owner but the owner, by leaving a private one.",
+    "Not removed: nobody removes a Manager's owner but the owner, by leaving a private one with another member.",
 };
 
 const MAKE_PRIVATE_REFUSAL: ManagerRefusalWords = {

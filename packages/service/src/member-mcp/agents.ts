@@ -542,8 +542,8 @@ export const REMOVE_MANAGER_MEMBER_TOOL = memberMcpTool({
     "own account id. On a public one they no longer keep access if it is made private. On a " +
     "private one the turns of the agents they started under it stop, and they can open neither " +
     "it nor its tasks. Only a private one's owner removes the owner, by leaving: another member " +
-    "then owns it, and it runs on their subscriptions and API keys. Where none is left it is " +
-    "archived and nobody can open it again. Remove someone only when the member asks for it.",
+    "then owns it, and it runs on their subscriptions and API keys. Its last member " +
+    "can't leave it. Remove someone only when the member asks for it.",
   input: RemoveManagerMemberInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId, userId }) => removeManagerMemberAsMember(agentId, userId),
