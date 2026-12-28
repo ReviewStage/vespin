@@ -36,10 +36,12 @@ import {
   type QueuedMessage,
   queueReordered,
 } from "@repo/features/agent-queue-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_CALL_FAILURE,
   type AgentTranscriptOlderAnswer,
   type AgentTranscriptOlderParams,
+  type ChatCreatingCallAnswerView,
   INBOX_SCOPE_KIND,
   type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
@@ -159,6 +161,7 @@ import {
   chatEditPressed,
   isChatPinned,
   MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
   MANAGER_CHAT_REACTION,
   type ManagerChatEditPress,
   type ManagerChatLiveMessage,
@@ -279,7 +282,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { TURN_STATUS } from "@repo/wire";
-import { Array as Arr, Option, Schema } from "effect";
+import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -4126,6 +4129,73 @@ function fixtureSentTurn(messageId: string): SentTurnAnswer {
   };
 }
 
+function fixtureAsk(message: InboxMessage | undefined) {
+  return message?.ask === undefined ? undefined : { ask: Struct.omit(message.ask, ["status"]) };
+}
+
+function fixtureChatSend(
+  text: string,
+  thread: string | null | undefined,
+  asked: InboxItem | undefined,
+): ChatCreatingCallAnswerView {
+  const ask = fixtureAsk(asked?.thread?.find((message) => message.ask !== undefined));
+
+  return {
+    call: {
+      tool: AGENT_TOOL.SEND_TO_USER,
+      input: {
+        text,
+        thread: thread ?? "new",
+        intent: ask === undefined ? MANAGER_CHAT_INTENT.ANSWER : MANAGER_CHAT_INTENT.ASK,
+        to: mentionMarkdownLink(
+          DEAN.name,
+          linkOf({ kind: LINK_DESTINATION.PERSON, userId: DEAN.userId }, FIXTURE_WORKSPACE_SLUG),
+        ),
+        ...(ask === undefined ? undefined : { title: asked?.title ?? "", ...ask }),
+        fromMessage: MANAGER_ASKED.INVITES,
+      },
+    },
+  };
+}
+
+function fixtureCreatingCall(agentId: string, messageId: string): ChatCreatingCallAnswerView {
+  const items = [...INBOXES.values(), ...Object.values(AGENT_INBOXES)].flat();
+  const said = MANAGER_CHAT.messages.find((each) => each.id === messageId);
+
+  if (said?.authorKind === MANAGER_CHAT_AUTHOR.AGENT) {
+    return fixtureChatSend(
+      said.text,
+      said.threadRoot,
+      items.find((item) => item.key === messageId),
+    );
+  }
+
+  const item = items.find(
+    (each) => each.agentId === agentId && each.thread?.some(({ id }) => id === messageId),
+  );
+
+  const message = item?.thread?.find(({ id }) => id === messageId);
+
+  if (item === undefined || message?.author !== INBOX_MESSAGE_AUTHOR.AGENT) {
+    return { uncalled: true };
+  }
+
+  if (item.chatThread !== undefined) {
+    return fixtureChatSend(
+      message.text,
+      item.chatThread === item.key ? undefined : item.chatThread,
+      item,
+    );
+  }
+
+  return {
+    call: {
+      tool: AGENT_TOOL.POST_THREAD,
+      input: { key: item.key, title: item.title, body: message.text, ...fixtureAsk(message) },
+    },
+  };
+}
+
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
 
@@ -7250,6 +7320,8 @@ const ANSWERS: StagedAnswers = {
         : [],
   }),
   [ACT_KIND.AGENTS_CHAT_SENT]: ({ messageId }) => fixtureSentTurn(messageId),
+  [ACT_KIND.AGENTS_CHAT_CREATING_CALL]: ({ agentId, messageId }) =>
+    fixtureCreatingCall(agentId, messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

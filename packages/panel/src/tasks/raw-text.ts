@@ -14,6 +14,7 @@ import {
   type SentTurnHarness,
   type SentTurnSource,
 } from "@repo/features/sent-turn-wire";
+import type { CreatingCall } from "@repo/wire/messages";
 
 export const RAW_TEXT_WORDS = {
   VIEW: "View raw text",
@@ -23,6 +24,8 @@ export const RAW_TEXT_WORDS = {
   VERSIONS_UNREAD: "Couldn't load earlier versions.",
   SENT: "Sent to the model",
   SENT_UNREAD: "Couldn't read what was sent to the model. Only the agent's owner can see it.",
+  UNREAD_CALL: "Couldn't read the tool call that created this message.",
+  UNCALLED: "No tool call found for this message.",
   UNSENT: "This message didn't reach the model as a turn.",
   INSTRUCTIONS: "Instructions",
   NOT_KEPT: "Not kept as an attachment, so it can't be drawn here.",
@@ -121,6 +124,10 @@ export function sentView(turn: SentTurn): SentView {
 export interface RawBlock {
   readonly title: string;
   readonly text: string;
+}
+
+export function creatingCallBlock({ tool, input }: CreatingCall): RawBlock {
+  return { title: `Tool call · ${tool}`, text: JSON.stringify(input, null, 2) };
 }
 
 export type RawAsk = Pick<InboxMessage, "ask" | "addressedTo">;

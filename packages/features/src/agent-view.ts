@@ -835,6 +835,15 @@ export const chatSentParamsSchema = EffectSchema.Struct({
 
 export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
 
+export const chatCreatingCallParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const chatCreatingCallAnswerViewSchema = answerView(messagesContract.chatCreatingCall);
+
+export type ChatCreatingCallAnswerView = typeof chatCreatingCallAnswerViewSchema.Type;
+
 export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
 
 export type ManagerChatSuggestAnswerView = typeof managerChatSuggestAnswerViewSchema.Type;

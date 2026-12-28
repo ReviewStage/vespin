@@ -5,7 +5,7 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { expect, test } from "vitest";
-import { itemAsk, rawTextBlocks, rawVersionBlocks } from "./raw-text.js";
+import { creatingCallBlock, itemAsk, rawTextBlocks, rawVersionBlocks } from "./raw-text.js";
 
 const DECIDE = {
   type: "decide",
@@ -50,6 +50,15 @@ test("a chat message's raw text puts back each picture it keeps apart, where it 
       text: `The picker is ready.\n\n![Before: picker](<${before}> "Before: picker")\n![after.png](<${after}>)\n\nOne choice left.`,
     },
   ]);
+});
+
+test("the call that created a message is titled by its tool and holds its whole input as JSON", () => {
+  const input = { text: "Done.", thread: "new", intent: "quiet", fromMessage: "none" };
+
+  expect(creatingCallBlock({ tool: "chat_send", input })).toEqual({
+    title: "Tool call · chat_send",
+    text: JSON.stringify(input, null, 2),
+  });
 });
 
 test("a message carrying no ask shows its text alone", () => {

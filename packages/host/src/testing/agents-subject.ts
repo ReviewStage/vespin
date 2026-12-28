@@ -609,6 +609,7 @@ function fakeService() {
     chatEdit: unasked,
     chatVersions: unasked,
     chatSent: unasked,
+    chatCreatingCall: unasked,
     chatSuggest: unasked,
     messagePreview: unasked,
     chatThreadDelete: unasked,

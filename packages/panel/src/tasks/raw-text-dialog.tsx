@@ -33,6 +33,7 @@ import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { KeptPictureRow } from "./agent-pictures.js";
 import { chatVersionsQuery, type EditedMessage } from "./chat-edit-history.js";
 import {
+  creatingCallBlock,
   itemAsk,
   RAW_TEXT_WORDS,
   type RawBlock,
@@ -45,7 +46,7 @@ import {
 } from "./raw-text.js";
 import { useKeptThread } from "./use-inbox-items.js";
 
-interface SentMessage {
+interface MessageKey {
   readonly agentId: string;
   readonly messageId: string;
 }
@@ -53,15 +54,24 @@ interface SentMessage {
 export interface RawOffer extends RawSource {
   readonly askItem?: InboxItem | undefined;
   readonly versions?: EditedMessage | undefined;
-  readonly sent?: SentMessage | undefined;
+  readonly sent?: MessageKey | undefined;
+  readonly createdBy?: MessageKey | undefined;
 }
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-function sentQuery({ agentId, messageId }: SentMessage) {
+function sentQuery({ agentId, messageId }: MessageKey) {
   return queryOptions({
     queryKey: [QUERY_ROOT.CHAT_SENT, agentId, messageId],
     queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SENT, { agentId, messageId }),
+    retry: false,
+  });
+}
+
+function creatingCallQuery({ agentId, messageId }: MessageKey) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.CHAT_CREATING_CALL, agentId, messageId],
+    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_CREATING_CALL, { agentId, messageId }),
     retry: false,
   });
 }
@@ -91,16 +101,18 @@ function SentImage({ row }: { row: Extract<SentRow, { kind: typeof SENT_ROW.IMAG
   );
 }
 
-function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
-  const read = useQuery(sentQuery(sent));
-
-  if (read.isPending) return null;
-
-  const muted = (words: string) => (
+function muted(words: string): ReactNode {
+  return (
     <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
       {words}
     </Text>
   );
+}
+
+function SentToModel({ sent }: { sent: MessageKey }): ReactNode {
+  const read = useQuery(sentQuery(sent));
+
+  if (read.isPending) return null;
 
   if (readFailed(read)) return muted(RAW_TEXT_WORDS.SENT_UNREAD);
 
@@ -130,6 +142,18 @@ function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
   );
 }
 
+function CreatedBy({ message }: { message: MessageKey }): ReactNode {
+  const read = useQuery(creatingCallQuery(message));
+
+  if (read.isPending) return null;
+
+  if (readFailed(read)) return muted(RAW_TEXT_WORDS.UNREAD_CALL);
+
+  if (read.data === undefined || !("call" in read.data)) return muted(RAW_TEXT_WORDS.UNCALLED);
+
+  return <RawBlocks blocks={[creatingCallBlock(read.data.call)]} />;
+}
+
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
   return blocks.map((block) => (
     <CodeBlock key={block.title}>
@@ -150,11 +174,7 @@ function EarlierVersions({ edited }: { edited: EditedMessage }): ReactNode {
   if (versions.isPending) return null;
 
   if (versions.isError || !("versions" in versions.data)) {
-    return (
-      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {RAW_TEXT_WORDS.VERSIONS_UNREAD}
-      </Text>
-    );
+    return muted(RAW_TEXT_WORDS.VERSIONS_UNREAD);
   }
 
   return <RawBlocks blocks={rawVersionBlocks(versions.data.versions)} />;
@@ -181,6 +201,7 @@ function RawTextDialog({
       <ReplayPrivate>
         <Stack gap={GAP.FIELD}>
           <RawBlocks blocks={rawTextBlocks({ text: offer.text, pictures: offer.pictures, ask })} />
+          {offer.createdBy === undefined ? null : <CreatedBy message={offer.createdBy} />}
           {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
           {offer.sent === undefined ? null : <SentToModel sent={offer.sent} />}
         </Stack>
