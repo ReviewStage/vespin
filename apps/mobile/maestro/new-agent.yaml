@@ -52,7 +52,7 @@ tags: [agents]
       notVisible: "Speed"
     commands:
       - runFlow:
-          file: subflows/scroll-to.yaml
+          file: subflows/scroll-in.yaml
           env:
             ELEMENT: "Speed"
             DIRECTION: UP
@@ -65,7 +65,7 @@ tags: [agents]
     direction: DOWN
 - tapOn: ".*Sonnet 5.5"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Effort"
       DIRECTION: UP

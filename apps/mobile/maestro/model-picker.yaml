@@ -28,7 +28,7 @@ tags: [agents, managers, account]
       visible: "Done"
     file: subflows/full-sheet.yaml
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Effort"
       DIRECTION: UP
@@ -52,7 +52,7 @@ tags: [agents, managers, account]
     direction: UP
 - tapOn: ".*GPT-6.1 Sol"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Effort"
       DIRECTION: UP
