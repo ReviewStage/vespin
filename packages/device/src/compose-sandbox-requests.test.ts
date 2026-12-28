@@ -38,7 +38,6 @@ import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { AGENT_IMAGE, type AgentImage } from "./daemon/agent-image.js";
 import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
-import type { DiskFreeBytes } from "./daemon/smolvm-disk.js";
 import {
   SMOLVM_EGRESS_ACTION,
   SMOLVM_MACHINE_STATE,
@@ -621,16 +620,12 @@ interface HostCapacity {
   readonly memoryMib: number;
 }
 
-const ROOMY_DISK: DiskFreeBytes = () => Effect.succeed(1024 ** 4);
-
 const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
   readonly image?: () => Effect.Effect<AgentImage>;
   readonly capacity?: HostCapacity;
-  readonly machines?: string;
-  readonly diskFreeBytes?: DiskFreeBytes;
 }
 
 const answeringAll = (
@@ -687,8 +682,6 @@ const answeringAll = (
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
-      machines: options.machines ?? folder,
-      diskFreeBytes: options.diskFreeBytes ?? ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -866,8 +859,6 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
-      machines: folder,
-      diskFreeBytes: ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:
@@ -2318,41 +2309,5 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
-  );
-
-  it.effect("refuses publishing a seed when free disk space on the seeds folder is too low", () =>
-    Effect.gen(function* () {
-      const machines = yield* temporaryDirectoryScoped();
-      const heard: string[] = [];
-      const checked: string[] = [];
-      const vm = fakeVm();
-
-      const { outcomes, calls } = yield* answeringAll(
-        vm,
-        [{ kind: SANDBOX_REQUEST_KIND.PUBLISH_SEED, args: { base: "seed-v1.qcow2" } }],
-        SMOLVM_MACHINE_STATE.RUNNING,
-        {
-          machines,
-          diskFreeBytes: (folder) => {
-            checked.push(folder);
-
-            return Effect.succeed(folder === machines ? 100 * 1024 ** 3 : 512 * 1024 ** 2);
-          },
-          heard,
-        },
-      );
-
-      expect(outcomes).toEqual([
-        {
-          outcome: SANDBOX_OUTCOME.FAILED,
-          code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
-          reason: expect.stringContaining("free disk space"),
-        },
-      ]);
-      expect(checked.length).toBe(1);
-      expect(checked[0]).not.toBe(machines);
-      expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/cache-disk/publish`);
-      expect(heard.some((line) => line.includes("free disk space is low"))).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
