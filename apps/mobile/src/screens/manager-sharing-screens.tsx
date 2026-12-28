@@ -8,8 +8,6 @@ import {
   managerEveryoneCount,
   managerEveryoneWords,
   managerHandedOverLines,
-  managerHeir,
-  managerLeaveLine,
 } from "@repo/features/manager-members-view";
 import { readerFirst } from "@repo/features/member-order";
 import { agentName } from "@repo/features/model-label";
@@ -156,7 +154,6 @@ function SharedWith({
   const markOf = useWorkspaceMark();
   const title = agentName(agent);
   const ownsManager = members.some(({ owner, userId }) => owner && userId === readerId);
-  const nextOwner = readerId === undefined ? undefined : managerHeir(members, readerId);
 
   const nameOf = (userId: string) =>
     [...people, ...(read.former ?? [])].find((person) => person.userId === userId)?.name ??
@@ -177,7 +174,7 @@ function SharedWith({
             },
           ]
         : []),
-      ...(!owner || leaves
+      ...(!owner
         ? [
             {
               label: WORDS.REMOVE,
@@ -233,10 +230,6 @@ function SharedWith({
       </SettingsForm>
       <ConfirmAsk
         title={`Leave ${title}?`}
-        message={managerLeaveLine(
-          members,
-          nextOwner === undefined ? undefined : nameOf(nextOwner.userId),
-        )}
         act={MANAGER_MEMBERS_WORDS.LEAVE}
         destructive
         presented={leaving}
