@@ -168,6 +168,7 @@ export type PullRequestToolResult =
       readonly mention: string;
       readonly openedAs: OpenedAs;
       readonly next: string;
+      readonly alreadyOpen?: true;
       readonly note?: string;
     }
   | { readonly status: typeof ACTION_RESULT_STATUS.REJECTED; readonly reason: string };
@@ -218,7 +219,7 @@ type Attempt =
       readonly url: string;
       readonly number: number;
       readonly title: string;
-      readonly note?: string;
+      readonly alreadyOpen?: true;
     }
   | { readonly kind: typeof ATTEMPT.TOKEN_REFUSED; readonly reason: FallbackReason }
   | { readonly kind: typeof ATTEMPT.REFUSED; readonly reason: string };
@@ -241,7 +242,7 @@ const openedBefore = /* @__PURE__ */ Effect.fn("web/openedPullRequestBefore")(fu
   fullName: string,
   { head, base }: PullRequestAsked,
   agentId: string,
-  refused: { readonly reason: string; readonly note?: string },
+  refused: { readonly reason: string; readonly alreadyOpen?: true },
 ): Effect.fn.Return<Attempt> {
   const parts = repositoryParts(fullName);
 
@@ -270,7 +271,7 @@ const openedBefore = /* @__PURE__ */ Effect.fn("web/openedPullRequestBefore")(fu
     url: own.html_url,
     number: own.number,
     title: own.title,
-    ...(refused.note === undefined ? undefined : { note: refused.note }),
+    ...(refused.alreadyOpen && { alreadyOpen: true }),
   };
 });
 
@@ -280,7 +281,7 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
   pullRequest: PullRequestAsked,
   agentId: string,
 ): Effect.fn.Return<Attempt> {
-  const lookUp = (refused: { readonly reason: string; readonly note?: string }) =>
+  const lookUp = (refused: { readonly reason: string; readonly alreadyOpen?: true }) =>
     openedBefore(bearer, fullName, pullRequest, agentId, refused);
 
   const unanswered = () => lookUp({ reason: PULL_REQUEST_REFUSAL.UNAVAILABLE });
@@ -322,7 +323,7 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
         const reason = refusalWords(rejected.message);
 
         return ALREADY_EXISTS.test(rejected.message)
-          ? lookUp({ reason, note: ALREADY_OPEN_NOTE })
+          ? lookUp({ reason, alreadyOpen: true })
           : Effect.succeed<Attempt>({ kind: ATTEMPT.REFUSED, reason });
       },
       GitHubUnavailable: unanswered,
@@ -385,7 +386,7 @@ function pullRequestOf(input: OpenPullRequestInput, footer: string | undefined):
 
 function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullRequestToolResult {
   if (ended.kind === ATTEMPT.REFUSED) return pullRequestRejected(ended.reason);
-  const notes = [note, ended.note].filter((each) => each !== undefined);
+  const notes = [note, ended.alreadyOpen && ALREADY_OPEN_NOTE].filter((each) => each !== undefined);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -394,6 +395,7 @@ function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullReques
     mention: mentionMarkdownLink(`#${ended.number} ${ended.title}`, ended.url),
     openedAs,
     next: OPENED_NEXT,
+    ...(ended.alreadyOpen && { alreadyOpen: true }),
     ...(notes.length === 0 ? undefined : { note: notes.join(" ") }),
   };
 }
@@ -511,6 +513,8 @@ export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(
 
   if (result.status === ACTION_RESULT_STATUS.ACCEPTED) {
     yield* recordOpened(target, agent, read.success.head, reach);
+
+    if (result.alreadyOpen) return result;
     yield* recordServerEvent(
       SERVER_EVENT.PULL_REQUEST_CREATE,
       { userId: target.userId, workspaceId: agent.organizationId },

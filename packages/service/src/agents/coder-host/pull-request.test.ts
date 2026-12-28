@@ -34,6 +34,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { ACTION_RESULT_STATUS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
+import { recordingProductAnalytics, SERVER_EVENT } from "../../events/server-events.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
@@ -570,18 +571,18 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       installationId: 62,
       failed: connectionLost,
       reason: "Not opened: GitHub could not be reached. The call may be made again.",
-      noted: false,
+      alreadyOpen: false,
     },
     {
       name: "GitHub says it already exists",
       installationId: 63,
       failed: alreadyExists,
       reason: expect.stringContaining("A pull request already exists"),
-      noted: true,
+      alreadyOpen: true,
     },
   ])(
     "a pull request GitHub holds although $name is the agent's where its footer names it, and is refused otherwise",
-    ({ installationId, failed, reason, noted }) =>
+    ({ installationId, failed, reason, alreadyOpen }) =>
       Effect.gen(function* () {
         const { agent, target, installation } = yield* openManagersAgent(installationId);
 
@@ -604,9 +605,10 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
         const github = heldByGitHub(failed, (body) => body);
         const layer = reaching(github);
+        const analytics = recordingProductAnalytics();
 
         const result = yield* openPullRequest(target, agent, unparsedWire(INPUT)).pipe(
-          Effect.provide(layer),
+          Effect.provide(Layer.merge(layer, analytics.layer)),
         );
 
         expect(result).toMatchObject({
@@ -615,7 +617,11 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
           url: `https://github.com/${RELAY_FULL_NAME}/pull/12`,
           openedAs: "developer",
         });
-        expect("note" in result).toBe(noted);
+        expect("alreadyOpen" in result).toBe(alreadyOpen);
+        expect("note" in result).toBe(alreadyOpen);
+        expect(
+          analytics.recorded.filter((event) => event.name === SERVER_EVENT.PULL_REQUEST_CREATE),
+        ).toHaveLength(alreadyOpen ? 0 : 1);
         expect(github.lookups.map((url) => Object.fromEntries(url.searchParams))).toEqual([
           { head: `${RELAY.owner}:${INPUT.head}`, base: INPUT.base, state: "open" },
         ]);
