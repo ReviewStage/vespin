@@ -138,7 +138,7 @@ export function FileTreeFile({
       {check === undefined ? null : (
         <Button
           size="icon-compact"
-          className="absolute inset-y-0 right-ui-20 my-auto border-transparent bg-transparent text-muted-foreground opacity-0 cursor-press group-focus-within/file:opacity-100 group-hover/file:opacity-100 group-data-checked/file:text-complete group-data-checked/file:opacity-100 pointer-coarse:h-touch pointer-coarse:w-ui-32 pointer-coarse:opacity-100 [&_svg]:size-icon-12"
+          className="absolute inset-y-0 right-ui-24 my-auto border-transparent bg-transparent text-muted-foreground opacity-0 cursor-press group-focus-within/file:opacity-100 group-hover/file:opacity-100 group-data-checked/file:text-complete group-data-checked/file:opacity-100 pointer-coarse:h-touch pointer-coarse:w-ui-32 pointer-coarse:opacity-100 [&_svg]:size-icon-12"
           role="checkbox"
           aria-checked={checked}
           aria-label={check.label}
