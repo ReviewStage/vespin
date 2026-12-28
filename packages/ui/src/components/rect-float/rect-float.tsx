@@ -16,6 +16,8 @@ import {
 } from "../anchored-popover/popover-place.js";
 import { type PressAway, usePressAway } from "../anchored-popover/press-away.js";
 
+const DIALOG_CARD = '[data-slot="dialog-content"]';
+
 interface FloatPlace {
   readonly side: PopoverSide;
   readonly left: number;
@@ -94,6 +96,13 @@ export function RectFloat({
   const [place, setPlace] = useState<FloatPlace | undefined>(undefined);
   const measure = useRef<() => void>(() => undefined);
   const { mounted, leaving, ref: held } = useDisclosure(open);
+
+  useLayoutEffect(() => {
+    const element = layer.current;
+
+    if (!leaving || element?.contains(document.activeElement) !== true) return;
+    element.closest<HTMLElement>(DIALOG_CARD)?.focus({ preventScroll: true });
+  }, [leaving]);
 
   const drawn = useMemo(() => joinRefs(layer, held), [held]);
 
