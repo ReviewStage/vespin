@@ -278,7 +278,7 @@ import {
   type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { TURN_STATUS } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { Array as Arr, Option, Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -358,6 +358,7 @@ import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
   fixtureNoticesTranscript,
+  ran,
 } from "./fixture-notices-agent.js";
 import {
   FIXTURE_ORCHESTRATOR_AGENT_ID,
@@ -464,6 +465,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_MANAGER_LIMIT,
+  RUN_PROFILE.INBOX_MANAGER_WORKING,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
@@ -1945,6 +1947,21 @@ const MANAGER: AgentSummary = {
   saidAt: MANAGER_STARTED + 4 * MINUTE,
 };
 
+const WORKING_MANAGER_TURN_ID = "fixture-manager-working";
+
+const WORKING_MANAGER_STARTED = LANDED - 2 * MINUTE;
+
+const WORKING_MANAGER: AgentSummary = {
+  ...MANAGER,
+  status: AGENT_STATUS.RUNNING,
+  turnId: WORKING_MANAGER_TURN_ID,
+  turn: {
+    id: WORKING_MANAGER_TURN_ID,
+    queuedAt: WORKING_MANAGER_STARTED,
+    status: TURN_STATUS.RUNNING,
+  },
+};
+
 const PLACED_MANAGERS: readonly AgentSummary[] = [
   {
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
@@ -3085,10 +3102,11 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   });
 
   const manager = {
-    ...MANAGER,
+    ...(profile === RUN_PROFILE.INBOX_MANAGER_WORKING
+      ? WORKING_MANAGER
+      : { ...MANAGER, settledAt: MANAGER.createdAt }),
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: MANAGER_REPOSITORIES[0],
-    settledAt: MANAGER.createdAt,
   };
 
   const chiefOfStaff = {
@@ -3719,6 +3737,29 @@ const ENDED_TRANSCRIPTS = new Map(
 );
 
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, DEAN, "Release manager");
+
+const WORKING_MANAGER_TRANSCRIPT: AppTranscript = {
+  ...MANAGER_TRANSCRIPT,
+  messages: [
+    ...MANAGER_TRANSCRIPT.messages,
+    {
+      id: WORKING_MANAGER_TURN_ID,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        ran("fixture-manager-working-run", "gh pr checks 128", "build  pass\ntest  pending"),
+      ],
+      startedAt: WORKING_MANAGER_STARTED,
+    },
+  ],
+  cursor: `${String(MANAGER_TRANSCRIPT.messages.length + 1)}:0`,
+  word: {
+    status: AGENT_STATUS.RUNNING,
+    runStartedAt: WORKING_MANAGER_STARTED,
+    title: "Release manager",
+    caughtUp: true,
+  },
+};
 
 const RELEASE_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map(
   RELEASE_WORK.map(({ work, agentId, agoMs }) => {
@@ -4584,7 +4625,7 @@ function stagedTranscripts(
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
-        rows: LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+        rows: releaseManagerTranscript(profile),
       },
     },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
@@ -5200,6 +5241,12 @@ function releaseManagerChat(profile: string): AppManagerChat {
     default:
       return reactedManagerChat();
   }
+}
+
+function releaseManagerTranscript(profile: string): AppTranscript {
+  if (profile === RUN_PROFILE.INBOX_MANAGER_WORKING) return WORKING_MANAGER_TRANSCRIPT;
+
+  return LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT;
 }
 
 function releaseManagerThreads(profile: string): ManagerThreadsPageView {
