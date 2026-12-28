@@ -1,3 +1,4 @@
+import { EMOJI_DATA } from "@repo/features/emoji-data";
 import { reactionOfName } from "@repo/features/manager-chat-live";
 import {
   emojiNameOf,
@@ -10,7 +11,7 @@ import { SLACK_EMOJI_NAMES } from "@repo/features/slack-emoji-names";
 let index: SlackEmojiIndex | undefined;
 
 export function reactionNamed(name: string): SlackEmoji | undefined {
-  index ??= slackEmojiIndex(SLACK_EMOJI_NAMES);
+  index ??= slackEmojiIndex(SLACK_EMOJI_NAMES, EMOJI_DATA);
 
   return reactionOfName(index, emojiNameOf(name));
 }

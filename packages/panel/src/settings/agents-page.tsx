@@ -49,12 +49,14 @@ import {
   type WorkingStyle,
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AutonomousStyleIcon,
   BalancedStyleIcon,
   CheckWithMeIcon,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
   SettingsLine,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
@@ -402,17 +404,19 @@ export function AgentsPage({
 
   return (
     <>
-      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
-      <SettingsSection
-        {...settingsSectionHead(SECTION.PROVIDERS)}
-        caption={PROVIDERS_CAPTION}
-        frame={SETTINGS_SECTION_FRAME.NONE}
-      >
-        <AgentAuthSection signedIn={signedIn} />
-      </SettingsSection>
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
+        <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
+        <SettingsSection
+          {...settingsSectionHead(SECTION.PROVIDERS)}
+          caption={PROVIDERS_CAPTION}
+          frame={SETTINGS_SECTION_FRAME.NONE}
+        >
+          <AgentAuthSection signedIn={signedIn} />
+        </SettingsSection>
+        {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
+        {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
+      </SettingsGroup>
       <WorkspaceApiKeysSection signedIn={signedIn} />
-      {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
-      {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
     </>
   );
 }

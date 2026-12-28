@@ -8,9 +8,9 @@ import {
 } from "@repo/features/pending-managers-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 
 const pending = heldValue<readonly PendingManager[]>([]);
 
@@ -33,7 +33,7 @@ export function useWithPendingManagers(
   managers: readonly ListedAgent[],
 ): readonly ListedAgent[] {
   const all = useHeldValue(pending);
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const drawn = useMemo(
     () =>

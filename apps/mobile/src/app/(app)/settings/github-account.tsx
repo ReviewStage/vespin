@@ -9,7 +9,6 @@ import {
 } from "@repo/features/github-repository-choice";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   CHOICE_MARK,
   ConfirmAsk,
@@ -21,14 +20,14 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { GITHUB_WORDS } from "../../../github/github-connection.js";
 import { useGitHubListing, useTokenRepositories } from "../../../github/github-repositories.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { useWrite } from "../../../use-write.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
@@ -43,7 +42,7 @@ interface ShownRepository {
 
 export default function GitHubAccountScreen() {
   const { access, login = "" } = useLocalSearchParams<{ access: string; login: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;

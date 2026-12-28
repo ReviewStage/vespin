@@ -2,6 +2,7 @@ import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
 import { CHAT_THREAD_WORDS, chatWorkWords } from "@repo/features/manager-chat-view";
+import { RAW_TEXT_WORDS } from "@repo/features/raw-text";
 import { GLYPH } from "./glyph.js";
 import type { HeldAct } from "./held-menu.js";
 import type { LongPressGroup } from "./row-menu-model.js";
@@ -10,6 +11,7 @@ export interface ChatMessageOwnDoors {
   readonly edit?: (() => void) | undefined;
   readonly markUnread?: (() => void) | undefined;
   readonly resolve?: (() => void) | undefined;
+  readonly raw?: (() => void) | undefined;
 }
 
 export interface ChatMessageMenuDoors {
@@ -35,6 +37,7 @@ export function chatMessageActs(doors: ChatMessageOwnDoors): readonly HeldAct[] 
     ...act(REWIND_WORDS.EDIT, GLYPH.EDIT_MESSAGE, doors.edit),
     ...act(INBOX_READ_MARK.UNREAD, GLYPH.MARK_UNREAD, doors.markUnread),
     ...act(RESOLVE, GLYPH.RESOLVED, doors.resolve),
+    ...act(RAW_TEXT_WORDS.VIEW, GLYPH.RAW_TEXT, doors.raw),
   ];
 }
 

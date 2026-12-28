@@ -1,9 +1,12 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
-import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { ScopedDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -196,6 +199,75 @@ const findReactions = SqlSchema.findAll({
     ),
 });
 
+const TRANSCRIPT_ENTRY = sql<string>`coalesce(${inboxMessage.lineId}::text, ${inboxMessage.chatId})`;
+
+const findTranscriptReactions = SqlSchema.findAll({
+  Request: Schema.Struct({
+    db: ScopedDatabaseSchema,
+    agentId: Schema.String,
+    entryIds: Schema.Array(Schema.String),
+  }),
+  Result: ManagerChatReactionGivenSchema,
+  execute: ({ db, agentId, entryIds }) =>
+    db
+      .selectInboxMessages(
+        {
+          messageId: TRANSCRIPT_ENTRY,
+          kind: managerChatReaction.kind,
+          reactorKind: managerChatReaction.reactorKind,
+          reactorUserId: managerChatReaction.reactorUserId,
+          reactorName: user.name,
+        },
+        and(eq(managerChatReaction.agentId, agentId), inArray(TRANSCRIPT_ENTRY, [...entryIds])),
+      )
+      .innerJoin(managerChatReaction, reactionOfMessage())
+      .leftJoin(user, eq(user.id, managerChatReaction.reactorUserId))
+      .orderBy(asc(managerChatReaction.createdAt)),
+});
+
+const MemberReactionSchema = Schema.Struct({
+  messageId: Schema.String,
+  words: Schema.String,
+  emoji: Schema.String,
+  reactorName: Schema.String,
+  createdAt: Schema.Date,
+  total: Schema.Number,
+});
+
+export type MemberReaction = typeof MemberReactionSchema.Type;
+
+const findMemberReactionsSince = SqlSchema.findAll({
+  Request: Schema.Struct({
+    db: ScopedDatabaseSchema,
+    agentId: Schema.String,
+    since: Schema.Date,
+    wordsChars: Schema.Number,
+    limit: Schema.Number,
+  }),
+  Result: MemberReactionSchema,
+  execute: ({ db, agentId, since, wordsChars, limit }) =>
+    db
+      .selectInboxMessages(
+        {
+          messageId: sql<string>`${inboxMessage.id}::text`,
+          words: sql<string>`left(${inboxMessage.text}, ${wordsChars})`,
+          emoji: managerChatReaction.emoji,
+          reactorName: user.name,
+          createdAt: managerChatReaction.createdAt,
+          total: sql<number>`(count(*) over ())::int`,
+        },
+        and(
+          eq(managerChatReaction.agentId, agentId),
+          eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.AGENT),
+          gt(managerChatReaction.createdAt, since),
+        ),
+      )
+      .innerJoin(managerChatReaction, reactionOfMessage())
+      .innerJoin(user, eq(user.id, managerChatReaction.reactorUserId))
+      .orderBy(desc(managerChatReaction.createdAt), asc(user.name))
+      .limit(limit),
+});
+
 function givenQuery(userId: string, messageId: SQL<string>, where: SQL | undefined) {
   return Database.use((db) =>
     db
@@ -282,4 +354,25 @@ export function readManagerChatReactions(
   if (messageIds.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(findReactions({ userId, agentId, messageIds }), byMessageOf);
+}
+
+export function readTranscriptReactions(
+  db: ScopedDatabase,
+  read: { readonly agentId: string; readonly entryIds: readonly string[] },
+): AgentStoreEffect<readonly ManagerChatReactionGiven[]> {
+  if (read.entryIds.length === 0) return Effect.succeed([]);
+
+  return findTranscriptReactions({ db, ...read });
+}
+
+export function readMemberReactionsSince(
+  db: ScopedDatabase,
+  read: {
+    readonly agentId: string;
+    readonly since: Date;
+    readonly wordsChars: number;
+    readonly limit: number;
+  },
+): AgentStoreEffect<readonly MemberReaction[]> {
+  return findMemberReactionsSince({ db, ...read });
 }

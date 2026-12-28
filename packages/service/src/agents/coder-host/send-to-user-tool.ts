@@ -154,7 +154,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   forward: FORWARD_INPUT,
   intent: describeWire(
     managerChatIntentSchema,
-    `What the message is for, as your instructions say; \`${MANAGER_CHAT_INTENT.ASK}\` always with an ask, and never without one.`,
+    `What the message is for, as your instructions say: \`${MANAGER_CHAT_INTENT.QUIET}\` while work is queued, waiting, or under way, \`${MANAGER_CHAT_INTENT.ANSWER}\` or \`${MANAGER_CHAT_INTENT.RESULT}\` only once you have it to give; \`${MANAGER_CHAT_INTENT.ASK}\` always with an ask, and never without one.`,
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
   to: Schema.optionalKey(

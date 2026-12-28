@@ -19,11 +19,11 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { useKeeping } from "../../../keeping.js";
 import { MachineRow } from "../../../machine-row.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -41,7 +41,7 @@ const WORDS = {
 const CODE_TEST_ID = "machine-add-code";
 
 export default function MachineAddScreen() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;

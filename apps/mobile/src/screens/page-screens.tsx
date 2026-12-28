@@ -7,7 +7,6 @@ import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
@@ -19,13 +18,13 @@ import {
   SealedPage,
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { PAGE_NEWEST, usePageHtml } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollowsOf } from "../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -99,7 +98,7 @@ function usePageAddress(
   place: PagePlace | undefined,
   pageId: string,
 ): string | undefined {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const workspace = workspaces.find(({ id }) => id === workspaceId);
 
   if (workspace === undefined || place === undefined) return undefined;
@@ -142,10 +141,13 @@ function useVersionOf(place: PagePlace | undefined, pageId: string, named: numbe
     acts[ACT_KIND.TASKS_PAGES_FOLLOW](at),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: (state) => (follows === undefined ? undefined : heldPagesAt(state, follows)),
-  });
+  const held = useAppState(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        follows === undefined ? undefined : heldPagesAt(state, follows),
+      [follows],
+    ),
+  );
 
   if (named !== undefined) return { version: named, missing: false };
   const pages = held?.rows;
@@ -301,7 +303,7 @@ function TaskPage({
   ...opened
 }: Omit<PageOpened, "place"> & { readonly taskId: string }) {
   const chosen = useTasksWorkspace();
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const workspace = named === undefined ? chosen : workspaceOfSlug(workspaces, named);
   const found = useFoundTask(taskId, named ?? chosen?.id);
 

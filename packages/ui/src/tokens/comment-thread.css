@@ -17,13 +17,10 @@
   --ui-thread-fade-top: 12px;
   --ui-thread-fade-bottom: 10px;
   --ui-thread-control: 28px;
-  --ui-thread-field-block: calc((var(--ui-thread-control) - var(--ui-thread-text-leading)) / 2);
 
   --ui-thread-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-thread-in: 420ms;
   --ui-thread-in-step: 80ms;
-  --ui-thread-press: 160ms;
-  --ui-thread-press-scale: 0.94;
 }
 
 [data-ui-profile] {
@@ -50,6 +47,5 @@
   :root {
     --ui-thread-in: 1ms;
     --ui-thread-in-step: 0ms;
-    --ui-thread-press: 1ms;
   }
 }

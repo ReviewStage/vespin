@@ -30,11 +30,11 @@ import {
   PictureSet,
   type SetPicture,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useShownAgent } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { type InboxThreadHeld, useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
@@ -112,6 +112,7 @@ function ManagerAskContext({
                   key: each.id,
                   source: pictures.refOf(each.id),
                   alt: each.caption ?? each.name ?? "",
+                  caption: each.caption,
                   size:
                     each.width !== undefined && each.height !== undefined
                       ? { width: each.width, height: each.height }
@@ -324,7 +325,7 @@ export function PageAskDock({
   readonly chosen?: string | undefined;
 }) {
   const { groups } = useInboxGroupsRead(workspaceId, INBOX_ATTENTION);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   const matched = useMemo(() => {
     const rows = groups.flatMap((group) => group.items);

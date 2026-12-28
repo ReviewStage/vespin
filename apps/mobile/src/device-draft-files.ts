@@ -1,6 +1,6 @@
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
 import { Directory, File, Paths } from "expo-file-system";
 import {
@@ -8,7 +8,7 @@ import {
   restoreKeptDraft,
   restoreKeptPictures,
 } from "./agents/composer-drafts.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { restoreKeptInboxDraft, restoreKeptInboxFiles } from "./inbox/inbox-answers.js";
 import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
 import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
@@ -181,6 +181,6 @@ function keepDraftsOf(owner: string | undefined, signedIn: boolean): void {
 }
 
 export function useKeptDrafts(signedIn: boolean): void {
-  const accountId = useQuery({ ...appStateQuery, select: selectAccountId }).data;
+  const accountId = useAppState(selectAccountId);
   keepDraftsOf(signedIn ? accountId : undefined, signedIn);
 }

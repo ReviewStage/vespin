@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   anyHarnessReady,
+  CREDENTIAL_WORDS,
   type CredentialProvider,
+  connectableOf,
+  connectionCopy,
+  connectionOrigin,
+  copyRefusalWords,
   credentialMoved,
   credentialRenamed,
   credentialsLine,
@@ -235,6 +240,67 @@ describe("credentialsOf", () => {
     );
     expect(credentialRenamed(provider, credentials, "key", "Work").kind).toBe(
       PROVIDER_KEY_KIND.API_KEY,
+    );
+  });
+});
+
+describe("connections from other workspaces", () => {
+  const shared = {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    addedAt: 0,
+    sources: [
+      { workspaceId: "acme", workspaceName: "Acme" },
+      { workspaceId: "relay", workspaceName: "Relay" },
+    ],
+  } as const;
+
+  const connection = {
+    ...shared,
+    ...endpoint,
+    id: "endpoint",
+    kind: PROVIDER_KEY_KIND.API_KEY,
+  };
+
+  const plan = {
+    ...shared,
+    id: "plan",
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    hint: "…5e1b",
+  };
+
+  it("lists one provider's, each named as it would be once added", () => {
+    const answer = { availableConnections: [connection, plan] };
+
+    expect(
+      connectableOf(answer, PROVIDER_KEY_PROVIDER.ANTHROPIC).map(({ name, detail }) => [
+        name,
+        detail,
+      ]),
+    ).toEqual([
+      ["gateway.example.com", "https://gateway.example.com/v1"],
+      ["Claude plan", undefined],
+    ]);
+    expect(connectableOf(answer, PROVIDER_KEY_PROVIDER.OPENAI)).toEqual([]);
+    expect(connectionOrigin(connection)).toBe("Acme, Relay");
+  });
+
+  it("copies one connection from its first workspace, and says when it did not arrive", () => {
+    const copied = connectionCopy(connection, "stage");
+
+    expect(copied).toEqual({
+      sourceWorkspaceId: "acme",
+      sourceCredentialId: "endpoint",
+      workspaceId: "stage",
+      providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+    });
+    expect(
+      copyRefusalWords(copied, {
+        keys: [],
+        connectedFromSource: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+      }),
+    ).toBeUndefined();
+    expect(copyRefusalWords(copied, { keys: [], connectedFromSource: [] })).toBe(
+      CREDENTIAL_WORDS.COPY_PARTIAL,
     );
   });
 });

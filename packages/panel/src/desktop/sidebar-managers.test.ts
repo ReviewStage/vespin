@@ -728,7 +728,7 @@ test("a phone's Settings opens as a sheet with a close, the account's row, and a
   expect(account?.querySelector(".ui-settings-row-leading")?.childElementCount).toBe(1);
   expect(
     cards.flatMap((card) => [...card.querySelectorAll("h2")].map((title) => title.textContent)),
-  ).toEqual([ACME.name, "Personal", "App"]);
+  ).toEqual([ACME.name, "You", "App"]);
 
   const pages = SETTINGS_PAGE_GROUPS.flatMap((each) => each.pages).map(
     (page): string => SETTINGS_PAGE_TITLE[page],
@@ -852,6 +852,41 @@ test("a phone's Workspace settings opens a member's and an invitation's menu fro
 
   expect(settingsRow(page, "Leave workspace").querySelector("button")?.disabled).toBe(true);
   expect(settingsRow(page, "Delete workspace").querySelector("button")?.disabled).toBe(false);
+});
+
+test("a phone's Account settings signs out and deletes from rows of their own", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.ACCOUNT, 390);
+  const account = await vi.waitFor(() => settingsRow(page, READER.email));
+  expect(account.querySelector("button")).toBeNull();
+  expect(settingsRow(page, "Sign out").dataset.pressedWhole).toBe("true");
+
+  const removal = settingsRow(page, "Delete account");
+  await click(removal.querySelector("button") ?? expect.fail("Delete account takes no press."));
+
+  const question = await vi.waitFor(
+    () => document.querySelector('[role="alertdialog"]') ?? expect.fail("No question."),
+  );
+
+  expect(question.textContent).toContain(`Delete the account ${READER.email}?`);
+});
+
+test("a wide window's Account settings keeps its buttons", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.ACCOUNT, 1280);
+  const account = await vi.waitFor(() => settingsRow(page, READER.email));
+  expect(account.querySelector("button")?.textContent).toBe("Sign out");
+  expect(settingsRow(page, "Delete account").querySelector("button")?.textContent).toBe("Delete");
+});
+
+test("a phone's Preferences settings plays and adds a sound from the sound's own list", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.PREFERENCES, 390);
+  const sound = await vi.waitFor(() => settingsRow(page, "Replies and updates"));
+  expect(sound.dataset.reach).toBe("value");
+  expect(sound.querySelectorAll("button")).toHaveLength(1);
+
+  await click(sound.querySelector("button") ?? expect.fail("No sound picker."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Add a sound…"));
+  const rows = [...document.querySelectorAll('button, [role="option"]')];
+  expect(rows.map((each) => each.textContent)).toContain("Play");
 });
 
 const TASK_PLACE = `/${ACME.slug}/tasks`;

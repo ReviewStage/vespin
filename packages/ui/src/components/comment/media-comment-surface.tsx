@@ -214,8 +214,8 @@ export function isBoxRegion(region: MediaRegionBox): boolean {
   return region.width > 0 || region.height > 0;
 }
 
-export function regionBoxShown(item: MediaCommentRegion, allRegions: boolean): boolean {
-  return isBoxRegion(item.region) && (allRegions || item.open || item.pointed);
+export function regionBoxShown(item: MediaCommentRegion): boolean {
+  return isBoxRegion(item.region) && (item.open || item.pointed);
 }
 
 function sameRect(a: PixelRect | undefined, b: PixelRect | undefined): boolean {
@@ -235,7 +235,6 @@ export function MediaCommentSurface({
   picking,
   pending,
   regions,
-  allRegions = false,
   onBeforePick,
   onPick,
   onRegionPress,
@@ -246,7 +245,6 @@ export function MediaCommentSurface({
   picking: boolean;
   pending?: MediaRegionBox | undefined;
   regions: readonly MediaCommentRegion[];
-  allRegions?: boolean | undefined;
   onBeforePick?: (() => void) | undefined;
   onPick: (region: MediaRegionBox) => void;
   onRegionPress: (id: string) => void;
@@ -402,7 +400,7 @@ export function MediaCommentSurface({
 
             return (
               <Fragment key={item.id}>
-                {regionBoxShown(item, allRegions) ? (
+                {regionBoxShown(item) ? (
                   <div
                     className="ui-media-comment-box"
                     style={regionStyle(item.region)}

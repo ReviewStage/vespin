@@ -8,9 +8,9 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { appState } from "./host/use-app-state.js";
 import { APP_BUILD } from "./installed-build.js";
 import { sinceLaunch } from "./launch-phases.js";
 import { launchBeganAway } from "./launch-state.js";
@@ -73,7 +73,7 @@ export function useLaunchLoadCount(): void {
       hold(longTaskWatch.takeRecords());
       counted = true;
       longTaskWatch.disconnect();
-      const cold = client.getQueryData(appStateQuery.queryKey)?.tasks.coldReads;
+      const cold = appState.now()?.tasks.coldReads;
 
       const load = {
         long_tasks: productLoadCount(held.count),

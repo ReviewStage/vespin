@@ -19,8 +19,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { allowedAppsQuery, appIconAddress } from "../../../allowed-apps.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { useMenuPictures } from "../../../menu-photos.js";
 import { useAskedAppIcon } from "../../../tasks/chip-marks.js";
 import { useWrite } from "../../../use-write.js";
@@ -33,7 +33,7 @@ const NO_APPS: readonly string[] = [];
 
 export default function MachineAppsScreen() {
   const { machine: machineId = "" } = useLocalSearchParams<{ machine: string }>();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;

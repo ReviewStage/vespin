@@ -196,6 +196,7 @@ import {
   type MachinePlace,
   type MachineRunning,
   PHONE_COPY,
+  type RecordedRunner,
   type RepositorySetup,
   RUNNER_ABSENCE,
   RUNNER_RECORD,
@@ -782,23 +783,28 @@ function runnerInSession(
   session: string,
   sandbox: AgentSandbox,
   record: AgentRunnerRecord | undefined,
-): Pick<FoundPlace, "runner" | "runnerAbsence"> {
+  keepsRunner: boolean,
+): Pick<FoundPlace, "runner" | "runnerAbsence" | "frozen"> {
   if (record === undefined || record.sandboxSessionId === null || record.commandId === null) {
     return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.UNRECORDED };
   }
 
+  const recorded: RecordedRunner = {
+    handle: {
+      ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
+      command: record.commandId,
+    },
+    mark: markOf(record),
+  };
+
   const runnerAbsence = absenceIn(sandbox.state, record.sandboxSessionId);
 
-  if (runnerAbsence !== undefined) return { runner: undefined, runnerAbsence };
+  if (runnerAbsence === undefined) return { runner: recorded };
 
   return {
-    runner: {
-      handle: {
-        ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
-        command: record.commandId,
-      },
-      mark: markOf(record),
-    },
+    runner: undefined,
+    runnerAbsence,
+    frozen: keepsRunner && isAwaitingResume(sandbox.state) ? recorded : undefined,
   };
 }
 
@@ -832,9 +838,7 @@ function foundOf(
     running,
     ended: hasEnded(sandbox.state),
     pauseKeepsRunner: keepsRunner,
-    frozen:
-      keepsRunner && isAwaitingResume(sandbox.state) && own !== undefined && own.commandId !== null,
-    ...runnerInSession(session, sandbox, own),
+    ...runnerInSession(session, sandbox, own, keepsRunner),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
     kept: kept as KeptPlace & MachineKept,

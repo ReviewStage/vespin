@@ -1254,8 +1254,8 @@ it.layer(getTestDB())("the messages read", (it) => {
           agentId: coder,
           messageId: asked.id,
           by: MANAGER_CHAT_AUTHOR.PERSON,
-          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
-          emoji: "👍",
+          kind: "thumbsup::skin-tone-4",
+          emoji: "👍🏽",
           reacted: true,
           now: new Date("2026-11-24T12:01:00Z"),
         });
@@ -1270,9 +1270,10 @@ it.layer(getTestDB())("the messages read", (it) => {
         const moved = yield* askMovedMessages(dana, query, past);
         const [marked] = messageRowsOf(moved.messages);
         assert.deepEqual(
-          [marked?.id, marked?.reactionKinds, marked?.reactionsReacted, marked?.pinnedById],
-          [asked.id, [MANAGER_CHAT_REACTION.THUMBS_UP], [true], dana],
+          [marked?.id, marked?.reactionKinds, marked?.reactionEmoji, marked?.reactionsReacted],
+          [asked.id, ["thumbsup::skin-tone-4"], ["👍🏽"], [true]],
         );
+        assert.equal(marked?.pinnedById, dana);
       }),
   );
 

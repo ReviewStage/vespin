@@ -316,7 +316,7 @@ const stoppedHolding = (
 
           if (!(yield* turnCameToWork(agentId))) return true;
 
-          yield* foundAwake(machine, userId, sessionId, Effect.void);
+          yield* foundAwake(machine, userId, sessionId);
 
           return false;
         }

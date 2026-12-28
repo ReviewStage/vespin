@@ -432,13 +432,14 @@ export {
 
 export {
   fixtureCapSet,
+  fixtureConnectionsCopied,
   fixtureProviderAccounts,
   fixtureResetPlan,
   fixtureResetSpent,
   fixtureUsageHeard,
 } from "./fixture-usage-limit-agent.js";
 
-export { renamedOver, reorderedOver } from "./settings-writes.js";
+export { renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;
@@ -787,6 +788,19 @@ const RECORDED_SCREENSHOT_ADDRESS = inboxAttachmentAddress(
   FIXTURE_WORKSPACE_SLUG,
 );
 
+const INVITE_STEP_PICTURES = [
+  "Open the members page",
+  "Press Invite",
+  "Type an address",
+  "Pick a role",
+  "Send the invite",
+  "Accept it",
+].map((step, index) => {
+  const address = index % 2 === 0 ? RECORDED_PICTURE_ADDRESS : RECORDED_SCREENSHOT_ADDRESS;
+
+  return `![${step}](${address} "Step ${index + 1} of the invite flow")`;
+});
+
 const SWEEP_ASKS = [
   "Stop unattended Terminals after 5m or 1h?",
   "Keep the legacy invite table for a release?",
@@ -1038,6 +1052,11 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           },
         ],
       },
+      agentSaid(
+        130,
+        24 * MINUTE + 30 * 1_000,
+        ["Each step of the flow, in order:", "", ...INVITE_STEP_PICTURES].join("\n"),
+      ),
       {
         ...agentSaid(115, 24 * MINUTE, "And the whole flow, sent to accepted:"),
         files: [

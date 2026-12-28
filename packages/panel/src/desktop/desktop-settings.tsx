@@ -1,7 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { integrationNamed } from "@repo/features/integration-search";
-import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER_LIST, INTEGRATION_PURPOSE } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
@@ -26,6 +26,8 @@ import {
   LAYOUT_ELEMENT,
   NAV_CURRENT,
   NavItem,
+  PROVIDER_MARK_SIZE,
+  ProviderMark,
   ResizeEdge,
   ScrollArea,
   SettingsPage,
@@ -265,6 +267,11 @@ export function DesktopSettings({
 
   const { sub, onSubChange } = settings;
 
+  const app =
+    settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+      ? INTEGRATION_PROVIDER_LIST.find((each) => each === sub)
+      : undefined;
+
   const named =
     sub === undefined && settings.view === SETTINGS_VIEW.WORKSPACE && listed !== undefined;
 
@@ -438,11 +445,18 @@ export function DesktopSettings({
           key={sub ?? settings.view}
           subject={sub ?? settings.view}
           title={title}
+          mark={
+            app === undefined ? undefined : (
+              <ProviderMark provider={app} size={PROVIDER_MARK_SIZE.TILE} />
+            )
+          }
           titleReplayMasked={masked}
           description={
-            sub === undefined && settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
-              ? "Apps your agents can use."
-              : undefined
+            app !== undefined
+              ? INTEGRATION_PURPOSE[app]
+              : sub === undefined && settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+                ? "Apps your agents can use."
+                : undefined
           }
           lead={
             sub !== undefined && onSubChange !== undefined ? (
@@ -453,7 +467,7 @@ export function DesktopSettings({
           }
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
         >
-          <SettingsRowsLookProvider value={settingsRowsLook(room, settings.view)}>
+          <SettingsRowsLookProvider value={settingsRowsLook(room)}>
             <SettingsPanel
               {...settings}
               integrationsFilter={{

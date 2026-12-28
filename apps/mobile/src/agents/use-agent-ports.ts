@@ -16,8 +16,8 @@ import { BUZZ, buzz } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 
@@ -36,7 +36,7 @@ export function useAgentSharedPort(agentId: string): SharedPort | undefined {
   const acts = useHostActs();
   const hasPorts = useAgentHasPorts(agentId);
 
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const { data: linked } = useQuery({
     queryKey: [QUERY_ROOT.SHARED, accountId, agentId],
@@ -88,7 +88,7 @@ export function useAgentPorts(agentId: string): AgentPorts {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const newest = useRef(0);
 
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const sharedKey = [QUERY_ROOT.SHARED, accountId, agentId];
 

@@ -5,12 +5,18 @@ import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, openChiefOfStaff, startTask } from "@repo/database/testing";
 import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
-import { DESCRIPTION_ACTOR, DESCRIPTION_HISTORY_BOUNDS } from "@repo/features/task-wire";
+import {
+  DESCRIPTION_ACTOR,
+  DESCRIPTION_HISTORY_BOUNDS,
+  UNKNOWN_AGENT_LABEL,
+} from "@repo/features/task-wire";
+import { eq } from "drizzle-orm";
 import { Duration, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -127,5 +133,35 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
         assert.deepEqual(yield* held(stranger), { revisions: [] });
         assert.deepEqual(yield* held(stranger, paged.earlier), { revisions: [] });
       }),
+  );
+
+  it.effect("names a revision's agent only to a member who can open that agent", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const teammate = yield* openUser;
+      const task = yield* startTask(owner, { name: "Teammate invitations" });
+      yield* joinWorkspace(task.workspaceId, teammate);
+      const { id: agentId } = yield* openChiefOfStaff(owner, task.workspaceId);
+      yield* Database.use((db) =>
+        db.update(agentTable).set({ title: "Runway plan" }).where(eq(agentTable.id, agentId)),
+      );
+      yield* saveNotes({ userId: owner, taskId: task.id }, [added("Context", "Links expire.")], {
+        actor: DESCRIPTION_ACTOR.AGENT,
+        agentId,
+      });
+
+      const labelsOf = (userId: string) =>
+        Effect.gen(function* () {
+          const held = yield* taskHistoryServed.read({ userId, input: { id: task.id } });
+          assert.deepEqual(yield* liveHistoryOf(userId, task.id), held);
+
+          return held.revisions.flatMap(({ lastEdit: { label } }) =>
+            label === undefined ? [] : [label],
+          );
+        });
+
+      assert.deepEqual(yield* labelsOf(owner), ["Runway plan"]);
+      assert.deepEqual(yield* labelsOf(teammate), [UNKNOWN_AGENT_LABEL]);
+    }),
   );
 });
