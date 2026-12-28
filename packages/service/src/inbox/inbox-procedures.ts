@@ -511,6 +511,40 @@ const answeredInWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Option.some(txid === undefined ? { item } : { item, txid });
 });
 
+function holdsWordsAlone(sent: {
+  readonly answers: InboxAnswers;
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+}): boolean {
+  const { reply, choices = [], steps = [], values = [] } = sent.answers;
+
+  return (
+    (reply === INBOX_REPLY.ANSWERED || reply === INBOX_REPLY.NOT_DONE) &&
+    choices.length + steps.length + values.length === 0 &&
+    (sent.text.trim() !== "" || sent.attachments.length > 0)
+  );
+}
+
+const wordsPastTheirAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  itemId: string,
+  sent: {
+    readonly answers: InboxAnswers;
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+  },
+) {
+  if (!holdsWordsAlone(sent)) return false;
+  const replayed = yield* hostedStoreOrUnavailable(readKeyedAnswers(itemId, sent.clientKey));
+
+  if (Option.isSome(replayed)) return false;
+  const open = yield* hostedStoreOrUnavailable(readOpenAsk(db, itemId));
+  const named = yield* hostedStoreOrUnavailable(askOfAlias(sent.answers.ask));
+
+  return Option.isNone(open) || open.value.id !== named;
+});
+
 const quotesOfThreadMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
@@ -561,7 +595,12 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* idHeldByNoOther(db.userId, itemId, id);
   }
 
-  if (answers !== undefined) {
+  const pastAsk =
+    answers !== undefined &&
+    asked.inSlack !== true &&
+    (yield* wordsPastTheirAsk(db, itemId, { answers, text, clientKey, attachments }));
+
+  if (answers !== undefined && !pastAsk) {
     return yield* answeredByReply(writer, db, itemId, {
       text,
       clientKey,
@@ -573,7 +612,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const inWords =
-    asked.answersNothing === true || revision !== undefined
+    pastAsk || asked.answersNothing === true || revision !== undefined
       ? Option.none()
       : yield* answeredInWords(writer, db, itemId, { text, clientKey, attachments, id });
 
