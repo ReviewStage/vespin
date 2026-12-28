@@ -36,10 +36,12 @@ import {
   type QueuedMessage,
   queueReordered,
 } from "@repo/features/agent-queue-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_CALL_FAILURE,
   type AgentTranscriptOlderAnswer,
   type AgentTranscriptOlderParams,
+  type ChatCreatingCallAnswerView,
   INBOX_SCOPE_KIND,
   type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
@@ -75,6 +77,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { markedPictures, wordsWithPictures } from "@repo/features/chat-picture-places";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
@@ -159,6 +162,7 @@ import {
   chatEditPressed,
   isChatPinned,
   MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
   MANAGER_CHAT_REACTION,
   type ManagerChatEditPress,
   type ManagerChatLiveMessage,
@@ -278,8 +282,8 @@ import {
   type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { TURN_STATUS } from "@repo/wire";
-import { Array as Arr, Option, Schema } from "effect";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -358,6 +362,7 @@ import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
   fixtureNoticesTranscript,
+  ran,
 } from "./fixture-notices-agent.js";
 import {
   FIXTURE_ORCHESTRATOR_AGENT_ID,
@@ -465,6 +470,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_MANAGER_LIMIT,
+  RUN_PROFILE.INBOX_MANAGER_WORKING,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
@@ -1964,6 +1970,21 @@ const MANAGER: AgentSummary = {
   saidAt: MANAGER_STARTED + 4 * MINUTE,
 };
 
+const WORKING_MANAGER_TURN_ID = "fixture-manager-working";
+
+const WORKING_MANAGER_STARTED = LANDED - 2 * MINUTE;
+
+const WORKING_MANAGER: AgentSummary = {
+  ...MANAGER,
+  status: AGENT_STATUS.RUNNING,
+  turnId: WORKING_MANAGER_TURN_ID,
+  turn: {
+    id: WORKING_MANAGER_TURN_ID,
+    queuedAt: WORKING_MANAGER_STARTED,
+    status: TURN_STATUS.RUNNING,
+  },
+};
+
 const PLACED_MANAGERS: readonly AgentSummary[] = [
   {
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
@@ -3104,10 +3125,11 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   });
 
   const manager = {
-    ...MANAGER,
+    ...(profile === RUN_PROFILE.INBOX_MANAGER_WORKING
+      ? WORKING_MANAGER
+      : { ...MANAGER, settledAt: MANAGER.createdAt }),
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: MANAGER_REPOSITORIES[0],
-    settledAt: MANAGER.createdAt,
   };
 
   const chiefOfStaff = {
@@ -3739,6 +3761,29 @@ const ENDED_TRANSCRIPTS = new Map(
 
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, DEAN, "Release manager");
 
+const WORKING_MANAGER_TRANSCRIPT: AppTranscript = {
+  ...MANAGER_TRANSCRIPT,
+  messages: [
+    ...MANAGER_TRANSCRIPT.messages,
+    {
+      id: WORKING_MANAGER_TURN_ID,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        ran("fixture-manager-working-run", "gh pr checks 128", "build  pass\ntest  pending"),
+      ],
+      startedAt: WORKING_MANAGER_STARTED,
+    },
+  ],
+  cursor: `${String(MANAGER_TRANSCRIPT.messages.length + 1)}:0`,
+  word: {
+    status: AGENT_STATUS.RUNNING,
+    runStartedAt: WORKING_MANAGER_STARTED,
+    title: "Release manager",
+    caughtUp: true,
+  },
+};
+
 const RELEASE_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map(
   RELEASE_WORK.map(({ work, agentId, agoMs }) => {
     const pullRequest = SWEEP_PULL_REQUESTS.find((each) => each.agentId === agentId)?.pullRequest;
@@ -4215,6 +4260,73 @@ function fixtureSentTurn(messageId: string): SentTurnAnswer {
   };
 }
 
+function fixtureAsk(message: InboxMessage | undefined) {
+  return message?.ask === undefined ? undefined : { ask: Struct.omit(message.ask, ["status"]) };
+}
+
+function fixtureChatSend(
+  text: string,
+  thread: string | null | undefined,
+  asked: InboxItem | undefined,
+): ChatCreatingCallAnswerView {
+  const ask = fixtureAsk(asked?.thread?.find((message) => message.ask !== undefined));
+
+  return {
+    call: {
+      tool: AGENT_TOOL.SEND_TO_USER,
+      input: {
+        text,
+        thread: thread ?? "new",
+        intent: ask === undefined ? MANAGER_CHAT_INTENT.ANSWER : MANAGER_CHAT_INTENT.ASK,
+        to: mentionMarkdownLink(
+          DEAN.name,
+          linkOf({ kind: LINK_DESTINATION.PERSON, userId: DEAN.userId }, FIXTURE_WORKSPACE_SLUG),
+        ),
+        ...(ask === undefined ? undefined : { title: asked?.title ?? "", ...ask }),
+        fromMessage: MANAGER_ASKED.INVITES,
+      },
+    },
+  };
+}
+
+function fixtureCreatingCall(agentId: string, messageId: string): ChatCreatingCallAnswerView {
+  const items = [...INBOXES.values(), ...Object.values(AGENT_INBOXES)].flat();
+  const said = MANAGER_CHAT.messages.find((each) => each.id === messageId);
+
+  if (said?.authorKind === MANAGER_CHAT_AUTHOR.AGENT) {
+    return fixtureChatSend(
+      wordsWithPictures(said.text, markedPictures(said.attachments)).markdown,
+      said.threadRoot,
+      items.find((item) => item.key === messageId),
+    );
+  }
+
+  const item = items.find(
+    (each) => each.agentId === agentId && each.thread?.some(({ id }) => id === messageId),
+  );
+
+  const message = item?.thread?.find(({ id }) => id === messageId);
+
+  if (item === undefined || message?.author !== INBOX_MESSAGE_AUTHOR.AGENT) {
+    return { uncalled: true };
+  }
+
+  if (item.chatThread !== undefined) {
+    return fixtureChatSend(
+      message.text,
+      item.chatThread === item.key ? undefined : item.chatThread,
+      item,
+    );
+  }
+
+  return {
+    call: {
+      tool: AGENT_TOOL.POST_THREAD,
+      input: { key: item.key, title: item.title, body: message.text, ...fixtureAsk(message) },
+    },
+  };
+}
+
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
 
@@ -4603,7 +4715,7 @@ function stagedTranscripts(
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
-        rows: LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+        rows: releaseManagerTranscript(profile),
       },
     },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
@@ -5219,6 +5331,12 @@ function releaseManagerChat(profile: string): AppManagerChat {
     default:
       return reactedManagerChat();
   }
+}
+
+function releaseManagerTranscript(profile: string): AppTranscript {
+  if (profile === RUN_PROFILE.INBOX_MANAGER_WORKING) return WORKING_MANAGER_TRANSCRIPT;
+
+  return LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT;
 }
 
 function releaseManagerThreads(profile: string): ManagerThreadsPageView {
@@ -7371,7 +7489,10 @@ const ANSWERS: StagedAnswers = {
         ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
         : [],
   }),
-  [ACT_KIND.AGENTS_CHAT_SENT]: ({ messageId }) => fixtureSentTurn(messageId),
+  [ACT_KIND.AGENTS_CHAT_SENT]: ({ agentId, messageId, author }) =>
+    author === MANAGER_CHAT_AUTHOR.AGENT
+      ? fixtureCreatingCall(agentId, messageId)
+      : fixtureSentTurn(messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

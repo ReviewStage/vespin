@@ -46,7 +46,7 @@ import {
   closedOpenPullRequest,
   plainReference,
 } from "./pull-request-closing.js";
-import { pullRequestFooter, withFooter } from "./pull-request-footer.js";
+import { footerNamesAgent, pullRequestFooter, withFooter } from "./pull-request-footer.js";
 
 const PULL_REQUEST_BOUNDS = {
   MAX_TITLE_CHARS: 256,
@@ -168,6 +168,7 @@ export type PullRequestToolResult =
       readonly mention: string;
       readonly openedAs: OpenedAs;
       readonly next: string;
+      readonly alreadyOpen?: true;
       readonly note?: string;
     }
   | { readonly status: typeof ACTION_RESULT_STATUS.REJECTED; readonly reason: string };
@@ -189,7 +190,22 @@ const readInput = readEither(openPullRequestInputSchema, { excess: EXCESS_KEYS.D
 
 const OpenedSchema = Schema.Struct({ number: Schema.Int, html_url: Schema.String });
 
+const OpenOfHeadSchema = Schema.Array(
+  Schema.Struct({
+    number: Schema.Int,
+    html_url: Schema.String,
+    title: Schema.String,
+    body: Schema.NullOr(Schema.String),
+    head: Schema.Struct({ ref: Schema.String }),
+  }),
+);
+
 const UNPROCESSABLE = 422;
+
+const ALREADY_EXISTS = /a pull request already exists/iu;
+
+const ALREADY_OPEN_NOTE =
+  "You had already opened this pull request, so this call changed nothing on it: its title, description, and draft state stand as they were.";
 
 const ATTEMPT = {
   OPENED: "opened",
@@ -198,7 +214,13 @@ const ATTEMPT = {
 } as const;
 
 type Attempt =
-  | { readonly kind: typeof ATTEMPT.OPENED; readonly url: string; readonly number: number }
+  | {
+      readonly kind: typeof ATTEMPT.OPENED;
+      readonly url: string;
+      readonly number: number;
+      readonly title: string;
+      readonly alreadyOpen?: true;
+    }
   | { readonly kind: typeof ATTEMPT.TOKEN_REFUSED; readonly reason: FallbackReason }
   | { readonly kind: typeof ATTEMPT.REFUSED; readonly reason: string };
 
@@ -215,11 +237,55 @@ function refusalWords(words: string): string {
   return `Not opened: GitHub said: ${words.slice(0, PULL_REQUEST_BOUNDS.MAX_REFUSAL_CHARS)}`;
 }
 
+const openedBefore = /* @__PURE__ */ Effect.fn("web/openedPullRequestBefore")(function* (
+  bearer: GitHubBearer,
+  fullName: string,
+  { head, base }: PullRequestAsked,
+  agentId: string,
+  refused: { readonly reason: string; readonly alreadyOpen?: true },
+): Effect.fn.Return<Attempt> {
+  const parts = repositoryParts(fullName);
+
+  const listing = bearer.client.request("GET /repos/{owner}/{repo}/pulls", {
+    ...parts,
+    head: `${parts.owner}:${head}`,
+    base,
+    state: "open",
+  });
+
+  const listed = yield* githubRead(listing, OpenOfHeadSchema).pipe(
+    Effect.tapError((failure) =>
+      Effect.logWarning(`A branch's open pull request was not looked up: ${failure._tag}`),
+    ),
+    Effect.orElseSucceed(() => []),
+  );
+
+  const own = listed.find(
+    (each) => each.head.ref === head && footerNamesAgent(each.body ?? "", agentId),
+  );
+
+  if (own === undefined) return { kind: ATTEMPT.REFUSED, reason: refused.reason };
+
+  return {
+    kind: ATTEMPT.OPENED,
+    url: own.html_url,
+    number: own.number,
+    title: own.title,
+    ...(refused.alreadyOpen && { alreadyOpen: true }),
+  };
+});
+
 const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function* (
   bearer: GitHubBearer,
   fullName: string,
   pullRequest: PullRequestAsked,
+  agentId: string,
 ): Effect.fn.Return<Attempt> {
+  const lookUp = (refused: { readonly reason: string; readonly alreadyOpen?: true }) =>
+    openedBefore(bearer, fullName, pullRequest, agentId, refused);
+
+  const unanswered = () => lookUp({ reason: PULL_REQUEST_REFUSAL.UNAVAILABLE });
+
   const opened = bearer.client.request("POST /repos/{owner}/{repo}/pulls", {
     ...repositoryParts(fullName),
     ...pullRequest,
@@ -227,7 +293,12 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
 
   return yield* githubRead(opened, OpenedSchema).pipe(
     Effect.map(
-      (answer): Attempt => ({ kind: ATTEMPT.OPENED, url: answer.html_url, number: answer.number }),
+      (answer): Attempt => ({
+        kind: ATTEMPT.OPENED,
+        url: answer.html_url,
+        number: answer.number,
+        title: pullRequest.title,
+      }),
     ),
     Effect.catchTags({
       GitHubUnauthorized: () =>
@@ -241,18 +312,23 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
           kind: ATTEMPT.REFUSED,
           reason: PULL_REQUEST_REFUSAL.RATE_LIMITED,
         }),
-      GitHubRejected: (rejected) =>
-        Effect.succeed<Attempt>({
-          kind: ATTEMPT.REFUSED,
-          reason:
-            rejected.status === UNPROCESSABLE
-              ? refusalWords(rejected.message)
-              : PULL_REQUEST_REFUSAL.UNAVAILABLE,
-        }),
+      GitHubRejected: (rejected) => {
+        if (rejected.status !== UNPROCESSABLE) {
+          return Effect.succeed<Attempt>({
+            kind: ATTEMPT.REFUSED,
+            reason: PULL_REQUEST_REFUSAL.UNAVAILABLE,
+          });
+        }
+
+        const reason = refusalWords(rejected.message);
+
+        return ALREADY_EXISTS.test(rejected.message)
+          ? lookUp({ reason, alreadyOpen: true })
+          : Effect.succeed<Attempt>({ kind: ATTEMPT.REFUSED, reason });
+      },
+      GitHubUnavailable: unanswered,
+      GitHubUnreadable: unanswered,
     }),
-    Effect.orElseSucceed(
-      (): Attempt => ({ kind: ATTEMPT.REFUSED, reason: PULL_REQUEST_REFUSAL.UNAVAILABLE }),
-    ),
   );
 });
 
@@ -280,7 +356,7 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
   if (Option.isNone(requesters)) return undefined;
 
   return yield* app.userToken(requesters.value.author).pipe(
-    Effect.flatMap((bearer) => attempt(bearer, fullName, pullRequest)),
+    Effect.flatMap((bearer) => attempt(bearer, fullName, pullRequest, agent.id)),
     Effect.catchTag("GitHubSignInRequired", () =>
       Effect.succeed<Attempt>({
         kind: ATTEMPT.TOKEN_REFUSED,
@@ -308,22 +384,19 @@ function pullRequestOf(input: OpenPullRequestInput, footer: string | undefined):
   };
 }
 
-function answerOf(
-  ended: Settled,
-  title: string,
-  openedAs: OpenedAs,
-  note?: string,
-): PullRequestToolResult {
+function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullRequestToolResult {
   if (ended.kind === ATTEMPT.REFUSED) return pullRequestRejected(ended.reason);
+  const notes = [note, ended.alreadyOpen && ALREADY_OPEN_NOTE].filter((each) => each !== undefined);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     url: ended.url,
     number: ended.number,
-    mention: mentionMarkdownLink(`#${ended.number} ${title}`, ended.url),
+    mention: mentionMarkdownLink(`#${ended.number} ${ended.title}`, ended.url),
     openedAs,
     next: OPENED_NEXT,
-    ...(note === undefined ? undefined : { note }),
+    ...(ended.alreadyOpen && { alreadyOpen: true }),
+    ...(notes.length === 0 ? undefined : { note: notes.join(" ") }),
   };
 }
 
@@ -354,27 +427,27 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
   const pullRequest = pullRequestOf(input, yield* pullRequestFooter(target.userId, agent));
 
   if (access.kind === GITHUB_ACCESS.TOKEN) {
-    const asMember = yield* attempt(bearer, fullName, pullRequest);
+    const asMember = yield* attempt(bearer, fullName, pullRequest, agent.id);
 
     return asMember.kind === ATTEMPT.TOKEN_REFUSED
       ? pullRequestRejected(PULL_REQUEST_REFUSAL.TOKEN_REFUSED)
-      : answerOf(asMember, input.title, OPENED_AS.DEVELOPER);
+      : answerOf(asMember, OPENED_AS.DEVELOPER);
   }
 
   const asDeveloper = yield* attemptAsDeveloper(target, agent, { fullName, own }, pullRequest);
 
   if (asDeveloper !== undefined && asDeveloper.kind !== ATTEMPT.TOKEN_REFUSED) {
-    return answerOf(asDeveloper, input.title, OPENED_AS.DEVELOPER);
+    return answerOf(asDeveloper, OPENED_AS.DEVELOPER);
   }
 
-  const asApp = yield* attempt(bearer, fullName, pullRequest);
+  const asApp = yield* attempt(bearer, fullName, pullRequest, agent.id);
 
   if (asApp.kind === ATTEMPT.TOKEN_REFUSED) {
     return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
   }
 
   if (asDeveloper === undefined || asApp.kind === ATTEMPT.REFUSED) {
-    return answerOf(asApp, input.title, OPENED_AS.APP);
+    return answerOf(asApp, OPENED_AS.APP);
   }
 
   if (own) {
@@ -387,7 +460,7 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
     );
   }
 
-  return answerOf(asApp, input.title, OPENED_AS.APP, FALLBACK_NOTE[asDeveloper.reason]);
+  return answerOf(asApp, OPENED_AS.APP, FALLBACK_NOTE[asDeveloper.reason]);
 });
 
 const recordOpened = (
@@ -440,6 +513,8 @@ export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(
 
   if (result.status === ACTION_RESULT_STATUS.ACCEPTED) {
     yield* recordOpened(target, agent, read.success.head, reach);
+
+    if (result.alreadyOpen) return result;
     yield* recordServerEvent(
       SERVER_EVENT.PULL_REQUEST_CREATE,
       { userId: target.userId, workspaceId: agent.organizationId },

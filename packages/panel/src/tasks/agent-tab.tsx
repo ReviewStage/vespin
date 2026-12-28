@@ -1249,7 +1249,7 @@ function AgentPartView({
     case AGENT_PART.TEXT:
       return (
         <div {...{ [REPLY_SCOPE]: "" }}>
-          <TranscriptWords text={part.text} streaming={moving} />
+          <TranscriptWords text={part.text} streaming={moving} citations />
         </div>
       );
     case AGENT_PART.REASONING:

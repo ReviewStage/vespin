@@ -12,6 +12,8 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Effect, Option } from "effect";
+import { DISCORD_TOOL_REFUSAL } from "../../discord/discord-agent-tools.js";
+import { DiscordServer, discordGuildFor } from "../../discord/discord-server.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
@@ -27,6 +29,7 @@ export const TOOL_GATE = {
   CHIEF_OF_STAFF: "chief-of-staff",
   UNMANAGED: "unmanaged",
   SLACK: "slack",
+  DISCORD: "discord",
   SETUP_MANAGER: "setup-manager",
   PREVIEW_LINKS: "preview-links",
   PRIVATE_MANAGER: "private-manager",
@@ -47,6 +50,7 @@ export function postsThreads(standing: AgentStanding): boolean {
 interface GateFacts {
   readonly startedByManager: boolean;
   readonly slackBotHeld: boolean;
+  readonly discordServer: boolean;
   readonly managesWorkspace: boolean;
   readonly previewLinks: boolean;
 }
@@ -86,6 +90,10 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   [TOOL_GATE.SLACK]: {
     opens: (_agent, { slackBotHeld }) => slackBotHeld,
     refusal: SLACK_REACH_REFUSAL.NOT_CONNECTED,
+  },
+  [TOOL_GATE.DISCORD]: {
+    opens: (_agent, { discordServer }) => discordServer,
+    refusal: DISCORD_TOOL_REFUSAL.NOT_AVAILABLE,
   },
   [TOOL_GATE.SETUP_MANAGER]: {
     opens: (_agent, { managesWorkspace }) => managesWorkspace,
@@ -134,13 +142,28 @@ function ownerManagesWorkspace(agent: Agent): Effect.Effect<boolean, never, Data
   );
 }
 
+function opensDiscord(agent: Agent, asked: readonly ToolGate[]): Effect.Effect<boolean> {
+  if (!asked.includes(TOOL_GATE.DISCORD)) return Effect.succeed(false);
+
+  return Effect.flatMap(
+    Effect.serviceOption(DiscordServer),
+    Option.match({
+      onNone: () => Effect.succeed(false),
+      onSome: (server) => Effect.map(discordGuildFor(server, agent), Option.isSome),
+    }),
+  );
+}
+
 export interface AgentStanding {
   readonly agent: Option.Option<Agent>;
   readonly open: ReadonlySet<ToolGate>;
 }
 
+export const LISTED_GATES = Object.values(TOOL_GATE);
+
 export function standingOfAgent(
   agent: Option.Option<Agent>,
+  asked: readonly ToolGate[] = [],
 ): Effect.Effect<AgentStanding, never, DatabaseServices> {
   if (Option.isNone(agent)) {
     return Effect.succeed({ agent, open: new Set() });
@@ -153,16 +176,18 @@ export function standingOfAgent(
         workspaceSlackBotHeld(agent.value),
         ownerManagesWorkspace(agent.value),
         Effect.serviceOption(PageLinks),
+        opensDiscord(agent.value, asked),
       ],
       { concurrency: "unbounded" },
     ),
-    ([managed, slack, manages, links]) => ({
+    ([managed, slack, manages, links, discord]) => ({
       agent,
       open: new Set(
         Object.values(TOOL_GATE).filter((gate) =>
           GATES[gate].opens(agent.value, {
             startedByManager: managed,
             slackBotHeld: slack,
+            discordServer: discord,
             managesWorkspace: manages,
             previewLinks: Option.exists(links, ({ sandbox }) => sandbox !== undefined),
           }),
@@ -172,8 +197,13 @@ export function standingOfAgent(
   );
 }
 
-export function standingOf(admitted: AdmittedConversation): AgentStoreEffect<AgentStanding> {
+export function standingOf(
+  admitted: AdmittedConversation,
+  asked?: readonly ToolGate[],
+): AgentStoreEffect<AgentStanding> {
   const { userId, conversationId } = admitted.target;
 
-  return Effect.flatMap(readAgentOfConversation(userId, conversationId), standingOfAgent);
+  return Effect.flatMap(readAgentOfConversation(userId, conversationId), (agent) =>
+    standingOfAgent(agent, asked),
+  );
 }

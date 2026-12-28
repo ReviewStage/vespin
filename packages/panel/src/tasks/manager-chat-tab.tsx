@@ -253,6 +253,7 @@ import {
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 
 const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
 
@@ -1360,14 +1361,18 @@ function useManagerChatBox({
     ],
   );
 
+  const wholeParts = useWholePartDoor(agent.id);
+
   const workOf = (line: ManagerChatLine): ReactNode | null =>
     line.work === undefined ? null : (
-      <TurnWorkRows
-        parts={view.work.get(line.work) ?? []}
-        moving={false}
-        delegation={delegation}
-        reactions={transcript.reactions}
-      />
+      <WholePartsProvider value={wholeParts}>
+        <TurnWorkRows
+          parts={view.work.get(line.work) ?? []}
+          moving={false}
+          delegation={delegation}
+          reactions={transcript.reactions}
+        />
+      </WholePartsProvider>
     );
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
@@ -1465,6 +1470,73 @@ function useManagerChatBox({
   };
 }
 
+function useManagerTurnLine(
+  agent: AgentSummary,
+  {
+    standing,
+    name,
+    view,
+    delegation,
+    transcript,
+    approvals,
+    starter,
+  }: Pick<
+    ReturnType<typeof useManagerChatBox>,
+    "standing" | "name" | "view" | "delegation" | "transcript" | "approvals" | "starter"
+  >,
+): ReactNode | undefined {
+  const toggle = useLiveWorkToggle(
+    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
+  );
+
+  const wholeParts = useWholePartDoor(agent.id);
+  const bootLine = bootLineOf(transcript.boot, undefined);
+
+  if (bootLine !== undefined) {
+    return (
+      <AgentBootLine
+        line={bootLine}
+        machine={agent.machine ?? AGENT_MACHINE.VERCEL}
+        host={agent.mac}
+        retry={starter === undefined ? agent.id : undefined}
+      />
+    );
+  }
+
+  const phase =
+    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
+      ? undefined
+      : workingLineWords(standing.phase);
+
+  const paused = standing.heldForDevice || standing.usageHold !== undefined;
+
+  const line = managerWorkingLine(view, {
+    working: standing.working && (!paused || view.live.length > 0),
+    name,
+    waiting: approvals.waiting,
+    phase,
+  });
+
+  return line === undefined ? undefined : (
+    <ChatWorkingLine
+      line={line}
+      paused={paused}
+      face={agent.face}
+      toggle={toggle}
+      work={() => (
+        <WholePartsProvider value={wholeParts}>
+          <TurnWorkRows
+            parts={view.live}
+            moving={!paused}
+            delegation={delegation}
+            reactions={transcript.reactions}
+          />
+        </WholePartsProvider>
+      )}
+    />
+  );
+}
+
 export function ManagerChatTab(
   props: ComponentProps<typeof ManagerChatTabBody>,
 ): React.JSX.Element {
@@ -1503,7 +1575,7 @@ function ManagerChatTabBody({
     heldNewest: chat !== undefined,
     rows: chat?.messages.length ?? 0,
   });
-  const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
+  const { ends, marks, standing, name, view, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
@@ -1521,9 +1593,7 @@ function ManagerChatTabBody({
 
   const appsDocked = useAppsDocked(dockLines, standing.working);
 
-  const liveWork = useLiveWorkToggle(
-    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
-  );
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   const { mutate: readOlder, isPending: olderOut, variables: olderAsked } = older;
 
@@ -1772,28 +1842,8 @@ function ManagerChatTabBody({
       }),
   });
 
-  const phase =
-    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
-      ? undefined
-      : workingLineWords(standing.phase);
-
-  const paused = standing.heldForDevice || standing.usageHold !== undefined;
-
-  const turnLine = managerWorkingLine(view, {
-    working: standing.working && (!paused || view.live.length > 0),
-    name,
-    waiting: approvals.waiting,
-    phase,
-  });
-
-  const bootLine = bootLineOf(transcript.boot, undefined);
-  const workingLine = bootLine === undefined ? turnLine : undefined;
-
   const trailing =
-    workingLine === undefined &&
-    bootLine === undefined &&
-    asks.length === 0 &&
-    ended === undefined ? null : (
+    turnLine === undefined && asks.length === 0 && ended === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -1804,30 +1854,7 @@ function ManagerChatTabBody({
             </div>
           </ApprovalsProvider>
         )}
-        {bootLine === undefined ? null : (
-          <AgentBootLine
-            line={bootLine}
-            machine={agent.machine ?? AGENT_MACHINE.VERCEL}
-            host={agent.mac}
-            retry={starter === undefined ? agent.id : undefined}
-          />
-        )}
-        {workingLine === undefined ? null : (
-          <ChatWorkingLine
-            line={workingLine}
-            paused={paused}
-            face={agent.face}
-            toggle={liveWork}
-            work={() => (
-              <TurnWorkRows
-                parts={view.live}
-                moving={!paused}
-                delegation={delegation}
-                reactions={transcript.reactions}
-              />
-            )}
-          />
-        )}
+        {turnLine}
         {ended === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
@@ -2128,9 +2155,11 @@ function ManagerThreadTabBody({
   onGone,
   place,
   opened,
+  chatBeside,
   takesFocus = true,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   root: string;
+  chatBeside: boolean;
   opened?: ThreadOpening | undefined;
   onGone?: (() => void) | undefined;
   place?: ConversationPlace | undefined;
@@ -2140,6 +2169,7 @@ function ManagerThreadTabBody({
   const { failure, threadPage, threadFailure, chat } = chatBox;
   const { threadOlder, threadOlderAsk } = chatBox;
   const { composer, box, pictures, marks, view, drawLine, doors } = chatBox;
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   useMessagesOpenSpan({
     shown,
@@ -2395,6 +2425,7 @@ function ManagerThreadTabBody({
               <Spinner label={THREAD_WORDS.READING} />
             </div>
           ) : null}
+          {chatBeside ? null : turnLine}
           <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />
@@ -2447,6 +2478,7 @@ export function ManagerThreadBox({
   replyScope,
   landed,
   runBefore,
+  alone,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2456,6 +2488,7 @@ export function ManagerThreadBox({
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
   runBefore: ChatRunMark | undefined;
+  alone: boolean;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2465,6 +2498,8 @@ export function ManagerThreadBox({
     onOpenTarget: undefined,
     cards: undefined,
   });
+
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
   const goingKeys = new Set(going.map((line) => line.clientKey));
@@ -2486,6 +2521,7 @@ export function ManagerThreadBox({
           />
         ))}
         <ThreadHeldReplies messages={messages} />
+        {alone ? turnLine : null}
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}

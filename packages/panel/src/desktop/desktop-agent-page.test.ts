@@ -19,7 +19,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -184,13 +184,23 @@ async function mountManagerPage(
   agent: ListedAgent = MANAGER,
   room: ShellRoom = SHELL_ROOM.WIDE,
   away?: TaskHeadBack,
+  people: readonly string[] = [],
 ) {
   fakeActs({
     act: ({ kind }) =>
       Promise.resolve(
-        kind === ACT_KIND.POOL_ROWS_OLDER
-          ? { status: FAKE_ANSWER.DONE, value: { more: false } }
-          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+        kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: {
+                agentId: agent.id,
+                members: people.map((userId, at) => ({ userId, owner: at === 0 })),
+                taskCount: 0,
+              },
+            }
+          : kind === ACT_KIND.POOL_ROWS_OLDER
+            ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+            : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
       ),
   });
 
@@ -402,18 +412,48 @@ test.each([
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, isPrivate: true },
-    tagged: true,
+    people: [],
+    tag: "Only you",
   },
-  { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },
-  { whose: "a public Manager's", agent: {}, tagged: false },
-])("$whose page header says Private: $tagged", async ({ agent, tagged }) => {
-  const { container } = await mountManagerPage(true, undefined, false, undefined, {
-    ...MANAGER,
-    ...agent,
-  });
+  {
+    whose: "a private Manager's with one member",
+    agent: { isPrivate: true },
+    people: ["a"],
+    tag: "Only you",
+  },
+  {
+    whose: "a private Manager's with two members",
+    agent: { isPrivate: true },
+    people: ["a", "b"],
+    tag: "2 people",
+  },
+  {
+    whose: "a private Manager's whose members can't be read",
+    agent: { isPrivate: true },
+    people: [],
+    tag: undefined,
+    lock: "Limited access",
+  },
+  { whose: "a public Manager's", agent: {}, people: ["a", "b"], tag: undefined },
+])("$whose page header says who has access: $tag $lock", async ({ agent, people, tag, lock }) => {
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    { ...MANAGER, ...agent },
+    SHELL_ROOM.WIDE,
+    undefined,
+    people,
+  );
+
+  await settleQueries();
 
   expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
-  expect(container.textContent?.includes("Private")).toBe(tagged);
+  expect(container.querySelector(".ui-badge-label")?.textContent).toBe(tag);
+  expect(container.querySelector('[role="img"].private-mark')?.getAttribute("aria-label")).toBe(
+    lock,
+  );
 });
 
 const HOME: TaskHeadBack = { label: "Home", onPress: () => undefined };
@@ -723,6 +763,46 @@ test.each([true, false])(
     ).toBe(developer);
   },
 );
+
+test("a Manager's thread on its own ends on the Manager's working line, and one beside the chat leaves the line to the chat", async () => {
+  const working: ListedAgent = {
+    ...MANAGER,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-working",
+    turn: { id: "turn-working", queuedAt: 1_000, status: TURN_STATUS.RUNNING },
+  };
+
+  const { container, held } = await mountManagerPage(true, undefined, false, undefined, working);
+
+  const lines = () => container.querySelectorAll("[data-manager-working]");
+
+  const threadLines = () =>
+    container.querySelectorAll(".manager-thread-pane [data-manager-working]");
+
+  act(() => held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane")).not.toBeNull();
+  expect(lines()).toHaveLength(1);
+  expect(threadLines()).toHaveLength(0);
+
+  const expand = container.querySelector<HTMLElement>('[aria-label="Expand thread"]');
+  act(() => expand?.click());
+  await settleFrames();
+
+  expect(threadLines()).toHaveLength(1);
+  expect(threadLines()[0]?.textContent).toContain("is working…");
+
+  act(() => container.querySelector<HTMLElement>('[aria-label="Collapse thread"]')?.click());
+  await settleFrames();
+  expect(threadLines()).toHaveLength(0);
+
+  act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.INBOX));
+  await settleQueries();
+  await settleFrames();
+  expect(threadLines()).toHaveLength(1);
+});
 
 test("a thread beside its Manager's chat is marked in Slack, linked to the Slack thread its device row names", async () => {
   const slackThreadUrl = "https://slack.com/archives/C0123/p1700000000000100";

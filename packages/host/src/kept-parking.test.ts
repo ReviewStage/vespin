@@ -462,23 +462,24 @@ it.effect(
 );
 
 it.effect(
-  "a process away past its kept store's claim comes back to the front reading the threads it keeps, and a thread answered then is kept for the next process",
+  "a process away past its kept store's claim comes back to the front reading the threads it keeps, and a thread answered then is kept for the next process though the process is suspended again at every step of its write",
   () =>
     Effect.gen(function* () {
       const answered = row(200, { updatedAt: NOW - MINUTE / 2 });
-      const clock = { at: NOW };
+      const clock = { at: NOW, suspended: 0 };
 
-      const opened = yield* deviceOpened(
-        yield* temporaryDirectoryScoped(),
-        everyThread,
-        () => clock.at,
-      );
+      const opened = yield* deviceOpened(yield* temporaryDirectoryScoped(), everyThread, () => {
+        clock.at += clock.suspended;
+
+        return clock.at;
+      });
 
       const held = yield* opened.pool.stand(INBOX_THREAD, inboxRead);
       yield* opened.away(true);
       clock.at += PAST_CLAIM;
       yield* opened.away(false);
       const read = yield* keptIds(opened.pool);
+      clock.suspended = PAST_CLAIM;
       yield* held.answer([answered]);
       yield* opened.close;
 

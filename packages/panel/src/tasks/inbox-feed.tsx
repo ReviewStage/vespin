@@ -293,7 +293,7 @@ import {
 } from "./message-links.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
-import { PrivateLock } from "./private-name.js";
+import { lockOf } from "./private-name.js";
 import { usePlaceSkills } from "./repository-skills.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -1581,7 +1581,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
-      placeMark={"agent" in holder && holder.agent.isPrivate === true ? <PrivateLock /> : undefined}
+      placeMark={"agent" in holder ? lockOf(holder.agent) : undefined}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -1878,6 +1878,7 @@ export function FeedManagerThreadTab({
               control={managerAgents}
               shown={tasks.shown}
               root={tab.thread}
+              chatBeside={false}
               opened={opened}
             />
           </LazyBoundary>
@@ -1913,11 +1914,13 @@ function ManagerThreadCard({
   entry,
   doors,
   near,
+  alone = false,
   pinned,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
   near: boolean;
+  alone?: boolean | undefined;
   pinned?: CardPinned | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
@@ -2229,6 +2232,7 @@ function ManagerThreadCard({
               replyScope={scope}
               landed={landed}
               runBefore={runEnd(cardRun)}
+              alone={alone}
             />
           </LazyBoundary>
         )}
@@ -2245,7 +2249,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
-      placeMark={manager?.isPrivate === true ? <PrivateLock /> : undefined}
+      placeMark={manager === undefined ? undefined : lockOf(manager)}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -2421,7 +2425,7 @@ function AgentFailedCard({
   return (
     <FeedCard
       place={task?.name ?? label}
-      placeMark={task === undefined && agent.isPrivate === true ? <PrivateLock /> : undefined}
+      placeMark={task === undefined ? lockOf(agent) : undefined}
       glyph={
         <PlaceMark
           entity={
@@ -2478,11 +2482,13 @@ function FeedEntryCard({
   whole,
   doors,
   near,
+  alone = false,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
   near: boolean;
+  alone?: boolean | undefined;
 }): React.JSX.Element {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
@@ -2490,7 +2496,7 @@ function FeedEntryCard({
         <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} near={near} />
       );
     case FEED_ENTRY.MANAGER_THREAD:
-      return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
+      return <ManagerThreadCard entry={entry} doors={doors} near={near} alone={alone} />;
     case FEED_ENTRY.AGENT_FAILED:
       return entry.limitReached === undefined ? (
         <AgentFailedCard entry={entry} doors={doors} />
@@ -2511,7 +2517,7 @@ export function InboxFocusCard({
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
 }): React.JSX.Element {
-  return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
+  return <FeedEntryCard entry={card} whole={whole} doors={doors} near alone />;
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';

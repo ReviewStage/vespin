@@ -71,6 +71,7 @@ import {
 } from "@repo/features/manager-chat-thread-read";
 import { chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
@@ -1617,7 +1618,10 @@ function ManagerThreadCard({
       <FeedCard
         title={feedEntryTitle(entry, links) ?? name}
         place={name}
-        mark={{ face: read.managerFace ?? undefined, isPrivate: manager?.isPrivate }}
+        mark={{
+          face: read.managerFace ?? undefined,
+          lock: manager === undefined ? undefined : managerLockWords(manager),
+        }}
         settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
@@ -1664,7 +1668,7 @@ function holderMark(holder: InboxAnyHolder): FeedPlaceMark {
   return {
     face: holder.agent.face,
     harness: providerOf(holder.agent.model),
-    isPrivate: holder.agent.isPrivate,
+    lock: managerLockWords(holder.agent),
   };
 }
 

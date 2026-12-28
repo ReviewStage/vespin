@@ -32,6 +32,7 @@ import { Cause, Clock, Effect, ErrorReporter, Layer, Option, Redacted, Result } 
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
+import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
@@ -109,6 +110,7 @@ const doorServices = Effect.gen(function* () {
     Layer.succeed(LinearApp, linearAppService(undefined, [])),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),
+    Layer.succeed(DiscordServer, discordServerOver(undefined)),
     NO_PAGE_SANDBOX,
   );
 });

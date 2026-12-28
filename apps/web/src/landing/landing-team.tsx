@@ -3,6 +3,7 @@ import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import { managerAsk } from "@repo/features/manager-greeting";
+import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
 import {
   MANAGER_VIEW,
   MANAGER_VIEW_WORDS,
@@ -43,7 +44,6 @@ import {
   MicrophoneIcon,
   MoreButton,
   PlusIcon,
-  PRIVATE_WORD,
   PrivateMark,
   TEXT_AREA_LOOK,
   Text,
@@ -504,10 +504,10 @@ export function ManagerPageHead({
           manager === MANAGER.CHIEF ? (
             <>
               <span className="ui-landing-head-extra">
-                <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+                <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{MANAGER_VISIBILITY_WORDS.PRIVATE}</Badge>
               </span>
               <span className="ui-landing-head-narrow">
-                <PrivateMark />
+                <PrivateMark label={MANAGER_VISIBILITY_WORDS.PRIVATE} />
               </span>
             </>
           ) : undefined

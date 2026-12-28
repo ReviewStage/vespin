@@ -899,6 +899,7 @@ it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
         slackBotHeld: false,
         managesWorkspace: false,
         previewLinks: false,
+        discordServer: false,
       };
 
       assert.equal(GATES[TOOL_GATE.REPOSITORY].opens(stored, facts), agentShows !== null);

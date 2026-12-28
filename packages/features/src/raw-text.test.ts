@@ -5,7 +5,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
-import { itemAsk, rawTextBlocks, rawVersionBlocks } from "./raw-text.js";
+import { calledBlocks, itemAsk, rawTextBlocks, rawVersionBlocks } from "./raw-text.js";
 
 const DECIDE = {
   type: "decide",
@@ -50,6 +50,18 @@ test("a chat message's raw text puts back each picture it keeps apart, where it 
       text: `The picker is ready.\n\n![Before: picker](<${before}> "Before: picker")\n![after.png](<${after}>)\n\nOne choice left.`,
     },
   ]);
+});
+
+test("the call that created a message stands alone, beside the words only where an edit changed them", () => {
+  const input = { text: "Done.", thread: "new", intent: "ask", ask: DECIDE };
+  const source = { text: "Done.", ask: { ask: DECIDE } };
+  const call = { tool: "chat_send", input };
+  const called = { title: "Tool call · chat_send", text: JSON.stringify(input, null, 2) };
+  const text = { title: "Text", text: "Done today." };
+
+  expect(calledBlocks(source, call, false)).toEqual([called]);
+  expect(calledBlocks({ ...source, text: "Done today." }, call, true)).toEqual([text, called]);
+  expect(calledBlocks(source, undefined, false)).toEqual(rawTextBlocks(source));
 });
 
 test("a message carrying no ask shows its text alone", () => {

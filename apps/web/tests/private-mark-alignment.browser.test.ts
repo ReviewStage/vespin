@@ -34,13 +34,13 @@ function measured(children: ReactNode, mark: string) {
 }
 
 test("a toolbar's badge centers on its title's capitals", () => {
-  const bar = h(Toolbar, { title: NAME, tag: h(ToolbarBadge, null, "Private") });
+  const bar = h(Toolbar, { title: NAME, tag: h(ToolbarBadge, null, "Only you") });
 
   expect(measured(bar, ".ui-badge").offCenter).toBeLessThan(CENTERED_WITHIN);
 });
 
 test("a private Manager's lock centers on its name's capitals and ends near their baseline", () => {
-  const lock = measured(h(PrivateName, { isPrivate: true, children: NAME }), ".private-mark");
+  const lock = measured(h(PrivateName, { lock: "Only you", children: NAME }), ".private-mark");
 
   expect(lock.offCenter).toBeLessThan(CENTERED_WITHIN);
   expect(lock.belowBaseline).toBeLessThan(1);
