@@ -46,35 +46,44 @@ export function MessageContent({ children, className, ...props }: MessageContent
 
 export { MessageActions } from "@repo/ui";
 
-export type MessageActionProps =
-  | {
-      label: string;
-      tooltip?: string | undefined;
-      pressed?: boolean | undefined;
-      disabled?: boolean | undefined;
-      onClick: () => void;
-      children: ReactNode;
-    }
-  | { render: ReactNode };
+interface MessageActionButtonProps {
+  label: string;
+  tooltip?: string | undefined;
+  pressed?: boolean | undefined;
+  disabled?: boolean | undefined;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+export type MessageActionProps = MessageActionButtonProps | { render: ReactNode };
+
+export function MessageActionButton({
+  label,
+  tooltip = label,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: MessageActionButtonProps): ReactNode {
+  return (
+    <Tooltip label={tooltip}>
+      <IconButton
+        icon={children}
+        label={label}
+        size={BUTTON_SIZE.COMPACT}
+        pressed={pressed}
+        disabled={disabled}
+        focusableWhenDisabled={disabled}
+        onClick={onClick}
+      />
+    </Tooltip>
+  );
+}
 
 export function MessageAction(props: MessageActionProps): ReactNode {
-  if ("render" in props) return <HeldMessageAction>{props.render}</HeldMessageAction>;
-
-  const { label, tooltip = label, pressed, disabled, onClick, children } = props;
-
   return (
     <HeldMessageAction>
-      <Tooltip label={tooltip}>
-        <IconButton
-          icon={children}
-          label={label}
-          size={BUTTON_SIZE.COMPACT}
-          pressed={pressed}
-          disabled={disabled}
-          focusableWhenDisabled={disabled}
-          onClick={onClick}
-        />
-      </Tooltip>
+      {"render" in props ? props.render : <MessageActionButton {...props} />}
     </HeldMessageAction>
   );
 }

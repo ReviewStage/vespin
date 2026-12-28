@@ -10,10 +10,10 @@ import { pageLineSchema } from "@repo/features/page-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { taskSchema } from "@repo/features/task-wire";
 import { Schema } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { pooledRevisionsSchema } from "./revisions-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 
 const ROW_SCHEMAS = new Map<string, Schema.Top>(
   Object.entries({
@@ -59,7 +59,7 @@ function fingerprintOf(name: string): string | undefined {
 }
 
 it("a stored kind's version moves with the shape of its rows", () => {
-  const stored = [...Object.values(SWITCHED_STORED), INBOX_THREAD.stored, INBOX_MESSAGE.stored];
+  const stored = [...Object.values(DEVICE_STORED), INBOX_THREAD.stored, INBOX_MESSAGE.stored];
 
   assert.deepEqual(
     Object.fromEntries(

@@ -7,7 +7,6 @@ import {
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { Task } from "@repo/features/task-wire";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
@@ -43,11 +42,10 @@ function described(body: string, updatedAt: number): Task {
   return { ...DOCUMENT_TASK, updatedAt, description: { ...DOCUMENT_TASK.description, body } };
 }
 
-function mountDocument(applied: boolean, held: Task | undefined, kept: boolean | undefined) {
+function mountDocument(held: Task | undefined, kept: boolean | undefined) {
   const document = stateWith(
-    { [SYNC_FAMILY.TASKS.switch]: true },
+    {},
     {
-      syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
       [LIVE_READ.HELD_TASK]:
         held === undefined
           ? {}
@@ -84,41 +82,37 @@ function mountDocument(applied: boolean, held: Task | undefined, kept: boolean |
 }
 
 test.each([
-  { applied: true, held: undefined, kept: undefined, drawn: KEPT },
-  { applied: false, held: undefined, kept: undefined, drawn: READING },
-  { applied: true, held: described(ANSWERED, 2), kept: true, drawn: KEPT },
-  { applied: true, held: described(ANSWERED, 2), kept: undefined, drawn: ANSWERED },
-  { applied: true, held: described(ANSWERED, 3), kept: true, drawn: ANSWERED },
+  { held: undefined, kept: undefined, drawn: KEPT },
+  { held: described(ANSWERED, 2), kept: true, drawn: KEPT },
+  { held: described(ANSWERED, 2), kept: undefined, drawn: ANSWERED },
+  { held: described(ANSWERED, 3), kept: true, drawn: ANSWERED },
 ])(
-  "a task's description draws the row the device keeps once the host applied sync-tasks, over a held read the device kept at the same time, and its held read's answer when that is live or newer (applied: $applied, held kept: $kept, drawn: $drawn)",
-  async ({ applied, held, kept, drawn }) => {
-    const shown = mountDocument(applied, held, kept);
+  "a task's description draws the row the device keeps, over a held read the device kept at the same time, and its held read's answer when that is live or newer (held kept: $kept, drawn: $drawn)",
+  async ({ held, kept, drawn }) => {
+    const shown = mountDocument(held, kept);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
   },
 );
 
-const READING_DOCUMENT: TaskDocument = { read: {}, local: false, from: undefined, applied: true };
+const READING_DOCUMENT: TaskDocument = { read: {}, local: false, from: undefined };
 
 const KEPT_DOCUMENT: TaskDocument = {
   read: { rows: { task: described(KEPT, 2) } },
   local: true,
   from: FIRST_DRAW.STORED,
-  applied: true,
 };
 
 const ANSWERED_DOCUMENT: TaskDocument = {
   read: { rows: { task: described(ANSWERED, 3) } },
   local: true,
   from: FIRST_DRAW.LIVE,
-  applied: true,
 };
 
 const FAILED_DOCUMENT: TaskDocument = {
   read: { failed: true },
   local: false,
   from: undefined,
-  applied: true,
 };
 
 function Opening({ onScreen, document }: { onScreen: boolean; document: TaskDocument }): null {

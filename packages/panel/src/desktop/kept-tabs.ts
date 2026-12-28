@@ -1,17 +1,17 @@
-import { type PageStripTab, sameTab } from "@repo/ui/tab-strip-model";
+import { type StripTab, sameTab } from "@repo/ui/tab-strip-model";
 
-const KEPT_PAGES = 3;
+const KEPT_TABS = 3;
 
-export interface KeptPage {
-  readonly tab: PageStripTab;
+export interface KeptTab<Tab extends StripTab> {
+  readonly tab: Tab;
   readonly shown: number;
 }
 
-export function keptPagesAfter(
-  kept: readonly KeptPage[],
-  open: readonly PageStripTab[],
-  shown: PageStripTab | undefined,
-): readonly KeptPage[] {
+export function keptTabsAfter<Tab extends StripTab>(
+  kept: readonly KeptTab<Tab>[],
+  open: readonly Tab[],
+  shown: Tab | undefined,
+): readonly KeptTab<Tab>[] {
   const standing = kept.filter((each) => open.some((tab) => sameTab(tab, each.tab)));
   const latest = Math.max(0, ...standing.map((each) => each.shown));
   const at = standing.findIndex((each) => sameTab(each.tab, shown));
@@ -22,7 +22,7 @@ export function keptPagesAfter(
     next = standing.map((each, index) => (index === at ? { ...each, shown: latest + 1 } : each));
   }
 
-  if (next.length > KEPT_PAGES) {
+  if (next.length > KEPT_TABS) {
     const oldest = Math.min(...next.map((each) => each.shown));
     next = next.filter((each) => each.shown !== oldest);
   }

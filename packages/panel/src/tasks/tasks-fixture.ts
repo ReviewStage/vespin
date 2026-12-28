@@ -668,6 +668,8 @@ function emptyTaskAnswer(
 
   if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
 
+  if (kind === ACT_KIND.POOL_TURNS_OLDER) return { answer: { more: false } };
+
   return undefined;
 }
 

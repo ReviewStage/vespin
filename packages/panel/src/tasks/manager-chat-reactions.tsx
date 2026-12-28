@@ -1,4 +1,4 @@
-import type { EmojiGroup } from "@repo/features/emoji-model";
+import { emojiToneOf } from "@repo/features/emoji-model";
 import {
   MANAGER_CHAT_REACTION,
   type ManagerChatLiveMessage,
@@ -9,14 +9,15 @@ import {
 } from "@repo/features/manager-chat-live";
 import {
   CHAT_ADD_REACTION_WORDS,
+  CHAT_QUICK_REACTIONS,
   CHAT_REACTION_PICKER_WORDS,
   CHAT_REACTION_REFUSED_WORDS,
   CHAT_REACTION_UNNAMED_WORDS,
+  chatQuickReaction,
   chatReactionCard,
   chatReactionEmoji,
   chatReactionOthers,
   chatReactionWords,
-  MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { ACT_KIND } from "@repo/host/acts";
@@ -32,7 +33,7 @@ import {
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import {
   ACTOR_KIND,
@@ -42,15 +43,14 @@ import {
   SOMEONE_REASON,
 } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
-import { MessageAction } from "../ai-elements/message.js";
+import { MessageAction, MessageActionButton } from "../ai-elements/message.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
+import { useToneMemory } from "../desktop/emoji-tones.js";
 import { IconPickerEmoji, useEmojiGroups } from "../icon-picker/icon-picker-emoji.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { slackEmojiQuery } from "./slack-emoji-read.js";
-
-const OFFERED: readonly ManagerChatReaction[] = Object.values(MANAGER_CHAT_REACTION);
 
 export type ChatReact = (press: ManagerChatReactionPress) => void;
 
@@ -104,15 +104,17 @@ function usePickedReaction(
   };
 }
 
-const QUICK: EmojiGroup = {
-  name: CHAT_REACTION_PICKER_WORDS.QUICK,
-  emojis: OFFERED.map((kind) => ({
-    emoji: MANAGER_CHAT_REACTION_FACES[kind].emoji,
-    name: MANAGER_CHAT_REACTION_FACES[kind].name,
-    terms: [],
-    words: [],
-  })),
-};
+function useEmojiTones() {
+  const { kept, keep } = useToneMemory();
+  const tones = useMemo(() => emojiToneOf(kept), [kept]);
+
+  return { tones, keep };
+}
+
+interface OpenedEmoji {
+  readonly emoji: string;
+  readonly group: string | undefined;
+}
 
 function ReactionEmojiPicker({
   search,
@@ -122,14 +124,19 @@ function ReactionEmojiPicker({
   onEmoji: (emoji: string) => void;
 }): ReactNode {
   const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<OpenedEmoji | undefined>(undefined);
   const emoji = useEmojiGroups();
+  const { tones, keep } = useEmojiTones();
 
   return (
     <IconPicker
       searchLabel={CHAT_REACTION_PICKER_WORDS.SEARCH}
       search={search}
       query={query}
-      onQuery={setQuery}
+      onQuery={(next) => {
+        setOpened(undefined);
+        setQuery(next);
+      }}
       legend={CHAT_REACTION_PICKER_WORDS.LEGEND}
     >
       <IconPickerEmoji
@@ -137,8 +144,28 @@ function ReactionEmojiPicker({
         failed={emoji.isError}
         query={query}
         chosen={undefined}
-        onEmoji={onEmoji}
-        lead={QUICK}
+        onEmoji={(pressed, opens, group) => {
+          if (!opens) {
+            onEmoji(pressed);
+
+            return;
+          }
+
+          setOpened((was) =>
+            was?.emoji === pressed && was.group === group ? undefined : { emoji: pressed, group },
+          );
+        }}
+        flyouts={{
+          onVariant: (toned, variant) => {
+            keep({ emoji: toned, tone: variant.tone });
+            onEmoji(variant.emoji);
+          },
+          onClose: () => setOpened(undefined),
+        }}
+        opened={opened?.emoji}
+        openedIn={opened?.group}
+        tones={tones}
+        lead={CHAT_QUICK_REACTIONS}
       />
     </IconPicker>
   );
@@ -177,6 +204,29 @@ function AddReactionAction({
   );
 }
 
+function QuickReactionAction({
+  offered,
+  message,
+  react,
+}: {
+  offered: ManagerChatReaction;
+  message: ManagerChatLiveMessage;
+  react: ChatReact;
+}): ReactNode {
+  const { kind, emoji, press } = chatQuickReaction(offered, useEmojiTones().tones);
+  const reacted = reactedTo(message, kind);
+
+  return (
+    <MessageActionButton
+      label={press}
+      pressed={reacted}
+      onClick={() => react({ messageId: message.id, kind, reacted: !reacted, emoji })}
+    >
+      <span aria-hidden="true">{emoji}</span>
+    </MessageActionButton>
+  );
+}
+
 export function ReactMessageActions({
   message,
   react,
@@ -192,21 +242,12 @@ export function ReactMessageActions({
 
   return (
     <>
-      {OFFERED.map((kind) => {
-        const reacted = reactedTo(message, kind);
-        const face = MANAGER_CHAT_REACTION_FACES[kind];
-
-        return (
-          <MessageAction
-            key={kind}
-            label={face.press}
-            pressed={reacted}
-            onClick={() => react({ messageId: message.id, kind, reacted: !reacted })}
-          >
-            <span aria-hidden="true">{face.emoji}</span>
-          </MessageAction>
-        );
-      })}
+      {Object.values(MANAGER_CHAT_REACTION).map((offered) => (
+        <MessageAction
+          key={offered}
+          render={<QuickReactionAction offered={offered} message={message} react={react} />}
+        />
+      ))}
       <MessageAction
         render={<AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />}
       />

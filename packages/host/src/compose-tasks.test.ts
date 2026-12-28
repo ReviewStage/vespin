@@ -23,7 +23,6 @@ import {
 } from "@repo/features/live-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
-import { bySyncSwitch, SYNC_FAMILY } from "@repo/features/sync-families";
 import { revisionsOf } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
@@ -52,7 +51,6 @@ import {
   type StoppingForegroundClock,
 } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import type { ExperimentChoices } from "@repo/settings";
 import { type EntityPool, entityPool } from "@repo/sync";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import {
@@ -62,7 +60,6 @@ import {
   Effect,
   Exit,
   Fiber,
-  FileSystem,
   Layer,
   Option,
   Predicate,
@@ -70,12 +67,14 @@ import {
   Scope,
   Stream,
 } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { DraftStore } from "./description-drafts.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
+import { DEVICE_KEPT_KINDS, DEVICE_STORED } from "./device-stored.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import {
@@ -92,12 +91,6 @@ import {
 } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
-import {
-  DEVICE_KEPT_KINDS,
-  INBOX_SWITCHED,
-  SWITCHED_STORED,
-  syncSwitches,
-} from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
@@ -236,8 +229,8 @@ const archivedHeldPlatform = (gate: ArchivedGate) =>
   );
 
 const PLATFORMS = [
-  ["on the local store", LOCAL_PLATFORM, false],
-  ["with the tasks family synced", SYNCED_PLATFORM, true],
+  ["on the local store", LOCAL_PLATFORM],
+  ["with the tasks family synced", SYNCED_PLATFORM],
 ] as const;
 
 const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]) =>
@@ -273,7 +266,7 @@ function toldLast<Read extends LiveRead & keyof AppState>(
 
 it.effect.each(PLATFORMS)(
   "a rename the service did not answer stays drawn through a relaunch on the same disk, and is sent once more under its key, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-queue-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
@@ -282,7 +275,7 @@ it.effect.each(PLATFORMS)(
 
       const quit = yield* Scope.make();
       const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool, syncs }));
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
       yield* first.call("TASKS_REFRESH", undefined);
       yield* first.listed();
 
@@ -294,7 +287,7 @@ it.effect.each(PLATFORMS)(
       yield* Scope.close(quit, Exit.void);
 
       const { pool, waiting } = yield* launched;
-      const relaunched = yield* subject(service, { pool, syncs });
+      const relaunched = yield* subject(service, { pool });
       yield* pool.requeue(waiting, relaunched.tasks.queueable);
       service.renameUntaken = undefined;
       yield* relaunched.call("TASKS_REFRESH", undefined);
@@ -327,7 +320,7 @@ it.effect(
     onForegroundClock((front) =>
       Effect.gen(function* () {
         const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-        const tasks = yield* subject(service, { syncs: true });
+        const tasks = yield* subject(service);
         yield* tasks.call("TASKS_REFRESH", undefined);
         yield* tasks.listed();
 
@@ -361,7 +354,7 @@ it.effect("the list catches up again after a reconnect whose token could not be 
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const { listLive } = service;
-      const tasks = yield* subject(service, { syncs: true });
+      const tasks = yield* subject(service);
       yield* tasks.call("TASKS_REFRESH", undefined);
       yield* tasks.listed();
       assert.equal(tasks.last()?.live, HOST_LIVE.LIVE);
@@ -381,7 +374,7 @@ it.effect("the list catches up again after a reconnect whose token could not be 
 
       service.listLive = (userId, sync) =>
         Effect.provide(
-          client.liveRead(TASK_LIST_READ, { userId: userId ?? "", sync: sync ?? "" }, {}),
+          client.liveRead(TASK_LIST_READ, { userId: userId ?? "", sync: sync ?? "" }),
           unrenewed.layer,
         );
       service.live.list.refuse(undefined);
@@ -398,7 +391,7 @@ it.effect("the list catches up again after a reconnect whose token could not be 
 
 it.effect.each(PLATFORMS)(
   "at a relaunch the kept tasks draw before their agents, the list is said drawn only once its agents are, and a change made elsewhere reaches it by its follow, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-kept-agents-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
@@ -407,7 +400,7 @@ it.effect.each(PLATFORMS)(
 
       const quit = yield* Scope.make();
       const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool, syncs }));
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
       yield* first.call("TASKS_REFRESH", undefined);
       yield* first.listed([agent]);
       yield* Scope.close(quit, Exit.void);
@@ -421,7 +414,7 @@ it.effect.each(PLATFORMS)(
       };
 
       const { pool } = yield* launched;
-      const relaunched = yield* subject(service, { pool, syncs });
+      const relaunched = yield* subject(service, { pool });
       yield* relaunched.settled;
 
       const said = relaunched.told.filter((view) => view.listed === true);
@@ -473,7 +466,6 @@ it.effect(
       const first = yield* Scope.provide(quit)(
         subject(fakeService([invites, task(BILLING, "Billing export", "# Billing", 20)]), {
           pool: before.pool,
-          syncs: true,
         }),
       );
 
@@ -494,7 +486,7 @@ it.effect(
       };
 
       const { pool } = yield* launched;
-      const relaunched = yield* subject(service, { pool, syncs: true });
+      const relaunched = yield* subject(service, { pool });
       yield* relaunched.settled;
       assert.deepEqual(
         relaunched.told
@@ -674,7 +666,7 @@ it.effect("with nothing kept, a list the service answers empty is said drawn", (
 
 it.effect.each(PLATFORMS)(
   "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-queue-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
@@ -683,7 +675,7 @@ it.effect.each(PLATFORMS)(
 
       const quit = yield* Scope.make();
       const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool, syncs }));
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
       yield* first.call("TASKS_REFRESH", undefined);
       yield* first.listed();
       yield* first.call("TASKS_MARK_READ", { taskId: INVITES, readMark: READ_MARK.READ });
@@ -691,7 +683,7 @@ it.effect.each(PLATFORMS)(
 
       const again = yield* Scope.make();
       const { pool, waiting } = yield* Scope.provide(again)(launched);
-      const relaunched = yield* Scope.provide(again)(subject(service, { pool, syncs }));
+      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
       yield* pool.requeue(waiting, relaunched.tasks.queueable);
       service.markUntaken = undefined;
       yield* relaunched.call("TASKS_REFRESH", undefined);
@@ -712,7 +704,7 @@ it.effect.each(PLATFORMS)(
 
 it.effect.each(PLATFORMS)(
   "a start the service did not answer stays drawn and open through a relaunch, and is sent once more under its key, opening nothing, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-queue-");
       const billing = task(BILLING, "Billing export", "# Billing", 20);
@@ -726,7 +718,7 @@ it.effect.each(PLATFORMS)(
 
       const quit = yield* Scope.make();
       const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool, syncs }));
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
       yield* first.call("TASKS_REFRESH", undefined);
       yield* first.listed();
 
@@ -739,7 +731,7 @@ it.effect.each(PLATFORMS)(
       yield* Scope.close(quit, Exit.void);
 
       const { pool, waiting: kept } = yield* launched;
-      const relaunched = yield* subject(service, { pool, syncs });
+      const relaunched = yield* subject(service, { pool });
       yield* pool.requeue(kept, relaunched.tasks.queueable);
       const made = { ...task(INVITES, "Invitation expiry", "", 30), createdAt: 3_000 };
       service.tasks = [...service.tasks, made];
@@ -794,7 +786,7 @@ it.effect(
 
 it.effect.each(PLATFORMS)(
   "a sub-task started naming no assignee or Manager is drawn under its parent's, as the service writes it, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const manager = {
         agentId: "5d2e7f10-8a3b-4c6d-9e1f-2a4b6c8d0e13",
@@ -816,7 +808,7 @@ it.effect.each(PLATFORMS)(
       };
       const directory = yield* temporaryDirectoryScoped("tasks-start-");
       const { pool } = yield* launchedOver(directory, "start-key");
-      const { call, listed, last } = yield* subject(service, { pool, syncs });
+      const { call, listed, last } = yield* subject(service, { pool });
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
 
@@ -914,7 +906,7 @@ it.effect(
 
 it.effect.each(PLATFORMS)(
   "a task started waiting on a task the host does not hold is not drawn blocked, as the service counts no blocker it cannot reach, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const service = fakeService([task(BILLING, "Billing export", "# Billing", 20)]);
       service.createAnswer = {
@@ -924,7 +916,7 @@ it.effect.each(PLATFORMS)(
       };
       const directory = yield* temporaryDirectoryScoped("tasks-start-blocked-");
       const { pool } = yield* launchedOver(directory, "start-blocked-key");
-      const { call, listed, last } = yield* subject(service, { pool, syncs });
+      const { call, listed, last } = yield* subject(service, { pool });
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
 
@@ -1106,7 +1098,7 @@ it.effect("a listed task opens with its description's file types", () =>
   }),
 );
 
-function polledRecord(service: FakeService, taskId: string) {
+function polledRecord(service: FakeService, taskId: string, described = true) {
   return polledLive<RecordPart, typeof NOT_FOUND_LIVE>(
     ["description", "pages", "calls", "code"],
     () => ({
@@ -1115,15 +1107,17 @@ function polledRecord(service: FakeService, taskId: string) {
         .map((each) => ({
           taskId,
           savedAt: each.updatedAt,
-          body: each.description.body,
-          edits: Object.fromEntries(
-            Object.entries({
-              fileTypes: each.fileTypes,
-              agentEdits: each.agentEdits,
-              lastEdit: each.lastEdit,
-              sectionEdits: each.sectionEdits,
-            }).filter(([, value]) => value !== undefined),
-          ),
+          ...(described && {
+            body: each.description.body,
+            edits: Object.fromEntries(
+              Object.entries({
+                fileTypes: each.fileTypes,
+                agentEdits: each.agentEdits,
+                lastEdit: each.lastEdit,
+                sectionEdits: each.sectionEdits,
+              }).filter(([, value]) => value !== undefined),
+            ),
+          }),
         })),
       pages: [],
       calls: [],
@@ -1694,7 +1688,7 @@ it.effect("a read answering an older save than the held description lands nothin
   Effect.gen(function* () {
     const invites = task(INVITES, "Teammate invitations", INVITES_TEXT, 10);
     const service = fakeService([invites]);
-    const record = polledRecord(service, INVITES);
+    const record = polledRecord(service, INVITES, false);
     service.recordLives[INVITES] = record;
     const { call, openTask, description } = yield* subject(service);
     yield* openTask(INVITES);
@@ -1733,7 +1727,7 @@ afterEach(() => {
 function syncedLaunch(
   directory: string,
   service: FakeService,
-  over: { readonly held?: HeldKeptStore; readonly syncs?: boolean } = {},
+  over: { readonly held?: HeldKeptStore } = {},
 ) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
@@ -1742,7 +1736,6 @@ function syncedLaunch(
     const launch = yield* Scope.provide(quit)(
       subject(service, {
         pool,
-        syncs: over.syncs ?? true,
         ...(over.held === undefined ? undefined : { held: over.held }),
       }),
     );
@@ -1843,7 +1836,7 @@ it.effect(
 );
 
 it.effect(
-  "with the tasks family synced, a task's pages the service answers empty are not drawn after a relaunch from a copy kept before the switch",
+  "with the tasks family synced, a task's pages the service answers empty are not drawn after a relaunch from a copy kept before the device had collections",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-synced-pages-empty-");
@@ -1853,9 +1846,17 @@ it.effect(
       pages.set({ pages: [POOLED_PAGE] });
       service.pageLives[INVITES] = pages;
 
-      const launched = (syncs: boolean) =>
+      const launched = (collections: boolean) =>
         Effect.gen(function* () {
-          const launch = yield* syncedLaunch(directory, service, { held, syncs });
+          const quit = yield* Scope.make();
+
+          const launch = collections
+            ? yield* syncedLaunch(directory, service, { held })
+            : {
+                ...(yield* Scope.provide(quit)(subject(service, { held }))),
+                quit: Scope.close(quit, Exit.void),
+              };
+
           yield* launch.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
           yield* followSettled;
           yield* TestClock.adjust(Duration.minutes(1));
@@ -2144,7 +2145,7 @@ it.effect(
       const { collection } = after.pool;
 
       vi.spyOn(after.pool, "collection").mockImplementation((kind) =>
-        kind.stored?.name === SWITCHED_STORED.TASK_RECORD.name
+        kind.stored?.name === DEVICE_STORED.TASK_RECORD.name
           ? Effect.die(new Error("The kept collection did not open."))
           : collection(kind),
       );
@@ -2163,14 +2164,14 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
       service.recordLives[INVITES] = polledRecord(service, INVITES);
       const pool = yield* entityPool();
-      const first = yield* subject(service, { pool, syncs: true });
+      const first = yield* subject(service, { pool });
       yield* first.openTask(INVITES);
       yield* followSettled;
       yield* TestClock.adjust(Duration.minutes(1));
       yield* followSettled;
       const opened = descriptionOpens(service);
 
-      const next = yield* subject(service, { pool, syncs: true, accountId: () => "user-sam" });
+      const next = yield* subject(service, { pool, accountId: () => "user-sam" });
       yield* next.holdDescription(INVITES);
       yield* followSettled;
 
@@ -2185,7 +2186,7 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
       const record = polledRecord(service, INVITES);
       service.recordLives[INVITES] = record;
-      const { openTask, description } = yield* subject(service, { syncs: true });
+      const { openTask, description } = yield* subject(service);
       yield* openTask(INVITES);
       yield* followSettled;
       const opened = descriptionOpens(service);
@@ -2344,11 +2345,11 @@ const AUDIT_DONE = {
 
 const SETTLED_PAGE = { workspaceId: OPEN_TASK.workspaceId };
 
-function coldLaunch(directory: string, service: FakeService, syncs: boolean) {
+function coldLaunch(directory: string, service: FakeService) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
     const { pool, held } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
-    const launch = yield* Scope.provide(quit)(subject(service, { pool, held, syncs }));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, held }));
     const every = service.tasks;
     service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
     yield* launch.call("TASKS_REFRESH", undefined);
@@ -2367,12 +2368,12 @@ function coldLaunch(directory: string, service: FakeService, syncs: boolean) {
 
 it.effect.each(PLATFORMS)(
   "a workspace's settled tasks read before a relaunch draw at once from what the device kept, and the page read again lets go of one deleted since and draws one settled since, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-settled-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
 
-      const before = yield* coldLaunch(directory, service, syncs);
+      const before = yield* coldLaunch(directory, service);
       assert.deepEqual(yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
       yield* before.settled;
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
@@ -2381,7 +2382,7 @@ it.effect.each(PLATFORMS)(
       service.tasks = [OPEN_TASK, AUDIT_DONE];
       service.settledPageFails = true;
 
-      const after = yield* coldLaunch(directory, service, syncs);
+      const after = yield* coldLaunch(directory, service);
       const unanswered = { failure: TASK_CALL_FAILURE.UNANSWERED };
       assert.deepEqual(yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), unanswered);
       yield* after.settled;
@@ -2398,23 +2399,23 @@ it.effect.each(PLATFORMS)(
 const BILLING_AGENT = { ...agentListRow(BILLING, 25), id: "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e" };
 
 it.effect.each(
-  PLATFORMS.flatMap(([platformLabel, platform, syncs]) =>
+  PLATFORMS.flatMap(([platformLabel, platform]) =>
     (
       [
         ["a pinned tab holds it", BILLING],
         ["a link to an agent of it holds it", BILLING_AGENT.id],
       ] as const
-    ).map(([holdLabel, held]) => [holdLabel, platformLabel, held, platform, syncs] as const),
+    ).map(([holdLabel, held]) => [holdLabel, platformLabel, held, platform] as const),
   ),
 )(
   "a settled task opened outside the list draws its name at once as %s after a relaunch, before its read answers, and is let go once that read finds the reader can no longer reach it, %s",
-  ([, , held, platform, syncs]) =>
+  ([, , held, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
       service.taskRowAgents = [BILLING_AGENT];
 
-      const before = yield* coldLaunch(directory, service, syncs);
+      const before = yield* coldLaunch(directory, service);
       yield* before.call("TASKS_LOAD", { taskId: BILLING });
       yield* before.settled;
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
@@ -2426,7 +2427,7 @@ it.effect.each(
       service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
       const reads = () => service.reads.filter((read) => read === `task-rows:${BILLING}`).length;
       const readBefore = reads();
-      const after = yield* coldLaunch(directory, service, syncs);
+      const after = yield* coldLaunch(directory, service);
       assert.deepEqual(after.names(), ["Teammate invitations"], "no window holds it yet");
       assert.equal(reads(), readBefore, "a kept task no window holds is not read");
 
@@ -2439,7 +2440,7 @@ it.effect.each(
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
 
-      const again = yield* coldLaunch(directory, service, syncs);
+      const again = yield* coldLaunch(directory, service);
       const unanswered = yield* Deferred.make<void>();
       service.taskRowsAnswered.set(BILLING, Deferred.await(unanswered));
       yield* again.call("TASKS_LOAD", { taskId: held });
@@ -2450,80 +2451,35 @@ it.effect.each(
     }).pipe(Effect.provide(platform)),
 );
 
-const TASKS_ON = { [SYNC_FAMILY.TASKS.switch]: true };
+const DAMAGED_STORES = [
+  {
+    store: "is missing",
+    damaged: (fileSystem: FileSystem.FileSystem, file: string) => fileSystem.remove(file),
+  },
+  {
+    store: "is no database",
+    damaged: (fileSystem: FileSystem.FileSystem, file: string) =>
+      fileSystem.writeFileString(file, "not a database".repeat(100)),
+  },
+];
 
-const EVERY_FAMILY_OFF = bySyncSwitch(() => false);
-
-function switchedLaunch(directory: string, service: FakeService, choices: ExperimentChoices) {
-  return Effect.gen(function* () {
-    const quit = yield* Scope.make();
-    const switches = syncSwitches(INBOX_SWITCHED);
-    switches.opened(choices);
-    const tasksOn = switches.on(SYNC_FAMILY.TASKS.switch);
-    const copy = yield* Scope.provide(quit)(Effect.flatMap(sqliteBackend(directory), localCopy));
-
-    const pool = yield* Scope.provide(quit)(
-      entityPool({
-        mintKey: () => "switched-key",
-        replayRefused: Effect.void,
-        store: switches.kept(copy.store),
-      }),
-    );
-
-    yield* Scope.provide(quit)(
-      copy.open(
-        "user-dana",
-        { kept: () => [], moves: Stream.empty, restored: () => Effect.void },
-        { keeps: switches.keeps },
-      ),
-    );
-
-    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: tasksOn }));
-    yield* launch.settled;
-
-    const drawnFirst = launch.told
-      .find((view) => view.listed === true)
-      ?.tasks.map((each) => each.name)
-      .toSorted();
-
-    yield* launch.call("TASKS_REFRESH", undefined);
-    yield* launch.listed();
-
-    return { ...launch, drawnFirst, quit: Scope.close(quit, Exit.void) };
-  });
-}
-
-const BILLING_OPEN = task(BILLING, "Billing export", "# Billing", 20);
-
-const KEPT_STORES = ["collections.sqlite", "words.sqlite"];
-
-function keptStoresUnder(directory: string) {
-  return Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const files = yield* fileSystem.readDirectory(directory, { recursive: true });
-
-    return files.filter((file) => KEPT_STORES.some((store) => file.endsWith(store))).length;
-  }).pipe(Effect.orDie);
-}
-
-it.effect(
-  "a task the device kept under sync-tasks and deleted while the switch was off does not draw once it is on again",
-  () =>
+it.effect.each(DAMAGED_STORES)(
+  "a relaunch whose collections.sqlite $store draws the tasks the service answers",
+  ({ damaged }) =>
     Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-switched-");
-      const service = fakeService([OPEN_TASK, BILLING_OPEN]);
+      const directory = yield* temporaryDirectoryScoped("tasks-damaged-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      yield* (yield* coldLaunch(directory, service)).quit;
 
-      yield* (yield* switchedLaunch(directory, service, TASKS_ON)).quit;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const files = yield* fileSystem.readDirectory(directory, { recursive: true });
+      const store = files.find((file) => file.endsWith("collections.sqlite"));
+      assert.ok(store !== undefined);
+      yield* damaged(fileSystem, `${directory}/${store}`);
 
-      const off = yield* switchedLaunch(directory, service, EVERY_FAMILY_OFF);
-      service.tasks = [OPEN_TASK];
-      yield* off.listed();
-      yield* off.quit;
-      assert.ok((yield* keptStoresUnder(directory)) > 0, "the messages are still kept");
-
-      const again = yield* switchedLaunch(directory, service, TASKS_ON);
-      assert.deepEqual(again.drawnFirst, undefined, "nothing kept from before the switch draws");
-      yield* again.quit;
+      const after = yield* coldLaunch(directory, service);
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
@@ -2536,7 +2492,7 @@ function setAsks(service: FakeService, read: string, id: string) {
 function followedLaunch(service: FakeService, held: readonly string[]) {
   return Effect.gen(function* () {
     const directory = yield* temporaryDirectoryScoped("tasks-followed-");
-    const launch = yield* coldLaunch(directory, service, true);
+    const launch = yield* coldLaunch(directory, service);
     yield* Effect.forEach(held, launch.holdDescription, { discard: true });
     yield* launch.settled;
 
@@ -2545,42 +2501,6 @@ function followedLaunch(service: FakeService, held: readonly string[]) {
 }
 
 const BLOCKED_BILLING = { ...BILLING_DONE, blockedBy: [AUDIT_DONE.id] };
-
-it.effect(
-  "an account without the tasks sync reads a held task, a person's page, and the settled run whole, and follows none of them by cursor",
-  () =>
-    Effect.gen(function* () {
-      const grace = { userId: "grace-user", name: "Grace" };
-      const service = fakeService([OPEN_TASK, { ...BLOCKED_BILLING, assignee: grace }, AUDIT_DONE]);
-      const directory = yield* temporaryDirectoryScoped("tasks-unsynced-");
-      const launch = yield* coldLaunch(directory, service, false);
-
-      yield* launch.holdDescription(BILLING);
-      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold({
-        workspaceId: OPEN_TASK.workspaceId,
-        personId: grace.userId,
-      });
-      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
-      yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
-      yield* launch.settled;
-      yield* TestClock.adjust(Duration.seconds(5));
-      yield* launch.settled;
-
-      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
-      assert.deepEqual(service.syncAsks, []);
-
-      for (const read of [
-        `task-rows:${BILLING}`,
-        `task-relations:${BILLING}`,
-        `person-page:${grace.userId}`,
-        `task-page:${OPEN_TASK.workspaceId}`,
-      ]) {
-        assert.ok(service.reads.includes(read), read);
-      }
-
-      yield* launch.quit;
-    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
-);
 
 it.effect(
   "a settled task held open outside the list redraws a rename and lets go a relation from deltas past the cursor of the read that drew it",
@@ -2776,7 +2696,7 @@ it.effect(
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
       const rows = () => setAsks(service, TASK_ROWS_READ.name, BILLING);
 
-      const before = yield* coldLaunch(directory, service, true);
+      const before = yield* coldLaunch(directory, service);
       yield* before.holdDescription(BILLING);
       yield* before.settled;
       yield* before.quit;
@@ -2784,7 +2704,7 @@ it.effect(
       const answers = yield* Deferred.make<void>();
       service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
       const asked = rows().length;
-      const after = yield* coldLaunch(directory, service, true);
+      const after = yield* coldLaunch(directory, service);
       yield* after.holdDescription(BILLING);
       yield* after.settled;
       assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
@@ -2799,7 +2719,7 @@ it.effect(
 
 it.effect.each(PLATFORMS)(
   "a person's page read again without a settled task of theirs lets it go from the device, but keeps one another read still holds, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const grace = { userId: "grace-user", name: "Grace" };
@@ -2807,7 +2727,7 @@ it.effect.each(PLATFORMS)(
       const audit = { ...AUDIT_DONE, assignee: grace };
       const blocked = { ...OPEN_TASK, blockedBy: [audit.id] };
       const service = fakeService([blocked, billing, audit]);
-      const launch = yield* coldLaunch(directory, service, syncs);
+      const launch = yield* coldLaunch(directory, service);
       const page = { workspaceId: blocked.workspaceId, personId: grace.userId };
       yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(page);
       yield* launch.call("TASKS_RELATIONS_READ", { taskId: blocked.id });
@@ -2954,7 +2874,7 @@ it.effect(
       const directory = yield* temporaryDirectoryScoped("tasks-settled-");
       const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
       const service = fakeService([OPEN_TASK, ...finished]);
-      const before = yield* coldLaunch(directory, service, true);
+      const before = yield* coldLaunch(directory, service);
       yield* before.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
       const first = yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
       yield* before.settled;
@@ -2982,7 +2902,7 @@ it.effect(
       yield* before.quit;
 
       service.settledPageFails = true;
-      const after = yield* coldLaunch(directory, service, true);
+      const after = yield* coldLaunch(directory, service);
       yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
       yield* after.settled;
       assert.ok(after.names()?.includes("Finished 50"));
@@ -3351,11 +3271,11 @@ it.effect("a person's page whose cursor read fails asks whole next", () =>
 
 it.effect.each(PLATFORMS)(
   "a settled task its own read also holds leaves the device once the settled page read again no longer carries it and the reader can no longer reach it, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
-      const launch = yield* coldLaunch(directory, service, syncs);
+      const launch = yield* coldLaunch(directory, service);
       yield* launch.call("TASKS_LOAD", { taskId: BILLING });
       yield* launch.settled;
       assert.deepEqual(yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
@@ -3384,7 +3304,7 @@ const heldRestore = (directory: string, service: FakeService, key: string) =>
     service.listLive = () => Effect.never;
     const quit = yield* Scope.make();
     const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
-    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: true }));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool }));
 
     const opened = (taskId: string) =>
       Effect.gen(function* () {
@@ -3407,7 +3327,7 @@ it.effect(
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
 
-      const before = yield* coldLaunch(directory, service, true);
+      const before = yield* coldLaunch(directory, service);
       yield* before.call("TASKS_LOAD", { taskId: BILLING });
       yield* before.settled;
       yield* before.quit;
@@ -3421,11 +3341,11 @@ it.effect(
 
 it.effect.each(PLATFORMS)(
   "a mark of a settled task opened outside the list stands down once the service takes it, since the list's follow never answers that task, %s",
-  ([, platform, syncs]) =>
+  ([, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
-      const launch = yield* coldLaunch(directory, service, syncs);
+      const launch = yield* coldLaunch(directory, service);
       service.live.list.set({}, ["41"]);
       yield* TestClock.adjust(Duration.seconds(1));
       yield* launch.call("TASKS_LOAD", { taskId: BILLING });

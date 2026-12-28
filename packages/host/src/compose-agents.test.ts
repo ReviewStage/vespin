@@ -3680,7 +3680,6 @@ it.effect(
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3716,7 +3715,6 @@ it.effect.each([
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3753,7 +3751,6 @@ it.effect.each([
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3801,7 +3798,6 @@ it.effect(
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3828,11 +3824,9 @@ it.effect(
     Effect.gen(function* () {
       const pool = yield* entityPool();
       const read = transcriptRead();
-      let on = true;
 
       const turns = yield* turnsPool({
         pool,
-        on: () => on,
         seal: read.seal,
         before: read.before,
       });
@@ -3870,18 +3864,12 @@ it.effect(
 
       const lost = yield* subject({ pool, turns });
       yield* kept(AGENT_ID);
-      on = false;
-      lost.sealTranscript(LIVE_ANSWERED);
-      lost.pageNow(pageNow("1:0", { holds: true }));
+      assert.equal((yield* keptTurns).length, 1);
+      read.refuse(AGENT_ID);
       yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
-      lost.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
-      lost.live.transcript.move();
-      yield* nextPoll;
-      yield* nextPoll;
       assert.deepEqual(yield* keptTurns, []);
 
-      on = true;
       yield* kept("agent-deleted");
       yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
       yield* settled;

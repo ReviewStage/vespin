@@ -1,6 +1,6 @@
 import { Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/sync-switches.js";
+import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/device-stored.js";
 import {
   earlyDisk,
   opfsDisk,
