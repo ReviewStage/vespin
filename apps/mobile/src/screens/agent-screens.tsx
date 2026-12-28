@@ -103,13 +103,10 @@ import {
   type BarMenuAction,
   type BarMenuGroup,
   BUTTON_LOOK,
-  CallCardRow,
   CHOICE_MARK,
   ChipMarkProvider,
   ChipPullRequestsProvider,
-  COMPOSER_CALL,
   Composer,
-  type ComposerCall,
   type ComposerDictation,
   type ComposerMenu,
   ConfirmAsk,
@@ -296,7 +293,7 @@ import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../th
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
-import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
+import { useAgentTalk } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
 import { AgentFeedBar, AgentInboxList } from "./inbox-screens.js";
 import { ManagerPinsList } from "./manager-pins-screens.js";
@@ -503,8 +500,7 @@ function AgentComposerBar({
   onShowWaiting,
   addMenu,
   note,
-  call,
-  otherCall,
+  onTalk,
   trailing,
   dictation,
   threads,
@@ -520,10 +516,9 @@ function AgentComposerBar({
   readonly onShowWaiting: (() => void) | undefined;
   readonly addMenu: ComposerMenu | undefined;
   readonly note: string | undefined;
-  readonly call: ComposerCall | undefined;
-  readonly otherCall: ReturnType<typeof useStandingCallCard>;
+  readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
-  readonly dictation: ComposerDictation;
+  readonly dictation: ComposerDictation | undefined;
   readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -549,11 +544,8 @@ function AgentComposerBar({
   });
 
   const lead =
-    otherCall === undefined && dock.held === undefined && !denies ? undefined : (
+    dock.held === undefined && !denies ? undefined : (
       <>
-        {otherCall === undefined ? null : (
-          <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
-        )}
         {dock.held}
         {denies ? <HeadNote words={DENIES_WAITING} /> : null}
       </>
@@ -585,7 +577,7 @@ function AgentComposerBar({
     onLongPaste: composer.pasteText,
     onStop: composer.stop,
     stopping: composer.stopping,
-    call: onUnarchive === undefined ? call : undefined,
+    onTalk: onUnarchive === undefined ? onTalk : undefined,
     head,
     above: dock.above ?? undefined,
     saving: composer.saving,
@@ -610,8 +602,7 @@ function AgentComposerArea({
   approvals,
   onShowWaiting,
   note,
-  call,
-  otherCall,
+  onTalk,
   trailing,
   openModels,
   onOpenInbox,
@@ -633,8 +624,7 @@ function AgentComposerArea({
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
   readonly note: string | undefined;
-  readonly call: ComposerCall | undefined;
-  readonly otherCall: ReturnType<typeof useStandingCallCard>;
+  readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly onOpenInbox: () => void;
@@ -680,8 +670,7 @@ function AgentComposerArea({
         onShowWaiting={onShowWaiting}
         addMenu={attachMenu(composer.attach)}
         note={said}
-        call={call}
-        otherCall={otherCall}
+        onTalk={onTalk}
         trailing={trailing}
         dictation={dictated.dictation}
         pullRequest={pullRequest}
@@ -1512,7 +1501,6 @@ const AgentConversation = memo(function AgentConversation({
   const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
   const callStands = (calls?.length ?? 0) > 0;
   const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
-  const otherCall = useStandingCallCard(id);
 
   const chatMessages = useKept(
     useMemo(
@@ -1536,7 +1524,7 @@ const AgentConversation = memo(function AgentConversation({
     transcript,
     readerId,
     composer,
-    calling: talk.call?.kind === COMPOSER_CALL.ON_CALL,
+    calling: talk.stage !== undefined,
     chatMessages,
     markUnread: chatMark.markUnread,
     resolveOf,
@@ -1747,8 +1735,7 @@ const AgentConversation = memo(function AgentConversation({
           );
         }}
         note={note}
-        call={talk.call}
-        otherCall={otherCall}
+        onTalk={talk.onTalk}
         trailing={box.trailing}
         openModels={box.openModels}
         archived={archived}

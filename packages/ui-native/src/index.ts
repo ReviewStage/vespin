@@ -81,11 +81,7 @@ export {
 } from "./button.js";
 
 export {
-  CallAccessory,
-  CallCardRow,
-  type CallPresses,
-  COMPOSER_CALL,
-  type ComposerCall,
+  CallBar,
   type StandingCallCard,
 } from "./call.js";
 

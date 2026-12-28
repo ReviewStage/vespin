@@ -1,33 +1,40 @@
-import { Host, HStack, Image, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
+import {
+  HStack,
+  Image,
+  ProgressView,
+  Spacer,
+  Button as SwiftUIButton,
+  VStack,
+} from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHint,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
+  controlSize,
   foregroundStyle,
   frame,
   lineLimit,
   padding,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { CALL_CONTROL_LABEL } from "@repo/features/voice-call-words";
-import { StyleSheet } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { CALL_CONTROL_LABEL, CALL_LINE, type CallLine } from "@repo/features/voice-call-words";
+import { StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { InlineHost } from "./inline-host.js";
 import { AgentTile } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-export const COMPOSER_CALL = {
-  TALK: "talk",
-  ON_CALL: "on-call",
-} as const;
-
-export interface CallPresses {
+interface CallPresses {
   readonly microphoneMuted: boolean;
   readonly speakerMuted: boolean;
   readonly onMicrophone: () => void;
@@ -35,23 +42,19 @@ export interface CallPresses {
   readonly onEnd: () => void;
 }
 
-export type ComposerCall =
-  | { readonly kind: typeof COMPOSER_CALL.TALK; readonly onTalk: () => void }
-  | { readonly kind: typeof COMPOSER_CALL.ON_CALL; readonly presses: CallPresses };
-
 export interface StandingCallCard {
   readonly agentName: string;
   readonly harness: ModelProvider | undefined;
   readonly face?: ManagerFace | undefined;
-  readonly taskName: string | undefined;
-  readonly line: string | undefined;
+  readonly line: CallLine;
   readonly presses: CallPresses;
 }
 
 const OPEN_HINT = "Opens the agent on the call";
 
 const styles = StyleSheet.create({
-  accessory: { flex: 1 },
+  bar: { borderBottomWidth: StyleSheet.hairlineWidth },
+  host: { width: "100%" },
 });
 
 const PRESS_FRAME = [
@@ -88,7 +91,7 @@ function CallGlyphPress({
   );
 }
 
-export function ComposerCallPresses({ presses }: { readonly presses: CallPresses }) {
+function CallControls({ presses }: { readonly presses: CallPresses }) {
   return (
     <>
       <CallGlyphPress
@@ -117,7 +120,28 @@ export function ComposerCallPresses({ presses }: { readonly presses: CallPresses
   );
 }
 
-export function CallCardRow({
+const LINE_GLYPH = {
+  [CALL_LINE.LIVE]: GLYPH.TALK,
+  [CALL_LINE.MUTED]: GLYPH.MICROPHONE_MUTED,
+} as const;
+
+function CallLineMark({ kind }: Pick<CallLine, "kind">) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.INLINE_GLYPH);
+
+  if (kind === CALL_LINE.CONNECTING || kind === CALL_LINE.ENDING)
+    return <ProgressView modifiers={[controlSize("mini"), tint(colors.TEXT_MUTED)]} />;
+
+  return (
+    <Image
+      {...glyphImage(LINE_GLYPH[kind])}
+      size={size}
+      color={kind === CALL_LINE.LIVE ? colors.WORKING : colors.TEXT_MUTED}
+    />
+  );
+}
+
+function CallOpen({
   call,
   onOpen,
 }: {
@@ -125,65 +149,104 @@ export function CallCardRow({
   readonly onOpen: () => void;
 }) {
   const colors = useColors();
-  const second = call.line ?? call.taskName;
+  const large = useAccessibilitySize();
+  const lines = large ? [] : [lineLimit(1)];
 
   return (
-    <HStack spacing={SPACE.S1}>
-      <SwiftUIButton
-        onPress={onOpen}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(call.agentName),
-          accessibilityHint(OPEN_HINT),
-        ]}
+    <SwiftUIButton
+      onPress={onOpen}
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityLabel(call.agentName),
+        accessibilityValue(call.line.words),
+        accessibilityHint(OPEN_HINT),
+      ]}
+    >
+      <HStack
+        spacing={GLYPH_GAP.ROW}
+        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
-        <HStack
-          spacing={GLYPH_GAP.ROW}
-          modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
-        >
-          <AgentTile harness={call.harness} face={call.face} size={MARK_SIZE.AVATAR} />
-          <VStack alignment="leading" spacing={0}>
+        <AgentTile harness={call.harness} face={call.face} size={MARK_SIZE.AVATAR} />
+        <VStack alignment="leading" spacing={0}>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
+              foregroundStyle(colors.TEXT),
+              ...lines,
+            ]}
+          >
+            {call.agentName}
+          </Text>
+          <HStack spacing={GLYPH_GAP.REGULAR}>
+            <CallLineMark kind={call.line.kind} />
             <Text
               modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
-                foregroundStyle(colors.TEXT),
-                lineLimit(1),
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(
+                  call.line.kind === CALL_LINE.LIVE ? colors.WORKING : colors.TEXT_MUTED,
+                ),
+                ...lines,
               ]}
             >
-              {call.agentName}
+              {call.line.words}
             </Text>
-            {second === undefined ? null : (
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                  lineLimit(1),
-                ]}
-              >
-                {second}
-              </Text>
-            )}
-          </VStack>
-          <Spacer />
-        </HStack>
-      </SwiftUIButton>
-      <ComposerCallPresses presses={call.presses} />
-    </HStack>
+          </HStack>
+        </VStack>
+        <Spacer />
+      </HStack>
+    </SwiftUIButton>
   );
 }
 
-export function CallAccessory({
+export function CallBar({
   call,
   onOpen,
 }: {
   readonly call: StandingCallCard;
   readonly onOpen: () => void;
 }) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const { top, left, right } = useSafeAreaInsets();
+  const open = <CallOpen call={call} onOpen={onOpen} />;
+  const controls = <CallControls presses={call.presses} />;
+
   return (
-    <Host style={styles.accessory} alignment="leading">
-      <VStack modifiers={[padding({ leading: SPACE_OFF_GRID.S2_5 })]}>
-        <CallCardRow call={call} onOpen={onOpen} />
-      </VStack>
-    </Host>
+    <View
+      testID="call-bar"
+      style={[
+        styles.bar,
+        {
+          paddingTop: top,
+          paddingLeft: left,
+          paddingRight: right,
+          backgroundColor: colors.GROUND,
+          borderBottomColor: colors.CHIP_EDGE,
+        },
+      ]}
+    >
+      <InlineHost matchContents={{ vertical: true }} style={styles.host}>
+        <VStack
+          alignment="leading"
+          spacing={0}
+          modifiers={[
+            padding({ leading: SPACE.S4, trailing: SPACE.S2, vertical: SPACE.S1 }),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          ]}
+        >
+          {large ? (
+            <>
+              {open}
+              <HStack spacing={SPACE.S1}>{controls}</HStack>
+            </>
+          ) : (
+            <HStack spacing={SPACE.S1}>
+              {open}
+              {controls}
+            </HStack>
+          )}
+        </VStack>
+      </InlineHost>
+    </View>
   );
 }

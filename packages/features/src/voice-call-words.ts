@@ -18,7 +18,7 @@ export const CALL_CONTROL_LABEL = {
 
 export const CALL_LIVE_WORD = {
   CONNECTING: "Connecting…",
-  LIVE: "On call",
+  LISTENING: "Listening",
   MUTED: "Muted",
   ENDING: "Ending…",
 } as const;
@@ -53,17 +53,37 @@ export function blankAgentLine(callStands: boolean, ownStage: VoiceCallStage | u
     : BLANK_AGENT_LINE.WAITING;
 }
 
-export function callLineWords(
-  stage: VoiceCallStage,
+export const CALL_LINE = {
+  CONNECTING: "connecting",
+  LIVE: "live",
+  MUTED: "muted",
+  ENDING: "ending",
+} as const;
+
+export interface CallLine {
+  readonly kind: (typeof CALL_LINE)[keyof typeof CALL_LINE];
+  readonly words: string;
+}
+
+export function callLine(
+  call: { readonly stage: VoiceCallStage; readonly microphoneMuted: boolean },
   agent: CallAgentLine | undefined,
-): string | undefined {
-  if (stage === VOICE_CALL_STAGE.CONNECTING) return CALL_LIVE_WORD.CONNECTING;
+): CallLine {
+  if (call.stage === VOICE_CALL_STAGE.CONNECTING)
+    return { kind: CALL_LINE.CONNECTING, words: CALL_LIVE_WORD.CONNECTING };
 
-  if (stage === VOICE_CALL_STAGE.ENDING) return CALL_LIVE_WORD.ENDING;
+  if (call.stage === VOICE_CALL_STAGE.ENDING)
+    return { kind: CALL_LINE.ENDING, words: CALL_LIVE_WORD.ENDING };
 
-  if (agent === undefined) return undefined;
+  if (call.microphoneMuted) return { kind: CALL_LINE.MUTED, words: CALL_LIVE_WORD.MUTED };
 
-  return agent.action === undefined
-    ? CALL_AGENT_WORD.THINKING
-    : `${CALL_AGENT_WORD.WORKING} · ${agent.action}`;
+  if (agent === undefined) return { kind: CALL_LINE.LIVE, words: CALL_LIVE_WORD.LISTENING };
+
+  return {
+    kind: CALL_LINE.LIVE,
+    words:
+      agent.action === undefined
+        ? CALL_AGENT_WORD.THINKING
+        : `${CALL_AGENT_WORD.WORKING} · ${agent.action}`,
+  };
 }

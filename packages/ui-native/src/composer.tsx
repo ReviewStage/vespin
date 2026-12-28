@@ -42,7 +42,6 @@ import {
   useScaledSize,
   useTextScale,
 } from "./accessibility.js";
-import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
@@ -231,7 +230,7 @@ type ComposerProps = {
   readonly sendAs?: ComposerSendAs | undefined;
   readonly sendLabel?: string | undefined;
   readonly addMenu?: ComposerMenu | undefined;
-  readonly call?: ComposerCall | undefined;
+  readonly onTalk?: (() => void) | undefined;
   readonly onStop?: (() => void) | undefined;
   readonly stopping?: boolean | undefined;
   readonly head?: ReactNode;
@@ -710,7 +709,6 @@ function AddPress({
 interface ComposerParts {
   readonly apart: boolean;
   readonly field: ReactElement;
-  readonly call: ReactElement | null;
   readonly send: ReactElement;
 }
 
@@ -723,7 +721,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     sendable = false,
     onSend,
     sendAs,
-    call,
+    onTalk,
     onStop,
     stopping = false,
     onLongPaste,
@@ -863,8 +861,6 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   return {
     apart,
     field,
-    call:
-      call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
     send:
       onSave === undefined ? (
         <SendButton
@@ -876,7 +872,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           sendLabel={props.sendLabel}
           onStop={onStop}
           stopping={stopping}
-          onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}
+          onTalk={onTalk}
           testId={testIds?.send}
         />
       ) : (
@@ -994,7 +990,6 @@ function ComposerRow({
           onPress={dictation.onStart}
         />
       )}
-      {parts.call}
       {parts.send}
     </HStack>
   );
@@ -1064,21 +1059,19 @@ function PillEnd({
   readonly pickedApart: boolean;
 }) {
   const { trailing, dictation } = props;
-  const calling = parts.call !== null;
 
   return (
     <>
-      {trailing === undefined || calling || pickedApart ? null : (
+      {trailing === undefined || pickedApart ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
-      {dictation === undefined || calling ? null : (
+      {dictation === undefined ? null : (
         <DictationPress
           glyph={GLYPH.DICTATE}
           label={DICTATION_WORDS.DICTATE}
           onPress={dictation.onStart}
         />
       )}
-      {parts.call}
       {parts.send}
     </>
   );
@@ -1103,9 +1096,8 @@ function FieldLine({
 }) {
   const pill = standsAsPill(props.look);
   const large = useAccessibilitySize() && !oneLine;
-  const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
-  const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
+  const pickedApart = pill && large && props.trailing !== undefined && !dictating;
   const motion = useMotion(COMPOSER_MOTION, parts.apart);
 
   const add = pill ? <AddPress menu={props.addMenu} testId={props.testIds?.add} /> : null;

@@ -109,6 +109,7 @@ export interface VoiceCallSessionSeams<Screen = never> {
   }) => Promise<VoiceCallOpened>;
   readonly now: () => number;
   readonly onChange: (call: VoiceCallState | undefined) => void;
+  readonly onLive?: (() => void) | undefined;
   readonly onFailure: (failure: VoiceCallFailure, cause: unknown, words?: string) => void;
 }
 
@@ -254,6 +255,7 @@ export function voiceCallSession<Screen = never>(
 
       if (call.stage === VOICE_CALL_STAGE.CONNECTING) {
         change({ ...call, stage: VOICE_CALL_STAGE.LIVE, startedAt: seams.now() });
+        seams.onLive?.();
       }
     },
     onChannelOpen: () => {
