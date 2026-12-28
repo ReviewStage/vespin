@@ -41,7 +41,9 @@ import {
   latestTurnOfReached,
   latestTurnsOfReached,
   readAgent,
+  readAgentContext,
   readAgentRouting,
+  recordAgentStep,
   runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
@@ -200,6 +202,7 @@ import {
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
+import { modelCatalogLayer } from "../../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import {
   BLOB_STORE_FAILURE,
@@ -255,6 +258,7 @@ import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js"
 import { resetAgentSandboxById } from "../agent-sandbox-reset.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
+import type { MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -285,6 +289,7 @@ import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { agentContextOf, STAGE_ORGANIZATION_ID } from "./context.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import {
@@ -301,6 +306,7 @@ import { settledTurnListener } from "./settled-turns.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { transcriptNewest } from "./transcript.js";
 import {
   queuedTurnListener,
   TURN_PUBLISH,
@@ -366,6 +372,24 @@ function bootstrapScript(api: ReturnType<typeof runnerSandboxApi>): string {
 }
 
 const RUNNER_INSTALLED = "install -o root -g root -m 0444 -t /opt/agent/agent-runner ";
+
+const LAYOUT: MachineLayout = {
+  cwd: "/workspace",
+  checkoutPath: "/workspace",
+  installedSkills: undefined,
+  skillsUpload: undefined,
+  attachments: "/tmp/attachments",
+  sharedFiles: "/tmp/shared",
+  claudeExecutable: undefined,
+  codexExecutable: undefined,
+  cursorSdk: undefined,
+  agyExecutable: undefined,
+  codexHome: undefined,
+  linesRead: true,
+  diskSessions: false,
+  permissionModes: true,
+  fetchesFiles: true,
+};
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
 
@@ -435,13 +459,13 @@ const openAgent = Effect.flatMap(openAgentWithoutPlan, (opened) =>
   Effect.map(savePlan(opened.userId), (plan) => ({ ...opened, plan })),
 );
 
-function sessionsFor(
+function sessionsOptions(
   userId: string,
   sequence: { next: number },
   instructions: RunnerSessionsOptions["instructions"] = () =>
     Effect.succeed(instructionsHolding(INSTRUCTIONS)),
-) {
-  const options: RunnerSessionsOptions = {
+): RunnerSessionsOptions {
+  return {
     userId,
     eventsUrl: EVENTS_URL,
     linesUrl: LINES_URL,
@@ -455,6 +479,10 @@ function sessionsFor(
     instructions,
     nextSequence: () => Effect.sync(() => sequence.next),
   };
+}
+
+function sessionsFor(...asked: Parameters<typeof sessionsOptions>) {
+  const options = sessionsOptions(...asked);
 
   return runnerSessions(claudeCodeAdapter(options), options);
 }
@@ -6356,6 +6384,58 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect(api.sandboxes.map(({ deleted }) => deleted)).toEqual([true, false]);
         expect(owned.userId).toBe(heir);
       }),
+  );
+
+  it.effect("compacts only the Stage workspace's Managers at 200K, on their launch and meter", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const adapter = claudeCodeAdapter(sessionsOptions(userId, { next: 0 }));
+      yield* recordAgentStep(userId, agent.id, {
+        inputTokens: 100_000,
+        outputTokens: 1_000,
+        systemPromptTokens: 0,
+        toolDefinitionTokens: 0,
+        briefTokens: 0,
+        at: 0,
+      });
+
+      const compactsAt = (organizationId: string, kind: AgentKind) =>
+        Effect.gen(function* () {
+          const own = { ...agent, organizationId, kind };
+          const { config } = yield* adapter.config(own, LAYOUT, undefined, 0, undefined);
+          assert.ok(config.harness === RUNNER_HARNESS.CLAUDE_CODE);
+
+          const { page } = yield* transcriptNewest(
+            { userId, conversationId: agent.conversationId },
+            { createdAt: agent.createdAt, blank: false },
+            () => Effect.void,
+            own,
+          );
+
+          return {
+            launch: config.autoCompactWindow,
+            window: page.context?.windowTokens,
+            threshold: page.context?.compactionThresholdTokens,
+          };
+        }).pipe(Effect.provide(Layer.merge(services(api), modelCatalogLayer)));
+
+      const uncapped = { launch: undefined, window: 1_000_000, threshold: 967_000 };
+
+      expect(yield* compactsAt(STAGE_ORGANIZATION_ID, AGENT_KIND.MANAGER)).toEqual({
+        launch: 200_000,
+        window: 200_000,
+        threshold: 167_000,
+      });
+      expect(yield* compactsAt(STAGE_ORGANIZATION_ID, AGENT_KIND.CODER)).toEqual(uncapped);
+      expect(yield* compactsAt(agent.organizationId, AGENT_KIND.MANAGER)).toEqual(uncapped);
+
+      const held = Option.getOrThrow(yield* readAgentContext(userId, agent.id));
+      const stageManager = { organizationId: STAGE_ORGANIZATION_ID, kind: AGENT_KIND.MANAGER };
+      expect(
+        agentContextOf(stageManager, held, 1_000_000, CONVERSATION_RUNTIME.CODEX)?.windowTokens,
+      ).toBe(1_000_000);
+    }),
   );
 
   it.effect("a done task's agent is archived once a Stop its runner ignored is forced", () =>

@@ -517,6 +517,7 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   effort: Schema.optionalKey(EffortSchema),
   fast: Schema.optionalKey(Schema.Boolean),
   promptCacheHour: Schema.optionalKey(Schema.Boolean),
+  autoCompactWindow: Schema.optionalKey(Schema.Number),
   append: Schema.String,
   resume: Schema.optionalKey(Schema.String),
   rewindBefore: Schema.optionalKey(Schema.String),

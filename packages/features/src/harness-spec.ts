@@ -74,6 +74,7 @@ export interface HarnessSpec {
   readonly instructionsGo: string;
   readonly upfrontTools: { readonly ours: UpfrontTools; readonly gateway: boolean };
   readonly compactsAt: CompactsAt;
+  readonly takesCompactWindow: boolean;
   readonly flattensTurn: boolean;
   readonly checksPickup: boolean;
   readonly missingOnMac: LocalAgentRefusal;
@@ -118,6 +119,7 @@ export const HARNESS_SPEC = {
     instructionsGo: "Appended to Claude Code's own system prompt, which isn't shown.",
     upfrontTools: { ours: UPFRONT_TOOLS.LOADED_FIRST, gateway: true },
     compactsAt: COMPACTS_AT.RESERVE,
+    takesCompactWindow: true,
     flattensTurn: false,
     checksPickup: false,
     missingOnMac: LOCAL_AGENT_REFUSAL.NO_HARNESS,
@@ -152,6 +154,7 @@ export const HARNESS_SPEC = {
     instructionsGo: "Given to Codex as its developer instructions.",
     upfrontTools: { ours: UPFRONT_TOOLS.NONE, gateway: false },
     compactsAt: COMPACTS_AT.SHARE,
+    takesCompactWindow: false,
     flattensTurn: false,
     checksPickup: false,
     missingOnMac: LOCAL_AGENT_REFUSAL.CODEX,
@@ -180,6 +183,7 @@ export const HARNESS_SPEC = {
     instructionsGo: BEFORE_FIRST_MESSAGE,
     upfrontTools: { ours: UPFRONT_TOOLS.EVERY, gateway: true },
     compactsAt: COMPACTS_AT.SHARE,
+    takesCompactWindow: false,
     flattensTurn: true,
     checksPickup: false,
     missingOnMac: LOCAL_AGENT_REFUSAL.CURSOR,
@@ -208,6 +212,7 @@ export const HARNESS_SPEC = {
     instructionsGo: BEFORE_FIRST_MESSAGE,
     upfrontTools: { ours: UPFRONT_TOOLS.AGY_EAGER, gateway: false },
     compactsAt: COMPACTS_AT.SHARE,
+    takesCompactWindow: false,
     flattensTurn: true,
     checksPickup: true,
     missingOnMac: LOCAL_AGENT_REFUSAL.NO_HARNESS,
