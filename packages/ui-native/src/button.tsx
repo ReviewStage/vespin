@@ -120,7 +120,7 @@ const HAIRLINE = 0.5;
 
 const CAPSULE_PADDING = { horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 } as const;
 
-type ButtonAccent = {
+export type ButtonAccent = {
   readonly fill: string;
   readonly ink: string;
 };

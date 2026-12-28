@@ -255,7 +255,11 @@ export function threadAsking(
     return {
       messageId: setup.messageId,
       head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
-      card: <SetupAskCard item={item} answer={forOther ? undefined : answer} />,
+      card: (
+        <HostedCard>
+          <SetupAskCard item={item} answer={forOther ? undefined : answer} />
+        </HostedCard>
+      ),
     };
 
   if (forOther) return undefined;
@@ -569,11 +573,7 @@ export function heldChatAsk(
 
   const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
 
-  return (
-    <HostedCard>
-      {forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped}
-    </HostedCard>
-  );
+  return forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped;
 }
 
 function undeliveredWords(

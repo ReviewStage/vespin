@@ -122,6 +122,7 @@ import {
   type FeedSwipes,
   feedCardSlice,
   GLYPH,
+  HostedCard,
   type ListScopes,
   type MarkdownVideo,
   type MarkdownWordPicture,
@@ -226,7 +227,13 @@ function FeedSetupFoot({
     };
   }, [item, holder]);
 
-  return <SetupAskCard item={listed.item} answer={useThreadAnswer(listed, readerId)} />;
+  const answer = useThreadAnswer(listed, readerId);
+
+  return (
+    <HostedCard>
+      <SetupAskCard item={listed.item} answer={answer} />
+    </HostedCard>
+  );
 }
 
 function FeedAskSummary({

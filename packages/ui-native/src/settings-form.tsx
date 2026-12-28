@@ -1721,7 +1721,7 @@ type ConnectionRowProps = {
   readonly goes?: PushRowGoes | undefined;
 };
 
-export function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }) {
+function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }) {
   const colors = useColors();
   const markSize = useScaledSize(CONNECTION_MARK_SIZE);
 
@@ -1750,36 +1750,20 @@ function ConnectionSymbol({ symbol }: { readonly symbol: Glyph }) {
   );
 }
 
-const NAME_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
-
-export function ConnectionBody({
+function ConnectionBody({
   lead,
   name,
   lines,
   end,
-  muted = false,
-  wrapsName = false,
   fillsWords = false,
 }: {
   readonly lead: ReactNode;
   readonly name: string;
   readonly lines: readonly ConnectionLine[];
   readonly end: ReactNode;
-  readonly muted?: boolean | undefined;
-  readonly wrapsName?: boolean | undefined;
   readonly fillsWords?: boolean | undefined;
 }) {
   const colors = useColors();
-  const large = useAccessibilitySize();
-  const ink = foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT);
-
-  const nameLook = wrapsName
-    ? [
-        ink,
-        lineLimit(large ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
-        fixedSize({ horizontal: false, vertical: true }),
-      ]
-    : [ink];
 
   const words = (
     <VStack
@@ -1789,7 +1773,7 @@ export function ConnectionBody({
         fillsWords ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })] : []
       }
     >
-      <Text modifiers={nameLook}>{name}</Text>
+      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
       {lines.map((line) =>
         line.problem === true ? (
           <ProblemLine key={line.text} text={line.text} />
