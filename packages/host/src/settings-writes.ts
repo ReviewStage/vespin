@@ -149,6 +149,7 @@ export function savedOver(
               hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
               id: was?.id ?? id,
               position: was?.position ?? Math.max(-1, ...mine.map((row) => row.position ?? 0)) + 1,
+              ...(was?.label === undefined ? undefined : { label: was.label }),
               ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
             };
           },
@@ -169,6 +170,7 @@ export function savedOver(
             hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
             id: was?.id ?? id,
             position: was?.position ?? lastPlace(rows, provider),
+            ...(was?.label === undefined ? undefined : { label: was.label }),
             ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
           };
         }),
