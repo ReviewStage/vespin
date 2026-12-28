@@ -40,6 +40,7 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
 import { managerAutomationsPaused } from "../automations/automation-cadence.js";
+import { TURN_FAILURE } from "../core.js";
 import type { GitHubApp } from "../github/github-app.js";
 import {
   HOSTED_REFUSAL,
@@ -150,7 +151,9 @@ const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Ag
 
   const now = yield* Clock.currentTimeMillis;
   yield* hostedStoreOrUnavailable(
-    Effect.flatMap(STOPPER, (writer) => settleRunnerLostTurns(writer, conversationId, now)),
+    Effect.flatMap(STOPPER, (writer) =>
+      settleRunnerLostTurns(writer, conversationId, now, TURN_FAILURE.MODEL),
+    ),
   );
 });
 

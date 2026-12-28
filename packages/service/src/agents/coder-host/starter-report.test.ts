@@ -51,6 +51,7 @@ import { bootAskedAgain, bootFailureReported, startBoot } from "./boot.js";
 import { pausedTurnListener } from "./paused-turns.js";
 import { agentBootChecks } from "./reconcile.js";
 import { reportToStarter } from "./starter-report.js";
+import { hostAwayDetail } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -184,6 +185,26 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
       const notice = said(agentSessions);
       assert.ok(notice.includes(MODEL_REFUSED), notice);
       assert.ok(!notice.includes(key), notice);
+    }),
+  );
+
+  it.effect("a turn whose Mac went away tells its starter which Mac", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+      const detail = hostAwayDetail("Studio");
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.FAILED,
+        T0,
+        undefined,
+        TURN_FAILURE.MACHINE_AWAY,
+        detail,
+      ).pipe(Effect.provide(reporting(agentSessions)));
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes(detail), notice);
     }),
   );
 

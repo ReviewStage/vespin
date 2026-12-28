@@ -55,7 +55,8 @@ export type LostRunnerFailure =
   | typeof TURN_FAILURE.RUNNER_LOST
   | typeof TURN_FAILURE.DEADLINE
   | typeof TURN_FAILURE.PLAN_LIMIT
-  | typeof TURN_FAILURE.SANDBOX;
+  | typeof TURN_FAILURE.SANDBOX
+  | typeof TURN_FAILURE.MACHINE_AWAY;
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 
@@ -142,9 +143,9 @@ export const settleRunnerLostTurns = /* @__PURE__ */ Effect.fn("web/settleRunner
     writer: Pick<StoreWriter, "consume">,
     conversationId: string,
     now: number,
+    failure: LostRunnerFailure | typeof TURN_FAILURE.SESSION_ENDED,
     detail: string = RUNNER_LOST_DETAIL,
     only?: ReadonlySet<string>,
-    failure: LostRunnerFailure | typeof TURN_FAILURE.SESSION_ENDED = TURN_FAILURE.MODEL,
   ): Effect.fn.Return<readonly string[], StoreFailure, DatabaseServices> {
     const running = yield* agentRunningTurns({ conversationId });
     const lost = only === undefined ? running : running.filter((turn) => only.has(turn.id));

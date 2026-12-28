@@ -9,7 +9,13 @@ import { Effect } from "effect";
 import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { CODER_REFUSAL } from "./bounds.js";
-import { agentFailureOf, failureWordOf, HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
+import {
+  agentFailureOf,
+  failureWordOf,
+  HOST_REMOVED_DETAIL,
+  HOST_VM_AWAY_DETAIL,
+  hostAwayDetail,
+} from "./status.js";
 
 type Turn = Pick<AgentLatestTurn, "status" | "failure" | "failureDetail">;
 
@@ -17,6 +23,11 @@ const modelFailed = (failureDetail: string | null): Turn => ({
   status: TURN_STATUS.FAILED,
   failure: TURN_FAILURE.MODEL,
   failureDetail,
+});
+
+const machineAway = (failureDetail: string | null): Turn => ({
+  ...modelFailed(failureDetail),
+  failure: TURN_FAILURE.MACHINE_AWAY,
 });
 
 const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefined])[] = [
@@ -49,8 +60,24 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
     modelFailed("400: prompt is too long: 2 > 1"),
     AGENT_FAILURE.CONTEXT_OVERFLOW,
   ],
-  ["a host that went away", modelFailed(hostAwayDetail("This Mac")), AGENT_FAILURE.OTHER],
-  ["a host VM agent's Mac that lapsed", modelFailed(HOST_VM_AWAY_DETAIL), AGENT_FAILURE.SANDBOX],
+  ["a host that went away", machineAway(hostAwayDetail("This Mac")), AGENT_FAILURE.MACHINE_AWAY],
+  [
+    "a host VM agent's Mac that lapsed",
+    machineAway(HOST_VM_AWAY_DETAIL),
+    AGENT_FAILURE.MACHINE_AWAY,
+  ],
+  ["an away machine with no detail", machineAway(null), AGENT_FAILURE.MACHINE_AWAY],
+  ["a host that was removed", machineAway(HOST_REMOVED_DETAIL), AGENT_FAILURE.MACHINE_REMOVED],
+  [
+    "a host that went away, stored as the model's failure",
+    modelFailed(hostAwayDetail("This Mac")),
+    AGENT_FAILURE.MACHINE_AWAY,
+  ],
+  [
+    "a host VM agent's Mac that lapsed, stored as the model's failure",
+    modelFailed(HOST_VM_AWAY_DETAIL),
+    AGENT_FAILURE.MACHINE_AWAY,
+  ],
   [
     "a launch the runner lost to a full disk",
     {

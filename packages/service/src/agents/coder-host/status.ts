@@ -139,6 +139,8 @@ export function hostAwayDetail(hostName: string): string {
 export const HOST_VM_AWAY_DETAIL =
   "The Mac this agent runs on is asleep or offline. Send a message to carry on once it's back.";
 
+export const HOST_REMOVED_DETAIL = "the host this agent ran on was removed";
+
 const LAUNCH_STOPPED_DETAIL = "the agent's host settled its launch unstarted at the step ";
 
 const LAUNCH_UNSTARTED_DETAIL = ", because of ";
@@ -177,7 +179,6 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
       REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
       REPOSITORY_REFUSAL.SANDBOX_REFUSED,
       REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-      HOST_VM_AWAY_DETAIL,
     ],
   ],
   [AGENT_FAILURE.MODEL_NOT_IN_PLAN, [CODER_REFUSAL.MODEL_NOT_IN_PLAN]],
@@ -201,12 +202,18 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
       HANDOVER_REFUSAL.KEY[KEY_REFUSAL.GATEWAY_UNREACHED],
     ],
   ],
-  [AGENT_FAILURE.MACHINE_REMOVED, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.DEVICE_REMOVED]]],
-  [AGENT_FAILURE.MACHINE_AWAY, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.DEVICE_AWAY]]],
+  [
+    AGENT_FAILURE.MACHINE_REMOVED,
+    [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.DEVICE_REMOVED], HOST_REMOVED_DETAIL],
+  ],
+  [
+    AGENT_FAILURE.MACHINE_AWAY,
+    [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.DEVICE_AWAY], HOST_AWAY_DETAIL, HOST_VM_AWAY_DETAIL],
+  ],
   [AGENT_FAILURE.NOT_REACHED_HERE, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.NOT_HERE]]],
   [AGENT_FAILURE.MODES_UNSUPPORTED, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.MODES_UNSUPPORTED]]],
   [AGENT_FAILURE.MODE_REFUSED, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.MODE_REFUSED]]],
-  [AGENT_FAILURE.OTHER, [HOST_AWAY_DETAIL, LAUNCH_STOPPED_DETAIL]],
+  [AGENT_FAILURE.OTHER, [LAUNCH_STOPPED_DETAIL]],
   [AGENT_FAILURE.CONNECTION_LOST, Object.values(CONNECTION_LOST_DETAIL)],
 ];
 
@@ -222,12 +229,22 @@ const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
   [TURN_FAILURE.SANDBOX, AGENT_FAILURE.SANDBOX],
 ];
 
+const DETAILED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
+  [TURN_FAILURE.MODEL, AGENT_FAILURE.MODEL],
+  [TURN_FAILURE.MACHINE_AWAY, AGENT_FAILURE.MACHINE_AWAY],
+];
+
+const HOST_AWAY_FAILURES_EVER_STORED: ReadonlySet<string | null> = new Set([
+  TURN_FAILURE.MACHINE_AWAY,
+  TURN_FAILURE.MODEL,
+]);
+
 export function hostLostOf(
   turn: Pick<AgentLatestTurn, "status" | "failure" | "failureDetail"> | undefined,
 ): { readonly host: string } | undefined {
   if (turn?.status !== TURN_STATUS.FAILED) return undefined;
 
-  if (turn.failure !== TURN_FAILURE.MODEL) return undefined;
+  if (!HOST_AWAY_FAILURES_EVER_STORED.has(turn.failure)) return undefined;
   const detail = turn.failureDetail ?? "";
 
   if (!detail.endsWith(HOST_AWAY_DETAIL)) return undefined;
@@ -241,7 +258,7 @@ export function hostVmLapsedOf(
 ): boolean {
   return (
     turn?.status === TURN_STATUS.FAILED &&
-    turn.failure === TURN_FAILURE.MODEL &&
+    HOST_AWAY_FAILURES_EVER_STORED.has(turn.failure) &&
     turn.failureDetail === HOST_VM_AWAY_DETAIL
   );
 }
@@ -306,10 +323,12 @@ export function agentFailureOf(
 
   if (settled !== undefined) return settled[1];
 
-  if (turn.failure !== TURN_FAILURE.MODEL) return AGENT_FAILURE.OTHER;
+  const detailed = DETAILED_FAILURES.find(([failure]) => failure === turn.failure);
+
+  if (detailed === undefined) return AGENT_FAILURE.OTHER;
   const named = FAILURE_WORDS.find(([, words]) => words.some((word) => detail.includes(word)));
 
-  return named?.[0] ?? AGENT_FAILURE.MODEL;
+  return named?.[0] ?? detailed[1];
 }
 
 type LatestTurnColumns = {
@@ -339,14 +358,23 @@ export function failureWordOf(latest: LatestTurnColumns): SQL<string | null> {
     sql` or `,
   );
 
+  const undetailed = sql.join(
+    DETAILED_FAILURES.map(([failure]) => sql`${latest.failure} is distinct from ${failure}`),
+    sql` and `,
+  );
+
+  const detailed = DETAILED_FAILURES.map(
+    ([failure, word]) => sql`when ${latest.failure} = ${failure} then ${word}`,
+  );
+
   return sql<string | null>`case
     when ${latest.id} is null then ${AGENT_FAILURE.NOT_STARTED}
     when ${latest.status} <> ${TURN_STATUS.FAILED} then null
     when ${diskFull} then ${AGENT_FAILURE.DISK_FULL}
     ${sql.join(settled, sql` `)}
-    when ${latest.failure} is distinct from ${TURN_FAILURE.MODEL} then ${AGENT_FAILURE.OTHER}
+    when ${undetailed} then ${AGENT_FAILURE.OTHER}
     ${sql.join(named, sql` `)}
-    else ${AGENT_FAILURE.MODEL}
+    ${sql.join(detailed, sql` `)}
   end`;
 }
 

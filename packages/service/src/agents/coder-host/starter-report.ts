@@ -113,10 +113,14 @@ function ended(turn: SettledAgentTurn): string {
   return `failed its turn${turn.failure === null ? "" : ` (${turn.failure})`}`;
 }
 
+const REASONED_FAILURES: ReadonlySet<string> = new Set([
+  TURN_FAILURE.MODEL,
+  TURN_FAILURE.SANDBOX,
+  TURN_FAILURE.MACHINE_AWAY,
+]);
+
 function reasonOf(turn: SettledAgentTurn): string | undefined {
-  if (turn.failure !== TURN_FAILURE.MODEL && turn.failure !== TURN_FAILURE.SANDBOX) {
-    return undefined;
-  }
+  if (turn.failure === null || !REASONED_FAILURES.has(turn.failure)) return undefined;
 
   const reason = redactCredentials(turn.failureDetail ?? "").trim();
 

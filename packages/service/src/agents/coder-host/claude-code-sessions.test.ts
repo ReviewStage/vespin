@@ -788,7 +788,12 @@ const idledAndReleased = (agent: { readonly id: string; readonly conversationId:
   Effect.gen(function* () {
     yield* runnerTook(agent.id);
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    yield* settleRunnerLostTurns(
+      writer,
+      agent.conversationId,
+      yield* Clock.currentTimeMillis,
+      TURN_FAILURE.MODEL,
+    );
     const now = yield* Clock.currentTimeMillis;
     yield* releasedAtNextSweep(agent.id, now);
 
@@ -820,7 +825,12 @@ const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
 const openTurnsEnded = (agent: Agent) =>
   Effect.gen(function* () {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    yield* settleRunnerLostTurns(
+      writer,
+      agent.conversationId,
+      yield* Clock.currentTimeMillis,
+      TURN_FAILURE.MODEL,
+    );
   });
 
 const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
@@ -1116,7 +1126,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, now);
+        yield* settleRunnerLostTurns(writer, agent.conversationId, now, TURN_FAILURE.MODEL);
 
         yield* Database.use((db) =>
           db
@@ -1234,7 +1244,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
         api.idleStop();
         const before = { runs: api.runs.length, uploads: api.uploads.length };
 
@@ -2379,7 +2394,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
         api.idleStop();
         yield* TestClock.adjust(Duration.seconds(1));
         yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Now the emails."));
@@ -3912,7 +3932,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
 
         const sent = yield* sessions.send(
           opened.sessionId,
@@ -5581,7 +5606,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
         yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         const after = keptAfterResponse();
 

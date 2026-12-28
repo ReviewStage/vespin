@@ -97,6 +97,7 @@ import { Array as Arr, Clock, Duration, Effect, Layer, Option, Result, Schema } 
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { TURN_FAILURE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import {
@@ -182,6 +183,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           stored.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MACHINE_AWAY,
           HOST_VM_AWAY_DETAIL,
         );
 
@@ -195,8 +197,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           [yield* readAs(owner), yield* readAs(other)],
           [
-            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }, undefined],
-            [AGENT_FAILURE.SANDBOX, {}, undefined],
+            [AGENT_FAILURE.MACHINE_AWAY, { host: "Studio Mac" }, undefined],
+            [AGENT_FAILURE.MACHINE_AWAY, {}, undefined],
           ],
         );
         assert.deepEqual(
@@ -224,6 +226,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           stored.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
           `${REPOSITORY_REFUSAL.CHECKOUT_FAILED}: fatal: ${words}`,
         );
 
@@ -825,7 +828,13 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       assert.ok(Option.isSome(stored));
       const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
       const now = yield* Clock.currentTimeMillis;
-      yield* settleRunnerLostTurns(writer, stored.value.conversationId, now, "the sandbox failed");
+      yield* settleRunnerLostTurns(
+        writer,
+        stored.value.conversationId,
+        now,
+        TURN_FAILURE.SANDBOX,
+        "the sandbox failed",
+      );
       const retried = yield* send({ text: "Ship the invite links.", clientKey, retry: true });
 
       assert.equal(retried.status, HOSTED_HTTP_STATUS.ACCEPTED);
