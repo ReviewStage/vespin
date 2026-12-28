@@ -37,6 +37,7 @@ import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
 import { useRecycledRow } from "./recycled-row.js";
 import { type MessageReminded, NativeReminderMark, REMINDER_MARK_TONE } from "./reminder-mark.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { useSwipeAccessibility } from "./swipe-row.js";
 import {
   MessageAnswer,
@@ -108,7 +109,8 @@ const styles = StyleSheet.create({
     borderRadius: LAYOUT_SIZE.FEED_FOOT.RADIUS,
     paddingHorizontal: SPACE.S3,
   },
-  replyWords: { flex: 1, fontSize: ROLE_SIZE.ROW_LINE },
+  replyRoom: { flex: 1 },
+  replyWords: { fontSize: ROLE_SIZE.ROW_LINE },
   replyAct: { flexShrink: 0, fontSize: ROLE_SIZE.ROW_LINE },
 });
 
@@ -225,7 +227,7 @@ function CardHead({
       style={[styles.head, { paddingTop: top, paddingBottom: bottom, paddingRight: trailing }]}
     >
       <View style={{ width: leadWidth }}>{lead}</View>
-      <View style={styles.headWords}>
+      <ReplayPrivate style={styles.headWords}>
         {large ? (
           <>
             <NativeText
@@ -245,7 +247,7 @@ function CardHead({
           </View>
         )}
         {context}
-      </View>
+      </ReplayPrivate>
     </Press>
   );
 }
@@ -390,7 +392,9 @@ function FeedMessageRow({
           />
         </PictureOriginProvider>
       ) : body.length === 0 ? null : (
-        <NativeText style={[styles.preview, { color: colors.TEXT }]}>{body}</NativeText>
+        <ReplayPrivate>
+          <NativeText style={[styles.preview, { color: colors.TEXT }]}>{body}</NativeText>
+        </ReplayPrivate>
       )}
       {fileNote === undefined ? null : (
         <NativeText style={[styles.note, { color: colors.TEXT_MUTED }]}>{fileNote}</NativeText>
@@ -665,12 +669,14 @@ export function FeedReplyPress({
       style={[styles.reply, { backgroundColor: colors.WELL }]}
     >
       <NativeGlyph glyph={glyph} size={size} color={asks ? colors.ACCENT : colors.TEXT_MUTED} />
-      <NativeText
-        numberOfLines={large ? REPLY_LINES.ACCESSIBILITY : REPLY_LINES.STANDARD}
-        style={[styles.replyWords, { color: asks ? colors.TEXT : colors.TEXT_MUTED }]}
-      >
-        {words}
-      </NativeText>
+      <ReplayPrivate style={styles.replyRoom}>
+        <NativeText
+          numberOfLines={large ? REPLY_LINES.ACCESSIBILITY : REPLY_LINES.STANDARD}
+          style={[styles.replyWords, { color: asks ? colors.TEXT : colors.TEXT_MUTED }]}
+        >
+          {words}
+        </NativeText>
+      </ReplayPrivate>
       {act === undefined ? null : (
         <NativeText numberOfLines={1} style={[styles.replyAct, { color: colors.TEXT_MUTED }]}>
           {act}

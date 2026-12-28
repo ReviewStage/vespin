@@ -34,6 +34,7 @@ import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE } from "./mark-look.js"
 import { NativeText as Text } from "./native-text.js";
 import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
@@ -397,13 +398,15 @@ export function MessageRow({
                 onOpen={onOpenSender}
                 testId={senderTestId}
               >
-                <Text
-                  accessibilityRole="header"
-                  numberOfLines={stacked ? undefined : 1}
-                  style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
-                >
-                  {name}
-                </Text>
+                <ReplayPrivate style={styles.sender}>
+                  <Text
+                    accessibilityRole="header"
+                    numberOfLines={stacked ? undefined : 1}
+                    style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
+                  >
+                    {name}
+                  </Text>
+                </ReplayPrivate>
               </SenderPress>
             </View>
             {via === undefined ? null : <NativeViaMark via={via} />}

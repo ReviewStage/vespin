@@ -420,13 +420,13 @@ export function MessageBody({
     );
 
   return scoped(
-    <View style={[styles.body, placed && styles.placedBody, style]}>
+    <ReplayPrivate style={[styles.body, placed && styles.placedBody, style]}>
       {pieces.map((piece, index) =>
         piece.kind === CHAT_PIECE.WORDS
           ? drawWords(piece.text, index)
           : mediaRuns(piece.pictures, joinsStrip).map(drawRun),
       )}
-    </View>,
+    </ReplayPrivate>,
   );
 }
 
@@ -543,7 +543,9 @@ export function ThreadMessageRow({
       </MessageMenu>
       <ReactionPillChips pills={reactions} />
       {made.length === 0 || workspaceStepOf === undefined ? null : (
-        <MessageMadeChips made={made} stepOf={workspaceStepOf} onOpenLink={drawing.onOpenLink} />
+        <ReplayPrivate>
+          <MessageMadeChips made={made} stepOf={workspaceStepOf} onOpenLink={drawing.onOpenLink} />
+        </ReplayPrivate>
       )}
     </MessageRow>
   );
@@ -557,13 +559,13 @@ export function ThreadEventRow({ event }: { readonly event: ThreadEvent }) {
   const face = <WriterFace writer={who} />;
 
   const line = (
-    <View style={styles.eventLine}>
+    <ReplayPrivate style={styles.eventLine}>
       <NativeText style={[styles.eventWords, { color: colors.TEXT_MUTED }]}>
         <NativeText style={[styles.eventName, { color: colors.TEXT }]}>{who.name}</NativeText>
         {` ${did}`}
       </NativeText>
       {at === undefined ? null : <NativeRowTime at={at} />}
-    </View>
+    </ReplayPrivate>
   );
 
   return (
@@ -587,7 +589,9 @@ export function ThreadEventRow({ event }: { readonly event: ThreadEvent }) {
           </Press>
         )}
         {reason === undefined ? null : (
-          <NativeText style={[styles.eventWords, { color: colors.TEXT }]}>{reason}</NativeText>
+          <ReplayPrivate>
+            <NativeText style={[styles.eventWords, { color: colors.TEXT }]}>{reason}</NativeText>
+          </ReplayPrivate>
         )}
         {event.ask}
       </View>

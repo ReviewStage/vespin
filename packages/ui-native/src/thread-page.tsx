@@ -18,6 +18,7 @@ import { MESSAGE_SEAT } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { THREAD_ITEM, THREAD_NEW_KEY, threadItems } from "./thread-items-model.js";
 import { THREAD_OPENS, ThreadList, type ThreadOpens, type ThreadRow } from "./thread-list.js";
 import {
@@ -92,7 +93,7 @@ function ThreadHead({ title, quoted = false, standing, gone }: ThreadHeadLook) {
   const muted = { color: colors.TEXT_MUTED };
 
   return (
-    <View style={styles.head}>
+    <ReplayPrivate style={styles.head}>
       {gone === undefined ? null : (
         <View style={styles.gone} accessible accessibilityLabel={gone}>
           <NativeGlyph
@@ -116,7 +117,7 @@ function ThreadHead({ title, quoted = false, standing, gone }: ThreadHeadLook) {
       {standing === undefined ? null : (
         <NativeText style={[styles.standing, muted]}>{standing}</NativeText>
       )}
-    </View>
+    </ReplayPrivate>
   );
 }
 
