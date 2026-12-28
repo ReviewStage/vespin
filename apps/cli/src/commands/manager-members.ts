@@ -223,7 +223,7 @@ const removeCommand = Command.make(
         !managerMemberRemovable(
           { isPrivate: !access.everyone, members },
           removed,
-          yield* signedInMemberId,
+          removed.owner ? yield* signedInMemberId : undefined,
         )
       ) {
         return yield* new CommandFailed({ exit: CLI_EXIT.REFUSED, message: OWNER_STAYS_WORDS });
