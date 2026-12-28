@@ -10,7 +10,16 @@ import {
   MANAGER_ROLE,
 } from "./agent-wire.js";
 import { GLYPH_STATE, shownGlyphState } from "./glyph-state.js";
-import { listedAgentOf, type TaskListLiveRows } from "./task-list-live.js";
+import { managerCardCounts, managerOverview } from "./manager-overview-model.js";
+import { personPage } from "./person-page-model.js";
+import { agentTree } from "./task-agents-model.js";
+import {
+  agentsTallyOf,
+  listedAgentOf,
+  summaryOfTally,
+  type TaskListLiveRows,
+} from "./task-list-live.js";
+import type { TaskSummary } from "./task-wire.js";
 
 describe("offersStop and turnUnderWay", () => {
   it.each([
@@ -113,6 +122,46 @@ describe("a listed agent whose turn waits out a usage limit", () => {
 
     expect(away(TURN_STATUS.QUEUED)).toBeUndefined();
     expect(away(TURN_STATUS.PAUSED)).toBeUndefined();
+  });
+
+  it("counts as at work nowhere the app counts agents at work, until its turn runs again", () => {
+    const managerId = "9c1e7a52-0b3d-4c8f-a6e4-1d2f3a4b5c6d";
+
+    const task: TaskSummary = {
+      id: "task",
+      workspaceId: "workspace",
+      name: "Invites",
+      createdAt: 1,
+      updatedAt: 1,
+      repository: null,
+    };
+
+    const counted = (turn: TaskListLiveRows["agents"][number]) => {
+      const listed = listedAgentOf(turn, false, undefined);
+      const agent = { ...listed, startedByAgentId: managerId, worksFor: ["user"] };
+      const started = { managerId, agents: [agent], pullRequests: [] };
+      const manager = { ...listed, id: managerId };
+
+      return {
+        task: summaryOfTally(agentsTallyOf([{ row: turn, pastGrace: false }], 0), undefined)
+          ?.working,
+        overview: managerOverview({ ...started, tasks: [task], now: 2_000 }).working,
+        card: managerCardCounts({ ...started, waiting: 0 }).length,
+        person: personPage("user", [task], [agent], undefined).working.length,
+        under: agentTree(
+          [manager, agent],
+          (each) => each,
+          () => false,
+        )[0]?.started?.working,
+      };
+    };
+
+    const nowhere = { task: 0, overview: 0, card: 0, person: 0, under: 0 };
+    const everywhere = { task: 1, overview: 1, card: 1, person: 1, under: 1 };
+
+    expect(counted(row(TURN_STATUS.PAUSED))).toEqual(nowhere);
+    expect(counted({ ...row(TURN_STATUS.PAUSED), waitsOnDevice: true })).toEqual(nowhere);
+    expect(counted({ ...row(TURN_STATUS.RUNNING), waitsUntil: null })).toEqual(everywhere);
   });
 
   it("reads a Chief of Staff as private, as nobody but its member opens it", () => {
