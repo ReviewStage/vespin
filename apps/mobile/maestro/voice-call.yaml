@@ -77,6 +77,21 @@ tags: [voice-call, manager-chat]
 - takeScreenshot: voice-call-catch-up
 - runFlow:
     file: subflows/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "home-tile-catch-up"
+    timeout: 10000
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: "home-tile-tasks"
+    commands:
+      - swipe:
+          start: "70%, 27%"
+          end: "10%, 27%"
+          duration: 400
+      - waitForAnimationToEnd
 - runFlow:
     file: subflows/tab.yaml
     env:
