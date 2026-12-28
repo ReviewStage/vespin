@@ -1262,6 +1262,25 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(yield* wakeCompleted("success")).toBe(1);
         expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
 
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Act on the review of #41 and its checks",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+
+        const notice =
+          "Your scheduled wakeup was canceled because checks finished. If you still wait on anything else, call `schedule_wakeup` again.";
+
+        const told = (yield* agentQueueNow(agent.id)).messages.map(({ text }) =>
+          text.includes(notice),
+        );
+
+        expect(told).toEqual([true, true, false]);
+
         pull.autoMerge = true;
         pull.conclusion = "failure";
         expect(yield* wakeCompleted("failure")).toBe(1);
