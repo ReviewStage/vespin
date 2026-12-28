@@ -263,7 +263,6 @@
   "src/maintenance/scheduled-call-app.test.ts": 27,
   "src/maintenance/vercel-retention.test.ts": 1831,
   "src/member-mcp/across-workspaces.test.ts": 3,
-  "src/member-mcp/app.test.ts": 51258,
   "src/member-mcp/clients-procedures.test.ts": 3915,
   "src/member-mcp/manager-chat.test.ts": 6809,
   "src/member-mcp/manager-members.test.ts": 6322,
