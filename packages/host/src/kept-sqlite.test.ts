@@ -898,7 +898,7 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
 );
 
 it.effect(
-  "a lapsed claim is taken again while its generation is still the current one, stays lapsed once another window rotated it away, and a claim held on another generation is never moved",
+  "a lapsed claim still reads and is taken again while its generation is still the current one, stays lapsed once another window rotated it away, and a claim held on another generation is never moved",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -919,7 +919,21 @@ it.effect(
         const renewed = () =>
           first.adapterAt(1).renewCacheGenerationClaim?.(claim.storageCollectionId, claim.claimId);
 
+        const read = () =>
+          first
+            .adapterAt(1)
+            .loadSubset(
+              managedStorageTarget(claim.storageCollectionId, claim.claimId),
+              {},
+              { cacheGenerationClaimId: claim.claimId },
+            )
+            .then(
+              (rows) => rows.length,
+              () => "refused",
+            );
+
         await lapsed();
+        const lapsedRead = await read();
         const current = await renewed();
         await lapsed();
         const other = await second.adapterAt(1).claimCacheGeneration?.(DRAWN.name);
@@ -946,6 +960,8 @@ it.effect(
         await second.adapterAt(1).releaseCacheGenerationClaim?.(rotated.claimId);
 
         return {
+          lapsedRead,
+          rotatedAwayRead: await read(),
           retaken: current !== undefined,
           moved: moved !== undefined,
           held: held !== undefined,
@@ -954,6 +970,8 @@ it.effect(
       });
 
       assert.deepEqual(renewals, {
+        lapsedRead: 3,
+        rotatedAwayRead: "refused",
         retaken: true,
         moved: false,
         held: true,
