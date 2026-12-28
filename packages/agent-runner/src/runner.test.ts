@@ -26,6 +26,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_GATEWAY,
   RUNNER_PLACE,
   type RunnerConfig,
@@ -962,7 +963,14 @@ it.effect("ends its launch on the service's words when its protocol is refused",
     assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
     assert.deepEqual(
       service.applied.map(({ message }) => message),
-      [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
+      [
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          failure: RUNNER_FAILURE.REFUSED,
+          detail: protocolRefused,
+        },
+      ],
     );
   }),
 );

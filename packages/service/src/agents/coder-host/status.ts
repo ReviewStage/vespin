@@ -49,7 +49,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { SandboxVcpus } from "@repo/wire";
+import { HOSTED_API_ERROR, type SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
@@ -191,10 +191,17 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
     ],
   ],
   [AGENT_FAILURE.PLAN_MISSING, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE]]],
-  [AGENT_FAILURE.PLAN_SIGNED_OUT, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT]]],
+  [
+    AGENT_FAILURE.PLAN_SIGNED_OUT,
+    [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT], HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT],
+  ],
+  [AGENT_FAILURE.PLAN_LIMIT, [HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED]],
   [AGENT_FAILURE.PLAN_UNREADABLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREADABLE]]],
   [AGENT_FAILURE.PLAN_UNREACHABLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREACHABLE]]],
-  [AGENT_FAILURE.PLAN_INELIGIBLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.INELIGIBLE]]],
+  [
+    AGENT_FAILURE.PLAN_INELIGIBLE,
+    [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.INELIGIBLE], HOSTED_API_ERROR.AGENT_PLAN_INELIGIBLE],
+  ],
   [
     AGENT_FAILURE.CREDENTIAL_MISSING,
     [

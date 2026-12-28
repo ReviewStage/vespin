@@ -50,7 +50,7 @@ import {
   permissionAnswer,
 } from "../gemini-permissions.js";
 import { runsOnHost, toolEnvOf } from "../launch.js";
-import { detailOf, ended } from "../launch-loop.js";
+import { crashed, detailOf, refused } from "../launch-loop.js";
 import { mcpServersOf } from "../mcp-servers.js";
 import { AGY_FOLDER, AGY_PIN } from "../pins.js";
 import {
@@ -62,10 +62,12 @@ import {
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UNANSWERED,
   type GeminiConfig,
+  type LaunchFailure,
   MCP_SERVER,
   PERMISSION_MODE,
   RUNNER_END,
   RUNNER_ENV,
+  RUNNER_FAILURE,
   type RunnerMessage,
 } from "../protocol.js";
 import { geminiCanonicalizer } from "./canonical-calls.js";
@@ -275,7 +277,10 @@ const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const failed = (detail: string) =>
-    new AcpFailed({ detail: `agy could not be installed: ${detail}` });
+    new AcpFailed({
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: `agy could not be installed: ${detail}`,
+    });
 
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -384,7 +389,10 @@ const awaitServers = Effect.fn("agent-runner/gemini/awaitServers")(function* (
   );
 
   if (unlisted.includes(MCP_SERVER)) {
-    return yield* new AcpFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
+    return yield* new AcpFailed({
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: GEMINI_TOOLS_MISSING_DETAIL,
+    });
   }
 
   for (const server of unlisted) {
@@ -407,7 +415,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     login.kind === GEMINI_LOGIN.MACHINE ? config.executable : yield* installAgy(env);
 
   if (executable === undefined) {
-    return yield* new AcpFailed({ detail: NO_EXECUTABLE });
+    return yield* new AcpFailed({ failure: RUNNER_FAILURE.REFUSED, detail: NO_EXECUTABLE });
   }
 
   if (login.kind === GEMINI_LOGIN.MACHINE) {
@@ -415,6 +423,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
       try: () => copyMachineSignIn(machineHome, credentialHome),
       catch: (cause) =>
         new AcpFailed({
+          failure: RUNNER_FAILURE.CRASHED,
           detail: `this machine's agy sign-in could not be copied: ${detailOf(cause)}`,
         }),
     });
@@ -425,6 +434,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
       try: () => writePlanSignIn(env, credentialHome),
       catch: (cause) =>
         new AcpFailed({
+          failure: RUNNER_FAILURE.CRASHED,
           detail: `agy's plan sign-in could not be written: ${detailOf(cause)}`,
         }),
     });
@@ -433,13 +443,17 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   yield* Effect.try({
     try: () => writeSettings(home, login.kind),
     catch: (cause) =>
-      new AcpFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
+      new AcpFailed({
+        failure: RUNNER_FAILURE.CRASHED,
+        detail: `agy's settings could not be written: ${detailOf(cause)}`,
+      }),
   });
 
   yield* Effect.try({
     try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
     catch: (cause) =>
       new AcpFailed({
+        failure: RUNNER_FAILURE.CRASHED,
         detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
       }),
   });
@@ -448,7 +462,10 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     yield* Effect.try({
       try: () => linkAgyHome(home, credentialHome),
       catch: (cause) =>
-        new AcpFailed({ detail: `agy's folder could not be linked: ${detailOf(cause)}` }),
+        new AcpFailed({
+          failure: RUNNER_FAILURE.CRASHED,
+          detail: `agy's folder could not be linked: ${detailOf(cause)}`,
+        }),
     });
   }
 
@@ -468,7 +485,10 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   const bashEnv = yield* Effect.try({
     try: writeBashEnv,
     catch: (cause) =>
-      new AcpFailed({ detail: `agy's shell file could not be written: ${detailOf(cause)}` }),
+      new AcpFailed({
+        failure: RUNNER_FAILURE.CRASHED,
+        detail: `agy's shell file could not be written: ${detailOf(cause)}`,
+      }),
   });
 
   yield* Effect.addFinalizer(() =>
@@ -480,13 +500,19 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   yield* Effect.try({
     try: () => mkdirSync(listed, { mode: 0o700 }),
     catch: (cause) =>
-      new AcpFailed({ detail: `agy's relay folder could not be made: ${detailOf(cause)}` }),
+      new AcpFailed({
+        failure: RUNNER_FAILURE.CRASHED,
+        detail: `agy's relay folder could not be made: ${detailOf(cause)}`,
+      }),
   });
 
   yield* Effect.try({
     try: () => writeAgyMcpConfig(credentialHome, plan, AGY_RELAY, { bearer, listed }),
     catch: (cause) =>
-      new AcpFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
+      new AcpFailed({
+        failure: RUNNER_FAILURE.CRASHED,
+        detail: `agy's MCP config could not be written: ${detailOf(cause)}`,
+      }),
   });
 
   yield* Effect.addFinalizer(() =>
@@ -555,24 +581,24 @@ const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: Sessio
         ? undefined
         : { kind: GEMINI_LOGIN.API_KEY, apiKey };
 
-  if (login === undefined) return ended(RUNNER_END.FAILED, NO_KEY);
+  if (login === undefined) return refused(NO_KEY);
   const machineHome = env.HOME;
 
-  if (machineHome === undefined || machineHome === "") return ended(RUNNER_END.FAILED, NO_HOME);
+  if (machineHome === undefined || machineHome === "") return refused(NO_HOME);
 
   const home =
     login.kind === GEMINI_LOGIN.MACHINE ? join(dirname(config.cwd), AGY_HOST_HOME) : machineHome;
 
   const plan = agyToolPlanFor(mcpServersOf(config), config.toolLists);
 
-  if (plan === undefined) return ended(RUNNER_END.FAILED, GEMINI_TOOLS_MISSING_DETAIL);
+  if (plan === undefined) return crashed(GEMINI_TOOLS_MISSING_DETAIL);
 
   const outcome = yield* runAcp(context, prepareAgy(context, login, home, machineHome, plan));
 
   return login.kind === GEMINI_LOGIN.PLAN &&
     outcome.end === RUNNER_END.FAILED &&
-    PLAN_SIGNED_OUT.test(outcome.failure)
-    ? { ...outcome, failure: GEMINI_PLAN_SIGNED_OUT_DETAIL }
+    PLAN_SIGNED_OUT.test(outcome.detail)
+    ? { ...outcome, ...refused(GEMINI_PLAN_SIGNED_OUT_DETAIL) }
     : outcome;
 });
 
@@ -586,7 +612,7 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
 ) {
   const { opening } = launch;
   const events = yield* Queue.unbounded<Emitted, Cause.Done>();
-  const stopped = yield* Deferred.make<string>();
+  const stopped = yield* Deferred.make<LaunchFailure>();
 
   const canonicalized = geminiCanonicalizer(
     mcpServersOf(launch.config).map((server) => server.name),
