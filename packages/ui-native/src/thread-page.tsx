@@ -1402,9 +1402,12 @@ function ThreadPageBody(props: ThreadPageProps) {
     if (olderShown) onOlderShown?.();
   });
 
-  const [away, setAway] = useState(false);
+  const [restedAway, setRestedAway] = useState(false);
+  const [openedAway, setOpenedAway] = useState(false);
+  const [readerScrolled, setReaderScrolled] = useState(false);
   const [opened] = useState(() => threadOpening(messages, focusMessage));
   const opensOn = opened.at;
+  const away = opensOn === undefined || readerScrolled ? restedAway : openedAway;
   const position = useNativeState<string | null>(null);
   const keys = useMemo(() => messages.map((message) => message.id), [messages]);
   const landed = useLandedBelow(keys, away);
@@ -1412,7 +1415,6 @@ function ThreadPageBody(props: ThreadPageProps) {
   const [followsSent, setFollowsSent] = useState(false);
   const [pin, setPin] = useState<ThreadPin>(opened.pin);
 
-  const [scrolled, setScrolled] = useState(false);
   const [placed, setPlaced] = useState(opensOn === undefined);
 
   const measureOpening = useScrollGeometryChange(
@@ -1421,7 +1423,9 @@ function ThreadPageBody(props: ThreadPageProps) {
       : (at) => {
           if (!placed && at.containerHeight > 0 && at.contentHeight > 0) position.value = opensOn;
 
-          if (!scrolled) setAway(fromEndOf(at) > LATEST_REACH);
+          if (readerScrolled) return;
+          setOpenedAway(fromEndOf(at) > LATEST_REACH);
+          setRestedAway(fromEndOf(at) > LATEST_REACH);
         },
   );
 
@@ -1437,13 +1441,15 @@ function ThreadPageBody(props: ThreadPageProps) {
       onScrollPhaseChange((phase, at) => {
         const fromEnd = fromEndOf(at);
 
-        setScrolled(true);
+        if (readerScrolls(phase)) {
+          setReaderScrolled(true);
+          setFollowsSent(false);
+        }
 
-        if (readerScrolls(phase)) setFollowsSent(false);
         setPin((was) => pinOnPhase(was, phase, fromEnd));
 
         if (phase !== "idle") return;
-        setAway(fromEnd > LATEST_REACH);
+        setRestedAway(fromEnd > LATEST_REACH);
       }),
     [],
   );
@@ -1469,7 +1475,8 @@ function ThreadPageBody(props: ThreadPageProps) {
   const aimedAway = aim.anchor !== SCROLL_ANCHOR.BOTTOM;
 
   const jumpToLatest = useCallback(() => {
-    setAway(false);
+    setRestedAway(false);
+    setOpenedAway(false);
     setPin(pinnedToEnd());
 
     if (!aimedAway) {
@@ -1582,6 +1589,7 @@ function ThreadPageBody(props: ThreadPageProps) {
 
     if (!shown.some((run) => run[0]?.id === focusMessage)) return;
     focusedRef.current = focusMessage;
+    setReaderScrolled(false);
     setFollowsSent(false);
     setPin(openedPin(false));
     setAim((was) => ({

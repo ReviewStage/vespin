@@ -19,4 +19,16 @@ tags: [inbox]
     timeout: 5000
 - assertVisible: "Done: .*"
 - assertNotVisible: "The expired-invite page needs words.*"
+- assertVisible: "Jump to latest"
 - takeScreenshot: thread-message-link
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000005?message=81e2a425-6d9f-4ab7-92df-000000000077"
+- extendedWaitUntil:
+    visible: ".*runs long on a phone.*"
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible: "Jump to latest"
+    timeout: 5000
+- takeScreenshot: thread-message-link-end
