@@ -245,9 +245,8 @@
 
   .ui-settings-row:is([data-reach="value"], [data-reach="menu"])
     :is(
-      .ui-settings-row-leading button,
+      .ui-settings-row-leading :is(button, label),
       .ui-settings-row-title :is(button, input),
-      .ui-settings-row-copy > .ui-settings-row-label :is(button, input),
       .ui-settings-row-description :is(a, button),
       .ui-settings-row-below,
       .ui-error-line-copy
@@ -258,6 +257,18 @@
   .ui-settings-row[data-reach="menu"] .ui-settings-row-controls :is(a, button) {
     position: relative;
     z-index: 1;
+  }
+
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"]) .ui-settings-row-label {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"])
+    .ui-settings-row-label
+    :is(a, button, input) {
+    pointer-events: auto;
   }
 
   .ui-settings-row[data-pressed-whole="true"] {

@@ -17,10 +17,13 @@ import {
   PROVIDER_MARK_SIZE,
   ProviderMark,
   SETTINGS_ROW_LEAD,
+  SettingsActionRow,
   SettingsRow,
   SettingsSection,
   STATUS_TONE,
+  TEXT_TONE,
   useConfirmDialog,
+  usePhoneSettingsRows,
   wholeWordsHint,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -33,6 +36,7 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { showToast } from "../toast.js";
+import { LeaveActRow } from "./leave-act-row.js";
 
 const SIGN_OUT_FAILED = "Couldn't sign out.";
 
@@ -86,10 +90,14 @@ export function AccountSection({
 
   const deletion = useConfirmDialog(deletionAct, confirmFailure(FAILURE_SURFACE.ACCOUNT_DELETE));
 
+  const phone = usePhoneSettingsRows();
+  const signOutAnchor = searchAnchorProps(SETTINGS_SEARCH_ROW.SIGN_OUT);
+  const signOutNow = () => void signOut.run(() => signOutSayingFailure(onSignOut));
+
   return (
     <>
       <SettingsSection>
-        <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.SIGN_OUT)}>
+        <div {...(phone ? undefined : signOutAnchor)}>
           <SettingsRow
             lead={SETTINGS_ROW_LEAD.FACE}
             leading={
@@ -110,36 +118,45 @@ export function AccountSection({
               </span>
             }
           >
-            {() => (
-              <Button
-                variant={BUTTON_VARIANT.OUTLINE}
-                busy={signOut.running}
-                busyLabel="Signing out"
-                disabled={deletion.busy}
-                onClick={() => void signOut.run(() => signOutSayingFailure(onSignOut))}
-              >
-                {VERB.SIGN_OUT}
-              </Button>
-            )}
+            {phone
+              ? undefined
+              : () => (
+                  <Button
+                    variant={BUTTON_VARIANT.OUTLINE}
+                    busy={signOut.running}
+                    busyLabel="Signing out"
+                    disabled={deletion.busy}
+                    onClick={signOutNow}
+                  >
+                    {VERB.SIGN_OUT}
+                  </Button>
+                )}
           </SettingsRow>
         </div>
       </SettingsSection>
       {children}
+      {phone ? (
+        <SettingsSection>
+          <div {...signOutAnchor}>
+            <SettingsActionRow
+              label={VERB.SIGN_OUT}
+              tone={TEXT_TONE.DANGER}
+              disabled={signOut.running || deletion.busy}
+              onPress={signOutNow}
+            />
+          </div>
+        </SettingsSection>
+      ) : null}
       <SettingsSection>
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.DELETE_ACCOUNT)}>
-          <SettingsRow label="Delete account">
-            {() => (
-              <Button
-                variant={BUTTON_VARIANT.DANGER_OUTLINE}
-                busy={deletion.busy}
-                busyLabel="Deleting the account"
-                disabled={signOut.running}
-                onClick={deletion.ask}
-              >
-                Delete
-              </Button>
-            )}
-          </SettingsRow>
+          <LeaveActRow
+            label="Delete account"
+            press="Delete"
+            busy={deletion.busy}
+            busyLabel="Deleting the account"
+            disabled={signOut.running}
+            onPress={deletion.ask}
+          />
         </div>
         <ConfirmDialog
           open
