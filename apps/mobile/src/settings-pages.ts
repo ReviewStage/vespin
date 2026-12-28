@@ -34,7 +34,10 @@ import {
   type DeviceSettingsRow,
   FEEDBACK_ROW,
   foundDeviceSettingsGroups,
+  PLANS_AND_KEYS_ROW,
+  PLANS_AND_KEYS_TITLE,
   SETTINGS_PAGE_TITLE,
+  SETTINGS_SECTION,
   SETTINGS_VIEW,
   type SettingsView,
   settingsPageFormerTitles,
@@ -129,7 +132,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Plans", "Plan usage", "Default permissions", "Follow-up behavior", ...VOICE_WORDS],
+    words: ["Default permissions", "Follow-up behavior", ...VOICE_WORDS],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
@@ -179,6 +182,26 @@ const FEEDBACK_PAGE: TitledPhonePage = {
   testId: "settings-feedback",
 };
 
+const PLANS_AND_KEYS_PAGE: TitledPhonePage = {
+  route: SETTINGS_ROUTE.PLANS_AND_KEYS,
+  symbol: GLYPH.KEY,
+  words: ["Plan usage", "Usage cap"],
+  title: PLANS_AND_KEYS_TITLE,
+  testId: "settings-plans-and-keys",
+};
+
+const PLANS_AND_KEYS_ANCHORS: ReadonlySet<string> = new Set([
+  SECTION.PROVIDERS,
+  SETTINGS_SECTION.CLAUDE,
+  SETTINGS_SECTION.CODEX,
+  SETTINGS_SECTION.CURSOR,
+  SETTINGS_SECTION.GEMINI,
+]);
+
+export function phoneRowOf(page: SettingsView, anchor: string | undefined): DeviceSettingsRow {
+  return anchor !== undefined && PLANS_AND_KEYS_ANCHORS.has(anchor) ? PLANS_AND_KEYS_ROW : page;
+}
+
 const SECTION_ON_PHONE = {
   [SECTION.MEMBERS]: true,
   [SECTION.WORKSPACE_CONNECTIONS]: true,
@@ -215,6 +238,7 @@ const PHONE_SECTIONS: ReadonlySet<string> = new Set(
 const NEEDS_WORKSPACE: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.WORKSPACE,
   SETTINGS_VIEW.AGENTS,
+  PLANS_AND_KEYS_ROW,
   SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.BILLING,
   SETTINGS_VIEW.ENVIRONMENT,
@@ -229,6 +253,8 @@ const SIGNED_IN_PAGES: ReadonlySet<DeviceSettingsRow> = new Set([
 
 export function phonePage(row: DeviceSettingsRow): TitledPhonePage | undefined {
   if (row === FEEDBACK_ROW) return FEEDBACK_PAGE;
+
+  if (row === PLANS_AND_KEYS_ROW) return PLANS_AND_KEYS_PAGE;
   const page: PhonePage | ClientGapCell = PHONE_PAGE[row];
 
   return "route" in page ? { ...page, title: page.title ?? SETTINGS_PAGE_TITLE[row] } : undefined;
@@ -278,6 +304,7 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
 
   const stands = (row: DeviceSettingsRow) =>
     phonePage(row) !== undefined &&
+    (row !== PLANS_AND_KEYS_ROW || tokens.length > 0) &&
     (chosen !== undefined || !NEEDS_WORKSPACE.has(row)) &&
     (row !== SETTINGS_VIEW.BILLING || billing) &&
     (row !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
@@ -300,11 +327,11 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
 
       return [
         page.title,
-        ...settingsPageFormerTitles(row),
+        ...(row === PLANS_AND_KEYS_ROW ? [] : settingsPageFormerTitles(row)),
         ...page.words,
         ...(row === SETTINGS_VIEW.WORKSPACE ? ownedWords(chosen) : []),
         ...sections.flatMap((entry) =>
-          entry.page === row ? [entry.label, ...entry.haystack] : [],
+          phoneRowOf(entry.page, entry.id) === row ? [entry.label, ...entry.haystack] : [],
         ),
       ];
     },

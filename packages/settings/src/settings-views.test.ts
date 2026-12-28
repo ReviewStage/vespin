@@ -3,6 +3,7 @@ import {
   type DeviceSettingsRow,
   FEEDBACK_ROW,
   foundDeviceSettingsGroups,
+  PLANS_AND_KEYS_ROW,
   SETTINGS_VIEW,
   settingsSubNamed,
   settingsViewNamed,
@@ -13,6 +14,7 @@ const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.AGENTS,
+  PLANS_AND_KEYS_ROW,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.ABOUT,
   FEEDBACK_ROW,
@@ -24,6 +26,7 @@ const WORDS: Partial<Record<DeviceSettingsRow, readonly string[]>> = {
   [SETTINGS_VIEW.MEMORY]: ["Memory"],
   [SETTINGS_VIEW.ACCOUNT]: ["Account", "Share usage data"],
   [SETTINGS_VIEW.AGENTS]: ["Agents"],
+  [PLANS_AND_KEYS_ROW]: ["Plans & API keys"],
   [SETTINGS_VIEW.THIS_MAC]: ["Notifications"],
   [SETTINGS_VIEW.ABOUT]: ["About", "Version"],
   [FEEDBACK_ROW]: ["Send feedback"],
@@ -44,7 +47,12 @@ describe("foundDeviceSettingsGroups", () => {
     expect(found([])).toEqual([
       {
         heading: "Relay",
-        rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
+        rows: [
+          SETTINGS_VIEW.WORKSPACE,
+          SETTINGS_VIEW.AGENTS,
+          PLANS_AND_KEYS_ROW,
+          SETTINGS_VIEW.MEMORY,
+        ],
       },
       { heading: "Personal", rows: [SETTINGS_VIEW.ACCOUNT] },
       { heading: "App", rows: [SETTINGS_VIEW.ABOUT, FEEDBACK_ROW, SETTINGS_VIEW.THIS_MAC] },
@@ -54,10 +62,16 @@ describe("foundDeviceSettingsGroups", () => {
 
   it("keeps only the rows a search's words find, by their words or their group's heading", () => {
     expect(found(["feedback"])).toEqual([{ heading: "App", rows: [FEEDBACK_ROW] }]);
+    expect(found(["keys"])).toEqual([{ heading: "Relay", rows: [PLANS_AND_KEYS_ROW] }]);
     expect(found(["relay"])).toEqual([
       {
         heading: "Relay",
-        rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
+        rows: [
+          SETTINGS_VIEW.WORKSPACE,
+          SETTINGS_VIEW.AGENTS,
+          PLANS_AND_KEYS_ROW,
+          SETTINGS_VIEW.MEMORY,
+        ],
       },
     ]);
   });
