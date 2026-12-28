@@ -94,6 +94,7 @@ tags: [settings, account]
     element: "ChatGPT Pro"
     centerElement: true
 - waitForAnimationToEnd
+- assertVisible: "Updated 2h ago"
 - takeScreenshot: settings-provider-accounts-codex
 - longPressOn: "ChatGPT Pro"
 - waitForAnimationToEnd
@@ -121,7 +122,6 @@ tags: [settings, account]
     element: "Use 1 of 2 resets"
     centerElement: true
 - waitForAnimationToEnd
-- assertVisible: "Updated 2h ago"
 - tapOn: "Use 1 of 2 resets"
 - waitForAnimationToEnd
 - assertVisible: "Use 1 of 2 resets\\?"
@@ -129,7 +129,13 @@ tags: [settings, account]
 - tapOn: "Use reset"
 - waitForAnimationToEnd
 - assertVisible: "Use reset"
-- assertVisible: "Updated just now"
+- scrollUntilVisible:
+    element: "ChatGPT Pro"
+    direction: UP
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Updated just now"
+    below: "ChatGPT Pro"
 - takeScreenshot: settings-provider-accounts-reset
 - scrollUntilVisible:
     element: "API key · …91ab"
@@ -137,6 +143,7 @@ tags: [settings, account]
 - waitForAnimationToEnd
 - assertVisible: "OpenAI rejected this key."
 - assertVisible: "Replace key"
+- takeScreenshot: settings-provider-accounts-rejected-key
 - scrollUntilVisible:
     element:
       id: "add-api-key-cursor"

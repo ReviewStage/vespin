@@ -308,6 +308,12 @@ function PlanSection({
   const stands = planStanding(plan);
   const settled = plan.sending !== true;
   const meters = stands ? planUsageMeters(plan, now) : undefined;
+  const heard = meters && (usage.busy ? CREDENTIAL_WORDS.REFRESHING_USAGE : meters.updated);
+
+  const status = planStopped(plan, now)
+    ? planLineWords(provider, plan, now)
+    : planProblemWords(provider, plan, now);
+
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
   const reconnect = () => router.push(planSignInRoute(provider, plan.id));
@@ -315,8 +321,8 @@ function PlanSection({
   const fix = stands
     ? undefined
     : planFixAddsKey(provider, plan)
-      ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey }
-      : { label: planFixWords(provider, plan), onPress: reconnect };
+      ? { label: CREDENTIAL_WORDS.ADD_API_KEY, symbol: GLYPH.ADD, onPress: onAddKey }
+      : { label: planFixWords(provider, plan), symbol: GLYPH.RETRY, onPress: reconnect };
 
   const manageUsage = () =>
     void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
@@ -352,12 +358,8 @@ function PlanSection({
   return (
     <ListSection
       title={title}
-      footer={
-        usage.busy && meters !== undefined
-          ? CREDENTIAL_WORDS.REFRESHING_USAGE
-          : (usage.refusal ?? meters?.updated)
-      }
-      footerTone={footerToneOf(usage.busy ? undefined : usage.refusal)}
+      footer={usage.busy ? undefined : usage.refusal}
+      footerTone={footerToneOf(usage.refusal)}
       footerComesAndGoes
     >
       <ConnectionRow
@@ -365,18 +367,17 @@ function PlanSection({
         swipeSymbols
         harness={provider}
         name={name}
-        lines={[
-          {
-            text:
-              (planStopped(plan, now)
-                ? planLineWords(provider, plan, now)
-                : planProblemWords(provider, plan, now)) ?? WORDS.CONNECTED,
-            problem: !stands,
-          },
-        ]}
-        act={settled ? fix : undefined}
+        lines={
+          status === undefined
+            ? [{ text: heard ?? WORDS.CONNECTED }]
+            : [
+                { text: status, problem: !stands },
+                ...(heard === undefined ? [] : [{ text: heard }]),
+              ]
+        }
         menu={settled ? menu : []}
       />
+      {settled && fix !== undefined ? <ActionRow ground={ROW_GROUND.SYSTEM} {...fix} /> : null}
       {meters !== undefined ? (
         <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
       ) : usage.pending ? (
@@ -440,36 +441,43 @@ function KeyRow({
   const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id));
 
   return (
-    <ConnectionRow
-      ground={ROW_GROUND.SYSTEM}
-      swipeSymbols
-      harness={provider}
-      name={apiKeyName(held)}
-      lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
-      act={
-        stands || !settled ? undefined : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
-      }
-      menu={
-        settled
-          ? [
-              ...(rename === undefined ? [] : [rename]),
-              { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
-              ...moves,
-              {
-                label: CREDENTIAL_WORDS.DELETE_KEY,
-                symbol: GLYPH.DELETE,
-                destructive: true,
-                onPress: () =>
-                  onRemove({
-                    provider,
-                    ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
-                    ...keyRemovalWords(provider),
-                  }),
-              },
-            ]
-          : []
-      }
-    />
+    <>
+      <ConnectionRow
+        ground={ROW_GROUND.SYSTEM}
+        swipeSymbols
+        harness={provider}
+        name={apiKeyName(held)}
+        lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+        menu={
+          settled
+            ? [
+                ...(rename === undefined ? [] : [rename]),
+                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
+                ...moves,
+                {
+                  label: CREDENTIAL_WORDS.DELETE_KEY,
+                  symbol: GLYPH.DELETE,
+                  destructive: true,
+                  onPress: () =>
+                    onRemove({
+                      provider,
+                      ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
+                      ...keyRemovalWords(provider),
+                    }),
+                },
+              ]
+            : []
+        }
+      />
+      {stands || !settled ? null : (
+        <ActionRow
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.REPLACE_KEY}
+          symbol={GLYPH.KEY}
+          onPress={replace}
+        />
+      )}
+    </>
   );
 }
 
