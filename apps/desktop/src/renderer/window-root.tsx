@@ -1,5 +1,6 @@
 import { SURFACE_PLATFORM } from "@repo/features/surface-open";
-import { ACT_PORT, type PreloadBridge } from "@repo/host/bridge";
+import { checkedBridge, type UncheckedBridge } from "@repo/host/bridge";
+import { ACT_PORT } from "@repo/host/bridge-channels";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
@@ -36,7 +37,7 @@ export function mountWindow(
   if (timing.timesStart) markWindowStart();
 
   const preloadWindow: Window & {
-    readonly appBridge?: PreloadBridge;
+    readonly appBridge?: UncheckedBridge;
     readonly rendererClient?: RendererClient;
   } = window;
 
@@ -47,7 +48,7 @@ export function mountWindow(
   window.postMessage(ACT_PORT.REQUEST, "*", [actPortChannel.port2]);
   installActPort(actPortChannel.port1);
   const pushes = openPushStream(actPort());
-  const bridge = { ...preloadWindow.appBridge, ...pushes.listeners };
+  const bridge = { ...checkedBridge(preloadWindow.appBridge), ...pushes.listeners };
   installAppBridge(bridge);
   installAppPlatform(DESKTOP_PLATFORM);
 

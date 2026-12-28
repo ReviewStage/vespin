@@ -505,6 +505,7 @@
     "./browser-acts": "./src/browser-acts.js",
     "./browser-live-wire": "./src/browser-live-wire.js",
     "./browser-tabs-live": "./src/browser-tabs-live.js",
+    "./live-port-channels": "./src/live-port-channels.js",
     "./browser-live-acts": "./src/browser-live-acts.js",
     "./port-forward-acts": "./src/port-forward-acts.js",
     "./port-forward-tunnel": "./src/port-forward-tunnel.js",

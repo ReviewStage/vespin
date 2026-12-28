@@ -1220,8 +1220,8 @@ function statusOf(ending: NativeEnding, failure: string | undefined): RunStatus 
   }
 }
 
-export function turnProgressed(applied: number, state: NativeProjection): boolean {
-  if (applied > 0) return true;
+export function turnProgressed(worked: boolean, state: NativeProjection): boolean {
+  if (worked) return true;
   const turn = state.turn;
 
   if (turn === undefined) return false;

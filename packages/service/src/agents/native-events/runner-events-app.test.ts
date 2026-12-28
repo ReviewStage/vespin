@@ -2278,6 +2278,76 @@ it.layer(SUITE)("the runner events route, on a persistent Codex turn", (it) => {
   );
 });
 
+it.layer(SUITE)("the runner events route, on a Codex turn's lease", (it) => {
+  const RETRYING = notification("error", {
+    error: { message: "Reconnecting... 1/5" },
+    willRetry: true,
+  });
+
+  it.effect.each([
+    { said: "a retry notice", message: RETRYING, renews: false },
+    {
+      said: "an MCP server's status",
+      message: notification("mcpServer/startupStatus/updated", { name: "team", status: "ready" }),
+      renews: false,
+    },
+    {
+      said: "a plan's rate limits",
+      message: notification("account/rateLimits/updated", { rateLimits: {} }),
+      renews: false,
+    },
+    {
+      said: "a reasoning delta",
+      message: notification("item/reasoning/summaryTextDelta", { itemId: "rs-1", delta: "Hm" }),
+      renews: true,
+    },
+    {
+      said: "a turn's plan",
+      message: notification("turn/plan/updated", { plan: [] }),
+      renews: true,
+    },
+    {
+      said: "a token count",
+      message: notification("thread/tokenUsage/updated", {}),
+      renews: true,
+    },
+  ])("$said renews the lease: $renews", ({ message, renews }) =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentOn(HARNESS.CODEX, ["Find the queue."]);
+      const db = yield* Database;
+
+      const lease = Effect.map(
+        db
+          .select({ until: turns.leaseUntil })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId)),
+        ([turn]) => turn?.until?.getTime() ?? 0,
+      );
+
+      const posted = (from: number, sent: readonly WireValue[]) =>
+        post(
+          agent.bearer,
+          sent.map(
+            // SAFETY: each message is one app-server or the runner emits, written in its JSON shape.
+            (each, index) => ({ sequence: from + index, message: each }) as RunnerEvent,
+          ),
+        );
+
+      yield* posted(0, [
+        { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+        notification("turn/started", { turn: { id: "turn-1" } }),
+      ]);
+
+      const opened = yield* lease;
+      yield* TestClock.adjust(Duration.minutes(5));
+      yield* posted(2, [message]);
+
+      expect((yield* lease) > opened).toBe(renews);
+    }),
+  );
+});
+
 it.layer(SUITE)(
   "the runner events route, when a resume loses its session before a turn opens",
   (it) => {

@@ -27,6 +27,7 @@
     "./fixture-inbox": "./src/fixture-inbox.js",
     "./fixture-custom-mcp": "./src/fixture-custom-mcp.js",
     "./bridge": "./src/bridge.js",
+    "./bridge-channels": "./src/bridge-channels.js",
     "./dropped-files": "./src/dropped-files.js",
     "./dropped-file-read": "./src/dropped-file-read.js",
     "./contract": "./src/contract/index.js",
