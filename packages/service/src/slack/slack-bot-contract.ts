@@ -210,10 +210,6 @@ export interface SlackWorkspaceBot {
   readonly userEmail: (
     slackUserId: string,
   ) => Effect.Effect<Option.Option<string>, SlackBotFailure>;
-  readonly teammate: (
-    slackUserId: string,
-    teamId: string,
-  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
   readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>, SlackBotFailure>;
   readonly usergroupHandles: Effect.Effect<ReadonlyMap<string, string>, SlackBotFailure>;
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>, SlackBotFailure>;

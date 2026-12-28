@@ -6,7 +6,7 @@ import { MESSAGE_CHANNEL, SLACK_LINE_BOUNDS, type SlackLineMetadata } from "@rep
 import { Option } from "effect";
 import { fencedWithin } from "../agents/fenced-text.js";
 import { messageAt, type SlackAddressed } from "./slack-addressed.js";
-import type { SlackTeammate, SlackThreadMessage } from "./slack-bot.js";
+import type { SlackThreadMessage } from "./slack-bot.js";
 
 const FILES_ALONE = "(The member sent the attached files without words.)";
 
@@ -95,27 +95,6 @@ function withThread(lines: readonly string[], earlier: readonly string[]): strin
   ].join("\n\n");
 }
 
-function boundedOf(value: string | undefined, chars: number): string | undefined {
-  const trimmed = value?.trim();
-
-  return trimmed === undefined || trimmed === "" || trimmed.length > chars ? undefined : trimmed;
-}
-
-function teammateLine(addressed: SlackAddressed, teammate: SlackTeammate) {
-  const by = boundedOf(teammate.name, SLACK_LINE_BOUNDS.NAME_CHARS);
-  const avatar = boundedOf(teammate.avatar, SLACK_LINE_BOUNDS.URL_CHARS);
-  const user = boundedOf(addressed.slackUserId, SLACK_LINE_BOUNDS.ID_CHARS);
-  const channel = boundedOf(addressed.channel, SLACK_LINE_BOUNDS.ID_CHARS);
-
-  return {
-    outside_words: true,
-    ...(by === undefined ? undefined : { by }),
-    ...(user === undefined ? undefined : { by_user: user }),
-    ...(avatar === undefined ? undefined : { by_avatar: avatar }),
-    ...(channel === undefined ? undefined : { slack_channel: channel }),
-  };
-}
-
 export function startPrompt(
   addressed: SlackAddressed,
   earlier: readonly string[],
@@ -142,7 +121,6 @@ export function slackLine(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   outside = false,
-  teammate?: SlackTeammate,
 ): SlackLineMetadata {
   const words = addressed.text.slice(0, SLACK_LINE_BOUNDS.WORDS_CHARS);
 
@@ -155,7 +133,6 @@ export function slackLine(
     words,
     ...(url === undefined ? undefined : { url }),
     ...(outside ? { outside_words: true } : undefined),
-    ...(teammate === undefined ? undefined : teammateLine(addressed, teammate)),
   };
 }
 
@@ -175,17 +152,10 @@ export function followUpPrompt(
   ].join("\n\n");
 }
 
-function slackWriterOf(addressed: SlackAddressed, teammate: SlackTeammate | undefined): string {
-  return teammate === undefined
-    ? "A member"
-    : `${teammate.name} (Slack user \`${addressed.slackUserId}\`), a member of this Slack workspace with no ${PRODUCT_NAME} account, whose work runs as yours,`;
-}
-
 export function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   chatRoot: string,
-  teammate: SlackTeammate | undefined,
   earlier: readonly string[],
 ): string {
   const where = Option.match(permalink, {
@@ -197,7 +167,7 @@ export function managerFollowUpPrompt(
     [
       addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
       "---",
-      `${slackWriterOf(addressed, teammate)} wrote this in ${where}, ${messageAt(addressed)}. ${addressed.overheard ? MANAGER_OVERHEARD : MANAGER_MENTIONED} ${managerReplyPlace(chatRoot)} ${MANAGER_OTHER_BOTS}`,
+      `A member wrote this in ${where}, ${messageAt(addressed)}. ${addressed.overheard ? MANAGER_OVERHEARD : MANAGER_MENTIONED} ${managerReplyPlace(chatRoot)} ${MANAGER_OTHER_BOTS}`,
     ],
     earlier,
   );

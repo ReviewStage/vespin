@@ -5,7 +5,6 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { answerPicksNothing, type InboxDoAsk } from "@repo/features/inbox-list-model";
 import {
   answeredAsk,
@@ -42,14 +41,8 @@ import { settingsViewNamed } from "@repo/settings/settings-views";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import {
-  agentInboxItemOfKey,
-  inboxItemWaitsOn,
-  inboxItemWaitsOnOf,
-  readInboxItem,
-} from "../inbox/inbox-store.js";
-import type { HeardFrom } from "../inbox/member-answer.js";
-import type { SlackBlock, SlackTeammate } from "./slack-bot.js";
+import { agentInboxItemOfKey, inboxItemWaitsOn, readInboxItem } from "../inbox/inbox-store.js";
+import type { SlackBlock } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 
 const DETAIL_CHARS = 2_000;
@@ -115,16 +108,6 @@ export const SlackChoiceSchema = Schema.fromJsonString(
 );
 
 export type SlackChoice = typeof SlackChoiceSchema.Type;
-
-export interface SlackPresser {
-  readonly linked: Option.Option<string>;
-  readonly teammate: { readonly slackUserId: string; readonly card: SlackTeammate } | undefined;
-}
-
-export interface SlackAnswerer {
-  readonly userId: string;
-  readonly heardFrom: HeardFrom | undefined;
-}
 
 export interface ChatAskPlace {
   readonly link: string | undefined;
@@ -514,16 +497,6 @@ function settledLine(status: InboxAskStatus | undefined): string {
     : SETTLED_LINE[status];
 }
 
-function teammateHeard(teammate: NonNullable<SlackPresser["teammate"]>): HeardFrom {
-  const { name, avatar } = teammate.card;
-
-  return {
-    sender: { kind: MESSAGE_SENDER.SLACK, name },
-    slackAuthor: { name, ...(avatar === undefined ? undefined : { picture: avatar }) },
-    lead: `${name} (Slack user \`${teammate.slackUserId}\`), a member of this Slack workspace with no ${PRODUCT_NAME} account, whose work runs as yours, answered this in Slack.`,
-  };
-}
-
 function slackMrkdwnLiteral(text: string): string {
   return escapeHtmlText(text).replace(MRKDWN_MARKUP, (mark) => `${ZERO_WIDTH}${mark}${ZERO_WIDTH}`);
 }
@@ -679,23 +652,13 @@ export function chatAnswerBlocks(ask: InboxReadAsk, answers: InboxAnswers): read
   return [...heldBlocks(ask, answers), ...answerStampLine(ask, answers)];
 }
 
-export function slackAnswerer(
+export function chatAskWaitsOn(
   itemId: string,
-  presser: SlackPresser,
-): Effect.Effect<Option.Option<SlackAnswerer>, StoreFailure, DatabaseServices> {
+  userId: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.map(
-    inboxItemWaitsOnOf(itemId),
-    Option.flatMap(({ waitsOn, owner }): Option.Option<SlackAnswerer> => {
-      if (Option.isSome(presser.linked)) {
-        return presser.linked.value === waitsOn
-          ? Option.some({ userId: waitsOn, heardFrom: undefined })
-          : Option.none();
-      }
-
-      if (presser.teammate === undefined || waitsOn !== owner) return Option.none();
-
-      return Option.some({ userId: owner, heardFrom: teammateHeard(presser.teammate) });
-    }),
+    inboxItemWaitsOn(itemId),
+    Option.exists((waitsOn) => waitsOn === userId),
   );
 }
 

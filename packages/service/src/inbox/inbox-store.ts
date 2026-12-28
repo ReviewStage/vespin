@@ -134,7 +134,6 @@ import {
   type InboxItem,
   type InboxItemHome,
   type InboxMessage,
-  type InboxSlackAuthor,
   type InboxStatus,
   inboxAnswersRefusal,
   inboxAnswersSchema,
@@ -4532,7 +4531,6 @@ interface AnswerWrite {
   readonly answers: InboxAnswers;
   readonly now: Date;
   readonly id?: string | undefined;
-  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 interface MemberMessageWrite {
@@ -4544,7 +4542,6 @@ interface MemberMessageWrite {
   readonly answers: InboxAnswers | null;
   readonly now: Date;
   readonly id?: string | undefined;
-  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 function keepMemberMessage(write: MemberMessageWrite): InboxStoreEffect<void> {
@@ -4567,7 +4564,6 @@ function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean>
       answers: write.answers,
       addresseeId: null,
       clientKey: write.clientKey,
-      ...(write.slackAuthor === undefined ? undefined : { slackAuthor: write.slackAuthor }),
       now,
     });
 
@@ -4669,7 +4665,6 @@ export function answerInboxAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
-    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
   refusalOf: InboxAnswerRefusal = inboxAnswersRefusal,
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
@@ -4738,7 +4733,6 @@ function answerAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
-    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
   files: readonly MessageFile[],
   refusalOf: InboxAnswerRefusal,
@@ -4821,7 +4815,6 @@ function answerAsk(
           answers: sent.answers,
           now,
           id: sent.id,
-          slackAuthor: sent.slackAuthor,
         });
         const item = yield* itemAsWritten(db.userId, itemId, db.userId);
 
@@ -5936,24 +5929,6 @@ const findItemWaitsOn = SqlSchema.findOneOption({
       db.select({ waitsOn: WAITS_ON }).from(inboxItem).where(eq(inboxItem.id, itemId)),
     ),
 });
-
-const findItemWaitsOnOf = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ waitsOn: Schema.String, owner: Schema.String }),
-  execute: (itemId) =>
-    Database.use((db) =>
-      db
-        .select({ waitsOn: WAITS_ON, owner: inboxItem.userId })
-        .from(inboxItem)
-        .where(eq(inboxItem.id, itemId)),
-    ),
-});
-
-export function inboxItemWaitsOnOf(
-  itemId: string,
-): InboxStoreEffect<Option.Option<{ readonly waitsOn: string; readonly owner: string }>> {
-  return findItemWaitsOnOf(itemId);
-}
 
 const THREADS_OF = { TASK: "task", AGENTS: "agents" } as const;
 

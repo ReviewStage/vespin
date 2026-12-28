@@ -8,6 +8,7 @@ import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -27,6 +28,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import {
   INBOX_ASK,
+  INBOX_MESSAGE_AUTHOR,
   INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -36,7 +38,7 @@ import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
@@ -423,8 +425,16 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         text: "Redis is already up.",
         clientKey: randomUUID(),
         files: [],
-        slackAuthor: { name: "Maya" },
       });
+      yield* (yield* Database)
+        .update(inboxMessage)
+        .set({ slackAuthor: { name: "Maya" } })
+        .where(
+          and(
+            eq(inboxMessage.itemId, item.id),
+            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+          ),
+        );
 
       const read = acceptedRead(yield* readThread(agent, input({ threadId: item.id })));
 

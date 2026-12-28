@@ -66,22 +66,21 @@ import {
   type WebhookDelivery,
 } from "../triggers/trigger-source.js";
 import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
-import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
+import { SlackBot } from "./slack-bot.js";
 import {
   answeredAhead,
   chatAskStanding,
+  chatAskWaitsOn,
   itemWorkspace,
   SLACK_PICKS_ACTION,
   type SlackChoice,
   SlackChoiceSchema,
-  type SlackPresser,
-  slackAnswerer,
   slackFormValues,
   slackStepsOf,
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
-import { agentHears, memberIn, type SlackPerson } from "./slack-member.js";
+import { memberOpening, type SlackPerson } from "./slack-member.js";
 import { slackManagerReactionInbound, slackReactionInbound } from "./slack-reactions.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
@@ -353,31 +352,6 @@ const PRESS_NOTE = {
     `This ask waits on ${name === undefined ? "someone else" : escapeHtmlText(name)}, so your tap didn't answer it. Reply in the thread to add what you think.`,
 } as const;
 
-const managerAppPresser = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
-  organizationId: string,
-  teamId: string,
-  slackUserId: string,
-) {
-  const pressed = { teamId, slackUserId };
-
-  const linked = yield* memberIn(bot, bot.userEmail(slackUserId), organizationId, pressed);
-
-  if (Option.isSome(linked)) return { linked, teammate: undefined } satisfies SlackPresser;
-
-  const card = yield* bot.teammate(slackUserId, teamId).pipe(
-    Effect.tapError((failure) =>
-      Effect.logWarning("a Slack teammate could not be read", failure.message),
-    ),
-    Effect.orElseSucceed(() => Option.none<SlackTeammate>()),
-  );
-
-  return {
-    linked,
-    teammate: Option.isNone(card) ? undefined : { slackUserId, card: card.value },
-  } satisfies SlackPresser;
-});
-
 interface PressScope {
   readonly agentId: string;
   readonly teamId: string | undefined;
@@ -386,6 +360,7 @@ interface PressScope {
 const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   press: BlockActions,
   scope: PressScope,
+  presser: string,
 ) {
   const pressed = pressedChoice(press);
 
@@ -418,15 +393,11 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!standing.value.open) return yield* tell(PRESS_NOTE.SETTLED);
 
-  const presser = yield* hostedStoreOrUnavailable(
-    managerAppPresser(bot, manager.value.organizationId, teamId, press.user.id),
-  );
+  if (!(yield* hostedStoreOrUnavailable(chatAskWaitsOn(choice.item, presser)))) {
+    return yield* tell(PRESS_NOTE.NOT_YOURS(standing.value.waitsOn));
+  }
 
-  const answerer = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, presser));
-
-  if (Option.isNone(answerer)) return yield* tell(PRESS_NOTE.NOT_YOURS(standing.value.waitsOn));
-  const { userId, heardFrom } = answerer.value;
-  const answers = yield* pressedAnswer(userId, choice, press);
+  const answers = yield* pressedAnswer(presser, choice, press);
 
   if (answers === undefined) {
     return yield* tell(choice.reply === undefined ? PRESS_NOTE.NOTHING_PICKED : PRESS_NOTE.RETRY);
@@ -436,14 +407,13 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const saving = answerAsMember(
     storeWriter({ tools: CODER_TOOL_SET }),
-    yield* memberDb(userId),
+    yield* memberDb(presser),
     choice.item,
     {
       text: "",
       clientKey: press.trigger_id ?? actionId,
       attachments: [],
       answers,
-      heardFrom,
     },
   ).pipe(
     Effect.catchIf(
@@ -523,40 +493,54 @@ function inboundOf(
   manager?: string,
   managerTeam?: string,
 ) {
-  const { heard, work } = readInbound(payload, retried, manager, managerTeam);
+  if (manager === undefined) return readInbound(payload, retried);
+  const inbound = readManagerInbound(payload, retried, manager, managerTeam);
+  const { heard, work } = inbound;
 
-  if (manager === undefined || work === undefined) return { heard, work };
+  if (work === undefined) return { heard, work };
+  const refused = "refused" in inbound ? inbound.refused : undefined;
 
-  const hears = hostedStoreOrUnavailable(agentHears(manager, slackPersonOf(payload)));
-
-  return { heard, work: Effect.flatMap(hears, (allowed) => (allowed ? work : Effect.void)) };
+  return {
+    heard,
+    work: Effect.flatMap(
+      hostedStoreOrUnavailable(memberOpening(manager, slackPersonOf(payload))),
+      (member) => (Option.isSome(member) ? work(member.value) : (refused ?? Effect.void)),
+    ),
+  };
 }
 
-function readInbound(
+const pressHeard = Effect.logInfo("A Slack request was heard", {
+  kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
+});
+
+function readManagerInbound(
   payload: UnparsedWireValue,
   retried: boolean,
-  manager?: string,
-  managerTeam?: string,
+  manager: string,
+  managerTeam: string | undefined,
 ) {
   const press = readDelivery(BlockActionsSchema, payload);
 
-  if (Result.isSuccess(press)) {
-    return {
-      heard: Effect.logInfo("A Slack request was heard", {
-        kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
-      }),
-      work:
-        manager === undefined || pressedChoice(press.success) === undefined
-          ? undefined
-          : answerPress(press.success, { agentId: manager, teamId: managerTeam }),
-    };
-  }
-
-  if (manager !== undefined) {
+  if (Result.isFailure(press)) {
     return (
       slackManagerReactionInbound(payload, retried, manager, managerTeam) ??
       slackManagerInbound(payload, retried, manager)
     );
+  }
+
+  return {
+    heard: pressHeard,
+    work:
+      pressedChoice(press.success) === undefined
+        ? undefined
+        : (member: string) =>
+            answerPress(press.success, { agentId: manager, teamId: managerTeam }, member),
+  };
+}
+
+function readInbound(payload: UnparsedWireValue, retried: boolean) {
+  if (Result.isSuccess(readDelivery(BlockActionsSchema, payload))) {
+    return { heard: pressHeard, work: undefined };
   }
 
   return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
