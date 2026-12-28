@@ -1,6 +1,9 @@
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BANNER_LOOK,
@@ -24,7 +27,12 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { repositoryListsQuery, sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { AGENTS_LISTED, selectAgentsListed, useAppStateSlice } from "../use-app-state.js";
+import {
+  AGENTS_LISTED,
+  selectAgentsListed,
+  selectListedTasks,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
@@ -52,6 +60,14 @@ import { useWorkspaceManagers } from "./workspace-managers.js";
 
 const NO_REPOSITORIES: readonly string[] = [];
 
+const selectWorkspaces = (state: AppStateSnapshot) => selectListedTasks(state).workspaces;
+
+const selectWorkspacesUnread = (state: AppStateSnapshot): boolean => {
+  const read = selectListedTasks(state).workspacesStatus;
+
+  return read !== TASKS_READ.READY && read !== TASKS_READ.FAILED;
+};
+
 const ASK_GLYPH = {
   [CHIEF_ASK_KIND.MANAGERS]: <GLYPH.MANAGER />,
   [CHIEF_ASK_KIND.ENVIRONMENT]: <GLYPH.CLOUD />,
@@ -66,7 +82,7 @@ export interface ChiefStart {
   readonly reading: boolean;
   readonly managersLeft: boolean | undefined;
   readonly environmentLeft: boolean | undefined;
-  readonly manages: boolean;
+  readonly manages: boolean | undefined;
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly mend: RepositoryMend | undefined;
@@ -84,6 +100,10 @@ export function useChiefStart(
   const { workspaceId } = useMemberDirectory();
   const chooser = useRepositoryChooser(hears ? workspaceId : undefined);
   const mend = useRepositoryMend(chooser);
+
+  const workspace = useAppStateSlice(selectWorkspaces)?.find((each) => each.id === chooser.scope);
+  const workspacesUnread = useAppStateSlice(selectWorkspacesUnread) !== false;
+  const manages = workspace === undefined ? undefined : managesWorkspace(workspace);
 
   const repositoryLists = useHeld(repositoryListsQuery(hears ? chooser.scope : undefined));
   const listed = heldValue(repositoryLists);
@@ -120,9 +140,9 @@ export function useChiefStart(
   const managersLeft = managers === undefined ? undefined : managers.length === 0;
 
   const environmentLeft =
-    environment === undefined
+    manages === undefined || environment === undefined
       ? undefined
-      : chooser.manages && environment.install === null && environment.setups.length === 0;
+      : manages && environment.install === null && environment.setups.length === 0;
 
   const state = {
     managersLeft,
@@ -138,12 +158,13 @@ export function useChiefStart(
       hears &&
       ((modelsUnread && !modelsFailed) ||
         (chooser.scope !== undefined &&
-          ((managers === undefined && agentsListed !== AGENTS_LISTED.FAILED) ||
+          ((manages === undefined && workspacesUnread) ||
+            (managers === undefined && agentsListed !== AGENTS_LISTED.FAILED) ||
             environmentRead.standing === HELD_STANDING.NEVER ||
             repositoryLists.standing === HELD_STANDING.NEVER))),
     managersLeft,
     environmentLeft,
-    manages: chooser.manages,
+    manages,
     unpaid,
     models,
     mend,

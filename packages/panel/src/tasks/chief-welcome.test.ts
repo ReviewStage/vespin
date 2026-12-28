@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { MemberDirectory } from "../member-directory.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
-import { type ChiefStart, ChiefStartCard } from "./chief-welcome.js";
+import { handState, stateWith } from "../testing/app-state.js";
+import { withQueryClient } from "../testing/copy-feedback.js";
+import { type ChiefStart, ChiefStartCard, useChiefStart } from "./chief-welcome.js";
 import { CHIEF_START, CHIEF_START_SHOWN, chiefAsks } from "./chief-welcome-model.js";
 
 const REPOSITORIES = ["ada/relay", "ada/ledger"];
@@ -75,4 +81,50 @@ test("the setup checklist opens on making Managers and the cloud environment, ah
 
   expect(places).not.toContain(-1);
   expect(places).toEqual(places.toSorted((one, other) => one - other));
+});
+
+const TEAM: Workspace = {
+  id: "workspace-relay",
+  name: "Relay",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
+async function startRead(workspaces: Workspace[], status: TasksRead): Promise<ChiefStart> {
+  const tasks = { ...stateWith({}, {}).tasks, workspaces, workspacesStatus: status };
+  handState({}, { tasks });
+  let start: ChiefStart | undefined;
+
+  function Reader(): null {
+    start = useChiefStart({ model: "", machine: AGENT_MACHINE.DEVICE }, [], false, false, true);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(MemberDirectory, {
+          workspace: { id: TEAM.id },
+          readerId: "ada",
+          children: createElement(Reader),
+        }),
+      ),
+    ),
+  );
+  act(() => root.unmount());
+
+  if (start === undefined) throw new Error("The start was not read");
+
+  return start;
+}
+
+test("the environment step waits for the member's role, and is never a plain member's to do", async () => {
+  const unread = await startRead([], TASKS_READ.READING);
+  expect(unread.reading).toBe(true);
+  expect(unread.manages).toBeUndefined();
+
+  const member = await startRead([TEAM], TASKS_READ.READY);
+  expect(member.manages).toBe(false);
 });
