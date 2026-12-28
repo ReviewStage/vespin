@@ -1,5 +1,6 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { and, asc, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -247,7 +248,7 @@ const findAgentTotals = SqlSchema.findAll({
             string | null
           >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.taskId} end`,
           repository: PRIMARY_REPOSITORY,
-          userId: agentTable.userId,
+          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
           amountMicroUsd: SUMMED,
           sessions: COUNTED,
           billedMinutes: MINUTES,

@@ -428,7 +428,13 @@ export {
   threadResolveOf,
 } from "./fixture-pull-requests.js";
 
-export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
+export {
+  fixtureCapSet,
+  fixtureProviderAccounts,
+  fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
+} from "./fixture-usage-limit-agent.js";
 
 export { removedOver, renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
 
@@ -5984,12 +5990,7 @@ function stagedThreadMarked(
 ): ManagerThreadsPageView {
   if (thread === undefined) return page;
 
-  return threadMarkChange(
-    unreadFrom === undefined
-      ? { agentId, thread, readMark }
-      : { agentId, thread, readMark, unreadFrom },
-    at,
-  )(page);
+  return threadMarkChange({ agentId, thread, readMark, unreadFrom }, at)(page);
 }
 
 export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks): AppStateSnapshot {
@@ -7269,7 +7270,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

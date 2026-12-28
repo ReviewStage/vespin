@@ -1,6 +1,7 @@
 import type { AgentPullRequest, AgentSummary } from "@repo/features/agent-wire";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { MenuRow } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTOR_KIND, type EditReader, teammateCreator } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -124,6 +125,7 @@ export function agentMenuRow(agent: MentionableAgent, place: AgentRowPlace): Men
     );
 
   const detail = rowDetail(agent, label, place.taskId);
+  const card = agentCard(agent, place);
 
   return {
     id: agent.id,
@@ -131,7 +133,7 @@ export function agentMenuRow(agent: MentionableAgent, place: AgentRowPlace): Men
     icon,
     detail,
     end: summary === undefined ? undefined : agentSummaryEnd(summary, place.directory),
-    card: agentCard(agent, place),
+    card: card === undefined ? undefined : <ReplayPrivate>{card}</ReplayPrivate>,
     terms: detail === undefined ? [label] : [label, detail],
   };
 }

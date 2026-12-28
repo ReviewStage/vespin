@@ -292,7 +292,7 @@ export const managerAutomationsPaused = (managerId: string) =>
 
 export const leaverAutomationsPaused = Effect.fnUntraced(function* (
   organizationId: string,
-  userId: string,
+  userId: string | null,
   fired?: string,
 ) {
   const paused = yield* pauseAutomationsOfLeaver(organizationId, userId);

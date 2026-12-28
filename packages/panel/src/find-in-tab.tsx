@@ -161,7 +161,7 @@ function useFindMatches(
   const painting = useRef<FindPainting>(NO_PAINTING);
   const live = useRef<Range | undefined>(undefined);
   const anchor = useRef<Range | undefined>(undefined);
-  const folds = useRef(new Set<HTMLDetailsElement>());
+  const folds = useRef(new Set<HTMLElement>());
   const [tally, setTally] = useState<FindTally>({ count: 0, at: -1 });
   const { onAt } = kept;
 

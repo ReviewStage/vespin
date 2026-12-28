@@ -24,6 +24,8 @@ import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { isChangesTab, pushedPullRequest } from "../tasks/pushed-pull-request.js";
+import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
@@ -64,7 +66,6 @@ import {
   type StepTitle,
   type StepWrite,
   samePage,
-  samePlaceSubStep,
   sameReading,
   sameStep,
   savedStepOf,
@@ -584,7 +585,7 @@ function useWindowSteps(input: {
   const upTo = (to: Place, stand: () => void) => {
     const here = latest.current.place;
 
-    if (here === undefined || !samePage(here, to) || samePlaceSubStep(here, to)) {
+    if (here === undefined || !samePage(here, to) || sameStep(here, to)) {
       stand();
 
       return;
@@ -675,6 +676,7 @@ export function useWindowHistory(input: {
   const besideFeed = tasks.sidePanel.besideFeed;
   const panelOpen = tasks.sidePanel.open;
   const panelTab = panelOpen ? tasks.sidePanel.tab : undefined;
+  const pushedView = narrow ? pushedPullRequest(tasks.sidePanel)?.view : undefined;
   const stripsKnown = boundFor !== undefined && tasks.hostTaskId === boundFor;
   const columnKnown = stripsKnown && tasks.mainTabs.openAgents !== undefined;
   const columnTab = columnKnown ? tasks.mainTabs.tab : undefined;
@@ -694,11 +696,10 @@ export function useWindowHistory(input: {
   const router = useRouter();
   const { automations, inbox } = input;
 
-  const agentShown =
-    routed?.place === ROUTED_PLACE.AGENT && !narrow ? routed.params.agentId : undefined;
+  const agentShown = routed?.place === ROUTED_PLACE.AGENT ? routed.params.agentId : undefined;
 
   const managerMail = useInboxMailThread(agentShown).thread;
-  const heldStep = useManagerStep(tasks.managerPages, agentShown, managerMail);
+  const heldStep = useManagerStep(tasks.managerPages, agentShown, managerMail, narrow);
   const listedAgents = useTaskListCollections().agents;
 
   const managerStep =
@@ -786,7 +787,7 @@ export function useWindowHistory(input: {
 
     return taskPlace(taskAddress, {
       taskId: boundFor,
-      panel: narrow ? { open: panelOpen, tab: panelTab } : undefined,
+      panel: narrow ? { open: panelOpen, tab: panelTab, pushed: pushedView } : undefined,
       column: columnTab,
       threads:
         threadsOpen && columnAgent !== undefined
@@ -805,6 +806,7 @@ export function useWindowHistory(input: {
     boundFor,
     panelOpen,
     panelTab,
+    pushedView,
     columnTab,
     columnAgent,
     threadsOpen,
@@ -920,6 +922,10 @@ export function useWindowHistory(input: {
   const standPanel = (taskId: string, panel: PanelStep) => {
     const { sidePanel } = tasks;
 
+    if (panel.open && isChangesTab(panel.tab)) {
+      sidePanel.onPullRequestView(panel.tab, panel.pushed ?? PULL_REQUEST_VIEW.CONVERSATION);
+    }
+
     if (panel.open && panel.tab !== undefined) sidePanel.onShow(taskId, panel.tab);
     else if (taskId === sidePanel.stop) sidePanel.onSetOpen(panel.open);
   };
@@ -984,9 +990,7 @@ export function useWindowHistory(input: {
   const placeOf = (to: BackStep): Place => {
     if ("task" in to) return taskPlace(taskAddress ?? NO_LINK_ADDRESS, to.task);
 
-    return to.side === undefined
-      ? routedPlace(to.address)
-      : { ...routedPlace(to.address), side: to.side };
+    return { ...routedPlace(to.address), side: to.side, manager: to.manager };
   };
 
   const { versionHistory } = input;

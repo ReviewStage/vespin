@@ -4,6 +4,7 @@ import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import type { SocialProvider } from "@repo/features/sign-in-provider";
 import { Predicate } from "effect";
 import type { CapturedNetworkRequest, PostHog } from "posthog-js";
+import { onProduction } from "./web-deployment";
 
 const PROJECT_API_KEY = import.meta.env.VITE_POSTHOG_PROJECT_API_KEY;
 
@@ -154,7 +155,7 @@ let client: Promise<PostHog | undefined> | undefined;
 export function startSiteAnalytics(): void {
   const projectApiKey = PROJECT_API_KEY;
 
-  if (client || !projectApiKey) return;
+  if (client || !projectApiKey || !onProduction()) return;
   client = import("posthog-js").then(({ default: posthog }) => {
     posthog.init(projectApiKey, {
       api_host: POSTHOG_PROXY.PATH,

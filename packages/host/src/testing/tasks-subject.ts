@@ -17,6 +17,7 @@ import { applyDocumentEdit, type DescriptionEditAnswer } from "@repo/features/de
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import {
+  LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_READ,
   type LIVE_SIGNED_OUT,
@@ -128,7 +129,11 @@ export function task(id: string, name: string, body: string, updatedAt: number):
 const MARKED_AT = 5_000;
 
 export interface FakeService extends TasksClient, WorkspacesClient {
-  listLive: (userId: string | undefined, sync: string | undefined) => Effect.Effect<unknown>;
+  listLive: (
+    userId: string | undefined,
+    sync: string | undefined,
+    hold?: string,
+  ) => Effect.Effect<unknown>;
   tasks: Task[];
   commentCalls: string[];
   commentAnswer: TasksCommentAnswer | undefined;
@@ -842,11 +847,14 @@ export function fakeService(tasks: Task[]): FakeService {
         readonly query?: string;
         readonly userId?: string;
         readonly sync?: string;
+        readonly hold?: string;
       },
       poll?: { readonly after?: string | undefined },
     ) =>
       Effect.suspend((): Effect.Effect<unknown> => {
-        if (read.name === TASK_LIST_READ.name) return service.listLive(params.userId, params.sync);
+        if (read.name === TASK_LIST_READ.name) {
+          return service.listLive(params.userId, params.sync, params.hold);
+        }
 
         if (read.name === TASK_ROWS_READ.name) {
           service.reads.push(`task-rows:${params.id}`);
@@ -1065,7 +1073,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return Effect.succeed(gone ? NOT_FOUND_LIVE : UNANSWERED_LIVE);
       })) as TasksClient["liveRead"],
-    listLive: (_userId, sync) =>
+    listLive: (_userId, sync, hold) =>
       Effect.suspend((): Effect.Effect<unknown> => {
         if (sync === undefined) return Effect.succeed(live.list.first());
 
@@ -1077,7 +1085,10 @@ export function fakeService(tasks: Task[]): FakeService {
           );
         }
 
-        return Effect.map(live.list.poll(sync), (answer) =>
+        const standing =
+          hold === LIVE_POLL.UNHELD ? Effect.sync(live.list.first) : live.list.poll(sync);
+
+        return Effect.map(standing, (answer) =>
           "failure" in answer ? answer : listBySyncId(answer, sync, listAt),
         );
       }),

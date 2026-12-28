@@ -30,7 +30,7 @@ import {
   useManagerListing,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
-import { InboxFocus } from "../tasks/inbox-focus.js";
+import { type FocusStanding, InboxFocus } from "../tasks/inbox-focus.js";
 import { InboxMail } from "../tasks/inbox-mail.js";
 import { useLaterOverdue } from "../tasks/later-list.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -67,11 +67,12 @@ export const INBOX_VIEW_WORDS = {
   readonly INBOX: string;
 };
 
-const INBOX_VIEW_GLYPH = {
+export const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
   [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
   [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
-} as const satisfies Record<InboxView, React.ReactNode>;
+  [INBOX_HEAD_VIEW.LATER]: <GLYPH.TIME />,
+} as const satisfies Record<InboxHeadView, React.ReactNode>;
 
 export interface InboxViewChoice {
   readonly shown: readonly InboxView[];
@@ -90,9 +91,11 @@ interface InboxViewTurn {
 export function useInboxView(
   chosenId: string | undefined,
   mailThread: string | undefined,
+  phone = false,
 ): InboxViewChoice {
   const mailAllowed = useFeatureFlag(FEATURE_FLAG.INBOX_VIEWS);
-  const [keptView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const [chosenView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const keptView = phone ? INBOX_VIEW.FOCUS : chosenView;
   const wantsMail = keptView === INBOX_VIEW.MAIL || mailThread !== undefined;
   const shown = shownInboxViews(mailAllowed ?? wantsMail);
 
@@ -212,7 +215,7 @@ function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): Rea
       variant={on ? BUTTON_VARIANT.SUBTLE : BUTTON_VARIANT.QUIET}
       size={BUTTON_SIZE.COMPACT}
       pressed={on}
-      icon={<GLYPH.TIME />}
+      icon={INBOX_VIEW_GLYPH[INBOX_HEAD_VIEW.LATER]}
       trailing={overdue === 0 ? undefined : String(overdue)}
       onClick={onPress}
     >
@@ -277,6 +280,7 @@ export interface InboxViewPanesProps {
   readonly shown: boolean;
   readonly keysAside: boolean;
   readonly head: ReactNode;
+  readonly phoneHead?: ((standing: FocusStanding) => ReactNode) | undefined;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
   readonly toFeed: (() => void) | undefined;
@@ -297,6 +301,7 @@ export function InboxViewPanes({
   shown,
   keysAside,
   head,
+  phoneHead,
   onViewThread,
   onLeave,
   toFeed,
@@ -334,6 +339,7 @@ export function InboxViewPanes({
             managerId={managerId}
             shown={decksShown}
             onViewThread={onViewThread}
+            phoneHead={phoneHead}
             onLeave={onLeave}
             toFeed={toFeed}
           />

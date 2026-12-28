@@ -14,10 +14,15 @@ export const DUE_CHECK_KIND = {
   HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
   LATER_REMINDER: "later-reminder",
+  INBOX_CLOSE_NOTICE: "inbox-close-notice",
   QUIET_TASK: "quiet-task",
   HOST_VM_IDLE: "host-vm-idle",
   UNQUEUED_PULL_REQUEST: "unqueued-pull-request",
   CHIEF_OF_STAFF_ROUND: "chief-of-staff-round",
+  SANDBOX_IDLE: "sandbox-idle",
+  SANDBOX_SNAPSHOT: "sandbox-snapshot",
+  SANDBOX_SAVE: "sandbox-save",
+  SANDBOX_DELETE: "sandbox-delete",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

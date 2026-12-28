@@ -1,16 +1,21 @@
-import type {
-  ManagerThreadsPageView,
-  ManagerThreadView,
-} from "@repo/features/manager-threads-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectManagerThreads } from "@repo/host/app-state-reads";
+import { selectAccountId, selectReaderThreads } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import {
+  type ManagerThreadsPaged,
+  selectMessagesApplied,
+  threadRowsKey,
+  useManagerThreadsPagedOver,
+} from "./manager-threads-paged.js";
+
+const notHeld = (): undefined => undefined;
 
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;
@@ -21,81 +26,33 @@ export interface ManagerThreadsHeld {
 export function useManagerThreads(on = true): ManagerThreadsHeld {
   const acts = useHostActs();
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  useLiveFollow(on ? accountId : undefined, () => acts[ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]());
+  const fromDevice = useQuery({ ...appStateQuery, select: selectMessagesApplied }).data === true;
+  const followed = on ? accountId : undefined;
 
-  const select = useMemo(
-    () => (accountId === undefined ? () => undefined : selectManagerThreads(accountId)),
-    [accountId],
+  useLiveFollow(fromDevice ? followed : undefined, (value) =>
+    acts[ACT_KIND.POOL_ROWS_FOLLOW](threadRowsKey(value)),
+  );
+  useLiveFollow(fromDevice ? undefined : followed, () =>
+    acts[ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW](),
   );
 
-  const held = useHeld(select);
+  const held = useHeld(accountId === undefined ? notHeld : selectReaderThreads(accountId));
 
   const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]().catch((cause: unknown) =>
+    if (accountId === undefined) return;
+
+    const read = fromDevice
+      ? acts[ACT_KIND.POOL_ROWS_RETRY](threadRowsKey(accountId))
+      : acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]();
+
+    read.catch((cause: unknown) =>
       console.error("The Manager threads were not read again.", cause),
     );
-  }, [acts]);
+  }, [acts, accountId, fromDevice]);
 
   return { page: heldValue(held), standing: held.standing, retry };
 }
 
-const NO_THREADS: readonly ManagerThreadView[] = [];
-
-export interface ManagerThreadsPaged {
-  readonly threads: readonly ManagerThreadView[];
-  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
-  readonly retryOlder: (() => void) | undefined;
-}
-
-export function useManagerThreadsPaged(
-  page: ManagerThreadsPageView | undefined,
-): ManagerThreadsPaged {
-  const acts = useHostActs();
-  const before = page?.before;
-  const asked = useRef<number | undefined>(undefined);
-  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
-
-  const threads = page?.threads ?? NO_THREADS;
-
-  const ask = useCallback(
-    (at: number) => {
-      asked.current = at;
-      setFailedAt(undefined);
-      acts[ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]({ before: at }).then(
-        (answer) => {
-          if ("failure" in answer && asked.current === at) setFailedAt(at);
-        },
-        (cause: unknown) => {
-          console.error("An older page of the Manager threads was not read.", cause);
-
-          if (asked.current === at) setFailedAt(at);
-        },
-      );
-    },
-    [acts],
-  );
-
-  const onAtEnd = useCallback(
-    (atEnd: boolean) => {
-      if (!atEnd) {
-        asked.current = undefined;
-
-        return;
-      }
-
-      if (before === undefined || asked.current === before) return;
-      ask(before);
-    },
-    [ask, before],
-  );
-
-  const retryOlder = useCallback(() => {
-    if (before !== undefined) ask(before);
-  }, [ask, before]);
-
-  return {
-    threads,
-    onAtEnd: before === undefined ? undefined : onAtEnd,
-    retryOlder: before !== undefined && failedAt === before ? retryOlder : undefined,
-  };
+export function useManagerThreadsPaged(held: ManagerThreadsHeld | undefined): ManagerThreadsPaged {
+  return useManagerThreadsPagedOver(useHostActs(), held);
 }

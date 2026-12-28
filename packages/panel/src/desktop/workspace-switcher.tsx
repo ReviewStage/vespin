@@ -80,7 +80,6 @@ export function workspaceMenuGroups(
         icon: <PlusIcon />,
         onSelect: doors.onNewWorkspace,
       },
-      ...settingsItems(doors, listed),
       ...adminItems(doors),
     ],
   ];

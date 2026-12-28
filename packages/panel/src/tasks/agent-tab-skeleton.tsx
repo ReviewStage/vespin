@@ -6,6 +6,7 @@ import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ATTACH_FILES, AttachFilesButton } from "./attach-files-button.js";
@@ -96,9 +97,11 @@ export function ManagerThreadSkeleton(): React.JSX.Element {
 }
 
 function ComposerSkeleton(): React.JSX.Element {
+  const phone = usePhoneRoom();
+
   return (
     <ComposerCard inert>
-      <PromptInputCard>
+      <PromptInputCard pill={phone}>
         <ComposerFieldRoom>
           <ComposerPlaceholder>{PLACEHOLDER.FOLLOW_UP}</ComposerPlaceholder>
           <UnloadedComposerField />
@@ -110,9 +113,11 @@ function ComposerSkeleton(): React.JSX.Element {
             </ComposerAttach>
           }
           actions={
-            <ComposerActions>
-              <Skeleton width={MODEL_NAME_WIDTH} />
-            </ComposerActions>
+            phone ? undefined : (
+              <ComposerActions>
+                <Skeleton width={MODEL_NAME_WIDTH} />
+              </ComposerActions>
+            )
           }
           send={{ label: BUTTON.SEND, empty: true }}
         />

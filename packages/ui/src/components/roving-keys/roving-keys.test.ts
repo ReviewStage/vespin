@@ -264,3 +264,32 @@ test("a chosen row outranks the current one, and the row last moved to outranks 
   act(() => rows[0]?.focus());
   expect(rows.map((row) => row.tabIndex)).toEqual([0, -1, -1]);
 });
+
+test("arrow keys pass over an item in a row that is leaving", () => {
+  function Rows(): React.JSX.Element {
+    const roving = useRovingKeys<HTMLUListElement>();
+
+    return createElement(
+      "ul",
+      roving,
+      ["first", "leaving", "last"].map((row) =>
+        createElement(
+          "li",
+          { key: row, inert: row === "leaving" },
+          createElement("button", { type: "button", ...rovingItem() }, row),
+        ),
+      ),
+    );
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(createElement(Rows)));
+
+  act(() => container.querySelector("button")?.focus());
+  key("ArrowDown");
+
+  expect(document.activeElement?.textContent).toBe("last");
+});

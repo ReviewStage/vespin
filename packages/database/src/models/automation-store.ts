@@ -91,6 +91,10 @@ const AUTOMATION_ROW_DECODERS = {
 
 export type Automation = RowOf<typeof findAutomations>;
 
+export interface OwnedAutomation extends Automation {
+  readonly userId: string;
+}
+
 export const AUTOMATION_COLUMNS = {
   id: automation.id,
   userId: automation.userId,
@@ -467,7 +471,7 @@ const removeAutomation = SqlSchema.findAll({
 const insertRun = findRows({
   Request: Schema.Struct({
     automationId: Schema.String,
-    userId: Schema.String,
+    userId: Schema.NullOr(Schema.String),
     dedupeKey: Schema.String,
     firing: automationFiringSchema,
     payload: Schema.NullOr(Schema.String),
@@ -824,14 +828,17 @@ const enabledPaused = (now: Date, which: SQL | undefined) =>
 const writeLeaverPaused = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
-    userId: Schema.String,
+    userId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   decode: AUTOMATION_ROW_DECODERS,
   execute: ({ organizationId, userId, now }) =>
     enabledPaused(
       now,
-      and(eq(automation.organizationId, organizationId), eq(automation.userId, userId)),
+      and(
+        eq(automation.organizationId, organizationId),
+        userId === null ? isNull(automation.userId) : eq(automation.userId, userId),
+      ),
     ),
 });
 
@@ -1486,7 +1493,7 @@ export function pauseSpentAutomation(id: string, at: string): TaskStoreEffect<vo
 
 export function pauseAutomationsOfLeaver(
   organizationId: string,
-  userId: string,
+  userId: string | null,
 ): TaskStoreEffect<readonly Automation[]> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     writeLeaverPaused({ organizationId, userId, now }),

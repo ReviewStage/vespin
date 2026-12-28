@@ -16,7 +16,9 @@ import {
   installSkill,
 } from "@repo/database/models/installed-skill-store";
 import { queueMachineCommand } from "@repo/database/models/machine-command-store";
+import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
+import { markThreadRead } from "@repo/database/models/thread-reads";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -34,6 +36,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   ACCOUNT_PREFERENCES_READ,
   accountPreferencesOfLiveRows,
@@ -62,6 +65,7 @@ import {
   machineCommandsOfLiveRows,
 } from "@repo/features/machine-command-live";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -821,6 +825,81 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone, waitsOn],
           [[handed], [read], [handed], [read], [eli]],
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager's unread ask past the window a build holds is answered read once its thread is, to the member who read it alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const manager = yield* openChiefOfStaff(dana, workspaceId);
+        const now = yield* Clock.currentTimeMillis;
+        const key = randomUUID();
+
+        yield* writeManagerChatMessage(yield* memberDb(dana), {
+          agentId: manager.id,
+          id: key,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Chief of Staff",
+          text: "Approve the merge?",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(now),
+        });
+
+        const { id } = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: null, agentId: manager.id },
+            { key, title: "Approve the merge?", body: "Approve the merge?", onChatRow: true },
+          ),
+        );
+
+        const settledAt = new Date(now - 2 * 86_400_000);
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(eq(inboxItem.id, id));
+
+        const asked = (sync: string) =>
+          Effect.map(
+            askHeld(
+              dana,
+              `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=${now - 86_400_000}`,
+              sync,
+            ),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const unreadIn = ({ stamps }: Effect.Success<ReturnType<typeof asked>>) =>
+          (stamps.rows ?? []).map((row) => {
+            // SAFETY: a stamps part's rows are the read's own rows, each naming whether it is unread.
+            const { id: stamped, unread } = row as {
+              readonly id: string;
+              readonly unread: boolean;
+            };
+
+            return [stamped, unread];
+          });
+
+        const whole = yield* asked("");
+        assert.deepEqual(unreadIn(whole), [[id, true]]);
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        const thread = { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: key };
+        yield* markThreadRead(eli, thread, new Date(now));
+        yield* markThreadRead(dana, thread, new Date(now));
+        assert.deepEqual(unreadIn(yield* asked(past)), [[id, false]]);
       }),
   );
 

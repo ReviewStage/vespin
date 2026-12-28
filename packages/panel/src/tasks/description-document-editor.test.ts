@@ -141,10 +141,11 @@ beforeEach(() => {
   installScrollIntoView();
   holdMotion();
   const ignore = () => undefined;
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({ matches: true, addEventListener: ignore, removeEventListener: ignore }),
-  });
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: ignore,
+    removeEventListener: ignore,
+  }));
 });
 
 afterEach(async () => {

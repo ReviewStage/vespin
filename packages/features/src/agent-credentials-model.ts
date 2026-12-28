@@ -361,6 +361,10 @@ export function planStanding(plan: SubscriptionKeySummary): boolean {
   );
 }
 
+export function usageNeverRead(plan: SubscriptionKeySummary): boolean {
+  return plan.usageHeardAt === undefined && planStanding(plan);
+}
+
 export function keyStanding(status: ProviderKeyStatus): boolean {
   return status === PROVIDER_KEY_STATUS.VERIFIED || status === PROVIDER_KEY_STATUS.UNVERIFIED;
 }
@@ -732,6 +736,8 @@ export const GEMINI_PLAN_LOGIN_WORDS = {
   WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
   CODE_FAILED: "Couldn't send the code. Try again.",
 } as const;
+
+export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
 

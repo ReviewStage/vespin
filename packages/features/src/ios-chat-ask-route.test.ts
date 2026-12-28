@@ -5,6 +5,7 @@ import {
   chatAskPlaceOf,
   chatAskRoute,
   chatMessageThreadRoute,
+  heldCatchUpRoute,
   heldRouteOnTab,
   inboxItemOfRoute,
   inboxThreadHref,
@@ -291,5 +292,15 @@ describe("chatMessageThreadRoute", () => {
   it("leaves a top-level or uncached message on its agent message route", () => {
     expect(chatMessageThreadRoute("manager-1", "root-1", "root-1")).toBeUndefined();
     expect(chatMessageThreadRoute("manager-1", "uncached-1", undefined)).toBeUndefined();
+  });
+});
+
+describe("heldCatchUpRoute", () => {
+  it("opens Catch up only for an ask the phone holds, else the ask's own thread", () => {
+    const route = "/inbox/catch-up?item=item-1";
+
+    expect(heldCatchUpRoute(route, () => true)).toBe(route);
+    expect(heldCatchUpRoute(route, () => false)).toBe("/inbox/item-1");
+    expect(heldCatchUpRoute("/inbox/catch-up", () => false)).toBeUndefined();
   });
 });

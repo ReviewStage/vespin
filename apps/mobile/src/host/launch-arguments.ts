@@ -105,6 +105,7 @@ export interface FixtureScenario {
   readonly providerAccounts: boolean;
   readonly descriptionDiagram: boolean;
   readonly refusesWrites: boolean;
+  readonly offline: boolean;
   readonly mediaOrigin: string | undefined;
   readonly streamTurn: number | undefined;
 }
@@ -300,6 +301,7 @@ export function launchFixtureScenario(): FixtureScenario {
     providerAccounts: launchSaysTrue(LAUNCH_ARGUMENT.PROVIDER_ACCOUNTS),
     descriptionDiagram: launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM),
     refusesWrites: launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES),
+    offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
     streamTurn: launchStreamTurn(),
   };

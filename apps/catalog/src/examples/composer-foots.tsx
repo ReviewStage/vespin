@@ -1,6 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
-  AttachmentChip,
   BUTTON_VARIANT,
   Button,
   COMPOSER_ELEMENT,
@@ -26,6 +25,7 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 import { PICTURE } from "./fixture-pictures";
+import { SampleAttachment } from "./sample-attachment";
 
 const ignore = () => undefined;
 
@@ -98,13 +98,8 @@ function ComposerFoots(): React.JSX.Element {
               words="Here are the two screens."
               files={
                 <>
-                  <AttachmentChip
-                    name="inbox.png"
-                    image={PICTURE}
-                    icon={<GLYPH.FILE />}
-                    onRemove={ignore}
-                  />
-                  <AttachmentChip name="plan.pdf" icon={<GLYPH.FILE />} onRemove={ignore} />
+                  <SampleAttachment name="inbox.png" image={PICTURE} onRemove={ignore} />
+                  <SampleAttachment name="plan.pdf" onRemove={ignore} />
                 </>
               }
             />

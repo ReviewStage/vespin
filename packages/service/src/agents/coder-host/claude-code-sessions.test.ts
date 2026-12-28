@@ -41,7 +41,9 @@ import {
   latestTurnOfReached,
   latestTurnsOfReached,
   readAgent,
+  readAgentContext,
   readAgentRouting,
+  recordAgentStep,
   runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
@@ -49,6 +51,7 @@ import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-stor
 import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { DISPATCH_CLAIM, takeDispatchClaim } from "@repo/database/models/dispatch-claim";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
@@ -165,6 +168,7 @@ import {
   type TurnOpenStatus,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { noNetwork } from "@repo/wire/testing";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import {
   Clock,
@@ -189,8 +193,16 @@ import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_OUTCOME,
+  DUE_CHECK_SETTLED,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
+import { modelCatalogLayer } from "../../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import {
   BLOB_STORE_FAILURE,
@@ -234,6 +246,11 @@ import {
   runnerSandboxApi,
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
+import {
+  dueSandboxesChecked,
+  sandboxChecksDue,
+  sandboxChecksRun,
+} from "../../testing/sandbox-due-checks.js";
 import { sandboxesMovedTo } from "../../workspace-sandbox-size/workspace-sandbox-size.js";
 import { changedAgent, doneTaskArchive } from "../agent-change.js";
 import { AgentRepositoryCopies } from "../agent-repository-copy.js";
@@ -241,6 +258,7 @@ import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js"
 import { resetAgentSandboxById } from "../agent-sandbox-reset.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
+import type { MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -271,6 +289,7 @@ import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { agentContextOf, STAGE_ORGANIZATION_ID } from "./context.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import {
@@ -282,11 +301,12 @@ import {
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
-import { putAwayIdleSandboxes, putAwayIdleSandboxesOfEachProvider } from "./sandbox-put-away.js";
+import { SANDBOX_DELETE_CHECK } from "./sandbox-put-away.js";
 import { settledTurnListener } from "./settled-turns.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { transcriptNewest } from "./transcript.js";
 import {
   queuedTurnListener,
   TURN_PUBLISH,
@@ -352,6 +372,24 @@ function bootstrapScript(api: ReturnType<typeof runnerSandboxApi>): string {
 }
 
 const RUNNER_INSTALLED = "install -o root -g root -m 0444 -t /opt/agent/agent-runner ";
+
+const LAYOUT: MachineLayout = {
+  cwd: "/workspace",
+  checkoutPath: "/workspace",
+  installedSkills: undefined,
+  skillsUpload: undefined,
+  attachments: "/tmp/attachments",
+  sharedFiles: "/tmp/shared",
+  claudeExecutable: undefined,
+  codexExecutable: undefined,
+  cursorSdk: undefined,
+  agyExecutable: undefined,
+  codexHome: undefined,
+  linesRead: true,
+  diskSessions: false,
+  permissionModes: true,
+  fetchesFiles: true,
+};
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
 
@@ -421,13 +459,13 @@ const openAgent = Effect.flatMap(openAgentWithoutPlan, (opened) =>
   Effect.map(savePlan(opened.userId), (plan) => ({ ...opened, plan })),
 );
 
-function sessionsFor(
+function sessionsOptions(
   userId: string,
   sequence: { next: number },
   instructions: RunnerSessionsOptions["instructions"] = () =>
     Effect.succeed(instructionsHolding(INSTRUCTIONS)),
-) {
-  const options: RunnerSessionsOptions = {
+): RunnerSessionsOptions {
+  return {
     userId,
     eventsUrl: EVENTS_URL,
     linesUrl: LINES_URL,
@@ -441,6 +479,10 @@ function sessionsFor(
     instructions,
     nextSequence: () => Effect.sync(() => sequence.next),
   };
+}
+
+function sessionsFor(...asked: Parameters<typeof sessionsOptions>) {
+  const options = sessionsOptions(...asked);
 
   return runnerSessions(claudeCodeAdapter(options), options);
 }
@@ -774,7 +816,12 @@ const idledAndReleased = (agent: { readonly id: string; readonly conversationId:
   Effect.gen(function* () {
     yield* runnerTook(agent.id);
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    yield* settleRunnerLostTurns(
+      writer,
+      agent.conversationId,
+      yield* Clock.currentTimeMillis,
+      TURN_FAILURE.MODEL,
+    );
     const now = yield* Clock.currentTimeMillis;
     yield* releasedAtNextSweep(agent.id, now);
 
@@ -806,7 +853,12 @@ const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
 const openTurnsEnded = (agent: Agent) =>
   Effect.gen(function* () {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    yield* settleRunnerLostTurns(
+      writer,
+      agent.conversationId,
+      yield* Clock.currentTimeMillis,
+      TURN_FAILURE.MODEL,
+    );
   });
 
 const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
@@ -828,6 +880,11 @@ const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
   });
 
 const openedIdle = openedIdleOn();
+
+const hearingDueChecks = (armed: DueCheck[]) =>
+  Effect.provideService(DueCheckListener, {
+    heard: (check) => Effect.sync(() => void armed.push(check)),
+  });
 
 const idledAs = (kind: AgentKind, fromMember: boolean) =>
   Effect.gen(function* () {
@@ -918,29 +975,6 @@ const PUT_AWAY_BY = {
   SWEEP_CLAIMED_FIRST: "a sweep that claimed it before the turn opened",
   LET_GO: "a let-go",
 } as const;
-
-const REFUSED_LEASE = "refused_runner_lease";
-
-const claimsRefusedFor = (agentId: string) =>
-  Effect.acquireRelease(
-    Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      Effect.andThen(
-        sql.unsafe(
-          `create function ${REFUSED_LEASE}() returns trigger language plpgsql as $$ begin raise exception 'the store refused the claim'; end $$`,
-        ),
-        sql.unsafe(
-          `create trigger ${REFUSED_LEASE} before insert on agent_runner_lease for each row when (new.agent_id = '${agentId}') execute function ${REFUSED_LEASE}()`,
-        ),
-      ),
-    ),
-    () =>
-      Effect.flatMap(SqlClient.SqlClient, (sql) =>
-        Effect.andThen(
-          sql.unsafe(`drop trigger ${REFUSED_LEASE} on agent_runner_lease`),
-          sql.unsafe(`drop function ${REFUSED_LEASE}()`),
-        ),
-      ).pipe(Effect.orDie),
-  );
 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.values(run.env).some((value) => value.startsWith("Authorization: Basic "));
@@ -1120,7 +1154,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, now);
+        yield* settleRunnerLostTurns(writer, agent.conversationId, now, TURN_FAILURE.MODEL);
 
         yield* Database.use((db) =>
           db
@@ -1238,7 +1272,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
         api.idleStop();
         const before = { runs: api.runs.length, uploads: api.uploads.length };
 
@@ -2383,7 +2422,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
         api.idleStop();
         yield* TestClock.adjust(Duration.seconds(1));
         yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Now the emails."));
@@ -3447,7 +3491,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         yield* TestClock.adjust(Duration.minutes(4));
         const after = keptAfterResponse();
-        yield* Effect.andThen(putAwayIdleSandboxes(yield* Clock.currentTimeMillis), after.run).pipe(
+        yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
           Effect.provide(Layer.merge(api.layer, after.layer)),
         );
 
@@ -3916,7 +3960,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
 
         const sent = yield* sessions.send(
           opened.sessionId,
@@ -4286,9 +4335,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       const reached = yield* Deferred.make<void>();
       const after = keptAfterResponse();
-      const now = yield* Clock.currentTimeMillis;
 
-      const swept = yield* Effect.andThen(putAwayIdleSandboxes(now), after.run).pipe(
+      const swept = yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
         Effect.provide(snapshotsSlowly(reached)),
         Effect.provide(Layer.merge(api.layer, after.layer)),
         Effect.forkChild,
@@ -4329,8 +4377,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       saved: false,
       later: Duration.minutes(30),
     },
-  ])("a put-away whose snapshot outlives the sweep that started it: a later sweep $name", (row) =>
-    Effect.gen(function* () {
+  ])("a put-away whose snapshot outlives the sweep that started it: a later sweep $name", (row) => {
+    const armed: DueCheck[] = [];
+
+    return Effect.gen(function* () {
       const { api, sessionId } = yield* openedIdleOn({ snapshotsPending: true });
       yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
       const after = keptAfterResponse();
@@ -4351,9 +4401,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           ),
       }));
 
-      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.andThen(putAwayIdleSandboxesOfEachProvider(now), after.run),
-      ).pipe(Effect.provide(polling), Effect.provide(Layer.merge(api.layer, after.layer)));
+      const swept = Effect.andThen(dueSandboxesChecked, after.run).pipe(
+        Effect.provide(polling),
+        Effect.provide(Layer.merge(api.layer, after.layer)),
+      );
 
       const first = yield* Effect.forkChild(swept);
       yield* Deferred.await(polled);
@@ -4369,6 +4420,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       taken.status = row.status;
       yield* TestClock.adjust(row.later);
+      armed.length = 0;
       yield* swept;
 
       assert.deepEqual(
@@ -4380,6 +4432,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           savedAs: Option.getOrUndefined(yield* sessionSandboxOf(sessionId))?.snapshotId,
           deleted: api.sandboxes.every((each) => each.deleted),
           released: api.memory.state.goneSnapshots.has(taken.id),
+          idleCheckArmed: armed.map(({ kind }) => kind),
         },
         {
           takingAfterFirst: true,
@@ -4387,9 +4440,54 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           savedAs: row.saved ? taken.id : null,
           deleted: row.saved,
           released: !row.saved,
+          idleCheckArmed: row.saved ? [] : [DUE_CHECK_KIND.SANDBOX_IDLE],
         },
       );
-    }),
+    }).pipe(hearingDueChecks(armed));
+  });
+
+  it.effect(
+    "its last use's check puts an idle sandbox away with no reconcile, after a turn ends",
+    () => {
+      const armed: DueCheck[] = [];
+
+      return Effect.gen(function* () {
+        const { api, agent } = yield* openedIdle;
+        const check = armed.findLast(({ kind }) => kind === DUE_CHECK_KIND.SANDBOX_IDLE);
+        assert.ok(check !== undefined);
+
+        const [row] = yield* Database.use((db) =>
+          db
+            .select({ usedAt: agentSandboxTable.usedAt })
+            .from(agentSandboxTable)
+            .where(eq(agentSandboxTable.sandboxName, check.id)),
+        );
+
+        const checkedAt = (dueAt: number) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(dueAt);
+
+            return yield* DUE_CHECK_HANDLERS[DUE_CHECK_KIND.SANDBOX_IDLE].handle(check.id, dueAt);
+          }).pipe(Effect.provide(Layer.merge(api.layer, noNetwork)));
+
+        const leaseTtl = Duration.toMillis(SANDBOX_LEASE_TTL);
+        yield* turnOpenBehindEnded(agent, TURN_STATUS.RUNNING);
+        const whileRunning = yield* checkedAt(check.dueAt);
+        const upWhileRunning = api.sandboxes.every((each) => !each.deleted);
+        yield* openTurnsEnded(agent);
+        const afterTurn = yield* checkedAt(check.dueAt + leaseTtl);
+        const afterPutAway = yield* checkedAt(check.dueAt + 2 * leaseTtl);
+
+        assert.equal(check.dueAt, (row?.usedAt.getTime() ?? 0) + leaseTtl);
+        assert.deepEqual(
+          whileRunning,
+          dueCheckMoved(Math.ceil((check.dueAt + 1) / leaseTtl) * leaseTtl),
+        );
+        assert.equal(upWhileRunning, true);
+        assert.deepEqual([afterTurn, afterPutAway], [DUE_CHECK_ACTED, DUE_CHECK_SETTLED]);
+        assert.ok(api.sandboxes.every((each) => each.deleted));
+      }).pipe(hearingDueChecks(armed));
+    },
   );
 
   it.effect(
@@ -4417,9 +4515,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const after = keptAfterResponse();
 
-        const sweep = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          putAwayIdleSandboxes(now).pipe(Effect.tap(() => after.run)),
-        ).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
+        const sweep = dueSandboxesChecked
+          .pipe(Effect.tap(() => after.run))
+          .pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
 
         yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         expect(yield* sweep).toBe(1);
@@ -4599,8 +4697,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     const sweptOver = (slowed: ReturnType<typeof registrySlowed>) =>
       Effect.gen(function* () {
         const after = keptAfterResponse();
-        const now = yield* Clock.currentTimeMillis;
-        yield* Effect.andThen(putAwayIdleSandboxesOfEachProvider(now), after.run).pipe(
+        yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
           Effect.provide(slowed),
           Effect.provide(Layer.merge(services(placed, sandboxes), after.layer)),
         );
@@ -5506,9 +5603,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       const after = keptAfterResponse();
 
-      const sweep = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        putAwayIdleSandboxes(now).pipe(Effect.tap(() => after.run)),
-      ).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
+      const sweep = dueSandboxesChecked
+        .pipe(Effect.tap(() => after.run))
+        .pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
 
       yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
       expect(yield* sweep).toBe(1);
@@ -5537,11 +5634,16 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
         yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         const after = keptAfterResponse();
 
-        yield* Effect.andThen(putAwayIdleSandboxes(yield* Clock.currentTimeMillis), after.run).pipe(
+        yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
           Effect.provide(Layer.merge(api.layer, after.layer)),
         );
 
@@ -5565,37 +5667,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
-  it.effect(
-    "the sweep leaves for its next run an idle sandbox it reaches too late to snapshot",
-    () =>
-      Effect.gen(function* () {
-        const { api } = yield* openedIdle;
-        const late = Duration.seconds(200);
-        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
-        yield* TestClock.adjust(late);
-        const after = keptAfterResponse();
-
-        const sweptFrom = (started: number) =>
-          Effect.andThen(putAwayIdleSandboxes(started), after.run).pipe(
-            Effect.provide(Layer.merge(api.layer, after.layer)),
-          );
-
-        yield* sweptFrom((yield* Clock.currentTimeMillis) - Duration.toMillis(late));
-        const snapshotsWhenLate = api.memory.state.snapshots.length;
-        yield* TestClock.adjust(Duration.minutes(1));
-        yield* sweptFrom(yield* Clock.currentTimeMillis);
-
-        assert.deepEqual(
-          {
-            snapshotsWhenLate,
-            snapshots: api.memory.state.snapshots.length,
-            deleted: api.sandboxes.every((each) => each.deleted),
-          },
-          { snapshotsWhenLate: 0, snapshots: 1, deleted: true },
-        );
-      }),
-  );
-
   it.effect.each([
     { name: "deletes", held: false, deleted: true },
     { name: "leaves, while a terminal holds it,", held: true, deleted: false },
@@ -5612,9 +5683,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.fail(new SandboxUnavailable({ retryable: true, detail: "the delete timed out" })),
       }));
 
-      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.andThen(putAwayIdleSandboxes(now), after.run),
-      );
+      const swept = Effect.andThen(dueSandboxesChecked, after.run);
 
       yield* swept.pipe(Effect.provide(undeleting), Effect.provide(provided));
       const undeleted = api.sandboxes.filter((each) => !each.deleted).length;
@@ -5639,34 +5708,48 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
-  it.effect("the sweep lets every runner it claimed go when another claim fails", () =>
-    Effect.scoped(
+  it.effect(
+    "a delete that finds the runner busy is checked again and deletes once it is free",
+    () =>
       Effect.gen(function* () {
-        const claimed = yield* openedIdle;
-        yield* TestClock.adjust(Duration.seconds(1));
-        const refused = yield* openedIdle;
-        yield* claimsRefusedFor(refused.agent.id);
+        const { api, agent } = yield* openedIdle;
         yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+
+        const undeleting = registrySlowed((sandbox) => ({
+          ...sandbox,
+          delete: () =>
+            Effect.fail(
+              new SandboxUnavailable({ retryable: true, detail: "the delete timed out" }),
+            ),
+        }));
+
+        yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
+          Effect.provide(undeleting),
+          Effect.provide(provided),
+        );
+
+        const name = api.sandboxes.find((each) => !each.deleted)?.name;
+        assert.ok(name !== undefined);
         const now = yield* Clock.currentTimeMillis;
+        const holder = randomUUID();
+        const until = new Date(now + Duration.toMillis(Duration.minutes(1)));
+        assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
 
-        const swept = yield* Effect.exit(
-          putAwayIdleSandboxes(now).pipe(
-            Effect.provide(Layer.merge(claimed.api.layer, after.layer)),
-          ),
+        const checked = SANDBOX_DELETE_CHECK.handle(name, now).pipe(
+          Effect.provide(provided),
+          Effect.provide(noNetwork),
         );
 
-        assert.ok(Exit.isFailure(swept));
-        assert.ok(
-          yield* claimAgentRunnerLease(
-            claimed.agent.id,
-            randomUUID(),
-            new Date(now),
-            new Date(now + Duration.toMillis(CODER.RUNNER_LEASE.SEND_WAIT)),
-          ),
-        );
+        const busy = yield* checked;
+        assert.ok(busy.outcome === DUE_CHECK_OUTCOME.MOVED);
+        assert.ok(busy.dueAt > now && busy.dueAt <= until.getTime());
+
+        yield* releaseAgentRunnerLease(agent.id, holder);
+        assert.equal((yield* checked).outcome, DUE_CHECK_OUTCOME.ACTED);
+        assert.ok(api.sandboxes.every((each) => each.deleted));
       }),
-    ),
   );
 
   it.effect("the sweep leaves a sandbox running that was used after the sweep claimed it", () =>
@@ -5674,12 +5757,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       const { api, sessionId } = yield* openedIdle;
       yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
       const after = keptAfterResponse();
-      const now = yield* Clock.currentTimeMillis;
 
-      yield* putAwayIdleSandboxes(now).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
+      const provided = Layer.merge(api.layer, after.layer);
+      const due = yield* sandboxChecksDue.pipe(Effect.provide(provided));
       yield* withRecordedSandbox(sessionId, (name) => touchAgentSandbox(name)).pipe(
         Effect.provide(api.layer),
       );
+      yield* sandboxChecksRun(due).pipe(Effect.provide(provided));
       yield* after.run;
 
       assert.equal(api.memory.state.snapshots.length, 0);
@@ -5699,7 +5783,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         const after = keptAfterResponse();
         const provided = Layer.merge(api.layer, after.layer);
-        const now = yield* Clock.currentTimeMillis;
 
         if (by !== PUT_AWAY_BY.SWEEP_CLAIMED_FIRST) yield* turnOpenBehindEnded(agent, status);
 
@@ -5710,10 +5793,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             sessionId,
           }).pipe(Effect.provide(provided));
         } else {
-          yield* putAwayIdleSandboxes(now).pipe(Effect.provide(provided));
+          const due = yield* sandboxChecksDue.pipe(Effect.provide(provided));
+
+          if (by === PUT_AWAY_BY.SWEEP_CLAIMED_FIRST) yield* turnOpenBehindEnded(agent, status);
+          yield* sandboxChecksRun(due).pipe(Effect.provide(provided));
         }
 
-        if (by === PUT_AWAY_BY.SWEEP_CLAIMED_FIRST) yield* turnOpenBehindEnded(agent, status);
         yield* after.run;
 
         assert.deepEqual(
@@ -5775,10 +5860,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const swept = Effect.gen(function* () {
           const after = keptAfterResponse();
-          yield* Effect.andThen(
-            putAwayIdleSandboxesOfEachProvider(yield* Clock.currentTimeMillis),
-            after.run,
-          ).pipe(Effect.provide(Layer.merge(provided, after.layer)));
+          yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
+            Effect.provide(Layer.merge(provided, after.layer)),
+          );
         });
 
         const standing = () => placed.sandboxes.map((each) => each.status);
@@ -6300,6 +6384,58 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect(api.sandboxes.map(({ deleted }) => deleted)).toEqual([true, false]);
         expect(owned.userId).toBe(heir);
       }),
+  );
+
+  it.effect("compacts only the Stage workspace's Managers at 200K, on their launch and meter", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const adapter = claudeCodeAdapter(sessionsOptions(userId, { next: 0 }));
+      yield* recordAgentStep(userId, agent.id, {
+        inputTokens: 100_000,
+        outputTokens: 1_000,
+        systemPromptTokens: 0,
+        toolDefinitionTokens: 0,
+        briefTokens: 0,
+        at: 0,
+      });
+
+      const compactsAt = (organizationId: string, kind: AgentKind) =>
+        Effect.gen(function* () {
+          const own = { ...agent, organizationId, kind };
+          const { config } = yield* adapter.config(own, LAYOUT, undefined, 0, undefined);
+          assert.ok(config.harness === RUNNER_HARNESS.CLAUDE_CODE);
+
+          const { page } = yield* transcriptNewest(
+            { userId, conversationId: agent.conversationId },
+            { createdAt: agent.createdAt, blank: false },
+            () => Effect.void,
+            own,
+          );
+
+          return {
+            launch: config.autoCompactWindow,
+            window: page.context?.windowTokens,
+            threshold: page.context?.compactionThresholdTokens,
+          };
+        }).pipe(Effect.provide(Layer.merge(services(api), modelCatalogLayer)));
+
+      const uncapped = { launch: undefined, window: 1_000_000, threshold: 967_000 };
+
+      expect(yield* compactsAt(STAGE_ORGANIZATION_ID, AGENT_KIND.MANAGER)).toEqual({
+        launch: 200_000,
+        window: 200_000,
+        threshold: 167_000,
+      });
+      expect(yield* compactsAt(STAGE_ORGANIZATION_ID, AGENT_KIND.CODER)).toEqual(uncapped);
+      expect(yield* compactsAt(agent.organizationId, AGENT_KIND.MANAGER)).toEqual(uncapped);
+
+      const held = Option.getOrThrow(yield* readAgentContext(userId, agent.id));
+      const stageManager = { organizationId: STAGE_ORGANIZATION_ID, kind: AGENT_KIND.MANAGER };
+      expect(
+        agentContextOf(stageManager, held, 1_000_000, CONVERSATION_RUNTIME.CODEX)?.windowTokens,
+      ).toBe(1_000_000);
+    }),
   );
 
   it.effect("a done task's agent is archived once a Stop its runner ignored is forced", () =>

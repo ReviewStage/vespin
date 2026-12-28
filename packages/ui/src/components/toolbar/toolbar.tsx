@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import { type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef } from "react";
-import { NotFoundIcon } from "../../icons/lucide-glyphs.js";
+import { ChevronDownIcon, NotFoundIcon } from "../../icons/lucide-glyphs.js";
 import { said } from "../../said.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { type TitleSeat, useWrapWhenCut } from "../../use-wrap-when-cut.js";
@@ -70,6 +70,11 @@ const TITLE_PRESS_HEADING =
 const TITLE_PRESS =
   "ui-toolbar-title-press inline-flex h-control max-w-full items-center gap-icon-gap rounded-control bg-transparent px-ui-8 transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted [&_svg]:size-control-icon";
 
+const TITLE_TRIGGER =
+  "ui-toolbar-title-press inline-flex h-control max-w-full items-center gap-ui-8 rounded-control bg-transparent px-ui-8 transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted";
+
+const TITLE_CHEVRON = `${TITLE_MARK} text-muted-foreground [&_svg]:size-control-icon`;
+
 const TITLE_EDIT =
   "ui-toolbar-title-edit flex min-w-0 items-center [&>.ui-inline-edit]:min-w-0 [&>.ui-inline-edit]:flex-auto";
 
@@ -115,6 +120,13 @@ export interface ToolbarTitleMenu {
   readonly keyMenu: (event: React.KeyboardEvent<HTMLElement>) => void;
 }
 
+export interface ToolbarTitleTrigger {
+  readonly "aria-haspopup": "menu";
+  readonly "aria-expanded": boolean;
+  readonly "aria-controls": string | undefined;
+  readonly onClick: (event: React.MouseEvent<HTMLElement>) => void;
+}
+
 export interface ToolbarProps {
   readonly lead?: ReactNode;
   readonly title?: ReactNode;
@@ -122,6 +134,7 @@ export interface ToolbarProps {
   readonly titleEnd?: ReactNode;
   readonly titlePress?: ToolbarTitlePress | undefined;
   readonly titleMenu?: ToolbarTitleMenu | undefined;
+  readonly titleTrigger?: ToolbarTitleTrigger | undefined;
   readonly titleEdit?: ToolbarTitleEdit | undefined;
   readonly titleReplayMasked?: boolean | undefined;
   readonly trail?: readonly ToolbarPlace[] | undefined;
@@ -211,6 +224,35 @@ function ToolbarTitle({
     <OneLine as={ONE_LINE_ELEMENT.H1} hint={wholeWordsHint(title)} className={TITLE} words={title}>
       <ReplayWords masked={masked}>{title}</ReplayWords>
     </OneLine>
+  );
+}
+
+function ToolbarTitleButton({
+  title,
+  masked,
+  trigger,
+  start,
+  end,
+}: {
+  title: string;
+  masked: boolean;
+  trigger: ToolbarTitleTrigger;
+  start: ReactNode;
+  end: ReactNode;
+}): React.JSX.Element {
+  return (
+    <h1 className={TITLE_PRESS_HEADING}>
+      <button type="button" className={TITLE_TRIGGER} {...trigger}>
+        {said(start) ? <span className={TITLE_MARK}>{start}</span> : null}
+        <OneLine className="min-w-0" words={title}>
+          <ReplayWords masked={masked}>{title}</ReplayWords>
+        </OneLine>
+        {said(end) ? <span className={TITLE_MARK}>{end}</span> : null}
+        <span className={TITLE_CHEVRON}>
+          <ChevronDownIcon />
+        </span>
+      </button>
+    </h1>
   );
 }
 
@@ -313,6 +355,7 @@ export function Toolbar({
   titleEnd,
   titlePress,
   titleMenu,
+  titleTrigger,
   titleEdit,
   titleReplayMasked = false,
   trail,
@@ -353,6 +396,20 @@ export function Toolbar({
 
   const within = titleEdit?.holding === undefined ? undefined : [leading];
 
+  const titleButton =
+    titleTrigger !== undefined && titleEdit === undefined && Predicate.isString(title) ? (
+      <ToolbarTitleButton
+        title={title}
+        masked={titleReplayMasked}
+        trigger={titleTrigger}
+        start={titleStart}
+        end={titleEnd}
+      />
+    ) : undefined;
+
+  const startMark = titleButton === undefined ? titleStart : undefined;
+  const endMark = titleButton === undefined ? titleEnd : undefined;
+
   const crumbs = trail !== undefined && trail.length > 0 && titleEdit === undefined;
 
   return (
@@ -376,14 +433,16 @@ export function Toolbar({
       <div
         ref={heading}
         className="ui-toolbar-heading"
-        data-marked={said(titleStart) || said(titleEnd) ? "true" : undefined}
+        data-marked={said(startMark) || said(endMark) ? "true" : undefined}
       >
-        {said(titleStart) ? <span className={TITLE_MARK}>{titleStart}</span> : null}
+        {said(startMark) ? <span className={TITLE_MARK}>{startMark}</span> : null}
         <TitleMenu
           menu={titlePress === undefined && titleEdit === undefined ? titleMenu : undefined}
           crumbs={crumbs}
         >
-          {crumbs && Predicate.isString(title) && title !== "" ? (
+          {titleButton !== undefined ? (
+            titleButton
+          ) : crumbs && Predicate.isString(title) && title !== "" ? (
             <ToolbarTrail
               trail={trail}
               title={title}
@@ -414,7 +473,7 @@ export function Toolbar({
             <ToolbarPickedUp pickUp={pickUp} />
           ) : null}
         </TitleMenu>
-        {said(titleEnd) ? <span className={TITLE_MARK}>{titleEnd}</span> : null}
+        {said(endMark) ? <span className={TITLE_MARK}>{endMark}</span> : null}
         {said(detail) ? <OneLine className={DETAIL}>{detail}</OneLine> : null}
         {said(tag) ? <span className={TAG}>{tag}</span> : null}
       </div>

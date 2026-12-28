@@ -15,7 +15,7 @@ import {
 import { build } from "esbuild";
 import { appFlavorDefine, resolveAppFlavor } from "./app-flavor.mjs";
 import { writeDockIcons } from "./dock-icons.mjs";
-import { replayProjectKeyDefine, signingModeDefine } from "./package-config.mjs";
+import { projectKeyDefine, signingModeDefine } from "./package-config.mjs";
 import { tailwindPlugin } from "./tailwind.mjs";
 
 const NODE_BUNDLE_DEFINES = { "process.env.NODE_ENV": JSON.stringify("production") };
@@ -251,7 +251,8 @@ const rendererBuild = build({
   logLevel: "info",
   define: {
     ...panelDefines(highlightWorkerText),
-    ...replayProjectKeyDefine(process.env),
+    ...signingModeDefine(process.env),
+    ...projectKeyDefine(process.env),
   },
 });
 
@@ -313,7 +314,7 @@ await Promise.all([
       STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
       PACKAGED_BUILD_COMMIT: JSON.stringify(buildCommit()),
       ...signingModeDefine(process.env),
-      ...replayProjectKeyDefine(process.env),
+      ...projectKeyDefine(process.env),
       ...appFlavorDefine(process.env),
     },
     sourcemap: "external",

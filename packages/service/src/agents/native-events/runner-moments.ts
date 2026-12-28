@@ -1,6 +1,7 @@
 import {
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_KEPT_PICTURE_KEY,
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
@@ -166,6 +167,7 @@ const readOutOfMemory = Schema.decodeUnknownOption(
 const readEnd = Schema.decodeUnknownOption(
   Schema.Struct({
     reason: Schema.Literals(Object.values(RUNNER_END)),
+    failure: Schema.optionalKey(Schema.String),
     detail: Schema.optionalKey(Schema.String),
   }),
 );
@@ -188,7 +190,7 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
   const read = readEnd(message);
 
   if (Option.isNone(read)) return [];
-  const { reason, detail } = read.value;
+  const { reason, failure, detail } = read.value;
   const said = detail === undefined ? reason : `${reason} ${detail}`;
 
   return [
@@ -198,7 +200,12 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
       ...(QUIET_ENDS.has(reason)
         ? undefined
         : { detail: redactKeepingPlanCodes(said).slice(0, END_DETAIL_CHARS) }),
-      ...(reason === RUNNER_END.FAILED ? { launchFailed: true } : undefined),
+      ...(reason === RUNNER_END.FAILED
+        ? {
+            launchFailure:
+              failure === RUNNER_FAILURE.REFUSED ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+          }
+        : undefined),
       ...filesOf(message),
     },
   ];

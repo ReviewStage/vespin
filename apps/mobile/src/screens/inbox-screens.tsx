@@ -101,7 +101,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   INBOX_FEED,
   type InboxFeed,
-  selectManagerChat,
+  selectHeldChat,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
@@ -209,6 +209,7 @@ import {
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
+import { useQueuedSend } from "../inbox/use-waiting-sends.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
 import { type Later, useLater } from "../later/use-later.js";
@@ -652,6 +653,7 @@ export function useThreadDrawn(
     agentMark?.kind === CHIP_MARK.MANAGER ? { face: agentMark.face, working: false } : undefined;
 
   const undelivered = useUndeliveredShown(item);
+  const queuedSend = useQueuedSend();
 
   const messages = useMemo(
     () => inboxThreadMessages(undelivered.item, agentName, readerId),
@@ -898,6 +900,7 @@ export function useThreadDrawn(
         ) : undefined,
       settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
       undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
+      waiting: queuedSend(message.id),
       writer: {
         ...message.writer,
         id: message.writer.agent ? undefined : message.writer.userId,
@@ -1498,7 +1501,7 @@ function ThreadStepsFromListing({ id, draw }: ThreadStepsProps) {
   const { whose } = useInboxWhose();
   const { pinnedFirst } = useInboxPinnedFirst();
   const listing = useInboxListing({ show, search: "", pinnedFirst, whose });
-  const order = listing.shown.map(({ item }) => item.id);
+  const order = listing.listed.map(({ item }) => item.id);
 
   return draw(threadSteps(id, order));
 }
@@ -1596,7 +1599,7 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
   const agentId = item?.agentId ?? "";
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
 
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 

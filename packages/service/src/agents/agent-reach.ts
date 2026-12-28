@@ -1,10 +1,17 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
-import { type Agent, readAgentStarter, readReachedAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  readAgentStarter,
+  readReachedAgent,
+  readShownAgent,
+  type ShownAgent,
+} from "@repo/database/models/agent-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, LineSender } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { Effect, Option, type Scope } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -50,6 +57,30 @@ export const reachedAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
     userId: db.userId,
     agent: agent.value,
     target: { userId: agent.value.userId, conversationId: agent.value.conversationId },
+  };
+});
+
+export interface AgentShown {
+  readonly userId: string;
+  readonly agent: ShownAgent;
+  readonly target: ConversationTarget;
+}
+
+export const shownAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  id: string,
+): Effect.fn.Return<AgentShown, HostedRefusal, DatabaseServices> {
+  const agent = yield* hostedStoreOrUnavailable(readShownAgent(db, yield* pathUuid(id)));
+
+  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return {
+    userId: db.userId,
+    agent: agent.value,
+    target: {
+      userId: agent.value.userId ?? NO_OWNER,
+      conversationId: agent.value.conversationId,
+    },
   };
 });
 

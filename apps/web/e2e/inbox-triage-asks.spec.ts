@@ -65,3 +65,39 @@ test("pressing a decide ask's option card beside its pictures picks it, and a pi
   await expect(doneCard).toBeChecked();
   expect(errors).toEqual([]);
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a phone's open thread is headed by its title and place, with its actions in one menu and Back the only way out", async ({
+    page,
+  }) => {
+    const errors = await openFixture(page, "inbox");
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await page.getByRole("button", { name: /^Catch up/ }).click();
+
+    const main = page.getByRole("main");
+    await main.getByRole("button", { name: "Reply in thread" }).first().dispatchEvent("click");
+
+    await expect(
+      main.getByRole("heading", { name: "Who can withdraw an invite?", level: 1 }),
+    ).toBeVisible();
+    await expect(
+      main.locator(".thread-head").getByText("Teammate invitations", { exact: true }),
+    ).toBeVisible();
+    await expect(main.getByRole("button", { name: "Close thread" })).toHaveCount(0);
+
+    await main.getByRole("button", { name: "Thread actions" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "Open task",
+      "Copy link",
+      "Resolve",
+      "Later",
+    ]);
+    await page.keyboard.press("Escape");
+
+    await main.getByRole("button", { name: "Inbox", exact: true }).click();
+    await expect(main.getByRole("region", { name: "Inbox cards" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});

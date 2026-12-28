@@ -14,6 +14,7 @@ import {
   type AgentLine,
   ARCHIVED_AGENTS,
   hasHomeRepository,
+  isOwnedAgent,
   listAgentLines,
   listWorkspaceAgentLines,
   managerInstructionsOf,
@@ -104,7 +105,7 @@ import {
   rewoundAgentById,
   warmedAgent,
 } from "./agent-lifecycle.js";
-import { reachedAgentById } from "./agent-reach.js";
+import { reachedAgentById, shownAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
 import {
@@ -637,9 +638,15 @@ const pressButtonProcedure = handle(hostedOperations["agents.pressButton"], func
 });
 
 const readProcedure = handle(hostedOperations["agents.read"], function* ({ input, db }) {
-  const { userId, agent } = yield* reachedAgentById(db, input.id);
+  const { userId, agent } = yield* shownAgentById(db, input.id);
 
-  yield* afterResponse("an agent queue's hand-on at an open", queueAtTouch(routedSessions, agent));
+  if (isOwnedAgent(agent)) {
+    yield* afterResponse(
+      "an agent queue's hand-on at an open",
+      queueAtTouch(routedSessions, agent),
+    );
+  }
+
   const standing = yield* standingsOf([agent.conversationId], [agent]);
   const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
   const continuedBy = yield* continuedByOf(db, [agent.id]);

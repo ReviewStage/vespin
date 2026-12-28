@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
+import { putLaterItem } from "@repo/database/models/later-items";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -18,10 +20,15 @@ import {
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { markThreadRead, readThreadMarks } from "@repo/database/models/thread-reads";
+import {
+  markThreadRead,
+  markThreadUnread,
+  readThreadMarks,
+} from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -46,6 +53,7 @@ import {
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
+import { unreadThroughOf } from "@repo/features/read-mark";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -53,8 +61,14 @@ import {
   answerInboxAsk,
   closeInboxItemAsMember,
   INBOX_ASK_ANSWER,
+  markInboxItemRead,
+  markInboxItemSeen,
+  markInboxItemUnread,
+  markInboxItemUnreadFrom,
+  memberAgentInboxItems,
   postInboxThread,
 } from "../../inbox/inbox-store.js";
+import { markInboxAndThreadsRead } from "../../inbox/manager-threads.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { mostLoopsOf, runLive } from "../../testing/live-statement.js";
@@ -579,6 +593,120 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
     }),
   );
 
+  it.effect(
+    "counts a member as mentioned only by an unread reply after their own last reply or answer",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const mention = `Ready? [@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+
+        const replied = yield* say(owner, manager, "Ship the fix?", 0);
+        yield* say(owner, manager, mention, 1, replied);
+        yield* say(reader, manager, "Ship it", 2, replied);
+
+        const mentionedAgain = yield* say(owner, manager, "Ship the docs?", 3);
+        yield* say(owner, manager, mention, 4, mentionedAgain);
+        yield* say(reader, manager, "Ship it", 5, mentionedAgain);
+        yield* say(owner, manager, mention, 6, mentionedAgain);
+
+        const answeredAt = (key: string, minutes: number, by = reader) =>
+          Effect.gen(function* () {
+            const id = yield* askKeyedBy(owner, workspace, manager, key, by, { by });
+            yield* (yield* Database)
+              .update(inboxItem)
+              .set({ settledAt: at(minutes) })
+              .where(eq(inboxItem.id, id));
+          });
+
+        const answered = yield* say(owner, manager, "Ship the icon?", 7);
+        yield* say(owner, manager, mention, 8, answered);
+        yield* answeredAt(answered, 9);
+
+        const answeredInside = yield* say(owner, manager, "Ship the copy?", 10);
+        const ask = yield* say(owner, manager, "Approve it?", 11, answeredInside);
+        yield* say(owner, manager, mention, 12, answeredInside);
+        yield* answeredAt(ask, 13);
+
+        const answeredBefore = yield* say(owner, manager, "Ship the banner?", 14);
+        yield* answeredAt(answeredBefore, 15);
+        yield* say(owner, manager, mention, 16, answeredBefore);
+
+        const answeredByOutsider = yield* say(owner, manager, "Ship the page?", 17);
+        yield* say(owner, manager, mention, 18, answeredByOutsider);
+        yield* answeredAt(answeredByOutsider, 19, outsider);
+
+        const mentioned = (yield* threadsOf(reader)).map((thread) => [
+          thread.rootId,
+          thread.mentionsUnread,
+          thread.unread,
+        ]);
+
+        assert.deepEqual(yield* threadsOf(outsider), []);
+        assert.deepEqual(mentioned, [
+          [answeredByOutsider, true, true],
+          [answeredBefore, true, true],
+          [answeredInside, false, true],
+          [answered, false, true],
+          [mentionedAgain, true, true],
+          [replied, false, true],
+        ]);
+
+        yield* markThreadRead(
+          reader,
+          { agentId: manager, kind: THREAD_KIND.MANAGER_CHAT, threadId: mentionedAgain },
+          at(6),
+        );
+        assert.deepEqual(
+          (yield* threadsOf(reader))
+            .filter((thread) => thread.mentionsUnread)
+            .map((thread) => thread.rootId),
+          [answeredByOutsider, answeredBefore],
+        );
+      }),
+  );
+
+  it.effect("a member's reply ends their own due reminder on the thread, and no one else's", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const reader = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, reader);
+      const manager = yield* openManager(owner, workspace);
+      const root = yield* say(owner, manager, "Ship the fix?", 0);
+      const reply = yield* say(reader, manager, "Not yet.", 1, root);
+      const other = yield* say(reader, manager, "Ship the docs?", 2);
+      yield* say(owner, manager, "Looking.", 3, other);
+
+      const remindOn = (userId: string, chatId: string) =>
+        Effect.gen(function* () {
+          const messageId = (yield* messageRowOf(manager, chatId)) ?? "";
+          const subject = { kind: LATER_SUBJECT.MESSAGE, messageId };
+          yield* putLaterItem(yield* memberDb(userId), subject, at(10));
+        });
+
+      yield* remindOn(reader, reply);
+      yield* remindOn(reader, other);
+      yield* remindOn(owner, root);
+
+      const remindedRoots = (userId: string) =>
+        Effect.map(threadsOf(userId), (threads) =>
+          threads.filter(({ remindAt }) => remindAt !== null).map(({ rootId }) => rootId),
+        );
+
+      yield* say(reader, manager, "Still not yet.", 9, root);
+      assert.deepEqual(yield* remindedRoots(reader), [root, other]);
+
+      yield* say(reader, manager, "Ship it.", 10, root);
+      assert.deepEqual(yield* remindedRoots(reader), [other]);
+      assert.deepEqual(yield* remindedRoots(owner), [root]);
+    }),
+  );
+
   it.effect("loads a thread that mentions a member past the first page", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount("Dean Stratakos");
@@ -908,7 +1036,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
-    "answering or resolving a thread's ask reads the thread and marks it done through the ask for the member who settled it alone, a reply after the ask staying new, and an account outside the workspace moves no mark",
+    "answering or resolving a thread's ask reads the thread and marks it done through the ask for the member who settled it alone, a reply after the ask staying new, every read mark on the ask moves the thread's too, and an account outside the workspace moves no mark",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -1036,6 +1164,82 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           [followed, true, false],
           [last, false, true],
         ]);
+
+        const marked = yield* say(reader, manager, "Ship the banner?", 21);
+        const markedAsk = yield* askedIn(marked, 22);
+        const askMessage = markedAsk.ask;
+
+        const markOf = (userId: string) =>
+          Effect.map(
+            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
+              { agentId: manager, threadId: marked },
+            ]),
+            ([mark]) => [mark?.readThrough, mark?.markedUnread, mark?.doneThrough],
+          );
+
+        const outsiderDb = yield* memberDb(outsider);
+        assert.equal(yield* markInboxItemRead(outsiderDb, markedAsk.id), false);
+        assert.equal(yield* markInboxItemSeen(outsiderDb, markedAsk.id), false);
+        assert.equal(yield* markInboxItemUnread(outsiderDb, markedAsk.id), false);
+        assert.equal(yield* markInboxItemUnreadFrom(outsiderDb, markedAsk.id, askMessage), false);
+        assert.deepEqual(yield* markOf(outsider), [null, false, null]);
+
+        const db = yield* memberDb(reader);
+
+        const itemOf = (userId: string) =>
+          Effect.flatMap(memberDb(userId), (reading) =>
+            Effect.map(memberAgentInboxItems(reading, manager), (items) => {
+              const item = items.find(({ id }) => id === markedAsk.id);
+
+              return [item?.unread, item?.readThrough];
+            }),
+          );
+
+        const markedThread = {
+          agentId: manager,
+          kind: THREAD_KIND.MANAGER_CHAT,
+          threadId: marked,
+        };
+
+        assert.equal((yield* itemOf(reader))[0], true);
+        yield* markInboxItemSeen(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), false, null]);
+        assert.deepEqual(yield* itemOf(reader), [false, at(22).getTime()]);
+        yield* markInboxItemUnread(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), true, null]);
+        yield* markInboxItemSeen(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), true, null], "a glance keeps it unread");
+        assert.deepEqual(yield* itemOf(reader), [true, at(22).getTime()]);
+        yield* markInboxItemRead(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), false, null]);
+        yield* markInboxItemUnreadFrom(db, markedAsk.id, askMessage);
+        assert.deepEqual(yield* markOf(reader), [
+          new Date(unreadThroughOf(at(22).getTime())),
+          true,
+          null,
+        ]);
+        assert.deepEqual(yield* markOf(owner), [null, false, null]);
+
+        yield* markThreadRead(reader, markedThread, at(23));
+        assert.deepEqual(yield* itemOf(reader), [false, at(23).getTime()], "the thread's own mark");
+        assert.deepEqual((yield* itemOf(owner))[0], true, "a teammate's read is their own");
+
+        assert.deepEqual(yield* markInboxItemRead(db, markedAsk.id), {}, "nothing moved");
+        yield* markThreadUnread(reader, markedThread, at(21));
+        const { marked: threads } = yield* markInboxAndThreadsRead(db, workspace);
+        assert.equal(threads, 3, "the two threads replied in and this one");
+        assert.equal((yield* itemOf(reader))[0], false);
+        yield* markInboxAndThreadsRead(yield* memberDb(outsider), undefined);
+        assert.equal((yield* itemOf(owner))[0], true);
+        const owned = yield* markInboxAndThreadsRead(yield* memberDb(owner), workspace);
+        assert.equal(owned.marked, 6, "each thread with an unread ask and no unread reply");
+        assert.equal((yield* itemOf(owner))[0], false);
+
+        const itemMarks = yield* (yield* Database).select().from(inboxItemRead);
+        assert.deepEqual(
+          itemMarks.filter(({ itemId }) => itemId === markedAsk.id),
+          [],
+        );
       }).pipe(Effect.provide(memoryBlobStore().layer)),
   );
 

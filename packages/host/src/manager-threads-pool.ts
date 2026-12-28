@@ -243,14 +243,26 @@ export type PooledManagerThread = ThreadRow & { readonly id: string };
 
 export type DrawnManagerThread = DrawnThread<PooledManagerThread>;
 
-export const MANAGER_THREAD: RowKind<PooledManagerThread, never> = {
+export type ManagerThreadChange = (thread: PooledManagerThread) => PooledManagerThread;
+
+export const MANAGER_THREAD: RowKind<PooledManagerThread, ManagerThreadChange> = {
   key: (thread) => thread.id,
   stored: SWITCHED_STORED.MANAGER_THREAD,
   byKeys: readByField<PooledManagerThread>("id"),
   indexed: [{ field: (thread) => thread.agentId, after: ["latestSeq"] }],
   first: (rows) => drawnQuery(rows, THREADS_FIRST_DRAWN),
-  drawn: () => undefined,
+  drawn: (change, thread) => (thread === undefined ? undefined : change(thread)),
 };
+
+export function pooledThread(
+  pool: EntityPool,
+  agentId: string,
+  rootId: string,
+): PooledManagerThread | undefined {
+  return pool
+    .standing(MANAGER_THREAD)
+    ?.collection.toArray.find((thread) => thread.agentId === agentId && thread.rootId === rootId);
+}
 
 export type ManagerThreadsAnswer = SealedRead<ThreadRowsPart>;
 

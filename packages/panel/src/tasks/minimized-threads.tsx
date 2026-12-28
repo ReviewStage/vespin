@@ -1,11 +1,16 @@
 import type { ReviewThread } from "@repo/features/agent-wire";
 import { countWords, TERM } from "@repo/features/words";
-import { DISCLOSURE_SUMMARY, DisclosureSummary, Tooltip } from "@repo/ui";
+import {
+  DISCLOSURE_SUMMARY,
+  DisclosureSummary,
+  Tooltip,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+} from "@repo/ui";
 import { CircleCheckIcon, CircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { Fold, FoldBody } from "../ai-elements/fold.js";
 import { useNamer } from "./pull-request-people.js";
 
 const CHIP_FACES = 4;
@@ -53,7 +58,7 @@ export function MinimizedThreads({
   ].join(" · ");
 
   return (
-    <Fold
+    <TraceCollapsible
       className="diff-thread-chip-row flex flex-col gap-tight-gap"
       data-above={above ? "" : undefined}
       open={shown}
@@ -74,9 +79,9 @@ export function MinimizedThreads({
           {count}
         </DisclosureSummary>
       </Tooltip>
-      <FoldBody className="diff-thread-chip-threads flex flex-col gap-item-gap">
+      <TraceCollapsibleContent className="diff-thread-chip-threads flex flex-col gap-item-gap">
         {children}
-      </FoldBody>
-    </Fold>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }

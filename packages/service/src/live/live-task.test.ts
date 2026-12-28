@@ -78,6 +78,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
 import {
   LIVE_FIRST_PAGE,
+  LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_READ_HOLD,
   LIVE_USER_QUERY,
@@ -531,7 +532,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 
   it.effect(
-    "opening a Manager's thread with the experiment on suggests the next reply to its newest message once, whoever wrote it, which members read until a newer message lands or that one is edited",
+    "opening a Manager's thread with the experiment on suggests the next reply to its newest message once, only where the Manager wrote it, which members read until a newer message lands or that one is edited",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -662,7 +663,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const system = {
           role: "system",
-          text: "You are ghostwriting as the User, never the Manager. Predict the next short one-sentence message the User would send to the Manager (if the User spoke last, predict a brief follow-up detail they might add — never answer the User's question as the Manager). Plain text only, no quotes.",
+          text: "You are ghostwriting as the User, never the Manager. Predict the next short one-sentence message the User would send to the Manager. Plain text only, no quotes.",
         };
 
         expect(prompts).toEqual([
@@ -739,30 +740,21 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         yield* say("reply002", "Ok nice thank you", "root0001", true, 6);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
+        const asked = prompts.length;
+        yield* open(dana, "root0001");
+        expect(prompts).toHaveLength(asked);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        answer = "User: Keep it to the one fix.";
+        yield* say("reply003", "I'll add a cache layer and a retry queue.", "root0001", false, 7);
         expect(yield* open(dana, "root0001")).toBe(true);
         expect(prompts.at(-1)).toEqual([
           system,
           {
             role: "user",
-            text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed and the pull request is merged.\n\nUser: Ok nice thank you\n\nUser:",
+            text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed and the pull request is merged.\n\nUser: Ok nice thank you\n\nManager: I'll add a cache layer and a retry queue.\n\nUser:",
           },
         ]);
-        expect(yield* suggestionFor(dana, "root0001")).toEqual({
-          threadRoot: "root0001",
-          text: "Yes, open it as ready for review.",
-        });
-        expect(yield* open(dana, "root0001")).toBe(false);
-
-        yield* say("reply003", "I'll add a cache layer and a retry queue.", "root0001", false, 7);
-        yield* say("reply004", "Don't overengineer it", "root0001", true, 8);
-        expect(yield* open(dana, "root0001")).toBe(true);
-        expect(prompts.at(-1)?.at(-1)?.text).toMatch(
-          /\n\nManager: I'll add a cache layer and a retry queue\.\n\nUser: Don't overengineer it\n\nUser:$/u,
-        );
-
-        answer = "User: Keep it to the one fix.";
-        yield* say("reply005", "Understood, dropping the retry queue.", "root0001", false, 9);
-        expect(yield* open(dana, "root0001")).toBe(true);
         expect(yield* suggestionFor(dana, "root0001")).toEqual({
           threadRoot: "root0001",
           text: "Keep it to the one fix.",
@@ -1788,6 +1780,18 @@ it.layer(getTestDB())("a picture's comments' live read in delta mode", (it) => {
               heardAt: Effect.succeed(Option.none()),
             }),
         };
+
+        const unheld = Schema.decodeUnknownSync(MEDIA_COMMENTS_READ.answer)(
+          yield* askHeld(
+            dana,
+            `/api/live/media-comments?id=${picture.id}&${LIVE_POLL.HOLD}=${LIVE_POLL.UNHELD}`,
+            past,
+            hub,
+          ),
+        ).queries;
+
+        assert.equal(unheld.threads.sync?.past, past, "an unmoved read asked not to hold");
+        assert.equal(yield* Queue.size(waiting), 0);
 
         const held = yield* Effect.forkChild(askPicture(past, hub));
         yield* Queue.take(waiting);

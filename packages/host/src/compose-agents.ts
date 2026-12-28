@@ -18,8 +18,6 @@ import {
   type AgentChatSendParams,
   type AgentChooseParams,
   type AgentDeleteAnswerView,
-  type AgentDoneThreadParams,
-  type AgentDoneThreadView,
   type AgentFaceParams,
   type AgentInboxAnsweredView,
   type AgentInboxAnswerParams,
@@ -324,10 +322,10 @@ import {
   heldManagerThreads,
   MANAGER_THREADS_KIND,
   type ThreadsChange,
-  threadDoneChange,
   threadMarkChange,
   threadReminderChange,
 } from "./manager-threads-follow.js";
+import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
 import { MESSAGE_QUEUED_WRITE, messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import type { InboxAnswers } from "./outbox-landed.js";
@@ -356,6 +354,7 @@ import { heldToAccount } from "./settings-writes.js";
 import { heldAgentSuggestions } from "./suggestion-follow.js";
 import { AGENT } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
+import { threadMarked, threadReminded } from "./thread-marks.js";
 import {
   followTranscript,
   HELD_BYTES,
@@ -439,7 +438,6 @@ export type AgentClient = Pick<
   | "pin"
   | "markRead"
   | "remindThread"
-  | "doneThread"
   | "stop"
   | "rewind"
   | "clear"
@@ -515,6 +513,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn: () => boolean;
+  messagesApplied: () => boolean;
   messagesStood: Effect.Effect<void>;
   inboxAnswered: Pick<InboxAnswers, "told" | "cleared">;
   turns: Pick<TurnsPool, "borrowed" | "forgetAgent" | "kept">;
@@ -1788,7 +1787,6 @@ function composed(
     send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
     took: (answer: Answer) => boolean,
     elsewhere: Answer,
-    takenAs: (input: Input, answer: Answer) => ThreadsChange = change,
   ) =>
     declaredWrite(
       dependencies.pool,
@@ -1809,7 +1807,7 @@ function composed(
                 send(input, key),
                 (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
                   took(answer)
-                    ? Effect.as(managerThreads.taken(askedAs, takenAs(input, answer)), {
+                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
                         answer,
                         txid: undefined,
                         carried: managerThreads.carried,
@@ -1826,80 +1824,145 @@ function composed(
       },
     );
 
-  const threadWritten = {
-    marked: threadWrite<AgentMarkReadParams, AgentAgentAnswer>(
-      ({ thread }) => thread,
-      ({ agentId, thread, readMark, unreadFrom }) =>
-        thread === undefined
-          ? (page) => page
-          : threadMarkChange(
-              unreadFrom === undefined
-                ? { agentId, thread, readMark }
-                : { agentId, thread, readMark, unreadFrom },
-              kernel.now(),
+  const pooledThreadWrite = <
+    Input extends { readonly agentId: string; readonly thread?: string | undefined },
+    Answer,
+  >(
+    change: (input: Input) => ManagerThreadChange,
+    send: (input: Input, key: string) => Effect.Effect<Answer>,
+    took: (answer: Answer) => boolean,
+    elsewhere: Answer,
+  ) =>
+    declaredWrite(
+      dependencies.pool,
+      heldToAccount(
+        {
+          kind: MANAGER_THREAD,
+          keys: ({ agentId, thread }: Input) =>
+            thread === undefined
+              ? []
+              : [pooledThread(dependencies.pool, agentId, thread)?.id ?? thread],
+          change,
+          send: (input: Input, { key }) =>
+            Effect.map(
+              send(input, key),
+              (
+                answer,
+              ): Written<ManagerThreadChange, Answer> | Refused<Answer, ManagerThreadChange> =>
+                took(answer) ? { answer, txid: undefined } : { refused: answer },
             ),
-      ({ agentId, readMark, unreadFrom, thread }, key) =>
-        asked(
-          client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread }),
-        ),
-      (answer) => "agent" in answer,
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    ),
-    reminded: threadWrite<AgentRemindThreadParams, AgentRemindThreadView>(
-      ({ thread }) => thread,
-      ({ agentId, thread, until, messageId }) =>
-        threadReminderChange({ agentId, thread, until, messageId }),
-      ({ agentId, thread, until, messageId }, key) =>
-        asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key)),
-      (answer) => "thread" in answer,
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    ),
-    done: threadWrite<AgentDoneThreadParams, AgentDoneThreadView>(
-      ({ thread }) => thread,
-      ({ agentId, thread, done }) => threadDoneChange({ agentId, thread, done }),
-      ({ agentId, thread, done }, key) => asked(client.doneThread(agentId, thread, done, key)),
-      (answer) => "thread" in answer,
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
-      (press, answer) =>
-        threadDoneChange("doneThrough" in answer ? { ...press, kept: answer.doneThrough } : press),
-    ),
-    reacted: threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
-      ({ messageId }) => messageId,
-      ({ agentId, ...press }) =>
-        (page) =>
-          threadsWithMessages(page, agentId, (messages) => withReactionPress(messages, press)),
-      declaredWrite(dependencies.pool, chatReacted),
-      (answer) => !("failure" in answer),
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    ),
-    pinned: threadWrite<ManagerChatPinParams, ManagerChatPinAnswerView>(
-      ({ messageId }) => messageId,
-      ({ agentId, messageId, pinned, pinnedByName, pinnedById }) =>
-        (page) =>
-          threadsWithMessages(page, agentId, (messages) =>
-            withPinPress(messages, {
-              messageId,
-              pinned,
-              pinnedAt: kernel.now(),
-              pinnedByName: pinnedByName ?? null,
-              pinnedById: pinnedById ?? null,
-            }),
-          ),
-      declaredWrite(dependencies.pool, chatPinned),
-      (answer) => !("failure" in answer) && answer.changed,
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    ),
-    edited: threadWrite<ManagerChatEditParams, ManagerChatEditAnswerView>(
-      ({ messageId }) => messageId,
-      ({ agentId, messageId, text, answers }) => {
-        const press = { messageId, text, answers, editedAt: kernel.now() };
-
-        return (page) =>
-          threadsWithMessages(page, agentId, (messages) => withEditPress(messages, press));
+        },
+        dependencies.accountId,
+        elsewhere,
+      ),
+      {
+        read: (input: Input) => Effect.sync(() => ({ input, accountId: dependencies.accountId() })),
       },
+    );
+
+  const threadMarkSent = (
+    { agentId, readMark, unreadFrom, thread }: AgentMarkReadParams,
+    key: string | undefined,
+  ) =>
+    asked(client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread }));
+
+  const threadReminderSent = (
+    { agentId, thread, until, messageId }: AgentRemindThreadParams,
+    key: string | undefined,
+  ) => asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key));
+
+  const threadWritten = {
+    marked: declaredEither(
+      dependencies.messagesApplied,
+      pooledThreadWrite<AgentMarkReadParams, AgentAgentAnswer>(
+        ({ agentId, thread, readMark, unreadFrom }) => {
+          const now = kernel.now();
+
+          return (row) =>
+            thread === undefined
+              ? row
+              : threadMarked(row, { agentId, thread, readMark, unreadFrom }, now);
+        },
+        threadMarkSent,
+        (answer) => "agent" in answer,
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
+      threadWrite<AgentMarkReadParams, AgentAgentAnswer>(
+        ({ thread }) => thread,
+        ({ agentId, thread, readMark, unreadFrom }) =>
+          thread === undefined
+            ? (page) => page
+            : threadMarkChange({ agentId, thread, readMark, unreadFrom }, kernel.now()),
+        threadMarkSent,
+        (answer) => "agent" in answer,
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
+    ),
+    reminded: declaredEither(
+      dependencies.messagesApplied,
+      pooledThreadWrite<AgentRemindThreadParams, AgentRemindThreadView>(
+        (press) => (row) => threadReminded(row, press),
+        threadReminderSent,
+        (answer) => "thread" in answer,
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
+      threadWrite<AgentRemindThreadParams, AgentRemindThreadView>(
+        ({ thread }) => thread,
+        threadReminderChange,
+        threadReminderSent,
+        (answer) => "thread" in answer,
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
+    ),
+    reacted: declaredEither(
+      dependencies.messagesApplied,
+      declaredWrite(dependencies.pool, chatReacted),
+      threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
+        ({ messageId }) => messageId,
+        ({ agentId, ...press }) =>
+          (page) =>
+            threadsWithMessages(page, agentId, (messages) => withReactionPress(messages, press)),
+        declaredWrite(dependencies.pool, chatReacted),
+        (answer) => !("failure" in answer),
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
+    ),
+    pinned: declaredEither(
+      dependencies.messagesApplied,
+      declaredWrite(dependencies.pool, chatPinned),
+      threadWrite<ManagerChatPinParams, ManagerChatPinAnswerView>(
+        ({ messageId }) => messageId,
+        ({ agentId, messageId, pinned, pinnedByName, pinnedById }) =>
+          (page) =>
+            threadsWithMessages(page, agentId, (messages) =>
+              withPinPress(messages, {
+                messageId,
+                pinned,
+                pinnedAt: kernel.now(),
+                pinnedByName: pinnedByName ?? null,
+                pinnedById: pinnedById ?? null,
+              }),
+            ),
+        declaredWrite(dependencies.pool, chatPinned),
+        (answer) => !("failure" in answer) && answer.changed,
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
+    ),
+    edited: declaredEither(
+      dependencies.messagesApplied,
       declaredWrite(dependencies.pool, chatEdited),
-      (answer) => !("failure" in answer) && answer.changed,
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      threadWrite<ManagerChatEditParams, ManagerChatEditAnswerView>(
+        ({ messageId }) => messageId,
+        ({ agentId, messageId, text, answers }) => {
+          const press = { messageId, text, answers, editedAt: kernel.now() };
+
+          return (page) =>
+            threadsWithMessages(page, agentId, (messages) => withEditPress(messages, press));
+        },
+        declaredWrite(dependencies.pool, chatEdited),
+        (answer) => !("failure" in answer) && answer.changed,
+        { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ),
     ),
   };
 
@@ -2237,6 +2300,9 @@ function composed(
       null,
   });
 
+  const chatSentUnpooled = managerChats.sending(declaredWrite(dependencies.pool, chatSent));
+  const chatSentUnapplied = managerChats.sending(messageWritten.sent);
+
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
@@ -2317,11 +2383,13 @@ function composed(
         ),
     }),
     AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
-    AGENTS_CHAT_SEND: managerChats.sending((params) =>
-      messageWritten.sends(params)
+    AGENTS_CHAT_SEND: (params) => {
+      if (!messageWritten.sends(params)) return chatSentUnpooled(params);
+
+      return dependencies.messagesApplied()
         ? messageWritten.sent(params)
-        : declaredWrite(dependencies.pool, chatSent)(params),
-    ),
+        : chatSentUnapplied(params);
+    },
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
     AGENTS_INBOX_UNSEND: (params) =>
@@ -2388,7 +2456,6 @@ function composed(
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: threadWritten.reminded,
-    AGENTS_DONE_THREAD: threadWritten.done,
     AGENTS_MANAGER_THREADS_OLDER: ({ before }) => managerThreads.older(before),
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),

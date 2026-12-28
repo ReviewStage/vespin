@@ -41,7 +41,6 @@ export interface InboxThreadRow {
   readonly ask?: InboxThreadAsk | undefined;
   readonly remindAt?: number | undefined;
   readonly setAside?: boolean | undefined;
-  readonly doneThrough?: number | undefined;
   readonly pinned?: boolean | undefined;
 }
 
@@ -145,8 +144,9 @@ function newsOf(
     unread: said.some((message) => intentOf(message) !== MANAGER_CHAT_INTENT.QUIET),
     mention:
       viewerId !== undefined &&
-      said.some((message) => intentOf(message) === undefined) &&
-      fresh.some((message) => mentions(row, message, viewerId)),
+      fresh.some(
+        (message) => message.createdAt > newestOf(own) && mentions(row, message, viewerId),
+      ),
   };
 }
 
@@ -176,7 +176,7 @@ function threadOf<Row extends InboxThreadRow>(
   viewerId: string | undefined,
   now: number,
 ): InboxThread<Row> {
-  const { thread, ask, remindAt, doneThrough } = row;
+  const { thread, ask, remindAt } = row;
 
   const { lines, unread: newSinceRead } = threadView({
     thread,
@@ -205,11 +205,12 @@ function threadOf<Row extends InboxThreadRow>(
     unread,
     need,
     putOff,
-    actionable: !putOff && (unread || need !== undefined || ask?.state === INBOX_THREAD_ASK.OPEN),
-    handled:
-      ask === undefined
-        ? doneThrough !== undefined && doneThrough >= changedAt
-        : ask.state !== INBOX_THREAD_ASK.OPEN,
+    actionable:
+      !putOff &&
+      (unread ||
+        need !== undefined ||
+        (thread.subject.kind === THREAD_KIND.INBOX && ask?.state === INBOX_THREAD_ASK.OPEN)),
+    handled: ask !== undefined && ask.state !== INBOX_THREAD_ASK.OPEN,
   };
 }
 

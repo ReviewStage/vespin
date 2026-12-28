@@ -6,27 +6,26 @@ import {
   type TasksPageView,
 } from "@repo/features/tasks-page-model";
 import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar, Toolbar } from "@repo/ui";
-import { KanbanIcon, ListFilterIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { PhoneHead, PlaceMore, phoneFindGroups, useMenuAsk } from "./phone-head.js";
+import { PhoneHead, useMenuAsk } from "./phone-head.js";
+import {
+  PhoneTasksList,
+  PhoneTasksMore,
+  PhoneTasksSearchButton,
+  usePhoneTaskView,
+} from "./phone-tasks.js";
 import { TasksBoard } from "./tasks-board.js";
 import { TasksList } from "./tasks-list.js";
 import { INITIAL_DISPLAY, useTasksPageChoices } from "./tasks-page-choices.js";
 import type { TasksPageHeld } from "./tasks-page-held.js";
 import { useGroupedManagers } from "./tasks-page-managers.js";
-import {
-  FILTER,
-  FILTERED,
-  TasksFilterButton,
-  TasksFilterChips,
-  TasksViewOptions,
-} from "./tasks-page-options.js";
+import { TasksFilterButton, TasksFilterChips, TasksViewOptions } from "./tasks-page-options.js";
 import { useSettledPages } from "./use-settled-pages.js";
-import { VIEW_OPTIONS } from "./view-options.js";
 
 const TASKS = "Tasks";
 
@@ -55,11 +54,13 @@ function ViewSwitch({
 export function TasksPage({
   tasks,
   room,
+  phoneStart,
   held,
   staged,
 }: {
   tasks: TasksControl;
   room: ShellRoom;
+  phoneStart: React.ReactNode;
   staged: boolean;
   held?: TasksPageHeld | undefined;
 }): React.JSX.Element {
@@ -82,48 +83,34 @@ export function TasksPage({
   const optionsAsk = useMenuAsk();
   const phone = room === SHELL_ROOM.NARROW;
 
-  const viewItem = (value: TasksPageView, label: string, icon: React.JSX.Element) => ({
-    label,
-    icon,
-    checked: view === value,
-    onSelect: () => choose(value),
-  });
-
   const filtered = filteredFields(filter).length > 0;
+  const phoneView = usePhoneTaskView(workspaceId, staged);
+  const ownSearch = useCreateStore<string | undefined>(undefined);
+  const searching = held?.search ?? ownSearch;
+  const search = useSelector(searching);
+  const onSearch = (next: string | undefined) => searching.setState(() => next);
+  const sectioned = view === TASKS_PAGE_VIEW.LIST && !filtered;
 
   const phoneHead = (
     <>
       <PhoneHead
         place="tasks"
-        start={null}
+        start={phoneStart}
         title={TASKS}
         end={
-          <PlaceMore
-            thing="Task list"
-            shown={tasks.shown}
-            groups={(opener) => [
-              [
-                viewItem(TASKS_PAGE_VIEW.LIST, "List", <ListIcon />),
-                viewItem(TASKS_PAGE_VIEW.BOARD, "Columns", <KanbanIcon />),
-              ],
-              [
-                {
-                  label: FILTER,
-                  icon: <ListFilterIcon />,
-                  detail: filtered ? FILTERED : undefined,
-                  opens: true,
-                  onSelect: () => filterAsk.onAsk(opener),
-                },
-                {
-                  label: VIEW_OPTIONS,
-                  icon: <SlidersHorizontalIcon />,
-                  opens: true,
-                  onSelect: () => optionsAsk.onAsk(opener),
-                },
-              ],
-              ...phoneFindGroups(),
-            ]}
-          />
+          <>
+            <PhoneTasksSearchButton search={search} onSearch={onSearch} />
+            <PhoneTasksMore
+              shown={tasks.shown}
+              view={view}
+              onView={choose}
+              listView={sectioned ? phoneView : undefined}
+              shared={shared}
+              filtered={filtered}
+              onFilter={filterAsk.onAsk}
+              onOptions={optionsAsk.onAsk}
+            />
+          </>
         }
       />
       <TasksFilterButton
@@ -199,7 +186,17 @@ export function TasksPage({
   return (
     <PageFind page={FIND_PAGE.BOARD} at={view} active={tasks.shown} held={held?.find}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-        {view === TASKS_PAGE_VIEW.BOARD ? (
+        {phone && (sectioned || search !== undefined) ? (
+          <PhoneTasksList
+            tasks={tasks}
+            listed={listed}
+            view={phoneView.view}
+            search={search}
+            onSearch={onSearch}
+            staged={staged}
+            toolbar={toolbar}
+          />
+        ) : view === TASKS_PAGE_VIEW.BOARD ? (
           <TasksBoard tasks={tasks} room={room} title={TASKS} frame={frame} />
         ) : (
           <TasksList tasks={tasks} room={room} frame={frame} />

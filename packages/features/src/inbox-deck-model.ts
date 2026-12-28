@@ -109,25 +109,17 @@ function cardOpen<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): 
   return openItems(deckCardItems(card)).length > 0;
 }
 
-function threadReminderAhead(thread: ManagerThreadView, now: number): boolean {
-  const { remindAt, remindThrough, lastActivityAt } = thread;
-
-  return (
-    remindAt !== null &&
-    remindAt > now &&
-    (remindThrough === null || lastActivityAt <= remindThrough)
-  );
-}
-
 export function cardPutOff<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
   now: number,
 ): boolean {
   if (card.kind === FEED_ENTRY.TASK_THREAD) return inboxItemPutOff(card.item, now);
 
-  if (threadReminderAhead(card.thread, now)) return true;
+  const { remindAt, setAside } = card.thread;
 
-  return card.thread.setAside === true && card.need !== FEED_NEED.ASK;
+  if (remindAt !== null && remindAt > now) return true;
+
+  return setAside === true && card.need !== FEED_NEED.ASK;
 }
 
 function standingOf<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): DeckStanding {
@@ -167,7 +159,9 @@ function unskippedFrom<Holder, Item extends InboxRow>(
 }
 
 function wanted<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): boolean {
-  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+  if (card.unread || card.need !== undefined) return true;
+
+  return card.kind === FEED_ENTRY.TASK_THREAD && deckCardAsk(card) !== undefined;
 }
 
 function actionable<Holder, Item extends InboxRow>(

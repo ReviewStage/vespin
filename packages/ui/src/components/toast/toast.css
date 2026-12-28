@@ -1,16 +1,16 @@
 @layer components {
   .ui-toast-stack {
+    --ui-toast-away: -1;
     right: var(--ui-space-16);
     bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
     width: min(340px, calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
   }
 
   :root[data-ui-room="narrow"] .ui-toast-stack {
+    --ui-toast-away: 1;
+    top: calc(var(--ui-stage-top) + var(--ui-toolbar-height) + var(--ui-space-8));
     right: calc(var(--ui-space-8) + env(safe-area-inset-right, 0px));
-    bottom: calc(
-      max(var(--ui-keyboard-inset), env(safe-area-inset-bottom, 0px)) +
-      var(--ui-space-8)
-    );
+    bottom: auto;
     width: min(
       340px,
       calc(
@@ -26,8 +26,8 @@
   .ui-toast {
     --ui-toast-peek: var(--ui-space-8);
     --ui-toast-scale: calc(1 - var(--toast-index, 0) * 0.05);
-    --ui-toast-rise: calc(
-      -1 *
+    --ui-toast-shift: calc(
+      var(--ui-toast-away) *
       (
         var(--toast-index, 0) *
         var(--ui-toast-peek) +
@@ -44,7 +44,7 @@
     height: var(--toast-frontmost-height, auto);
     pointer-events: auto;
     transform-origin: bottom center;
-    transform: translateX(var(--toast-swipe-movement-x, 0px)) translateY(var(--ui-toast-rise))
+    transform: translateX(var(--toast-swipe-movement-x, 0px)) translateY(var(--ui-toast-shift))
       scale(var(--ui-toast-scale));
     transition:
       transform var(--ui-duration-fast) var(--ui-spring-fast),
@@ -52,10 +52,16 @@
       opacity var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
+  :root[data-ui-room="narrow"] .ui-toast {
+    top: 0;
+    bottom: auto;
+    transform-origin: top center;
+  }
+
   .ui-toast[data-expanded] {
     --ui-toast-scale: 1;
-    --ui-toast-rise: calc(
-      -1 *
+    --ui-toast-shift: calc(
+      var(--ui-toast-away) *
       (var(--toast-offset-y, 0px) + var(--toast-index, 0) * var(--ui-space-8))
     );
     height: var(--toast-height, auto);
@@ -68,6 +74,11 @@
     left: 0;
     height: var(--ui-space-8);
     content: "";
+  }
+
+  :root[data-ui-room="narrow"] .ui-toast[data-expanded]::after {
+    top: auto;
+    bottom: 100%;
   }
 
   .ui-toast-card {
@@ -90,13 +101,13 @@
 
   .ui-toast[data-starting-style] {
     opacity: 0;
-    transform: translateY(calc(var(--ui-toast-rise) + var(--ui-space-12)))
+    transform: translateY(calc(var(--ui-toast-shift) - var(--ui-toast-away) * var(--ui-space-12)))
       scale(var(--ui-toast-scale));
   }
 
   .ui-toast[data-ending-style] {
     opacity: 0;
-    transform: translateX(var(--ui-space-8)) translateY(var(--ui-toast-rise))
+    transform: translateX(var(--ui-space-8)) translateY(var(--ui-toast-shift))
       scale(var(--ui-toast-scale));
     transition:
       opacity var(--ui-duration-exit) var(--ui-motion-exit),
@@ -105,12 +116,12 @@
 
   .ui-toast[data-ending-style][data-swipe-direction="right"] {
     transform: translateX(calc(var(--toast-swipe-movement-x, 0px) + 100% + var(--ui-space-16)))
-      translateY(var(--ui-toast-rise)) scale(var(--ui-toast-scale));
+      translateY(var(--ui-toast-shift)) scale(var(--ui-toast-scale));
   }
 
   .ui-toast[data-ending-style][data-swipe-direction="left"] {
     transform: translateX(calc(var(--toast-swipe-movement-x, 0px) - 100% - var(--ui-space-16)))
-      translateY(var(--ui-toast-rise)) scale(var(--ui-toast-scale));
+      translateY(var(--ui-toast-shift)) scale(var(--ui-toast-scale));
   }
 
   .ui-toast[data-limited] {

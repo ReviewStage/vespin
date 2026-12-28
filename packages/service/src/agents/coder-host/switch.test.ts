@@ -58,7 +58,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
-import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
+import { HOSTED_API_ERROR, type HostedApiError, TURN_FAILURE } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
@@ -1015,6 +1015,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
               writer,
               agent.conversationId,
               yield* Clock.currentTimeMillis,
+              TURN_FAILURE.MODEL,
             );
             harnesses.api.exit(command, 0);
 

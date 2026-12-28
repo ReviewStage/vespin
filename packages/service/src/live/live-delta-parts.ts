@@ -208,6 +208,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   params: LiveReadParams<Read>,
   sync: string,
   paged: boolean,
+  unheld: boolean,
   client: string,
 ) {
   const delta = query.delta;
@@ -306,7 +307,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     standing.whole || Option.exists(narrowed, carriesAny);
 
   const { standing, narrowed } =
-    past === undefined
+    past === undefined || unheld
       ? yield* look
       : (yield* heldOrStanding(
           look,
@@ -320,7 +321,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     yield* Effect.annotateCurrentSpan({
       [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: standing.because,
       [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-      [LIVE_ANSWER_ATTRIBUTE.HELD]: past !== undefined,
+      [LIVE_ANSWER_ATTRIBUTE.HELD]: past !== undefined && !unheld,
     });
   }
 
@@ -406,7 +407,11 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
   function* <Read extends AnyLiveRead>(
     query: BoundLiveRead<Read>,
     params: LiveReadParams<Read>,
-    asked: { readonly sync: string | undefined; readonly page: string | undefined },
+    asked: {
+      readonly sync: string | undefined;
+      readonly page: string | undefined;
+      readonly unheld: boolean;
+    },
     client: string,
   ) {
     const page = query.delta?.page;
@@ -414,7 +419,7 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (asked.page === undefined || asked.page === LIVE_FIRST_PAGE) {
       const paged = asked.page === LIVE_FIRST_PAGE;
 
-      return yield* deltaParts(query, params, asked.sync ?? "", paged, client);
+      return yield* deltaParts(query, params, asked.sync ?? "", paged, asked.unheld, client);
     }
 
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

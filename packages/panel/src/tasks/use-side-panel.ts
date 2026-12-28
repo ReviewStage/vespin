@@ -38,6 +38,7 @@ import {
   withPullRequest,
 } from "./by-pull-request.js";
 import { keptList, keptOne, keptRecord } from "./kept-schema.js";
+import { pushedPullRequest } from "./pushed-pull-request.js";
 import { readSidePanelSession, writeSidePanelSession } from "./side-panel-session.js";
 import { DRAWN_KINDS, drawsSubagent, RETIRED_KINDS } from "./side-panel-tab-kinds.js";
 import {
@@ -49,6 +50,7 @@ import {
 } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,
+  PULL_REQUEST_VIEW,
   type PullRequestView,
   SIDE_PANEL_TAB,
   SIDE_PANEL_TABS,
@@ -356,6 +358,7 @@ export interface SidePanelControl {
   locals: readonly LocalStripTab[];
   pullRequestViews: ByPullRequest<PullRequestView>;
   onPullRequestView: (tab: ChangesStripTab, view: PullRequestView) => void;
+  onPullRequestUp: () => void;
   strip: readonly SidePanelTab[];
   tab: SidePanelTab | undefined;
   width: number;
@@ -2141,6 +2144,16 @@ export function useSidePanel(
     [update],
   );
 
+  const pushedTab = pushedPullRequest({
+    open: shown,
+    tab: shownIn(state, drawn),
+    pullRequestViews: state.pullRequestViews,
+  })?.tab;
+
+  const onPullRequestUp = () => {
+    if (pushedTab !== undefined) onPullRequestView(pushedTab, PULL_REQUEST_VIEW.CONVERSATION);
+  };
+
   const onMove = useCallback(
     (tab: SidePanelTab, to: number) => update((held) => withTabAt(held, tab, to, drawn)),
     [update, drawn],
@@ -2216,6 +2229,7 @@ export function useSidePanel(
     locals: heldLocals,
     pullRequestViews: state.pullRequestViews,
     onPullRequestView,
+    onPullRequestUp,
     files: filesHere,
     tab: shownTabNow,
     width: state.width,

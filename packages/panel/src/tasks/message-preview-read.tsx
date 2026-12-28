@@ -39,6 +39,8 @@ const REFUSED: LinkedPreview = { state: LINKED_PREVIEW.REFUSED };
 
 export const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
 
+export const FallbackQuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
+
 interface WithheldView {
   readonly quotable: readonly LinkedMessageKey[];
   readonly withheld: readonly LinkedMessageKey[];
@@ -90,7 +92,8 @@ function cardDrawn(view: WithheldView | undefined, linked: LinkedMessageKey | un
 }
 
 export function useChipPreview(linked: LinkedMessageKey, enabled = true): LinkedPreview {
-  const holder = useContext(QuoteHolder);
+  const fallback = useContext(FallbackQuoteHolder);
+  const holder = useContext(QuoteHolder) ?? fallback;
   const live = useMessagePreview(linked, enabled);
 
   const held = useMessagePreview(
@@ -160,8 +163,16 @@ function useMessagePreview(
 export function useLinkedPreview(target: string): LinkedPreview {
   const linked = linkedMessageOf(target);
   const shown = cardDrawn(useContext(WithheldLinks), linked);
+  const fallback = useContext(FallbackQuoteHolder);
+  const read = useMessagePreview(linked, shown, useContext(QuoteHolder));
 
-  return useMessagePreview(linked, shown, useContext(QuoteHolder));
+  const kept = useMessagePreview(
+    linked,
+    shown && fallback !== undefined && read.state === LINKED_PREVIEW.REFUSED,
+    fallback,
+  );
+
+  return read.state === LINKED_PREVIEW.REFUSED ? kept : read;
 }
 
 export interface LinksByReach<Link> {
@@ -178,7 +189,7 @@ export async function splitByReach<Link extends { readonly linked: LinkedMessage
       client.fetchQuery({ ...messagePreviewQuery(link.linked, undefined), staleTime: 0 }).then(
         (answer) =>
           "preview" in answer
-            ? answer.preview.authorAgentId === undefined
+            ? (answer.copyable ?? answer.preview.authorAgentId === undefined)
             : answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND,
         () => true,
       ),

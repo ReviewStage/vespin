@@ -9,6 +9,7 @@ import {
   type MarkdownChip,
   markdownBlocks,
   markdownPlain,
+  onlyWords,
 } from "./markdown-model.js";
 
 const PAGE_LINK =
@@ -42,6 +43,17 @@ describe("heardLine", () => {
     expect(block?.kind === MARKDOWN_BLOCK.PARAGRAPH && heardLine(block.runs)).toBe(
       "Run git push --force now",
     );
+  });
+});
+
+describe("onlyWords", () => {
+  it.each([
+    ["## Plan\n\nShip it today.\n\nThen rest.", true],
+    ["Run this:\n\n```sh\npnpm test\n```", false],
+    ["| a | b |\n| - | - |\n| 1 | 2 |", false],
+    ["- one\n- two", false],
+  ])("reads whether %j can shrink to its words", (words, shrinks) => {
+    expect(onlyWords(markdownBlocks(words, READING))).toBe(shrinks);
   });
 });
 

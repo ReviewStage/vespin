@@ -15,7 +15,7 @@ import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
-import { createAgent } from "./agent-store.js";
+import { type Agent, createAgent, readVisibleAgent } from "./agent-store.js";
 
 const CHIEF_OF_STAFF_FACE: ManagerFace = {
   character: MANAGER_FACE_CHARACTER.GHOST,
@@ -125,6 +125,18 @@ export function chiefOfStaffOf(
   return Effect.map(
     findChiefOfStaffId(membership),
     Option.map((row) => row.id),
+  );
+}
+
+export function readChiefOfStaff(
+  membership: WorkspaceMembership,
+): Effect.Effect<Option.Option<Agent>, StoreFailure, DatabaseServices> {
+  return Effect.flatMap(
+    chiefOfStaffOf(membership),
+    Option.match({
+      onNone: () => Effect.succeed(Option.none()),
+      onSome: (id) => readVisibleAgent(membership.userId, id),
+    }),
   );
 }
 

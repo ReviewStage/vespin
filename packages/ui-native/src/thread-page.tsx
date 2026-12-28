@@ -96,6 +96,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import {
   type HeldAct,
   MessageSwiftMenu,
+  MessageWashProvider,
   MessageWords,
   PictureOriginProvider,
   PictureSetProvider,
@@ -157,6 +158,7 @@ import { UndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
+import { WaitingContent, waitingDim } from "./waiting-content.js";
 
 const EDITED_WORDS = "edited";
 
@@ -278,6 +280,7 @@ export type ThreadMessage = {
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
+  readonly waiting?: boolean | undefined;
   readonly pending?: boolean | undefined;
   readonly reactions?: readonly ReactionPill[] | undefined;
   readonly edited?: boolean | undefined;
@@ -978,14 +981,22 @@ export function MessageAnswer({ message }: { readonly message: AnswerParts }) {
   );
 }
 
-export function HostedMessageAnswer({ message }: { readonly message: AnswerParts }) {
+export function HostedMessageAnswer({
+  message,
+  waiting,
+}: {
+  readonly message: AnswerParts;
+  readonly waiting?: boolean | undefined;
+}) {
   const { stamp, answered, values } = message;
 
   if (stamp === undefined && answered === undefined && values === undefined) return null;
 
   return (
     <HostedCard>
-      <MessageAnswer message={message} />
+      <View style={waitingDim(waiting)}>
+        <MessageAnswer message={message} />
+      </View>
     </HostedCard>
   );
 }
@@ -1104,6 +1115,7 @@ function MessageView({
   const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
   const { writer } = message;
   const moment = Date.now();
+  const waiting = message.undelivered === undefined && message.waiting;
 
   const time = (
     <Text
@@ -1130,124 +1142,130 @@ function MessageView({
     />
   );
 
+  const due = messageMarkDue(message.reminded);
+
   return (
-    <MessageSwiftMenu
-      words={message.words}
-      at={message.at}
-      link={message.link}
-      more={message.more}
-      groups={message.menu}
-      undelivered={message.undelivered}
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
+      modifiers={[
+        ...(head
+          ? []
+          : [
+              accessibilityElement("contain"),
+              accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
+            ]),
+        ...(due
+          ? [
+              padding({ vertical: SPACE.S1 }),
+              background(
+                colors.ATTENTION_TINT,
+                SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.BLOCK }),
+              ),
+            ]
+          : []),
+      ]}
     >
-      <VStack
-        alignment="leading"
-        spacing={SPACE.S1}
-        modifiers={[
-          ...(head
-            ? []
-            : [
-                accessibilityElement("contain"),
-                accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
-              ]),
-          ...(messageMarkDue(message.reminded)
-            ? [
-                padding({ vertical: SPACE.S1 }),
-                background(
-                  colors.ATTENTION_TINT,
-                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.BLOCK }),
-                ),
-              ]
-            : []),
-        ]}
+      {message.reminded === undefined ? null : <ReminderLine reminded={message.reminded} />}
+      <HStack
+        alignment="top"
+        spacing={GLYPH_GAP.MESSAGE}
+        modifiers={[padding({ leading: head ? SPACE.S4 : WORDS_INSET, trailing: SPACE.S4 })]}
       >
-        {message.reminded === undefined ? null : <ReminderLine reminded={message.reminded} />}
-        <HStack
-          alignment="top"
-          spacing={GLYPH_GAP.MESSAGE}
-          modifiers={[padding({ leading: head ? SPACE.S4 : WORDS_INSET, trailing: SPACE.S4 })]}
-        >
-          {head ? seat : null}
-          <HostedRoom width={room}>
-            <VStack
-              alignment="leading"
-              spacing={SPACE.S1}
-              modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+        {head ? seat : null}
+        <HostedRoom width={room}>
+          <MessageWashProvider color={due ? colors.ATTENTION_TINT : undefined}>
+            <MessageSwiftMenu
+              words={message.words}
+              at={message.at}
+              link={message.link}
+              more={message.more}
+              groups={message.menu}
+              undelivered={message.undelivered}
             >
-              {head ? writerHead : null}
-              <HostedMessageAnswer message={message} />
-              <HostedViews matchContents={{ vertical: true }}>
-                <PictureOriginProvider
-                  origin={{
-                    by: writer.name,
-                    at: message.at,
-                    mark: writer.agent
-                      ? agentTitleMark({
-                          face: writer.manager?.face,
-                          harness: writer.harness,
-                          working: writer.manager?.working ?? false,
-                          fallbackAgent: true,
-                        })
-                      : undefined,
-                  }}
-                >
-                  <MessageBody
-                    message={message}
-                    drawing={{
-                      repository,
-                      githubWords,
-                      onOpenLink,
-                      pictureSource,
-                      pictureSize,
-                      onRetryPicture,
-                      videoAt,
-                    }}
-                  />
-                </PictureOriginProvider>
-              </HostedViews>
-              <HostedCard>{message.held}</HostedCard>
-              {message.settled === undefined ? null : (
-                <HostedCard>
-                  <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
-                </HostedCard>
-              )}
-              {message.undelivered === undefined ? null : (
-                <HStack>
-                  <UndeliveredMark line={message.undelivered} />
-                  <Spacer />
-                </HStack>
-              )}
-              {message.reactions === undefined || message.reactions.length === 0 ? null : (
-                <HStack>
-                  <ReactionPills pills={message.reactions} />
-                  <Spacer />
-                </HStack>
-              )}
-              {message.edited === true ? (
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.TIME }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                  ]}
-                >
-                  {EDITED_WORDS}
-                </Text>
-              ) : null}
-              {message.made === undefined ||
-              message.made.length === 0 ||
-              workspaceStepOf === undefined ? null : (
+              <VStack
+                alignment="leading"
+                spacing={SPACE.S1}
+                modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+              >
+                {head ? writerHead : null}
+                <HostedMessageAnswer message={message} waiting={waiting} />
                 <HostedViews matchContents={{ vertical: true }}>
-                  <MessageMadeChips
-                    made={message.made}
-                    stepOf={workspaceStepOf}
-                    onOpenLink={onOpenLink}
-                  />
+                  <PictureOriginProvider
+                    origin={{
+                      by: writer.name,
+                      at: message.at,
+                      mark: writer.agent
+                        ? agentTitleMark({
+                            face: writer.manager?.face,
+                            harness: writer.harness,
+                            working: writer.manager?.working ?? false,
+                            fallbackAgent: true,
+                          })
+                        : undefined,
+                    }}
+                  >
+                    <WaitingContent waiting={waiting}>
+                      <MessageBody
+                        message={message}
+                        drawing={{
+                          repository,
+                          githubWords,
+                          onOpenLink,
+                          pictureSource,
+                          pictureSize,
+                          onRetryPicture,
+                          videoAt,
+                        }}
+                      />
+                    </WaitingContent>
+                  </PictureOriginProvider>
                 </HostedViews>
-              )}
-            </VStack>
-          </HostedRoom>
-        </HStack>
-      </VStack>
-    </MessageSwiftMenu>
+                <HostedCard>{message.held}</HostedCard>
+                {message.settled === undefined ? null : (
+                  <HostedCard>
+                    <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+                  </HostedCard>
+                )}
+                {message.undelivered === undefined ? null : (
+                  <HStack>
+                    <UndeliveredMark line={message.undelivered} />
+                    <Spacer />
+                  </HStack>
+                )}
+                {message.reactions === undefined || message.reactions.length === 0 ? null : (
+                  <HStack>
+                    <ReactionPills pills={message.reactions} />
+                    <Spacer />
+                  </HStack>
+                )}
+                {message.edited === true ? (
+                  <Text
+                    modifiers={[
+                      font({ textStyle: TYPE_ROLE.TIME }),
+                      foregroundStyle(colors.TEXT_MUTED),
+                    ]}
+                  >
+                    {EDITED_WORDS}
+                  </Text>
+                ) : null}
+                {message.made === undefined ||
+                message.made.length === 0 ||
+                workspaceStepOf === undefined ? null : (
+                  <HostedViews matchContents={{ vertical: true }}>
+                    <MessageMadeChips
+                      made={message.made}
+                      stepOf={workspaceStepOf}
+                      onOpenLink={onOpenLink}
+                    />
+                  </HostedViews>
+                )}
+              </VStack>
+            </MessageSwiftMenu>
+          </MessageWashProvider>
+        </HostedRoom>
+      </HStack>
+    </VStack>
   );
 }
 

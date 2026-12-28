@@ -32,6 +32,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { type ProviderKeysAnswer, RESET_CREDIT_OUTCOME } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -79,9 +80,12 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureCapSet,
   fixtureManagerPlan,
   fixtureProviderAccounts,
   fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
@@ -708,31 +712,52 @@ function landedKeys(rows: AppProviderKeyList): AppProviderKeyList {
   };
 }
 
+function providerAccountsAfter(
+  accounts: AppProviderKeyList,
+  act: PortActCall,
+): AppProviderKeyList | undefined {
+  switch (act.kind) {
+    case ACT_KIND.SUBSCRIPTION_RENAME:
+      return renamedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTIONS_REORDER:
+      return reorderedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTION_STOP_AT:
+      return fixtureCapSet(accounts, act.payload);
+    case ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE:
+      return fixtureUsageHeard(accounts, act.payload.subscriptionId, Date.now());
+    case ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT:
+      return fixtureResetSpent(accounts, act.payload.subscriptionId, Date.now());
+    case ACT_KIND.PROVIDER_KEYS_REMOVE:
+      return removedOver(act.payload)(accounts);
+    case ACT_KIND.PROVIDER_KEYS_SAVE:
+      return "key" in act.payload
+        ? landedKeys(
+            savedOver(act.payload, { now: Date.now, createId: () => crypto.randomUUID() })(
+              accounts,
+            ),
+          )
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
 function keepProviderAccounts(
   state: FixtureState,
   act: PortActCall,
-): AppProviderKeyList | undefined {
+): (AppProviderKeyList & Pick<ProviderKeysAnswer, "resetCredit">) | undefined {
   const accounts = PROVIDER_ACCOUNTS.get(state);
 
   if (accounts === undefined) return undefined;
+  const changed = providerAccountsAfter(accounts, act);
 
-  const change =
-    act.kind === ACT_KIND.SUBSCRIPTION_RENAME
-      ? renamedOver(act.payload)
-      : act.kind === ACT_KIND.SUBSCRIPTIONS_REORDER
-        ? reorderedOver(act.payload)
-        : act.kind === ACT_KIND.PROVIDER_KEYS_REMOVE
-          ? removedOver(act.payload)
-          : act.kind === ACT_KIND.PROVIDER_KEYS_SAVE && "key" in act.payload
-            ? savedOver(act.payload, { now: Date.now, createId: () => crypto.randomUUID() })
-            : undefined;
-
-  if (change === undefined) return undefined;
-  const changed = landedKeys(change(accounts));
+  if (changed === undefined) return undefined;
   PROVIDER_ACCOUNTS.set(state, changed);
   stageFixture(state);
 
-  return changed;
+  return act.kind === ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT
+    ? { ...changed, resetCredit: RESET_CREDIT_OUTCOME.RESET }
+    : changed;
 }
 
 const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
@@ -841,15 +866,15 @@ function keepChatPress(state: FixtureState, act: PortActCall): void {
     stageFixture(state);
 }
 
-const REFUSED_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatSending[]>>();
+const UNSENT_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatSending[]>>();
 
-const NO_REFUSED_CHAT: ReadonlyMap<string, readonly ManagerChatSending[]> = new Map();
+const NO_UNSENT_CHAT: ReadonlyMap<string, readonly ManagerChatSending[]> = new Map();
 
-function refuseChatSend(state: FixtureState, act: PortActCall): boolean {
+function holdChatSend(state: FixtureState, act: PortActCall, refused: boolean): boolean {
   if (act.kind !== ACT_KIND.AGENTS_CHAT_SEND && act.kind !== ACT_KIND.AGENTS_CHAT_UNSEND)
     return false;
   const { agentId, clientKey } = act.payload;
-  const held = REFUSED_CHAT.get(state) ?? NO_REFUSED_CHAT;
+  const held = UNSENT_CHAT.get(state) ?? NO_UNSENT_CHAT;
   const others = (held.get(agentId) ?? []).filter((line) => line.clientKey !== clientKey);
 
   const lines: readonly ManagerChatSending[] =
@@ -864,17 +889,17 @@ function refuseChatSend(state: FixtureState, act: PortActCall): boolean {
             ...(act.payload.threadRoot === undefined
               ? undefined
               : { threadRoot: act.payload.threadRoot }),
-            refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+            ...(refused ? { refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } } : undefined),
           },
         ];
 
-  REFUSED_CHAT.set(state, new Map(held).set(agentId, lines));
+  UNSENT_CHAT.set(state, new Map(held).set(agentId, lines));
   stageFixture(state);
 
   return true;
 }
 
-function chatRefusedAppState(
+function chatUnsentAppState(
   state: AppStateSnapshot,
   refused: ReadonlyMap<string, readonly ManagerChatSending[]>,
 ): AppStateSnapshot {
@@ -1109,7 +1134,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const sendsKept = threadRemindersAppState(
-    chatRefusedAppState(
+    chatUnsentAppState(
       chatSentAppState(
         sendsAppState(
           streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
@@ -1117,7 +1142,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
         ),
         KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
       ),
-      REFUSED_CHAT.get(state) ?? NO_REFUSED_CHAT,
+      UNSENT_CHAT.get(state) ?? NO_UNSENT_CHAT,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -1972,7 +1997,7 @@ export function fixtureActs(
   state: FixtureState,
   scenario: Partial<FixtureScenario>,
 ): ActPortClient {
-  const { refusesWrites = false, mediaOrigin, streamTurn: streamEvery } = scenario;
+  const { refusesWrites = false, offline = false, mediaOrigin, streamTurn: streamEvery } = scenario;
 
   return new Proxy(acts, {
     get(target, kind) {
@@ -1987,12 +2012,16 @@ export function fixtureActs(
 
         if (refused !== undefined) return Promise.resolve(refused(payload));
 
-        if (refusesWrites && (keepSend(state, act, true) || refuseChatSend(state, act))) {
+        if (refusesWrites && (keepSend(state, act, true) || holdChatSend(state, act, true))) {
           return Promise.resolve(
             kind === ACT_KIND.AGENTS_UNSEND || kind === ACT_KIND.AGENTS_CHAT_UNSEND
               ? undefined
               : { failure: AGENT_CALL_FAILURE.UNANSWERED },
           );
+        }
+
+        if (offline && act.kind === ACT_KIND.AGENTS_CHAT_SEND && holdChatSend(state, act, false)) {
+          return new Promise(() => undefined);
         }
 
         const startRefused = refusesWrites ? startRefusedOnce(state, act) : undefined;

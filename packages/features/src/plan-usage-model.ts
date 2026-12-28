@@ -1,4 +1,4 @@
-import type { PlanUsage, SubscriptionKeySummary } from "./provider-key-wire.js";
+import type { PlanUsage, ProviderKeysAnswer, SubscriptionKeySummary } from "./provider-key-wire.js";
 import { agoText } from "./time-format.js";
 
 export interface PlanUsageRow {
@@ -84,6 +84,15 @@ export function fullestLimitWords(plan: SubscriptionKeySummary): string | undefi
   const on = model === undefined ? "" : `${model} `;
 
   return `${percentWords(usedPercent)} of ${length}${on}limit`;
+}
+
+export function usageHeardSince(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  plan: Pick<SubscriptionKeySummary, "id" | "usageHeardAt">,
+): boolean {
+  const heardAt = answer.subscriptions?.find((one) => one.id === plan.id)?.usageHeardAt;
+
+  return heardAt !== undefined && heardAt > (plan.usageHeardAt ?? Number.NEGATIVE_INFINITY);
 }
 
 export function planUsageMeters(

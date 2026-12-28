@@ -10,6 +10,7 @@ import {
 } from "@repo/features/live-wire";
 import {
   ForegroundClock,
+  type ForegroundMillis,
   failureKind,
   foregroundAfter,
   foregroundPassed,
@@ -479,9 +480,9 @@ export function liveAnswers<Part extends string>(
       let sync = syncStandingOf(opened)?.next;
       const foreground = yield* ForegroundClock;
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
-      let failures = 0;
+      let behindAt: ForegroundMillis | undefined;
 
-      const failed = (read: LiveFailure, times: number) =>
+      const failed = (read: LiveFailure, since: ForegroundMillis) =>
         Effect.suspend(() => {
           if (ended(read)) {
             Queue.failCauseUnsafe(queue, Cause.fail(new LiveBroken({ reason: GONE })));
@@ -491,7 +492,7 @@ export function liveAnswers<Part extends string>(
 
           last = undefined;
 
-          if (times > 1) dependencies.behind?.();
+          if (foregroundPassed(foreground, since)) dependencies.behind?.();
 
           return Effect.fail(read);
         });
@@ -500,18 +501,18 @@ export function liveAnswers<Part extends string>(
 
       const pagesFrom = (at: string | undefined, first: string) => {
         let page = first;
-        let pageFailures = 0;
+        let pageBehindAt: ForegroundMillis | undefined;
 
         const pageOnce = Effect.gen(function* () {
           const read = yield* dependencies.poll(undefined, undefined, at, page);
 
           if ("failure" in read) {
-            pageFailures += 1;
+            pageBehindAt ??= foregroundAfter(foreground.now(), BEHIND_AFTER);
 
-            return yield* failed(read, pageFailures);
+            return yield* failed(read, pageBehindAt);
           }
 
-          pageFailures = 0;
+          pageBehindAt = undefined;
           yield* answered(read);
           const next = pageOf(read);
           page = next ?? page;
@@ -553,13 +554,13 @@ export function liveAnswers<Part extends string>(
 
         if ("failure" in read) {
           seen = undefined;
-          failures += 1;
+          behindAt ??= foregroundAfter(foreground.now(), BEHIND_AFTER);
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
-          return yield* failed(read, failures);
+          return yield* failed(read, behindAt);
         }
 
-        failures = 0;
+        behindAt = undefined;
         seen = standing(read.queries) ?? seen;
         cursor = cursorOf(read) ?? cursor;
         const stood = syncStandingOf(read);
@@ -835,6 +836,8 @@ export function followTakingRows<
 
   return Effect.flatMap(Effect.sync(first.take), followed);
 }
+
+const BEHIND_AFTER = Duration.seconds(10);
 
 const SYNC_STALL = Duration.sum(LIVE_READ_HOLD, Duration.seconds(5));
 

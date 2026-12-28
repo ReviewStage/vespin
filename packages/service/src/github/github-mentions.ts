@@ -21,6 +21,7 @@ import { redactCredentialsKeepingPaths } from "@repo/features/credential-redacti
 import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { fenceAfter } from "@repo/features/markdown-fence";
+import { withoutMessageLinks } from "@repo/features/message-preview-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapePattern } from "@repo/features/text-escape";
@@ -288,7 +289,7 @@ const continueFromMention = Effect.fnUntraced(function* (
       note: heldPrompt(mention),
       from: { agentId: source.id },
       summaryModel,
-      serverWords: mention.words,
+      serverWords: withoutMessageLinks(mention.words),
     }),
   );
 
@@ -332,7 +333,7 @@ const sendToHeld = Effect.fnUntraced(function* (
       agent.value,
       {
         text: heldPrompt(mention),
-        serverWords: mention.words,
+        serverWords: withoutMessageLinks(mention.words),
         clientKey: mentionKey(mention),
         sender: { kind: MESSAGE_SENDER.MEMBER, userId },
         metadata: mentionLine(mention),
@@ -390,7 +391,7 @@ const startFromMention = Effect.fnUntraced(function* (
       idempotencyKey: mentionKey(mention),
       choice: undefined,
       prompt: startPrompt(mention),
-      serverWords: mention.words,
+      serverWords: withoutMessageLinks(mention.words),
     }),
   );
 

@@ -1,4 +1,4 @@
-import type { CheckoutSnapshot } from "@repo/agent-runner/protocol";
+import type { CheckoutSnapshot, RunnerFailure } from "@repo/agent-runner/protocol";
 import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
@@ -245,7 +245,7 @@ export type NativeMoment =
       readonly detail?: string;
       readonly warm?: boolean;
       readonly files?: TurnFilesSummaryView;
-      readonly launchFailed?: boolean;
+      readonly launchFailure?: RunnerFailure;
       readonly planExcludesModel?: true;
     };
 

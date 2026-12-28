@@ -66,10 +66,14 @@ export function retiredRefusal(refusal: HostedRefusal): boolean {
   return refusal.error === HOSTED_REFUSAL.AGENT_RETIRED.error;
 }
 
+export function slackAskRedrawn(itemId: string) {
+  return afterResponse("an ask's Slack post", redrawChatAskInSlack(itemId));
+}
+
 export function threadSettled(itemId: string) {
   return Effect.andThen(
     afterResponse("a settled thread's push", pushThreadSettled(itemId)),
-    afterResponse("a settled ask's Slack post", redrawChatAskInSlack(itemId)),
+    slackAskRedrawn(itemId),
   );
 }
 

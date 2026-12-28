@@ -1,6 +1,6 @@
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { PANEL_PATH } from "@repo/features/link-home";
-import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import { POSTHOG_PROXY, POSTHOG_PUBLIC_PROJECT_TOKEN } from "@repo/features/posthog-proxy";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
 import {
@@ -9,7 +9,7 @@ import {
   sessionReplay,
 } from "@repo/panel/session-replay";
 import { scrubStoredFirstVisit } from "../analytics";
-import { webDeployment } from "./web-sentry";
+import { onProduction } from "../web-deployment";
 
 type SessionReplayBootstrap = Parameters<AppPlatform["applySessionReplay"]>[0];
 
@@ -19,8 +19,6 @@ const APP_CONSENT = "app_replay_consent";
 
 const AFTER_ORIGIN = new Set(["/", "?", "#"]);
 
-const PRODUCTION_DEPLOYMENT = "production";
-
 const RECORDING_CHANNEL = "app-session-replay";
 
 const RECORDING_NOTICE = {
@@ -28,9 +26,7 @@ const RECORDING_NOTICE = {
 } as const;
 
 function projectApiKey(): string {
-  if (webDeployment() !== PRODUCTION_DEPLOYMENT) return "";
-
-  return import.meta.env.VITE_POSTHOG_PROJECT_API_KEY ?? "";
+  return import.meta.env.VITE_POSTHOG_PROJECT_API_KEY || POSTHOG_PUBLIC_PROJECT_TOKEN;
 }
 
 function namesThisTab(value: string): boolean {
@@ -101,7 +97,8 @@ const applyWebSessionReplay: ApplySessionReplay = (bootstrap, importRecorder) =>
   }
 
   latest = bootstrap;
-  recording.apply(underHold(bootstrap), importRecorder);
+  const word = underHold(bootstrap);
+  recording.apply({ ...word, permitted: word.permitted && onProduction() }, importRecorder);
 };
 
 export const webSessionReplay: SessionReplay = {
