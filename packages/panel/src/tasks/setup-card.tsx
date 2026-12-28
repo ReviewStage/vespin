@@ -135,6 +135,13 @@ const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
   [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
 ]);
 
+const SETUP_KEY_APP: ReadonlyMap<string, IntegrationProvider> = new Map([
+  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, INTEGRATION_PROVIDER.SENTRY],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, INTEGRATION_PROVIDER.GITHUB],
+  [WORKSPACE_SETUP_KEY.APP_REPOSITORY, INTEGRATION_PROVIDER.GITHUB],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, INTEGRATION_PROVIDER.GITHUB],
+]);
+
 interface SetupDestined {
   readonly key: string;
   readonly destination?: SetupDestination | undefined;
@@ -205,7 +212,10 @@ function useGear(asked: SetupDestined): (() => void) | undefined {
     };
   }
 
-  return page === undefined ? undefined : () => openSettings({ page });
+  if (page === undefined) return undefined;
+  const sub = SETUP_KEY_APP.get(asked.key);
+
+  return () => openSettings({ page, ...(sub === undefined ? undefined : { sub }) });
 }
 
 function leadingOf(
