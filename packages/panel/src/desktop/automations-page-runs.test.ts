@@ -562,3 +562,134 @@ test("a wide window draws no search over its automations", async () => {
   expect(page.querySelector("input[aria-label='Search automations']")).toBeNull();
   expect(button("New automation").textContent).toBe("New automation");
 });
+
+const NARROW_LIST = [
+  { kind: AUTOMATIONS_PAGE.LIST },
+  WORKSPACE,
+  SHELL_ROOM.NARROW,
+] as const satisfies Parameters<typeof mountPages>;
+
+function openRow(page: HTMLElement, name: string): void {
+  const press = rowOf(page, name).querySelector(".automation-row-name")?.closest("button");
+  assert.ok(press, `${name}'s row presses`);
+  act(() => press.click());
+}
+
+function pressLabelled(page: HTMLElement, words: string): HTMLButtonElement {
+  const found = [...page.querySelectorAll<HTMLButtonElement>("[data-card-press]")].find((each) => {
+    const label = each.getAttribute("aria-labelledby");
+
+    return label !== null && document.getElementById(label)?.textContent === words;
+  });
+
+  assert.ok(found, `${words} presses`);
+
+  return found;
+}
+
+const nameField = (page: HTMLElement) =>
+  page.querySelector<HTMLInputElement>("input[aria-label='Automation name']");
+
+function sweepRun(n: number): (typeof world.runs)[number] {
+  return {
+    id: `1c2d3e4f-5a6b-4c7d-8e9f-${String(n).padStart(12, "0")}`,
+    firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: n },
+    status: AUTOMATION_RUN_STATUS.STARTED,
+    reason: null,
+    agent: {
+      id: `8c1a6a4f-3d2e-4d8b-8b66-${String(n).padStart(12, "0")}`,
+      title: `Sweep ${n}`,
+      status: AGENT_STATUS.COMPLETED,
+    },
+    firedAt: n,
+    settledAt: n,
+  };
+}
+
+test("a phone's automation row opens a read-only page that turns it off, runs it, and goes back to the list", async () => {
+  world.runs = [sweepRun(1)];
+  const page = mountPages(...NARROW_LIST);
+  await settle();
+  openRow(page, SWEEP.name);
+  await settle();
+
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)).toBeNull();
+  expect([...page.querySelectorAll("h2")].map((each) => each.textContent)).toEqual([
+    "Trigger",
+    "Prompt",
+    "Recent runs",
+  ]);
+  expect(page.textContent).toContain("For Acme");
+  expect(page.textContent).toContain("Triage today's issues.");
+  expect(page.textContent).toContain("In acme/ledger");
+  expect(page.textContent).toContain("Sweep 1");
+  expect(page.textContent).not.toContain("All runs");
+
+  act(() => button(`Turn off ${SWEEP.name}`).click());
+  await settle();
+  expect(world.changes).toEqual([{ automationId: SWEEP.id, change: { enabled: false } }]);
+  expect(button(`Turn on ${SWEEP.name}`).getAttribute("aria-checked")).toBe("false");
+
+  act(() => pressLabelled(page, "Run now").click());
+  await settle();
+  expect(world.runRequests.map((each) => each.automationId)).toEqual([SWEEP.id]);
+
+  act(() => button("Automations").click());
+  await settle();
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automations`);
+  expect(rowOf(page, SWEEP.name)).toBeTruthy();
+});
+
+test("Edit on a phone's automation opens the editor, whose unsaved changes ask before Back drops them", async () => {
+  const page = mountPages(...NARROW_LIST);
+  await settle();
+  openRow(page, SWEEP.name);
+  await settle();
+  act(() => button("Edit").click());
+  await settle();
+
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}/edit`);
+  expect(nameField(page)?.value).toBe(SWEEP.name);
+
+  type(nameField(page), "Morning sweep");
+  act(() => button(SWEEP.name).click());
+  await settle();
+  expect(document.body.textContent).toContain("Leave with unsaved changes?");
+  expect(nameField(page)?.value).toBe("Morning sweep");
+
+  act(() => button("Leave").click());
+  await settle();
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)).toBeNull();
+});
+
+test("a phone lists an automation's ten latest runs and opens the rest from All runs", async () => {
+  world.runs = Array.from({ length: 11 }, (_, at) => sweepRun(11 - at));
+  const page = mountPages(...NARROW_LIST);
+  await settle();
+  openRow(page, SWEEP.name);
+  await settle();
+
+  expect(page.querySelectorAll("[aria-label='Recent runs'] li")).toHaveLength(10);
+
+  act(() => pressLabelled(page, "All runs").click());
+  await settle();
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}/runs`);
+  expect(page.querySelectorAll(".automation-runs-screen [aria-label='Runs'] li")).toHaveLength(11);
+
+  act(() => button(SWEEP.name).click());
+  await settle();
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)).toBeNull();
+});
+
+test("a wide window's automation row still opens the editor", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+  openRow(page, SWEEP.name);
+  await settle();
+
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)?.value).toBe(SWEEP.name);
+});

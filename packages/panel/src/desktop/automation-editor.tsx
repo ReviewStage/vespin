@@ -834,11 +834,17 @@ interface RunsControl {
 
 const AUTOMATIONS_PLACE_NAME = "automations";
 
-function AutomationsBack({ onBack }: { onBack: () => void }): React.JSX.Element {
+export function AutomationsBack({
+  name,
+  onBack,
+}: {
+  name?: string | undefined;
+  onBack: () => void;
+}): React.JSX.Element {
   return (
     <BackButton
-      label={AUTOMATIONS_PLACE}
-      place={AUTOMATIONS_PLACE_NAME}
+      label={name ?? AUTOMATIONS_PLACE}
+      place={name ?? AUTOMATIONS_PLACE_NAME}
       onBack={onBack}
       keys={commandKeys(APP_COMMAND.BACK)}
     />
@@ -853,6 +859,7 @@ function EditorToolbar({
   dirty,
   saving,
   saveRefused,
+  backName,
   onBack,
   onSave,
   onToggle,
@@ -867,6 +874,7 @@ function EditorToolbar({
   dirty: boolean;
   saving: boolean;
   saveRefused: boolean;
+  backName: string | undefined;
   onBack: () => void;
   onSave: () => void;
   onToggle: (enabled: boolean) => Promise<AutomationWriteAnswer>;
@@ -915,7 +923,7 @@ function EditorToolbar({
     return (
       <PhoneHead
         place="automation"
-        start={<AutomationsBack onBack={onBack} />}
+        start={<AutomationsBack name={backName} onBack={onBack} />}
         pickUp={pickUp}
         end={
           <AutomationActions
@@ -2380,7 +2388,7 @@ function EditorForm({
   );
 }
 
-function AutomationPageFrame({
+export function AutomationPageFrame({
   screenRef,
   layoutRef,
   hidden,
@@ -2419,11 +2427,11 @@ function AutomationPageFrame({
   );
 }
 
-function AutomationSetup({ children }: { children: ReactNode }): React.JSX.Element {
+export function AutomationSetup({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="automation-editor flex flex-col gap-block-gap">{children}</div>;
 }
 
-function AutomationForm({ children }: { children: ReactNode }): React.JSX.Element {
+export function AutomationForm({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <div className="automation-form flex flex-col gap-page-section-gap [&_.settings-picker]:max-w-full">
       {children}
@@ -2581,6 +2589,7 @@ export function AutomationEditor({
   offersOwner,
   repositories,
   writes,
+  backName,
   onBack,
   onCreated,
   onDeleted,
@@ -2602,6 +2611,7 @@ export function AutomationEditor({
   offersOwner: boolean;
   repositories: RepositoryChooser;
   writes: AutomationWrites;
+  backName?: string | undefined;
   onBack: () => void;
   onCreated: (automationId: string) => void;
   onDeleted: (automationId: string) => void;
@@ -2881,6 +2891,7 @@ export function AutomationEditor({
           dirty={dirty}
           saving={saving.running}
           saveRefused={saving.refusal !== undefined}
+          backName={backName}
           onBack={onBack}
           onSave={save}
           onToggle={toggle}

@@ -116,7 +116,7 @@ export function RunRow({
   linked: boolean;
   now: number;
   onOpenAgent: (agentId: string) => void;
-  onOpenAutomation: () => void;
+  onOpenAutomation?: (() => void) | undefined;
   onReplay?: ((runId: string) => void) | undefined;
 }): React.JSX.Element {
   const state = STANDING_GLYPH[automationRunStanding(run)];

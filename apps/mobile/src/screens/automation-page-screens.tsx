@@ -7,6 +7,8 @@ import {
   automationRunStanding,
   automationRunTitle,
   automationTriggerText,
+  NEXT_RUNS_SHOWN,
+  RECENT_RUNS,
   RUNS_SHOWN,
   RUNS_SHOWN_NONE,
   RUNS_SHOWN_WORDS,
@@ -26,7 +28,7 @@ import {
   AUTOMATION_TAKE_OVER_WORDS,
   automationDeleteTitle,
   automationNextText,
-  automationOwnerFor,
+  automationOwnerLine,
   automationOwnerName,
   automationWhereWords,
   READING_AUTOMATIONS,
@@ -95,22 +97,8 @@ import { useOnOwnTab } from "../tab-route.js";
 
 const NO_BAR_TITLE = "";
 
-const RECENT_RUNS = 10;
-
-const NEXT_RUNS_SHOWN = 3;
-
 function switchDetail(automation: AutomationSummary, now: number): string | undefined {
   return automation.enabled ? automationNextText(automation, now) : undefined;
-}
-
-function ownerLine(automation: AutomationSummary, workspace: Workspace): string {
-  const words = automationOwnerFor(
-    automationOwner(automation),
-    workspace.name,
-    automation.mine === true,
-  );
-
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 function repositoryValue(automation: AutomationSummary): string {
@@ -333,7 +321,7 @@ function AutomationDetail({
             <NoteRow
               {...firingLook(firingMark(automation.trigger))}
               words={automationTriggerText(automation.trigger, automation.repositories ?? [], now)}
-              line={ownerLine(automation, workspace)}
+              line={automationOwnerLine(automation, workspace.name)}
             />
             {webhookUrl === undefined ? null : (
               <ActionRow

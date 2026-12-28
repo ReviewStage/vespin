@@ -456,6 +456,8 @@ function automationsAddress(place: AutomationsPlace): string {
         ? `${under}/automations/new`
         : `${under}/automations/new?target=${place.target}`;
     case AUTOMATIONS_PAGE.EDIT:
+      if (place.editor === true) return `${under}/automation/${place.automationId}/edit`;
+
       return place.runId === undefined
         ? `${under}/automation/${place.automationId}`
         : `${under}/automation/${place.automationId}/run/${place.runId}`;
@@ -478,7 +480,7 @@ export function mountPages(
   world.back = () => pagesRouter.history.back();
 
   function Pages() {
-    useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
+    const { onRuns } = useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
     const placeLeave = usePlaceLeave(() => undefined);
     const router = useRouter();
 
@@ -487,6 +489,7 @@ export function mountPages(
 
     const tasks = tasksControl({
       placeLeave,
+      onAutomationRuns: onRuns,
       agentView: {
         agentId: undefined,
         onOpen: (agentId: string) =>
