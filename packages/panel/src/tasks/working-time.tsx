@@ -81,23 +81,27 @@ export function WorkedFor({
 export function WorkingLine({
   startedAt,
   words = WORKING_LINE,
+  waiting = false,
   after,
   heard,
 }: {
   startedAt: number | undefined;
   words?: string;
+  waiting?: boolean;
   after?: ReactNode;
   heard?: string;
 }): ReactNode {
   useAnnounce(ANNOUNCE.POLITE, heard ?? words);
 
+  const look = waiting ? undefined : "shimmer";
+
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
       {after === undefined ? (
-        words
+        <span className={look}>{words}</span>
       ) : (
         <span>
-          {words.trimEnd()} {after}
+          <span className={look}>{words.trimEnd()}</span> {after}
         </span>
       )}
       {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}

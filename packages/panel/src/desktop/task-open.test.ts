@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { CLAUDE_CODE_TOOL } from "@repo/features/agent-tools";
+import { INBOX_SCOPE_KIND, TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import {
+  AGENT_DELEGATE_TOOL,
   AGENT_KIND,
   AGENT_STATUS,
   type AgentSummary,
+  CHECK_SUMMARY,
   type ListedAgent,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -23,7 +27,8 @@ import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { agentTab, changesTab, pageTab } from "@repo/ui/tab-strip-model";
+import { agentTab, changesTab, pageTab, STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
+import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -377,6 +382,110 @@ test("the open task's menu offers every member of its workspace as assignee", as
   await settle();
 
   expect(item(GRACE.name)).toBeDefined();
+});
+
+test("on a phone, an agent's title opens its menu, and Details lists its task, pull requests and sub-agents", async () => {
+  const pullRequest = {
+    url: "https://github.com/acme/app/pull/42",
+    number: 42,
+    title: "Expire invites",
+    state: PULL_REQUEST_STATE.OPEN,
+    checks: CHECK_SUMMARY.PASSING,
+    additions: 1,
+    deletions: 0,
+    changedFiles: 1,
+  };
+
+  const delegated = (toolCallId: string, tool: string, input: WireRecord) => ({
+    type: `tool-${tool}`,
+    toolCallId,
+    state: "output-available",
+    input,
+    output: "Done.",
+  });
+
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, workspaces: [PERSONAL], tasks: [ROW] } });
+
+  tellingTranscripts().tell(
+    { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT.id },
+    {
+      messages: [
+        {
+          id: "reply",
+          seq: 1,
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            delegated("own", AGENT_DELEGATE_TOOL, { task: "List every invite caller" }),
+            delegated("native", CLAUDE_CODE_TOOL.AGENT, { prompt: "Read the schema" }),
+          ],
+        },
+      ],
+      cursor: "1:0",
+      status: AGENT_STATUS.COMPLETED,
+      title: null,
+      caughtUp: true,
+    },
+  );
+
+  const read = opened({ read: true, listed: true });
+  const onChoose = vi.fn();
+  const onOpen = vi.fn();
+
+  const { container } = mount(
+    {
+      ...read,
+      workspaces: [PERSONAL],
+      mainTabs: { ...read.mainTabs, onChoose },
+      sidePanel: { ...read.sidePanel, onOpen },
+      agents: taskAgentsOf(
+        agentsControl({
+          agents: [AGENT],
+          agentIds: [AGENT.id],
+          pullRequests: new Map([[AGENT.id, pullRequest]]),
+        }),
+      ),
+    },
+    SHELL_ROOM.NARROW,
+  );
+
+  await settle();
+
+  const press = async (element: HTMLElement | null | undefined) => {
+    expect(element).toBeTruthy();
+    act(() => element?.click());
+    await settle();
+  };
+
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const item = (words: string) => items().find((each) => each.textContent?.includes(words));
+  const details = () => container.querySelector<HTMLElement>('[aria-label="Details"]');
+
+  expect(container.querySelector('[aria-label="Agent actions"]')).toBeNull();
+
+  await press(details());
+
+  expect(item("#42 Expire invites")).toBeDefined();
+  expect(item("List every invite caller")).toBeDefined();
+  expect(item("Read the schema")).toBeUndefined();
+
+  await press(item("List every invite caller"));
+
+  expect(onOpen).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: STRIP_TAB_KIND.SUBAGENT, subagent: "own" }),
+    undefined,
+  );
+
+  await press(details());
+  await press(item("Task"));
+
+  expect(onChoose).toHaveBeenCalledWith(MAIN_TAB.OVERVIEW);
+
+  const title = () => container.querySelector<HTMLElement>("h1 button");
+  await press(title());
+  await press(item("Rename"));
+
+  expect(title()).toBeNull();
+  expect(container.querySelector('[aria-label="Agent name"]')?.closest("[hidden]")).toBeNull();
 });
 
 const LISTED = {
