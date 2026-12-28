@@ -48,7 +48,7 @@ export const MEMBER_MCP_CLI_PARITY = {
   [MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS]: { command: ["manager", "members"] },
   [MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER]: { command: ["manager", "members", "add"] },
   [MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER]: { command: ["manager", "members", "remove"] },
-  [MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE]: { command: ["manager", "make-private"] },
+  [MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS]: { command: ["manager", "make-private"] },
   [MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS]: { command: ["manager", "servers"] },
   [MEMBER_MCP_TOOL.SET_MANAGER_SERVERS]: { command: ["manager", "servers", "set"] },
   [MEMBER_MCP_TOOL.MESSAGE_AGENT]: { command: ["agent", "send"] },

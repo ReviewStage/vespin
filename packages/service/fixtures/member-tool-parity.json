@@ -424,22 +424,23 @@
       "operation": "agents.createManager",
       "byteEqual": false,
       "handWrittenInputs": [
-        "template"
+        "template",
+        "sharedWith"
       ],
       "generatedInputs": [
         "id",
         "idempotencyKey",
         "repositories",
         "runsOn",
-        "proposal"
+        "proposal",
+        "privateTo"
       ],
       "changedInputs": [
         "name",
         "face",
         "instructions",
         "model",
-        "effort",
-        "privateTo"
+        "effort"
       ],
       "changedRequired": [
         "name",
@@ -484,7 +485,7 @@
         "userId"
       ]
     },
-    "make_manager_private": {
+    "limit_manager_access": {
       "operation": "managerMembers.makePrivate",
       "byteEqual": false,
       "handWrittenInputs": [

@@ -5,6 +5,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { HTTP_METHOD, isRecord, Viewer } from "@repo/wire";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { withSharedWithNamed } from "../agents/coder-host/manager-create.js";
 import { CREATE_TASK_REFUSAL } from "../agents/task-tools.js";
 import { AUTH_BASE_PATH } from "../auth/auth-policy.js";
 import { HOSTED_REFUSAL, hostedNotFoundRoute, hostedRefusing } from "../http/http-effect.js";
@@ -157,15 +158,16 @@ const servedRequest = /* @__PURE__ */ Effect.fn("web/memberMcpAliasedTool")(func
   const aliased = ALIASED_MEMBER_MCP_TOOL.get(name);
   const sent = isRecord(body.params.arguments) ? body.params.arguments : {};
   const namesRepository = TASK_WRITES.has(name) && "repository" in sent;
+  const renamed = name === MEMBER_MCP_TOOL.CREATE_MANAGER ? withSharedWithNamed(sent) : sent;
 
-  if (aliased === undefined && !namesRepository) return request;
+  if (aliased === undefined && !namesRepository && renamed === sent) return request;
   const served = aliased?.tool ?? name;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
 
   if (headers.has(MCP_NAME_HEADER)) headers.set(MCP_NAME_HEADER, served);
-  const { repository: _ignored, ...withoutRepository } = sent;
-  const kept = namesRepository ? withoutRepository : sent;
+  const { repository: _ignored, ...withoutRepository } = renamed;
+  const kept = namesRepository ? withoutRepository : renamed;
 
   const params = { ...body.params, name: served, arguments: { ...kept, ...aliased?.arguments } };
 

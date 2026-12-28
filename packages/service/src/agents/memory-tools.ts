@@ -166,8 +166,8 @@ const SHARED_WITH_WORKSPACE =
   "of the workspace shares what you keep: ";
 
 const SHARED_WITH_PRIVATE_MANAGER =
-  "Keep a fact or convention for your private Manager's later work, in any repository. Its " +
-  "members and the agents on its tasks share what you keep, and no one else; you correct and " +
+  "Keep a fact or convention for your Manager's later work, in any repository. The people who can " +
+  "open it and the agents on its tasks share what you keep, and no one else; you correct and " +
   "forget only memories kept there: ";
 
 const SAVE_MEMORY_WORDS =

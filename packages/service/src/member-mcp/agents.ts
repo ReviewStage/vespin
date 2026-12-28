@@ -462,10 +462,10 @@ const CreateManagerInputSchema = Schema.Struct({
         "left out with effort, the member's default model and effort.",
     ),
   ),
-  privateTo: Schema.optionalKey(
+  sharedWith: Schema.optionalKey(
     describeWire(
       managerCreateRequestSchema.fields.privateTo.schema,
-      "Makes it private: the account ids of the workspace members who can open it beside the " +
+      "Limits its access: the account ids of the workspace members who can open it beside the " +
         `member, as ${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} answered them; empty for the member ` +
         "alone. Left out, everyone in the workspace can open it.",
     ),
@@ -498,7 +498,8 @@ export const LIST_MANAGER_MEMBERS_TOOL = memberMcpTool({
   description:
     "List a Manager's owner and the people added to it by name, as its Settings show them: each " +
     "by account id, and whether they own it. It runs on the owner's subscriptions and API keys. " +
-    "They alone can open a private Manager; everyone in the workspace can open a public one. " +
+    "They alone can open a Manager with limited access; everyone in the workspace can open any " +
+    "other. " +
     `${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} gives their names.`,
   input: ManagerInputSchema,
   annotations: READ_ONLY,
@@ -517,10 +518,11 @@ const AddManagerMemberInputSchema = Schema.Struct({
 export const ADD_MANAGER_MEMBER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER,
   description:
-    "Add someone in the workspace to a Manager the member can open. They can then open a private " +
-    "one's whole chat, its tasks, and their agents, what was said before they joined included, " +
-    "and keep access to a public one if it is made private. Anyone who can open it may add " +
-    "another. Add someone only when the member asks for it.",
+    "Add someone in the workspace to a Manager the member can open. They can then open the " +
+    "whole chat of one with limited access, its tasks, and their agents, what was said before " +
+    "they joined included, and keep access to one everyone can open if its access is limited " +
+    "later. Anyone who can open it may add another. Add someone only when the member asks for " +
+    "it.",
   input: AddManagerMemberInputSchema,
   annotations: { ...ADDITIVE, idempotentHint: true },
   run: ({ agentId, userId }) => addManagerMemberAsMember(agentId, userId),
@@ -538,33 +540,33 @@ const RemoveManagerMemberInputSchema = Schema.Struct({
 export const REMOVE_MANAGER_MEMBER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER,
   description:
-    "Remove someone added to a Manager the member can open, or leave it by naming the member's " +
-    "own account id. On a public one they no longer keep access if it is made private. On a " +
-    "private one the turns of the agents they started under it stop, and they can open neither " +
-    "it nor its tasks. Only a private one's owner removes the owner, by leaving: another member " +
-    "then owns it, and it runs on their subscriptions and API keys. Where none is left it is " +
-    "archived and nobody can open it again. Remove someone only when the member asks for it.",
+    "Remove someone added to a Manager the member can open, or leave it by naming the " +
+    "member's own account id. On one everyone can open, they no longer keep access if its " +
+    "access is limited later. On one with limited access, the turns of the agents they " +
+    "started under it stop, and they can open neither it nor its tasks. Only the owner of one " +
+    "with limited access removes the owner, by leaving: another member then owns it, and it " +
+    "runs on their subscriptions and API keys. Where none is left it is archived and nobody " +
+    "can open it again. Remove someone only when the member asks for it.",
   input: RemoveManagerMemberInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId, userId }) => removeManagerMemberAsMember(agentId, userId),
 });
 
-const MakeManagerPrivateInputSchema = Schema.Struct({
+const LimitManagerAccessInputSchema = Schema.Struct({
   agentId: describeWire(
     wireUuidSchema,
     `The Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
   ),
 });
 
-export const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE,
+export const LIMIT_MANAGER_ACCESS_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS,
   description:
-    "Make a public Manager the member can open private. Then only its " +
-    "owner, the people added to it by name, whom " +
-    `${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answers, and the member can open it and its tasks. ` +
-    "One whose owner left the workspace is refused. Its " +
-    "Settings in the app make it public again. Do it only when the member asks for it.",
-  input: MakeManagerPrivateInputSchema,
+    "Limit who can open a Manager that everyone in the workspace can open. Then only its " +
+    `owner, the people added to it by name, whom ${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answers, and the member ` +
+    "can open it and its tasks. One whose owner left the workspace is refused. Its Settings " +
+    "in the app open it to everyone again. Do it only when the member asks for it.",
+  input: LimitManagerAccessInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId }) => managerMadePrivateAsMember(agentId),
 });
@@ -1129,7 +1131,7 @@ export const DELETE_AGENT_TOOL = memberMcpTool({
     "it back. It stops nothing: an agent starting or running is refused, and " +
     `${MEMBER_MCP_TOOL.STOP_AGENT} stops it first. Its branch and pull request on ` +
     "GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, " +
-    "a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent " +
+    "even those of one with limited access. A member's Chief of Staff is never deleted. Any member who can see an agent " +
     "may delete it, as in the app. Delete only an " +
     "agent the member asked you to; to put one away and keep it, archive it with " +
     `${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived instead.`,
