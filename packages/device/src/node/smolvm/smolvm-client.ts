@@ -356,6 +356,7 @@ const createBody = (create: SmolvmCreate): typeof SmolvmApi.CreateMachineRequest
   storageGb: create.storageGb,
   overlayGb: create.overlayGb,
   diskVolumes: create.diskVolumes,
+  diskDurability: "deferred",
   guestSubnet: create.guestSubnet,
   ...(create.cacheDisk === undefined ? undefined : { cacheDisk: { ...create.cacheDisk } }),
 });

@@ -973,6 +973,7 @@ describe("composeSandboxRequests", () => {
         egressRules: HOST_VM_RULES,
         storageGb: 50,
         overlayGb: 10,
+        diskDurability: "deferred",
         diskVolumes: ["/var/lib/docker"],
         guestSubnet: "203.0.113.0/30",
       });
