@@ -3378,3 +3378,83 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
   await draw(new Map([[askedId, waiting]]));
   assert.equal(offered(), false);
 });
+
+test("a link to a reply in a folded thread unfolds the threads folded with it", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+  const onOpen = vi.fn();
+  const sought = "r-sought";
+
+  const rootOf = (id: string, seq: number) =>
+    kept(`row-${id}`, id, seq, {
+      text: `Thread ${id}`,
+      thread: { count: 1, lastAt: 1_800_000_000_050, repliers: [], asked: [] },
+    });
+
+  const one = rootOf("a1b2c3d4", 1);
+  const two = rootOf("b2c3d4e5", 2);
+
+  window.localStorage.setItem(
+    "app.resolvedThreads",
+    JSON.stringify({
+      [`${MANAGER}/a1b2c3d4`]: 1_800_000_000_050,
+      [`${MANAGER}/b2c3d4e5`]: 1_800_000_000_050,
+    }),
+  );
+
+  const reply = kept("reply-row", sought, 50, { threadRoot: "a1b2c3d4", topLevel: false });
+
+  const patch = {
+    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [two, one] } } },
+    },
+    [LIVE_READ.POOL_THREAD]: { [MANAGER]: { [sought]: { rows: [reply, one] } } },
+  };
+
+  handState(experiments, patch);
+  writeExperiments(experiments, patch);
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  const draw = (reveal: { agentId: string; messageId: string; ask: number } | undefined) =>
+    act(async () =>
+      rendered.render(
+        withQueryClient(
+          createElement(
+            MessageRevealProvider,
+            { value: { reveal, onRevealed: () => undefined } },
+            createElement(
+              ThreadDoorsProvider,
+              { value: { open: undefined, onOpen } },
+              createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+  const lines = () => container.querySelectorAll(".ui-resolved-thread[data-message-id]").length;
+
+  await draw(undefined);
+  await vi.waitFor(async () => {
+    await settle();
+    expect(container.textContent).toContain(resolvedThreadsWords(2));
+  });
+  expect(lines()).toBe(0);
+
+  await draw({ agentId: MANAGER, messageId: sought, ask: 1 });
+  await vi.waitFor(async () => {
+    await settle();
+    expect(lines()).toBe(2);
+  });
+  expect(onOpen).toHaveBeenCalledWith({ agentId: MANAGER, root: "a1b2c3d4" });
+  window.localStorage.clear();
+});

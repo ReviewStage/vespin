@@ -190,12 +190,12 @@ import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
   AsksInThreadProvider,
+  asksReader,
   ChatMessageAsk,
   ChatThreadBox,
   type ManagerAsks,
   ManagerAsksProvider,
   ThreadHeldReplies,
-  useAsksReader,
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
@@ -348,7 +348,7 @@ function useThreadResolveItem(
 ): MenuAction | undefined {
   const replies = doors.thread?.replies.get(message.id);
 
-  const waiting = useAsksReader([
+  const waiting = asksReader(useChatAsks(), [
     message.id,
     ...(message.thread?.asked ?? []),
     ...(replies ?? []).map((reply) => reply.message.id),
@@ -1886,7 +1886,12 @@ function ManagerChatTabBody({
           ? soughtRoot
           : undefined;
 
-  const openAsked = useSteadyDoor((thread: string) => openRoot?.(thread));
+  const revealThread = (root: string) => {
+    setUnfolded((was) => new Set([...was, root]));
+    openRoot?.(root);
+  };
+
+  const openAsked = useSteadyDoor(revealThread);
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
@@ -1919,7 +1924,7 @@ function ManagerChatTabBody({
       }
 
       if (landing.kind !== CHAT_LANDING.THREAD || openRoot === undefined) return false;
-      openRoot(landing.root);
+      revealThread(landing.root);
 
       return true;
     },
