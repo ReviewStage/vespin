@@ -2620,7 +2620,7 @@ export function AutomationEditor({
   const saving = useAsyncAction(rejectionWords);
   const starting = useAsyncAction(rejectionWords);
   const [shownSecret, setShownSecret] = useState<string | undefined>(undefined);
-  const [finishing, setFinishing] = useState(false);
+  const finishing = useRef(false);
   const taskBacked = automation !== undefined && automation.taskId !== null;
   const change = automation === undefined ? undefined : changeOf(draft, automation, defaults);
   const saved = automation === undefined ? undefined : automationDraft(automation, defaults);
@@ -2653,7 +2653,7 @@ export function AutomationEditor({
 
   const editDraft = (patch: Partial<AutomationDraft>) => {
     setDraft((was) => ({ ...was, ...patch }));
-    setFinishing(false);
+    finishing.current = false;
     saving.clear();
     starting.clear();
   };
@@ -2675,7 +2675,7 @@ export function AutomationEditor({
     if (answer.webhookSecret !== undefined) setShownSecret(answer.webhookSecret);
 
     if (automation === undefined) placeLeave.pass(() => onCreated(answer.automation.id));
-    setFinishing(onFinished !== undefined);
+    finishing.current = onFinished !== undefined;
 
     return undefined;
   };
@@ -2780,11 +2780,11 @@ export function AutomationEditor({
     [written, placeLeave],
   );
   useEffect(() => {
-    if (!finishing || written || shownSecret !== undefined) return;
-    setFinishing(false);
+    if (!finishing.current || written || shownSecret !== undefined) return;
+    finishing.current = false;
 
     if (onFinished !== undefined) placeLeave.pass(onFinished);
-  }, [finishing, written, shownSecret, onFinished, placeLeave]);
+  }, [written, shownSecret, onFinished, placeLeave]);
   const leaveAsked = confirmAsked(leaving.stage);
   useEffect(() => {
     if (leaveAsked) return;
