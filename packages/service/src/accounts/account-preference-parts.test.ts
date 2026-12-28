@@ -137,9 +137,29 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {});
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.INBOX_VIEWS]: true } }));
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {
+        "suggested-replies": true,
+      });
     }),
+  );
+
+  it.effect(
+    "answers suggested replies on to a released build that still sends its switch off",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
+
+        const kept = yield* ask(
+          request(owner, {
+            experiments: { [EXPERIMENT.INBOX_VIEWS]: true, "suggested-replies": false },
+          }),
+        );
+
+        const on = { [EXPERIMENT.INBOX_VIEWS]: true, "suggested-replies": true };
+        assert.deepEqual(partOf(kept, "experiments"), on);
+        assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), on);
+      }),
   );
 });
 
