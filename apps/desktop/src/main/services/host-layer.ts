@@ -26,6 +26,7 @@ import {
   MirrorPlatform,
   oauthAccountSourceLayer,
   PlatformLoopStalls,
+  PlatformSuspends,
   RunMode,
   reporterLayer,
   SecretCipher,
@@ -36,9 +37,9 @@ import {
 } from "@repo/host/effect";
 import { LocalDatabaseDriver } from "@repo/host/local-database";
 import { nodeSqliteDriverLayer } from "@repo/host/node";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer, Queue, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { net } from "electron";
+import { net, powerMonitor } from "electron";
 import { computerUseHelperLayer } from "../native/computer-use";
 import { thisMacHostLayer } from "../native/this-mac-host";
 import type { DesktopConfig } from "./desktop-config";
@@ -53,6 +54,23 @@ interface HostSeamDependencies {
   config: DesktopConfig;
   cipher: SecretCipherSeam;
 }
+
+const machineSleeps = Stream.callback<boolean>((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const slept = () => Queue.offerUnsafe(queue, true);
+      const woke = () => Queue.offerUnsafe(queue, false);
+      powerMonitor.on("suspend", slept);
+      powerMonitor.on("resume", woke);
+
+      return () => {
+        powerMonitor.removeListener("suspend", slept);
+        powerMonitor.removeListener("resume", woke);
+      };
+    }),
+    (stop) => Effect.sync(stop),
+  ),
+);
 
 function hostSeamLayersFor(dependencies: HostSeamDependencies) {
   const { config, cipher } = dependencies;
@@ -77,6 +95,7 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(IdSource, { create: () => randomUUID() }),
     Layer.succeed(ExternalOpener, { open: (url) => config.openExternal(url) }),
     Layer.succeed(PlatformLoopStalls, mainLoopStalls),
+    Layer.succeed(PlatformSuspends, machineSleeps),
     reporterLayer(config.report),
     Layer.effect(
       LocalDatabaseDriver,

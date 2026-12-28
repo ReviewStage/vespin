@@ -124,22 +124,25 @@ async function connectionsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   { name, folder }: PlacedFile,
 ): Promise<KeptConnections> {
-  const writer = await openedWith(
-    openDatabaseAsync(name, undefined, folder),
-    `${WRITER_PRAGMAS} PRAGMA user_version;`,
-  );
+  const [writer, reader] = await Promise.allSettled([
+    openedWith(
+      openDatabaseAsync(name, undefined, folder),
+      `${WRITER_PRAGMAS} PRAGMA user_version;`,
+    ),
+    openedWith(openDatabaseAsync(name, OWN_CONNECTION, folder), READER_PRAGMAS),
+  ]);
 
-  try {
-    const reader = await openedWith(
-      openDatabaseAsync(name, OWN_CONNECTION, folder),
-      READER_PRAGMAS,
-    );
-
-    return { writer, reader };
-  } catch (cause) {
-    await writer.closeAsync();
-    throw cause;
+  if (writer.status === "rejected") {
+    if (reader.status === "fulfilled") await reader.value.closeAsync();
+    throw writer.reason;
   }
+
+  if (reader.status === "rejected") {
+    await writer.value.closeAsync();
+    throw reader.reason;
+  }
+
+  return { writer: writer.value, reader: reader.value };
 }
 
 async function connectionsClosed(connections: KeptConnections): Promise<void> {

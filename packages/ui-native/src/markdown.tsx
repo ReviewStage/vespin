@@ -384,12 +384,14 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
 
   const date = chip.of?.kind === ENTITY_KIND.DATE ? chip.of : undefined;
   const now = useMinuteWhile(date !== undefined);
-  const zone = readerZone();
 
   const cardPreview = useHoldPreview(
     date === undefined
       ? named.card?.preview(name)
-      : datePreview({ whole: dateWhole(date, zone), distance: dateDistance(date, now, zone) }),
+      : datePreview({
+          whole: dateWhole(date, readerZone()),
+          distance: dateDistance(date, now, readerZone()),
+        }),
     onPress ?? NOTHING_OPENS,
   );
 
@@ -1851,7 +1853,9 @@ export function Markdown({
       markdownBlocks(words, {
         repository,
         now: Date.now(),
-        zone: readerZone(),
+        get zone() {
+          return readerZone();
+        },
         typed,
         quoteLines,
         githubWords,

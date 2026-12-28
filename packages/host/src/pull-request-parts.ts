@@ -112,7 +112,7 @@ export function pullRequestListing(
 
 export interface AgentPullRequestsDependencies {
   readonly gate: () => boolean;
-  readonly focus: WindowFocus;
+  readonly focus: Pick<WindowFocus, "heard">;
   readonly ask: (agentId: string) => Effect.Effect<AgentPullRequestAnswerView>;
   readonly listings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   readonly tell: (held: AppHeldById<AgentPullRequestAnswerView>) => void;
@@ -137,7 +137,7 @@ export interface RepositoryPullRequestParts
 
 export interface RepositoryPullRequestPartsDependencies {
   readonly gate: () => boolean;
-  readonly focus: WindowFocus;
+  readonly focus: Pick<WindowFocus, "heard">;
   readonly ask: {
     readonly pullRequest: (
       key: RepositoryPullRequestKey,
@@ -543,8 +543,7 @@ function overviewHeadOf(answer: RepositoryOverviewPullRequestAnswerView): string
   return "failure" in answer ? undefined : answer.pullRequest?.merging?.headSha;
 }
 
-const UNHEARD_FOCUS: WindowFocus = {
-  raise: Effect.void,
+const UNHEARD_FOCUS: Pick<WindowFocus, "heard"> = {
   heard: Effect.succeed(Stream.never),
 };
 
