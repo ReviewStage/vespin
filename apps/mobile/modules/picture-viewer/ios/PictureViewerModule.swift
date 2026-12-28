@@ -178,9 +178,11 @@ private let titlePillCompactMinHeight: CGFloat = 32
 
 private let topBarButtonSize: CGFloat = 44
 
-private let topBarHorizontalInset: CGFloat = 16
+@MainActor private let onPad = UIDevice.current.userInterfaceIdiom == .pad
 
-private let topBarTopInset: CGFloat = 8
+@MainActor private let systemBarHorizontalInset: CGFloat = onPad ? 10 : 16
+
+@MainActor private let systemBarTopInset: CGFloat = onPad ? 8 : 0
 
 private let topBarCompactTopInset: CGFloat = 10
 
@@ -1428,35 +1430,34 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
     let top = topBar.topAnchor.constraint(
       equalTo: view.safeAreaLayoutGuide.topAnchor,
-      constant: isCompactVertical ? topBarCompactTopInset : topBarTopInset
+      constant: isCompactVertical ? topBarCompactTopInset : systemBarTopInset
     )
     topBarTopConstraint = top
     let centered = titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor)
     centered.priority = .defaultLow
+    let level = titlePill.centerYAnchor.constraint(equalTo: close.centerYAnchor)
+    level.priority = .defaultHigh
 
     NSLayoutConstraint.activate([
       top,
       topBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
       topBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
 
-      close.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: topBarHorizontalInset),
-      close.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      close.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      close.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      close.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: systemBarHorizontalInset),
+      close.topAnchor.constraint(equalTo: topBar.topAnchor),
+      close.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
       close.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       close.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
-      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
-      share.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      share.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      share.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -systemBarHorizontalInset),
+      share.topAnchor.constraint(equalTo: topBar.topAnchor),
+      share.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
       share.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       share.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
       centered,
-      titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      level,
+      titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor, constant: -titlePillVerticalPadding),
       titlePill.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: topBarItemGap),
       titlePill.trailingAnchor.constraint(lessThanOrEqualTo: share.leadingAnchor, constant: -topBarItemGap),
     ])
@@ -1465,7 +1466,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private func updateChromeLayout() {
     let compact = isCompactVertical
     titlePill.setCompact(compact)
-    topBarTopConstraint?.constant = compact ? topBarCompactTopInset : topBarTopInset
+    topBarTopConstraint?.constant = compact ? topBarCompactTopInset : systemBarTopInset
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
     bottomBarBottomConstraint?.constant = bottomInset
     topBar.isHidden = barsHidden
