@@ -484,7 +484,12 @@ it.layer(SUITE)("a started agent's pause at its usage limit handed to its starte
           );
 
         const linesSent = () =>
-          new Map(agentSessions.sent.map((sent) => [sent.message.lineId, sent.sessionId]));
+          new Map(
+            agentSessions.sent.map(({ message, sessionId: session }) => [
+              `${message.lineId}:${session}`,
+              session,
+            ]),
+          );
 
         const toldOfPause = (paused: Agent) =>
           Effect.gen(function* () {
