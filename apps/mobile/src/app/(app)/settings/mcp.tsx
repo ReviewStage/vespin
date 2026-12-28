@@ -27,13 +27,13 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { copyWords } from "../../../copy-words.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -82,7 +82,7 @@ function SetUpSteps() {
 }
 
 export default function McpScreen() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;
@@ -93,7 +93,7 @@ export default function McpScreen() {
 function McpPage({ accountId }: { readonly accountId: string }) {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const [asked, setAsked] = useState<McpClient | undefined>(undefined);
   const router = useRouter();
   const { revoked: revokedId } = useLocalSearchParams<{ revoked?: string }>();
@@ -101,10 +101,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
   useLiveFollow(accountId, () => acts[ACT_KIND.MCP_CLIENTS_FOLLOW]());
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(selectMcpClients(accountId), [accountId]),
-  });
+  const held = useAppState(useCallback(selectMcpClients(accountId), [accountId]));
 
   const clients = held?.rows?.clients;
   const live = clients === undefined ? [] : listedMcpClients(clients);

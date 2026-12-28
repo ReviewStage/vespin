@@ -68,12 +68,12 @@ import {
   type ShownFile,
   transcriptItems,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { appState, useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
@@ -124,7 +124,7 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
   const follow = useHostFollow();
   const listed = useAgentRow(agentId);
-  const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
+  const listStatus = useAppState(selectTasksListStatus);
   const own = listed === undefined && agentId !== "";
 
   useFocusEffect(
@@ -189,7 +189,7 @@ export function useAgentRepositories(
   checkout: string | null | undefined,
 ): readonly string[] {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const read = useQuery({
     queryKey: [AGENT_REPOSITORIES_QUERY, accountId ?? "", agentId],
@@ -221,7 +221,7 @@ export interface AgentInstructionsRead {
 
 export function useAgentInstructions(agentId: string): AgentInstructionsRead {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const read = useQuery({
     queryKey: [AGENT_INSTRUCTIONS_QUERY, accountId ?? "", agentId],
@@ -256,7 +256,7 @@ export function useKeepAgentChoice(agentId: string): () => void {
 
 export function useReadAgent(): (agentId: string) => Promise<ListedAgent | undefined> {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   return useCallback(
     (agentId: string) =>
@@ -281,7 +281,7 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
     [agentId],
   );
 
-  const messages = useQuery({ ...appStateQuery, select }).data?.rows?.messages;
+  const messages = useAppState(select)?.rows?.messages;
 
   return useMemo(() => {
     if (messages === undefined) return undefined;
@@ -405,13 +405,13 @@ export function useAgentTranscript(
 
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, callId)), [agentId, callId]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> | undefined {
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, undefined)), [agentId]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 const notHeld = (): undefined => undefined;
@@ -454,7 +454,7 @@ export function useOpenThreadSummary(
     [agentId, root],
   );
 
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const held = useAppState(select);
 
   return held?.kept === true ? undefined : held?.rows?.root?.thread;
 }
@@ -469,10 +469,8 @@ export function useAgentBodyHeldAtFirst(
   agentId: string,
   manager: boolean | undefined,
 ): AgentBodyAtFirst {
-  const queryClient = useQueryClient();
-
   const [body] = useState((): AgentBodyAtFirst => {
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
+    const state = appState.now();
 
     if (state === undefined)
       return { held: false, chatMessages: undefined, transcriptMessages: undefined };
@@ -500,7 +498,7 @@ export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat>
 
   const select = useMemo(() => selectHeldChat(agentId), [agentId]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 export function useManagerChatRetry(agentId: string): () => void {
@@ -535,7 +533,7 @@ export function useThreadRoot(agentId: string, message: string): string {
 
   const select = useMemo(() => selectThreadRoot(agentId, message), [agentId, message]);
 
-  return useQuery({ ...appStateQuery, select }).data ?? message;
+  return useAppState(select) ?? message;
 }
 
 export function useManagerChatThread(
@@ -559,7 +557,7 @@ export function useManagerChatThreadUnanswered(agentId: string, root: string): b
     return (state: AppStateSnapshot) => read(state)?.failed === true;
   }, [agentId, root]);
 
-  return useQuery({ ...appStateQuery, select }).data === true;
+  return useAppState(select) === true;
 }
 
 export function useManagerChatThreadRetry(agentId: string, root: string): () => void {

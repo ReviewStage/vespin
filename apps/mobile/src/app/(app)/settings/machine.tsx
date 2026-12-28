@@ -21,11 +21,11 @@ import {
   SettingsForm,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { MachinePermissionsSection } from "../../../machine-permissions-section.js";
 import { useWrite } from "../../../use-write.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
@@ -56,7 +56,7 @@ function removeQuestion(machine: YourMachine) {
 
 export default function MachineScreen() {
   const { machine: machineId = "" } = useLocalSearchParams<{ machine: string }>();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;

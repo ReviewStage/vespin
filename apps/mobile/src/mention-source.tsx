@@ -12,7 +12,7 @@ import {
   type WorkspaceMentionsRead,
   workspaceMentionsBuilder,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import {
   createContext,
   type ReactNode,
@@ -24,7 +24,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useWorkspaceAutomations } from "./automations/use-automations.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
@@ -51,7 +51,7 @@ const NO_AUTOMATIONS: WorkspaceMentionReads["automations"] = [];
 const NO_MACHINES: WorkspaceMentionReads["machines"] = [];
 
 function useMentionWorkspace(workspaceId: string | undefined) {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspaces = useAppState(selectWorkspaces);
 
   return {
     step: workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces),
@@ -102,12 +102,9 @@ function useWorkspaceMentionReads(
 
   const tasks = useWorkspaceTasks(workspaceId);
 
-  const held = useQuery({
-    ...appStateQuery,
-    select: workspaceId === undefined ? selectNoThreads : selectThreads,
-  }).data;
+  const held = useAppState(workspaceId === undefined ? selectNoThreads : selectThreads);
 
-  const told = useQuery({ ...appStateQuery, select: selectInboxHoldings }).data;
+  const told = useAppState(selectInboxHoldings);
 
   const keptRows = useInboxRows(
     workspaceId !== undefined && told?.stored === true ? INBOX_WHOLE : undefined,

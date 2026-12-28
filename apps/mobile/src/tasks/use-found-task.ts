@@ -11,8 +11,8 @@ import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
@@ -112,11 +112,13 @@ export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskN
   return number === undefined ? heldById : data;
 }
 
+const selectListStanding = (state: AppStateSnapshot) => taskListStanding(state.tasks);
+
 export function useFoundTask(named: string | undefined, workspace: string | undefined): FoundTask {
   const acts = useHostActs();
   const held = useHeldTasksNamed(named);
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const workspaces = useAppState(selectWorkspaces);
+  const accountId = useAppState(selectAccountId);
 
   const number =
     named === undefined ? undefined : taskNumberOf({ kind: LINK_DESTINATION.TASK, taskId: named });
@@ -158,10 +160,7 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
     ),
   );
 
-  const { data: list = HELD_STANDING.NEVER } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks),
-  });
+  const list = useAppState(selectListStanding) ?? HELD_STANDING.NEVER;
 
   if (named === undefined) return NOT_FOUND;
 

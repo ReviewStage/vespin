@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   mentionAt,
   SKILLS_UNANSWERED,
@@ -20,11 +19,12 @@ import {
 } from "@repo/features/slash-command";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { BUZZ, buzz } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useSettledFocus } from "./use-settled-focus.js";
 
 const QUERY_ROOT = "repository-skills";
@@ -104,10 +104,7 @@ export function useSkillOffer(
 ): SkillsState {
   const acts = useHostActs();
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   const mention = useMemo(() => mentionAt(words, words.length), [words]);
   const readsSkills = place !== undefined;

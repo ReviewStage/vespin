@@ -63,7 +63,7 @@ import {
   swipeCardDragEnabled,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -80,7 +80,7 @@ import {
   useState,
 } from "react";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useChatEarlier } from "../inbox/use-chat-earlier.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
@@ -552,7 +552,7 @@ function useCatchUpRun(startId: string | undefined, agentId: string | undefined)
     [needsYou.entries, agentId],
   );
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const now = useMinute();
 
   const whole = landed && read.retryThreads === undefined;

@@ -84,15 +84,15 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import type { SETTINGS_ROUTE } from "../settings-button.js";
 import type { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
@@ -178,15 +178,12 @@ interface AgentKeyRemoval {
 
 export function useAgentKeys(followed = true, workspace?: string | undefined): AgentKeysRead {
   const acts = useHostActs();
-  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
+  const accountId = signedInAccountId(useAppState(selectAccount));
   const chosen = useTasksWorkspace()?.id;
   const workspaceId = workspace ?? chosen;
   useLiveFollow(followed ? accountId : undefined, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
 
-  const held = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectProviderKeys(workspaceId), [workspaceId]),
-  }).data;
+  const held = useAppState(useMemo(() => selectProviderKeys(workspaceId), [workspaceId]));
 
   return {
     answer: held?.rows,

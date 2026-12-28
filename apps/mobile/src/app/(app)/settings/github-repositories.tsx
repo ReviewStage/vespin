@@ -12,7 +12,6 @@ import { ACT_UNREACHED_WORDS, SELECTION_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   CHOICE_MARK,
@@ -31,7 +30,7 @@ import {
   useAsyncAction,
   useColors,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
@@ -42,8 +41,8 @@ import {
   useHoldsGitHubToken,
   useTokenRepositories,
 } from "../../../github/github-repositories.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { DISCARD_CHANGES_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
 
@@ -60,7 +59,7 @@ const ACCESS_OPTIONS = [
 ] as const;
 
 export default function GitHubRepositoriesScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;

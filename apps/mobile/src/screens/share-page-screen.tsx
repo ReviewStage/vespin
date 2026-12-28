@@ -1,8 +1,8 @@
 import { selectInboxReader } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { launchShareTo } from "../host/launch-arguments.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
@@ -28,7 +28,7 @@ export function SharePageScreen() {
   const pictureOf = useMemberPictures();
   const destinations = useShareDestinations() ?? FIXTURE_DESTINATIONS;
   const chats = useShareChats(destinations);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const [words, setWords] = useState(FIXTURE_SHARED_WORDS);
   const [attached, setAttached] = useState(FIXTURE_SHARED_PICTURES);
 

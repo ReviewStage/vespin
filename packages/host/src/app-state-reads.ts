@@ -339,6 +339,13 @@ export interface SupportAccessStanding {
   readonly words: string | undefined;
 }
 
+export const selectSupportAccessInputs = (
+  state: AppStateSnapshot,
+): Pick<AppStateSnapshot, "access" | "account"> => ({
+  access: state.access,
+  account: state.account,
+});
+
 export function supportAccessStanding(
   state: Pick<AppStateSnapshot, "access" | "account">,
   now: number,
@@ -1190,17 +1197,16 @@ export function heldChatThreads(
   );
 }
 
-export function selectModels(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+export const selectModels = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
-  };
-}
+      return accountId === undefined || workspaceId === undefined
+        ? undefined
+        : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
+    },
+);
 
 export function selectProviderKeys(
   workspaceId: string | undefined,
@@ -1274,23 +1280,22 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
   return (state) => (state.tasks.taskAgentPins ?? []).some((pin) => pin.agentId === agentId);
 }
 
-export function selectAgentDefault(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => ModelChoice | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+export const selectAgentDefault = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): ModelChoice | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-    if (accountId === undefined || workspaceId === undefined) return undefined;
-    const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
+      if (accountId === undefined || workspaceId === undefined) return undefined;
+      const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
 
-    if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+      if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
-    return agentDefaultOf(
-      preferences?.rows?.agent,
-      state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
-    );
-  };
-}
+      return agentDefaultOf(
+        preferences?.rows?.agent,
+        state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
+      );
+    },
+);
 
 export function selectRepositoryList(
   scope: string,

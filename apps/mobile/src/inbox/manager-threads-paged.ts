@@ -7,9 +7,9 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import type { ManagerThreadsHeld } from "./use-manager-threads.js";
 
 export function threadRowsKey(accountId: string) {
@@ -35,7 +35,7 @@ export function useManagerThreadsPagedOver(
   acts: OlderThreadActs,
   held: ManagerThreadsHeld | undefined,
 ): ManagerThreadsPaged {
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
   const page = held?.page;
   const asked = useRef<ManagerThreadsPageView | undefined>(undefined);
   const [failedAt, setFailedAt] = useState<ManagerThreadsPageView | undefined>(undefined);

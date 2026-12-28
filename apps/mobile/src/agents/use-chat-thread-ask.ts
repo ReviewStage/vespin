@@ -4,9 +4,9 @@ import { INBOX_ASK, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskMessage, chatAskOf } from "@repo/features/manager-chat-ask";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
@@ -99,7 +99,7 @@ export interface ChatThreadAskRead {
 
 export function useChatThreadAsk(agentId: string, messages: readonly string[]): ChatThreadAskRead {
   const { rows, read } = useManagerAskRowsRead(agentId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   const messageId = useMemo(
     () =>

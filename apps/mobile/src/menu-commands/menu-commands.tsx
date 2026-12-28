@@ -27,12 +27,11 @@ import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { standingHolds } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { openURL } from "expo-linking";
 import {
   useGlobalSearchParams,
@@ -45,7 +44,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
@@ -140,7 +139,7 @@ function useSubject(signedIn: boolean): Subject {
       ? undefined
       : laterThreadSubject(thread.item, later.rows);
 
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const agent = useAgentRow(focus.kind === MENU_SUBJECT.AGENT ? focus.id : undefined);
 
   const agentPinned = useAgentPinned(agent?.id ?? "");
