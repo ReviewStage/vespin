@@ -77,13 +77,13 @@ import {
   type Href,
   type NativeStackNavigationProp,
   Stack,
-  useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
   useSegments,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   type ReactNode,

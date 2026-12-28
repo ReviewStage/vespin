@@ -40,7 +40,8 @@ import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { sendChatAgain } from "../agents/chat-sends.js";
 import {

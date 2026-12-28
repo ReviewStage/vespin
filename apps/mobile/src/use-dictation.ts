@@ -19,7 +19,7 @@ import {
   setIsAudioActiveAsync,
 } from "expo-audio";
 import { File } from "expo-file-system";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createDictationAudioCoordinator,

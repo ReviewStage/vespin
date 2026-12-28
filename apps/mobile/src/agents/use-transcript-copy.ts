@@ -8,7 +8,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz } from "@repo/ui-native";
 import { setStringAsync } from "expo-clipboard";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 

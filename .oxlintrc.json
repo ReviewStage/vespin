@@ -156,6 +156,11 @@
                 "name": "@expo/ui/swift-ui",
                 "importNames": ["RNHostView"],
                 "message": "Host React Native views in SwiftUI through `HostedViews` (`packages/ui-native/src/hosted-views.tsx`), whose presses a scroll around them cancels; a bare `RNHostView`'s fire as a swipe that began on them lifts."
+              },
+              {
+                "name": "expo-router",
+                "importNames": ["useFocusEffect"],
+                "message": "Import `useFocusEffect` from `expo-router/react-navigation`: `expo-router`'s own sets state once mounted, so each call renders its screen a second time before iOS can push it."
               }
             ],
             "patterns": [

@@ -149,7 +149,8 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal, Struct } from "effect";
-import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   type ComponentProps,
   memo,

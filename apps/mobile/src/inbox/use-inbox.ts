@@ -78,7 +78,7 @@ import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native"
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
