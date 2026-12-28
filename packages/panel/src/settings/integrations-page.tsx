@@ -6,7 +6,7 @@ import {
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
-import { integrationFound } from "@repo/features/integration-search";
+import { integrationFound, integrationLines } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_PROVIDER,
@@ -14,10 +14,12 @@ import {
   INTEGRATION_STATUS,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
-import { searchTokens } from "@repo/features/search-tokens";
+import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import { isRepositorySubPage, type SettingsSubPage } from "@repo/settings/settings-views";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -39,7 +41,6 @@ import {
   TextButton,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
@@ -50,7 +51,7 @@ import {
   useIntegrationStatuses,
 } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
-import { workspaceIntegrationsQuery } from "../live-reads.js";
+import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -58,7 +59,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { SlackLinkRow } from "./workspace-integrations.js";
+import { WorkspaceSlackRow } from "./workspace-integrations.js";
 import { useConnectedSlacks, YourSlackSection } from "./your-slack-section.js";
 
 export interface IntegrationsFilter {
@@ -100,6 +101,11 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
 ];
 
 const GITHUB = INTEGRATION_PROVIDER.GITHUB;
+
+const WORKSPACE_SLACK_LINES = [
+  SETTINGS_SECTIONS[SECTION.WORKSPACE_SLACK].head,
+  ...integrationLines(INTEGRATION_PROVIDER.SLACK),
+];
 
 function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Element {
   const field = useRef<HTMLInputElement | null>(null);
@@ -151,7 +157,7 @@ function IntegrationRows({
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const connectedSlacks = useConnectedSlacks();
-  const { data: integrations } = useQuery(workspaceIntegrationsQuery(workspace?.id));
+  const { held: workspaceIntegrations } = useLiveRead(workspaceIntegrationsQuery(workspace?.id));
 
   const { reads, retry } = useIntegrationToolReads(
     namedServers({
@@ -189,13 +195,15 @@ function IntegrationRows({
   const tokens = searchTokens(query);
   const found = foundProviderGroups(rows, query);
 
-  const slackFound = integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
-  const yourSlackShown = connectedSlacks.length > 0 && slackFound;
+  const yourSlackShown =
+    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
 
-  const workspaceSlack =
-    slackFound && integrations?.slack.configured ? integrations.slack : undefined;
+  const workspaceSlackShown =
+    (workspaceIntegrations.standing === HELD_STANDING.NEVER_FAILED ||
+      heldValue(workspaceIntegrations)?.slack.configured === true) &&
+    matchesTokens(WORKSPACE_SLACK_LINES, tokens);
 
-  const slackShown = yourSlackShown || workspaceSlack !== undefined;
+  const slackShown = yourSlackShown || workspaceSlackShown;
 
   return (
     <Stack gap={GAP.PAGE}>
@@ -213,12 +221,11 @@ function IntegrationRows({
         <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
       ) : null}
       {rows.length > 0 && found.length === 0 && !slackShown ? <NoMatchNote query={query} /> : null}
-      {workspace !== undefined && workspaceSlack !== undefined ? (
+      {workspace !== undefined && workspaceSlackShown ? (
         <SettingsSection {...settingsSectionHead(SECTION.WORKSPACE_SLACK)}>
-          <SlackLinkRow
+          <WorkspaceSlackRow
             key={workspace.id}
             workspace={workspace}
-            slack={workspaceSlack}
             onOpen={onOpenWorkspaceSlack}
           />
         </SettingsSection>

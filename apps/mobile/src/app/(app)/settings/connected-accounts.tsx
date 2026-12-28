@@ -1,6 +1,6 @@
 import { foundProviderGroups } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
-import { integrationFound } from "@repo/features/integration-search";
+import { integrationFound, integrationLines } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
@@ -9,7 +9,10 @@ import {
 } from "@repo/features/integration-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { loadingWords } from "@repo/features/words";
+import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
+import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldRead, heldValue } from "@repo/host/held-read";
 import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ConnectionRow,
@@ -29,6 +32,7 @@ import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
+import { useHostActs } from "../../../host/host-provider.js";
 import { CustomMcpSection } from "../../../integrations/custom-mcp-section.js";
 import { appWords } from "../../../integrations/integration-lines.js";
 import { useCustomMcpServers } from "../../../integrations/use-custom-mcp-servers.js";
@@ -38,6 +42,7 @@ import {
   useConnectedSlacks,
   YourSlackSection,
 } from "../../../integrations/your-slack-section.js";
+import { logRefused } from "../../../log-refused.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { ServicePageRow } from "../../../workspace-services.js";
 
@@ -47,15 +52,23 @@ const READING = loadingWords("the integrations");
 
 const INTEGRATIONS_SYMBOL = GLYPH.PLUG;
 
+const WORKSPACE_SLACK_LINES = [
+  SETTINGS_SECTIONS[SECTION.WORKSPACE_SLACK].head,
+  ...integrationLines(INTEGRATION_PROVIDER.SLACK),
+];
+
 export default function IntegrationsScreen() {
   const router = useRouter();
+  const acts = useHostActs();
   const { statuses, page, rows } = useIntegrations();
   const [query, setQuery] = useState("");
   const connectedSlacks = useConnectedSlacks();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const { data: held } = useQuery({ ...appStateQuery, select: selectWorkspaceIntegrations });
-  const slack = chosen === undefined ? undefined : held?.[chosen.id]?.rows?.slack;
+  const workspaceRead = heldRead(chosen === undefined ? undefined : held?.[chosen.id]);
+  const slack = heldValue(workspaceRead)?.slack;
+  const workspaceReadFailed = workspaceRead.standing === HELD_STANDING.NEVER_FAILED;
   const found = foundProviderGroups(rows, query);
   const servers = useCustomMcpServers();
   const tokens = searchTokens(query);
@@ -74,9 +87,13 @@ export default function IntegrationsScreen() {
       />
     );
 
-  const slackFound = integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
-  const yourSlackShown = connectedSlacks.length > 0 && slackFound;
-  const workspaceSlackShown = slack?.configured === true && slackFound;
+  const yourSlackShown =
+    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+
+  const workspaceSlackShown =
+    (workspaceReadFailed || slack?.configured === true) &&
+    matchesTokens(WORKSPACE_SLACK_LINES, tokens);
+
   const slackShown = yourSlackShown || workspaceSlackShown;
 
   const open = (provider: IntegrationProvider) =>
@@ -93,7 +110,17 @@ export default function IntegrationsScreen() {
 
   const slackSections = (
     <>
-      {chosen !== undefined && workspaceSlackShown ? (
+      {chosen !== undefined && workspaceSlackShown && workspaceReadFailed ? (
+        <ReadFailedSection
+          words={WORKSPACE_READ_FAILED.SLACK_BOT}
+          onRetry={() =>
+            void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId: chosen.id }).catch(
+              logRefused("Refetching workspace connections"),
+            )
+          }
+        />
+      ) : null}
+      {chosen !== undefined && workspaceSlackShown && slack !== undefined ? (
         <ListSection title={SETTINGS_SECTIONS[SECTION.WORKSPACE_SLACK].head}>
           <ServicePageRow
             key={chosen.id}

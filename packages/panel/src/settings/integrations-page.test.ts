@@ -8,6 +8,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
@@ -79,7 +80,7 @@ test("a member not offered the Slack integration still links their account to th
   act(() => root.unmount());
 });
 
-test("a workspace's connected Slack opens its setup from Integrations", async () => {
+test("a workspace's connected Slack, found by its heading, opens its setup from Integrations", async () => {
   const openWorkspaceSlack = vi.fn();
 
   handState(
@@ -110,6 +111,7 @@ test("a workspace's connected Slack opens its setup from Integrations", async ()
       withQueryClient(
         createElement(IntegrationsSection, {
           signedIn: true,
+          filter: { query: "workspace slack", onQueryChange: () => undefined },
           workspace: { id: WORKSPACE_ID, name: "Acme", role: WORKSPACE_ROLE.MEMBER, github: null },
           onOpenWorkspaceSlack: openWorkspaceSlack,
         }),
@@ -131,6 +133,31 @@ test("a workspace's connected Slack opens its setup from Integrations", async ()
   await act(async () => row?.click());
 
   expect(openWorkspaceSlack).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
+test("a failed read of the workspace's Slack says so on Integrations", async () => {
+  handState({}, { [LIVE_READ.WORKSPACE_INTEGRATIONS]: { [WORKSPACE_ID]: { failed: true } } });
+  holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(IntegrationsSection, {
+          signedIn: true,
+          workspace: { id: WORKSPACE_ID, name: "Acme", role: WORKSPACE_ROLE.MEMBER, github: null },
+        }),
+      ),
+    ),
+  );
+
+  await vi.waitFor(() => expect(container.textContent).toContain(WORKSPACE_READ_FAILED.SLACK_BOT));
   act(() => root.unmount());
 });
 

@@ -283,7 +283,7 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 }
 
-export function SlackLinkRow({
+function SlackLinkRow({
   workspace,
   slack,
   onOpen,
@@ -642,6 +642,28 @@ function IntegrationsRead({
   return children(integrations);
 }
 
+export function WorkspaceSlackRow({
+  workspace,
+  onOpen,
+}: {
+  workspace: Workspace;
+  onOpen: () => void;
+}): React.JSX.Element {
+  return (
+    <IntegrationsRead
+      workspace={workspace}
+      failedLine={WORKSPACE_READ_FAILED.SLACK_BOT}
+      failedSurface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
+    >
+      {({ slack }) =>
+        slack.configured ? (
+          <SlackLinkRow workspace={workspace} slack={slack} onOpen={onOpen} />
+        ) : null
+      }
+    </IntegrationsRead>
+  );
+}
+
 export function WorkspaceConnectionRows({
   workspace,
   onOpen,
@@ -652,21 +674,7 @@ export function WorkspaceConnectionRows({
   return (
     <>
       <GitHubLinkRow workspace={workspace} onOpen={() => onOpen(INTEGRATION_PROVIDER.GITHUB)} />
-      <IntegrationsRead
-        workspace={workspace}
-        failedLine={WORKSPACE_READ_FAILED.SLACK_BOT}
-        failedSurface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
-      >
-        {({ slack }) =>
-          slack.configured ? (
-            <SlackLinkRow
-              workspace={workspace}
-              slack={slack}
-              onOpen={() => onOpen(INTEGRATION_PROVIDER.SLACK)}
-            />
-          ) : null
-        }
-      </IntegrationsRead>
+      <WorkspaceSlackRow workspace={workspace} onOpen={() => onOpen(INTEGRATION_PROVIDER.SLACK)} />
       <IntegrationsRead
         workspace={workspace}
         failedLine={WORKSPACE_READ_FAILED.SENTRY}
