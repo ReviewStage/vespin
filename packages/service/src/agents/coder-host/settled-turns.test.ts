@@ -248,8 +248,8 @@ const COUNTED_FAILURES: readonly (readonly [
   ],
   [
     "a host that went away, without its name",
-    { failure: TURN_FAILURE.MODEL, failureDetail: hostAwayDetail("Fixture-MacBook.local") },
-    AGENT_FAILURE.OTHER,
+    { failure: TURN_FAILURE.MACHINE_AWAY, failureDetail: hostAwayDetail("Fixture-MacBook.local") },
+    AGENT_FAILURE.MACHINE_AWAY,
   ],
   [
     "a model failure nothing names, without its detail",

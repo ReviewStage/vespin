@@ -65,9 +65,8 @@ const accountTurnsSettled = /* @__PURE__ */ Effect.fn("web/accountTurnsSettled")
         writer,
         conversationId,
         now,
-        ACCOUNT_DELETED_DETAIL,
-        undefined,
         TURN_FAILURE.SESSION_ENDED,
+        ACCOUNT_DELETED_DETAIL,
       ),
     { discard: true },
   );
