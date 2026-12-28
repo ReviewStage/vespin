@@ -332,7 +332,7 @@ test("a draft asks nothing of the service, one per plan, until its first message
   assert.deepEqual(tab.control().agentIds, [], "once listed, only the list keeps it");
 });
 
-test("a plan's Start stands its agent's tab at once under the press's key, which gives way to the agent the list carries once made, or to nothing where it was refused, naming a file whose upload was not kept", async () => {
+test("a plan's Start chooses its agent's tab on the press, by the key the host draws the agent under, and leaves no tab where it was refused, naming a file whose upload was not kept", async () => {
   const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
   let land: (answer: WireBoundaryInput) => void = () => undefined;
   tab.answer(
@@ -348,14 +348,13 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
     void tab.control().start.onPress({ model: "openai/gpt-6.1-sol", effort: "xhigh" });
   });
   await settle();
-  assert.deepEqual(tab.control().start.pending, { key: "key-1", model: "openai/gpt-6.1-sol" });
+  await tab.stand({ listedAgents: [{ ...STARTED, id: "key-1", pending: true }] });
   assert.deepEqual(tab.control().agentIds, ["key-1"]);
   assert.deepEqual(tab.started, ["key-1"], "its tab is chosen on the press");
 
   await tab.stand({ listedAgents: [STARTED] });
   await act(async () => land({ agent: STARTED }));
   await settle();
-  assert.equal(tab.control().start.pending, undefined);
   assert.deepEqual(tab.control().agentIds, [AGENT]);
   assert.deepEqual(tab.started, ["key-1", AGENT]);
 
@@ -363,7 +362,6 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
   await act(async () => {
     refused = await tab.control().start.onPress();
   });
-  assert.equal(tab.control().start.pending, undefined);
   assert.deepEqual(tab.control().agentIds, [AGENT], "a refused Start leaves no tab");
   assert.equal(
     refused?.text,

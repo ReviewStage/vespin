@@ -2,7 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_SCOPE } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
+import { PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import {
   failureLine,
   removeSkillQuestion,
@@ -35,7 +35,6 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
 import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
-import { useWithPendingSkills } from "../../../pending-skills.js";
 import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -75,7 +74,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
 
   const held = useAppState(useCallback(heldSkills(workspaceId), [workspaceId]));
 
-  const skills = useWithPendingSkills(readerId, workspaceId, held?.skills?.rows);
+  const skills = held?.skills?.rows;
 
   if (asked !== undefined && skills !== undefined && !skills.some((each) => each.id === asked.id)) {
     setAsked(undefined);
@@ -87,7 +86,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
   );
 
   const rowOf = (row: SkillRow) =>
-    isPendingSkill(row.skill) ? (
+    row.skill.pending === true ? (
       <NoteRow
         key={row.skill.id}
         symbol={SKILLS_SYMBOL}

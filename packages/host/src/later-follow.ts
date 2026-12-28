@@ -6,6 +6,7 @@ import type {
   LaterRemovedView,
   LaterWrittenView,
 } from "@repo/features/later-view";
+import { LATER_BOUNDS, LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
@@ -20,8 +21,11 @@ import {
 import { Effect, Equal, Predicate, Schema, type Scope } from "effect";
 import { type AppLater, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
+import { INBOX_ITEM, INBOX_THREAD } from "./inbox-collections.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
+import { chatMessage, MESSAGE, type PooledMessage } from "./messages-pool.js";
+import { AGENT } from "./task-list-collections.js";
 
 const KEPT_ACCOUNTS = 1;
 
@@ -110,25 +114,110 @@ export function heldLater(
   });
 }
 
+export interface LaterSaved {
+  readonly put: LaterPutParams;
+  readonly drawn: LaterLiveRow | undefined;
+}
+
+export interface LaterDrawing {
+  readonly pool: EntityPool;
+  readonly createId: () => string;
+  readonly now: () => number;
+}
+
+function laterMessage(pool: EntityPool, subject: LaterSubject) {
+  if ("chatId" in subject) return chatMessage(pool, subject.agentId, subject.chatId);
+
+  return Effect.sync(() => {
+    const message = pool.row(MESSAGE, subject.messageId);
+
+    return message?.itemId === subject.itemId ? message : undefined;
+  });
+}
+
+function savedSubject(
+  pool: EntityPool,
+  subject: LaterSubject,
+  message: PooledMessage,
+): LaterLiveRow["subject"] {
+  const itemId = "itemId" in subject ? subject.itemId : message.itemId;
+
+  const item =
+    itemId === null ? undefined : (pool.row(INBOX_THREAD, itemId) ?? pool.row(INBOX_ITEM, itemId));
+
+  const agentId = message.agentId ?? item?.agentId ?? null;
+  const agentTitle = agentId === null ? null : (pool.row(AGENT, agentId)?.title ?? null);
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: message.id,
+    agentId,
+    chatId: message.chatId,
+    threadRoot: message.threadRoot,
+    itemId,
+    taskId: item?.taskId ?? null,
+    title: item?.title ?? agentTitle,
+    authorUserId: message.userId,
+    authorName: message.name ?? agentTitle,
+    preview: message.text.slice(0, LATER_BOUNDS.PREVIEW_CHARS),
+    sentAt: message.createdAt,
+  };
+}
+
+export function laterSaved(
+  { pool, createId, now }: LaterDrawing,
+  { subject, remindAt }: LaterPutParams,
+): Effect.Effect<LaterSaved> {
+  return Effect.map(laterMessage(pool, subject), (message) => {
+    const id = createId();
+
+    return {
+      put: { id, subject, remindAt },
+      drawn:
+        message === undefined
+          ? undefined
+          : {
+              id,
+              subject: savedSubject(pool, subject, message),
+              savedAt: now(),
+              remindAt,
+              completedAt: null,
+            },
+    };
+  });
+}
+
 export function laterPut(
   pool: EntityPool,
   send: LaterSend<LaterPutParams, LaterWrittenView>,
-): WriteDeclaration<LaterLiveRow, FieldChange<LaterLiveRow>, LaterPutParams, LaterWrittenView> {
+): WriteDeclaration<LaterLiveRow, FieldChange<LaterLiveRow>, LaterSaved, LaterWrittenView> {
   return {
     kind: LATER_ROW,
-    keys: () => [],
-    change: () => () => ({}),
-    send: (put, sent) =>
+    keys: ({ drawn }) => (drawn === undefined ? [] : [drawn.id]),
+    change: ({ drawn }) => (drawn === undefined ? () => ({}) : { made: drawn }),
+    send: ({ put, drawn }, sent) =>
       Effect.flatMap(
         send(put, sent.key),
         (
           answer,
         ): Effect.Effect<
           Written<FieldChange<LaterLiveRow>, LaterWrittenView> | Refused<LaterWrittenView>
-        > =>
-          "failure" in answer
-            ? Effect.succeed({ refused: answer })
-            : Effect.as(pool.write(LATER_LANDED, answer), { answer, txid: undefined }),
+        > => {
+          if ("failure" in answer) return Effect.succeed({ refused: answer });
+          const { item, txid } = answer;
+
+          if (item.id === drawn?.id) {
+            const landed = { made: item };
+
+            return Effect.succeed({ answer, txid, standsAs: landed, taken: landed });
+          }
+
+          return Effect.as(pool.write(LATER_LANDED, answer), {
+            answer,
+            txid: undefined,
+            settled: true as const,
+          });
+        },
       ),
   };
 }

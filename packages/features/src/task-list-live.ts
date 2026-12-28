@@ -399,7 +399,9 @@ export type TaskListLiveRows = typeof TASK_LIST_READ.rows.Type;
 
 type TaskLiveRow = typeof taskLiveRowSchema.Type;
 
-type AgentLiveRow = typeof agentLiveRowSchema.Type;
+export type AgentLiveRow = typeof agentLiveRowSchema.Type & {
+  readonly pending?: true;
+};
 
 export interface GracedAgent {
   readonly row: AgentLiveRow;
@@ -767,6 +769,7 @@ function agentSummaryOf(
     ...(continuedBy === undefined ? undefined : { continuedBy }),
     ...(started === undefined ? undefined : { runStartedAt: started }),
     ...(stoppable ? undefined : { stoppable: false }),
+    ...(row.pending === undefined ? undefined : { pending: row.pending }),
     ...(row.sandboxOpen === undefined ? undefined : { sandboxOpen: row.sandboxOpen }),
     ...sandboxOf(row),
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS

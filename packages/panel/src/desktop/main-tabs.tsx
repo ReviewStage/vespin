@@ -1,7 +1,6 @@
 import type { AgentFork } from "@repo/features/agent-fork-model";
 import {
   AGENT_BOUNDS,
-  AGENT_STATUS,
   type AgentStatus,
   type AgentSummary,
   type MessageAttachment,
@@ -243,26 +242,6 @@ function agentTabs(input: {
     return { tab, agentId, look: undefined, close: () => main.onClose(tab) };
   });
 
-  const pending = agents.start.pending;
-  const startingTab = pending === undefined ? undefined : agentTab(pending.key);
-
-  const starting =
-    startingTab === undefined || main.openAgents?.includes(startingTab.agent) !== true
-      ? []
-      : [
-          {
-            tab: startingTab,
-            look: look(startingTab, {
-              ...tabLook({
-                kind: TAB_KIND.AGENT,
-                name: undefined,
-                agent: { model: pending?.model ?? "", status: AGENT_STATUS.STARTING },
-              }),
-            }),
-            close: undefined,
-          },
-        ];
-
   const draft = agents.draft?.id;
 
   const draftHolds = agents.draft?.holdsWords === true;
@@ -285,7 +264,7 @@ function agentTabs(input: {
           },
         ];
 
-  return [...own, ...starting, ...drafts];
+  return [...own, ...drafts];
 }
 
 interface StripAgentTabProps {
@@ -838,13 +817,11 @@ export function MainTabContent({
     case STRIP_TAB_KIND.AGENT: {
       const agentId = tab.agent;
 
-      if (agents.start.pending?.key === agentId) {
-        return <AgentTabSkeleton key={agentId} />;
-      }
-
       const agent =
         agents.agents?.find((each) => each.id === agentId) ??
         agents.archived?.find((each) => each.id === agentId);
+
+      if (agent?.pending === true) return <AgentTabSkeleton key={agentId} />;
 
       return (
         <ForkProvider

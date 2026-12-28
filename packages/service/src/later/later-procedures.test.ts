@@ -20,7 +20,7 @@ import {
   laterRemovedSchema,
   laterWrittenSchema,
 } from "@repo/features/later-wire";
-import { HTTP_METHOD, type WireRecord } from "@repo/wire";
+import { HOSTED_API_ERROR, HTTP_METHOD, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -123,8 +123,12 @@ const asked = (userId: string, method: string, path: string, body?: WireRecord) 
 
 const itemPath = (id: string) => `${HOSTED_SERVICE_PATH.LATER}/${id}`;
 
-const put = (userId: string, subject: WireRecord, remindAt: number | null = null) =>
-  asked(userId, HTTP_METHOD.PUT, HOSTED_SERVICE_PATH.LATER, { subject, remindAt });
+const put = (userId: string, subject: WireRecord, remindAt: number | null = null, id?: string) =>
+  asked(userId, HTTP_METHOD.PUT, HOSTED_SERVICE_PATH.LATER, {
+    ...(id === undefined ? undefined : { id }),
+    subject,
+    remindAt,
+  });
 
 const written = (answered: { readonly status: number; readonly answer: unknown }) => {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.answer));
@@ -245,6 +249,31 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         assert.deepEqual(yield* liveLaterOf(owner), [onChat.id]);
         assert.deepEqual(yield* liveLaterOf(teammate), []);
         assert.deepEqual(yield* listedOf(owner), [onChat.id]);
+        assert.deepEqual(yield* listedOf(teammate), []);
+      }),
+  );
+
+  it.effect(
+    "take the id their client chose, keep a message's first id, and refuse an id another message or another member's row holds",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, item, chat } = yield* openSubjects;
+        const id = randomUUID();
+        const saved = written(yield* put(owner, item, null, id));
+        const again = written(yield* put(owner, item, null, id));
+        const resaved = written(yield* put(owner, item, null, randomUUID()));
+        const elsewhere = yield* put(owner, chat, null, id);
+        const theirs = yield* put(teammate, item, null, id);
+
+        assert.deepEqual([saved.id, again.id, resaved.id], [id, id, id]);
+        assert.deepEqual(
+          [elsewhere, theirs].map(({ status, answer }) => [status, answer]),
+          [elsewhere, theirs].map(() => [
+            HOSTED_HTTP_STATUS.CONFLICT,
+            { error: HOSTED_API_ERROR.ID_TAKEN },
+          ]),
+        );
+        assert.deepEqual(yield* listedOf(owner), [id]);
         assert.deepEqual(yield* listedOf(teammate), []);
       }),
   );

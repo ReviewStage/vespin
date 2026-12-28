@@ -5,15 +5,19 @@ import type {
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
+import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
+import { agentAtWork, turnStoppable } from "@repo/features/agent-status";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
   AGENT_CALL_FAILURE,
   type AgentAccountInboxAnswerView,
   type AgentAgentAnswer,
+  type AgentApprovalAnswerParams,
+  type AgentApprovalAnswerView,
   type AgentArchiveParams,
   type AgentChatSendParams,
   type AgentChooseParams,
@@ -35,11 +39,11 @@ import {
   type AgentMarkReadParams,
   type AgentPermissionModeParams,
   type AgentPinParams,
+  type AgentPullRequestWriteAnswerView,
   type AgentRemindThreadParams,
   type AgentRemindThreadView,
   type AgentRenameParams,
   type AgentServersParams,
-  type AgentStartParams,
   type AgentTranscriptKey,
   agentInboxAnswerParamsSchema,
   agentInboxCloseParamsSchema,
@@ -49,7 +53,6 @@ import {
   agentInboxRemindParamsSchema,
   agentPinParamsSchema,
   agentRenameParamsSchema,
-  agentStartParamsSchema,
   type ManagerChangeParams,
   type ManagerChatEditParams,
   type ManagerChatPinParams,
@@ -116,6 +119,7 @@ import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import {
+  isReactionRequest,
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
@@ -202,6 +206,7 @@ import {
   heldAgentFollowers,
 } from "./agent-followers-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
+import { agentStarted, managerCreated } from "./agent-start-writes.js";
 import {
   AGENT_TOOLS_KIND,
   type DefaultMachinePick,
@@ -345,6 +350,10 @@ import { followKeptTranscript } from "./transcript-kept-follow.js";
 import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
+
+function actionDone(answer: AgentPullRequestWriteAnswerView): boolean {
+  return "outcome" in answer && answer.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE;
+}
 
 const VIEWED_ACTIONS: ReadonlySet<string> = new Set([
   PULL_REQUEST_ACTION.MARK_FILE_VIEWED,
@@ -615,6 +624,16 @@ function repositoryPartsTold(
   };
 }
 
+function stopReaches({ turnStatus }: AgentRow): boolean {
+  return turnStatus !== null && turnStoppable({ status: turnStatus, cancelRequested: false });
+}
+
+function approvalSettled(answer: AgentApprovalAnswerView): boolean {
+  if (!("failure" in answer)) return true;
+
+  return answer.approvalStatus !== undefined && answer.approvalStatus !== APPROVAL_STATUS.PENDING;
+}
+
 const isCommitSha = Schema.is(commitShaSchema);
 
 function isKeptImage(src: string): boolean {
@@ -644,18 +663,24 @@ export function composeAgents(
 
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
-        asked(
-          dependencies.client.liveRead(
-            AGENT_TRANSCRIPT_READ,
-            {
-              id: key.agentId,
-              userId,
-              ...(cursor === undefined ? undefined : { cursor }),
-              ...(key.callId === undefined ? undefined : { call: key.callId }),
-            },
-            poll ? { after } : undefined,
-          ),
-        ),
+        Effect.gen(function* () {
+          if (dependencies.pool.row(AGENT, key.agentId)?.pending === true) {
+            return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+          }
+
+          return yield* asked(
+            dependencies.client.liveRead(
+              AGENT_TRANSCRIPT_READ,
+              {
+                id: key.agentId,
+                userId,
+                ...(cursor === undefined ? undefined : { cursor }),
+                ...(key.callId === undefined ? undefined : { call: key.callId }),
+              },
+              poll ? { after } : undefined,
+            ),
+          );
+        }),
       accountId: dependencies.accountId,
       refused: (key) => turns.forgetAgent(key.agentId),
       borrowed: turns.borrowed,
@@ -1620,6 +1645,10 @@ function composed(
     asked(client.chatEdit(agentId, messageId, request)),
   );
 
+  const cleared = queues.inTurn(({ agentId }: { readonly agentId: string }) =>
+    asked(client.clear(agentId)),
+  );
+
   const chatThreadDeleted = queues.inTurn(
     ({ agentId, messageId, clientKey }: ManagerChatThreadDeleteParams) =>
       asked(client.chatThreadDelete(agentId, messageId, { clientKey })),
@@ -1733,35 +1762,62 @@ function composed(
     ),
   };
 
-  const started: WriteDeclaration<
-    AgentRow,
-    FieldChange<AgentRow>,
-    AgentStartParams,
-    AgentAgentAnswer
-  > = {
-    kind: AGENT,
-    keys: () => [],
-    change: () => () => ({}),
-    send: ({ taskId, ...request }) =>
-      Effect.map(
-        asked(taskId === undefined ? client.startFrom(request) : client.start(taskId, request)),
-        (answered) => {
-          if ("agent" in answered) return { answer: answered, txid: answered.txid };
+  const { reader } = dependencies;
 
-          return writeUntakenOf(answered.cause) === WRITE_UNTAKEN.UNANSWERED
-            ? { refused: answered, unanswered: true as const }
-            : { refused: answered };
-        },
-      ),
-    queue: {
-      name: AGENT_QUEUED_WRITE.START,
-      input: agentStartParamsSchema,
-      queued: () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-      holds: () => true,
-    },
+  const starts = {
+    agentListed: dependencies.agentListed,
+    pool: dependencies.pool,
+    reader,
+    now: () => kernel.now(),
   };
 
-  const { reader } = dependencies;
+  const started = agentStarted(starts, AGENT_QUEUED_WRITE.START, ({ taskId, ...request }) =>
+    asked(taskId === undefined ? client.startFrom(request) : client.start(taskId, request)),
+  );
+
+  const managerMade = managerCreated(starts, (request) => asked(client.createManager(request)));
+
+  const stopping = agentWrite<{ readonly agentId: string }>(
+    ({ agentId }) => {
+      const turnId = dependencies.pool.row(AGENT, agentId)?.turnId ?? null;
+
+      return (row) =>
+        turnId !== null && row.turnId === turnId && stopReaches(row)
+          ? { cancelRequested: true }
+          : {};
+    },
+    ({ agentId }) => asked(client.stop(agentId)),
+  );
+
+  const stopped: typeof stopping = {
+    ...stopping,
+    send: (input, sent) =>
+      Effect.map(stopping.send(input, sent), (written) =>
+        "answer" in written && "agent" in written.answer && agentAtWork(written.answer.agent.status)
+          ? { ...written, settled: true as const }
+          : written,
+      ),
+  };
+
+  const approvalAnswered: WriteDeclaration<
+    AgentRow,
+    FieldChange<AgentRow>,
+    AgentApprovalAnswerParams,
+    AgentApprovalAnswerView
+  > = {
+    kind: AGENT,
+    keys: ({ agentId }) => [agentId],
+    change:
+      ({ approvalId }) =>
+      (row) =>
+        row.pendingApprovals?.some(({ id }) => id === approvalId) === true
+          ? { pendingApprovals: row.pendingApprovals.filter(({ id }) => id !== approvalId) }
+          : {},
+    send: ({ agentId, approvalId, ...request }) =>
+      Effect.map(asked(client.answerApproval(agentId, approvalId, request)), (answer) =>
+        approvalSettled(answer) ? { answer, txid: undefined } : { refused: answer },
+      ),
+  };
 
   const writtenOf = (
     answer:
@@ -2053,6 +2109,7 @@ function composed(
     edit: declaredWrite(dependencies.pool, chatEdited),
     react: declaredWrite(dependencies.pool, chatReacted),
     pin: declaredWrite(dependencies.pool, chatPinned),
+    deleteThread: declaredWrite(dependencies.pool, chatThreadDeleted),
     messageOnce: (params) => (keptLean() ? leanWrites : wholeWrites).messageOnce(params),
     messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
     sender: dependencies.reader,
@@ -2072,14 +2129,36 @@ function composed(
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
     PULL_REQUESTS_EDIT_HISTORY: (key) => asked(pullRequests.editHistory(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
-    PULL_REQUESTS_ACTION: ({ request, ...key }) =>
-      Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
-        VIEWED_ACTIONS.has(request.action) &&
-        "outcome" in answer &&
-        answer.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE
+    PULL_REQUESTS_ACTION: ({ request, ...key }) => {
+      if (isReactionRequest(request)) {
+        const { subject, content } = request;
+        const mine = request.action === PULL_REQUEST_ACTION.ADD_REACTION;
+
+        return repositoryParts.reacted(
+          key,
+          { subject, content, mine },
+          {
+            send: (reacting) =>
+              asked(
+                pullRequests.action(key, {
+                  action: reacting.mine
+                    ? PULL_REQUEST_ACTION.ADD_REACTION
+                    : PULL_REQUEST_ACTION.REMOVE_REACTION,
+                  subject,
+                  content,
+                }),
+              ),
+            took: actionDone,
+          },
+        );
+      }
+
+      return Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
+        VIEWED_ACTIONS.has(request.action) && actionDone(answer)
           ? repositoryParts.viewedWritten(key)
           : Effect.void,
-      ),
+      );
+    },
     PULL_REQUESTS_GITHUB_IMAGE: ({ workspaceId, repository, src }) => {
       const call = pullRequests.githubImage({ workspaceId, repository }, src);
 
@@ -2111,15 +2190,13 @@ function composed(
       ),
     AGENTS_LIST: ({ taskId, includeArchived }) => asked(client.list(taskId, includeArchived)),
     AGENTS_WORKSPACE_LIST: (listed) => asked(client.listWorkspace(listed)),
-    AGENTS_START: (start) =>
-      Effect.gen(function* () {
-        const answer = yield* dependencies.pool.write(started, start);
-
-        if ("txid" in answer) yield* dependencies.listed(answer.txid);
-
-        return answer;
-      }),
-    AGENTS_CREATE_MANAGER: (request) => asked(client.createManager(request)),
+    AGENTS_START: declaredWrite(dependencies.pool, started, {
+      answered: (answer) =>
+        "txid" in answer
+          ? Effect.as(dependencies.listed(answer.txid), answer)
+          : Effect.succeed(answer),
+    }),
+    AGENTS_CREATE_MANAGER: declaredWrite(dependencies.pool, managerMade),
     AGENTS_MESSAGES: ({ agentId, after, callId }) =>
       Effect.map(asked(client.messagesNow(agentId, after, callId)), windowsPage),
     AGENTS_TRANSCRIPT_OLDER: ({ agentId, callId, before }) =>
@@ -2154,7 +2231,7 @@ function composed(
     AGENTS_CHAT_REACT: messageWritten.reacted,
     AGENTS_CHAT_PIN: messageWritten.pinned,
     AGENTS_CHAT_EDIT: messageWritten.edited,
-    AGENTS_CHAT_THREAD_DELETE: declaredWrite(dependencies.pool, chatThreadDeleted),
+    AGENTS_CHAT_THREAD_DELETE: messageWritten.threadDeleted,
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
@@ -2195,8 +2272,7 @@ function composed(
       ({ agentId, userId }) => ({ agentId, userId, to: { gone: true } }),
       ({ agentId, userId }) => asked(client.changeFollower(agentId, userId, false)),
     ),
-    AGENTS_ANSWER_APPROVAL: ({ agentId, approvalId, ...request }) =>
-      asked(client.answerApproval(agentId, approvalId, request)),
+    AGENTS_ANSWER_APPROVAL: declaredWrite(dependencies.pool, approvalAnswered),
     AGENTS_QUEUE: declaredWrite(dependencies.pool, queued, {
       read: (read) =>
         Effect.map(Clock.currentTimeMillis, (sentAt) =>
@@ -2211,9 +2287,9 @@ function composed(
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: threadWritten.reminded,
-    AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
+    AGENTS_STOP: declaredWrite(dependencies.pool, stopped),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
-    AGENTS_CLEAR: ({ agentId }) => asked(client.clear(agentId)),
+    AGENTS_CLEAR: declaredWrite(dependencies.pool, cleared),
     AGENTS_RESET_SANDBOX: ({ agentId }) => asked(client.resetSandbox(agentId)),
     AGENTS_BOOT: ({ agentId }) => asked(client.boot(agentId)),
     AGENTS_WARM: ({ agentId, chat, holder }) =>
