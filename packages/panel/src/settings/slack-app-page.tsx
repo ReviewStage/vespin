@@ -88,7 +88,7 @@ const MANAGERS_HEADING = "Managers";
 
 const BOT_NAME = `${PRODUCT_NAME} Slack bot`;
 
-const BOT_USE = `Mention or DM @${PRODUCT_NAME} in Slack to start an agent.`;
+const BOT_USE = `Mention or DM @${PRODUCT_NAME} in Slack`;
 
 const BOT_FIRST = `Connect the ${BOT_NAME} first`;
 
