@@ -1274,9 +1274,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const olderAnswered = (page: Effect.Effect<OlderPage>) =>
       Effect.flatMap(page, (answered) =>
-        answered === OLDER_PAGE.FAILED
-          ? Effect.fail(new ActRefused({}))
-          : Effect.succeed({ more: answered === OLDER_PAGE.MORE }),
+        answered === OLDER_PAGE.MORE || answered === OLDER_PAGE.DONE
+          ? Effect.succeed({ more: answered === OLDER_PAGE.MORE })
+          : Effect.fail(new ActRefused({ cause: answered.unread })),
       );
 
     const olderOf = (key: PoolRowsOlder): Effect.Effect<OlderPage> => {

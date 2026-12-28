@@ -14,6 +14,7 @@ import { threadMissesReplies } from "@repo/host/thread-view";
 import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readFailedWith } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { usePoolRowsRead, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
@@ -27,6 +28,7 @@ export interface ThreadOlder<Ask extends OlderAsk> {
   readonly mutate: (asked: Ask) => void;
   readonly isPending: boolean;
   readonly isError: boolean;
+  readonly failedWith: unknown;
   readonly variables: Ask | undefined;
   readonly data: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
 }
@@ -56,6 +58,7 @@ export function useMessagesFromDevice(): boolean {
 interface RowsOlderRead {
   readonly isPending: boolean;
   readonly isError: boolean;
+  readonly error: unknown;
   readonly variables: unknown;
   readonly data: { readonly more: boolean } | undefined;
 }
@@ -102,6 +105,7 @@ function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
       mutate,
       isPending: olderRead.isPending,
       isError: olderRead.isError,
+      failedWith: readFailedWith(olderRead),
       variables: olderRead.variables === undefined ? undefined : asked,
       data: landed === undefined ? undefined : { landed },
     },

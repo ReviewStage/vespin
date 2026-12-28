@@ -13,17 +13,20 @@ import {
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import {
+  brokenBy,
   firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveFailure,
+  liveFailureFacts,
+  ROW_UNDECODED,
   restarting,
   type SealedRead,
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
 import type { LaidMessages } from "./messages-pool.js";
-import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
+import { OLDER_PAGE, type OlderPage, PAGE_UNKEPT } from "./pool-rows.js";
 import { preloadedRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { type DrawnThread, type ThreadsAnswered, threadsDrawn } from "./threads-drawn.js";
@@ -449,7 +452,7 @@ export function managerThreadsPool(
             const held = yield* standing;
             const decoded = decodedPage(answer);
 
-            if (Option.isNone(decoded)) return OLDER_PAGE.FAILED;
+            if (Option.isNone(decoded)) return { unread: brokenBy(ROW_UNDECODED) };
 
             if (generation !== asked.generation || held.marks.floor !== asked.before)
               return OLDER_PAGE.MORE;
@@ -463,7 +466,7 @@ export function managerThreadsPool(
             return landing.marks.done === true ? OLDER_PAGE.DONE : OLDER_PAGE.MORE;
           }),
         ),
-        OLDER_PAGE.FAILED,
+        PAGE_UNKEPT,
       );
 
     const older: ManagerThreadsPool["older"] = Effect.gen(function* () {
@@ -472,7 +475,7 @@ export function managerThreadsPool(
       if (unread.marks.cursor === undefined && unread.marks.done !== true) {
         const whole = yield* Deferred.await(firstWhole);
 
-        if (!whole) return OLDER_PAGE.FAILED;
+        if (!whole) return { unread: brokenBy(LIVE_GONE) };
       }
 
       const held = yield* standing;
@@ -488,7 +491,7 @@ export function managerThreadsPool(
         before: String(before),
       });
 
-      if ("failure" in answer) return OLDER_PAGE.FAILED;
+      if ("failure" in answer) return { unread: liveFailureFacts(answer) };
       const page = yield* pageLanded(asked, answer);
 
       yield* capped;

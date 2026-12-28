@@ -885,6 +885,8 @@ function ThreadGap({
       onRead={() => older.mutate(ask)}
       reading={standing === OLDER_READ.READING}
       failed={standing === OLDER_READ.FAILED}
+      failedWith={older.failedWith}
+      agentId={ask.agentId}
     />
   );
 }
@@ -1912,7 +1914,9 @@ function ManagerChatTabBody({
         place={place}
         overEnd={appsRoom}
       >
-        {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
+        {olderFailed && onOlder !== undefined ? (
+          <OlderReadFailed failedWith={older.failedWith} agentId={agent.id} onRetry={onOlder} />
+        ) : null}
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
             keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}

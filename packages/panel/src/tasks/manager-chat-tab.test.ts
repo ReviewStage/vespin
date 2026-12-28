@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { ORPCError } from "@orpc/client";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
@@ -19,6 +20,7 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -44,11 +46,13 @@ import {
   CHAT_THREAD_WORDS,
 } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { FAILURE_SURFACE, sendShownFailure } from "@repo/features/shown-failure";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppHostRead } from "@repo/host/app-state";
+import { ACT_ERROR } from "@repo/host/contract";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { TRACE_TRIGGER } from "@repo/ui";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
@@ -57,6 +61,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
+import { installShownFailureReporter } from "../failure-report.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
@@ -527,6 +532,61 @@ test("a device's thread whose older replies could not be read says so, and its r
   await settle();
 
   expect(pooled).toHaveBeenCalledTimes(2);
+});
+
+test("a device's thread whose older replies met no network is logged with that cause, never sent as an issue", async () => {
+  const { container } = await threadOnDevice([LONG_THREAD_ROOT], LONG_THREAD);
+
+  const offline = {
+    _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+    fault: "network",
+  } satisfies FailureFacts;
+
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.POOL_THREAD_OLDER]: () =>
+      Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { data: offline })),
+  });
+
+  const issues: unknown[] = [];
+  const logged: unknown[] = [];
+
+  const uninstall = installShownFailureReporter(
+    (report) =>
+      sendShownFailure(
+        {
+          captureException: (error) => {
+            issues.push(error);
+
+            return "";
+          },
+          logger: {
+            warn: (_message, attributes) => logged.push(attributes),
+            error: (_message, attributes) => logged.push(attributes),
+          },
+          getActiveSpan: () => undefined,
+          getCurrentScope: () => ({
+            getPropagationContext: () => ({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+          }),
+        },
+        report,
+      ),
+    testQueryClientNow(),
+  );
+
+  try {
+    await reachEarlier(container);
+  } finally {
+    uninstall();
+  }
+
+  expect(logged).toEqual([
+    expect.objectContaining({
+      "failure.surface": FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ,
+      "failure.code": "network",
+      "agent.id": MANAGER,
+    }),
+  ]);
+  expect(issues).toEqual([]);
 });
 
 test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
