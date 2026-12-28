@@ -602,6 +602,9 @@ const openPrivateManagerApp = Effect.gen(function* () {
   return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };
 });
 
+const CONNECT_SLACK =
+  "I couldn't find you in a Vespin workspace connected to this Slack. Connect your Slack account in Vespin's Settings › Integrations, then write to me again.";
+
 const openEveryoneManagerApp = Effect.gen(function* () {
   const opened = yield* openManagerApp;
   yield* connectAgentApiKeys(opened.owner);
@@ -1002,19 +1005,28 @@ it.layer(SUITE)("our Slack route", (it) => {
       whose: "a private Manager",
       opens: openPrivateManagerApp,
       openTo: [],
-      strangers: ["U0CHARLES", OUTSIDE_SLACK_USER.ID],
+      strangers: [
+        {
+          id: "U0CHARLES",
+          told: "Chief of Staff isn't shared with you. Ask Dean Owner to share it in Vespin.",
+        },
+        { id: OUTSIDE_SLACK_USER.ID, told: CONNECT_SLACK },
+      ],
     },
     {
       whose: "a Chief of Staff",
       opens: openChiefOfStaffApp,
       openTo: [],
-      strangers: ["U0CHARLES", OUTSIDE_SLACK_USER.ID],
+      strangers: [
+        { id: "U0CHARLES", told: "Dean's Chief of Staff isn't shared with you." },
+        { id: OUTSIDE_SLACK_USER.ID, told: CONNECT_SLACK },
+      ],
     },
     {
       whose: "an Everyone Manager",
       opens: openEveryoneManagerApp,
       openTo: ["U0CHARLES"],
-      strangers: [OUTSIDE_SLACK_USER.ID],
+      strangers: [{ id: OUTSIDE_SLACK_USER.ID, told: CONNECT_SLACK }],
     },
   ])(
     "$whose's own app hears DMs, mentions, thread replies, reactions, edits, and presses only from members who can open it, and answers anyone else only in a DM",
@@ -1031,6 +1043,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* (yield* Database)
           .insert(user)
           .values({ id: colleague, name: "Charles", email: `${colleague}@app.test` });
+        yield* (yield* Database).update(user).set({ name: "Dean Owner" }).where(eq(user.id, owner));
         yield* joinWorkspace(organizationId, colleague);
         yield* recordSlackMemberLookup(organizationId, colleague, "U0CHARLES");
 
@@ -1127,7 +1140,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const before = yield* conversationWords(conversationId);
         const saidBefore = calls.length;
 
-        for (const [at, stranger] of strangers.entries()) {
+        for (const [at, stranger] of strangers.map(({ id }) => id).entries()) {
           yield* dm(stranger, "stranger dm", `170000004${at + 1}.000100`);
           yield* tag(stranger, "stranger tag", `170000004${at + 1}.000200`);
           yield* reply(stranger, "stranger reply", `170000004${at + 1}.000300`);
@@ -1147,13 +1160,7 @@ it.layer(SUITE)("our Slack route", (it) => {
                 ? [[method, args.channel, args.text]]
                 : [],
             ),
-        ).toEqual(
-          strangers.map(() => [
-            "chat.postMessage",
-            "D0001",
-            expect.stringContaining("Connect your Slack account"),
-          ]),
-        );
+        ).toEqual(strangers.map(({ told }) => ["chat.postMessage", "D0001", told]));
 
         for (const colleagueId of openTo) {
           yield* dm(colleagueId, "colleague dm", "1700000044.000100");

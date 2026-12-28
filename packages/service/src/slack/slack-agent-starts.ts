@@ -8,11 +8,13 @@ import {
   slackMessagePostedAs,
   slackTeamWorkspaces,
 } from "@repo/database/models/slack-installation-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { type SettledAgentTurn, turnOpeningLine } from "@repo/database/models/writer";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { causeKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, MESSAGE_CHANNEL, TURN_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -32,6 +34,7 @@ import { earlierInThread, sendToAgent, startFromSlack } from "./slack-agent-send
 import { SlackBot, type SlackMessageContent } from "./slack-bot.js";
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
+import { slackManagerTitle } from "./slack-manager-app-manifest.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { agentHears, memberIn } from "./slack-member.js";
 import { plainReply, told } from "./slack-thread-replies.js";
@@ -128,6 +131,16 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   yield* told(answering, addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
 });
 
+function notSharedWords(manager: Agent, ownerName = ""): string {
+  const owner = ownerName.trim();
+  const title = slackManagerTitle(manager, [{ userId: manager.userId, name: owner }]);
+  const refused = `${title} isn't shared with you.`;
+
+  return isChiefOfStaff(manager) || owner === ""
+    ? refused
+    : `${refused} Ask ${owner} to share it in ${PRODUCT_NAME}.`;
+}
+
 const refuseManagerDirect = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   managerId: string,
@@ -138,7 +151,15 @@ const refuseManagerDirect = Effect.fnUntraced(function* (
   const bot = yield* (yield* SlackBot).forAgent(manager.value);
 
   if (!bot.connected) return;
-  yield* told(bot, addressed.channel, threadOf(addressed), plainReply(SLACK_REPLY.NO_MEMBER));
+  const { organizationId } = manager.value;
+  const email = bot.userEmail(addressed.slackUserId);
+  const member = yield* memberIn(bot, email, organizationId, addressed);
+
+  const words = Option.isNone(member)
+    ? SLACK_REPLY.NO_MEMBER
+    : notSharedWords(manager.value, yield* readAccountName(manager.value.userId));
+
+  yield* told(bot, addressed.channel, threadOf(addressed), plainReply(words));
 });
 
 const actOnManagerAddressed = Effect.fnUntraced(function* (
