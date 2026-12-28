@@ -33,6 +33,7 @@ export function SettingsPageAction({ children }: { children: ReactNode }): React
 
 export function SettingsPageColumn({
   title,
+  mark,
   titleReplayMasked,
   titleId,
   description,
@@ -46,6 +47,7 @@ export function SettingsPageColumn({
   children,
 }: {
   title: ReactNode;
+  mark?: ReactNode;
   titleReplayMasked?: boolean | undefined;
   titleId?: string | undefined;
   description?: ReactNode;
@@ -102,6 +104,7 @@ export function SettingsPageColumn({
             }
           >
             <PageHeader
+              mark={mark}
               title={<ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>}
               titleId={titleId}
               description={description}
@@ -136,6 +139,7 @@ export type SettingsPageLook = (typeof SETTINGS_PAGE_LOOK)[keyof typeof SETTINGS
 
 export function SettingsPage({
   title,
+  mark,
   titleReplayMasked,
   description,
   actions,
@@ -146,6 +150,7 @@ export function SettingsPage({
   children,
 }: {
   title: ReactNode;
+  mark?: ReactNode;
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   actions?: ReactNode;
@@ -178,6 +183,7 @@ export function SettingsPage({
           : { pickUp: { name: named.name, shown: named.away } })}
       />
       <SettingsPageColumn
+        mark={mark}
         title={title}
         titleReplayMasked={titleReplayMasked}
         description={description}

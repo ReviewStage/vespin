@@ -6,6 +6,13 @@
     gap: var(--ui-control-gap);
   }
 
+  .ui-page-header-mark {
+    display: flex;
+    flex: none;
+    align-self: center;
+    margin-inline-end: var(--ui-space-4);
+  }
+
   .ui-page-header-heading {
     display: flex;
     flex: 1 1 calc(var(--ui-control-height) * 5);

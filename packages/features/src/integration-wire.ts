@@ -60,30 +60,31 @@ export const INTEGRATION_NAME = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Y Combinator",
 } as const satisfies Record<IntegrationProvider, string>;
 
-const PURPOSE_OF = {
-  [INTEGRATION_PROVIDER.EXECUTOR]: "The apps, APIs, and skills you set up in Executor",
-  [INTEGRATION_PROVIDER.GMAIL]: "Read mail and write drafts",
-  [INTEGRATION_PROVIDER.GOOGLE_CALENDAR]: "Events, invitations, and free time",
-  [INTEGRATION_PROVIDER.GOOGLE_DRIVE]: "Docs, sheets, and files",
-  [INTEGRATION_PROVIDER.GRANOLA]: "Meeting notes and transcripts",
-  [INTEGRATION_PROVIDER.LINEAR]: "Issues, projects, and cycles",
-  [INTEGRATION_PROVIDER.MERCURY]: "Accounts, transactions, and payments",
-  [INTEGRATION_PROVIDER.NEON]: "Postgres projects, branches, and SQL",
-  [INTEGRATION_PROVIDER.NOTION]: "Pages, databases, and comments",
-  [INTEGRATION_PROVIDER.POSTHOG]: "Analytics, feature flags, and experiments",
-  [INTEGRATION_PROVIDER.RESEND]: "Send email and read delivery logs",
-  [INTEGRATION_PROVIDER.SENTRY]: "Errors, traces, and releases",
-  [INTEGRATION_PROVIDER.SLACK]: "Messages, channels, and threads",
-  [INTEGRATION_PROVIDER.STRIPE]: "Payments, customers, and subscriptions",
-  [INTEGRATION_PROVIDER.SUPABASE]: "Postgres, auth, storage, and edge functions",
-  [INTEGRATION_PROVIDER.VERCEL]: "Deployments, logs, and domains",
-  [INTEGRATION_PROVIDER.YCOMBINATOR]: "Bookface companies, founders, and investors",
-} as const satisfies Record<
-  Exclude<IntegrationProvider, typeof INTEGRATION_PROVIDER.GITHUB>,
-  string
->;
-
-export const INTEGRATION_PURPOSE: Partial<Record<IntegrationProvider, string>> = PURPOSE_OF;
+export const INTEGRATION_PURPOSE = {
+  [INTEGRATION_PROVIDER.EXECUTOR]:
+    "Agents can use the apps, APIs, and skills you set up in Executor.",
+  [INTEGRATION_PROVIDER.GITHUB]: "Agents can work with repositories, issues, and pull requests.",
+  [INTEGRATION_PROVIDER.GMAIL]: "Agents can read your mail and write drafts.",
+  [INTEGRATION_PROVIDER.GOOGLE_CALENDAR]:
+    "Agents can read and change events, and answer invitations.",
+  [INTEGRATION_PROVIDER.GOOGLE_DRIVE]: "Agents can search, read, and create files and folders.",
+  [INTEGRATION_PROVIDER.GRANOLA]: "Agents can read your meeting notes and transcripts.",
+  [INTEGRATION_PROVIDER.LINEAR]: "Agents can read and update issues, projects, and cycles.",
+  [INTEGRATION_PROVIDER.MERCURY]:
+    "Agents can read accounts and transactions, and request payments.",
+  [INTEGRATION_PROVIDER.NEON]: "Agents can manage Postgres projects and branches, and run SQL.",
+  [INTEGRATION_PROVIDER.NOTION]: "Agents can read and update pages, databases, and comments.",
+  [INTEGRATION_PROVIDER.POSTHOG]: "Agents can query analytics, and change flags and experiments.",
+  [INTEGRATION_PROVIDER.RESEND]: "Agents can send email and read delivery logs.",
+  [INTEGRATION_PROVIDER.SENTRY]: "Agents can read errors and traces, and update issues.",
+  [INTEGRATION_PROVIDER.SLACK]: "Agents can search, read, and send messages.",
+  [INTEGRATION_PROVIDER.STRIPE]:
+    "Agents can read and change payments, customers, and subscriptions.",
+  [INTEGRATION_PROVIDER.SUPABASE]: "Agents can run SQL, read logs, and deploy edge functions.",
+  [INTEGRATION_PROVIDER.VERCEL]: "Agents can read deployments and logs, and manage domains.",
+  [INTEGRATION_PROVIDER.YCOMBINATOR]:
+    "Agents can search Bookface companies, founders, and investors.",
+} as const satisfies Record<IntegrationProvider, string>;
 
 export const INTEGRATION_GRANT = {
   CONNECT: "connect",

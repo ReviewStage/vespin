@@ -9,6 +9,7 @@ import {
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SettingsPageColumn } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,6 +17,7 @@ import { expect, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, holdIntegrations } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
+import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { IntegrationsSection } from "./integrations-page.js";
 
 const WORKSPACE_ID = "workspace-acme";
@@ -110,5 +112,91 @@ test("an account's name beside its sign-in status stays out of session replay", 
 
   expect(container.textContent).toContain("Notion");
   expect(container.textContent).not.toContain("Personal");
+  act(() => root.unmount());
+});
+
+function named(container: HTMLElement, words: string): HTMLElement | undefined {
+  return [...container.querySelectorAll<HTMLElement>("button")].find(
+    (button) => button.textContent === words,
+  );
+}
+
+test("the list offers no Connect, and an app's page connects it from the header", async () => {
+  const provider = INTEGRATION_PROVIDER.NOTION;
+  const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
+  handState({});
+  holdIntegrations(() => ({
+    rows: {
+      integrations: {
+        ...offeredWithoutSlack(),
+        [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.EXPIRED,
+      },
+    },
+  }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+    [ACT_KIND.INTEGRATIONS_CONNECT]: connect,
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  act(() => root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true }))));
+
+  await vi.waitFor(() => expect(named(container, "Reconnect")).toBeDefined());
+  expect(container.textContent).toContain("Notion");
+  expect(named(container, "Connect")).toBeUndefined();
+
+  const page = createElement(IntegrationProviderPage, { provider });
+  act(() =>
+    root.render(
+      withQueryClient(createElement(SettingsPageColumn, { title: "Notion", children: page })),
+    ),
+  );
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No account connected"));
+  const button = named(container, "Connect");
+  expect(button?.closest("header")).not.toBeNull();
+  await act(async () => button?.click());
+
+  expect(connect).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
+test("a connected app's page adds an account from the header and disconnects from the row's menu", async () => {
+  const provider = INTEGRATION_PROVIDER.NOTION;
+  handState({});
+  holdIntegrations(() => ({
+    rows: {
+      integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.CONNECTED },
+      accounts: [
+        { provider, connection: provider, label: "Relay", status: INTEGRATION_STATUS.CONNECTED },
+      ],
+      addable: [provider],
+    },
+  }));
+  fakeActPort(fakeActPortCalls());
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const page = createElement(IntegrationProviderPage, { provider });
+  act(() =>
+    root.render(
+      withQueryClient(createElement(SettingsPageColumn, { title: "Notion", children: page })),
+    ),
+  );
+
+  await vi.waitFor(() => expect(named(container, "Add account")?.closest("header")).toBeTruthy());
+  expect(container.textContent).toContain("Relay");
+  expect(named(container, "Disconnect")).toBeUndefined();
+
+  const more = container.querySelector<HTMLElement>('button[aria-haspopup="menu"]');
+  await act(async () => more?.click());
+
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+    ).toContain("Disconnect"),
+  );
   act(() => root.unmount());
 });
