@@ -23,12 +23,13 @@ import {
   REACTION,
 } from "@repo/features/pull-request-write-wire";
 import { taskSummaryOf } from "@repo/features/task-list-live";
-import { entityPool } from "@repo/sync";
+import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
 import { Deferred, Effect, Fiber, Queue } from "effect";
 import { vi } from "vitest";
 import { AGENT, taskListCollections } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import {
   AGENT_ID,
   AGENT as AGENT_SUMMARY,
@@ -40,6 +41,8 @@ import {
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 const KEY = "7c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5";
+
+const OUTSIDE = "9d2e3f4a-5b6c-4d7e-8f90-91a2b3c4d5e6";
 
 const TURN = "turn-1";
 
@@ -86,13 +89,12 @@ const listed = Effect.gen(function* () {
 
   const harness = yield* subject({
     pool,
-    tasksListed: (ids) =>
-      ids.includes(TASK_ID) ? [taskSummaryOf(planListRow(TASK_ID, "Release"), undefined)] : [],
   });
 
   return {
     ...harness,
     list,
+    pool,
     row: (id = AGENT_ID) => pool.row(AGENT, id),
   };
 });
@@ -182,6 +184,33 @@ it.effect(
       );
       assert.equal(pool.row(AGENT, KEY), undefined);
     }),
+);
+
+it.effect("a start on an open task the list does not hold draws from the task's own record", () =>
+  Effect.gen(function* () {
+    const { acts, client, pool, row } = yield* listed;
+
+    const records = yield* pool.stand(TASK_RECORD, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.PENDING),
+    });
+
+    yield* records.answer([
+      {
+        ...taskSummaryOf(planListRow(OUTSIDE, "Old release"), undefined),
+        description: { body: "", assumptions: [] },
+      },
+    ]);
+    vi.spyOn(client, "start").mockReturnValue(Effect.never);
+    yield* Effect.forkChild(acts.AGENTS_START({ taskId: OUTSIDE, idempotencyKey: KEY }));
+    yield* settled;
+
+    assert.deepEqual(
+      [row(KEY)?.taskId, row(KEY)?.workspaceId, row(KEY)?.pending],
+      [OUTSIDE, "workspace-personal", true],
+    );
+  }),
 );
 
 it.effect("a created Manager draws on the press, stands once made, and goes where refused", () =>

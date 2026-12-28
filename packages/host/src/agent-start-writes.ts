@@ -9,12 +9,12 @@ import { AGENT_BRIEF, AGENT_KIND, type AgentSummary } from "@repo/features/agent
 import type { InboxReader } from "@repo/features/inbox-writes";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
-import type { FieldChange, QueuedWrite, WriteDeclaration } from "@repo/sync";
+import type { EntityPool, FieldChange, QueuedWrite, WriteDeclaration } from "@repo/sync";
 import { Effect } from "effect";
 import { isChosenId } from "./message-writes.js";
-import { AGENT } from "./task-list-collections.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 
 type ListedAgentHome = AgentSummary & {
   readonly workspaceId?: string | undefined;
@@ -23,7 +23,7 @@ type ListedAgentHome = AgentSummary & {
 
 export interface AgentStartDependencies {
   readonly agentListed: (agentId: string) => ListedAgentHome | undefined;
-  readonly tasksListed: (taskIds: readonly string[]) => readonly TaskSummary[];
+  readonly pool: EntityPool;
   readonly reader: () => InboxReader | undefined;
   readonly now: () => number;
 }
@@ -137,7 +137,7 @@ function startWrite<Input extends Minted>(
 }
 
 export function agentStarted(
-  { agentListed, tasksListed, reader, now }: AgentStartDependencies,
+  { agentListed, pool, reader, now }: AgentStartDependencies,
   name: string,
   send: (start: AgentStartParams) => Effect.Effect<AgentAgentAnswer>,
 ): AgentWrite<AgentStartParams> {
@@ -146,7 +146,10 @@ export function agentStarted(
       const id = mintedId(start);
       const source = start.from === undefined ? undefined : agentListed(start.from.agentId);
       const taskId = start.taskId ?? source?.taskId ?? null;
-      const task = taskId === null ? undefined : tasksListed([taskId])[0];
+
+      const task =
+        taskId === null ? undefined : (pool.row(PLAN, taskId) ?? pool.row(TASK_RECORD, taskId));
+
       const workspaceId = task?.workspaceId ?? source?.workspaceId;
 
       if (id === undefined || workspaceId === undefined) return undefined;

@@ -1766,7 +1766,7 @@ function composed(
 
   const starts = {
     agentListed: dependencies.agentListed,
-    tasksListed: dependencies.tasksListed,
+    pool: dependencies.pool,
     reader,
     now: () => kernel.now(),
   };
