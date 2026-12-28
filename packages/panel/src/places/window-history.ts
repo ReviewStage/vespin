@@ -22,7 +22,7 @@ import { useManagerStep } from "../desktop/manager-page-held.js";
 import { type InboxRoute, useInboxMailThread } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { useSteadyDoors } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { isChangesTab, pushedPullRequest } from "../tasks/pushed-pull-request.js";
 import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
@@ -1004,19 +1004,25 @@ export function useWindowHistory(input: {
 
   const { versionHistory } = input;
 
+  const recentSteps = useSteadyDoor(() => {
+    const standingNow = standingPlace();
+
+    return recent().map((place) => ({
+      ...stepRoutingOf(router, access, place),
+      place,
+      standing: place === standingNow,
+      title: named(place),
+    }));
+  });
+
+  const behindTo = useSteadyDoor((to: BackStep) => backTo(placeOf(to)));
+  const behindUpTo = useSteadyDoor((to: BackStep, stand: () => void) => upTo(placeOf(to), stand));
+  const behindStep = useSteadyDoor(stepBack);
+
   return useSteadyDoors({
     ...history,
-    recent: () => {
-      const standingNow = standingPlace();
-
-      return recent().map((place) => ({
-        ...stepRoutingOf(router, access, place),
-        place,
-        standing: place === standingNow,
-        title: named(place),
-      }));
-    },
-    standingStep: standingPlace,
+    recent: recentSteps,
+    standingStep: useSteadyDoor(standingPlace),
     onVisitStep: visitStep,
     onLeaveVersionHistory: () => {
       const task =
@@ -1061,9 +1067,9 @@ export function useWindowHistory(input: {
       return visit(taskPlace(address, { taskId }), true);
     },
     behind: {
-      backTo: (to) => backTo(placeOf(to)),
-      upTo: (to, stand) => upTo(placeOf(to), stand),
-      stepBack,
+      backTo: behindTo,
+      upTo: behindUpTo,
+      stepBack: behindStep,
     },
     onLandIn: (workspaceId: string) => {
       const last = record.stood.find(

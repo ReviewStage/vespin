@@ -57,8 +57,8 @@ function seedState(accountId: string, setupPlace?: string): void {
     },
   };
 
-  // SAFETY: these hooks read only account, settings, and workspaces from the snapshot.
-  appState.write(snapshot as AppStateSnapshot);
+  // SAFETY: the store and these hooks read only run, account, settings, and workspaces from the snapshot.
+  appState.write({ ...snapshot, run: { fixtureMode: false } } as AppStateSnapshot);
 }
 
 it("persists step moves locally, scopes by account, resumes across reload, and clears on finish", async () => {

@@ -603,7 +603,6 @@ function mountTab(
       signedIn: true,
       account: "dev@example.com",
       shown: true,
-      unseenAgents: [],
       onOpenIntegrations: () => undefined,
       onOpenApiKeys: () => undefined,
       onOpenSettings: () => undefined,
