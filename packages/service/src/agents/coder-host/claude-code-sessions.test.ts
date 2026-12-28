@@ -5791,6 +5791,33 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a frozen runner whose plan changed during a started turn is kept, and reads the turn's next message",
+    () =>
+      Effect.gen(function* () {
+        const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+        const sessions = yield* sessionsOver((api) => api);
+        yield* sessions.send(sessionId, yield* writtenLine(agent, "Read the checks."));
+        yield* queuedTurnStarted(agent);
+        yield* savePlanSealedWith(userId, RING, "renewed-plan-token");
+        const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        const read = (yield* sandboxLaunch(userId, frozen)).texts.join("\n");
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.notEqual(routing.runnerTokenHash, null);
+        assert.ok(read.includes("Now the emails."));
+        assert.deepEqual(
+          placed.commands.map((command) => command.exitCode),
+          [null],
+        );
+        assert.deepEqual(
+          placed.sandboxes.map((each) => each.status),
+          [SANDBOX_STATUS.RUNNING],
+        );
+      }),
+  );
+
+  it.effect(
     "a frozen runner that comes back after a started turn's wake was given up still reads the message",
     () =>
       Effect.gen(function* () {
