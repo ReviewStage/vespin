@@ -182,6 +182,18 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    View(RowDragDropView.self) {
+      Events("onTargeted", "onDropped")
+
+      Prop("link") { (view: RowDragDropView, link: String?) in
+        view.link = link.flatMap { URL(string: $0) }
+      }
+
+      Prop("takes") { (view: RowDragDropView, takes: RowDropTakes?) in
+        view.takes = takes
+      }
+    }
+
     View(DottedGlyphView.self) {
       Prop("glyph") { (view: DottedGlyphView, glyph: String) in
         view.glyph = glyph
@@ -1591,7 +1603,7 @@ internal struct DropLinkModifier: ViewModifier, Record {
   }
 }
 
-private let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
+let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
 
 private enum RowDropKind {
   case picture, link, text, file
@@ -1822,7 +1834,8 @@ private struct RowDropProbe: UIViewRepresentable {
   }
 }
 
-private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+  var accepts = rowDropTypes
   var onTargeted: ((Bool) -> Void)?
   var onDrop: (([String: Any]) -> Void)?
   private var targeted = false
@@ -1834,7 +1847,7 @@ private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-    session.hasItemsConforming(toTypeIdentifiers: rowDropTypes.map(\.identifier))
+    session.hasItemsConforming(toTypeIdentifiers: accepts.map(\.identifier))
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
