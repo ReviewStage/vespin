@@ -152,7 +152,7 @@
       width: var(--ui-touch-target);
     }
 
-    .ui-task-row[data-fold-over="true"] > .ui-task-row-cell:not(:has(~ .ui-task-row-cell)) {
+    .ui-task-row[data-fold-over="true"] > .ui-task-row-cell[data-last="true"] {
       margin-inline-end: var(--ui-task-row-fold-room);
     }
 

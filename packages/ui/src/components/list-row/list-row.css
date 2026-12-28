@@ -834,6 +834,10 @@
       margin-inline: var(--ui-icon-gap) var(--ui-list-row-inset-inline);
     }
 
+    .ui-list-row[data-more="true"] .ui-list-row-fold {
+      margin-inline-start: calc((var(--ui-touch-target) - var(--ui-control-icon)) / 2);
+    }
+
     .ui-list-row-fold::before {
       position: absolute;
       top: 50%;

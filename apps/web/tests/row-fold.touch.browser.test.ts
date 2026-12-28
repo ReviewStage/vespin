@@ -27,3 +27,14 @@ test.each(FOLDING_ROWS)(
     expect(onOpenChange).toHaveBeenCalledWith(true);
   },
 );
+
+test("under a finger, a list row's menu button opens to its very edge beside the chevron", () => {
+  const { row } = drawnFold("a list row");
+  const more = row.querySelector(".ui-list-row-more button");
+
+  if (more === null) throw new Error("The menu button is not drawn");
+
+  const box = more.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.right - 1, box.top + box.height / 2);
+  expect(hit?.closest("button")).toBe(more);
+});

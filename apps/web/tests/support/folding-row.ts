@@ -28,6 +28,7 @@ const ROWS = {
         meta: h("time", null, "16m"),
         metaPresses: true,
         onPress: () => undefined,
+        menu: { thing: "Manager", groups: [[{ label: "Rename", onSelect: () => undefined }]] },
         fold,
       }),
     }),

@@ -268,12 +268,14 @@ function RowCell({
   press,
   underMore,
   placed,
+  last = false,
   children,
 }: {
   column: LeadingCell | AfterColumn;
   press: string;
   underMore: AfterColumn | undefined;
   placed: boolean;
+  last?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   const leading = column !== TRAIL && leads(column);
@@ -285,6 +287,7 @@ function RowCell({
       className={`${CELL} ${column === underMore ? CELL_LEAST.UNDER_MORE : CELL_LEAST.REST} ${press} ${COLUMN_ORDER[column]}${leading ? "" : ` ${AFTER}`}`}
       data-cell={column}
       data-under-more={column === underMore ? "true" : undefined}
+      data-last={last ? "true" : undefined}
     >
       {children}
     </span>
@@ -309,6 +312,8 @@ function RowCells({
   statusFold?: ReactNode;
 }): React.JSX.Element {
   const drawn = inOrder(cells);
+  const after = afterColumns(cells);
+  const last = after.at(-1);
 
   return (
     <>
@@ -334,7 +339,7 @@ function RowCells({
           )}
         </RowCell>
       ))}
-      {afterColumns(cells).map((column) =>
+      {after.map((column) =>
         column === TRAIL && !trail ? null : column === TRAIL ? (
           <RowCell
             key={column}
@@ -342,6 +347,7 @@ function RowCells({
             press="pointer-events-none"
             underMore={underMore}
             placed={placed}
+            last={column === last}
           >
             <span className={FLAG}>{flag}</span>
             {drawn
@@ -359,6 +365,7 @@ function RowCells({
             press={CELL_PRESS[column]}
             underMore={underMore}
             placed={placed}
+            last={column === last}
           >
             {content[column]}
           </RowCell>
