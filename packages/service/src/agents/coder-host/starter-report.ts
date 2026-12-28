@@ -3,10 +3,9 @@ import {
   type Agent,
   readAgentOfConversation,
   readStandingStarter,
-  readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
-import { chiefOfStaffOf } from "@repo/database/models/chief-of-staff";
+import { readChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import {
   readMessageByClientId,
   readRecords,
@@ -36,7 +35,7 @@ import {
   TOOL_PART_STATE,
 } from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
-import { Clock, Duration, Effect, Option, Predicate } from "effect";
+import { type Cause, Clock, Duration, Effect, Option, Predicate } from "effect";
 import type { HttpClient } from "effect/http";
 import type { SessionsForAccount } from "../../automations/automation-runs.js";
 import { ACTION_RESULT_STATUS, MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
@@ -254,24 +253,9 @@ interface PauseHearer {
 }
 
 const chiefOfStaffHearing = (agent: Agent) =>
-  Effect.gen(function* () {
-    if (
-      agent.kind !== AGENT_KIND.MANAGER ||
-      isChiefOfStaff(agent) ||
-      agent.organizationId === null
-    ) {
-      return Option.none<Agent>();
-    }
-
-    const chiefId = yield* chiefOfStaffOf({
-      userId: agent.userId,
-      workspaceId: agent.organizationId,
-    });
-
-    return Option.isNone(chiefId)
-      ? Option.none<Agent>()
-      : yield* readVisibleAgent(agent.userId, chiefId.value);
-  });
+  agent.kind !== AGENT_KIND.MANAGER || isChiefOfStaff(agent) || agent.organizationId === null
+    ? Effect.succeed(Option.none<Agent>())
+    : readChiefOfStaff({ userId: agent.userId, workspaceId: agent.organizationId });
 
 const pauseHearersOf = (agent: Agent) =>
   Effect.gen(function* () {
@@ -307,6 +291,11 @@ function pauseLine(
   ].join("\n\n");
 }
 
+const pauseUnheard = (cause: Cause.Cause<unknown>) =>
+  Effect.logWarning("an agent's pause was not handed to one it answers to", {
+    failure: causeKind(cause),
+  });
+
 export function reportPause(
   sessionsFor: SessionsForAccount,
   turn: PausedAgentTurn,
@@ -337,13 +326,7 @@ export function reportPause(
         text,
         mentionWords: withoutMemberLinks(text),
         clientKey: `${turn.turnId}:paused:${resumesAt}`,
-      });
+      }).pipe(Effect.catchCause(pauseUnheard));
     }
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("an agent's pause was not handed to those it answers to", {
-        failure: causeKind(cause),
-      }),
-    ),
-  );
+  }).pipe(Effect.catchCause(pauseUnheard));
 }

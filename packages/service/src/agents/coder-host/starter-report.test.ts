@@ -46,7 +46,11 @@ import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
-import { MACHINE_UP, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import {
+  MACHINE_UP,
+  SESSION_SEND_OUTCOME,
+  type SessionMessage,
+} from "../sessions/agent-sessions.js";
 import { bootAskedAgain, bootFailureReported, startBoot } from "./boot.js";
 import { pausedTurnListener } from "./paused-turns.js";
 import { agentBootChecks } from "./reconcile.js";
@@ -444,7 +448,7 @@ it.layer(SUITE)("a started agent's pause at its usage limit handed to its starte
         yield* TestClock.setTime(T0);
         const agentSessions = recordingSessions();
         const hearing = Effect.provide(pauseReporting(agentSessions));
-        const { member, agent, sessionId } = yield* openStarted();
+        const { member, starter, agent, sessionId } = yield* openStarted();
         const workspaceId = agent.organizationId ?? "";
         const teammate = `user-${randomUUID()}`;
         yield* (yield* Database)
@@ -504,8 +508,35 @@ it.layer(SUITE)("a started agent's pause at its usage limit handed to its starte
         expect(notice).toContain(RESETS_AT.toISOString());
 
         expect(yield* toldOfPause(yield* managerStartedBy(chief.id))).toEqual([chiefSession]);
-        expect(yield* toldOfPause(agent)).toEqual([sessionId]);
         expect(yield* toldOfPause(chief)).toEqual([]);
+
+        const startedByAgent = yield* managerStartedBy(starter.id);
+        const turnId = yield* turnRunningOn(startedByAgent);
+        const refused: string[] = [];
+
+        const starterUnreachable = {
+          ...agentSessions,
+          sessions: {
+            ...agentSessions.sessions,
+            send: (session: string, message: SessionMessage) =>
+              session === sessionId
+                ? Effect.suspend(() => {
+                    refused.push(session);
+
+                    return Effect.die(new Error("the starter cannot be reached"));
+                  })
+                : agentSessions.sessions.send(session, message),
+          },
+        };
+
+        yield* heldUntil(startedByAgent, turnId, RESETS_AT).pipe(
+          Effect.provide(pauseReporting(starterUnreachable)),
+        );
+        expect(refused).toEqual([sessionId]);
+        expect(agentSessions.sent.at(-1)?.sessionId).toBe(chiefSession);
+        expect(said(agentSessions)).toContain(startedByAgent.id);
+
+        expect(yield* toldOfPause(agent)).not.toContain(chiefSession);
       }),
   );
 
