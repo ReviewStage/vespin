@@ -323,7 +323,7 @@ function workspaceOnlyRows(
   integrations: WorkspaceIntegrations | undefined,
 ): readonly ServerRow[] {
   const held: readonly IntegrationProvider[] = [
-    INTEGRATION_PROVIDER.GITHUB,
+    ...(statuses.workspaceId === undefined ? [] : [INTEGRATION_PROVIDER.GITHUB]),
     ...(integrations === undefined
       ? []
       : WORKSPACE_SERVICES.filter((service) => workspaceServiceOffered(service, integrations))),

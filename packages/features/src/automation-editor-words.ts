@@ -266,7 +266,7 @@ export const SENTRY_WORDS = {
   NOT_INSTALLED: "Sentry isn't installed",
   INSTALL: "Install Sentry",
   ASK_TO_INSTALL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, which an owner or admin installs in Settings › Workspace under Connections.`,
-  INSTALL_DETAIL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, installed on the workspace's Settings page on the web.`,
+  INSTALL_DETAIL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, installed in Settings › Integrations › Sentry.`,
   WITHHELD: `${PRODUCT_NAME} cannot receive Sentry events here. Choose another trigger.`,
   PROJECTS: "Projects",
   PROJECTS_DETAIL: "Project slugs, comma-separated.",
