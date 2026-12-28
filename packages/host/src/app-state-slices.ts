@@ -43,7 +43,11 @@ function appStateSlice<Slice>(
   let stop: (() => void) | undefined;
 
   const heard = (state: AppStateSnapshot | undefined) => {
-    sliced(state);
+    try {
+      sliced(state);
+    } catch {
+      moved = true;
+    }
 
     if (!moved) return;
     moved = false;

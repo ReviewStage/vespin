@@ -86,3 +86,29 @@ it("stops waking a reader that left, and answers nothing once the state is let g
   expect(stayed).toHaveBeenCalledTimes(1);
   expect(slice.now()).toBeUndefined();
 });
+
+it("wakes every reader when one selection throws, and throws it to that selection's own reader", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+
+  const failing = state.slice(({ version }) => {
+    if (version === 2) throw new Error("no such version");
+
+    return version;
+  });
+
+  const other = state.slice(selectVersion);
+  const heardFailing = vi.fn<() => void>();
+  const heardOther = vi.fn<() => void>();
+  failing.subscribe(heardFailing);
+  other.subscribe(heardOther);
+  tell();
+  heardFailing.mockClear();
+  heardOther.mockClear();
+
+  state.write(at(2));
+  tell();
+  expect(heardOther).toHaveBeenCalledTimes(1);
+  expect(heardFailing).toHaveBeenCalledTimes(1);
+  expect(() => failing.now()).toThrow("no such version");
+});
