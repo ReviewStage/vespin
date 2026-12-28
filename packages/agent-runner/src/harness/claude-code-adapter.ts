@@ -15,6 +15,7 @@ import { CommandPrefixSchema } from "@repo/wire";
 import { GOAL_ASK, GOAL_EVENT, goalAskOf } from "@repo/wire/ui-messages";
 import {
   Cause,
+  Clock,
   Context,
   Deferred,
   Duration,
@@ -73,6 +74,7 @@ import {
   PERMISSION_MODE,
   type PermissionMode,
   type ResolvedContentBlock,
+  RUNNER_BACKGROUND_WAIT,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_ENV,
@@ -410,6 +412,7 @@ interface Launch {
   readonly turnRunning: Ref.Ref<boolean>;
   readonly unanswered: Ref.Ref<ReadonlySet<string>>;
   readonly heard: Ref.Ref<number>;
+  readonly readAt: Ref.Ref<number>;
   readonly stopping: Ref.Ref<boolean>;
   readonly waits: Ref.Ref<number>;
   readonly warmable: boolean;
@@ -623,6 +626,8 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   launch: Launch,
   message: SDKMessage,
 ) {
+  yield* Ref.set(launch.readAt, yield* Clock.currentTimeMillis);
+
   if (TURN_OUTPUT.has(message.type)) {
     yield* launch.admission.withPermit(
       Ref.set(launch.turnRunning, true).pipe(
@@ -700,6 +705,39 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
 
   yield* Ref.set(launch.turnRunning, false);
   yield* launch.sink.emit({ type: RUNNER_EVENT.WAITING, ...inFlight });
+  const wait = yield* Ref.updateAndGet(launch.waits, (count) => count + 1);
+  yield* Effect.forkScoped(watchBackground(launch, wait, inFlight));
+});
+
+const watchBackground = Effect.fn("agent-runner/watchBackground")(function* (
+  launch: Launch,
+  wait: number,
+  held: InFlight,
+) {
+  for (;;) {
+    const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(launch.readAt));
+
+    if (quiet < RUNNER_BACKGROUND_WAIT.QUIET_MS) {
+      yield* Effect.sleep(Duration.millis(RUNNER_BACKGROUND_WAIT.QUIET_MS - quiet));
+      continue;
+    }
+
+    return yield* launch.admission.withPermit(
+      Effect.gen(function* () {
+        if ((yield* Ref.get(launch.waits)) !== wait || (yield* Ref.get(launch.turnRunning))) return;
+
+        const kinds = [
+          ...held.background_tasks.map((task) => task.type),
+          ...held.session_crons.map(() => "cron"),
+        ];
+
+        yield* Effect.logInfo(
+          `agent-runner: ended a turn whose background work went quiet: ${kinds.join(", ")}`,
+        );
+        yield* Deferred.succeed(launch.ended, ended(RUNNER_END.TURN_ENDED));
+      }),
+    );
+  }
 });
 
 const connectionLost = Effect.fn("agent-runner/connectionLost")(function* (launch: Launch) {
@@ -978,6 +1016,7 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     turnRunning: yield* Ref.make(false),
     unanswered: yield* Ref.make<ReadonlySet<string>>(new Set()),
     heard: yield* Ref.make(0),
+    readAt: yield* Ref.make(yield* Clock.currentTimeMillis),
     stopping: yield* Ref.make(false),
     waits: yield* Ref.make(0),
     warmable: config.warm === true,
