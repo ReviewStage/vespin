@@ -29,7 +29,7 @@ import {
   type RecordingComparisonWire,
   type RecordingMark,
 } from "@repo/features/recording-wire";
-import { sha256Hex } from "@repo/wire";
+import { isWireArray, sha256Hex } from "@repo/wire";
 import { mp4Bytes, webmBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
@@ -1031,6 +1031,61 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
         });
         expect(joined).toEqual([UNJOINED_CHANNEL]);
       }),
+  );
+
+  it.effect("a read names who reacted on each message, and says nothing where no one did", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.CODER);
+
+      const names = new Map([
+        ["U0002", "Ada"],
+        ["U0003", "Grace"],
+      ]);
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "users.info") {
+          return Effect.succeed({
+            ok: true,
+            user: { profile: { display_name: names.get(args.user ?? "") } },
+          });
+        }
+
+        if (method !== "conversations.history") return slackWithPrivateChannel(method, args);
+
+        return Effect.succeed({
+          ok: true,
+          messages: [
+            { ts: "1700000000.000004", user: "U0002", text: "No one reacted." },
+            {
+              ts: "1700000000.000003",
+              user: "U0002",
+              text: "0.24 is out.",
+              reactions: [
+                { name: "tada", count: 3, users: ["U0003", "UBOT"] },
+                { name: "eyes", count: 1, users: ["U0002"] },
+              ],
+            },
+          ],
+        });
+      };
+
+      const read = yield* runReadSlack(
+        { caller: { kind: AGENT_CALLER.AGENT, agent } },
+        unparsedWire({ channel: CHANNEL }),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+      const [reacted, plain] = isWireArray(read.messages) ? read.messages : [];
+
+      expect(reacted).toMatchObject({
+        author: "Ada",
+        reactions: [
+          { name: "tada", count: 3, users: ["Grace", "Vespin"] },
+          { name: "eyes", count: 1, users: ["Ada"] },
+        ],
+      });
+      expect(plain).toMatchObject({ text: "No one reacted." });
+      expect(plain).not.toHaveProperty("reactions");
+    }),
   );
 
   it.effect(

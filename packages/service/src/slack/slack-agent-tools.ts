@@ -11,6 +11,7 @@ import {
   orStoreRefusal,
 } from "../agents/agent-tools.js";
 import { fencedWithin } from "../agents/fenced-text.js";
+import { reactionsField } from "../agents/reactions-shown.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { type SlackBot, type SlackThreadMessage, slackFailureWords } from "./slack-bot.js";
 import { reachedChannels } from "./slack-channels.js";
@@ -26,6 +27,8 @@ import {
 const READ_LIMIT = { DEFAULT: 15, MAX: 50 } as const;
 
 const READ_MESSAGE_CHARS = 2_000;
+
+const NAMES_AT_ONCE = 4;
 
 const CUT_MARK = "…";
 
@@ -105,7 +108,8 @@ export const READ_SLACK_TOOL = {
     "in a channel it is in. Read before you speak in a channel, to know whether you add " +
     "anything. Slack bounds these reads hard, so read few, and only when you " +
     "need them. Answers `accepted` with each message's `ts`, `author`, whether the `bot` wrote " +
-    "it, whether it is `outside` words, and its `text`, oldest first; or `rejected` and why.",
+    "it, whether it is `outside` words, its `text`, and any `reactions`, oldest first; or " +
+    "`rejected` and why.",
   inputSchema: READ_SLACK_INPUT,
 } as const;
 
@@ -174,40 +178,42 @@ export function runListSlackChannels(
   );
 }
 
-const authorNames = Effect.fn("web/slackAuthorNames")(function* (
+const memberNames = Effect.fn("web/slackMemberNames")(function* (
   reach: SlackReach,
   messages: readonly SlackThreadMessage[],
 ) {
-  const names = new Map<string, string>();
+  const users = new Set(
+    messages.flatMap(({ user, reactions = [] }) => [
+      ...(user === undefined ? [] : [user]),
+      ...reactions.flatMap((reaction) => reaction.users),
+    ]),
+  );
 
-  for (const { user } of messages) {
-    if (user === undefined || names.has(user)) continue;
-
-    const name = yield* reach.bot.userName(user).pipe(
-      Effect.catchTag("SlackBotFailure", (failure) =>
-        Effect.as(
-          Effect.logWarning("A Slack author's name was not read, so their id stands in", {
-            failure: failure.message,
-          }),
-          Option.none<string>(),
+  const named = yield* Effect.forEach(
+    users,
+    (user) =>
+      reach.bot.userName(user).pipe(
+        Effect.catchTag("SlackBotFailure", (failure) =>
+          Effect.as(
+            Effect.logWarning("A Slack member's name was not read, so their id stands in", {
+              failure: failure.message,
+            }),
+            Option.none<string>(),
+          ),
         ),
+        Effect.map((name) => [user, Option.getOrElse(name, () => user)] as const),
       ),
-    );
+    { concurrency: NAMES_AT_ONCE },
+  );
 
-    names.set(
-      user,
-      Option.getOrElse(name, () => user),
-    );
-  }
-
-  return names;
+  return new Map(named);
 });
 
 const readMessages = Effect.fn("web/slackReadMessages")(function* (
   reach: SlackReach,
   messages: readonly SlackThreadMessage[],
 ) {
-  const names = yield* authorNames(reach, messages);
+  const names = yield* memberNames(reach, messages);
 
   const own = yield* reach.bot.memberSlackId(reach.agent.userId).pipe(
     Effect.catch((failure) =>
@@ -238,6 +244,15 @@ const readMessages = Effect.fn("web/slackReadMessages")(function* (
       bot: byBot,
       outside: !byBot && !byMember,
       text: fencedWithin(message.text, READ_MESSAGE_CHARS, CUT_MARK),
+      ...reactionsField(
+        (message.reactions ?? []).map(({ name, count, users }) => ({
+          name,
+          count,
+          users: users.map((user) =>
+            user === reach.botUserId ? PRODUCT_NAME : (names.get(user) ?? user),
+          ),
+        })),
+      ),
     };
   });
 });
