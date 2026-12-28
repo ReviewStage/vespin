@@ -721,3 +721,68 @@ test("Back from a phone's editor returns to the read-only page after the window 
   expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
   expect(nameField(page)).toBeNull();
 });
+
+const barActs = (page: HTMLElement) =>
+  [...page.querySelectorAll<HTMLElement>(".automation-editor-screen .ui-toolbar button")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent,
+  );
+
+test("a phone's editor bar holds only Back and Save, which returns to the read-only page", async () => {
+  const page = mountPages(...NARROW_LIST);
+  await settle();
+  openRow(page, SWEEP.name);
+  await settle();
+  act(() => button("Edit").click());
+  await settle();
+
+  expect(barActs(page)).toEqual([SWEEP.name, "Save"]);
+  expect(button("Save").disabled).toBe(true);
+
+  type(nameField(page), "Morning sweep");
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([{ automationId: SWEEP.id, change: { name: "Morning sweep" } }]);
+  expect(document.body.textContent).not.toContain("Leave with unsaved changes?");
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)).toBeNull();
+  expect(page.textContent).toContain("Morning sweep");
+
+  act(() => button("Automations").click());
+  await settle();
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automations`);
+});
+
+test("Create on a phone shows a webhook's secret before the read-only page", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW }, WORKSPACE, SHELL_ROOM.NARROW);
+  await settle();
+  expect(barActs(page)).toEqual(["Automations", "Create"]);
+
+  pick(page, "Type", "Webhook");
+  type(nameField(page), "Fix Sentry alerts");
+  writePrompt(page, "Fix the error the alert names.");
+  act(() => button("Create").click());
+  await settle();
+
+  expect(copyFieldValue(document.body, "secret")?.textContent).toBe(MADE_SECRET);
+  expect(nameField(page)).not.toBeNull();
+
+  act(() => button("Done").click());
+  await settle();
+  expect(nameField(page)).toBeNull();
+  expect(button("Edit")).toBeTruthy();
+});
+
+test("saving in a window narrowed over its editor lands on the read-only page", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
+  await settle();
+  type(nameField(page), "Morning sweep");
+  act(() => world.resize(SHELL_ROOM.NARROW));
+  await settle();
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)).toBeNull();
+  expect(button("Edit")).toBeTruthy();
+});

@@ -141,7 +141,6 @@ import {
   GAP,
   IconButton,
   Inline,
-  MENU_ITEM_MARK,
   MoreButton,
   matchingRows,
   moreLabel,
@@ -175,6 +174,7 @@ import {
   Text,
   TextField,
   TimePicker,
+  TOOLBAR_CORNERS,
   Toolbar,
   type ToolbarPickUp,
   Tooltip,
@@ -191,7 +191,7 @@ import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Predicate, Result } from "effect";
-import { HistoryIcon, PlayIcon, SaveIcon, ZapIcon } from "lucide-react";
+import { HistoryIcon, PlayIcon, ZapIcon } from "lucide-react";
 import {
   type ReactNode,
   type Ref,
@@ -237,7 +237,7 @@ import { AutomationRunsPanel, AutomationRunsScreen } from "./automation-runs-pan
 import { automationDeleteQuestion } from "./automation-words.js";
 import { useRunsPanel } from "./folded-groups.js";
 import { type NarrowColumns, useNarrowFocus } from "./narrow-focus.js";
-import { PhoneHead, phoneFindGroups } from "./phone-head.js";
+import { PhoneHead } from "./phone-head.js";
 import { SlackChannelsRow } from "./slack-channels-row.js";
 import { type RunsRead, useAutomationRuns } from "./use-automation-runs.js";
 import {
@@ -760,29 +760,12 @@ export function automationActionGroups({
 function AutomationActions({
   automation,
   onDelete,
-  running,
-  onRunNow,
-  lead,
-  heading,
 }: {
-  automation: AutomationSummary | undefined;
+  automation: AutomationSummary;
   onDelete: () => void;
-  running: boolean;
-  onRunNow: () => void;
-  lead?: readonly MenuAction[][];
-  heading?: ReactNode;
 }): React.JSX.Element {
   const menu = useMenu(true);
   const linkItemsOf = useLinkItems();
-
-  const own =
-    automation === undefined
-      ? []
-      : automationActionGroups({
-          links: linkItemsOf({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id }),
-          runNow: lead === undefined ? undefined : runNowAction(running, onRunNow),
-          onDelete,
-        });
 
   return (
     <>
@@ -791,10 +774,11 @@ function AutomationActions({
         <ActionMenu
           label={moreLabel(ACTIONS_THING)}
           menu={menu.drawn}
-          heading={heading}
-          groups={[...(lead === undefined ? [] : [...lead, ...phoneFindGroups()]), ...own].filter(
-            (group) => group.length > 0,
-          )}
+          groups={automationActionGroups({
+            links: linkItemsOf({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id }),
+            runNow: undefined,
+            onDelete,
+          })}
           onClose={menu.close}
         />
       )}
@@ -895,46 +879,27 @@ function EditorToolbar({
           ? "Unsaved changes"
           : "Saved";
 
-  if (narrow) {
-    const lead: MenuAction[][] = [
-      [
-        {
-          label: automation === undefined ? "Create" : "Save",
-          icon: <SaveIcon />,
-          disabled: saving || !(automation === undefined || dirty),
-          onSelect: onSave,
-        },
-      ],
-      automation === undefined
-        ? []
-        : [
-            {
-              label: automation.enabled ? "On" : "Off",
-              detail: automation.name,
-              replayMasked: true,
-              checked: automation.enabled,
-              mark: MENU_ITEM_MARK.SWITCH,
-              onSelect: () => onToggle(!automation.enabled),
-            },
-          ],
-      [{ label: RUNS_LABEL, icon: <HistoryIcon />, onSelect: runs.onPress }],
-    ];
+  const save = (
+    <Button
+      variant={BUTTON_VARIANT.PRIMARY}
+      busy={saving}
+      busyLabel="Saving"
+      succeeded={!saveRefused}
+      disabled={!(automation === undefined || dirty)}
+      onClick={onSave}
+    >
+      {automation !== undefined ? "Save" : narrow ? "Create" : "Create automation"}
+    </Button>
+  );
 
+  if (narrow) {
     return (
       <PhoneHead
         place="automation"
+        corners={TOOLBAR_CORNERS.FIT}
         start={<AutomationsBack name={backName} onBack={onBack} />}
         pickUp={pickUp}
-        end={
-          <AutomationActions
-            automation={automation}
-            onDelete={onDelete}
-            running={running}
-            onRunNow={onRunNow}
-            lead={lead.filter((group) => group.length > 0)}
-            heading={status}
-          />
-        }
+        end={save}
       />
     );
   }
@@ -956,25 +921,11 @@ function EditorToolbar({
           onClick={onRunNow}
         />
       )}
-      <Button
-        variant={BUTTON_VARIANT.PRIMARY}
-        busy={saving}
-        busyLabel="Saving"
-        succeeded={!saveRefused}
-        disabled={!(automation === undefined || dirty)}
-        onClick={onSave}
-      >
-        {automation === undefined ? "Create automation" : "Save"}
-      </Button>
+      {save}
       {automation === undefined ? null : (
         <>
           <AutomationSwitch automation={automation} write={onToggle} />
-          <AutomationActions
-            automation={automation}
-            onDelete={onDelete}
-            running={running}
-            onRunNow={onRunNow}
-          />
+          <AutomationActions automation={automation} onDelete={onDelete} />
         </>
       )}
       {runs.screen === undefined ? (
@@ -2521,9 +2472,10 @@ export function AutomationPageSkeleton({
         room === SHELL_ROOM.NARROW ? (
           <PhoneHead
             place="automation"
+            corners={TOOLBAR_CORNERS.FIT}
             start={<AutomationsBack onBack={onBack} />}
             pickUp={pickUp}
-            end={null}
+            end={<Skeleton kind={SKELETON_KIND.CONTROL} width={SKELETON_ACTS.SAVE} />}
           />
         ) : (
           <EditorToolbarFrame pickUp={pickUp} onBack={onBack}>
@@ -2592,6 +2544,7 @@ export function AutomationEditor({
   backName,
   onBack,
   onCreated,
+  onFinished,
   onDeleted,
   onOpenAgent,
   linked,
@@ -2614,6 +2567,7 @@ export function AutomationEditor({
   backName?: string | undefined;
   onBack: () => void;
   onCreated: (automationId: string) => void;
+  onFinished?: (() => void) | undefined;
   onDeleted: (automationId: string) => void;
   onOpenAgent: (agentId: string) => void;
   linked?: { readonly runId?: string | undefined } | undefined;
@@ -2666,6 +2620,7 @@ export function AutomationEditor({
   const saving = useAsyncAction(rejectionWords);
   const starting = useAsyncAction(rejectionWords);
   const [shownSecret, setShownSecret] = useState<string | undefined>(undefined);
+  const [finishing, setFinishing] = useState(false);
   const taskBacked = automation !== undefined && automation.taskId !== null;
   const change = automation === undefined ? undefined : changeOf(draft, automation, defaults);
   const saved = automation === undefined ? undefined : automationDraft(automation, defaults);
@@ -2698,6 +2653,7 @@ export function AutomationEditor({
 
   const editDraft = (patch: Partial<AutomationDraft>) => {
     setDraft((was) => ({ ...was, ...patch }));
+    setFinishing(false);
     saving.clear();
     starting.clear();
   };
@@ -2719,6 +2675,7 @@ export function AutomationEditor({
     if (answer.webhookSecret !== undefined) setShownSecret(answer.webhookSecret);
 
     if (automation === undefined) placeLeave.pass(() => onCreated(answer.automation.id));
+    setFinishing(onFinished !== undefined);
 
     return undefined;
   };
@@ -2822,6 +2779,12 @@ export function AutomationEditor({
     () => (written ? placeLeave.stand((leave, stay) => askLeave.current(leave, stay)) : undefined),
     [written, placeLeave],
   );
+  useEffect(() => {
+    if (!finishing || written || shownSecret !== undefined) return;
+    setFinishing(false);
+
+    if (onFinished !== undefined) placeLeave.pass(onFinished);
+  }, [finishing, written, shownSecret, onFinished, placeLeave]);
   const leaveAsked = confirmAsked(leaving.stage);
   useEffect(() => {
     if (leaveAsked) return;
