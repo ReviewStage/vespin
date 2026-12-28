@@ -21,7 +21,6 @@ import { Time } from "@repo/panel/time";
 import {
   AVATAR_SIZE,
   Avatar,
-  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -52,6 +51,7 @@ import {
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
+  ToolbarBadge,
 } from "@repo/ui";
 import {
   CheckIcon,
@@ -504,7 +504,9 @@ export function ManagerPageHead({
           manager === MANAGER.CHIEF ? (
             <>
               <span className="ui-landing-head-extra">
-                <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{MANAGER_SHARING_WORDS.ONLY_YOU}</Badge>
+                <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>
+                  {MANAGER_SHARING_WORDS.ONLY_YOU}
+                </ToolbarBadge>
               </span>
               <span className="ui-landing-head-narrow">
                 <PrivateMark label={MANAGER_SHARING_WORDS.ONLY_YOU} />
