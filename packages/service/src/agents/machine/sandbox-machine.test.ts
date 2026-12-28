@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import {
   chmod,
   mkdir,
@@ -51,6 +59,7 @@ import {
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { agentUserAsk } from "../../testing/agent-user-command.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { pastCredentialFolder, readiesCredentialFolder } from "../../testing/credential-folder.js";
 import {
@@ -858,6 +867,52 @@ it.effect(
 
       expect(yield* machine.checkoutPath).toBe("/workspace/acme/relay");
     }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a file under the agent's own home is read as the agent, and no copy is left", (t) =>
+  Effect.gen(function* () {
+    const folder = yield* Effect.promise(() => temporaryDirectory(t, "agent-read-"));
+    const page = join(folder, "proposal.html");
+    yield* Effect.promise(() => writeFile(page, "<h1>Proposal</h1>", { mode: 0o600 }));
+    const copies = new Set<string>();
+
+    const { sandboxes, session, context } = yield* forkStanding(undefined, {
+      run: (command) => {
+        const ask = agentUserAsk(command.ask);
+
+        if (ask === undefined) return undefined;
+        const ran = spawnSync(ask.command, [...ask.args], { encoding: "utf8" });
+        const copy = ask.args.at(-1) ?? "";
+        copies.add(copy);
+
+        if (existsSync(copy)) {
+          const file = { path: copy, contents: readFileSync(copy), mode: statSync(copy).mode };
+          sandboxes.state.files.push({ name: command.name, running: command.running, file });
+        }
+
+        return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr };
+      },
+    });
+
+    const machine = yield* sandboxLifecycle(context).onSession(session);
+    const whole = yield* machine.readFile(page, 1024);
+    const bounded = yield* machine.readFile(page, 3);
+    const missing = yield* machine.readFile(join(folder, "none.html"), 1024);
+
+    expect({
+      whole: Buffer.from(whole ?? []).toString(),
+      bounded: Buffer.from(bounded ?? []).toString(),
+      missing,
+      modes: sandboxes.state.files.map(({ file }) => file.mode & 0o777),
+      left: [...copies].filter((copy) => existsSync(copy)),
+    }).toEqual({
+      whole: "<h1>Proposal</h1>",
+      bounded: "<h1>",
+      missing: undefined,
+      modes: [0o644, 0o644],
+      left: [],
+    });
+  }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(
