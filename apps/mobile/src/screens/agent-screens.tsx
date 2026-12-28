@@ -1824,7 +1824,7 @@ const AgentConversation = memo(function AgentConversation({
               undelivered={undelivered}
               waiting={chat ? chatWaiting : lineWaiting}
               onOpenPullRequest={(item) => openPullRequest(item.url)}
-              pullRequestActs={pullRequestActs}
+              pullRequestActs={readOnly ? undefined : pullRequestActs}
               usageLimitReset={readOnly ? undefined : resetCredit.reset}
             />
           </ChipMarkProvider>

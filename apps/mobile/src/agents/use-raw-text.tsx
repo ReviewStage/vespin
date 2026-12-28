@@ -50,7 +50,10 @@ export function useChatRawText({
 }): ChatRawText {
   const developer = useDeveloperMode();
   const [asked, setAsked] = useState<RawAsked | undefined>(undefined);
-  const message = asked === undefined ? undefined : chatRawMessage(asked, messages ?? [], asks);
+
+  const message =
+    developer && asked !== undefined ? chatRawMessage(asked, messages ?? [], asks) : undefined;
+
   const sheet = useRawTextSheet(agentId, message, () => setAsked(undefined));
 
   const rawOf = useCallback<RawTextOf>(
@@ -64,7 +67,10 @@ export function useChatRawText({
 export function useInboxRawText(item: Pick<InboxItem, "agentId" | "thread">): InboxRawText {
   const developer = useDeveloperMode();
   const [asked, setAsked] = useState<string | undefined>(undefined);
-  const message = asked === undefined ? undefined : inboxRawMessage(item.thread ?? [], asked);
+
+  const message =
+    developer && asked !== undefined ? inboxRawMessage(item.thread ?? [], asked) : undefined;
+
   const sheet = useRawTextSheet(item.agentId, message, () => setAsked(undefined));
 
   return {
