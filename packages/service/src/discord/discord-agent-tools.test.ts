@@ -10,7 +10,12 @@ import { Effect, Layer, Option } from "effect";
 import { vi } from "vitest";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { offers } from "../agents/tool-catalog/catalog.js";
-import { standingOfAgent, TOOL_GATE, type ToolGate } from "../agents/tool-catalog/gates.js";
+import {
+  LISTED_GATES,
+  standingOfAgent,
+  TOOL_GATE,
+  type ToolGate,
+} from "../agents/tool-catalog/gates.js";
 import type { UnparsedWireValue } from "../core.js";
 import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import {
@@ -27,6 +32,7 @@ const VOICE = "200000000000000003";
 const POST = "300000000000000001";
 const OLD_POST = "300000000000000002";
 const PRIVATE_THREAD = "300000000000000003";
+const STAFF_ROLE = "500000000000000001";
 const STAFF = "200000000000000004";
 const STAFF_THREAD = "300000000000000004";
 const OTHER_GUILD_CHANNEL = "400000000000000001";
@@ -43,6 +49,13 @@ const STAFF_CHANNEL = {
   id: STAFF,
   name: "staff",
   permission_overwrites: [{ id: GUILD, type: 0, allow: "0", deny: "1024" }],
+};
+
+const WELCOME_CHANNEL = {
+  ...GENERAL_CHANNEL,
+  id: "200000000000000005",
+  name: "welcome",
+  permission_overwrites: [{ id: GUILD, type: 0, allow: "1024", deny: "0" }],
 };
 
 const thread = (id: string, name: string, archived: boolean, type = 11) => ({
@@ -76,6 +89,7 @@ const ANSWERS = new Map(
       HELP_FORUM,
       GENERAL_CHANNEL,
       STAFF_CHANNEL,
+      WELCOME_CHANNEL,
       { ...GENERAL_CHANNEL, id: VOICE, type: 2 },
     ],
     [`/guilds/${GUILD}/threads/active`]: ACTIVE,
@@ -83,6 +97,7 @@ const ANSWERS = new Map(
     [`/channels/${HELP}/threads/archived/public`]: { threads: [thread(OLD_POST, "Solved", true)] },
     [`/channels/${POST}`]: POST_THREAD,
     [`/channels/${PRIVATE_THREAD}`]: MODS_THREAD,
+    [`/channels/${GENERAL}`]: GENERAL_CHANNEL,
     [`/channels/${STAFF}`]: STAFF_CHANNEL,
     [`/channels/${STAFF_THREAD}`]: THREAD_OF_STAFF,
     [`/channels/${POST}/messages`]: [
@@ -97,9 +112,16 @@ const ANSWERS = new Map(
   }).map(([path, answer]) => [path, JSON.stringify(answer)] as const),
 );
 
+const ROLES_PATH = `/guilds/${GUILD}/roles`;
+
 const turnFlag = posthogServing(FEATURE_FLAG.DISCORD_SERVER_TOOLS);
 
-function discord(status = 200) {
+interface DiscordFake {
+  readonly status?: number;
+  readonly everyone?: string;
+}
+
+function discord({ status = 200, everyone = "1024" }: DiscordFake = {}) {
   const asked: string[] = [];
   const dropped: string[] = [];
 
@@ -119,7 +141,14 @@ function discord(status = 200) {
     const { pathname, search } = new URL(url);
     const path = pathname.replace(new URL(API).pathname, "");
     asked.push(`${path}${search}`);
-    const answer = ANSWERS.get(path);
+
+    const answer =
+      path === ROLES_PATH
+        ? JSON.stringify([
+            { id: STAFF_ROLE, permissions: "1024" },
+            { id: GUILD, permissions: everyone },
+          ])
+        : ANSWERS.get(path);
 
     return answer === undefined
       ? Response.json({ message: "Unknown Channel" }, { status: 404 })
@@ -153,7 +182,7 @@ it.layer(getTestDB())("the Discord tools", (it) => {
         const { layer, asked } = discord();
 
         const seen = (agent: Agent) =>
-          Effect.map(standingOfAgent(Option.some(agent)), (standing) =>
+          Effect.map(standingOfAgent(Option.some(agent), LISTED_GATES), (standing) =>
             TOOLS.map(({ name }) => offers(standing, name)),
           );
 
@@ -194,6 +223,7 @@ it.layer(getTestDB())("the Discord tools", (it) => {
         assert.deepEqual(whole.channels, [
           help,
           { id: GENERAL, name: "general", kind: "text", topic: "" },
+          { id: WELCOME_CHANNEL.id, name: "welcome", kind: "text", topic: "" },
         ]);
         assert.deepEqual(whole.threads, [post]);
         assert.deepEqual(forum.channels, [help]);
@@ -227,6 +257,7 @@ it.layer(getTestDB())("the Discord tools", (it) => {
       ]);
       assert.deepEqual(asked, [
         `/channels/${POST}`,
+        ROLES_PATH,
         `/channels/${HELP}`,
         `/channels/${POST}/messages?limit=15`,
       ]);
@@ -262,7 +293,27 @@ it.layer(getTestDB())("the Discord tools", (it) => {
   );
 
   it.effect(
-    "a call to a tool outside the Discord gate, and an unreachable PostHog, open nothing",
+    "a server that hides its channels from everyone shows only those it opens to everyone",
+    () =>
+      Effect.gen(function* () {
+        const own = yield* flaggedManager;
+        const { layer } = discord({ everyone: "0" });
+        const listed = yield* runListDiscordChannels(callOf(own), {}).pipe(Effect.provide(layer));
+
+        const read = yield* runReadDiscord(callOf(own), { channel: GENERAL }).pipe(
+          Effect.provide(layer),
+        );
+
+        const { id, name } = WELCOME_CHANNEL;
+
+        assert.deepEqual(listed.channels, [{ id, name, kind: "text", topic: "" }]);
+        assert.deepEqual(listed.threads, []);
+        assert.equal(read.reason, DISCORD_TOOL_REFUSAL.NOT_IN_SERVER);
+      }),
+  );
+
+  it.effect(
+    "PostHog is asked only for a caller that names the Discord gate, and opens nothing unreached",
     () =>
       Effect.gen(function* () {
         const own = yield* flaggedManager;
@@ -276,9 +327,9 @@ it.layer(getTestDB())("the Discord tools", (it) => {
             ({ open }) => open.has(TOOL_GATE.DISCORD),
           );
 
-        assert.equal(yield* opened([TOOL_GATE.MANAGER]), false);
-        assert.equal(fetched.mock.calls.length, 0);
         assert.equal(yield* opened(), false);
+        assert.equal(fetched.mock.calls.length, 0);
+        assert.equal(yield* opened(LISTED_GATES), false);
         assert.ok(fetched.mock.calls.length > 0);
       }),
   );
@@ -286,8 +337,8 @@ it.layer(getTestDB())("the Discord tools", (it) => {
   it.effect("drops the cached token Discord refuses, and says so on a rate limit", () =>
     Effect.gen(function* () {
       const own = yield* flaggedManager;
-      const stale = discord(401);
-      const limited = discord(429);
+      const stale = discord({ status: 401 });
+      const limited = discord({ status: 429 });
 
       const reason = ({ layer }: typeof stale) =>
         Effect.map(

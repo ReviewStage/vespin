@@ -109,7 +109,13 @@ const ChannelSchema = Schema.Struct({
   topic: NullableText,
   parent_id: NullableText,
   permission_overwrites: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ id: Schema.String, deny: Schema.BigIntFromString })),
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        allow: Schema.BigIntFromString,
+        deny: Schema.BigIntFromString,
+      }),
+    ),
   ),
   thread_metadata: Schema.optionalKey(Schema.Struct({ archived: Schema.Boolean })),
 });
@@ -117,6 +123,10 @@ const ChannelSchema = Schema.Struct({
 type DiscordChannel = typeof ChannelSchema.Type;
 
 const ChannelsSchema = Schema.Array(ChannelSchema);
+
+const RolesSchema = Schema.Array(
+  Schema.Struct({ id: Schema.String, permissions: Schema.BigIntFromString }),
+);
 
 const ThreadsSchema = Schema.Struct({ threads: ChannelsSchema });
 
@@ -134,11 +144,17 @@ const MessagesSchema = Schema.Array(
   }),
 );
 
-function isPublicChannel(guild: DiscordGuild, channel: DiscordChannel): boolean {
-  const everyone = channel.permission_overwrites?.find(({ id }) => id === guild.id);
+const publicChannelsOf = Effect.fn("web/discordPublicChannelsOf")(function* (guild: DiscordGuild) {
+  const roles = yield* guild.read(`/guilds/${guild.id}/roles`, RolesSchema);
+  const base = roles.find(({ id }) => id === guild.id)?.permissions ?? 0n;
 
-  return CHANNEL_KIND.has(channel.type) && ((everyone?.deny ?? 0n) & VIEW_CHANNEL) === 0n;
-}
+  return ({ type, permission_overwrites }: DiscordChannel): boolean => {
+    const { allow = 0n, deny = 0n } =
+      permission_overwrites?.find(({ id }) => id === guild.id) ?? {};
+
+    return CHANNEL_KIND.has(type) && (((base & ~deny) | allow) & VIEW_CHANNEL) !== 0n;
+  };
+});
 
 function fencedName(name: string | null | undefined): string {
   return fencedWithin(name ?? "", TEXT_CHARS.NAME, CUT_MARK);
@@ -214,30 +230,34 @@ const channelOfGuild = Effect.fn("web/discordChannelOfGuild")(function* (
   guild: DiscordGuild,
   id: string,
 ) {
-  const channel = yield* guild.read(`/channels/${id}`, ChannelSchema);
+  const [channel, isPublic] = yield* Effect.all(
+    [guild.read(`/channels/${id}`, ChannelSchema), publicChannelsOf(guild)],
+    { concurrency: "unbounded" },
+  );
 
   if (channel.guild_id !== guild.id) return Option.none();
 
   if (!PUBLIC_THREADS.has(channel.type)) {
-    return isPublicChannel(guild, channel) ? Option.some(channel) : Option.none();
+    return isPublic(channel) ? Option.some(channel) : Option.none();
   }
 
   if (channel.parent_id == null) return Option.none();
   const parent = yield* guild.read(`/channels/${channel.parent_id}`, ChannelSchema);
 
-  return isPublicChannel(guild, parent) ? Option.some(channel) : Option.none();
+  return isPublic(parent) ? Option.some(channel) : Option.none();
 });
 
 const listedServer = Effect.fn("web/discordListedServer")(function* (guild: DiscordGuild) {
-  const [channels, active] = yield* Effect.all(
+  const [channels, active, isPublic] = yield* Effect.all(
     [
       guild.read(`/guilds/${guild.id}/channels`, ChannelsSchema),
       guild.read(`/guilds/${guild.id}/threads/active`, ThreadsSchema),
+      publicChannelsOf(guild),
     ],
     { concurrency: "unbounded" },
   );
 
-  const open = channels.filter((channel) => isPublicChannel(guild, channel));
+  const open = channels.filter(isPublic);
   const openIds = new Set(open.map(({ id }) => id));
 
   return {

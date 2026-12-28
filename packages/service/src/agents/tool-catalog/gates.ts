@@ -158,11 +158,11 @@ export interface AgentStanding {
   readonly open: ReadonlySet<ToolGate>;
 }
 
-const EVERY_GATE: readonly ToolGate[] = Object.values(TOOL_GATE);
+export const LISTED_GATES = Object.values(TOOL_GATE);
 
 export function standingOfAgent(
   agent: Option.Option<Agent>,
-  asked: readonly ToolGate[] = EVERY_GATE,
+  asked: readonly ToolGate[] = [],
 ): Effect.Effect<AgentStanding, never, DatabaseServices> {
   if (Option.isNone(agent)) {
     return Effect.succeed({ agent, open: new Set() });

@@ -89,8 +89,8 @@ either unset, no workspace has the tools.
 - `DISCORD_GUILD_ID`: the server's id
 
 The bot needs View Channels and Read Message History, and the Message Content
-intent on, or Discord answers its messages with no text. The tools leave out a channel
-that denies View Channel to `@everyone`, and its threads.
+intent on, or Discord answers its messages with no text. The tools show
+only channels `@everyone` can view, and their threads.
 
 The PostHog flag `discord-server-tools` opens the tools to a workspace. Make it
 a plain feature flag, never an early access feature, which any member can turn
