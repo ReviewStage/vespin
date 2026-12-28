@@ -20,6 +20,10 @@ import {
 import type { TaskNames } from "@repo/features/tasks-model";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import {
+  type TaskManagerChoices,
+  taskManagerChoicesOf,
+} from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -47,7 +51,7 @@ import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { Highlighted } from "../search-field.js";
 import { Picker } from "../settings/picker-row.js";
-import { useParentTask } from "../task-list-collections.js";
+import { useParentTask, useTaskListCollections } from "../task-list-collections.js";
 import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
 import { PRIORITY_ROWS, STATUS_ROWS } from "./standing-rows.js";
@@ -171,11 +175,11 @@ export function managerRefOf(
 }
 
 function managerRows(
-  managers: readonly ListedAgent[],
+  { managers, clearable }: TaskManagerChoices<ListedAgent>,
   manager: TaskSummary["manager"],
 ): readonly MenuRow[] {
   const listed: readonly MenuRow[] = [
-    { id: NO_MANAGER, label: NO_MANAGER_WORDS, icon: <NoManagerMark /> },
+    ...(clearable ? [{ id: NO_MANAGER, label: NO_MANAGER_WORDS, icon: <NoManagerMark /> }] : []),
     ...managers.map((agent) => {
       const label = agent.title ?? MANAGER_WORDS;
 
@@ -206,7 +210,11 @@ export function useManagerRows(
   workspaceId: string | undefined,
   manager: TaskSummary["manager"],
 ): readonly MenuRow[] {
-  return managerRows(useManagerChoices(workspaceId), manager);
+  const { agents } = useTaskListCollections();
+  const choices = useManagerChoices(workspaceId);
+  const current = manager === undefined ? undefined : agents.get(manager.agentId);
+
+  return managerRows(taskManagerChoicesOf(choices, current), manager);
 }
 
 function TaskManagerPicker({

@@ -60,6 +60,7 @@ import {
 } from "@repo/features/tasks-model";
 import { loadingWords, noMatchWords, readFailedWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { taskManagerChoicesOf } from "@repo/features/workspace-managers-model";
 import type {
   Workspace,
   WorkspaceMember,
@@ -1489,7 +1490,8 @@ function taskManagerRows(
   tasks: TasksControl,
   rows: TaskListRows,
   reads: ReadMarks,
-  managers: readonly ListedAgent[] | undefined,
+  choices: readonly ListedAgent[],
+  managerNow: (agentId: string) => ListedAgent | undefined,
   searched: boolean,
   setStanding: StandingDoor["set"],
   choose: (run: () => void) => void,
@@ -1499,7 +1501,12 @@ function taskManagerRows(
   if (task === undefined || !searched) return [];
   const current = task.manager?.agentId;
 
-  const offered = (managers ?? [])
+  const { managers, clearable } = taskManagerChoicesOf(
+    choices,
+    current === undefined ? undefined : managerNow(current),
+  );
+
+  const offered = managers
     .filter((agent) => agent.id !== current)
     .map((agent): PaletteRow => {
       const name = agent.title ?? MANAGER_WORD;
@@ -1514,7 +1521,7 @@ function taskManagerRows(
       };
     });
 
-  return current === undefined
+  return current === undefined || !clearable
     ? offered
     : [
         ...offered,
@@ -2248,6 +2255,7 @@ const PaletteBody = memo(function PaletteBody({
           rows,
           reads,
           managerChoices,
+          (agentId) => collections.agents.get(agentId),
           tokens.length > 0,
           standingDoor.set,
           choose,
