@@ -1137,15 +1137,8 @@ const vmAnswers = (
       } satisfies SandboxOutcome,
     );
 
-  const syncedAndStopped = (name: string) =>
-    ran(name, "flushing the seed to its disk", {
-      command: ["sync"],
-      user: ROOT,
-      timeoutSeconds: STEP_EXEC_SECONDS,
-    }).pipe(Effect.andThen(stoppedNow(name)));
-
   const flushedAndStopped = (name: string, machine: SmolvmMachine) => {
-    if (isRunning(machine)) return syncedAndStopped(name);
+    if (isRunning(machine)) return stoppedNow(name);
 
     if (!isPaused(machine)) return Effect.void;
 
@@ -1153,13 +1146,9 @@ const vmAnswers = (
       smolvmResume(socket, name, interceptor),
     );
 
-    return Effect.flatMap(resumedNow, (resumed) => {
-      if (resumed.kind === SMOLVM_RESUMED.RESUMED) return syncedAndStopped(name);
-
-      if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
-
-      return stoppedNow(name);
-    });
+    return Effect.flatMap(resumedNow, (resumed) =>
+      resumed.kind === SMOLVM_RESUMED.MISSING ? Effect.fail(new VmMissing()) : stoppedNow(name),
+    );
   };
 
   const published = (name: string, base: string) =>
