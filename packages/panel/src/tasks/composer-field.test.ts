@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { Dialog } from "@repo/ui";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
-import { Activity, act, createElement, useRef } from "react";
+import { Activity, act, createElement, type ReactNode, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -239,6 +240,64 @@ test("the field focuses on an agent opened from one whose field was disabled", (
   assert.ok(
     document.activeElement === document.querySelector(".agent-composer-input[contenteditable]"),
   );
+});
+
+function besideDialog(open: boolean, behind: ReactNode, within: ReactNode): void {
+  act(() => {
+    root?.render(
+      withQueryClient(
+        createElement(
+          ComposerPoolProvider,
+          null,
+          createElement(Dialog, { open, title: "Picture", onDismiss: dismissed, children: within }),
+          behind,
+        ),
+      ),
+    );
+  });
+}
+
+const dismissed = vi.fn();
+
+test("a field drawn behind an open dialog leaves the dialog its focus and its Escape", () => {
+  dismissed.mockClear();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  focusing = true;
+
+  besideDialog(true, null, "A picture");
+  besideDialog(true, createElement(Field, { owner: REVIEWER }), "A picture");
+
+  expect(document.activeElement?.closest("[role=dialog]")).not.toBeNull();
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(dismissed).toHaveBeenCalledOnce();
+});
+
+test.each([
+  {
+    place: "inside an open dialog",
+    drawn: () => {
+      besideDialog(true, null, "A picture");
+      besideDialog(true, null, createElement(Field, { owner: REVIEWER }));
+    },
+  },
+  {
+    place: "as the dialog over it closes",
+    drawn: () => {
+      besideDialog(true, null, "A picture");
+      besideDialog(false, createElement(Field, { owner: REVIEWER }), "A picture");
+    },
+  },
+])("a field drawn $place takes focus", ({ drawn }) => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  focusing = true;
+
+  drawn();
+
+  expect(document.activeElement?.matches(".agent-composer-input")).toBe(true);
 });
 
 function editorIn(host: HTMLElement): TiptapEditorHTMLElement {

@@ -53,7 +53,7 @@ import {
   resumeAgentQueue,
   takeQueuedMessage,
 } from "../agent-queue-store.js";
-import { writeAgentRunnerRecord } from "../agent-runner-record.js";
+import { readAgentRunnerRecord, writeAgentRunnerRecord } from "../agent-runner-record.js";
 import { createAgent, recordAgentRunnerToken } from "../agent-store.js";
 import { ATTACHMENT_BODY } from "../attachment-body.js";
 import {
@@ -1231,6 +1231,16 @@ it.layer(getTestDB())(
           return sentLineId(clientKey);
         });
 
+      const runnerRecord = (agentId: string, sandboxSessionId: string | null) => ({
+        agentId,
+        sandboxName: "agent-next",
+        firstSequence: LAUNCH.NEXT,
+        fingerprint: null,
+        permissionMode: null,
+        sandboxSessionId,
+        commandId: "cmd_next",
+      });
+
       const textsPast = (userId: string, agentId: string, launch: number, after = 0) =>
         Effect.map(runnerLinesPast(userId, agentId, { launch, after, limit: LIMIT }), (lines) =>
           lines.map((line) => line.text),
@@ -1270,17 +1280,53 @@ it.layer(getTestDB())(
           const sessionId = randomUUID();
           const target = { userId: owner.userId, conversationId: owner.conversationId };
           assert.equal(yield* claimRuntimeSession(target, sessionId, new Date(0)), true);
-          yield* writeAgentRunnerRecord(owner.userId, sessionId, {
-            agentId: owner.agentId,
-            sandboxName: "agent-next",
-            firstSequence: LAUNCH.NEXT,
-            fingerprint: null,
-            permissionMode: null,
-            sandboxSessionId: "sbs_next",
-            commandId: "cmd_next",
-          });
+          const running = runnerRecord(owner.agentId, "sbs_next");
+          const launched = runnerRecord(owner.agentId, null);
+          yield* writeAgentRunnerRecord(owner.userId, sessionId, running);
+          yield* writeAgentRunnerRecord(other.userId, sessionId, launched);
           assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), ["theirs"]);
+          assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.NEXT), []);
+          assert.deepEqual(
+            yield* readAgentRunnerRecord(owner.userId, sessionId),
+            Option.some(running),
+          );
+
+          yield* writeAgentRunnerRecord(owner.userId, sessionId, launched);
+          yield* writeAgentRunnerRecord(other.userId, sessionId, running);
+          assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), []);
+          assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.NEXT), []);
         }),
+      );
+
+      it.effect(
+        "a launch an earlier session never finished keeps no line from the runner of the session after it",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const target = { userId: owner.userId, conversationId: owner.conversationId };
+            const lineId = yield* lineSent(owner, "after the switch");
+            yield* queueRunnerLine(owner.userId, {
+              agentId: owner.agentId,
+              launch: LAUNCH.NEXT,
+              text: "after the switch",
+              lineId,
+            });
+
+            const [earlier, later] = [`session-1-${randomUUID()}`, `session-2-${randomUUID()}`];
+            assert.equal(yield* claimRuntimeSession(target, earlier, new Date(0)), true);
+            yield* writeAgentRunnerRecord(owner.userId, earlier, runnerRecord(owner.agentId, null));
+            assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), []);
+
+            assert.equal(yield* claimRuntimeSession(target, later, new Date(0)), true);
+            yield* writeAgentRunnerRecord(
+              owner.userId,
+              later,
+              runnerRecord(owner.agentId, "sbs_next"),
+            );
+            assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), [
+              "after the switch",
+            ]);
+          }),
       );
     });
 

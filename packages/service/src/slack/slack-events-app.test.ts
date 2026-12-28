@@ -40,6 +40,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread, slackHeardMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import {
@@ -3017,8 +3018,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         ]);
 
         expect(afterAdded.get(rootChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
-          ["thumbsup", owner],
+          ["thumbsup::skin-tone-3", owner],
         ]);
+        expect(
+          yield* (yield* Database)
+            .select({ emoji: managerChatReaction.emoji })
+            .from(managerChatReaction)
+            .where(eq(managerChatReaction.messageId, rootChatId!)),
+        ).toEqual([{ emoji: "👍🏼" }]);
         expect(afterAdded.get(replyChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
           ["rocket", owner],
         ]);
@@ -3026,7 +3033,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* answerOwn(
           bot,
-          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1", rootTs)),
+          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1::skin-tone-3", rootTs)),
         );
 
         const afterRemoved = yield* readManagerChatReactions(owner, manager.id, [rootChatId!]);
@@ -3082,6 +3089,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           reactCall("react-tool-2"),
           unparsedWire({ message_id: replyChatId!, name: "tada", remove: true }),
         ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-3"),
+          unparsedWire({ message_id: replyChatId!, name: ":+1::skin-tone-4:" }),
+        ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-4"),
+          unparsedWire({ message_id: replyChatId!, name: "thumbsup::skin-tone-4", remove: true }),
+        ).pipe(Effect.provide(bot));
         yield* mirrorChatReactionToSlack(manager, rootChatId!, "heart", true).pipe(
           Effect.provide(bot),
         );
@@ -3100,6 +3115,8 @@ it.layer(SUITE)("our Slack route", (it) => {
         expect(reactionCalls).toEqual([
           ["reactions.add", "C0001", replyTs, "tada"],
           ["reactions.remove", "C0001", replyTs, "tada"],
+          ["reactions.add", "C0001", replyTs, "thumbsup::skin-tone-4"],
+          ["reactions.remove", "C0001", replyTs, "thumbsup::skin-tone-4"],
           ["reactions.add", "C0001", rootTs, "heart"],
           ["reactions.remove", "C0001", rootTs, "heart"],
         ]);

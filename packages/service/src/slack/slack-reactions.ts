@@ -5,6 +5,7 @@ import {
   slackHeardMessagesAt,
 } from "@repo/database/models/slack-installation-store";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { slackNameParts } from "@repo/features/slack-emoji";
 import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -18,8 +19,6 @@ const SLACK_REACTION_EVENT = {
 } as const;
 
 const SLACK_MESSAGE_ITEM = "message";
-
-const SKIN_TONE_MARK = "::";
 
 const REACTION_DROP = {
   RETRY: "retry",
@@ -79,8 +78,8 @@ function reactionOf(callback: ReactionEvent, retried: boolean): SlackReaction | 
     return REACTION_DROP.NOT_MESSAGE;
   }
 
-  const base = event.reaction.split(SKIN_TONE_MARK)[0] ?? "";
-  const named = reactionNamed(base);
+  const { base } = slackNameParts(event.reaction);
+  const named = reactionNamed(event.reaction) ?? reactionNamed(base);
 
   if (named === undefined) return REACTION_DROP.UNKNOWN_EMOJI;
   const added = event.type === SLACK_REACTION_EVENT.ADDED;

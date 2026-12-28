@@ -45,6 +45,10 @@ export function isZoomed(view: ImageView): boolean {
   return view.scale > 1;
 }
 
+export function isZoomedMost(view: ImageView): boolean {
+  return view.scale >= IMAGE_ZOOM.MOST;
+}
+
 function heldInFrame(view: ImageView, frame: ImageFrame): ImageView {
   if (view.scale <= 1 + FITTED_SLACK) return FITTED_VIEW;
   const width = slack(frame.fitted.width, frame.frame.width, view.scale);

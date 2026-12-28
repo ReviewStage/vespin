@@ -65,7 +65,6 @@ import {
   STATUS_TONE,
   Stack,
   TEXT_FIELD_AUTO_COMPLETE,
-  TEXT_TONE,
   TextField,
   Tooltip,
   useConfirmDialog,
@@ -105,6 +104,7 @@ import { type RenameTerms, renameWrite } from "../rename-write.js";
 import { useToast } from "../toast.js";
 import { PHOTO_ACCEPT, photoOfFile } from "../workspace-photo.js";
 import { useInviteDialog } from "./invite-dialog.js";
+import { LeaveActRow } from "./leave-act-row.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { shownWorkspace } from "./settings-rows.js";
@@ -349,41 +349,6 @@ function useOwnAutomations(workspaceId: string, asked: boolean): readonly string
   return rows.filter((each) => each.mine === true).map((each) => each.name);
 }
 
-function LeaveActRow({
-  label,
-  press,
-  busy,
-  busyLabel,
-  onPress,
-}: {
-  label: string;
-  press: string;
-  busy: boolean;
-  busyLabel: string;
-  onPress: () => void;
-}): React.JSX.Element {
-  if (usePhoneSettingsRows()) {
-    return (
-      <SettingsActionRow label={label} tone={TEXT_TONE.DANGER} disabled={busy} onPress={onPress} />
-    );
-  }
-
-  return (
-    <SettingsRow label={label}>
-      {() => (
-        <Button
-          variant={BUTTON_VARIANT.DANGER_OUTLINE}
-          busy={busy}
-          busyLabel={busyLabel}
-          onClick={onPress}
-        >
-          {press}
-        </Button>
-      )}
-    </SettingsRow>
-  );
-}
-
 function MemberLeave({
   workspace,
   ownName,
@@ -561,7 +526,8 @@ function OwnerLeave({
           {heir === undefined ? null : (
             <SettingsActionRow
               label={TRANSFER_WORDS.VERB}
-              disabled={transfer.busy}
+              busy={transfer.busy}
+              busyLabel={TRANSFER_WORDS.RUNNING}
               onPress={() => transfer.ask()}
             />
           )}

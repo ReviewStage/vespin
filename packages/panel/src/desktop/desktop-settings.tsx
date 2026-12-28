@@ -453,7 +453,7 @@ export function DesktopSettings({
           }
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
         >
-          <SettingsRowsLookProvider value={settingsRowsLook(room, settings.view)}>
+          <SettingsRowsLookProvider value={settingsRowsLook(room)}>
             <SettingsPanel
               {...settings}
               integrationsFilter={{
