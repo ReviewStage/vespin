@@ -575,7 +575,7 @@ function openRow(page: HTMLElement, name: string): void {
   act(() => press.click());
 }
 
-function pressLabelled(page: HTMLElement, words: string): HTMLButtonElement {
+function pressNamed(page: HTMLElement, words: string): HTMLButtonElement {
   const found = [...page.querySelectorAll<HTMLButtonElement>("[data-card-press]")].find((each) => {
     const label = each.getAttribute("aria-labelledby");
 
@@ -631,7 +631,7 @@ test("a phone's automation row opens a read-only page that turns it off, runs it
   expect(world.changes).toEqual([{ automationId: SWEEP.id, change: { enabled: false } }]);
   expect(button(`Turn on ${SWEEP.name}`).getAttribute("aria-checked")).toBe("false");
 
-  act(() => pressLabelled(page, "Run now").click());
+  act(() => pressNamed(page, "Run now").click());
   await settle();
   expect(world.runRequests.map((each) => each.automationId)).toEqual([SWEEP.id]);
 
@@ -673,7 +673,7 @@ test("a phone lists an automation's ten latest runs and opens the rest from All 
 
   expect(page.querySelectorAll("[aria-label='Recent runs'] li")).toHaveLength(10);
 
-  act(() => pressLabelled(page, "All runs").click());
+  act(() => pressNamed(page, "All runs").click());
   await settle();
   expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}/runs`);
   expect(page.querySelectorAll(".automation-runs-screen [aria-label='Runs'] li")).toHaveLength(11);
