@@ -123,6 +123,12 @@ tester.run("no-inline-host-in-list", noInlineHostInListRule, {
       errors: hostInList("RowHost"),
     },
     {
+      name: "an island in a place of no list row's name",
+      code: 'import { Island } from "@repo/ui-native";\nfunction Reply() { return <Island><Words /></Island>; }',
+      filename: SCREEN_FILE,
+      errors: hostInList("Island"),
+    },
+    {
       name: "another row of the transcript's file",
       code: `${ROW_HOST}${ASK_IN_CALL_PLACE}\nfunction ChannelSaid() { return <RowHost>{card}</RowHost>; }`,
       filename: TRANSCRIPT_FILE,

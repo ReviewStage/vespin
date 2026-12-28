@@ -50,7 +50,6 @@
   "packages/panel/src/tasks/use-tasks-tab.ts": 2,
   "packages/panel/src/tasks/viewed-files.ts": 1,
   "packages/panel/src/use-kept.ts": 1,
-  "packages/ui-native/src/feed-card.tsx": 1,
   "packages/ui-native/src/pill-field.tsx": 1,
   "packages/ui-native/src/split-view.tsx": 1,
   "packages/ui/src/components/app-window-stack/app-window-stack.tsx": 1,

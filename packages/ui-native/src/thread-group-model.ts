@@ -89,25 +89,6 @@ export function threadRuns<Message extends Grouped>(
   return runs;
 }
 
-export function newestRuns<Message extends { readonly id: string }>(
-  runs: readonly (readonly Message[])[],
-  least: number,
-  holding?: string | undefined,
-): readonly (readonly Message[])[] {
-  let held = 0;
-  let from = runs.length;
-
-  while (from > 0 && held < least) {
-    from -= 1;
-    held += runs[from]?.length ?? 0;
-  }
-
-  const holds = runs.findIndex((run) => run.some((message) => message.id === holding));
-  const start = holds === -1 ? from : Math.min(from, holds);
-
-  return start === 0 ? runs : runs.slice(start);
-}
-
 export function newLineFrom(
   messages: readonly { readonly id: string }[],
   newFrom: string | undefined,

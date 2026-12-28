@@ -155,3 +155,26 @@ export function feedCardMessageWords(words: string): string {
     .filter((paragraph) => paragraph.length > 0)
     .join("\n\n");
 }
+
+export interface FeedPlace {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export function offsetClearOfKeyboard({
+  row,
+  offset,
+  height,
+  keyboard,
+  gap,
+}: {
+  readonly row: FeedPlace;
+  readonly offset: number;
+  readonly height: number;
+  readonly keyboard: number;
+  readonly gap: number;
+}): number | undefined {
+  const covered = row.bottom + gap - (offset + height - keyboard);
+
+  return keyboard <= 0 || covered <= 0 ? undefined : offset + covered;
+}

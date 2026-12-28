@@ -587,15 +587,19 @@ export function menuTree(
   );
 }
 
+export function swipesInFull(swipes: readonly RowSwipe[]): boolean {
+  const first = swipes[0];
+
+  return first !== undefined && !isSubmenu(first) && !ASKS_FIRST.has(first.tone);
+}
+
 export function swipeTree(
   swipes: readonly RowSwipe[],
   fill: (tone: RowActionTone) => string,
   inks: MenuInks,
 ): SwipeEdgeTree {
-  const first = swipes[0];
-
   return {
-    full: first !== undefined && !isSubmenu(first) && !ASKS_FIRST.has(first.tone),
+    full: swipesInFull(swipes),
     nodes: swipes.map((swipe) => {
       const ink = fill(swipe.tone ?? ROW_ACTION_TONE.NEUTRAL);
 

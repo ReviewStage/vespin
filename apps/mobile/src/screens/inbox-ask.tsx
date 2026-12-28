@@ -69,7 +69,6 @@ import {
   ASK_GLYPH,
   AskActs,
   archivedChip,
-  type BarAction,
   type BarMenu,
   Card,
   CHOICE_LIST_LOOK,
@@ -946,12 +945,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
     ],
     submenus: [doors.later],
   };
-}
-
-export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
-  return item.status === INBOX_STATUS.OPEN
-    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-    : [];
 }
 
 export function undeliveredLineOf(

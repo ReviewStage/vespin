@@ -796,42 +796,6 @@ export function CopyWordsMenu({
   );
 }
 
-export function MessageSwiftMenu({
-  words,
-  at,
-  link,
-  more = [],
-  groups = [],
-  undelivered,
-  children,
-}: {
-  readonly words: string;
-  readonly at?: number | undefined;
-  readonly link?: string | undefined;
-  readonly more?: readonly HeldAct[] | undefined;
-  readonly groups?: readonly LongPressGroup[] | undefined;
-  readonly undelivered?: UndeliveredLine | undefined;
-  readonly children: ReactElement;
-}) {
-  const [selecting, setSelecting] = useState(false);
-  const acts = useMessageActs(words, link, more, () => setSelecting(true));
-  const ground = useMessageGround();
-
-  return (
-    <MessageActsDoor value={acts}>
-      {selecting ? (
-        <Selecting words={words} onDone={() => setSelecting(false)}>
-          {children}
-        </Selecting>
-      ) : (
-        <HeldSwiftMenu {...messageMenuContent(acts, groups, at, undelivered)} ground={ground}>
-          {children}
-        </HeldSwiftMenu>
-      )}
-    </MessageActsDoor>
-  );
-}
-
 function Selecting({
   words,
   onDone,

@@ -270,21 +270,28 @@ export function SenderPress({
   name,
   address,
   onOpenLink,
+  onOpen,
   heard = true,
+  testId,
   children,
 }: {
   readonly name: string;
-  readonly address: string | undefined;
-  readonly onOpenLink: ((address: string) => void) | undefined;
+  readonly address?: string | undefined;
+  readonly onOpenLink?: ((address: string) => void) | undefined;
+  readonly onOpen?: (() => void) | undefined;
   readonly heard?: boolean | undefined;
+  readonly testId?: string | undefined;
   readonly children: ReactNode;
 }) {
-  if (address === undefined || onOpenLink === undefined) return children;
+  const open =
+    onOpen ??
+    (address === undefined || onOpenLink === undefined ? undefined : () => onOpenLink(address));
 
-  const open = () => onOpenLink(address);
+  if (open === undefined) return children;
 
   return heard ? (
     <Press
+      testID={testId}
       accessibilityRole="header"
       accessibilityLabel={name}
       accessibilityHint={SENDER_HINT}
@@ -327,6 +334,9 @@ export function MessageRow({
   via,
   subject,
   onOpenLink,
+  onOpenSender,
+  senderTestId,
+  gap,
   reminded,
   settled,
   waiting,
@@ -341,6 +351,9 @@ export function MessageRow({
   readonly waiting?: boolean | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
+  readonly onOpenSender?: (() => void) | undefined;
+  readonly senderTestId?: string | undefined;
+  readonly gap?: number | undefined;
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
   readonly via?: WriteVia | undefined;
@@ -356,7 +369,13 @@ export function MessageRow({
       <View style={styles.seat}>
         {opens ? (
           <View style={styles.face}>
-            <SenderPress name={name} address={address} onOpenLink={onOpenLink} heard={false}>
+            <SenderPress
+              name={name}
+              address={address}
+              onOpenLink={onOpenLink}
+              onOpen={onOpenSender}
+              heard={false}
+            >
               {face}
             </SenderPress>
           </View>
@@ -371,7 +390,13 @@ export function MessageRow({
             ]}
           >
             <View style={subject === undefined || stacked ? styles.sender : styles.subjectSender}>
-              <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
+              <SenderPress
+                name={name}
+                address={address}
+                onOpenLink={onOpenLink}
+                onOpen={onOpenSender}
+                testId={senderTestId}
+              >
                 <Text
                   accessibilityRole="header"
                   numberOfLines={stacked ? undefined : 1}
@@ -405,14 +430,14 @@ export function MessageRow({
 
   const due = reminded !== undefined && messageMarkDue(reminded);
 
-  const gap = {
-    paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+  const above = {
+    paddingTop: gap ?? (opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP),
   } as const;
 
   const said = onOpen === undefined ? seated : <RowPress onPress={onOpen}>{seated}</RowPress>;
 
   return (
-    <View style={gap}>
+    <View style={above}>
       {reminded === undefined ? (
         said
       ) : (
