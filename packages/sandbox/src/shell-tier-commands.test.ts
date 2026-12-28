@@ -122,6 +122,26 @@ it.effect(
     }),
 );
 
+it.effect("a command run as a user keeps the home its caller names", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+    writeFileSync(join(root, "sudo"), SUDO_LOGGING, { mode: 0o755 });
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+    const home = join(root, "in-memory");
+
+    const id = yield* service.start(opened, {
+      command: "sh",
+      args: ["-c", '[ "$HOME" = "$1" ]', "sh", home],
+      cwd: root,
+      env: { PATH: `${root}:${process.env.PATH ?? ""}`, HOME: home },
+      user: "agent",
+    });
+
+    assert.equal(yield* service.commandExit(opened, id, EXIT_READ), 0);
+  }),
+);
+
 it.effect(
   "a command run through sudo takes its env whole, and sudo logs no value of it",
   (context) =>
