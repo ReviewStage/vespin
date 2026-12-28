@@ -3,6 +3,7 @@ import {
   SLACK_HANDLE_TOO_LONG_WORDS,
   SLACK_MANAGER_APP_WORDS,
   type SlackManagerAppRenamed,
+  type SlackTokenFailure,
   slackManagerAppRenameRefusal,
   slackManagerAppStandingOf,
   slackTokenFailureOf,
@@ -71,13 +72,16 @@ export function useRereadSlackManagerApps(workspaceId: string): () => Promise<vo
   return () => client.invalidateQueries({ queryKey: slackManagerAppsKey(workspaceId) });
 }
 
-export function useSlackManagerAppRename(workspaceId: string, agentId: string) {
+export function useSlackManagerAppRename(
+  workspaceId: string,
+  agentId: string,
+  onTokenFailure: (failure: SlackTokenFailure | undefined) => void,
+) {
   const acts = useHostActs();
   const write = useWrite();
   const reread = useRereadSlackManagerApps(workspaceId);
   const renaming = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const [needsTokens, setNeedsTokens] = useState(false);
   const [held] = useState(() => heldNote(setNote));
   useEffect(() => {
     held.hold();
@@ -93,7 +97,7 @@ export function useSlackManagerAppRename(workspaceId: string, agentId: string) {
     }
 
     setNote(undefined);
-    setNeedsTokens(false);
+    onTokenFailure(undefined);
     void renaming.run(() =>
       write<SlackManagerAppRenamed>(
         () => acts[ACT_KIND.SLACK_MANAGER_APP_RENAME]({ workspaceId, agentId, handle: picked }),
@@ -102,7 +106,7 @@ export function useSlackManagerAppRename(workspaceId: string, agentId: string) {
           unanswered: SLACK_MANAGER_APP_WORDS.RENAME_FAILED,
           went: BUZZ.SUCCESS,
           inPlace: (words, noticed, failure) => {
-            setNeedsTokens(slackTokenFailureOf(failure.answer) !== undefined);
+            onTokenFailure(slackTokenFailureOf(failure.answer));
 
             return held.inPlace(words, noticed, failure);
           },
@@ -113,7 +117,6 @@ export function useSlackManagerAppRename(workspaceId: string, agentId: string) {
 
   return {
     note,
-    needsTokens,
     running: renaming.running,
     ask: (handle: string) =>
       askForName({
@@ -140,7 +143,8 @@ export function ManagerSlackAppSection({
   const router = useRouter();
   const { choose } = useChosenWorkspace(useWorkspaces());
   const read = useSlackManagerApps(workspaceId);
-  const rename = useSlackManagerAppRename(workspaceId, agentId);
+  const [tokenFailure, setTokenFailure] = useState<SlackTokenFailure | undefined>(undefined);
+  const rename = useSlackManagerAppRename(workspaceId, agentId, setTokenFailure);
 
   if (read.isError) {
     return (
@@ -166,7 +170,10 @@ export function ManagerSlackAppSection({
   const openSlackSettings = () => {
     choose(workspaceId);
     router.push(
-      { pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider: INTEGRATION_PROVIDER.SLACK } },
+      {
+        pathname: SETTINGS_ROUTE.INTEGRATION,
+        params: { provider: INTEGRATION_PROVIDER.SLACK, tokens: tokenFailure },
+      },
       { withAnchor: true },
     );
   };
@@ -191,7 +198,7 @@ export function ManagerSlackAppSection({
         disabled={rename.running}
         onPress={() => rename.ask(handle)}
       />
-      {rename.needsTokens ? (
+      {tokenFailure !== undefined ? (
         <PushRow label={WORDS.TOKENS} goes={PUSH_ROW_GOES.PAGE} onPress={openSlackSettings} />
       ) : null}
     </ListSection>

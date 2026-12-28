@@ -10,8 +10,10 @@ import {
 } from "@repo/features/slack-config-token-view";
 import {
   SLACK_HANDLE_TOO_LONG_WORDS,
+  type SlackTokenFailure,
   slackHandleClashWords,
   slackManagerAppRefusalWords,
+  slackTokenFailureOf,
 } from "@repo/features/slack-manager-app-view";
 import {
   SLACK_MANAGER_APP_FAILURE,
@@ -69,18 +71,18 @@ function ManagerRow({
   workspaceId,
   manager,
   channelNames,
-  onTokensRefused,
+  onTokenFailure,
 }: {
   readonly workspaceId: string;
   readonly manager: SlackManagerAppRow;
   readonly channelNames: readonly string[];
-  readonly onTokensRefused: () => void;
+  readonly onTokenFailure: (failure: SlackTokenFailure | undefined) => void;
 }) {
   const { agentId, state, handle, slackUrl } = manager;
   const acts = useHostActs();
   const write = useWrite();
   const reread = useRereadSlackManagerApps(workspaceId);
-  const rename = useSlackManagerAppRename(workspaceId, agentId);
+  const rename = useSlackManagerAppRename(workspaceId, agentId, onTokenFailure);
   const installing = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const face = useWorkspaceManagers(workspaceId).find((each) => each.id === agentId)?.face;
   const name = manager.title ?? MANAGER_WORDS;
@@ -99,7 +101,7 @@ function ManagerRow({
               ...(picked === undefined ? undefined : { handle: picked }),
             }),
           (answer) => {
-            if (answer.failure === SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED) onTokensRefused();
+            onTokenFailure(slackTokenFailureOf(answer));
 
             return slackManagerAppRefusalWords(answer);
           },
@@ -171,15 +173,17 @@ function ManagerRow({
 export function SlackManagersSections({
   workspaceId,
   teamName,
+  failed,
   onRemoveTokens,
 }: {
   readonly workspaceId: string;
   readonly teamName: string | undefined;
+  readonly failed: SlackTokenFailure | undefined;
   readonly onRemoveTokens: () => void;
 }) {
   const apps = useSlackManagerApps(workspaceId);
   const tokens = useSlackConfigTokens(workspaceId, teamName !== undefined);
-  const [refused, setRefused] = useState(false);
+  const [tokenFailure, setTokenFailure] = useState(failed);
 
   if (apps.isError) {
     return (
@@ -214,7 +218,7 @@ export function SlackManagersSections({
         workspaceId={workspaceId}
         manager={manager}
         channelNames={channelNames}
-        onTokensRefused={() => setRefused(true)}
+        onTokenFailure={setTokenFailure}
       />
     ));
 
@@ -232,12 +236,12 @@ export function SlackManagersSections({
           onRetry={() => void tokens.refetch()}
         />
       ) : null}
-      {teamName !== undefined && (awaitsTokens || refused) ? (
+      {teamName !== undefined && (awaitsTokens || tokenFailure !== undefined) ? (
         <SlackTokenSteps
           workspaceId={workspaceId}
           teamName={teamName}
-          refused={refused}
-          onSaved={() => setRefused(false)}
+          refused={tokenFailure === SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED}
+          onSaved={() => setTokenFailure(undefined)}
         />
       ) : null}
       {outShown ? (

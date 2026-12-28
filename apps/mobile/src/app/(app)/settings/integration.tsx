@@ -5,6 +5,7 @@ import {
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
+import { type SlackTokenFailure, slackTokenFailureOf } from "@repo/features/slack-manager-app-view";
 import { slackRepliesApart } from "@repo/features/slack-member-token-view";
 import {
   type WorkspaceService,
@@ -39,7 +40,7 @@ const ACCOUNTS = "Accounts";
 type IntegrationsView = ReturnType<typeof useIntegrations>;
 
 export default function IntegrationScreen() {
-  const asks = useLocalSearchParams<{ provider: string }>();
+  const asks = useLocalSearchParams<{ provider: string; tokens?: string }>();
   const provider = integrationProviderFromWire(asks.provider);
   const { chosen } = useChosenWorkspace(useWorkspaces());
   const view = useIntegrations();
@@ -50,7 +51,12 @@ export default function IntegrationScreen() {
   return (
     <>
       <Stack.Screen options={{ title: INTEGRATION_NAME[provider] }} />
-      <AppPage provider={provider} workspace={chosen} view={view} />
+      <AppPage
+        provider={provider}
+        workspace={chosen}
+        view={view}
+        tokenFailure={slackTokenFailureOf({ failure: asks.tokens })}
+      />
       <AccountDisconnectAsk view={view} />
     </>
   );
@@ -60,15 +66,25 @@ function AppPage({
   provider,
   workspace,
   view,
+  tokenFailure,
 }: {
   readonly provider: IntegrationProvider;
   readonly workspace: Workspace | undefined;
   readonly view: IntegrationsView;
+  readonly tokenFailure: SlackTokenFailure | undefined;
 }) {
   const service = workspaceServiceFromWire(provider);
 
   if (workspace !== undefined && service !== undefined) {
-    return <ServicePage key={workspace.id} workspace={workspace} service={service} view={view} />;
+    return (
+      <ServicePage
+        key={workspace.id}
+        workspace={workspace}
+        service={service}
+        view={view}
+        tokenFailure={tokenFailure}
+      />
+    );
   }
 
   const inWorkspace = workspace !== undefined && provider === INTEGRATION_PROVIDER.GITHUB;
@@ -92,10 +108,12 @@ function ServicePage({
   workspace,
   service,
   view,
+  tokenFailure,
 }: {
   readonly workspace: Workspace;
   readonly service: WorkspaceService;
   readonly view: IntegrationsView;
+  readonly tokenFailure: SlackTokenFailure | undefined;
 }) {
   const held = useWorkspaceIntegrations(workspace.id);
   const disconnect = useServiceDisconnect(workspace.id);
@@ -122,6 +140,7 @@ function ServicePage({
               held={held}
               view={view}
               shared={shared}
+              tokenFailure={tokenFailure}
               onRemoveTokens={() => setRemovingTokens(true)}
             />
           ) : (
@@ -162,12 +181,14 @@ function SlackSections({
   held,
   view,
   shared,
+  tokenFailure,
   onRemoveTokens,
 }: {
   readonly workspaceId: string;
   readonly held: WorkspaceIntegrationsHeld;
   readonly view: IntegrationsView;
   readonly shared: React.JSX.Element;
+  readonly tokenFailure: SlackTokenFailure | undefined;
   readonly onRemoveTokens: () => void;
 }) {
   const replies = useSlackReplies(workspaceId);
@@ -199,6 +220,7 @@ function SlackSections({
         <SlackManagersSections
           workspaceId={workspaceId}
           teamName={team?.name}
+          failed={tokenFailure}
           onRemoveTokens={onRemoveTokens}
         />
       ) : null}
