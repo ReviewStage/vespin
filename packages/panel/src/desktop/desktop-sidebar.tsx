@@ -946,6 +946,7 @@ function SidebarColumn({
                   <PhoneAccount
                     account={account}
                     onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
+                    onPreload={placeDoors.onSettingsPreload}
                   />
                 )}
               </>

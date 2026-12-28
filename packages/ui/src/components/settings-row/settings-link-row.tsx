@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { ForwardIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
@@ -8,8 +8,22 @@ import {
   SETTINGS_ROW_CONTROLS,
   SettingsRow,
   type SettingsRowControl,
+  type SettingsRowDensity,
   type SettingsRowIndent,
+  type SettingsRowLead,
 } from "./settings-row.js";
+
+type SettingsLinkRowPress = Pick<
+  ComponentProps<typeof CardPress>,
+  | "aria-controls"
+  | "aria-expanded"
+  | "aria-haspopup"
+  | "contextMenu"
+  | "onClick"
+  | "onOpenInTab"
+  | "onPointerEnter"
+  | "roving"
+>;
 
 function OpenGlyph(): React.JSX.Element {
   return (
@@ -28,7 +42,10 @@ export function SettingsLinkRow({
   adornment,
   error,
   indent,
+  density,
+  lead,
   onOpen,
+  press,
   control,
 }: {
   label: ReactNode;
@@ -37,7 +54,10 @@ export function SettingsLinkRow({
   adornment?: ReactNode;
   error?: ShownError | undefined;
   indent?: SettingsRowIndent | undefined;
-  onOpen: () => void;
+  density?: SettingsRowDensity | undefined;
+  lead?: SettingsRowLead | undefined;
+  onOpen?: (() => void) | undefined;
+  press?: SettingsLinkRowPress | undefined;
   control?: ((control: SettingsRowControl) => ReactNode) | undefined;
 }): React.JSX.Element {
   return (
@@ -48,13 +68,16 @@ export function SettingsLinkRow({
       adornment={adornment}
       error={error}
       indent={indent}
+      density={density}
+      lead={lead}
       controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
       press={(ids) => (
         <CardPress
+          {...press}
           labelledBy={ids.labelId}
           aria-describedby={ids["aria-describedby"]}
           corner={CARD_PRESS_CORNER.WITHIN}
-          onPress={() => onOpen()}
+          onPress={() => onOpen?.()}
         >
           {null}
         </CardPress>
