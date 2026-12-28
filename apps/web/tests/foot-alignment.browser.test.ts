@@ -1,5 +1,7 @@
 import "../src/app/app.css";
 import { MessageContent } from "@repo/panel/ai-elements/message";
+import { AgentTabFoot, AgentTabFrame } from "@repo/panel/tasks/agent-tab-frame";
+import { PhoneDock } from "@repo/panel/tasks/phone-dock";
 import {
   BANNER_LOOK,
   Banner,
@@ -15,9 +17,10 @@ import {
   ListRow,
   TurnEnd,
 } from "@repo/ui";
+import { Conversation, ConversationContent, ConversationScrollButton } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
 import { UNREPORTED } from "@repo/ui/reported-failure";
-import { act, createElement as h, type ReactNode } from "react";
+import { act, createElement as h, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
@@ -154,4 +157,70 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
   const box = card?.getBoundingClientRect() ?? new DOMRect();
 
   expect(document.elementFromPoint(box.left + 1, box.top + box.height / 2)).toBe(card);
+});
+
+function PhoneChat(): ReactNode {
+  const [room, setRoom] = useState(0);
+
+  return h(
+    "div",
+    { className: "desktop-agent flex flex-col", style: { height: 600 } },
+    h(AgentTabFrame, {
+      children: [
+        h(Conversation, {
+          key: "log",
+          overEnd: room,
+          children: [
+            h(ConversationContent, {
+              key: "lines",
+              children: h("p", { style: { height: 2000 } }, "Pushed to the branch."),
+            }),
+            h(ConversationScrollButton, { key: "newest" }),
+          ],
+        }),
+        h(AgentTabFoot, {
+          key: "foot",
+          chipsRoom: room,
+          children: [
+            h(PhoneDock, {
+              key: "chips",
+              approvals: { waiting: 1, onShow: () => undefined },
+              threads: undefined,
+              onRoom: setRoom,
+            }),
+            h("div", { key: "box", className: "agent-composer" }, "Send a follow-up"),
+          ],
+        }),
+      ],
+    }),
+  );
+}
+
+test("a phone's chips float over the log on the scroll button's row, and the newest line clears them", async () => {
+  const chat = drawn(h(PhoneChat), 390);
+  const log = chat.querySelector('[role="log"]') ?? chat;
+
+  const boxOf = (selector: string) =>
+    chat.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+
+  const middleOf = ({ top, height }: DOMRect) => Math.round(top + height / 2);
+
+  await expect.poll(() => log.scrollHeight - log.clientHeight - log.scrollTop).toBeLessThan(2);
+  expect(boxOf(".conversation-log > p").bottom).toBeLessThan(boxOf(".phone-dock button").top);
+
+  act(() => {
+    log.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -300 }));
+    log.scrollTop -= 300;
+  });
+  await expect.poll(() => chat.querySelector(".conversation-scroll")).not.toBeNull();
+
+  const chip = boxOf(".phone-dock button");
+  const newest = boxOf(".conversation-scroll");
+
+  expect(middleOf(chip)).toBe(middleOf(newest));
+  expect(chip.right).toBeLessThan(newest.left);
+  expect(log.getBoundingClientRect().bottom).toBe(boxOf(".agent-tab-foot").top);
+  expect(
+    log.contains(document.elementFromPoint((chip.right + newest.left) / 2, middleOf(chip))),
+  ).toBe(true);
 });

@@ -3223,6 +3223,7 @@ function AgentTabView({
   const editorNow = { agentId: agent.id, keywords, skills };
   const editorProps = useRef(editorNow);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [chipsRoom, setChipsRoom] = useState(0);
   const [modelAsked, setModelAsked] = useState(0);
   editorProps.current = editorNow;
   const editor = useCallback(() => editorProps.current, []);
@@ -3537,7 +3538,7 @@ function AgentTabView({
                                 gaps={transcript.gaps}
                                 onGap={transcript.readGap}
                                 fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                overEnd={appsRoom}
+                                overEnd={appsRoom + chipsRoom}
                                 bringIn={bringIn}
                                 showApproval={showApproval}
                                 approvals={mode === undefined || readOnly ? undefined : approvals}
@@ -3554,7 +3555,7 @@ function AgentTabView({
           </ComputerAppsProvider>
         </AgentPicturesProvider>
       </CallPlaceProvider>
-      <AgentTabFoot>
+      <AgentTabFoot chipsRoom={chipsRoom}>
         <TodosDock docked={todosDocked} />
         {phone ? null : (
           <>
@@ -3589,6 +3590,7 @@ function AgentTabView({
               }
               threads={threads}
               pullRequests={{ docked, doors: publishedDoors }}
+              onRoom={setChipsRoom}
               queue={
                 readOnly
                   ? undefined
