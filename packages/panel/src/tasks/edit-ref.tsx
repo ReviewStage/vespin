@@ -5,7 +5,7 @@ import {
   OWN_CONFLICT,
   UNNAMED_CONFLICT,
 } from "@repo/features/description-edit-words";
-import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { GLYPH_STATE, type GlyphState, shownGlyphState } from "@repo/features/glyph-state";
 import { agentPlace } from "@repo/features/link-grammar";
 import {
   DESCRIPTION_ACTOR,
@@ -151,7 +151,7 @@ function writerOf(
       ? undefined
       : {
           provider: providerOf(agent.model),
-          state: ACTOR_OF_GLYPH[agentGlyphState(agent.status)],
+          state: ACTOR_OF_GLYPH[shownGlyphState(agent)],
           ...(agent.face === undefined ? undefined : { face: agent.face }),
         };
 

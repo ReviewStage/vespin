@@ -1,5 +1,5 @@
 import { continuedByIds } from "./agent-continue-model.js";
-import { agentAtWork } from "./agent-status.js";
+import { agentAtWork, agentWorking } from "./agent-status.js";
 import {
   AGENT_FAILURE,
   AGENT_MACHINE,
@@ -166,10 +166,8 @@ export function inAgentListOrder<Entry>(
 
 type TreeAgent = Pick<
   AgentSummary,
-  "id" | "status" | "startedByAgentId" | "from" | "continuedBy"
-> & {
-  readonly turn?: { readonly failure?: AgentFailure };
-};
+  "id" | "status" | "turn" | "startedByAgentId" | "from" | "continuedBy"
+>;
 
 export interface StartedAgentsStanding {
   readonly working: number;
@@ -302,7 +300,7 @@ export function agentTree<Entry>(
     const nested = kids.flatMap(everyUnder).flatMap((kid) => agentOf(kid) ?? []);
 
     const started = {
-      working: nested.filter((agent) => agentAtWork(agent.status)).length,
+      working: nested.filter(agentWorking).length,
       failed: nested.filter(agentFailedByFault).length,
     };
 
