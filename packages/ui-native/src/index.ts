@@ -243,6 +243,8 @@ export {
 
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
+export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
