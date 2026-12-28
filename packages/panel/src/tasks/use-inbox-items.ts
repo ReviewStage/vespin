@@ -65,11 +65,11 @@ export interface KeptInboxItem {
   readonly taskId: string | null;
 }
 
-export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxItem | undefined {
-  const state = appStateIn(client);
-
-  if (state === undefined) return undefined;
-
+export function inboxItemHeldAt(
+  state: AppState,
+  client: QueryClient,
+  itemId: string,
+): KeptInboxItem | undefined {
   const found = followedRows(client, state)
     .map((rows) => rows.find((row) => row.id === itemId))
     .find((row) => row !== undefined);
@@ -79,6 +79,12 @@ export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxI
   const placed = found as PlacedInboxRow;
 
   return { item: inboxItemOfPlaced(placed), taskId: placed.taskId };
+}
+
+export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxItem | undefined {
+  const state = appStateIn(client);
+
+  return state === undefined ? undefined : inboxItemHeldAt(state, client, itemId);
 }
 
 export function selectInboxStored(state: AppState): boolean {

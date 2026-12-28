@@ -148,3 +148,15 @@ it("cuts a fixture run's slice again at each write, for a selection that reads t
   tell();
   expect(slice.now()).toBe("second");
 });
+
+it("cuts a slice again at each write, for a selection that read nothing of the document it was handed", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+  const slice = state.slice(() => state.now()?.version);
+  const heard = vi.fn<() => void>();
+  slice.subscribe(heard);
+  state.write(at(2));
+  tell();
+  expect(slice.now()).toBe(2);
+  expect(heard).toHaveBeenCalledTimes(1);
+});

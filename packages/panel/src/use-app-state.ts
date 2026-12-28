@@ -19,7 +19,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
@@ -62,7 +62,6 @@ export {
   selectSignedIn,
   selectSupportAccessInputs,
   selectSyncApplied,
-  selectTasks,
   selectTasksStanding,
   selectUnseenAgents,
   selectUnseenAmong,
@@ -416,10 +415,10 @@ export function useAppStateMoved<Slice>(
 ): void {
   const slice = slicesIn(useQueryClient())(select);
   const latest = useRef(moved);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = moved;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     let was = slice.now();
 
     return slice.subscribe(() => {

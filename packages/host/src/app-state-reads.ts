@@ -200,8 +200,6 @@ export function sameAccount(
 
 export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
-export const selectTasks = (state: AppStateSnapshot) => state.tasks;
-
 export type TasksStanding = Omit<
   TasksView,
   | "coldReads"

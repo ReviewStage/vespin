@@ -63,7 +63,7 @@ function entriesStand(
 ): boolean {
   const readsStageOutsideDocument = next.run.fixtureMode;
 
-  if (readsStageOutsideDocument) return false;
+  if (readsStageOutsideDocument || entries.size === 0) return false;
 
   for (const entry of entries) if (held[entry] !== next[entry]) return false;
 
