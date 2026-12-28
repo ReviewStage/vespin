@@ -1217,10 +1217,10 @@ export function selectHeldChatThread(
 export function selectThreadRoot(
   agentId: string,
   message: string,
-): (state: AppStateSnapshot) => string {
+): (state: AppStateSnapshot) => string | undefined {
   const thread = selectHeldChatThread(agentId, message);
 
-  return (state) => thread(state)?.rows?.root?.threadRoot ?? message;
+  return (state) => thread(state)?.rows?.root?.threadRoot ?? undefined;
 }
 
 export function heldChatThreads(

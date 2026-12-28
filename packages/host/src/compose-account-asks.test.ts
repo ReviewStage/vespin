@@ -948,3 +948,24 @@ it.effect(
       );
     }),
 );
+
+it.effect("a read that grows after it is let go is held to its share of the bytes", () =>
+  Effect.gen(function* () {
+    const { acts, client, shownAgents } = yield* subject();
+    let title = "small";
+    vi.spyOn(client, "agent").mockImplementation(() =>
+      Effect.succeed({ agent: { ...PAGE, title } }),
+    );
+
+    const visit = (agentId: string) =>
+      Effect.scoped(Effect.andThen(acts.AGENTS_SHOWN_FOLLOW.hold({ agentId }), settled));
+
+    yield* visit("grown");
+    title = "x".repeat(2 * 1024 * 1024);
+    yield* acts.AGENTS_SHOWN_FOLLOW.retry({ agentId: "grown" });
+    title = "small";
+    yield* visit("next");
+
+    expect(Object.keys(shownAgents().at(-1) ?? {})).toEqual(["next"]);
+  }),
+);

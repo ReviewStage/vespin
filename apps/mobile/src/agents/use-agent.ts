@@ -149,8 +149,16 @@ function useAgentPageRead(agentId: string, asked: boolean) {
   );
 }
 
-export function useShownAgentRead(agentId: string): ShownAgentRead {
+function useShownAgentRetry(agentId: string): () => void {
   const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(logRefused("Reading the agent again"));
+  }, [acts, agentId]);
+}
+
+export function useShownAgentRead(agentId: string): ShownAgentRead {
+  const retry = useShownAgentRetry(agentId);
   const listed = useAgentRow(agentId);
   const listStatus = useAppState(selectTasksListStatus);
   const own = listed === undefined && agentId !== "";
@@ -169,25 +177,31 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
     agent: named,
   });
 
-  const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(logRefused("Reading the agent again"));
-  }, [acts, agentId]);
-
   return { agent, standing, settled, failed: standing === SHOWN_AGENT.UNREAD, retry };
+}
+
+export interface AgentRepositoriesRead {
+  readonly repositories: readonly string[];
+  readonly failed: boolean;
+  readonly retry: () => void;
 }
 
 export function useAgentRepositories(
   agentId: string,
   checkout: string | null | undefined,
-): readonly string[] {
-  const page = heldValue(useAgentPageRead(agentId, agentId !== ""));
+): AgentRepositoriesRead {
+  const read = useAgentPageRead(agentId, agentId !== "");
+  const retry = useShownAgentRetry(agentId);
+  const page = heldValue(read);
 
-  return useMemo(() => {
+  const repositories = useMemo(() => {
     if (page?.repositories !== undefined) return page.repositories;
     const repository = page === undefined ? checkout : page.repository;
 
     return repository == null ? [] : [repository];
   }, [page, checkout]);
+
+  return { repositories, failed: read.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 export const AGENT_INSTRUCTIONS_QUERY = "agent-instructions";

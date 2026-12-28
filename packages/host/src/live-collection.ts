@@ -516,6 +516,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
       // SAFETY: a read laid at a key's path keeps the slice's own shape, which that path is declared by.
       held = withKeyLaid(held, options.path(key), read) as AppState[Slice];
+      MutableHashMap.remove(sizes, key);
       options.tell(held);
     };
 
@@ -719,7 +720,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         Effect.suspend(() => (options.gate() ? options.follow(key, answers(key)) : Effect.void)),
       (key) =>
         Effect.sync(() => {
-          MutableHashMap.remove(sizes, key);
           MutableHashMap.remove(served, key);
           lay(key, undefined);
         }),
@@ -745,8 +745,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     return {
       hold: (key) =>
         Effect.gen(function* () {
-          MutableHashMap.remove(sizes, key);
-
           if (keptAnswers === undefined) return yield* reads.hold(key);
           yield* layKept(key);
           yield* reads.hold(key);
@@ -772,7 +770,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       retry: (key) => Effect.andThen(Effect.sync(answers(key).retried), reads.reopen(key)),
       rowsOf: (key) => answers(key).rows(),
       lay: (key, rows) => {
-        MutableHashMap.remove(sizes, key);
         relay(key, rows);
       },
       paged: (key, step) => {
@@ -783,7 +780,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         const answered = was === undefined ? undefined : step(was);
 
         if (answered !== undefined) MutableHashMap.set(served, key, answered);
-        MutableHashMap.remove(sizes, key);
         relay(key, rows);
 
         if (keptAnswers !== undefined && answered !== undefined) {
@@ -797,7 +793,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           Effect.andThen(
             Effect.sync(() => {
               MutableHashMap.set(forgotten, key, true);
-              MutableHashMap.remove(sizes, key);
               MutableHashMap.remove(served, key);
               lay(key, undefined);
             }),
