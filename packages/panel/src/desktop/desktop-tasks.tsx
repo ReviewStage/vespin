@@ -155,6 +155,7 @@ import {
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
+import { TaskAgentHead } from "./phone-agent-head.js";
 import {
   PhoneBack,
   PhoneHead,
@@ -501,7 +502,6 @@ function DescriptionDocument({
   const pins = usePins(tasks.typedNamesNow);
   const account = useWindowAccount();
   const [shownTab, setShownTab] = useState<ShownTab | undefined>(undefined);
-  const [shownAgentTab, setShownAgentTab] = useState<ShownTab | undefined>(undefined);
   const phone = room === SHELL_ROOM.NARROW;
   const drawing = useSidePanelDrawing(tasks.sidePanel);
   const views = useTabViews();
@@ -1324,9 +1324,11 @@ function DescriptionDocument({
               }),
             ],
           ]
-        : ((pane === TASK_PANE.AGENT ? shownAgentTab : shownTab)?.groups(opener) ?? []);
+        : pane === TASK_PANE.PANEL
+          ? (shownTab?.groups(opener) ?? [])
+          : [];
 
-  const head = phone ? (
+  const taskHead = (
     <TaskHead
       back={back}
       title={
@@ -1356,7 +1358,26 @@ function DescriptionDocument({
         />
       }
     />
-  ) : null;
+  );
+
+  const head = !phone ? null : pane === TASK_PANE.AGENT && tabAgent !== undefined ? (
+    <TaskAgentHead
+      key={tabAgent}
+      agentId={tabAgent}
+      agents={agents}
+      unlisted={taskHead}
+      back={back}
+      shown={tasks.shown}
+      task={{ status: listed.status, onOpen: backToDetails }}
+      terminals={terminalDoors}
+      onOpenBrowser={openBrowser}
+      onOpenPullRequest={openPullRequestDoor}
+      onOpenWorker={openDelegationDoor}
+      onDeleted={() => mainTabs.onClose(agentTab(tabAgent))}
+    />
+  ) : (
+    taskHead
+  );
 
   const mediaComments =
     taskId === undefined
@@ -1474,9 +1495,8 @@ function DescriptionDocument({
                           keys={!phone && !sideFocused}
                           shown={tasks.shown}
                           onOpenLocal={terminalDoors.onOpenLocal}
-                          onOpenBrowser={phone ? openBrowser : undefined}
                           onShowShell={terminalDoors.onShowShell}
-                          onShown={phone ? setShownAgentTab : undefined}
+                          phone={phone}
                           onOpenAgent={openAgentColumn}
                           waiting={waitingOf}
                         />

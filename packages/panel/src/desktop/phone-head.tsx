@@ -97,7 +97,13 @@ export function PhoneHead(slots: PhoneHeadSlots): React.JSX.Element {
 
 export function PhoneBack({ back }: { back: TaskHeadBack }): React.JSX.Element {
   return (
-    <BackButton label={back.label} place={back.label} keys={undefined} onBack={back.onPress} />
+    <BackButton
+      label={back.label}
+      place={back.label}
+      name={back.name}
+      keys={undefined}
+      onBack={back.onPress}
+    />
   );
 }
 

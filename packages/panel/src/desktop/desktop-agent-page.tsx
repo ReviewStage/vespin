@@ -1,5 +1,5 @@
 import { turnHeld } from "@repo/features/agent-status";
-import { AGENT_CALL_FAILURE, TRANSCRIPT_KIND } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_BOUNDS,
   AGENT_KIND,
@@ -19,19 +19,16 @@ import {
   managerViewOnInbox,
   managerViewsShown,
 } from "@repo/features/manager-overview-model";
-import { providerOf } from "@repo/features/model-label";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { selectAgentPinned } from "@repo/host/app-state-reads";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   Badge,
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
-  type DrawnMenu,
   dropBelowStart,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -96,8 +93,6 @@ import {
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
-import { useAgentOwner } from "../tasks/agent-box.js";
-import { usageMenuPanel } from "../tasks/agent-context.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { ListedAgentCallButton } from "../tasks/agent-talk.js";
@@ -131,25 +126,15 @@ import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
-import { useAgentTranscript } from "../tasks/use-agent-transcript.js";
 import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
 import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
-import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
-import {
-  type AgentActions,
-  agentMenuGroups,
-  copyTranscriptEntry,
-  FACE_IN,
-  managerTitleMenuGroups,
-  pinEntries,
-  useAgentActions,
-} from "./agent-actions.js";
+import { agentMenuGroups, copyTranscriptEntry, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
   AGENT_THING,
   AgentPageLoading,
@@ -170,6 +155,7 @@ import {
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
+import { AgentDetails, AgentTitleMenu, DETAILS } from "./phone-agent-head.js";
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
@@ -318,7 +304,8 @@ function OwnAgentHead({
   agent,
   label,
   away,
-  details,
+  managerDetails,
+  onOpenPullRequest,
   instructions,
 }: {
   tasks: TasksControl;
@@ -326,7 +313,8 @@ function OwnAgentHead({
   agent: ListedAgent;
   label: string;
   away: TaskHeadBack | undefined;
-  details: ManagerDetailsDoors | undefined;
+  managerDetails: ManagerDetailsDoors | undefined;
+  onOpenPullRequest: (pullRequest: NumberedAddress) => void;
   instructions: RefObject<(() => void) | undefined>;
 }): React.JSX.Element {
   const { shown } = tasks;
@@ -367,8 +355,6 @@ function OwnAgentHead({
   useLayoutEffect(() => {
     instructions.current = onSettings ?? (demo ? inviteFromDemo : undefined);
   }, [instructions, onSettings, demo]);
-
-  const groups = agentMenuGroups({ ...actions.doors, subject: actions.subject });
 
   const barGroups = agentMenuGroups({
     ...actions.doors,
@@ -411,20 +397,20 @@ function OwnAgentHead({
       />
     );
 
-  const more = (
-    <PlaceMore
-      thing={AGENT_THING}
-      shown={shown}
-      groups={() => (away === undefined ? barGroups : [...phoneFindGroups(), ...groups])}
-    />
-  );
+  const more = <PlaceMore thing={AGENT_THING} shown={shown} groups={() => barGroups} />;
 
   const phoneEnd =
-    details === undefined ? (
-      more
+    managerDetails === undefined ? (
+      <AgentDetails
+        agent={agent}
+        agents={agents}
+        actions={actions}
+        shown={shown}
+        onOpenPullRequest={onOpenPullRequest}
+      />
     ) : (
       <ManagerDetails
-        {...details}
+        {...managerDetails}
         managerId={agent.id}
         shown={shown}
         chatActs={() => [
@@ -473,13 +459,13 @@ function OwnAgentHead({
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
           titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
-          titleTrigger={details === undefined ? undefined : titleMenu.trigger(dropBelowStart)}
+          titleTrigger={titleMenu.trigger(dropBelowStart)}
           end={phoneEnd}
           corners={TOOLBAR_CORNERS.FIT}
         />
       )}
       {titleMenu.drawn === undefined ? null : away !== undefined ? (
-        <ManagerTitleMenu
+        <AgentTitleMenu
           agent={agent}
           agents={agents}
           actions={actions}
@@ -496,50 +482,6 @@ function OwnAgentHead({
       )}
       {actions.dialog}
     </>
-  );
-}
-
-function ManagerTitleMenu({
-  agent,
-  agents,
-  actions,
-  menu,
-  onClose,
-}: {
-  agent: ListedAgent;
-  agents: AgentsControl;
-  actions: AgentActions;
-  menu: DrawnMenu;
-  onClose: (returnFocus: boolean) => void;
-}): React.JSX.Element {
-  const { doors, subject } = actions;
-  const { id, model, runtime, brief } = agent;
-  const selectPinned = useMemo(() => selectAgentPinned(id), [id]);
-  const pinned = useAppStateSlice(selectPinned) === true;
-  const onPin = useAgentPinWrite();
-  const owner = useAgentOwner(agent, agents.me);
-
-  const { context, usage, payer, payerSubscriptionId } = useAgentTranscript({
-    transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId: id }), [id]),
-    shown: true,
-  });
-
-  const spender = { provider: providerOf(model), runtime, manager: true };
-
-  return (
-    <ActionMenu
-      label={moreLabel(AGENT_THING)}
-      menu={menu}
-      groups={managerTitleMenuGroups(doors, {
-        subject,
-        pin: pinEntries(agent, pinned, onPin, subject),
-        usage:
-          context === undefined
-            ? undefined
-            : usageMenuPanel(context, brief, { usage, payer, payerSubscriptionId, spender, owner }),
-      })}
-      onClose={onClose}
-    />
   );
 }
 
@@ -1063,9 +1005,10 @@ function OwnAgentPage({
                     agent={agent}
                     label={label}
                     away={away}
-                    details={
+                    managerDetails={
                       manager ? { needsYou: inboxStanding.needsYou, onOpen: setView } : undefined
                     }
+                    onOpenPullRequest={openPullRequest}
                     instructions={instructions}
                   />
                 )}
@@ -1278,8 +1221,6 @@ export const AgentRoutePage = memo(function AgentRoutePage({
     </div>
   );
 });
-
-const DETAILS = "Details";
 
 interface ManagerDetailsDoors {
   readonly needsYou: number;

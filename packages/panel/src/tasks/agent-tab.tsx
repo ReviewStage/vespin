@@ -156,13 +156,7 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import {
-  CALL_KIND,
-  CALL_WORDS,
-  isMadeCallKind,
-  readAlike,
-  sameFieldsBy,
-} from "@repo/features/turn-rows";
+import { CALL_KIND, isMadeCallKind, readAlike, sameFieldsBy } from "@repo/features/turn-rows";
 import {
   callMarksOf,
   delegatedTurnsOf,
@@ -311,7 +305,7 @@ import {
   agentName,
   agentWorkingSince,
   type DockedPullRequest,
-  dockedPullRequests,
+  delegationJob,
   finishedReplyLead,
   lineSender,
   macOwnerOf,
@@ -456,7 +450,7 @@ import { UsageHoldDock } from "./usage-hold.js";
 import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
-import { useAgentPullRequest } from "./use-agent-pull-request.js";
+import { useAgentPullRequest, useDockedPullRequests } from "./use-agent-pull-request.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -877,7 +871,7 @@ function DelegationRow({
     <div className="flex min-w-0 flex-col gap-tight-gap">
       <TranscriptSubagent
         callId={part.callId}
-        job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
+        job={delegationJob(view, links)}
         pair={choice === undefined ? undefined : { choice, models: doors?.models ?? [] }}
         state={standing === undefined ? part.state : workerToolState(standing.status)}
         startedAt={doors?.starts?.get(part.callId)}
@@ -955,25 +949,6 @@ const TodosDock = memo(function TodosDock({
     </div>
   );
 });
-
-const NONE_DOCKED: readonly DockedPullRequest[] = [];
-
-function useDockedPullRequests(
-  published: AgentPullRequestAnswer | undefined,
-  agentId: string,
-  taskId: string | null,
-): readonly DockedPullRequest[] {
-  const listed = useTaskListRow(useTaskListCollections().taskPullRequests, taskId ?? undefined);
-
-  const docked = useMemo(
-    () => dockedPullRequests(published, listed?.pullRequests ?? [], agentId),
-    [published, listed, agentId],
-  );
-
-  const drawn = docked.length > 1 || (published !== undefined && published.pullRequest !== null);
-
-  return drawn ? docked : NONE_DOCKED;
-}
 
 const PublishedDock = memo(function PublishedDock({
   published,
@@ -2862,7 +2837,7 @@ function AgentTranscriptView({
           {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
-            <WorkingLine startedAt={startedAt} words={workingWords} />
+            <WorkingLine startedAt={startedAt} words={workingWords} waiting={waitsOnYou} />
           )}
           {limitNotice}
           {ended === undefined ? null : (
@@ -3025,17 +3000,18 @@ function AgentTranscriptView({
   if (reading && ended === undefined) return null;
 
   if (ended === undefined && boot === undefined) {
-    const leadLine =
-      brief === AGENT_BRIEF.BLANK && origin === undefined
-        ? blankAgentLine(
-            standingCalls.length > 0,
-            ownCall?.agentId === agentId ? ownCall?.stage : undefined,
-          )
-        : lead.startingLine;
+    const blank = brief === AGENT_BRIEF.BLANK && origin === undefined;
+
+    const leadLine = blank
+      ? blankAgentLine(
+          standingCalls.length > 0,
+          ownCall?.agentId === agentId ? ownCall?.stage : undefined,
+        )
+      : lead.startingLine;
 
     return (
       <ConversationLead>
-        {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
+        {starting ?? <WorkingLine startedAt={undefined} words={leadLine} waiting={blank} />}
       </ConversationLead>
     );
   }
