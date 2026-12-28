@@ -6,7 +6,6 @@ import {
   type ManagerChatReactionCount,
   type ManagerChatReactionPress,
   reactionOfEmoji,
-  withReactionPress,
 } from "@repo/features/manager-chat-live";
 import {
   CHAT_ADD_REACTION_WORDS,
@@ -48,8 +47,6 @@ import type { MenuEntry } from "../desktop/action-menu.js";
 import { IconPickerEmoji, useEmojiGroups } from "../icon-picker/icon-picker-emoji.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
-import { drawAhead } from "../use-app-state.js";
-import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { slackEmojiQuery } from "./slack-emoji-read.js";
 
@@ -62,29 +59,17 @@ function reactedTo(message: ManagerChatLiveMessage, kind: string): boolean {
 }
 
 export function useChatReact(agentId: string): ChatReact {
-  const client = useQueryClient();
-
-  const { mutateAsync: react } = useMutation(
+  const { mutate: react } = useMutation(
     pressMutation(ACT_KIND.AGENTS_CHAT_REACT, { words: () => CHAT_REACTION_REFUSED_WORDS }),
   );
 
   return useCallback(
     (press: ManagerChatReactionPress) => {
-      const { promise: settled, resolve } = Promise.withResolvers<void>();
-      drawAhead(
-        client,
-        (state) =>
-          withChatMessagesDrawn(state, agentId, (messages) => withReactionPress(messages, press)),
-        settled,
-      );
       const { emoji, ...reaction } = press;
 
-      react(emoji === undefined ? { agentId, ...reaction } : { agentId, ...reaction, emoji }).then(
-        () => resolve(),
-        () => resolve(),
-      );
+      react(emoji === undefined ? { agentId, ...reaction } : { agentId, ...reaction, emoji });
     },
-    [agentId, client, react],
+    [agentId, react],
   );
 }
 

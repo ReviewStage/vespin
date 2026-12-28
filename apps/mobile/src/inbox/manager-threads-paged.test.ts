@@ -3,7 +3,6 @@ import type {
   ManagerThreadsPageView,
   ManagerThreadView,
 } from "@repo/features/manager-threads-live";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
@@ -21,24 +20,19 @@ afterEach(() => {
 // SAFETY: paging counts the threads and reads none of their fields.
 const THREAD = {} as ManagerThreadView;
 
-async function mounted(syncApplied: AppStateSnapshot["syncApplied"], more: readonly boolean[]) {
+async function mounted(more: readonly boolean[]) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const answers = [...more];
   const client = new QueryClient();
 
-  // SAFETY: the hook reads only the account and what sync has applied.
+  // SAFETY: the hook reads only the account.
   client.setQueryData(appStateQuery.queryKey, {
     account: { status: ACCOUNT_STATUS.SIGNED_IN, id: "ada" },
-    syncApplied,
   } as AppStateSnapshot);
 
   const device = vi.fn(async () => ({ more: answers.shift() ?? false }));
-  const service = vi.fn(async (_asked: { readonly before: number }) => ({ landed: true }));
 
-  const acts = {
-    [ACT_KIND.POOL_ROWS_OLDER]: device,
-    [ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: service,
-  };
+  const acts = { [ACT_KIND.POOL_ROWS_OLDER]: device };
 
   const draws: ManagerThreadsPaged[] = [];
 
@@ -57,7 +51,6 @@ async function mounted(syncApplied: AppStateSnapshot["syncApplied"], more: reado
 
   return {
     device,
-    service,
     now: () => draws.at(-1),
     show: (page: ManagerThreadsPageView) => act(async () => feed.update(drawn(page))),
     reachEnd: () => act(async () => draws.at(-1)?.onAtEnd?.(true)),
@@ -65,7 +58,7 @@ async function mounted(syncApplied: AppStateSnapshot["syncApplied"], more: reado
 }
 
 it("threads kept on the device are paged until an older read finds none, and a later change does not ask again", async () => {
-  const feed = await mounted([SYNC_FAMILY.MESSAGES.switch], [true, false]);
+  const feed = await mounted([true, false]);
 
   await feed.reachEnd();
   await feed.show({ threads: [] });
@@ -74,11 +67,10 @@ it("threads kept on the device are paged until an older read finds none, and a l
 
   await feed.show({ threads: [] });
   expect(feed.now()?.onAtEnd).toBeUndefined();
-  expect(feed.service).not.toHaveBeenCalled();
 });
 
 it("a list the device rebuilds shorter after its end offers older threads again", async () => {
-  const feed = await mounted([SYNC_FAMILY.MESSAGES.switch], [false]);
+  const feed = await mounted([false]);
   const whole = { threads: [THREAD, THREAD] };
 
   await feed.show(whole);
@@ -87,15 +79,4 @@ it("a list the device rebuilds shorter after its end offers older threads again"
 
   await feed.show({ threads: [THREAD] });
   expect(feed.now()?.onAtEnd).toBeDefined();
-});
-
-it("threads the service serves are paged by the page's own cursor", async () => {
-  const feed = await mounted([], []);
-
-  expect(feed.now()?.onAtEnd).toBeUndefined();
-  await feed.show({ threads: [], before: 7 });
-  await feed.reachEnd();
-
-  expect(feed.service.mock.calls).toEqual([[{ before: 7 }]]);
-  expect(feed.device).not.toHaveBeenCalled();
 });

@@ -25,12 +25,11 @@ interface Start {
 export function usePagedToStart<Read extends Paged>(
   subject: string,
   held: Read | undefined,
-  device: (() => Promise<{ readonly more: boolean }>) | undefined,
-  service: OlderAsk,
+  readOlder: () => Promise<{ readonly more: boolean }>,
 ): PagedToStart<Read> {
   const [start, setStart] = useState<Start | undefined>(undefined);
   const before = held?.before;
-  const reached = device !== undefined && start?.subject === subject ? start : undefined;
+  const reached = start?.subject === subject ? start : undefined;
 
   if (reached !== undefined && before !== undefined && before < reached.before)
     setStart({ subject, before });
@@ -39,14 +38,13 @@ export function usePagedToStart<Read extends Paged>(
 
   const ask = useCallback(
     async (at: number): Promise<AgentTranscriptOlderAnswer> => {
-      if (device === undefined) return service(at);
-      const { more } = await device();
+      const { more } = await readOlder();
 
       if (!more) setStart({ subject, before: at });
 
       return { landed: more };
     },
-    [device, service, subject],
+    [readOlder, subject],
   );
 
   const read = useMemo(() => (whole && held !== undefined ? fromStart(held) : held), [whole, held]);

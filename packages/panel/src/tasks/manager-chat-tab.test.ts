@@ -64,6 +64,7 @@ import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { threadRow } from "../testing/manager-threads.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ThreadReplies } from "./channel-message.js";
 import { CHIEF_START } from "./chief-welcome-model.js";
@@ -127,7 +128,7 @@ async function settle(): Promise<void> {
 
 test("a Manager whose first launch failed says it by its boot alone, never as an agent that never started", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [] } } } }));
 
   pushedTranscripts(() => [
     {
@@ -163,7 +164,7 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
 
 test("a Manager on a host VM whose Mac went to sleep ends its chat on the Mac's name", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [] } } } }));
   const asleep: AgentSummary = { ...FAILED_BOOT, turnId: "turn-1" };
 
   pushedTranscripts(() => [
@@ -498,10 +499,8 @@ test("reaching Earlier messages in a device's thread reads its older replies fro
     Promise.resolve({ more: false }),
   );
 
-  const live = vi.fn(() => Promise.resolve({ landed: true }));
   Object.assign(fakeActPortCalls(), {
     [ACT_KIND.POOL_THREAD_OLDER]: pooled,
-    [ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: live,
   });
 
   await reachEarlier(container);
@@ -509,7 +508,6 @@ test("reaching Earlier messages in a device's thread reads its older replies fro
   expect(pooled.mock.calls.map(([asked]) => asked)).toEqual([
     { agentId: MANAGER, root: "a1b2c3d4" },
   ]);
-  expect(live).not.toHaveBeenCalled();
   expect(container.textContent).not.toContain(EARLIER_MESSAGES);
 });
 
@@ -1327,39 +1325,6 @@ test("a thread whose device read failed says so with a retry that asks the devic
   assert.deepEqual(reread.mock.calls.at(-1)?.[0], { agentId: MANAGER, root: "a1b2c3d4" });
 });
 
-test("a Manager's chat switched on after the host opened its storage reads the chat as the host applied it", async () => {
-  installScrollIntoView();
-  handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
-    {
-      syncApplied: [],
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } },
-    },
-  );
-  pushedTranscripts(() => []);
-
-  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.RUNNING };
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-
-  await act(async () =>
-    root.render(
-      withQueryClient(
-        createElement(ManagerChatTab, {
-          agent: manager,
-          control: agentsControl({ agents: [manager] }),
-          shown: true,
-        }),
-      ),
-    ),
-  );
-  await settle();
-
-  const text = container.textContent ?? "";
-  assert.ok(text.includes(SAID.text), text);
-});
-
 test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask does, never as a summary line", async () => {
   const standing = {
     id: ASKED_ITEM_ID,
@@ -1404,11 +1369,11 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
 
   handState(
     {},
-    {
-      [LIVE_READ.MANAGER_CHAT]: {
+    stagedChatReads({
+      chats: {
         [MANAGER]: { rows: { messages: [{ ...SAID, text: "Edit test C", editedAt: 3_000 }] } },
       },
-    },
+    }),
   );
   pushedTranscripts(() => [
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
@@ -1500,7 +1465,7 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
 
 test("a connection's call a member answered stands while its turn works, a follow-up queued behind it included, and folds once the turn ends for good", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [SAID] } } } }));
   pushedTranscripts(() => []);
 
   const ask = {
@@ -2045,11 +2010,11 @@ test("a pending thread reply shows 1 reply on the parent message immediately, do
       readonly refused?: { readonly failure: typeof AGENT_CALL_FAILURE.UNANSWERED };
     }[],
   ) => {
-    const patch = {
-      [LIVE_READ.MANAGER_CHAT]: {
+    const patch = stagedChatReads({
+      chats: {
         [MANAGER]: { rows: { messages, ...(sending === undefined ? undefined : { sending }) } },
       },
-    };
+    });
 
     handState({}, patch);
     writeExperiments({}, patch);
@@ -2450,19 +2415,22 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
 
 const READER = "f3a0c6d2-0b1e-4c2d-9a8b-7c6d5e4f3a21";
 
-async function chiefOlderReads(
-  gaps: readonly { readonly above: number; readonly below: number }[],
-): Promise<readonly unknown[]> {
+const FULL_PAGE = Array.from({ length: 50 }, (_, at) => ({
+  ...SAID,
+  id: `said-${String(50 - at)}`,
+  clientKey: `said-key-${String(50 - at)}`,
+  seq: 50 - at,
+}));
+
+async function chiefOlderReads(): Promise<readonly unknown[]> {
   installScrollIntoView();
 
   handState(
     {},
-    {
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER]: { rows: { messages: [SAID], before: SAID.seq, gaps } },
-      },
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-    },
+    stagedChatReads({
+      chats: { [MANAGER]: { rows: { messages: FULL_PAGE }, kept: true } },
+      readerThreads: { [READER]: { rows: { threads: [] } } },
+    }),
   );
   pushedTranscripts(() => []);
 
@@ -2473,11 +2441,11 @@ async function chiefOlderReads(
     startedBy: { userId: READER, name: "Ada" },
   };
 
-  const older = vi.fn<FakeActPort[typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]>(
+  const older = vi.fn<FakeActPort[typeof ACT_KIND.POOL_ROWS_OLDER]>(
     () => new Promise(() => undefined),
   );
 
-  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: older });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.POOL_ROWS_OLDER]: older });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -2499,11 +2467,9 @@ async function chiefOlderReads(
 }
 
 test("the member's own Chief of Staff they never wrote to reads its older pages by itself, so its welcome card never waits on a scroll to the top", async () => {
-  expect(await chiefOlderReads([])).toEqual([{ agentId: MANAGER, before: SAID.seq }]);
-});
-
-test("a Chief of Staff chat with a gap in its held messages reads no older page by itself, since the gap may hold the member's own words", async () => {
-  expect(await chiefOlderReads([{ above: 1, below: SAID.seq }])).toEqual([]);
+  expect(await chiefOlderReads()).toEqual([
+    { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: MANAGER },
+  ]);
 });
 
 test("a Chief of Staff's setup checklist marks Connect GitHub done only once a repository list has answered", async () => {
@@ -2511,12 +2477,10 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
 
   handState(
     {},
-    {
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER]: { rows: { messages: [SAID], gaps: [] } },
-      },
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-    },
+    stagedChatReads({
+      chats: { [MANAGER]: { rows: { messages: [SAID] } } },
+      readerThreads: { [READER]: { rows: { threads: [] } } },
+    }),
   );
   pushedTranscripts(() => []);
 
@@ -2527,7 +2491,10 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
     startedBy: { userId: READER, name: "Ada" },
   };
 
-  fakeActPort(fakeActPortCalls());
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.POOL_ROWS_OLDER]: () => Promise.resolve({ more: false }),
+  });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -2870,7 +2837,7 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
 
 test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [] } } } }));
   const turnId = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e04";
 
   pushedTranscripts(() => [

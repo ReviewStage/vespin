@@ -128,7 +128,6 @@ function scripted(file: string, key?: ThreadKey, stepMs?: number) {
     const messages = yield* Scope.provide(scope)(
       messagesPool({
         pool: opened.pool,
-        on: () => true,
         seal: (seal) =>
           seal.before === undefined
             ? Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting))
@@ -1296,7 +1295,6 @@ function chatDrawn(
 
     const writes = messageWrites({
       pool: follow.pool,
-      on: () => true,
       sendOnce: () => Queue.take(answers),
       messageOnce: (params) => Effect.andThen(Queue.offer(asks, params), Queue.take(messaged)),
       messageBeside: () => [],
@@ -2167,7 +2165,6 @@ function outboxLandedOf(
   return outboxLanded({
     pool: follow.pool,
     messages: follow.messages,
-    on: () => true,
     answeredInto: () => answers.answeredInto("member-a"),
     moved: [answers.heard],
   });
@@ -2612,7 +2609,6 @@ it.effect(
 
 function startsOn(
   follow: Effect.Success<ReturnType<typeof scripted>>,
-  on: () => boolean,
   answers: Queue.Queue<AgentInboxMessagedView>,
   chosen: (string | undefined)[],
 ) {
@@ -2627,7 +2623,6 @@ function startsOn(
     held: () => Effect.void,
     tell: () => undefined,
     now: () => 100,
-    on,
     sender: () => ({ userId: "member-a", name: "A member" }),
     stood: follow.messages.stood,
   });
@@ -2641,7 +2636,7 @@ const START = {
 };
 
 it.effect(
-  "under the switch a thread start stands in the outbox under the item it will become, stays refused beside the item it was pressed from, and goes once the service takes it",
+  "a thread start stands in the outbox under the item it will become, stays refused beside the item it was pressed from, and goes once the service takes it",
   () =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
@@ -2649,7 +2644,7 @@ it.effect(
       const chosen: (string | undefined)[] = [];
       const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
 
-      const starts = startsOn(follow, () => true, answers, chosen);
+      const starts = startsOn(follow, answers, chosen);
 
       const start = {
         agentId: AGENT,
@@ -2691,27 +2686,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a thread start first sent before the switch is sent again with no chosen id once the switch is on",
-  () =>
-    Effect.gen(function* () {
-      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
-      const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
-      const chosen: (string | undefined)[] = [];
-      let on = false;
-      const starts = startsOn(follow, () => on, answers, chosen);
-
-      yield* Queue.offer(answers, UNANSWERED);
-      yield* starts.start(START);
-      on = true;
-      yield* Queue.offerAll(answers, [{ item: ITEM }, { item: ITEM }]);
-      yield* starts.start(START);
-
-      assert.deepEqual(chosen.slice(0, 2), [undefined, undefined]);
-      yield* follow.close;
-    }),
-);
-
 it.effect("a thread start under a key a reply already holds leaves the reply as it stood", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
@@ -2723,7 +2697,7 @@ it.effect("a thread start under a key a reply already holds leaves the reply as 
 
     const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
     yield* Queue.offer(answers, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
-    yield* startsOn(follow, () => true, answers, []).start(START);
+    yield* startsOn(follow, answers, []).start(START);
     const held = follow.pool.row(MESSAGE, REPLY_KEY);
 
     assert.deepEqual(held && { itemId: held.itemId, text: held.text, refused: held.refused }, {
@@ -2766,7 +2740,6 @@ it.effect(
 
       const writes = messageWrites({
         pool: after.pool,
-        on: () => true,
         sendOnce: unused,
         messageOnce: () => Effect.succeed(refusal),
         messageBeside: () => [],

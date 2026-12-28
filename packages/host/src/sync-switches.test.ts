@@ -35,7 +35,7 @@ it.effect("a family's kinds are kept on disk unless its switch is off at an open
 );
 
 it.effect(
-  "a store that keeps the Inbox on the switch keeps its kinds on disk unless sync-messages is off at an open",
+  "a store that keeps the Inbox on the switch keeps its kinds on disk, sync-messages chosen off or not",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -58,7 +58,7 @@ it.effect(
         assert.deepEqual(
           { off, on },
           {
-            off: { kept: undefined, keeps: false },
+            off: { kept: KEPT, keeps: true },
             on: { kept: KEPT, keeps: true },
           },
         );

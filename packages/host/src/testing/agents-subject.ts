@@ -24,7 +24,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import {
@@ -54,8 +54,6 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "@repo/features/manager-chat-live";
-import { MANAGER_CHAT_PINS_READ, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchHit } from "@repo/features/message-search-live";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -75,11 +73,6 @@ import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  type AppHeldById,
-  type AppManagerChatPins,
-  type AppManagerChats,
-  type AppManagerChatThreads,
-  type AppManagerThreads,
   type AppState,
   type AppTranscript,
   type AppTranscripts,
@@ -110,12 +103,6 @@ import { recordingEmit } from "./recording-emit.js";
 import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
-
-const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
-
-type ChatPart = (typeof CHAT_PARTS)[number];
-
-const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
 
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 export const WORKSPACE_ID = "2a9c4e6f-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
@@ -253,21 +240,6 @@ function fakeService() {
       "owner",
       "followers",
     ]),
-    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause?: FailureFacts }>(
-      CHAT_PARTS,
-      noAsks,
-    ),
-    managerChatOlder: polledLive(CHAT_PARTS, noAsks),
-    managerChatThread: polledLive<
-      ChatPart | "root",
-      { readonly failure: string; readonly cause?: FailureFacts }
-    >([...CHAT_PARTS, "root"], noAsks),
-    managerChatPins: polledLive(["threads", "messages"]),
-    managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
-      "threads",
-      "messages",
-    ]),
-    managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
@@ -483,30 +455,6 @@ function fakeService() {
             if (poll === undefined) asked.push(`agent-origin-live:${params.id}`);
 
             return answered(live.origin);
-          case MANAGER_CHAT_READ.name:
-            if (params.before !== undefined) {
-              asked.push(`manager-chat-older:${params.id}:${params.before}`);
-
-              return answered(live.managerChatOlder);
-            }
-
-            if (poll === undefined) asked.push(`manager-chat-live:${params.id}`);
-
-            return answered(live.managerChat);
-          case MANAGER_CHAT_THREAD_READ.name:
-            return answered(live.managerChatThread);
-          case MANAGER_CHAT_PINS_READ.name:
-            return answered(live.managerChatPins);
-          case MANAGER_THREADS_READ.name:
-            if (params.before !== undefined) {
-              asked.push(`manager-threads-older:${params.before}`);
-
-              return answered(live.managerThreadsOlder);
-            }
-
-            if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
-
-            return answered(live.managerThreads);
           case LATER_READ.name:
             return answered(live.later);
           case WORKSPACE_MEMORIES_READ.name:
@@ -1401,8 +1349,6 @@ export function subject(
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
     inboxKeepingKnown?: Effect.Effect<void>;
-    messagesOn?: () => boolean;
-    messagesApplied?: () => boolean;
     turns?: AgentsDependencies["turns"];
     keptWords?: KeptWords;
     held?: HeldKeptStore;
@@ -1443,8 +1389,6 @@ export function subject(
       kernel,
       inboxKeeping: options.inboxKeeping ?? (() => INBOX_KEEPING.WHOLE),
       inboxKeepingKnown: options.inboxKeepingKnown ?? Effect.void,
-      messagesOn: options.messagesOn ?? (() => false),
-      messagesApplied: options.messagesApplied ?? options.messagesOn ?? (() => false),
       messagesStood: Effect.void,
       turns: options.turns ?? NO_TURNS,
       keptWords: options.keptWords ?? keptWordsInMemory(),
@@ -1568,26 +1512,12 @@ export function subject(
       later: () => toldLive(LIVE_READ.LATER),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
-      managerChats: () =>
-        // SAFETY: the held chats are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
-      managerChatThreads: () =>
-        // SAFETY: the held threads are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_CHAT_THREAD).map((held) => held as AppManagerChatThreads),
-      managerChatPins: () =>
-        // SAFETY: the held pins are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_CHAT_PINS).map(
-          (held) => held as AppHeldById<AppManagerChatPins>,
-        ),
       transcriptReads: () =>
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
         // SAFETY: the held parts are the host's own, told as built.
         toldLive(read).map((held) => held as AppState[Read]),
-      managerThreads: () =>
-        // SAFETY: the held threads are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

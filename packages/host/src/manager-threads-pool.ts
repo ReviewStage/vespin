@@ -275,7 +275,6 @@ export interface ManagerThreadsSeal {
 
 export interface ManagerThreadsPoolDependencies {
   readonly pool: EntityPool;
-  readonly on: () => boolean;
   readonly seal: (asked: ManagerThreadsSeal) => Effect.Effect<ManagerThreadsAnswer | LiveFailure>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
   readonly messagesStood: Effect.Effect<void>;
@@ -468,7 +467,6 @@ export function managerThreadsPool(
       );
 
     const older: ManagerThreadsPool["older"] = Effect.gen(function* () {
-      if (!dependencies.on()) return OLDER_PAGE.DONE;
       const unread = yield* standing;
 
       if (unread.marks.cursor === undefined && unread.marks.done !== true) {
@@ -528,14 +526,12 @@ export function managerThreadsPool(
               }),
           );
 
-          if (dependencies.on()) {
-            yield* Effect.forkScoped(
-              Effect.ensuring(
-                restarting(attempt),
-                Effect.sync(() => Deferred.doneUnsafe(firstWhole, Effect.succeed(false))),
-              ),
-            );
-          }
+          yield* Effect.forkScoped(
+            Effect.ensuring(
+              restarting(attempt),
+              Effect.sync(() => Deferred.doneUnsafe(firstWhole, Effect.succeed(false))),
+            ),
+          );
 
           yield* dependencies.messagesStood;
           yield* threadsDrawn({

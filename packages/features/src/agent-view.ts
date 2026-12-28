@@ -980,21 +980,6 @@ export const agentTranscriptOlderAnswerSchema = EffectSchema.Union([
 
 export type AgentTranscriptOlderAnswer = typeof agentTranscriptOlderAnswerSchema.Type;
 
-export const managerChatOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
-  before: countedNumber,
-});
-
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,
@@ -1135,11 +1120,6 @@ export type AgentUnsendParams = typeof agentUnsendParamsSchema.Type;
 
 export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-export const managerChatThreadParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
 });
 
 export const agentPageAnswerViewSchema = EffectSchema.toType(

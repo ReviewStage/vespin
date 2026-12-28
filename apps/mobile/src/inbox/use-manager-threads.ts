@@ -10,7 +10,6 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import {
   type ManagerThreadsPaged,
-  selectMessagesApplied,
   threadRowsKey,
   useManagerThreadsPagedOver,
 } from "./manager-threads-paged.js";
@@ -26,14 +25,9 @@ export interface ManagerThreadsHeld {
 export function useManagerThreads(on = true): ManagerThreadsHeld {
   const acts = useHostActs();
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const fromDevice = useQuery({ ...appStateQuery, select: selectMessagesApplied }).data === true;
-  const followed = on ? accountId : undefined;
 
-  useLiveFollow(fromDevice ? followed : undefined, (value) =>
+  useLiveFollow(on ? accountId : undefined, (value) =>
     acts[ACT_KIND.POOL_ROWS_FOLLOW](threadRowsKey(value)),
-  );
-  useLiveFollow(fromDevice ? undefined : followed, () =>
-    acts[ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW](),
   );
 
   const held = useHeld(accountId === undefined ? notHeld : selectReaderThreads(accountId));
@@ -41,14 +35,10 @@ export function useManagerThreads(on = true): ManagerThreadsHeld {
   const retry = useCallback(() => {
     if (accountId === undefined) return;
 
-    const read = fromDevice
-      ? acts[ACT_KIND.POOL_ROWS_RETRY](threadRowsKey(accountId))
-      : acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]();
-
-    read.catch((cause: unknown) =>
+    acts[ACT_KIND.POOL_ROWS_RETRY](threadRowsKey(accountId)).catch((cause: unknown) =>
       console.error("The Manager threads were not read again.", cause),
     );
-  }, [acts, accountId, fromDevice]);
+  }, [acts, accountId]);
 
   return { page: heldValue(held), standing: held.standing, retry };
 }

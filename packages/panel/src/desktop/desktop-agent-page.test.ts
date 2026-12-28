@@ -15,6 +15,7 @@ import { MANAGER_CHAT_INTRO } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
@@ -46,6 +47,7 @@ import {
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
@@ -164,8 +166,9 @@ function managerPageState(
       ? undefined
       : { settings: { ...settings, stored: { ...settings.stored, developerMode: developer } } }),
     tasks: { ...IDLE_TASKS_VIEW, taskAgents: [agent] },
-    [LIVE_READ.MANAGER_CHAT]: landed ? { [MANAGER.id]: chat } : {},
-    [LIVE_READ.MANAGER_CHAT_THREAD]: landed ? { [MANAGER.id]: thread } : {},
+    ...(landed
+      ? stagedChatReads({ chats: { [MANAGER.id]: chat }, threads: { [MANAGER.id]: thread } })
+      : undefined),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [] } },
       kept: true,
@@ -183,7 +186,12 @@ async function mountManagerPage(
   away?: TaskHeadBack,
 ) {
   fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+    act: ({ kind }) =>
+      Promise.resolve(
+        kind === ACT_KIND.POOL_ROWS_OLDER
+          ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
   });
 
   handState({}, managerPageState(landed, developer, agent));
@@ -569,15 +577,16 @@ test("a thread asked for by a root older than the loaded chat opens once its thr
       {},
       {
         ...landed,
-        [LIVE_READ.MANAGER_CHAT_THREAD]: {
-          [MANAGER.id]: {
-            [ROOT_MESSAGE.id]: {
-              rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] },
-              kept: true,
+        ...stagedChatReads(
+          {
+            threads: {
+              [MANAGER.id]: {
+                [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
+              },
             },
-            [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
           },
-        },
+          stateWith({}, landed),
+        ),
       },
     ),
   );
@@ -715,8 +724,45 @@ test.each([true, false])(
   },
 );
 
+test("a thread beside its Manager's chat is marked in Slack, linked to the Slack thread its device row names", async () => {
+  const slackThreadUrl = "https://slack.com/archives/C0123/p1700000000000100";
+  const page = await mountManagerPage();
+  const root = { ...ROOT_MESSAGE, slackMirrored: true, slackThreadUrl };
+
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        ...managerPageState(true),
+        ...stagedChatReads({
+          chats: { [MANAGER.id]: { rows: { messages: [] } } },
+          threads: {
+            [MANAGER.id]: { [root.id]: { rows: { root, messages: [THREAD_REPLY] } } },
+          },
+        }),
+      },
+    ),
+  );
+  act(() => page.held.of(MANAGER.id).besideThread.setState(() => root.id));
+  await settleQueries();
+  await settleFrames();
+
+  const outsideLogs = [...page.container.querySelectorAll(`a[href="${slackThreadUrl}"]`)].filter(
+    (link) => link.closest("[role='log']") === null,
+  );
+
+  expect(outsideLogs).toHaveLength(1);
+});
+
 test("Edit instructions at the top of a Manager's chat opens the Manager's settings", async () => {
   const { container } = await mountManagerPage();
+  const log = container.querySelector("[role='log']");
+
+  act(() => {
+    log?.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
+  });
+  await settleQueries();
+  await settleFrames();
 
   const edit = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === MANAGER_CHAT_INTRO.EDIT,

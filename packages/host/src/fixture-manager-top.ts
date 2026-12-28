@@ -47,8 +47,6 @@ interface Person {
   readonly name: string;
 }
 
-const DERIVED = new WeakMap<AppManagerChat, ChatThreadReads>();
-
 function bare(message: ManagerChatLiveMessage): ManagerChatLiveMessage {
   const { thread: _summary, ...rest } = message;
 
@@ -272,31 +270,4 @@ export function fixtureTopChiefOfStaff(
         );
 
   return { kept: { messages }, live: { messages: live } };
-}
-
-export function fixtureChatThreads(chat: AppManagerChat): ChatThreadReads {
-  const held = DERIVED.get(chat);
-
-  if (held !== undefined) return held;
-  const replies = new Map<string, ManagerChatLiveMessage[]>();
-
-  for (const message of chat.messages) {
-    if (message.threadRoot !== null)
-      replies.set(message.threadRoot, [...(replies.get(message.threadRoot) ?? []), message]);
-  }
-
-  const reads = Object.fromEntries(
-    chat.messages.flatMap((root) => {
-      const thread = replies.get(root.id) ?? [];
-
-      if (root.threadRoot !== null || (root.thread !== undefined && thread.length === 0)) return [];
-      const read = { rows: { messages: thread, root } };
-
-      return [root.id, ...thread.map((reply) => reply.id)].map((id) => [id, read] as const);
-    }),
-  );
-
-  DERIVED.set(chat, reads);
-
-  return reads;
 }
