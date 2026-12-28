@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -7,8 +8,9 @@ import {
   slackMemberLine,
   slackMemberThroughAgents,
 } from "@repo/features/slack-member-token-view";
+import { WORKSPACE_SERVICE_OPENING } from "@repo/features/workspace-services";
 import { ACT_KIND } from "@repo/host/acts";
-import { RetryButton } from "@repo/ui";
+import { BUTTON_VARIANT, Button, RetryButton } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
@@ -16,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
+import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { useSignedInAccountId } from "./slack-config-token.js";
 
@@ -57,8 +60,13 @@ export function useSlackMemberConnect(workspaceId: string) {
 
 export type SlackMemberConnect = ReturnType<typeof useSlackMemberConnect>;
 
-export function slackRepliesApart({ connected, throughAgents, failed }: SlackMemberConnect) {
-  return failed || (connected === true && !throughAgents);
+export function slackRepliesApart(
+  { connected, throughAgents, failed }: SlackMemberConnect,
+  agentsConnected: boolean,
+): boolean {
+  return (
+    failed || (connected === true && !throughAgents) || (connected === false && agentsConnected)
+  );
 }
 
 export function SlackMemberTokenRow({
@@ -70,7 +78,7 @@ export function SlackMemberTokenRow({
   teamName: string;
   member: SlackMemberConnect;
 }): React.JSX.Element {
-  const { connected, line, failed, reread } = member;
+  const { connected, line, failed, opening, connect, reread } = member;
   const leaving = useAsyncAction(rejectionWords);
 
   const { mutateAsync: sendDisconnect } = useMutation({
@@ -105,8 +113,24 @@ export function SlackMemberTokenRow({
       row={{
         label: <ReplayPrivate>{teamName}</ReplayPrivate>,
         description: line,
-        error: refusedShown(leaving.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN),
-        control: failed ? <RetryButton onRetry={() => void reread()} /> : undefined,
+        error: replayMaskedError(
+          refusedShown(
+            opening.refusal ?? leaving.refusal,
+            FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN,
+          ),
+        ),
+        control: failed ? (
+          <RetryButton onRetry={() => void reread()} />
+        ) : connected === false ? (
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            busy={opening.running}
+            busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SLACK]}
+            onClick={connect}
+          >
+            {SLACK_MEMBER_TOKEN_WORDS.CONNECT}
+          </Button>
+        ) : undefined,
       }}
     />
   );

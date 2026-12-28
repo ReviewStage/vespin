@@ -39,6 +39,7 @@ import {
   TextButton,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
@@ -49,6 +50,7 @@ import {
   useIntegrationStatuses,
 } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
+import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -97,6 +99,7 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
 ];
 
 const GITHUB = INTEGRATION_PROVIDER.GITHUB;
+const SLACK = INTEGRATION_PROVIDER.SLACK;
 
 function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Element {
   const field = useRef<HTMLInputElement | null>(null);
@@ -135,14 +138,29 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
   );
 }
 
+function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses {
+  const statuses = useIntegrationStatuses();
+  const bot = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack.configured === true;
+
+  if (!bot || statuses.statusOf(SLACK) !== INTEGRATION_STATUS.UNAVAILABLE) return statuses;
+
+  return {
+    ...statuses,
+    statusOf: (server) =>
+      server === SLACK ? INTEGRATION_STATUS.DISCONNECTED : statuses.statusOf(server),
+  };
+}
+
 function IntegrationRows({
   filter,
+  workspace,
   onOpen,
 }: {
   filter: IntegrationsFilter;
+  workspace: Workspace | undefined;
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
-  const statuses = useIntegrationStatuses();
+  const statuses = useListedStatuses(workspace?.id);
 
   const { reads, retry } = useIntegrationToolReads(
     namedServers({
@@ -298,7 +316,7 @@ function SearchedRows({
   return (
     <>
       <FilterField filter={shown} />
-      <IntegrationRows filter={shown} onOpen={onOpen} />
+      <IntegrationRows filter={shown} workspace={workspace} onOpen={onOpen} />
       <ConnectionRequestLine workspace={workspace} />
       <CustomMcpServersSection key={workspace?.id} workspaceId={workspace?.id} />
     </>
@@ -312,7 +330,7 @@ function AppPage({
   provider: IntegrationProvider;
   workspace: Workspace | undefined;
 }): React.JSX.Element {
-  return provider === INTEGRATION_PROVIDER.SLACK && workspace !== undefined ? (
+  return provider === SLACK && workspace !== undefined ? (
     <SlackAppPage key={workspace.id} workspace={workspace} />
   ) : (
     <IntegrationProviderPage provider={provider} />

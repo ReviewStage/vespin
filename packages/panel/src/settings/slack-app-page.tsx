@@ -1,5 +1,9 @@
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  INTEGRATION_STATUS,
+} from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -44,6 +48,7 @@ import { useMemo } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
 import { refusedShown } from "../failure-report.js";
+import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useAgentsPending } from "../task-list-collections.js";
@@ -55,7 +60,7 @@ import {
   slackManagerAppsQuery,
   useManagerSlackSetup,
 } from "./manager-slack-app-row.js";
-import { ReadFailed } from "./marks.js";
+import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
@@ -110,7 +115,9 @@ function RepliesAccount({
       </SettingsSection>
       <ErrorLine
         level={ANNOUNCE.ALERT}
-        error={refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN)}
+        error={replayMaskedError(
+          refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN),
+        )}
       />
     </>
   );
@@ -124,8 +131,9 @@ function YourAccounts({
   team: SlackTeam;
 }): React.JSX.Element {
   const member = useSlackMemberConnect(workspaceId);
+  const agentsConnected = useIntegrationStatuses().statusOf(SLACK) === INTEGRATION_STATUS.CONNECTED;
 
-  const apart = slackRepliesApart(member) ? (
+  const apart = slackRepliesApart(member, agentsConnected) ? (
     <SlackMemberTokenRow workspaceId={workspaceId} teamName={team.name} member={member} />
   ) : undefined;
 
@@ -186,7 +194,9 @@ function BotRow({
               </AccountWords>
             ),
           description: team === undefined && !manages ? SLACK_ASK_TO_CONNECT : undefined,
-          error: refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
+          error: replayMaskedError(
+            refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
+          ),
           control:
             team === undefined && manages ? (
               <ConnectButton

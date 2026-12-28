@@ -48,6 +48,7 @@ function mountSlack(
   status: IntegrationStatus,
   acts: Parameters<typeof fakeActPort>[0],
   team: { team?: { id: string; name: string } } = { team: { id: "T0ACME", name: "Acme Slack" } },
+  shown: "page" | "list" = "page",
 ) {
   const slack = INTEGRATION_PROVIDER.SLACK;
 
@@ -89,7 +90,7 @@ function mountSlack(
   const page = createElement(IntegrationsSection, {
     signedIn: true,
     workspace: WORKSPACE,
-    sub: slack,
+    sub: shown === "page" ? slack : undefined,
   });
 
   act(() =>
@@ -185,6 +186,29 @@ test("a member not offered the Slack integration still links their account to th
   await act(async () => named(container, "Connect account")?.click());
 
   expect(connect).toHaveBeenCalledOnce();
+});
+
+test("agents connected to another Slack team leave a Connect for the workspace's own", async () => {
+  const connect = vi.fn(() => Promise.resolve(undefined));
+
+  const container = mountSlack(INTEGRATION_STATUS.CONNECTED, {
+    [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
+  });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Accounts")?.textContent).toContain("Acme Slack"),
+  );
+  await act(async () => named(container, "Connect")?.click());
+
+  expect(connect).toHaveBeenCalledOnce();
+});
+
+test("the list still opens Slack for a member not offered the Slack integration", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.UNAVAILABLE, {}, undefined, "list");
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Not connected")?.textContent).toContain("Slack"),
+  );
 });
 
 test("an account's name beside its sign-in status stays out of session replay", async () => {
