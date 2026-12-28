@@ -41,7 +41,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -1059,11 +1059,19 @@ const removeTask = SqlSchema.findOneOption({
 
 const findAgentConversations = SqlSchema.findAll({
   Request: TaskKeySchema,
-  Result: Schema.Struct({ id: Schema.String, conversationId: Schema.String }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    conversationId: Schema.String,
+    owned: Schema.Boolean,
+  }),
   execute: ({ db, taskId }) =>
     db
       .selectTasks(
-        { id: agentTable.id, conversationId: agentTable.conversationId },
+        {
+          id: agentTable.id,
+          conversationId: agentTable.conversationId,
+          owned: sql<boolean>`${isNotNull(agentTable.userId)}`,
+        },
         eq(task.id, taskId),
       )
       .innerJoin(agentTable, eq(agentTable.taskId, task.id)),
@@ -2221,7 +2229,10 @@ export function deleteTaskCommitted<R = never>(
       if (Option.isNone(locked)) return Option.none();
       const agents = yield* findAgentConversations({ db, taskId });
 
-      if (guard !== undefined && agents.some(({ id }) => !guard.stoppedAgentIds.has(id))) {
+      if (
+        guard !== undefined &&
+        agents.some(({ id, owned }) => owned && !guard.stoppedAgentIds.has(id))
+      ) {
         return yield* new TaskAgentUnstopped();
       }
 

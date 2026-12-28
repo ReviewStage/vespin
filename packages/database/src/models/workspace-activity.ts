@@ -1,4 +1,5 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { and, count, eq, gte, lt, min, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -68,7 +69,7 @@ const findStarted = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          userId: agentTable.userId,
+          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
           repository: agentRepository.repository,
           agents: count(),
         })
@@ -93,7 +94,7 @@ const findMerged = SqlSchema.findAll({
     Database.use((db) =>
       db
         .selectDistinctOn([agentTable.userId, PULL_REQUEST_IDENTITY], {
-          userId: agentTable.userId,
+          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
           repository: agentPullRequest.repository,
           number: agentPullRequest.number,
         })

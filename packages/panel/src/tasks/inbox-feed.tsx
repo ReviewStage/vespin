@@ -1,5 +1,4 @@
 import { RETRY_LINE } from "@repo/features/agent-end-line";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import type { DeckCard } from "@repo/features/inbox-deck-model";
@@ -11,7 +10,6 @@ import {
   FEED_NOTHING_LAID,
   FEED_SECTION,
   FEED_SECTIONS_OPEN_AT_FIRST,
-  FEED_SETTLE,
   type FeedAgentFailed,
   type FeedEntry,
   type FeedFresh,
@@ -121,7 +119,6 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -190,7 +187,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type ActResult, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import {
@@ -204,7 +200,6 @@ import { FeedCard, type FeedCardFold, FeedCardSkeleton } from "../feed-card.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { HarnessMark } from "../harness-mark.js";
 import { chatSlackAuthor } from "../member-directory.js";
-import { useMutationCalls } from "../mutation-calls.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
 import {
@@ -214,8 +209,6 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
-import { toastChip } from "../toast-chip.js";
-import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowLooked } from "../use-page-visible.js";
 import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
@@ -336,8 +329,6 @@ const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
   READING: loadingWords("your inbox"),
-  DONE_REFUSED: "Couldn't mark the thread done. Try again.",
-  UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
   HANDLED_NOT_READ: readFailedWords("your earlier handled items"),
   EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
@@ -389,62 +380,8 @@ export interface FeedActs {
     },
     onRefused?: () => void,
   ) => void;
-  readonly doneThread: (press: ThreadDonePress) => void;
+  readonly clearDue: DueLaterClear;
 }
-
-interface ThreadDonePress {
-  readonly agentId: string;
-  readonly thread: string;
-  readonly title: string;
-}
-
-type DoneThreadAnswer =
-  | ActResult<typeof ACT_KIND.AGENTS_DONE_THREAD>
-  | Unreached<typeof AGENT_CALL_FAILURE.UNANSWERED>;
-
-const doneUnreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
-
-const doneAnswers = new WeakMap<ThreadDonePress, Promise<DoneThreadAnswer>>();
-
-interface DoneThreadDoors {
-  readonly done: (input: {
-    readonly agentId: string;
-    readonly thread: string;
-    readonly done: boolean;
-  }) => Promise<ActResult<typeof ACT_KIND.AGENTS_DONE_THREAD>>;
-}
-
-function doneRefusal(words: string, answer: DoneThreadAnswer) {
-  return "failure" in answer
-    ? { words, failure: { surface: FAILURE_SURFACE.ACT, cause: answer } }
-    : undefined;
-}
-
-const DONE_WRITE = {
-  words: () => FEED_WORDS.MARKED_DONE,
-  chip: ({ title }) => toastChip(ENTITY_KIND.INBOX_ITEM, title),
-  act: ({ done }, press) => {
-    const answered = done({ agentId: press.agentId, thread: press.thread, done: true }).catch(
-      doneUnreached,
-    );
-
-    doneAnswers.set(press, answered);
-
-    return answered;
-  },
-  undo: ({ done }, press) =>
-    (doneAnswers.get(press) ?? Promise.resolve(undefined)).then((answer) =>
-      answer !== undefined && "failure" in answer
-        ? answer
-        : done({ agentId: press.agentId, thread: press.thread, done: false }).catch(doneUnreached),
-    ),
-  refused: (_, answer) => {
-    const refusal = doneRefusal(FEED_WORDS.DONE_REFUSED, answer);
-
-    return refusal === undefined ? undefined : { ...refusal, whole: true };
-  },
-  unheld: (_, answer) => doneRefusal(FEED_WORDS.UNDONE_REFUSED, answer),
-} satisfies TakeBackWrite<DoneThreadDoors, ThreadDonePress, DoneThreadAnswer, DoneThreadAnswer>;
 
 export function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutateAsync: markAgent } = useMutation({
@@ -452,7 +389,7 @@ export function useFeedActs(marks: InboxReadMarks): FeedActs {
     onSuccess: threadMarkRefused,
   });
 
-  const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
+  const clearDue = useDueLaterClear();
 
   return useMemo(
     () => ({
@@ -464,9 +401,9 @@ export function useFeedActs(marks: InboxReadMarks): FeedActs {
           },
           () => onRefused?.(),
         ),
-      doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
+      clearDue,
     }),
-    [marks, markAgent, done],
+    [marks, markAgent, clearDue],
   );
 }
 
@@ -539,7 +476,7 @@ function dueOwner(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): Late
       (on.chatId === thread.rootId || on.threadRoot === thread.rootId));
 }
 
-function removeDueOf(
+export function removeDueOf(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   clearDue: DueLaterClear,
 ): (() => void) | undefined {
@@ -915,19 +852,8 @@ function settleEntry(
   resolve: InboxResolver,
 ): void {
   if (settle === undefined) {
+    removeDueOf(entry, acts.clearDue)?.();
     readEntry(entry, acts);
-
-    return;
-  }
-
-  if (settle.kind === FEED_SETTLE.MARK_DONE) {
-    if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
-    readEntry(entry, acts);
-    acts.doneThread({
-      agentId: entry.thread.agentId,
-      thread: entry.thread.rootId,
-      title: feedEntryTitle(entry) ?? "",
-    });
 
     return;
   }
@@ -1616,7 +1542,7 @@ function TaskThreadCard({
   const { settled, fold } = useCardHead(entry, doors);
   const current = useCurrentCard(entry.key);
   const title = useFeedTitle(entry);
-  const removeDue = removeDueOf(entry, useDueLaterClear());
+  const removeDue = removeDueOf(entry, acts.clearDue);
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -2002,15 +1928,11 @@ function ManagerThreadCard({
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
 
-  const {
-    chat,
-    threadPage,
-    threadOnDevice,
-    pooledThread,
-    threadRead,
-    threadOlder,
-    threadOlderAsk,
-  } = useManagerChatReads(entry.thread.agentId, near, near ? entry.thread.rootId : undefined);
+  const { chat, threadPage, pooledThread, threadOlder, threadOlderAsk } = useManagerChatReads(
+    entry.thread.agentId,
+    near,
+    near ? entry.thread.rootId : undefined,
+  );
 
   const [earlierOpen, openEarlier] = useEarlierOpen(entry.key, false);
 
@@ -2149,9 +2071,7 @@ function ManagerThreadCard({
 
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
-  const earlierFailed = threadOnDevice
-    ? pooledThread.failed
-    : threadRead.standing === HELD_STANDING.NEVER_FAILED;
+  const earlierFailed = pooledThread.failed;
 
   const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
   const earlierOlderFailed = olderStanding(threadOlder, threadOlderAsk) === OLDER_READ.FAILED;
@@ -2180,7 +2100,7 @@ function ManagerThreadCard({
   );
 
   const laters = useMessageLaters();
-  const onRemoveDue = removeDueOf(entry, useDueLaterClear());
+  const onRemoveDue = removeDueOf(entry, acts.clearDue);
 
   const line = (message: ManagerThreadMessage, answer: ChatLineAnswer, continues: boolean) => (
     <ThreadMessageLine
@@ -3494,7 +3414,6 @@ function OpenedFeed({
     pending: threadsPending,
     older: olderThreads,
     olderFailed,
-    fromDevice: threadsFromDevice,
     heldSome: threadsHeldSome,
     heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
@@ -3503,7 +3422,6 @@ function OpenedFeed({
     shown,
     subject: readerId ?? "",
     kind: SURFACE_KIND.THREADS,
-    switched: threadsFromDevice,
     heldSome: threadsHeldSome,
     heldNewest: threadsHeldNewest,
     rows: threads.length,

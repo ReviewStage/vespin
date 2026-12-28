@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -36,6 +36,7 @@ const HeldSchema = Schema.Struct({ conversationId: Schema.String });
 
 const findVisibleDesktop = findRowOption({
   Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
+  decode: { userId: Schema.String },
   execute: ({ db, agentId }) =>
     db
       .selectAgents(
@@ -49,7 +50,7 @@ const findVisibleDesktop = findRowOption({
           driverUserId: agentDesktopDriver.driverUserId,
           heldUntil: agentDesktopDriver.heldUntil,
         },
-        eq(agentTable.id, agentId),
+        and(eq(agentTable.id, agentId), isNotNull(agentTable.userId)),
       )
       .leftJoin(
         agentDesktopDriver,

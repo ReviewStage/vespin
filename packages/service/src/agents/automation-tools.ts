@@ -1201,9 +1201,7 @@ function runUpdateAutomation(
       }
 
       const machine =
-        runsOn === undefined
-          ? undefined
-          : yield* runsOnOfAutomation(standing.userId, runsOn, "Not changed");
+        runsOn === undefined ? undefined : yield* runsOnOfAutomation(userId, runsOn, "Not changed");
 
       if (machine !== undefined && Result.isFailure(machine)) {
         return agentToolRejected(machine.failure);

@@ -211,7 +211,6 @@ import {
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
-  useChatGaps,
   useManagerChat,
   useManagerChatRetry,
   useManagerChatThread,
@@ -957,8 +956,8 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const heldPage = heldValue(chatHeld);
-  const chatOlder = useOlderChatPages(id, chat ? heldPage?.before : undefined);
-  const chatWindow = useChatWindow(id, heldPage, chatOlder, [message]);
+  const paged = useOlderChatPages(id, heldPage);
+  const chatWindow = useChatWindow(id, paged.chat, paged.older, [message]);
   const chatPage = chatWindow.chat;
 
   const drawsNewest = chat
@@ -1109,7 +1108,6 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
-            chatGaps: chatPage.gaps,
             readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1348,7 +1346,6 @@ const AgentConversation = memo(function AgentConversation({
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
   const older = chat ? chatWindow.older : transcriptOlder;
   const transcriptGaps = useTranscriptGaps(id);
-  const chatGaps = useChatGaps(id);
   const transcriptRetry = useTranscriptRetry(id);
   const chatRetry = useManagerChatRetry(id);
   const retry = chat ? chatRetry : transcriptRetry;
@@ -1548,15 +1545,6 @@ const AgentConversation = memo(function AgentConversation({
   const seeksInChat =
     !unplaced || soughtRoot === message || soughtHeld.standing === HELD_STANDING.NEVER_FAILED;
 
-  const soughtSeq = soughtRoot === message ? sought?.root?.seq : undefined;
-
-  const soughtGapAt =
-    soughtSeq === undefined
-      ? undefined
-      : heldPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
-
-  const readChatGap = chatGaps.onRead;
-
   const rootOf = useCallback(
     (each: string) =>
       threadRootOf(heldThreads, id, each) ??
@@ -1611,12 +1599,6 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
-    if (soughtGapAt !== undefined) {
-      readChatGap(soughtGapAt);
-
-      return;
-    }
-
     if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
   }, [
     message,
@@ -1632,8 +1614,6 @@ const AgentConversation = memo(function AgentConversation({
     focused,
     soughtGone,
     seeksInChat,
-    soughtGapAt,
-    readChatGap,
   ]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
@@ -1762,7 +1742,7 @@ const AgentConversation = memo(function AgentConversation({
                   : undefined,
               }}
               older={older}
-              gaps={chat ? chatGaps : transcriptGaps}
+              gaps={transcriptGaps}
               sending={ownSending}
               heldCall={approvals.heldCall}
               repository={agent?.repository}

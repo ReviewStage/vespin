@@ -29,7 +29,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { BOOT_FAILURE, BOOT_PHASE, BOOT_STEP } from "@repo/features/agent-boot";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
@@ -46,11 +46,16 @@ import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
-import { MACHINE_UP, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import {
+  MACHINE_UP,
+  SESSION_SEND_OUTCOME,
+  type SessionMessage,
+} from "../sessions/agent-sessions.js";
 import { bootAskedAgain, bootFailureReported, startBoot } from "./boot.js";
 import { pausedTurnListener } from "./paused-turns.js";
 import { agentBootChecks } from "./reconcile.js";
 import { reportToStarter } from "./starter-report.js";
+import { hostAwayDetail } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -184,6 +189,26 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
       const notice = said(agentSessions);
       assert.ok(notice.includes(MODEL_REFUSED), notice);
       assert.ok(!notice.includes(key), notice);
+    }),
+  );
+
+  it.effect("a turn whose Mac went away tells its starter which Mac", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+      const detail = hostAwayDetail("Studio");
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.FAILED,
+        T0,
+        undefined,
+        TURN_FAILURE.MACHINE_AWAY,
+        detail,
+      ).pipe(Effect.provide(reporting(agentSessions)));
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes(detail), notice);
     }),
   );
 
@@ -414,6 +439,110 @@ it.layer(SUITE)("a started agent's pause at its usage limit handed to its starte
       expect(said(agentSessions)).toContain(second.id);
       expect(woken).toHaveLength(1);
     }),
+  );
+
+  it.effect(
+    "a Manager's pause reaches its owner's Chief of Staff once, whoever started it, and no teammate's",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(T0);
+        const agentSessions = recordingSessions();
+        const hearing = Effect.provide(pauseReporting(agentSessions));
+        const { member, starter, agent, sessionId } = yield* openStarted();
+        const workspaceId = agent.organizationId ?? "";
+        const teammate = `user-${randomUUID()}`;
+        yield* (yield* Database)
+          .insert(user)
+          .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` });
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* connectAgentApiKeys(teammate);
+        const chief = yield* openChiefOfStaff(member, workspaceId);
+        const teammatesChief = yield* openChiefOfStaff(teammate, workspaceId);
+        const chiefSession = `wrun_${randomUUID()}`;
+        const before = new Date(T0 - 60_000);
+        yield* claimRuntimeSession(targetOf(chief), chiefSession, before);
+        yield* claimRuntimeSession(targetOf(teammatesChief), `wrun_${randomUUID()}`, before);
+
+        const managerStartedBy = (startedByAgentId: string | undefined) =>
+          Effect.map(
+            createAgent(member, {
+              taskId: null,
+              workspaceId,
+              descriptionSnapshot: null,
+              repository: null,
+              prompt: null,
+              title: "Growth",
+              kind: AGENT_KIND.MANAGER,
+              idempotencyKey: randomUUID(),
+              ...(startedByAgentId === undefined ? undefined : { startedByAgentId }),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.API_KEY,
+            }),
+            (made) => Option.getOrThrow(made).agent,
+          );
+
+        const linesSent = () =>
+          new Map(
+            agentSessions.sent.map(({ message, sessionId: session }) => [
+              `${message.lineId}:${session}`,
+              session,
+            ]),
+          );
+
+        const toldOfPause = (paused: Agent) =>
+          Effect.gen(function* () {
+            const sentBefore = linesSent();
+            const turnId = yield* turnRunningOn(paused);
+            yield* heldUntil(paused, turnId, RESETS_AT).pipe(hearing);
+            yield* releaseWaitedTurn(turnId, RESETS_AT, true);
+            yield* heldUntil(paused, turnId, RESETS_AT).pipe(hearing);
+
+            return [...linesSent()].flatMap(([line, session]) =>
+              sentBefore.has(line) ? [] : [session],
+            );
+          });
+
+        const manager = yield* managerStartedBy(undefined);
+        expect(yield* toldOfPause(manager)).toEqual([chiefSession]);
+        const notice = said(agentSessions);
+        expect(notice).toContain(manager.id);
+        expect(notice).toContain("a Manager of the member you serve");
+        expect(notice).toContain("anthropic/claude-opus-5.5");
+        expect(notice).toContain(RESETS_AT.toISOString());
+
+        expect(yield* toldOfPause(yield* managerStartedBy(chief.id))).toEqual([chiefSession]);
+        expect(yield* toldOfPause(chief)).toEqual([]);
+
+        const startedByAgent = yield* managerStartedBy(starter.id);
+        const turnId = yield* turnRunningOn(startedByAgent);
+        const refused: string[] = [];
+
+        const starterUnreachable = {
+          ...agentSessions,
+          sessions: {
+            ...agentSessions.sessions,
+            send: (session: string, message: SessionMessage) =>
+              session === sessionId
+                ? Effect.suspend(() => {
+                    refused.push(session);
+
+                    return Effect.die(new Error("the starter cannot be reached"));
+                  })
+                : agentSessions.sessions.send(session, message),
+          },
+        };
+
+        yield* heldUntil(startedByAgent, turnId, RESETS_AT).pipe(
+          Effect.provide(pauseReporting(starterUnreachable)),
+        );
+        expect(refused).toEqual([sessionId]);
+        expect(agentSessions.sent.at(-1)?.sessionId).toBe(chiefSession);
+        expect(said(agentSessions)).toContain(startedByAgent.id);
+
+        expect(yield* toldOfPause(agent)).not.toContain(chiefSession);
+      }),
   );
 
   it.effect("says nothing for a device that is offline, or to a starter whose task is done", () =>

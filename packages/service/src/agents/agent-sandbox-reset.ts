@@ -14,6 +14,7 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option, Predicate } from "effect";
+import { TURN_FAILURE } from "../core.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -78,7 +79,14 @@ const openTurnsCanceled = (writer: StoreWriter, agent: Agent) =>
       (turnId) => writer.requestTurnCancel({ userId, conversationId }, { turnId, at }),
       { discard: true },
     );
-    yield* settleRunnerLostTurns(writer, conversationId, at.getTime(), undefined, new Set(open));
+    yield* settleRunnerLostTurns(
+      writer,
+      conversationId,
+      at.getTime(),
+      TURN_FAILURE.RUNNER_LOST,
+      undefined,
+      new Set(open),
+    );
   });
 
 export const resetAgentSandboxById = /* @__PURE__ */ Effect.fn("web/resetAgentSandbox")(function* (

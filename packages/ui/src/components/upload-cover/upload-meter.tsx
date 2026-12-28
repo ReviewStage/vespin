@@ -1,14 +1,7 @@
 import { cssCustomProperties } from "../../css.js";
 
-export const UPLOAD_METER_PLACE = {
-  CHIP: "chip",
-  BLOCK: "block",
-} as const;
-
-export type UploadMeterPlace = (typeof UPLOAD_METER_PLACE)[keyof typeof UPLOAD_METER_PLACE];
-
 const METER =
-  "ui-upload-meter pointer-events-none absolute right-ui-4 bottom-ui-2 left-ui-4 h-attachment-chip-meter overflow-hidden rounded-ui-full bg-fill-strong data-[place=block]:right-ui-8 data-[place=block]:bottom-ui-6 data-[place=block]:left-ui-8";
+  "ui-upload-meter pointer-events-none absolute right-ui-8 bottom-ui-6 left-ui-8 h-upload-meter overflow-hidden rounded-ui-full bg-fill-strong";
 
 const METER_FILL = "ui-upload-meter-fill block h-full rounded-ui-full bg-working";
 
@@ -24,11 +17,9 @@ function fractionOf(progress: number): number {
 export function UploadMeter({
   name,
   progress,
-  place,
 }: {
   name: string;
   progress?: number | undefined;
-  place: UploadMeterPlace;
 }): React.JSX.Element {
   const fraction = progress === undefined ? undefined : fractionOf(progress);
 
@@ -41,7 +32,6 @@ export function UploadMeter({
       aria-valuemax={fraction === undefined ? undefined : 100}
       aria-valuenow={fraction === undefined ? undefined : Math.round(fraction * 100)}
       data-indeterminate={fraction === undefined ? "true" : undefined}
-      data-place={place}
     >
       <span
         className={fraction === undefined ? METER_FILL : `${METER_FILL} ${METER_SHARE}`}

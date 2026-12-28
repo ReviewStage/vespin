@@ -405,6 +405,24 @@ describe("where the line that an ask was replaced stands", () => {
     ]);
   });
 
+  it("is right above the newest question asked by then, where the item names no replacement", () => {
+    const { replacedBy: _unnamed, ...item } = replaced.item;
+
+    const asks: readonly ChatThreadAsk<{ readonly key: string }>[] = [
+      chatThreadAsk(item, replaced.thread),
+      { item: { key: NEWER_ROW }, thread: [], resolves: [] },
+    ];
+
+    expect(
+      settledLines(chatThreadLinesWithQuiet([root, between, newer, after], asks)).slice(0, 4),
+    ).toEqual([
+      [ASK_ROW, undefined],
+      [REPLY, undefined],
+      CHAT_THREAD_LINE.QUIET,
+      [NEWER_ROW, undefined],
+    ]);
+  });
+
   it("is at the moment the ask settled while the newer question has not loaded", () => {
     expect(settledLines(chatThreadLinesWithQuiet([root, between], [replaced]))).toEqual([
       [ASK_ROW, undefined],

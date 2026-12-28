@@ -31,6 +31,7 @@ import {
   snapshotStillNeeded,
   type TakingSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
+import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { deferSnapshotRelease } from "@repo/database/models/sandbox-release-tombstones";
 import {
@@ -74,8 +75,8 @@ import {
   Schedule,
 } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
+import { DUE_CHECK } from "../due-checks/due-check-bounds.js";
 import { afterResponse } from "../http/after-response.js";
-import { MAINTENANCE_SWEEP } from "../maintenance/maintenance-bounds.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import {
   DRIVE_MOVE,
@@ -169,9 +170,24 @@ const PUT_AWAY_SNAPSHOT = {
 } as const;
 
 export const SNAPSHOT_TAKING_GRACE = Duration.sum(
-  Duration.seconds(MAINTENANCE_SWEEP.MAX_DURATION_SECONDS),
+  Duration.seconds(DUE_CHECK.MAX_DURATION_SECONDS),
   Duration.minutes(1),
 );
+
+const armingSnapshotCheck = <E, R>(
+  sessionId: string,
+  since: Date,
+  taking: Effect.Effect<boolean, E, R>,
+) =>
+  Effect.tap(taking, (stands) =>
+    stands
+      ? armDueCheck({
+          kind: DUE_CHECK_KIND.SANDBOX_SNAPSHOT,
+          id: sessionId,
+          dueAt: since.getTime() + Duration.toMillis(SNAPSHOT_TAKING_GRACE),
+        })
+      : Effect.void,
+  );
 
 const SNAPSHOT_TAKING_LIMIT = Duration.minutes(30);
 
@@ -479,11 +495,17 @@ const pausedSourceReserved = (api: SandboxService, sessionId: string) =>
       if (listed === undefined || !hasEnded(listedState(listed))) return undefined;
       const reserved = randomUUID();
 
-      const marked = yield* reserveSessionSnapshotTakingClaimed(
-        { sessionId, source: reserved },
-        recorded.name,
-        yield* DateTime.nowAsDate,
-        true,
+      const since = yield* DateTime.nowAsDate;
+
+      const marked = yield* armingSnapshotCheck(
+        sessionId,
+        since,
+        reserveSessionSnapshotTakingClaimed(
+          { sessionId, source: reserved },
+          recorded.name,
+          since,
+          true,
+        ),
       );
 
       return marked ? { id, reserved } : undefined;
@@ -1266,12 +1288,20 @@ const takeOf = (taking: PutAwayTaking, taken: SandboxSnapshot) => ({
 });
 
 const takingMarked = (taking: PutAwayTaking) =>
-  markSessionSnapshotTaking(taking, taking.sandboxName, taking.since).pipe(
+  armingSnapshotCheck(
+    taking.sessionId,
+    taking.since,
+    markSessionSnapshotTaking(taking, taking.sandboxName, taking.since),
+  ).pipe(
     Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: SNAPSHOT_UNMARKED })),
   );
 
 const reservationPromoted = (taking: PutAwayTaking, reserved: string) =>
-  promoteSessionSnapshotTaking(taking.sessionId, reserved, taking.source, taking.since, null).pipe(
+  armingSnapshotCheck(
+    taking.sessionId,
+    taking.since,
+    promoteSessionSnapshotTaking(taking.sessionId, reserved, taking.source, taking.since, null),
+  ).pipe(
     Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: SNAPSHOT_UNMARKED })),
   );
 
@@ -1367,7 +1397,15 @@ const takingForgotten = (api: SandboxService, taking: PutAwayTaking, snapshotId?
       ),
     );
 
-    if (forgot && snapshotId !== undefined) yield* deletedSnapshotOrLogged(api, snapshotId);
+    if (!forgot) return;
+
+    yield* armDueCheck({
+      kind: DUE_CHECK_KIND.SANDBOX_IDLE,
+      id: taking.sandboxName,
+      dueAt: yield* Clock.currentTimeMillis,
+    });
+
+    if (snapshotId !== undefined) yield* deletedSnapshotOrLogged(api, snapshotId);
   });
 
 const progressSettled = <E, R>(
@@ -1539,12 +1577,16 @@ const idleSaveTakenOver = (api: SandboxService, saving: PutAwayTaking) =>
     const source = randomUUID();
     const since = yield* DateTime.nowAsDate;
 
-    const promoted = yield* promoteSessionSnapshotTaking(
+    const promoted = yield* armingSnapshotCheck(
       saving.sessionId,
-      takingSource,
-      source,
       since,
-      snapshotId ?? null,
+      promoteSessionSnapshotTaking(
+        saving.sessionId,
+        takingSource,
+        source,
+        since,
+        snapshotId ?? null,
+      ),
     );
 
     return promoted ? { taking: { ...saving, source, since }, snapshotId } : undefined;
@@ -1629,11 +1671,17 @@ const pausedReservedForSave = <E, R>(
 
     const reserved = randomUUID();
 
-    const marked = yield* reserveSessionSnapshotTakingClaimed(
-      { sessionId: sandbox.sessionId, source: reserved },
-      sandbox.sandboxName,
-      yield* DateTime.nowAsDate,
-      false,
+    const since = yield* DateTime.nowAsDate;
+
+    const marked = yield* armingSnapshotCheck(
+      sandbox.sessionId,
+      since,
+      reserveSessionSnapshotTakingClaimed(
+        { sessionId: sandbox.sessionId, source: reserved },
+        sandbox.sandboxName,
+        since,
+        false,
+      ),
     );
 
     return marked ? reserved : undefined;

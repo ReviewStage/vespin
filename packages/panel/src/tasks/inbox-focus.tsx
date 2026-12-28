@@ -30,6 +30,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import { CatchUpPicksContext } from "./catch-up-picks.js";
 import { type DeckSent, DeckSentContext } from "./deck-sent.js";
 import { OptionKeysContext } from "./inbox-ask-controls.js";
 import { deckCardLater, laterDeckCard } from "./inbox-deck-done.js";
@@ -389,7 +390,9 @@ function FocusDeck({
         <ReplayPrivate>
           <DeckSentContext value={sent}>
             <OptionKeysContext.Provider value={shown ? holds : undefined}>
-              <InboxFocusCard card={acting} whole={whole} doors={doors} />
+              <CatchUpPicksContext value={phone}>
+                <InboxFocusCard card={acting} whole={whole} doors={doors} />
+              </CatchUpPicksContext>
             </OptionKeysContext.Provider>
           </DeckSentContext>
         </ReplayPrivate>

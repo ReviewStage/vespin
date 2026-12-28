@@ -46,6 +46,7 @@ const COPY_MESSAGE = "Copy message";
 
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },
+  hugs: { alignSelf: "flex-start" },
   unseen: { opacity: 0 },
   acts: { flexDirection: "row" },
   act: { width: PRESS_SIZE, height: PRESS_SIZE, alignItems: "center", justifyContent: "center" },
@@ -476,6 +477,8 @@ export function MessageMenu({
   more = [],
   groups = [],
   width,
+  hugs,
+  ownCorner,
   undelivered,
   foot,
   children,
@@ -486,6 +489,8 @@ export function MessageMenu({
   readonly more?: readonly HeldAct[] | undefined;
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly width?: number | undefined;
+  readonly hugs?: number | undefined;
+  readonly ownCorner?: number | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
   readonly foot?: ReactNode | undefined;
   readonly children: ReactElement;
@@ -504,6 +509,8 @@ export function MessageMenu({
         <HeldMenu
           {...messageMenuContent(acts, groups, at, undelivered)}
           width={width}
+          hugs={hugs}
+          ownCorner={ownCorner}
           ground={ground}
         >
           {children}
@@ -647,12 +654,16 @@ export function HeldMenu({
   title,
   ground,
   reaches = true,
+  hugs,
+  ownCorner,
   children,
 }: {
   readonly acts: readonly HeldAct[];
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly title?: string | undefined;
   readonly width?: number | undefined;
+  readonly hugs?: number | undefined;
+  readonly ownCorner?: number | undefined;
   readonly ground?: readonly string[] | undefined;
   readonly reaches?: boolean | undefined;
   readonly children: ReactElement;
@@ -662,6 +673,13 @@ export function HeldMenu({
 
   if (filledGroups(allGroups).length === 0)
     return <ContextMenu groups={[]}>{children}</ContextMenu>;
+
+  if (ownCorner !== undefined)
+    return (
+      <ContextMenu groups={allGroups} title={title} corner={ownCorner}>
+        {children}
+      </ContextMenu>
+    );
 
   const { across, down, corner } = heldMenuFrame(ground, reaches);
 
@@ -689,7 +707,12 @@ export function HeldMenu({
     );
 
   return (
-    <View style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}>
+    <View
+      style={[
+        hugs === undefined ? styles.host : [styles.hugs, { maxWidth: hugs + across * 2 }],
+        { marginHorizontal: -across, marginVertical: -down },
+      ]}
+    >
       <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
         {content}
       </ContextMenu>
@@ -743,10 +766,12 @@ export function CardMessageActs({
 export function CopyWordsMenu({
   words,
   width,
+  hugs,
   children,
 }: {
   readonly words: string;
   readonly width?: number | undefined;
+  readonly hugs?: number | undefined;
   readonly children: ReactElement;
 }) {
   const [selecting, setSelecting] = useRecycledRowState(false);
@@ -761,7 +786,7 @@ export function CopyWordsMenu({
     );
 
   return (
-    <HeldMenu acts={acts} width={width} ground={ground}>
+    <HeldMenu acts={acts} width={width} hugs={hugs} ground={ground}>
       {children}
     </HeldMenu>
   );

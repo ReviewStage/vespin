@@ -1,6 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   anyHarnessReady,
+  CHATGPT_USAGE_URL,
   CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type Credential,
@@ -22,14 +23,18 @@ import {
   type PlanProvider,
   planFixAddsKey,
   planFixWords,
+  planLineWords,
   planProblemWords,
   planStanding,
   plansOf,
   providerSections,
+  usageNeverRead,
 } from "@repo/features/agent-credentials-model";
 import { SERVER_SECTION } from "@repo/features/agent-servers-model";
+import type { ProviderKeysAnswerView } from "@repo/features/agent-view";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { percentWords, planUsageMeters, usageHeardSince } from "@repo/features/plan-usage-model";
 import {
   apiKeyName,
   type PROVIDER_KEY_KIND,
@@ -37,10 +42,14 @@ import {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
+  planStopped,
+  readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
+  stopsAtUsage,
 } from "@repo/features/provider-key-wire";
-import { MOVE_WORDS } from "@repo/features/words";
+import { resetCreditExpiryWords, resetCreditPressWords } from "@repo/features/usage-limit-words";
+import { loadingWords, MOVE_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
@@ -51,29 +60,38 @@ import {
   ConnectionRow,
   EmptyState,
   FORM_SPACING,
+  footerToneOf,
   GLYPH,
   ListSection,
   LoadingRow,
   type MenuRowAct,
   NoteRow,
+  PUSH_ROW_GOES,
+  PushRow,
   ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
   StackTitleMenu,
+  type UsageLimitReset,
+  useAsyncAction,
+  useColors,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactElement, type ReactNode, useMemo, useState } from "react";
+import { openBrowserAsync } from "expo-web-browser";
+import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
+import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { PlanMeterRows } from "../plan-meter-rows.js";
 import type { SETTINGS_ROUTE } from "../settings-button.js";
 import type { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
-import { useWrite } from "../use-write.js";
+import { refusalOf, useWrite } from "../use-write.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
@@ -81,6 +99,7 @@ const WORDS = {
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
   READING: "Loading your keys",
+  NO_CAP: "None",
 } as const;
 
 const AGENT_KEY_ROUTE = {
@@ -88,6 +107,7 @@ const AGENT_KEY_ROUTE = {
   CHATGPT: "/chatgpt-sign-in",
   CLAUDE: "/claude-sign-in",
   GEMINI: "/gemini-sign-in",
+  USAGE_CAP: "/usage-cap",
 } as const;
 
 function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
@@ -222,13 +242,193 @@ function useCredentialWrites(
   };
 }
 
+function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
+  const acts = useHostActs();
+  const write = useWrite();
+  const workspaceId = useTasksWorkspace()?.id;
+  const read = useAsyncAction<string>(() => CREDENTIAL_WORDS.REFRESH_USAGE_FAILED);
+  const { run } = read;
+  const { id, addedAt } = plan;
+  const unread = readsPlanUsage(plan.kind) && usageNeverRead(plan);
+  const readsFirst = unread && plan.sending !== true;
+
+  useEffect(() => {
+    if (!readsFirst || workspaceId === undefined) return;
+
+    void run(() =>
+      acts[ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]({ subscriptionId: id, workspaceId }).then(
+        (answer) => usageRefusal(answer, { id }),
+      ),
+    );
+  }, [readsFirst, run, acts, id, addedAt, workspaceId]);
+
+  const refresh = () => {
+    if (workspaceId === undefined) return;
+
+    void run(() =>
+      refusalOf(
+        write,
+        () => acts[ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]({ subscriptionId: id, workspaceId }),
+        (answer) => usageRefusal(answer, plan),
+      ),
+    );
+  };
+
+  return {
+    refresh,
+    busy: read.running,
+    refusal: read.refusal,
+    pending: unread && read.refusal === undefined,
+  };
+}
+
+function PlanSection({
+  provider,
+  plan,
+  name,
+  moves,
+  reset,
+  onRename,
+  onAddKey,
+  onRemove,
+}: {
+  readonly provider: PlanProvider;
+  readonly plan: AppSending<SubscriptionKeySummary>;
+  readonly name: string;
+  readonly moves: readonly MenuRowAct[];
+  readonly reset: UsageLimitReset | undefined;
+  readonly onRename: (name: string) => void;
+  readonly onAddKey: () => void;
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const colors = useColors();
+  const now = useMinute();
+  const usage = usePlanUsageRead(plan);
+  const { renamed, replace, chatGpt } = PLAN_ACTS[provider];
+  const stands = planStanding(plan);
+  const settled = plan.sending !== true;
+  const meters = stands ? planUsageMeters(plan, now) : undefined;
+  const [expiresAt] = plan.resetCreditExpiries ?? [];
+
+  const reconnect = () => router.push(planSignInRoute(provider, plan.id));
+
+  const fix = stands
+    ? undefined
+    : planFixAddsKey(provider, plan)
+      ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey }
+      : { label: planFixWords(provider, plan), onPress: reconnect };
+
+  const manageUsage = () =>
+    void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
+      (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
+    );
+
+  const menu: readonly MenuRowAct[] = [
+    ...(readsPlanUsage(plan.kind) && !usage.busy
+      ? [{ label: CREDENTIAL_WORDS.REFRESH_USAGE, symbol: GLYPH.USAGE, onPress: usage.refresh }]
+      : []),
+    ...(renamed
+      ? [{ label: CREDENTIAL_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: () => onRename(name) }]
+      : []),
+    ...(replace === undefined ? [] : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
+    ...(chatGpt
+      ? [{ label: CREDENTIAL_WORDS.MANAGE_USAGE, symbol: GLYPH.GOES_OUT, onPress: manageUsage }]
+      : []),
+    ...moves,
+    {
+      label: CREDENTIAL_WORDS.DISCONNECT,
+      symbol: GLYPH.DELETE,
+      destructive: true,
+      onPress: () =>
+        onRemove({
+          provider,
+          kind: HARNESS_PLAN[provider].plan,
+          subscriptionId: plan.id,
+          ...PLAN_DISCONNECT_WORDS[provider],
+        }),
+    },
+  ];
+
+  return (
+    <ListSection
+      footer={
+        usage.busy && meters !== undefined
+          ? CREDENTIAL_WORDS.REFRESHING_USAGE
+          : (usage.refusal ?? meters?.updated)
+      }
+      footerTone={footerToneOf(usage.busy ? undefined : usage.refusal)}
+      footerComesAndGoes
+    >
+      <ConnectionRow
+        ground={ROW_GROUND.SYSTEM}
+        swipeSymbols
+        harness={provider}
+        name={name}
+        lines={[
+          {
+            text:
+              (planStopped(plan, now)
+                ? planLineWords(provider, plan, now)
+                : planProblemWords(provider, plan, now)) ?? WORDS.CONNECTED,
+            problem: !stands,
+          },
+        ]}
+        act={settled ? fix : undefined}
+        menu={settled ? menu : []}
+      />
+      {meters !== undefined ? (
+        <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
+      ) : usage.pending ? (
+        <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
+      ) : null}
+      {settled && stopsAtUsage(plan.kind) ? (
+        <PushRow
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
+          detail={
+            plan.stopAtPercent === undefined ? WORDS.NO_CAP : percentWords(plan.stopAtPercent)
+          }
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={() =>
+            router.push({
+              pathname: AGENT_KEY_ROUTE.USAGE_CAP,
+              params: { subscriptionId: plan.id },
+            })
+          }
+        />
+      ) : null}
+      {reset === undefined ? null : (
+        <ActionRow
+          ground={ROW_GROUND.SYSTEM}
+          label={resetCreditPressWords(plan.resetCredits ?? 0)}
+          detail={expiresAt === undefined ? undefined : resetCreditExpiryWords(expiresAt, now)}
+          disabled={reset.busy}
+          onPress={reset.use}
+        />
+      )}
+    </ListSection>
+  );
+}
+
+function usageRefusal(
+  answer: ProviderKeysAnswerView,
+  plan: Pick<SubscriptionKeySummary, "id" | "usageHeardAt">,
+): string | undefined {
+  return "failure" in answer || !usageHeardSince(answer, plan)
+    ? CREDENTIAL_WORDS.REFRESH_USAGE_FAILED
+    : undefined;
+}
+
 function ProviderSections({
   provider,
   answer,
+  offerReset,
   onRemove,
 }: {
   readonly provider: CredentialProvider;
   readonly answer: AppProviderKeyList;
+  readonly offerReset: (plan: SubscriptionKeySummary) => UsageLimitReset | undefined;
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
@@ -270,62 +470,6 @@ function ProviderSections({
                 },
               ]),
         ];
-
-  const planRow = (
-    planProvider: PlanProvider,
-    credential: HeldCredential & { readonly plan: AppSending<SubscriptionKeySummary> },
-    at: number,
-  ) => {
-    const { plan } = credential;
-    const name = names.get(plan.id) ?? HARNESS_PLAN[planProvider].planName;
-    const { renamed, replace } = PLAN_ACTS[planProvider];
-    const signIn = planSignInRoute(planProvider, plan.id);
-    const stands = planStanding(plan);
-
-    const reconnect = () => router.push(signIn);
-
-    const fix = stands
-      ? undefined
-      : planFixAddsKey(planProvider, plan)
-        ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: addKey }
-        : { label: planFixWords(planProvider, plan), onPress: reconnect };
-
-    return (
-      <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
-        swipeSymbols
-        harness={provider}
-        name={name}
-        lines={[
-          { text: planProblemWords(planProvider, plan, now) ?? WORDS.CONNECTED, problem: !stands },
-        ]}
-        act={plan.sending === true ? undefined : fix}
-        menu={
-          plan.sending === true
-            ? []
-            : [
-                ...(renamed ? [renameAct(credential, name)] : []),
-                ...(replace === undefined
-                  ? []
-                  : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
-                ...moveActs(at),
-                {
-                  label: CREDENTIAL_WORDS.DISCONNECT,
-                  symbol: GLYPH.DELETE,
-                  destructive: true,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      kind: HARNESS_PLAN[planProvider].plan,
-                      subscriptionId: plan.id,
-                      ...PLAN_DISCONNECT_WORDS[planProvider],
-                    }),
-                },
-              ]
-        }
-      />
-    );
-  };
 
   const keyRow = (
     credential: HeldCredential & { readonly key: AppSending<ProviderKeySummary> },
@@ -374,15 +518,23 @@ function ProviderSections({
 
   return (
     <>
-      {credentials.map((credential, at) => (
-        <ListSection key={credential.id}>
-          {"key" in credential
-            ? keyRow(credential, at)
-            : keepsPlan(provider)
-              ? planRow(provider, credential, at)
-              : null}
-        </ListSection>
-      ))}
+      {credentials.map((credential, at) =>
+        "key" in credential ? (
+          <ListSection key={credential.id}>{keyRow(credential, at)}</ListSection>
+        ) : keepsPlan(provider) ? (
+          <PlanSection
+            key={credential.id}
+            provider={provider}
+            plan={credential.plan}
+            name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
+            moves={moveActs(at)}
+            reset={offerReset(credential.plan)}
+            onRename={(name) => writes.rename(credential, name)}
+            onAddKey={addKey}
+            onRemove={onRemove}
+          />
+        ) : null,
+      )}
       <ListSection>
         {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
           <ActionRow
@@ -518,6 +670,7 @@ export function ProvidersSection({
 export function ProviderScreen() {
   const { provider: asked = "" } = useLocalSearchParams<{ provider: string }>();
   const removal = useAgentKeyRemoval();
+  const resets = useResetCreditSpend();
   const provider = HARNESSES_DRAWN.find((one) => one === asked);
 
   if (provider === undefined) return <Redirect href="/" />;
@@ -541,12 +694,18 @@ export function ProviderScreen() {
         <SettingsForm spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) => (
-              <ProviderSections provider={provider} answer={answer} onRemove={removal.remove} />
+              <ProviderSections
+                provider={provider}
+                answer={answer}
+                offerReset={resets.offer}
+                onRemove={removal.remove}
+              />
             )}
           </KeysRead>
         </SettingsForm>
       </Screen>
       {removal.ask}
+      {resets.ask}
     </>
   );
 }

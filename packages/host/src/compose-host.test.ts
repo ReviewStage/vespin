@@ -454,13 +454,11 @@ describe("the account's local database", () => {
       return said.read === LIVE_READ.INTEGRATION_TOOLS && rows !== undefined ? [rows] : [];
     });
 
-  const tab = <Standing>(
+  const tabOver = <Standing>(
+    stores: ReturnType<typeof tabBackend> | typeof Layer.empty,
     stateRoot: string,
     standing: Layer.Layer<Standing, never, HostAssemblyTag>,
     service: ReturnType<typeof recordingHttpClient>,
-    workspacesLaid?: Held,
-    openHeld?: Held,
-    heldAt?: OpenHeldAt,
   ) =>
     Effect.gen(function* () {
       let gate: AccountSourceHost | undefined;
@@ -477,7 +475,7 @@ describe("the account's local database", () => {
                   gate = opened;
                 },
               }),
-              tabBackend(stateRoot, workspacesLaid, openHeld, heldAt),
+              stores,
             ),
           ),
         ),
@@ -498,6 +496,16 @@ describe("the account's local database", () => {
         signIn: Effect.suspend(() => gate?.startCapabilities ?? Effect.die("never opened")),
       };
     });
+
+  const tab = <Standing>(
+    stateRoot: string,
+    standing: Layer.Layer<Standing, never, HostAssemblyTag>,
+    service: ReturnType<typeof recordingHttpClient>,
+    workspacesLaid?: Held,
+    openHeld?: Held,
+    heldAt?: OpenHeldAt,
+  ) =>
+    tabOver(tabBackend(stateRoot, workspacesLaid, openHeld, heldAt), stateRoot, standing, service);
 
   const RENAME_BODY = Schema.Struct({ name: Schema.String });
 
@@ -1094,54 +1102,66 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  it.effect("draws a Manager the service no longer finds with no pinned threads", () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-      const fileSystem = yield* FileSystem.FileSystem;
+  it.effect.each([
+    ["on a host with a store", true, true],
+    ["on a host whose member chose sync-messages off", false, true],
+    ["on a host with no store", true, false],
+  ] as const)(
+    "draws a Manager the service no longer finds with no pinned threads, %s",
+    ([, chosen, stored]) =>
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const fileSystem = yield* FileSystem.FileSystem;
 
-      const manager = {
-        kind: POOL_KIND.MESSAGE,
-        index: POOL_INDEX.PINNED,
-        value: "manager-gone",
-      };
+        const manager = {
+          kind: POOL_KIND.MESSAGE,
+          index: POOL_INDEX.PINNED,
+          value: "manager-gone",
+        };
 
-      yield* fileSystem.writeFileString(
-        `${stateRoot}/settings.json`,
-        JSON.stringify({
-          version: 2,
-          experiments: {
-            accountEmail: SIGNED_IN.email,
-            choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
-          },
-        }),
-      );
+        yield* fileSystem.writeFileString(
+          `${stateRoot}/settings.json`,
+          JSON.stringify({
+            version: 2,
+            experiments: {
+              accountEmail: SIGNED_IN.email,
+              choices: { [SYNC_FAMILY.MESSAGES.switch]: chosen },
+            },
+          }),
+        );
 
-      const service = recordingHttpClient((request) => {
-        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
-          return polled(WORKSPACES.queries);
-        }
+        const service = recordingHttpClient((request) => {
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+            return polled(WORKSPACES.queries);
+          }
 
-        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MESSAGES) {
-          return Response.json({ error: HOSTED_API_ERROR.NOT_FOUND }, { status: 404 });
-        }
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MESSAGES) {
+            return Response.json({ error: HOSTED_API_ERROR.NOT_FOUND }, { status: 404 });
+          }
 
-        return new Response(null, { status: 503 });
-      });
+          return new Response(null, { status: 503 });
+        });
 
-      const drawn = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const host = yield* tab(stateRoot, hostStandingLayer, service);
-          const pinsOf = () => heldPins(host.told, manager.value);
+        const drawn = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* tabOver(
+              stored ? tabBackend(stateRoot) : Layer.empty,
+              stateRoot,
+              hostStandingLayer,
+              service,
+            );
 
-          yield* host.acts.POOL_ROWS_FOLLOW.hold(manager);
-          yield* settled(() => pinsOf().length > 0);
+            const pinsOf = () => heldPins(host.told, manager.value);
 
-          return pinsOf();
-        }),
-      );
+            yield* host.acts.POOL_ROWS_FOLLOW.hold(manager);
+            yield* settled(() => pinsOf().length > 0);
 
-      assert.deepEqual(drawn, [{ rows: [] }]);
-    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+            return pinsOf();
+          }),
+        );
+
+        assert.deepEqual(drawn, [{ rows: [] }]);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });
 

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -24,6 +23,7 @@ import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../tes
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { fakeEventTiming, paintTimed, pressRow } from "../testing/row-press-timing.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 interface SentAct {
@@ -111,7 +111,7 @@ function chatThrough(newest: number) {
 
   const kept: AppHostRead<AppManagerChat> = { rows: { messages }, kept: true };
 
-  return { [MANAGER.id]: kept };
+  return stagedChatReads({ chats: { [MANAGER.id]: kept } });
 }
 
 function listed(activeTaskId: string | undefined, saidAt: number): ListedTasksView {
@@ -205,7 +205,7 @@ async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<vo
     },
   });
 
-  handState({}, { tasks: listed(undefined, 5_000), [LIVE_READ.MANAGER_CHAT]: chatThrough(5) });
+  handState({}, { tasks: listed(undefined, 5_000), ...chatThrough(5) });
 
   return drawAppWindow();
 }
@@ -227,7 +227,7 @@ test("a kept page that is hidden is out of the reader's reach, writes nothing wh
   const whileHidden = sent.length;
   await layAppState(() => ({
     tasks: listed(TASK_IDS[1], 6_000),
-    [LIVE_READ.MANAGER_CHAT]: chatThrough(6),
+    ...chatThrough(6),
   }));
   act(() => window.dispatchEvent(new Event("blur")));
   act(() => window.dispatchEvent(new Event("focus")));

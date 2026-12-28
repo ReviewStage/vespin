@@ -6,6 +6,8 @@ import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-bl
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
 import {
   agentBootTable,
+  agentSandboxTable,
+  agentSessionSandboxTable,
   agentTable,
   agentWakeupTable,
   attachmentBlobTombstone,
@@ -38,11 +40,11 @@ import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import { DUE_CHECK } from "./due-check-bounds.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
@@ -102,6 +104,31 @@ const openSeenHost = Effect.gen(function* () {
 
   return host;
 });
+
+const openSandbox = (
+  sandbox: Partial<typeof agentSandboxTable.$inferInsert>,
+  session: Partial<typeof agentSessionSandboxTable.$inferInsert>,
+) =>
+  Effect.gen(function* () {
+    const { agentId } = yield* openAgent;
+    const sandboxName = `sandbox-${randomUUID()}`;
+    const sessionId = `session-${randomUUID()}`;
+    yield* Database.use((db) =>
+      db.insert(agentSandboxTable).values({ sandboxName, agentId, usedAt: PAST, ...sandbox }),
+    );
+    yield* Database.use((db) =>
+      db.insert(agentSessionSandboxTable).values({
+        sessionId,
+        agentId,
+        provider: MEMORY_PROVIDER,
+        instanceId: sandboxName,
+        recordedAt: PAST,
+        ...session,
+      }),
+    );
+
+    return { sandboxName, sessionId };
+  });
 
 const OVERDUE_ROW = {
   [DUE_CHECK_KIND.TURN_DEADLINE]: Effect.map(openTurn({ leaseUntil: PAST }), ({ id }) => id),
@@ -255,6 +282,19 @@ const OVERDUE_ROW = {
 
     return agentId;
   }),
+  [DUE_CHECK_KIND.SANDBOX_IDLE]: Effect.map(openSandbox({}, {}), ({ sandboxName }) => sandboxName),
+  [DUE_CHECK_KIND.SANDBOX_SNAPSHOT]: Effect.map(
+    openSandbox({}, { takingSince: PAST, takingSource: "source" }),
+    ({ sessionId }) => sessionId,
+  ),
+  [DUE_CHECK_KIND.SANDBOX_SAVE]: Effect.map(
+    openSandbox({}, { snapshotAt: PAST }),
+    ({ sandboxName }) => sandboxName,
+  ),
+  [DUE_CHECK_KIND.SANDBOX_DELETE]: Effect.map(
+    openSandbox({ deletePendingSince: PAST }, {}),
+    ({ sandboxName }) => sandboxName,
+  ),
 } satisfies Record<
   Exclude<DueCheckKind, typeof DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST>,
   Effect.Effect<string, unknown, unknown>
@@ -272,7 +312,15 @@ it.layer(getTestDB())("under the due checks' system handle", (it) => {
           .pipe(runAsSystem(DUE_CHECK.TOPIC));
 
         expect(overdue.map((item) => item.id)).toContain(id);
-      }).pipe(Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer, posthogConfigured))),
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            noNetwork,
+            memorySandbox({}, { pausedSavedAfter: Duration.minutes(5) }).layer,
+            posthogConfigured,
+          ),
+        ),
+      ),
     );
   }
 });

@@ -218,6 +218,7 @@ export interface HeldRows<Row extends object, Change = unknown> {
   readonly loaded: boolean;
   readonly onDisk: boolean;
   readonly restored: Effect.Effect<void>;
+  readonly accepted: Effect.Effect<void>;
   readonly unrestored: () => boolean;
 }
 
@@ -389,6 +390,7 @@ export interface EntityPool {
     kind: RowKind<Row, Change>,
   ) => StandingRows<Row> | undefined;
   readonly watch: (heard: () => void) => () => void;
+  readonly moves: () => number;
   readonly row: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
     key: string,
@@ -1777,6 +1779,7 @@ function stood<Row extends object, Change>(
         loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
         onDisk: rows.synced.kept,
         restored,
+        accepted: Effect.suspend(rows.synced.accepted),
         unrestored: () => holding.unrestored,
       };
     },
@@ -2551,7 +2554,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const watchers = new Set<() => void>();
 
+    let moves = 0;
+
     const heard = () => {
+      moves += 1;
+
       for (const watcher of watchers) watcher();
     };
 
@@ -2965,6 +2972,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           watchers.delete(watcher);
         };
       },
+      moves: () => moves,
       row: <Row extends object, Change>(kind: RowKind<Row, Change>, key: string) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;

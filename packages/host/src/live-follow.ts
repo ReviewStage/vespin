@@ -1,5 +1,5 @@
 import { ServiceReach } from "@repo/features";
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { SlicedLiveRows } from "@repo/features/live-read";
 import {
   LIVE_READ_HOLD,
@@ -105,6 +105,16 @@ function ended(failed: LiveFailure): boolean {
 
 export const LIVE_GONE = "the read is gone";
 const GONE = LIVE_GONE;
+
+export const ROW_UNDECODED = "a row did not decode";
+
+export function brokenBy(reason: string): FailureFacts {
+  return { _tag: FAILURE_FACT.LIVE_BROKEN, reason };
+}
+
+export function liveFailureFacts({ failure, cause }: LiveFailure): FailureFacts {
+  return cause ?? brokenBy(failure);
+}
 
 export class LiveBroken extends Data.TaggedError("LiveBroken")<{
   readonly reason: string;
@@ -659,7 +669,7 @@ export function decodedLiveRows<Part extends string, Rows>(
       Effect.flatMap(
         decode(answer.rows),
         Option.match({
-          onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+          onNone: () => Effect.fail(new LiveBroken({ reason: ROW_UNDECODED })),
           onSome: (rows) => Effect.succeed({ rows, past: answer.past }),
         }),
       ),
@@ -831,7 +841,7 @@ export function followTakingRows<
     Effect.flatMap(taken(read), (decoded) =>
       decoded
         ? Stream.runDrain(liveAnswers({ ...dependencies, poll, besidePages }, firstReadOf(read)))
-        : Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+        : Effect.fail(new LiveBroken({ reason: ROW_UNDECODED })),
     );
 
   return Effect.flatMap(Effect.sync(first.take), followed);

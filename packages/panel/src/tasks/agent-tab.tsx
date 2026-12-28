@@ -156,13 +156,7 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import {
-  CALL_KIND,
-  CALL_WORDS,
-  isMadeCallKind,
-  readAlike,
-  sameFieldsBy,
-} from "@repo/features/turn-rows";
+import { CALL_KIND, isMadeCallKind, readAlike, sameFieldsBy } from "@repo/features/turn-rows";
 import {
   callMarksOf,
   delegatedTurnsOf,
@@ -241,6 +235,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { readFailedWith } from "../act.js";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
@@ -270,6 +265,7 @@ import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
@@ -285,6 +281,7 @@ import {
   ApprovalsProvider,
   heldCallPart,
   looseApprovals,
+  showWaitingCall,
   transcriptCallIds,
   useAgentApprovals,
   useApprovingSend,
@@ -308,7 +305,8 @@ import {
   agentLines,
   agentName,
   agentWorkingSince,
-  dockedPullRequests,
+  type DockedPullRequest,
+  delegationJob,
   finishedReplyLead,
   lineSender,
   macOwnerOf,
@@ -386,6 +384,7 @@ import {
 import { FallbackQuoteHolder } from "./message-preview-read.js";
 import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
+import { PhoneDock } from "./phone-dock.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
   REPLY_SCOPE,
@@ -430,7 +429,14 @@ import {
   TranscriptWords,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
+import {
+  keptPieces,
+  PIECE_ROWS,
+  pieceHoldsCall,
+  pieceKey,
+  type TurnPiece,
+  turnPieces,
+} from "./turn-pieces.js";
 import {
   NotSentLine,
   UndeliveredLines,
@@ -445,7 +451,7 @@ import { UsageHoldDock } from "./usage-hold.js";
 import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
-import { useAgentPullRequest } from "./use-agent-pull-request.js";
+import { useAgentPullRequest, useDockedPullRequests } from "./use-agent-pull-request.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -866,7 +872,7 @@ function DelegationRow({
     <div className="flex min-w-0 flex-col gap-tight-gap">
       <TranscriptSubagent
         callId={part.callId}
-        job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
+        job={delegationJob(view, links)}
         pair={choice === undefined ? undefined : { choice, models: doors?.models ?? [] }}
         state={standing === undefined ? part.state : workerToolState(standing.status)}
         startedAt={doors?.starts?.get(part.callId)}
@@ -947,25 +953,14 @@ const TodosDock = memo(function TodosDock({
 
 const PublishedDock = memo(function PublishedDock({
   published,
-  agentId,
-  taskId,
+  docked,
   doors,
 }: {
   published: AgentPullRequestAnswer | undefined;
-  agentId: string;
-  taskId: string | null;
+  docked: readonly DockedPullRequest[];
   doors: PublishedDoors;
 }): ReactNode {
-  const listed = useTaskListRow(useTaskListCollections().taskPullRequests, taskId ?? undefined);
-
-  const docked = useMemo(
-    () => dockedPullRequests(published, listed?.pullRequests ?? [], agentId),
-    [published, listed, agentId],
-  );
-
-  const drawn = docked.length > 1 || (published !== undefined && published.pullRequest !== null);
-
-  if (!drawn) return null;
+  if (docked.length === 0) return null;
 
   return (
     <div className={`agent-published-dock ${COMPOSER_DOCK_CLASS}`}>
@@ -2211,6 +2206,12 @@ function entryDraws(entry: LogEntry, messageId: string): boolean {
   return holds || (piece.first && drawsMessage(row, messageId) && !heldElsewhere(row, messageId));
 }
 
+function entryHoldsCall({ piece, row }: LogEntry, callId: string): boolean {
+  return piece === undefined
+    ? transcriptCallIds([row.message]).has(callId)
+    : pieceHoldsCall(piece, callId);
+}
+
 function heldElsewhere(row: PlacedRow, messageId: string): boolean {
   return row.arrived.some((line) => line.id === messageId);
 }
@@ -2516,23 +2517,29 @@ function gapsOverOf(
 
 function TranscriptGapOver({
   gap,
+  agentId,
   onGap,
 }: {
   gap: AppTranscriptGap | undefined;
+  agentId: string | undefined;
   onGap: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
 }): ReactNode {
-  const { mutate, isPending, isError } = useMutation({
-    mutationFn: (read: AppTranscriptGap) =>
-      (onGap?.(read) ?? Promise.resolve({})).then((answer) => {
-        if ("failure" in answer) throw new Error(String(answer.failure));
-
-        return answer;
-      }),
+  const read = useMutation({
+    mutationFn: (gap: AppTranscriptGap) => onGap?.(gap) ?? Promise.resolve({}),
   });
 
   if (gap === undefined || onGap === undefined) return null;
 
-  return <LogGap at={gap.before} onRead={() => mutate(gap)} reading={isPending} failed={isError} />;
+  return (
+    <LogGap
+      at={gap.before}
+      onRead={() => read.mutate(gap)}
+      reading={read.isPending}
+      failed={read.isError || (read.data !== undefined && "failure" in read.data)}
+      failedWith={readFailedWith(read)}
+      agentId={agentId}
+    />
+  );
 }
 
 function AgentTranscriptView({
@@ -2559,6 +2566,7 @@ function AgentTranscriptView({
   onOlder,
   loadingOlder = false,
   olderFailed = false,
+  olderFailedWith,
   gaps,
   onGap,
   fromStart,
@@ -2576,6 +2584,7 @@ function AgentTranscriptView({
   endPress,
   signIn,
   bringIn,
+  showApproval,
   boot,
   starting,
 }: {
@@ -2585,6 +2594,7 @@ function AgentTranscriptView({
   boot?: ReactNode;
   starting?: ReactNode;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
+  showApproval?: RefObject<(() => void) | undefined> | undefined;
   brief?: AgentBrief | undefined;
   lead?: TranscriptLead;
   delegation?: DelegationDoors | undefined;
@@ -2605,6 +2615,7 @@ function AgentTranscriptView({
   onOlder?: (() => void) | undefined;
   loadingOlder?: boolean;
   olderFailed?: boolean;
+  olderFailedWith?: unknown;
   gaps?: readonly AppTranscriptGap[] | undefined;
   onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
@@ -2753,6 +2764,17 @@ function AgentTranscriptView({
     bringIn.current = bringMessage;
   });
 
+  useLayoutEffect(() => {
+    if (showApproval === undefined || approvals === undefined) return;
+    showApproval.current = () =>
+      showWaitingCall({
+        asks: approvals.asks,
+        log: log.current,
+        rows: rowsHandle.current,
+        rowOf: (callId) => entries.find((entry) => entryHoldsCall(entry, callId))?.key,
+      });
+  });
+
   const readRailLines = useMemo(() => {
     const { description, task } = openingLinesOf(brief, drawnOrigin, firstLine);
 
@@ -2824,7 +2846,7 @@ function AgentTranscriptView({
           {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
-            <WorkingLine startedAt={startedAt} words={workingWords} />
+            <WorkingLine startedAt={startedAt} words={workingWords} waiting={waitsOnYou} />
           )}
           {limitNotice}
           {ended === undefined ? null : (
@@ -2871,7 +2893,9 @@ function AgentTranscriptView({
               older={onOlder !== undefined}
               overEnd={overEnd}
             >
-              {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
+              {olderFailed && onOlder !== undefined ? (
+                <OlderReadFailed failedWith={olderFailedWith} agentId={agentId} onRetry={onOlder} />
+              ) : null}
               <ConversationContent streams>
                 <ConversationRows
                   keys={rowKeys}
@@ -2902,7 +2926,11 @@ function AgentTranscriptView({
                     return (
                       <>
                         {heads ? (
-                          <TranscriptGapOver gap={gapsOver.get(message.id)} onGap={onGap} />
+                          <TranscriptGapOver
+                            gap={gapsOver.get(message.id)}
+                            agentId={agentId}
+                            onGap={onGap}
+                          />
                         ) : null}
                         {heads ? (
                           <CallStarts spans={calls.opens.get(message.id)} callerOf={callerOf} />
@@ -2987,17 +3015,18 @@ function AgentTranscriptView({
   if (reading && ended === undefined) return null;
 
   if (ended === undefined && boot === undefined) {
-    const leadLine =
-      brief === AGENT_BRIEF.BLANK && origin === undefined
-        ? blankAgentLine(
-            standingCalls.length > 0,
-            ownCall?.agentId === agentId ? ownCall?.stage : undefined,
-          )
-        : lead.startingLine;
+    const blank = brief === AGENT_BRIEF.BLANK && origin === undefined;
+
+    const leadLine = blank
+      ? blankAgentLine(
+          standingCalls.length > 0,
+          ownCall?.agentId === agentId ? ownCall?.stage : undefined,
+        )
+      : lead.startingLine;
 
     return (
       <ConversationLead>
-        {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
+        {starting ?? <WorkingLine startedAt={undefined} words={leadLine} waiting={blank} />}
       </ConversationLead>
     );
   }
@@ -3397,6 +3426,23 @@ function AgentTabView({
   );
 
   const stop = useSteadyDoor(onStop);
+  const phone = usePhoneRoom();
+  const docked = useDockedPullRequests(published, agent.id, agent.taskId);
+  const showApproval = useRef<(() => void) | undefined>(undefined);
+
+  const queueDock = readOnly ? null : (
+    <AgentQueueDock
+      messages={queue.messages}
+      paused={queue.paused}
+      editing={queueEditing.editing}
+      onMove={queueDoors.move}
+      onSteer={steerQueued}
+      onEdit={queueEditing.edit}
+      onCancelEdit={queueEditing.cancelRow}
+      onDelete={queueDoors.remove}
+      onResume={resumeQueue}
+    />
+  );
 
   return (
     <AgentTabFrame ref={tab} label={name} drops>
@@ -3487,11 +3533,13 @@ function AgentTabView({
                                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
                                 loadingOlder={transcript.loadingOlder}
                                 olderFailed={transcript.olderFailed}
+                                olderFailedWith={transcript.olderFailedWith}
                                 gaps={transcript.gaps}
                                 onGap={transcript.readGap}
                                 fromStart={transcript.pages > 0 && !transcript.hasOlder}
                                 overEnd={appsRoom}
                                 bringIn={bringIn}
+                                showApproval={showApproval}
                                 approvals={mode === undefined || readOnly ? undefined : approvals}
                               />
                             </MessageReactionsOn>
@@ -3508,13 +3556,12 @@ function AgentTabView({
       </CallPlaceProvider>
       <AgentTabFoot>
         <TodosDock docked={todosDocked} />
-        <PublishedDock
-          published={published}
-          agentId={agent.id}
-          taskId={agent.taskId}
-          doors={publishedDoors}
-        />
-        <ThreadsDock threads={threads} />
+        {phone ? null : (
+          <>
+            <PublishedDock published={published} docked={docked} doors={publishedDoors} />
+            <ThreadsDock threads={threads} />
+          </>
+        )}
         {agent.taskId === null ? null : (
           <FollowOfferDock taskId={agent.taskId} words={ownWords} readerId={readerId} />
         )}
@@ -3533,18 +3580,29 @@ function AgentTabView({
           <CallPlaceProvider owner={macOwner} route={callRoute}>
             <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
           </CallPlaceProvider>
-          {readOnly ? null : (
-            <AgentQueueDock
-              messages={queue.messages}
-              paused={queue.paused}
-              editing={queueEditing.editing}
-              onMove={queueDoors.move}
-              onSteer={steerQueued}
-              onEdit={queueEditing.edit}
-              onCancelEdit={queueEditing.cancelRow}
-              onDelete={queueDoors.remove}
-              onResume={resumeQueue}
+          {phone ? (
+            <PhoneDock
+              approvals={
+                readOnly
+                  ? undefined
+                  : { waiting: approvals.waiting, onShow: () => showApproval.current?.() }
+              }
+              threads={threads}
+              pullRequests={{ docked, doors: publishedDoors }}
+              queue={
+                readOnly
+                  ? undefined
+                  : {
+                      count: queue.messages.length,
+                      editing:
+                        queueEditing.editing !== undefined ||
+                        queue.messages.some((message) => message.editing === true),
+                      rows: queueDock,
+                    }
+              }
             />
+          ) : (
+            queueDock
           )}
         </AgentPicturesProvider>
         {standing.heldForDevice ? (
@@ -3924,6 +3982,7 @@ export function AgentSubagentTab({
                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
                 loadingOlder={transcript.loadingOlder}
                 olderFailed={transcript.olderFailed}
+                olderFailedWith={transcript.olderFailedWith}
                 gaps={transcript.gaps}
                 onGap={transcript.readGap}
                 fromStart

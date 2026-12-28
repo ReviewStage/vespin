@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gte, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
@@ -48,6 +48,7 @@ const insertWakeup = SqlSchema.findOneOption({
 
 const readStanding = findRowOption({
   Request: Schema.Struct({ id: Schema.String }),
+  decode: { userId: Schema.String },
   execute: ({ id }) =>
     Database.use((db) =>
       db
@@ -59,7 +60,13 @@ const readStanding = findRowOption({
         })
         .from(agentWakeupTable)
         .innerJoin(agentTable, eq(agentTable.id, agentWakeupTable.agentId))
-        .where(and(eq(agentWakeupTable.id, id), isNull(agentTable.archivedAt))),
+        .where(
+          and(
+            eq(agentWakeupTable.id, id),
+            isNull(agentTable.archivedAt),
+            isNotNull(agentTable.userId),
+          ),
+        ),
     ),
 });
 
@@ -77,6 +84,7 @@ const findOverdue = SqlSchema.findAll({
             gte(agentWakeupTable.dueAt, dueSince),
             lt(agentWakeupTable.dueAt, before),
             isNull(agentTable.archivedAt),
+            isNotNull(agentTable.userId),
           ),
         )
         .orderBy(asc(agentWakeupTable.dueAt))

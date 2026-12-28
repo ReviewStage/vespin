@@ -10,6 +10,7 @@ import { rowOf } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { brokenBy, LIVE_GONE } from "./live-follow.js";
 import {
   type DrawnManagerThread,
   MANAGER_THREAD,
@@ -112,7 +113,6 @@ function opened(file: string) {
     const messages = yield* Scope.provide(scope)(
       messagesPool({
         pool,
-        on: () => true,
         seal: () => Effect.never,
       }),
     );
@@ -120,7 +120,6 @@ function opened(file: string) {
     const threads = yield* Scope.provide(scope)(
       managerThreadsPool({
         pool,
-        on: () => true,
         lay: messages.lay,
         messagesStood: messages.stood,
         seal: (seal) =>
@@ -544,7 +543,7 @@ it.effect(
       yield* Effect.yieldNow;
       yield* held.threads.forget;
 
-      assert.equal(yield* Fiber.join(older), OLDER_PAGE.FAILED);
+      assert.deepEqual(yield* Fiber.join(older), { unread: brokenBy(LIVE_GONE) });
 
       yield* held.close;
     }),
@@ -582,7 +581,7 @@ it.effect("an older page asked after the follow stopped for a gone account fails
     yield* held.gone;
     yield* TestClock.adjust(Duration.seconds(5));
 
-    assert.equal(yield* held.threads.older, OLDER_PAGE.FAILED);
+    assert.deepEqual(yield* held.threads.older, { unread: brokenBy(LIVE_GONE) });
 
     yield* held.close;
   }),

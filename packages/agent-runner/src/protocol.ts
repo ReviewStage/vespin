@@ -517,6 +517,7 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   effort: Schema.optionalKey(EffortSchema),
   fast: Schema.optionalKey(Schema.Boolean),
   promptCacheHour: Schema.optionalKey(Schema.Boolean),
+  autoCompactWindow: Schema.optionalKey(Schema.Number),
   append: Schema.String,
   resume: Schema.optionalKey(Schema.String),
   rewindBefore: Schema.optionalKey(Schema.String),
@@ -786,6 +787,18 @@ export const RUNNER_END = {
 
 export type RunnerEnd = (typeof RUNNER_END)[keyof typeof RUNNER_END];
 
+export const RUNNER_FAILURE = {
+  REFUSED: "refused",
+  CRASHED: "crashed",
+} as const;
+
+export type RunnerFailure = (typeof RUNNER_FAILURE)[keyof typeof RUNNER_FAILURE];
+
+export interface LaunchFailure {
+  readonly failure: RunnerFailure;
+  readonly detail: string;
+}
+
 export const RUNNER_EXIT = {
   ENDED: 0,
   FAILED: 1,
@@ -889,6 +902,14 @@ const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
 
 const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
 
+export const CURSOR_PLAN_REQUIRED = "plan_required";
+
+const CURSOR_REFUSED_ERRORS: ReadonlySet<string> = new Set([
+  "ConfigurationError",
+  "IntegrationNotConnectedError",
+  "FeatureUnavailableError",
+]);
+
 function cursorKeyRefused(cause: unknown): boolean {
   if (!Predicate.isObject(cause)) return false;
 
@@ -902,7 +923,24 @@ function cursorKeyRefused(cause: unknown): boolean {
   );
 }
 
-export function cursorFailureDetail(cause: unknown): string {
+function cursorPlanRequired(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "code") &&
+    cause.code === CURSOR_PLAN_REQUIRED
+  );
+}
+
+function cursorLaunchRefused(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "name") &&
+    Predicate.isString(cause.name) &&
+    CURSOR_REFUSED_ERRORS.has(cause.name)
+  );
+}
+
+export function cursorFailureOf(cause: unknown): LaunchFailure {
   const said =
     Predicate.isObject(cause) &&
     Predicate.hasProperty(cause, "message") &&
@@ -910,7 +948,23 @@ export function cursorFailureDetail(cause: unknown): string {
       ? cause.message
       : String(cause);
 
-  return cursorKeyRefused(cause) ? `${CURSOR_KEY_REFUSED} ${said}` : said;
+  if (cursorKeyRefused(cause)) {
+    return { failure: RUNNER_FAILURE.REFUSED, detail: `${CURSOR_KEY_REFUSED} ${said}` };
+  }
+
+  if (cursorPlanRequired(cause)) {
+    const lead = `[${CURSOR_PLAN_REQUIRED}] `;
+
+    return {
+      failure: RUNNER_FAILURE.REFUSED,
+      detail: said.startsWith(lead) ? said : `${lead}${said}`,
+    };
+  }
+
+  return {
+    failure: cursorLaunchRefused(cause) ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+    detail: said,
+  };
 }
 
 export function connectionLostFailure(
@@ -947,6 +1001,7 @@ export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's sessi
 export interface RunnerEndEvent {
   readonly type: typeof RUNNER_EVENT.END;
   readonly reason: RunnerEnd;
+  readonly failure?: RunnerFailure;
   readonly detail?: string;
   readonly files?: TurnFilesSummary | undefined;
 }

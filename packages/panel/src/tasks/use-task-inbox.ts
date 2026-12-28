@@ -47,6 +47,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
+import { sentAttachments } from "@repo/host/message-chat";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import {
@@ -84,14 +85,13 @@ import { holderInboxQuery, useLiveRead } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { usePoolRows } from "../pool-rows.js";
 import { useSendQueue } from "../send-queue.js";
-
 import type { InboxAcknowledger } from "./inbox-acknowledge.js";
 import { useInboxArrivals } from "./inbox-arrivals.js";
 import { type InboxBoardView, type InboxNote, inboxBoard } from "./inbox-model.js";
 import { undeliveredReplies } from "./inbox-undelivered.js";
 import { pendingOf } from "./item-thread-rows.js";
 import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
-import { sentAttachments, useMessagesFromDevice } from "./thread-rows.js";
+import { useMessagesFromDevice } from "./thread-rows.js";
 import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
 
 const NOT_SENDING: ReadonlySet<string> = new Set();

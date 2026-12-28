@@ -289,19 +289,6 @@ export function fixtureHeldManagerChat(
   return { messages: chatTurns(startedAt, reader, managerName, TURNS - HELD_TURNS) };
 }
 
-const GAP_RUN = { NEWER: 2, MISSING: 6 } as const;
-
-export function fixtureGapManagerChat(chat: AppManagerChat): AppManagerChat {
-  const newer = chat.messages.slice(0, GAP_RUN.NEWER);
-  const older = chat.messages.slice(GAP_RUN.NEWER + GAP_RUN.MISSING);
-  const above = newer.at(-1)?.seq;
-  const below = older[0]?.seq;
-
-  if (above === undefined || below === undefined) return chat;
-
-  return { ...chat, messages: [...newer, ...older], gaps: [{ above, below }] };
-}
-
 const APART_THREAD = { REPLIES: 40, PAGE: 12, LINKED: 5 } as const;
 
 const THREAD_WORDS = [
@@ -382,11 +369,9 @@ export function fixtureApartManagerThread(
     },
   };
 
-  const { thread: _summary, ...bare } = root;
-
   return {
     chat: { ...chat, messages: [root, ...rest] },
-    root: bare,
+    root,
     pages,
     linked: `fixture-apart-reply-${String(APART_THREAD.LINKED)}`,
   };

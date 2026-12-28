@@ -9,6 +9,7 @@ import {
 import { storeWriter } from "@repo/database/models/writer";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { Clock, Effect, Option } from "effect";
+import { TURN_FAILURE } from "../../core.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { SESSION_CANCEL_OUTCOME, SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
@@ -82,7 +83,14 @@ const forcedStop = (
 
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
         const now = yield* Clock.currentTimeMillis;
-        yield* settleRunnerLostTurns(writer, conversationId, now, undefined, new Set([turnId]));
+        yield* settleRunnerLostTurns(
+          writer,
+          conversationId,
+          now,
+          TURN_FAILURE.RUNNER_LOST,
+          undefined,
+          new Set([turnId]),
+        );
       }),
     ),
   );

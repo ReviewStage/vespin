@@ -2,13 +2,8 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_CHIEF_ASK } from "@repo/features/ios-chief-ask-link";
 import type { Action } from "expo-quick-actions";
-import {
-  type NativeStackNavigationProp,
-  useFocusEffect,
-  useNavigation,
-  usePathname,
-  useRouter,
-} from "expo-router";
+import { type NativeStackNavigationProp, useNavigation, usePathname, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";

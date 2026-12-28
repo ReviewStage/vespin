@@ -48,6 +48,8 @@ env:
             notVisible:
               id: "${ROW_ID}"
               text: "${ROW}"
+              above:
+                id: "sidebar-account"
           commands:
             - swipe:
                 start: "15%, 75%"
@@ -75,7 +77,10 @@ env:
       - repeat:
           times: 20
           while:
-            notVisible: "${ROW}(, [0-9]+)?"
+            notVisible:
+              text: "${ROW}(, [0-9]+)?"
+              above:
+                id: "sidebar-account"
           commands:
             - swipe:
                 start: "15%, 75%"

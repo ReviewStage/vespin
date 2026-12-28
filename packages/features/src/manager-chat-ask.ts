@@ -379,6 +379,11 @@ export function chatThreadLinesWithQuiet<
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const twins = chatTwinsOf(held);
   const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
+  const askRows = new Set(asks.flatMap(({ item }) => chatAskMessage(item) ?? []));
+
+  const replacingRow = ({ at: settledAt, replacement }: ChatAskQuiet) =>
+    (replacement === undefined ? undefined : at.get(replacement.key)) ??
+    messages.findLastIndex(({ id, createdAt }) => askRows.has(id) && createdAt <= settledAt);
 
   const laid = asks.flatMap(
     ({ item, thread, resolves, quiet }): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] => {
@@ -393,10 +398,10 @@ export function chatThreadLinesWithQuiet<
           messages.findLastIndex((chat) => chat.createdAt <= createdAt),
         );
 
-      const quietAfter = ({ at: settledAt, replacement }: ChatAskQuiet) => {
-        const replacing = replacement === undefined ? undefined : at.get(replacement.key);
+      const quietAfter = (event: ChatAskQuiet) => {
+        const replacing = event.kind === CHAT_ASK_QUIET.REPLACED ? replacingRow(event) : -1;
 
-        return replacing === undefined ? afterAt(settledAt) : Math.max(floor, replacing - 1);
+        return replacing > floor ? replacing - 1 : afterAt(event.at);
       };
 
       const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));

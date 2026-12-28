@@ -42,7 +42,7 @@ import { WINDOW_READ } from "@repo/host/read-window";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { askAct } from "../act.js";
+import { askAct, readFailedWith } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { transcriptQuery, useLiveRead } from "../live-reads.js";
@@ -95,6 +95,7 @@ export interface AgentTranscriptControl {
   hasOlder: boolean;
   loadingOlder: boolean;
   olderFailed: boolean;
+  olderFailedWith: unknown;
   loadOlder: () => void;
   gaps: readonly AppTranscriptGap[];
   readGap: (gap: AppTranscriptGap) => Promise<AgentTranscriptOlderAnswer>;
@@ -201,6 +202,7 @@ function useTurnsTranscript(transcript: AgentTranscriptKey, drawn: boolean) {
     hasOlder: messages !== undefined && messages.length > 0 && more,
     loadingOlder: isPending,
     olderFailed: isError,
+    olderFailedWith: readFailedWith(olderRead),
     loadOlder,
   };
 }
@@ -542,6 +544,7 @@ export function useAgentTranscript(input: {
     hasOlder: fromDevice ? turns.hasOlder : before !== undefined,
     loadingOlder: fromDevice ? turns.loadingOlder : loadingOlder,
     olderFailed: fromDevice ? turns.olderFailed : olderFailed,
+    olderFailedWith: fromDevice ? turns.olderFailedWith : readFailedWith(olderRead),
     loadOlder: fromDevice ? turns.loadOlder : loadOlder,
     gaps: fromDevice ? NO_GAPS : (held?.gaps ?? NO_GAPS),
     readGap,

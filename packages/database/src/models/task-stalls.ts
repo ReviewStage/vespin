@@ -207,6 +207,7 @@ const caughtUp = (at: SQL, bound: Date | null): SQL | undefined =>
     : sql`${at} > ${new Date(bound.getTime() - CAUGHT_UP_WITHIN_MS).toISOString()}::timestamptz`;
 
 const findQuiet = findRows({
+  decode: { ownerUserId: Schema.String },
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     dueBy: Schema.NullOr(Schema.Date),
@@ -260,7 +261,14 @@ const findQuiet = findRows({
         })
         .from(quiet)
         .innerJoin(owner, eq(owner.id, quiet.ownerId))
-        .where(and(isNotNull(quiet.lastEnded), before(due, dueBy), caughtUp(due, dueBy)))
+        .where(
+          and(
+            isNotNull(quiet.lastEnded),
+            isNotNull(owner.userId),
+            before(due, dueBy),
+            caughtUp(due, dueBy),
+          ),
+        )
         .orderBy(due)
         .limit(limit);
     }),
@@ -269,6 +277,7 @@ const findQuiet = findRows({
 export type UnansweredStall = RowOf<typeof findUnanswered>;
 
 const findUnanswered = findRows({
+  decode: { chiefOfStaffUserId: Schema.String },
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     nudgedBefore: Schema.NullOr(Schema.Date),
@@ -327,6 +336,7 @@ const findUnanswered = findRows({
             eq(chief.organizationId, unanswered.organizationId),
             eq(chief.servesUserId, unanswered.servedUserId),
             eq(chief.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+            isNotNull(chief.userId),
             isNull(chief.archivedAt),
           ),
         )

@@ -13,6 +13,7 @@ import { conversationUsage, conversationUsageModels } from "../schemas/conversat
 import { conversations, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import type { TurnUsageRow } from "./message-reads.js";
+import { ownedBy } from "./owned-by.js";
 
 type UsageEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -147,13 +148,13 @@ const findFamily = findRows({
           and(
             isNull(conversationUsage.conversationId),
             eq(turns.conversationId, conversations.id),
-            eq(turns.userId, userId),
+            ownedBy(turns.userId, userId),
             isNotNull(turns.usage),
           ),
         )
         .where(
           and(
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             or(
               eq(conversations.id, conversationId),
               eq(conversations.parentConversationId, conversationId),

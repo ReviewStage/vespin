@@ -11,14 +11,13 @@ import {
   DENY_WHY_WORDS,
 } from "@repo/features/agent-approval-model";
 import { APPROVAL_ANSWER } from "@repo/features/agent-approval-wire";
-import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
-import { useAccessibilitySize, useAnnounced, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
-import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
-import { glyphBox } from "./glyph-box-model.js";
+import { GLYPH, glyphImage } from "./glyph.js";
+import { NativeAskNote } from "./native-ask-note.js";
 import { NativeButton } from "./native-button.js";
 import { NativeText } from "./native-text.js";
 import { askForWords, WORDS_KIND } from "./system-asks.js";
@@ -34,8 +33,6 @@ const styles = StyleSheet.create({
   command: { fontFamily: MONOSPACE_FONT },
   presses: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2 },
   stackedPresses: { alignItems: "flex-start", gap: SPACE.S2 },
-  note: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.COMPACT },
-  noteWords: { flexShrink: 1 },
 });
 
 export const HELD_ANSWER = {
@@ -183,25 +180,6 @@ function NativeApprovalPresses({ answering, command, offer, onAnswer }: Approval
   );
 }
 
-function NativeNote({ words }: { readonly words: string }) {
-  const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.SETTINGS_GLYPH);
-  useAnnounced(words, true);
-
-  return (
-    <View style={styles.note} accessible accessibilityLabel={words}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.FAILED)}
-        size={glyphBox(GLYPH.FAILED, size)}
-        tintColor={colors.ATTENTION}
-      />
-      <NativeText style={[styles.line, styles.noteWords, { color: colors.TEXT_MUTED }]}>
-        {words}
-      </NativeText>
-    </View>
-  );
-}
-
 export function HeldCallBody({ held }: { readonly held: HeldCall }) {
   const colors = useColors();
 
@@ -219,7 +197,7 @@ export function HeldCallBody({ held }: { readonly held: HeldCall }) {
       {held.about === undefined ? null : (
         <NativeText style={[styles.line, { color: colors.TEXT_MUTED }]}>{held.about}</NativeText>
       )}
-      {held.note === undefined ? null : <NativeNote words={held.note} />}
+      {held.note === undefined ? null : <NativeAskNote words={held.note} />}
       {held.waiting ? (
         <NativeApprovalPresses
           answering={held.answering}

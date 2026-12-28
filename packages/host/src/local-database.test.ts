@@ -621,18 +621,7 @@ const DEVICE_KEPT_DRIVER = Layer.effect(
   }),
 ).pipe(Layer.provide(nodeSqliteDriverLayer));
 
-it.effect.each([
-  [
-    "deletes the Inbox's words store with the messages switch off",
-    { [SYNC_FAMILY.MESSAGES.switch]: false },
-    false,
-  ],
-  [
-    "keeps the Inbox's words store with the messages switch on",
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
-    true,
-  ],
-] as const)("the desktop %s", ([, messages, wordsStand]) =>
+it.effect("the desktop keeps the Inbox's words store, sync-messages chosen off or not", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("local-database-words-");
@@ -644,7 +633,7 @@ it.effect.each([
       yield* fileSystem.writeFileString(words, "left by a launch that kept the Inbox");
 
       const switches = syncSwitches(INBOX_SWITCHED);
-      switches.opened({ [SYNC_FAMILY.TASKS.switch]: true, ...messages });
+      switches.opened({ [SYNC_FAMILY.MESSAGES.switch]: false });
       const opened = yield* (yield* sqliteBackend(root)).open(ACCOUNT, switches.keeps);
       yield* opened.collections;
 
@@ -653,7 +642,7 @@ it.effect.each([
           collections: yield* fileSystem.exists(path.join(folder, "collections.sqlite")),
           words: yield* fileSystem.exists(words),
         },
-        { collections: true, words: wordsStand },
+        { collections: true, words: true },
       );
     }),
   ).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, DEVICE_KEPT_DRIVER))),

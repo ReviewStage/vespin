@@ -40,6 +40,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_HARNESS,
   RUNNER_PLACE,
   type RunnerEvent,
@@ -890,6 +891,7 @@ it.effect(
         {
           type: RUNNER_EVENT.END,
           reason: RUNNER_END.FAILED,
+          failure: RUNNER_FAILURE.REFUSED,
           detail: GEMINI_PLAN_SIGNED_OUT_DETAIL,
         },
       ];
@@ -916,6 +918,7 @@ it.effect.each([{ plan: true }, { plan: false }])(
       assert.deepEqual(messagesOf(service.applied).at(-1), {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
+        failure: RUNNER_FAILURE.REFUSED,
         detail: "agy offers no model gemini-9-ultra, only gemini-4-neon, gemini-3.1-pro",
       });
     }),
@@ -1001,7 +1004,12 @@ it.effect.each([
       [yield* Fiber.join(run), messagesOf(service.applied).at(-1), prompted, agy.spawned.length],
       [
         RUNNER_END.FAILED,
-        { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_TOOLS_MISSING_DETAIL },
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          failure: RUNNER_FAILURE.CRASHED,
+          detail: GEMINI_TOOLS_MISSING_DETAIL,
+        },
         [],
         spawned,
       ],
@@ -1066,6 +1074,7 @@ it.effect("reports agy's exit without prompting if it exits while listing tools"
     expect(messagesOf(service.applied).at(-1)).toEqual({
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "agy exited",
     });
     expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual([]);
@@ -1112,7 +1121,12 @@ it.effect.each([
       },
       WAITING,
     ],
-    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_SILENT_DETAIL },
+    end: {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: GEMINI_SILENT_DETAIL,
+    },
   },
 ])("$name", ({ updates, end }) =>
   Effect.gen(function* () {
@@ -1147,12 +1161,22 @@ it.effect.each([
   {
     name: "fails a turn whose only words are agy's own executor error, a Gemini quota refusal, naming it",
     said: `\n${QUOTA_REFUSAL}\n`,
-    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: QUOTA_REFUSAL },
+    end: {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: QUOTA_REFUSAL,
+    },
   },
   {
     name: "fails a turn whose only words are any other error agy writes in the agent's place, naming it",
     said: `\n${NETWORK_ISSUE}\n`,
-    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: NETWORK_ISSUE },
+    end: {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: NETWORK_ISSUE,
+    },
   },
   {
     name: "ends a turn whose reply only quotes such an error as answered",

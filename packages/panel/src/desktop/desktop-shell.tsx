@@ -109,7 +109,7 @@ import {
   AutomationsActsSkeleton,
   AutomationsToolbar,
 } from "./automation-list-frame.js";
-import { awayPlaceOf, backPlaceOf } from "./back-place.js";
+import { backPlaceOf } from "./back-place.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
@@ -121,6 +121,7 @@ import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneBack, PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
+import { SettingsClose, type SettingsLook, settingsLook } from "./settings-sheet.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
 import { type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
@@ -132,8 +133,6 @@ import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
 const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
-
-const TASKS_EXIT_PLACE = "tasks";
 
 const HISTORY_EXIT_PLACE = "description";
 
@@ -223,38 +222,31 @@ const SETTINGS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
 
 function SettingsLoading({
   onExit,
-  place,
   onList,
   hidden,
+  look,
 }: {
   onExit: () => void;
-  place: string;
   onList: () => void;
   hidden: HiddenColumns;
+  look: SettingsLook;
 }): React.JSX.Element {
   useAppCommand(APP_COMMAND.EXIT_SETTINGS, onExit);
   const narrow = hidden.list || hidden.item;
 
   return (
-    <div className={`desktop-settings ${PLACE_SPLIT}`}>
+    <div className={`desktop-settings ${look.split}`}>
       <nav
-        className={`settings-pages ${PLACE_LIST}`}
+        className={`settings-pages ${look.list}`}
         aria-label="Settings pages"
         hidden={hidden.list}
       >
         {narrow ? (
           <PhoneHead
             place="settings-pages"
-            start={
-              <BackButton
-                label="Back"
-                place={place}
-                keys={commandKeys(APP_COMMAND.EXIT_SETTINGS)}
-                onBack={onExit}
-              />
-            }
+            start={null}
             title="Settings"
-            end={null}
+            end={<SettingsClose onClose={onExit} />}
           />
         ) : (
           <div className="desktop-drag-strip" />
@@ -1539,9 +1531,9 @@ export function SettingsRouteLoading(): React.JSX.Element {
       {(exit) => (
         <SettingsLoading
           onExit={exit}
-          place={awayPlaceOf(history.away, TASKS_EXIT_PLACE)}
           onList={settingsStep.onList}
           hidden={hiddenColumns(room, settingsStep.listed)}
+          look={settingsLook(room, history.away !== undefined)}
         />
       )}
     </SettingsFrame>

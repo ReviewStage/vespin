@@ -12,6 +12,7 @@ import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { OWN_TRANSCRIPT } from "./app-state.js";
+import { brokenBy, ROW_UNDECODED } from "./live-follow.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
@@ -269,7 +270,7 @@ it.effect("a page whose rows the service could not read changes nothing kept", (
     read.serve(AGENT, rowsOf(1, 200));
     yield* kept.drawnUntil(AGENT, reaches("agent-a-200"));
 
-    assert.equal(yield* kept.turns.older(OWN), OLDER_PAGE.FAILED);
+    assert.deepEqual(yield* kept.turns.older(OWN), { unread: brokenBy(ROW_UNDECODED) });
     assert.deepEqual(yield* kept.held, ids(AGENT, 1, 200));
     yield* kept.close;
   }),

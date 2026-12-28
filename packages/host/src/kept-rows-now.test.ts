@@ -57,7 +57,6 @@ function openedOn(file: string, readsNow?: ReadsNow) {
 
     const messages = yield* messagesPool({
       pool: opened.pool,
-      on: () => true,
       seal: () => Effect.never,
     });
 

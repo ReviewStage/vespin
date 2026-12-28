@@ -31,11 +31,7 @@ import {
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_INTENT } from "./manager-chat-live.js";
-import {
-  type ManagerThreadMessage,
-  type ManagerThreadView,
-  threadPinned,
-} from "./manager-threads-live.js";
+import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
 import type { PlainLinkNames } from "./place-chip-model.js";
@@ -195,7 +191,6 @@ export interface FeedSources<Holder, Item extends InboxRow, Agent extends FeedAg
   readonly readerId: string | undefined;
   readonly now: number;
   readonly managerId?: string | undefined;
-  readonly quietPinned?: boolean;
 }
 
 interface ReminderStanding {
@@ -206,18 +201,13 @@ interface ReminderStanding {
 }
 
 function threadReminder(thread: ManagerThreadView, now: number): ReminderStanding {
-  const { remindAt, remindThrough, lastActivityAt, readThrough } = thread;
-  const ended = remindThrough !== null && lastActivityAt > remindThrough;
+  const { remindAt, lastActivityAt } = thread;
 
-  if (remindAt === null || ended) return { activityAt: lastActivityAt, due: false };
+  if (remindAt === null) return { activityAt: lastActivityAt, due: false };
 
-  if (remindAt > now) return { activityAt: lastActivityAt, remindAt, due: false };
-
-  const due = readThrough === null || readThrough < remindAt;
-
-  return due
-    ? { activityAt: Math.max(lastActivityAt, remindAt), due, dueAt: remindAt }
-    : { activityAt: Math.max(lastActivityAt, remindAt), due };
+  return remindAt > now
+    ? { activityAt: lastActivityAt, remindAt, due: false }
+    : { activityAt: Math.max(lastActivityAt, remindAt), due: true, dueAt: remindAt };
 }
 
 export function threadReminderDue(thread: ManagerThreadView, now: number): boolean {
@@ -289,15 +279,20 @@ function threadAskStanding(
   return resolved ? { kind: THREAD_ASK.RESOLVED } : undefined;
 }
 
-function threadMessageMentions(
-  message: ManagerThreadMessage,
-  readThrough: number | null,
-  readerId: string,
-): boolean {
-  return (
-    (readThrough === null || message.createdAt > readThrough) &&
-    message.authorUserId !== readerId &&
-    mentionsReader(message.text, readerId)
+function threadMentions(thread: ManagerThreadView, readerId: string): boolean {
+  if (thread.mentionsUnread !== undefined) return thread.mentionsUnread;
+  const messages = threadMessagesOf(thread);
+
+  const seenThrough = Math.max(
+    thread.readThrough ?? -Infinity,
+    ...messages.flatMap((message) => (fromOthers(message, readerId) ? [] : [message.createdAt])),
+  );
+
+  return messages.some(
+    (message) =>
+      message.createdAt > seenThrough &&
+      fromOthers(message, readerId) &&
+      mentionsReader(message.text, readerId),
   );
 }
 
@@ -343,13 +338,6 @@ function threadsByMessage(
   return byAgent;
 }
 
-const THREAD_LANE = {
-  LOOK: "look",
-  QUIET: "quiet",
-} as const;
-
-type ThreadLane = (typeof THREAD_LANE)[keyof typeof THREAD_LANE];
-
 function threadMessagesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
   return [thread.root, ...thread.askedEarlier, ...thread.replies];
 }
@@ -387,11 +375,11 @@ function settledAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
   );
 }
 
-function managerThreadLane(
+function onlyQuietUnread(
   thread: ManagerThreadView,
   readerId: string | undefined,
   asks: readonly InboxRow[],
-): ThreadLane | undefined {
+): boolean {
   const { readThrough } = thread;
   const settled = settledAskMessages(asks);
 
@@ -402,15 +390,7 @@ function managerThreadLane(
       (readThrough === null || message.createdAt > readThrough),
   );
 
-  if (
-    unread.length === 0 ||
-    !unreadRepliesHeld(thread) ||
-    unread.some((message) => (message.intent ?? null) === null)
-  ) {
-    return undefined;
-  }
-
-  return unread.every(quietMessage) ? THREAD_LANE.QUIET : THREAD_LANE.LOOK;
+  return unread.length > 0 && unreadRepliesHeld(thread) && unread.every(quietMessage);
 }
 
 function quietThread(thread: ManagerThreadView, readerId: string | undefined): boolean {
@@ -435,19 +415,12 @@ function managerThreadNeeds(
 
   if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
-  const lane = thread === undefined ? undefined : managerThreadLane(thread, readerId, asks);
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
   if (!ask && thread?.setAside === true) return none;
 
   const mention =
-    thread !== undefined &&
-    readerId !== undefined &&
-    lane === undefined &&
-    (thread.mentionsUnread ??
-      [thread.root, ...thread.replies].some((message) =>
-        threadMessageMentions(message, thread.readThrough, readerId),
-      ));
+    thread !== undefined && readerId !== undefined && threadMentions(thread, readerId);
 
   const due =
     (thread !== undefined && threadReminder(thread, now).due) ||
@@ -557,14 +530,6 @@ function itemsHandling(
   };
 }
 
-function threadDoneHandling(thread: ManagerThreadView): FeedHandlingStanding {
-  const { doneThrough, lastActivityAt } = thread;
-
-  return doneThrough === undefined || doneThrough === null || doneThrough < lastActivityAt
-    ? { handling: FEED_HANDLING.OPEN, asked: false }
-    : { handling: FEED_HANDLING.HANDLED, settled: FEED_DONE };
-}
-
 export function feedEntryHandling<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
   readerId: string | undefined,
@@ -575,7 +540,7 @@ export function feedEntryHandling<Holder, Item extends InboxRow, Agent extends F
       return itemsHandling([entry.item], readerId, now);
     case FEED_ENTRY.MANAGER_THREAD:
       return entry.asks.length === 0
-        ? threadDoneHandling(entry.thread)
+        ? undefined
         : itemsHandling(
             entry.asks.map(({ item }) => item),
             readerId,
@@ -586,18 +551,10 @@ export function feedEntryHandling<Holder, Item extends InboxRow, Agent extends F
   }
 }
 
-export const FEED_SETTLE = {
-  RESOLVE: "resolve",
-  MARK_DONE: "mark-done",
-} as const;
-
-export type FeedSettle<Item> =
-  | {
-      readonly kind: typeof FEED_SETTLE.RESOLVE;
-      readonly items: readonly Item[];
-      readonly words: string | undefined;
-    }
-  | { readonly kind: typeof FEED_SETTLE.MARK_DONE };
+export interface FeedSettle<Item> {
+  readonly items: readonly Item[];
+  readonly words: string | undefined;
+}
 
 export interface FeedCardMark<Item> {
   readonly status: TaskStatus;
@@ -624,16 +581,11 @@ function entrySettle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
   unasked: boolean,
 ): FeedSettle<Item> | undefined {
-  if (entry.kind === FEED_ENTRY.MANAGER_THREAD && entry.asks.length === 0) {
-    return { kind: FEED_SETTLE.MARK_DONE };
-  }
-
   const items = askedItems(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
 
   return items.length === 0
     ? undefined
     : {
-        kind: FEED_SETTLE.RESOLVE,
         items,
         words: unasked ? INBOX_FEED_WORDS.MARKED_DONE : undefined,
       };
@@ -774,12 +726,11 @@ function managerEntry<Holder, Item extends InboxRow>(
 
   const dueAt = cameDue.length === 0 ? undefined : Math.max(...cameDue);
 
-  const quiet =
-    managerThreadLane(
-      thread,
-      readerId,
-      asks.map(({ item }) => item),
-    ) === THREAD_LANE.QUIET;
+  const quiet = onlyQuietUnread(
+    thread,
+    readerId,
+    asks.map(({ item }) => item),
+  );
 
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
@@ -794,7 +745,6 @@ function managerEntry<Holder, Item extends InboxRow>(
               asks.map(({ item }) => item),
               readerId,
             )))) ||
-      reminder.due ||
       asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
       activityAt,
@@ -944,10 +894,7 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   const { items, managers: every } = threadEntries(sources);
 
   const managers = every.filter(
-    ({ asks, thread }) =>
-      asks.length > 0 ||
-      !quietThread(thread, readerId) ||
-      (sources.quietPinned === true && threadPinned(thread)),
+    ({ asks, thread }) => asks.length > 0 || !quietThread(thread, readerId),
   );
 
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];

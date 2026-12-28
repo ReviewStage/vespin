@@ -14,11 +14,14 @@ import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "
 import { Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
+import { MEMBER_MCP_TOOLS } from "../../member-mcp/tools.js";
 import { listedTool, loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
 import { modelInputSchema } from "./model-input-schema.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
+
+const NESTED_CLASS_OPENING = /^(?:\\.|[^\\[]|\[(?:\\.|[^\\\][])*\])*\[(?:\\.|[^\\\][])*\[/su;
 
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
 
@@ -105,6 +108,23 @@ describe("every workspace tool as Gemini's harness takes it", () => {
       spentChars <= AGY_TOOL_BUDGET_CHARS,
       `agy is handed ${spentChars} characters, past its budget of ${AGY_TOOL_BUDGET_CHARS}`,
     );
+  });
+});
+
+describe("every tool pattern as a strict regex engine reads it", () => {
+  it("escapes an opening bracket inside a character class", () => {
+    const memberTools = MEMBER_MCP_TOOLS.map(({ name, inputSchema }) => ({
+      name,
+      inputSchema: readWire(inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" })),
+    }));
+
+    const refused = [...STANDINGS.flat(), ...memberTools].flatMap(({ name, inputSchema }) =>
+      patternsOf(inputSchema)
+        .filter((pattern) => NESTED_CLASS_OPENING.test(pattern))
+        .map((pattern) => `${name}: ${pattern}`),
+    );
+
+    expect([...new Set(refused)]).toEqual([]);
   });
 });
 

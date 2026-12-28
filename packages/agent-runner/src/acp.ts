@@ -42,13 +42,16 @@ import {
   awaitCancel,
   cancelUnanswered,
   controlLoop,
+  crashed,
   ended,
+  failed,
   INSTRUCTIONS_OPENING,
   type Heard as LoopHeard,
   merged,
   monotonicMillis,
   type Outgoing,
   outgoingOf,
+  refused,
   watchSilence,
   wentSilent,
   withInstructions,
@@ -64,9 +67,12 @@ import {
   type CheckoutSnapshot,
   checkoutOf,
   type INPUT_LINE,
+  type LaunchFailure,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
+  type RunnerFailure,
   type RunnerMessage,
   type TurnFilesSummary,
 } from "./protocol.js";
@@ -130,7 +136,10 @@ const REQUEST_TIMEOUT = {
   DEFAULT: Duration.seconds(30),
 } as const;
 
+const AUTH_REQUIRED = -32000;
+
 export class AcpFailed extends Data.TaggedError("AcpFailed")<{
+  readonly failure: RunnerFailure;
   readonly detail: string;
   readonly code?: number | undefined;
 }> {}
@@ -361,13 +370,13 @@ type Signal =
       readonly prompt: Prompt;
       readonly stopReason: string | undefined;
       readonly usage: AcpUsage | undefined;
-      readonly error: string | undefined;
+      readonly error: LaunchFailure | undefined;
       readonly refused: boolean;
     }
   | { readonly kind: typeof SIGNAL.CANCEL_UNANSWERED; readonly prompt: Prompt }
   | { readonly kind: typeof SIGNAL.PROMPT_SILENT; readonly prompt: Prompt }
-  | { readonly kind: typeof SIGNAL.EXITED; readonly why: string }
-  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: string };
+  | { readonly kind: typeof SIGNAL.EXITED; readonly why: LaunchFailure }
+  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: LaunchFailure };
 
 const LAUNCH_STATE = {
   IDLE: "idle",
@@ -516,7 +525,11 @@ function exitedDetailOf(name: string, stderrTail: string): string {
 
 function failedAs(what: string) {
   return (failure: JsonRpcError) =>
-    new AcpFailed({ detail: `${what}: ${failure.detail}`, code: failure.code });
+    new AcpFailed({
+      failure: failure.code === AUTH_REQUIRED ? RUNNER_FAILURE.REFUSED : failure.failure,
+      detail: `${what}: ${failure.detail}`,
+      code: failure.code,
+    });
 }
 
 function sessionOf(
@@ -548,6 +561,7 @@ function sessionOf(
 
     if (!option.values.includes(value)) {
       return yield* new AcpFailed({
+        failure: RUNNER_FAILURE.REFUSED,
         detail: `${name} offers no ${kind} ${value}, only ${option.values.join(", ")}`,
       });
     }
@@ -580,12 +594,17 @@ function sessionOf(
 
     const answered = yield* child
       .request(ACP.PROMPT, { sessionId, prompt: content }, undefined)
-      .pipe(Effect.mapError(({ detail, code }) => new AcpFailed({ detail, code })));
+      .pipe(
+        Effect.mapError(({ failure, detail, code }) => new AcpFailed({ failure, detail, code })),
+      );
 
     const read = decodePromptResult(answered);
 
     if (Option.isNone(read)) {
-      return yield* new AcpFailed({ detail: `${name}'s answer to the prompt is unreadable` });
+      return yield* new AcpFailed({
+        failure: RUNNER_FAILURE.CRASHED,
+        detail: `${name}'s answer to the prompt is unreadable`,
+      });
     }
 
     return { stopReason: read.value.stopReason, usage: read.value.usage ?? undefined };
@@ -623,7 +642,10 @@ const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
       const made = decodeSessionOpened(result);
 
       if (Option.isNone(made)) {
-        return yield* new AcpFailed({ detail: `${name}'s session is unreadable` });
+        return yield* new AcpFailed({
+          failure: RUNNER_FAILURE.CRASHED,
+          detail: `${name}'s session is unreadable`,
+        });
       }
 
       return sessionOf(
@@ -677,7 +699,7 @@ const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
         ? answerPermission(approvals, permissions, request.params)
         : undefined,
     onExit: (stderrTail) => onExit(exitedDetailOf(name, stderrTail)),
-  }).pipe(Effect.mapError(({ detail }) => new AcpFailed({ detail })));
+  }).pipe(Effect.mapError(({ failure, detail }) => new AcpFailed({ failure, detail })));
 
   const initialized = yield* child
     .request(
@@ -692,6 +714,7 @@ const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
 
   if (version !== ACP_PROTOCOL_VERSION) {
     return yield* new AcpFailed({
+      failure: RUNNER_FAILURE.REFUSED,
       detail: `${name} speaks ACP protocol version ${version ?? "unknown"}, and the runner speaks only version ${ACP_PROTOCOL_VERSION}`,
     });
   }
@@ -812,7 +835,7 @@ const follow = Effect.fn("agent-runner/acp/follow")(function* (
         prompt,
         stopReason: undefined,
         usage: undefined,
-        error: failure.detail,
+        error: failure,
         refused: launch.harness.refusedSteer(failure),
       }),
     }),
@@ -936,7 +959,7 @@ const takeMessage = Effect.fn("agent-runner/acp/takeMessage")(function* (
     const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
     yield* launch.queue.accept(outgoing.lines, opening);
 
-    return ended(RUNNER_END.FAILED, launch.harness.sessionLostDetail);
+    return refused(launch.harness.sessionLostDetail);
   }
 
   const { state } = launch;
@@ -1134,17 +1157,21 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
     return undefined;
   }
 
-  const error = refusedSteer
-    ? undefined
-    : (signal.error ??
-      (stopReason === STOP_CANCELED ? undefined : launch.harness.errorSaid(prompt.heard.said)));
+  const said =
+    refusedSteer || stopReason === STOP_CANCELED
+      ? undefined
+      : launch.harness.errorSaid(prompt.heard.said);
 
-  yield* launch.harness.afterPrompt(error !== undefined);
+  const error = refusedSteer ? undefined : signal.error;
 
-  if (error !== undefined) return ended(RUNNER_END.FAILED, error);
+  yield* launch.harness.afterPrompt(error !== undefined || said !== undefined);
+
+  if (error !== undefined) return failed(error);
+
+  if (said !== undefined) return crashed(said);
 
   if (stopReason === STOP_CANCELED) {
-    return ended(RUNNER_END.FAILED, `${launch.harness.name} canceled the turn`);
+    return crashed(`${launch.harness.name} canceled the turn`);
   }
 
   return yield* settle(launch);
@@ -1205,7 +1232,7 @@ function takeSignal(
 
     case SIGNAL.EXITED:
     case SIGNAL.CUT_OFF:
-      return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
+      return Effect.succeed(failed(signal.why));
   }
 }
 
@@ -1217,15 +1244,15 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
   const { config } = context;
   const snapshots = yield* CheckoutSnapshots;
   const signals = yield* Queue.unbounded<Signal>();
-  const stopped = yield* Deferred.make<string>();
+  const stopped = yield* Deferred.make<LaunchFailure>();
   yield* context.cutOff.pipe(
     Effect.tap((why) => Deferred.succeed(stopped, why)),
     Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     Effect.forkScoped,
   );
 
-  const failStopped = Effect.flatMap(Deferred.await(stopped), (detail) =>
-    Effect.fail(new AcpFailed({ detail })),
+  const failStopped = Effect.flatMap(Deferred.await(stopped), (why) =>
+    Effect.fail(new AcpFailed(why)),
   );
 
   const unlessStopped = Effect.flatMap(Deferred.isDone(stopped), (done) =>
@@ -1249,10 +1276,13 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
       const agent = yield* connectAcp(harness, {
         approvals,
         onUpdate: (notification) => takeUpdate(hearing, notification),
-        onExit: (why) =>
-          Deferred.succeed(stopped, why).pipe(
+        onExit: (detail) => {
+          const why = { failure: RUNNER_FAILURE.CRASHED, detail };
+
+          return Deferred.succeed(stopped, why).pipe(
             Effect.andThen(Queue.offer(signals, { kind: SIGNAL.EXITED, why })),
-          ),
+          );
+        },
       });
 
       yield* unlessStopped;
@@ -1325,7 +1355,7 @@ const control = Effect.fn("agent-runner/acp/control")(
       take: (signal: Signal) => takeSignal(launch, signal),
     });
   },
-  Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
+  Effect.catch((error) => Effect.succeed(failed(error))),
 );
 
 function promptAnswered(launch: AcpLaunch, prompt: Prompt): Effect.Effect<void> {
@@ -1371,7 +1401,7 @@ export const runAcp = Effect.fn("agent-runner/runAcp")(function* <R>(
   const outcome = yield* Effect.gen(function* () {
     const opened = yield* openLaunch(context, approvals, prepare).pipe(Effect.result);
 
-    if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
+    if (Result.isFailure(opened)) return failed(opened.failure);
     const done = yield* control(opened.success);
 
     return yield* closeLaunch(opened.success, done);

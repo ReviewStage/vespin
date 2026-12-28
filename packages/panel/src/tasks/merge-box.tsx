@@ -481,7 +481,7 @@ export function MergeControl({
     <span
       className={
         width === SPLIT_BUTTON_WIDTH.FULL
-          ? "merge-control flex min-h-control w-full min-w-0 items-center justify-end gap-control-gap"
+          ? "merge-control flex min-h-control w-full min-w-0 items-center gap-control-gap [&>.ui-button]:flex-1"
           : "merge-control flex min-h-control min-w-0 items-center gap-control-gap"
       }
     >

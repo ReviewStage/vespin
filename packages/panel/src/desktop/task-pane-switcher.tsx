@@ -15,6 +15,7 @@ import {
   type ToolbarPickUp,
   Tooltip,
 } from "@repo/ui";
+import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HOME_WORDS } from "../history-titles.js";
 import type { AwayStep } from "../places/window-steps.js";
@@ -60,6 +61,7 @@ interface TaskHeadRename {
 export function TaskHead({
   back,
   title,
+  titleReplayMasked,
   path,
   pickUp,
   rename,
@@ -68,6 +70,7 @@ export function TaskHead({
 }: {
   back: TaskHeadBack;
   title: string | undefined;
+  titleReplayMasked?: boolean | undefined;
   path?: string | undefined;
   pickUp?: ToolbarPickUp | undefined;
   rename?: TaskHeadRename | undefined;
@@ -108,7 +111,9 @@ export function TaskHead({
                 onEnd={(end) => rename.onEnd(end)}
               />
             ) : (
-              <OneLine>{named}</OneLine>
+              <OneLine>
+                <ReplayWords masked={titleReplayMasked}>{named}</ReplayWords>
+              </OneLine>
             )}
           </Text>
         )
@@ -128,7 +133,7 @@ export function TaskHead({
   );
 }
 
-function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
+export function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
   return (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -136,7 +141,9 @@ function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
       tone={TEXT_TONE.MUTED}
       className="ui-toolbar-title"
     >
-      <OneLine>{path}</OneLine>
+      <OneLine>
+        <ReplayPrivate>{path}</ReplayPrivate>
+      </OneLine>
     </Text>
   );
 }

@@ -1,6 +1,7 @@
 import {
   CURSOR_KEY_REFUSED,
   CURSOR_MODEL_CALL,
+  CURSOR_PLAN_REQUIRED,
   CURSOR_TASK_ANSWER_KEYS,
   CURSOR_TOOL_OF,
   parseMcpToolName,
@@ -15,7 +16,6 @@ import type { ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
-import { CURSOR_PLAN_REQUIRED } from "../../providers/cursor-models.js";
 import {
   NATIVE_MOMENT,
   type NativeHeld,

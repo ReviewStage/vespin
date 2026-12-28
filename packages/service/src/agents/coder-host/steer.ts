@@ -900,9 +900,9 @@ const refusedTurnSettled = (
       writer,
       turn.conversationId,
       yield* Clock.currentTimeMillis,
+      failure,
       failureDetail,
       new Set([turn.turnId]),
-      failure,
     );
   });
 

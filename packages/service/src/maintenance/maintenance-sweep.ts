@@ -13,7 +13,6 @@ type SweepRead<A> = Effect.Effect<A, SweepFailure, DatabaseServices | SandboxReg
 
 interface MaintenanceSweeps {
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
-  putAwaySandboxes: (now: number) => SweepRead<number>;
   nudgeQuietTasks: (now: number, late: LateCatches) => SweepRead<number>;
 }
 
@@ -29,7 +28,6 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 
 interface MaintenanceSweepAnswer {
   keptUp: Swept<number>;
-  putAway: Swept<number>;
   quietTasks: Swept<number>;
 }
 
@@ -50,16 +48,8 @@ const isolated = <A>(name: string, sweep: SweepRead<A>): SweepRead<Swept<A>> =>
     ),
   );
 
-const DUE_BASIS = {
-  ROW: "row",
-  NONE: "none",
-} as const;
-
-type DueBasis = (typeof DUE_BASIS)[keyof typeof DUE_BASIS];
-
 const counted = (
   name: string,
-  basis: DueBasis,
   run: (late: LateCatches) => SweepRead<number>,
 ): SweepRead<Swept<number>> =>
   Effect.gen(function* () {
@@ -67,14 +57,11 @@ const counted = (
     const swept = yield* isolated(name, run(late));
 
     if (swept !== SWEEP_FAILED) {
-      const acted = swept;
-
       yield* Effect.logInfo("a maintenance sweep job ran").pipe(
         Effect.annotateLogs({
           sweepJob: name,
-          acted,
-          lateCaught: basis === DUE_BASIS.NONE ? acted : late.count(),
-          dueBasis: basis,
+          acted: swept,
+          lateCaught: late.count(),
         }),
       );
     }
@@ -88,13 +75,8 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
-      sweeps.keepSandboxesUp(now, late),
-    ),
-    putAway: yield* counted("putAwaySandboxes", DUE_BASIS.NONE, () => sweeps.putAwaySandboxes(now)),
-    quietTasks: yield* counted("nudgeQuietTasks", DUE_BASIS.ROW, (late) =>
-      sweeps.nudgeQuietTasks(now, late),
-    ),
+    keptUp: yield* counted("keepSandboxesUp", (late) => sweeps.keepSandboxesUp(now, late)),
+    quietTasks: yield* counted("nudgeQuietTasks", (late) => sweeps.nudgeQuietTasks(now, late)),
   };
 });
 

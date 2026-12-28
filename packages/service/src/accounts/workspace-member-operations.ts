@@ -78,6 +78,13 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
 ) {
   const agents = yield* hostedStoreOrUnavailable(listAgentsOfLeaver(workspaceId, leaverId));
   yield* everyTurnStoppedByStarter(STOPPER, agents);
+});
+
+export const leaverManagersArchived = Effect.fn("web/leaverManagersArchived")(function* (
+  workspaceId: string,
+  leaverId: string,
+) {
+  const agents = yield* hostedStoreOrUnavailable(listAgentsOfLeaver(workspaceId, leaverId));
   yield* Effect.forEach(
     agents.filter(
       (agent) => agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent) && !agent.isPrivate,
@@ -132,6 +139,7 @@ const memberDeparted = Effect.fn("web/memberDeparted")(function* (
 ) {
   const { id: workspaceId } = db.workspace;
   yield* leaverAgentsStopped(workspaceId, leaverId);
+  yield* leaverManagersArchived(workspaceId, leaverId);
   yield* ownedManagersLeaving(workspaceId, leaverId);
   const grants = yield* leaverGrants(workspaceId, leaverId);
   yield* endedGrantResultsPurged(grants);

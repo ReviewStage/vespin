@@ -151,6 +151,7 @@ import { INBOX_RECENT } from "@repo/features/live-wire";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { unreadThroughOf } from "@repo/features/read-mark";
 import {
   type RecordingComparisonWire,
@@ -1636,7 +1637,7 @@ const findWaitingItems = SqlSchema.findAll({
           agentId: inboxItem.agentId,
           agentTitle: agentTable.title,
           agentModel: agentTable.model,
-          startedBy: agentTable.userId,
+          startedBy: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
           waitsOn: WAITS_ON,
           title: inboxItem.title,
           revision: inboxItem.revision,
@@ -1825,7 +1826,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         agentId: inboxItem.agentId,
         agentTitle: agentTable.title,
         agentModel: agentTable.model,
-        startedBy: agentTable.userId,
+        startedBy: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         waitsOn: WAITS_ON,
         title: inboxItem.title,
         revision: inboxItem.revision,
@@ -1856,7 +1857,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         agentId: inboxItem.agentId,
         agentTitle: agentTable.title,
         agentModel: agentTable.model,
-        startedBy: agentTable.userId,
+        startedBy: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         waitsOn: WAITS_ON,
         automationId: outerJoined(automation.id),
         automationName: outerJoined(automation.name),

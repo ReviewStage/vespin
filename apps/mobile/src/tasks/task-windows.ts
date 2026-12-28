@@ -1,5 +1,5 @@
-import type { AgentPullRequest, AgentStatus, ListedAgent } from "@repo/features/agent-wire";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import { agentWorking } from "@repo/features/agent-status";
+import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type {
@@ -291,15 +291,11 @@ function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined):
   );
 }
 
-function isWorking(status: AgentStatus): boolean {
-  return agentGlyphState(status) === GLYPH_STATE.WORKING;
-}
-
 function sameAgentMark(one: ListedAgent, other: ListedAgent): boolean {
   return (
     one.model === other.model &&
     sameFace(one.face, other.face) &&
-    isWorking(one.status) === isWorking(other.status)
+    agentWorking(one) === agentWorking(other)
   );
 }
 

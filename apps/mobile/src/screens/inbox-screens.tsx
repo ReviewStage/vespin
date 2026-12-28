@@ -101,7 +101,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   INBOX_FEED,
   type InboxFeed,
-  selectManagerChat,
+  selectHeldChat,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
@@ -149,7 +149,8 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal, Struct } from "effect";
-import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   type ComponentProps,
   memo,
@@ -1501,7 +1502,7 @@ function ThreadStepsFromListing({ id, draw }: ThreadStepsProps) {
   const { whose } = useInboxWhose();
   const { pinnedFirst } = useInboxPinnedFirst();
   const listing = useInboxListing({ show, search: "", pinnedFirst, whose });
-  const order = listing.shown.map(({ item }) => item.id);
+  const order = listing.listed.map(({ item }) => item.id);
 
   return draw(threadSteps(id, order));
 }
@@ -1599,7 +1600,7 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
   const agentId = item?.agentId ?? "";
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
 
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 

@@ -11,7 +11,8 @@ import {
   type ThreadPanelState,
   threadPanelStart,
 } from "@repo/ui-native/thread-panel-model";
-import { useFocusEffect, usePathname, useRouter, useSegments } from "expo-router";
+import { usePathname, useRouter, useSegments } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   type ReactNode,

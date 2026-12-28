@@ -25,6 +25,7 @@ import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
+import { TURN_FAILURE } from "../../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -264,6 +265,7 @@ const unhandedCanceled = /* @__PURE__ */ Effect.fnUntraced(function* (
         write,
         agent.conversationId,
         at.getTime(),
+        TURN_FAILURE.RUNNER_LOST,
         undefined,
         new Set([turnId]),
       ),

@@ -1,5 +1,6 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
 import type { UploadedAttachment } from "@repo/features/agent-wire";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
@@ -39,11 +40,14 @@ import {
   Semaphore,
 } from "effect";
 import {
+  brokenBy,
   type FirstRead,
   firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveFailure,
+  liveFailureFacts,
+  ROW_UNDECODED,
   restarting,
   type SealedRead,
   type SyncStanding,
@@ -180,7 +184,6 @@ export interface MessagesSeal {
 export interface MessagesPoolDependencies {
   readonly pool: EntityPool;
   readonly seal: (asked: MessagesSeal) => Effect.Effect<MessagesAnswer | LiveFailure>;
-  readonly on: () => boolean;
   readonly spared?: (agentId: string) => Effect.Effect<ReadonlySet<string>>;
 }
 
@@ -726,7 +729,13 @@ function replacedIn(landed: ReadonlyMap<string, MessageRow>, message: MessageRow
 function landedLocals(rows: readonly MessageRow[]): ReadonlySet<string> {
   const landed = landedOf(rows);
 
-  return new Set(rows.flatMap((message) => (replacedIn(landed, message) ? [message.id] : [])));
+  return new Set(
+    rows.flatMap((message) =>
+      replacedIn(landed, message) && landed.get(message.clientKey ?? "")?.id !== message.id
+        ? [message.id]
+        : [],
+    ),
+  );
 }
 
 function threadOfRow(row: MessageRow): string | null {
@@ -1474,7 +1483,7 @@ function pageBefore(stood: Stood, key: ThreadKey): Effect.Effect<number | undefi
 
 const PAGE = { ...OLDER_PAGE, STALE: "stale" } as const;
 
-type Page = (typeof PAGE)[keyof typeof PAGE];
+type Page = OlderPage | typeof PAGE.STALE;
 
 function pageLanded(
   stood: Stood,
@@ -1483,21 +1492,26 @@ function pageLanded(
   before: number,
   generation: number,
 ): Effect.Effect<Page> {
-  const failed = committed(
-    stood,
-    Effect.sync(() => (countOf(stood.generations, key) === generation ? PAGE.FAILED : PAGE.STALE)),
-  );
+  const failed = (unread: FailureFacts) =>
+    committed(
+      stood,
+      Effect.sync(
+        (): Page => (countOf(stood.generations, key) === generation ? { unread } : PAGE.STALE),
+      ),
+    );
 
   if ("failure" in answer)
-    return answer.gone === true ? Effect.as(refused(stood, key), PAGE.DONE) : failed;
+    return answer.gone === true
+      ? Effect.as(refused(stood, key), PAGE.DONE)
+      : failed(liveFailureFacts(answer));
   const rows = decodePage(answer);
 
-  if (Option.isNone(rows)) return failed;
+  if (Option.isNone(rows)) return failed(brokenBy(ROW_UNDECODED));
   const answered = pooledOf(rows.value);
 
   return committed(
     stood,
-    Effect.suspend(() => {
+    Effect.suspend((): Effect.Effect<Page> => {
       if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
       owe(stood, key);
 
@@ -2004,7 +2018,11 @@ export function messagesPool(
         },
       );
 
-    const attempt = (key: ThreadKey, answered: Effect.Effect<unknown> = Effect.void) =>
+    const attempt = (
+      key: ThreadKey,
+      answered: Effect.Effect<unknown> = Effect.void,
+      heard: (rows: MessagesRows, said: SyncStanding | undefined) => void = () => undefined,
+    ) =>
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
@@ -2037,10 +2055,12 @@ export function messagesPool(
             first,
             MESSAGES_READ.rows,
             (rows, said) =>
-              Effect.andThen(
-                Effect.andThen(landed(held, key, rows, said), answered),
-                cappedUnheld(held, key),
-              ),
+              Effect.gen(function* () {
+                heard(rows, said);
+                yield* landed(held, key, rows, said);
+                yield* answered;
+                yield* cappedUnheld(held, key);
+              }),
           ).pipe(
             Effect.as(true),
             Effect.catch((broken) =>
@@ -2057,18 +2077,16 @@ export function messagesPool(
     const follow = (key: ThreadKey) => restarting(attempt(key));
 
     const olderOf = (key: ThreadKey): Effect.Effect<OlderPage> =>
-      !dependencies.on()
-        ? Effect.succeed(PAGE.DONE)
-        : Effect.gen(function* () {
-            const held = yield* standing;
-            let page: Page = PAGE.STALE;
+      Effect.gen(function* () {
+        const held = yield* standing;
+        let page: Page = PAGE.STALE;
 
-            while (page === PAGE.STALE) page = yield* olderPage(dependencies.seal, held, key);
+        while (page === PAGE.STALE) page = yield* olderPage(dependencies.seal, held, key);
 
-            yield* cappedUnheld(held, key);
+        yield* cappedUnheld(held, key);
 
-            return page;
-          });
+        return page;
+      });
 
     const revealedOf = (key: ThreadKey) =>
       Effect.flatMap(standing, (held) => {
@@ -2117,8 +2135,6 @@ export function messagesPool(
       Effect.gen(function* () {
         const held = yield* standing;
         yield* holding(key);
-
-        const on = dependencies.on();
         const first = firstDrawn(shows);
 
         const { window, queries: drawnRows } = yield* Effect.acquireRelease(
@@ -2145,7 +2161,10 @@ export function messagesPool(
         let missed = false;
         let laid: LaidWindow | undefined;
         let queried = true;
-        let painted = on && key.kind === THREAD_KEY.CHAT;
+        let painted = key.kind === THREAD_KEY.CHAT;
+        let answeredLive = false;
+        let ahead: ReadonlyMap<string, PooledMessage> = new Map();
+        let drewAhead = false;
         let drewPainted = painted;
 
         const lay = () => {
@@ -2184,6 +2203,15 @@ export function messagesPool(
           queried = false;
           at.lowest = laid.shownLowest;
 
+          if (
+            answeredLive &&
+            (laid.shown.length > 0 || !queries.some((query) => query.isLoadingSubset))
+          )
+            painted = false;
+
+          if (drewAhead && painted && laid.shown.length === 0) return;
+          drewAhead = false;
+
           if (gap !== undefined && gap.above !== prefetched) {
             prefetched = gap.above;
             Queue.offerUnsafe(prefetches, undefined);
@@ -2209,13 +2237,32 @@ export function messagesPool(
           if (stepped === undefined) Queue.offerUnsafe(grows, undefined);
         };
 
-        const confirmed = Effect.sync(() => {
-          if (!painted) return;
-          painted = false;
-          lay();
-        });
+        const confirmed = Effect.andThen(
+          held.rows.accepted,
+          Effect.sync(() => {
+            if (!painted) return;
+            answeredLive = true;
+            lay();
+          }),
+        );
 
-        if (on) yield* Effect.forkScoped(restarting(attempt(key, confirmed)));
+        const layAhead = () => {
+          const pending = pool.standing(MESSAGE)?.pending;
+          const holdsRows = drawnRows.some((query) => query.size > 0);
+
+          if (!read || !painted || pending === undefined || ahead.size === 0 || holdsRows) return;
+          drewAhead = true;
+          answered(windowLaid(key, ahead, pending, Number.NEGATIVE_INFINITY).shown, true);
+        };
+
+        const heardAhead = (rows: MessagesRows, said: SyncStanding | undefined) => {
+          if (!painted || said?.past !== undefined) return;
+          const own = pooledOf(rows).filter((row) => inThread(key, row));
+          ahead = new Map(own.map((row) => [row.id, row]));
+          layAhead();
+        };
+
+        yield* Effect.forkScoped(restarting(attempt(key, confirmed, heardAhead)));
 
         yield* Effect.forkScoped(
           Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
@@ -2238,6 +2285,13 @@ export function messagesPool(
             }),
         );
         yield* Effect.acquireRelease(
+          Effect.sync(() => queries.map((query) => query.on("loadingSubset:change", lay))),
+          (stops) =>
+            Effect.sync(() => {
+              for (const stop of stops) stop();
+            }),
+        );
+        yield* Effect.acquireRelease(
           Effect.sync(() => pool.watch(lay)),
           (stop) => Effect.sync(stop),
         );
@@ -2252,6 +2306,7 @@ export function messagesPool(
         );
         yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
         read = true;
+        layAhead();
         lay();
         yield* drawnWidening(held, key, window, first, grows, at);
         yield* Deferred.await(moved);
@@ -2294,9 +2349,8 @@ export function messagesPool(
         const held = yield* standing;
         yield* holding(key);
         const first = yield* Deferred.make<void, PinnedUnanswered>();
-        const on = dependencies.on();
         const moved = yield* Deferred.make<void>();
-        let whole = !on || cursorOf(held.marks, key) !== undefined;
+        let whole = cursorOf(held.marks, key) !== undefined;
         let drew = false;
         let read = false;
 
@@ -2327,16 +2381,14 @@ export function messagesPool(
         read = true;
         lay();
 
-        if (on) {
-          yield* Effect.forkScoped(pinnedFollowed(key, first));
+        yield* Effect.forkScoped(pinnedFollowed(key, first));
 
-          if (!whole) {
-            yield* Effect.catch(Deferred.await(first), (unanswered) =>
-              drew ? Effect.void : Effect.die(unanswered),
-            );
-            whole = true;
-            lay();
-          }
+        if (!whole) {
+          yield* Effect.catch(Deferred.await(first), (unanswered) =>
+            drew ? Effect.void : Effect.die(unanswered),
+          );
+          whole = true;
+          lay();
         }
 
         yield* Deferred.await(moved);

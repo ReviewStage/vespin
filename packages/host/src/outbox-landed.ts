@@ -22,7 +22,6 @@ export type InboxRowsCollection =
 interface OutboxLandedDependencies {
   readonly pool: EntityPool;
   readonly messages: Pick<MessagesPool, "lay" | "itemHeld" | "heldMoved">;
-  readonly on: () => boolean;
   readonly answeredInto: () => InboxRowsCollection | undefined;
   readonly moved: readonly Heard[];
 }
@@ -279,9 +278,9 @@ function landingOnce(
       );
 
       const pass = Effect.gen(function* () {
-        const delivered = dependencies.on()
-          ? deliveredOf(locals.toArray.map((row) => rowOf<PooledMessage, object>(row)))
-          : [];
+        const delivered = deliveredOf(
+          locals.toArray.map((row) => rowOf<PooledMessage, object>(row)),
+        );
 
         const ids = new Set(delivered.map(({ itemId }) => itemId));
         const standing = standingKinds(pool);

@@ -33,12 +33,16 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { Effect } from "effect";
 import { act, type ComponentProps, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
+import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
+import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
@@ -67,7 +71,10 @@ const ACTS = { archive: undefined, archiving: false, deletion: undefined };
 
 const AGENTS = agentsControl();
 
-beforeAll(prefetchManagerSettings);
+beforeAll(async () => {
+  installEditorLayout();
+  await Promise.all([prefetchManagerSettings(), Effect.runPromise(editorBundleLanded)]);
+});
 
 let root: Root | undefined;
 
@@ -151,20 +158,22 @@ function drawBody(shown: Partial<ComponentProps<typeof ManagerSettingsBody>>): v
   );
 }
 
-function instructionsField(): HTMLTextAreaElement {
-  const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Instructions"]');
+function instructionsField(): TiptapEditorHTMLElement {
+  const field = document.querySelector<TiptapEditorHTMLElement>(
+    `${EDITOR_ROOT_SELECTOR}[aria-label="Instructions"]`,
+  );
 
-  if (field === null) throw new Error("Instructions textarea not found");
+  if (field === null) throw new Error("Instructions editor not found");
 
   return field;
 }
 
 function typeInstructions(next: string): void {
-  const field = instructionsField();
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  const { editor } = instructionsField();
+
+  if (editor === undefined) throw new Error("Instructions editor is not running");
   act(() => {
-    setter?.call(field, next);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.view.dispatch(editor.state.tr.insertText(next, 1, editor.state.doc.content.size - 1));
   });
 }
 
@@ -183,7 +192,7 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
 
-  typeInstructions("Follow the release checklist.\nDouble-check CI.");
+  typeInstructions("Follow the release checklist. Double-check CI.");
   expect(buttonNamed("Cancel")).toBeDefined();
   expect(buttonNamed("Save")).toBeDefined();
 
@@ -201,7 +210,7 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   });
 
   expect(onInstructions).not.toHaveBeenCalled();
-  expect(instructionsField().value).toBe("Follow the release checklist.");
+  expect(instructionsField().textContent).toBe("Follow the release checklist.");
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
 });
@@ -249,7 +258,7 @@ test("Manager instructions commit edits on Save, disable while pending, and hide
     await Promise.resolve();
   });
 
-  expect(instructionsField().value).toBe("Verify all tests before merging.");
+  expect(instructionsField().textContent).toBe("Verify all tests before merging.");
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
   expect(buttonNamed("Saving")).toBeUndefined();

@@ -15,6 +15,7 @@ import {
   type StatusStart,
   type StatusTurn,
   startingGraceEnd,
+  turnHeld,
   turnStoppable,
 } from "./agent-status.js";
 import { agentTurnView, archivedByView } from "./agent-turn-view.js";
@@ -56,6 +57,7 @@ import {
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY, SEARCH_LIVE_READ } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
+import { NO_OWNER } from "./owner-wire.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -89,8 +91,6 @@ import {
 } from "./task-wire.js";
 
 const plan = taskSummarySchema.fields;
-
-export const NO_TASK_OWNER = "";
 
 const taskLiveRowSchema = EffectSchema.Struct({
   id: plan.id,
@@ -471,7 +471,7 @@ export function pullRequestLinesOf(rows: readonly AgentLiveRow[]): readonly Task
   );
 }
 
-type StandingAgent = Parameters<typeof standingFailures>[0][number];
+type StandingAgent = Parameters<typeof standingFailures>[0][number] & { readonly held: boolean };
 
 export interface AgentsTally {
   readonly standing: readonly StandingAgent[];
@@ -497,6 +497,7 @@ export function agentsTallyOf(
           {
             createdAt: row.createdAt,
             status: statusOf(row, pastGrace),
+            held: turnHeld(agentTurnOf(row)),
             at: turnOf(row) === undefined ? undefined : (row.settledAt ?? undefined),
             failure: row.turnFailure ?? undefined,
           },
@@ -540,7 +541,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => agentAtWork(status)).length,
+    working: standing.filter(({ status, held }) => agentAtWork(status) && !held).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,
@@ -610,8 +611,8 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
-    ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
+    ...(row.ownerId === NO_OWNER ? undefined : { ownerId: row.ownerId }),
+    ...(row.ownerId === NO_OWNER || row.ownerName === null
       ? undefined
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),

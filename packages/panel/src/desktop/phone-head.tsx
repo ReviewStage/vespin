@@ -13,6 +13,7 @@ import {
   type ToolbarPickUp,
   type ToolbarProps,
   type ToolbarTitleEdit,
+  type ToolbarTitleTrigger,
   Tooltip,
   useMenu,
 } from "@repo/ui";
@@ -66,6 +67,7 @@ export interface PhoneHeadSlots {
   titleStart?: React.ReactNode;
   titleEnd?: React.ReactNode;
   titleEdit?: ToolbarTitleEdit | undefined;
+  titleTrigger?: ToolbarTitleTrigger | undefined;
   titleReplayMasked?: boolean | undefined;
   pickUp?: ToolbarPickUp | undefined;
   tag?: React.ReactNode;
@@ -95,7 +97,13 @@ export function PhoneHead(slots: PhoneHeadSlots): React.JSX.Element {
 
 export function PhoneBack({ back }: { back: TaskHeadBack }): React.JSX.Element {
   return (
-    <BackButton label={back.label} place={back.label} keys={undefined} onBack={back.onPress} />
+    <BackButton
+      label={back.label}
+      place={back.label}
+      name={back.name}
+      keys={undefined}
+      onBack={back.onPress}
+    />
   );
 }
 

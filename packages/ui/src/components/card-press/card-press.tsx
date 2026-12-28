@@ -69,7 +69,10 @@ export type CardPressEvent = Pick<
 >;
 
 type CardPressHintProps = HintProps<ButtonHTMLAttributes<HTMLButtonElement>> &
-  Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "aria-pressed">;
+  Pick<
+    ButtonHTMLAttributes<HTMLButtonElement>,
+    "onClick" | "aria-controls" | "aria-expanded" | "aria-haspopup" | "aria-pressed"
+  >;
 
 const CONTROL =
   "a, button, input, select, textarea, summary, [role='button'], [role='menuitem'], [role='checkbox']";

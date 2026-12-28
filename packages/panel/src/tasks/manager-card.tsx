@@ -41,6 +41,7 @@ function useManagerCounts(agentId: string, waiting: number): readonly HoverCardF
       .select(({ agent }) => ({
         id: agent.id,
         status: agent.status,
+        turn: agent.turn,
         startedByAgentId: agent.startedByAgentId,
         archivedAt: agent.archivedAt,
       })),

@@ -87,6 +87,7 @@ import {
   agentMessageReplyLine,
   agentMessageWords,
   FROM_MESSAGE_HOW,
+  LISTED_AGENT_STATUS,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
@@ -938,7 +939,7 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   assert.equal(agentSessions.sent.length, 0, "a read sends nothing");
 });
 
-test("list_agents and read_agent say an agent whose turn its usage limit holds is waiting, and until when, rather than plain running with no activity, and list_agents narrows to the statuses asked", async () => {
+test("list_agents and read_agent say an agent whose turn its usage limit holds is paused, and until when, rather than running, and list_agents narrows to the statuses asked", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -965,12 +966,15 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.ok(isWireArray(listed.agents), JSON.stringify(listed));
   const reading = listed.agents.find((agent) => isRecord(agent) && agent.id === teammates.id);
   assert.ok(isRecord(reading), JSON.stringify(listed));
-  assert.equal(reading.status, AGENT_STATUS.RUNNING);
+  assert.equal(reading.status, LISTED_AGENT_STATUS.PAUSED);
   assert.equal(reading.waiting, held);
   assert.equal(reading.activity, held);
 
   const byStatus = (status: readonly string[]) => call(AGENT_TOOL.LIST_AGENTS, { status });
-  assert.deepEqual(listedIds(await byStatus([AGENT_STATUS.RUNNING]), "agents"), [teammates.id]);
+  assert.deepEqual(listedIds(await byStatus([LISTED_AGENT_STATUS.PAUSED]), "agents"), [
+    teammates.id,
+  ]);
+  assert.deepEqual(listedIds(await byStatus([AGENT_STATUS.RUNNING]), "agents"), []);
   assert.deepEqual(
     listedIds(await byStatus([AGENT_STATUS.STARTING, AGENT_STATUS.FAILED]), "agents"),
     [agents.archived.id],
@@ -983,6 +987,7 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
 
   const read = await call(AGENT_TOOL.READ_AGENT, { agentId: teammates.id });
   assert.ok(isRecord(read.agent), JSON.stringify(read));
+  assert.equal(read.agent.status, LISTED_AGENT_STATUS.PAUSED);
   assert.equal(read.agent.waiting, held);
   assert.deepEqual(tailTexts(read), [held]);
 });

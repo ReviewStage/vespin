@@ -1,9 +1,14 @@
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { describe, expect, test } from "vitest";
 import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
-import { selectAgentDefault, selectModels } from "./app-state-reads.js";
+import {
+  selectAgentDefault,
+  selectHeldChatThread,
+  selectModels,
+  selectThreadRoot,
+} from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
-import { inboxAppState } from "./fixture-inbox.js";
+import { inboxAppState, managerThreadGapAppState } from "./fixture-inbox.js";
 import {
   applyFixtureStage,
   FIXTURE_IDS,
@@ -45,6 +50,22 @@ test("the Inbox fixture offers its new agent default in the model picker", () =>
   const catalog = selectModels(FIXTURE_IDS.WORKSPACE)(state)?.rows;
 
   expect(catalog?.models.map(({ id }) => id)).toContain(choice?.model);
+});
+
+test("a reply linked below the apart thread's first page names that thread's root", () => {
+  const linked = "fixture-apart-reply-5";
+
+  const state = managerThreadGapAppState(
+    inboxSnapshot(undefined, RUN_PROFILE.INBOX_MANAGER_APART),
+    0,
+  );
+
+  const root = selectThreadRoot(FIXTURE_IDS.MANAGER, linked)(state);
+  const thread = selectHeldChatThread(FIXTURE_IDS.MANAGER, root)(state)?.rows;
+
+  expect(root).not.toBe(linked);
+  expect(thread?.root?.id).toBe(root);
+  expect(thread?.messages).toHaveLength(12);
 });
 
 describe("fixtureStageNamed", () => {

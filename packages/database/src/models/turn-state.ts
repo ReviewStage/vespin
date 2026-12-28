@@ -40,7 +40,6 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
-import { noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
@@ -546,6 +545,7 @@ const findAwaitingRunner = SqlSchema.findAll({
         .where(
           and(
             eq(turns.status, TURN_STATUS.QUEUED),
+            isNotNull(turns.userId),
             lt(turns.queuedAt, before),
             gte(turns.leaseUntil, at),
             isNull(turns.waitsUntil),
@@ -589,7 +589,6 @@ const findUntaken = SqlSchema.findAll({
             eq(messages.awaitsTurnId, turnId),
             isNull(messages.turnId),
             isNull(messages.withdrawnAt),
-            noReceiptOfLine(),
           ),
         ),
     ),
@@ -842,6 +841,7 @@ const releaseWaitedOne = SqlSchema.findOneOption({
           and(
             eq(turns.id, turnId),
             waitingTurn(),
+            isNotNull(turns.userId),
             relaunches ? undefined : isNull(turns.startedAt),
             lte(turns.waitsUntil, at),
           ),
@@ -1032,6 +1032,7 @@ const findOpenTurnDeadline = SqlSchema.findOneOption({
         .where(
           and(
             eq(turns.id, turnId),
+            isNotNull(agentTable.userId),
             inArray(turns.status, [...TURN_UNFINISHED]),
             isNotNull(turns.leaseUntil),
           ),

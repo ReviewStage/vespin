@@ -36,7 +36,8 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
-import { Redirect, Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
+import { Redirect, Stack, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useState } from "react";
 import { agentConnected, ProvidersSection, useAgentKeys } from "../agent-keys/agent-keys.js";
 import { askChief, forgetChiefAsk } from "../agents/chief-ask.js";

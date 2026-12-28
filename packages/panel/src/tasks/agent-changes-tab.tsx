@@ -170,7 +170,7 @@ const CHANGES_MENU_WORDS = {
   NO_PATCH: "No file has lines to copy",
 } as const;
 
-function useChangesMenu({
+export function useChangesMenu({
   pullRequest,
   reading,
 }: {
@@ -556,6 +556,7 @@ function entryOf(
     header: (
       <FileHead
         file={file}
+        alone={list.alone}
         controls={
           <>
             {image === undefined || fileNotice(file) !== undefined ? null : (
@@ -1537,6 +1538,8 @@ export interface ChangesBarHost {
   readonly view: HTMLElement | null;
 }
 
+const FILE_GONE = "This file isn't in the pull request's changes.";
+
 const CHANGES_SKELETON = { UNKNOWN: 2, MOST: 8 } as const;
 
 const CHANGES_SKELETON_FILES = [
@@ -1623,6 +1626,7 @@ export function AgentChangesTab({
   reveal,
   reads,
   files,
+  onlyFile,
   fileReveal,
   overscroll,
   host,
@@ -1636,6 +1640,7 @@ export function AgentChangesTab({
   reveal?: ChangesReveal | undefined;
   reads: ChangesReads;
   files?: readonly AgentChangedFile[] | undefined;
+  onlyFile?: string | undefined;
   fileReveal?: FileReveal | undefined;
   overscroll?: ScrollOverscroll | undefined;
   host?: ChangesBarHost | undefined;
@@ -1648,18 +1653,27 @@ export function AgentChangesTab({
   const roomy = useSplitRoom(diffBox);
 
   const changed = useMemo(() => {
-    const drawn = files ?? pullRequest?.files ?? [];
+    const whole = files ?? pullRequest?.files ?? [];
+    const drawn = onlyFile === undefined ? whole : whole.filter((file) => file.path === onlyFile);
     const paths = drawn.map((file) => file.path);
 
     return { files: drawn, paths, ordered: treeOrder(drawn), folders: changedFolders(paths) };
-  }, [pullRequest, files]);
+  }, [pullRequest, files, onlyFile]);
 
   const viewSettings = useFileViewSettings();
 
   const minimize = () =>
     viewSettings.change("diffMinimizeComments", !viewSettings.settings.diffMinimizeComments);
 
-  const list = useChangesList(changed.files, viewedFiles.marks, minimize, room.toggle);
+  const alone = onlyFile !== undefined;
+
+  const list = useChangesList(
+    changed.files,
+    viewedFiles.marks,
+    minimize,
+    alone ? undefined : room.toggle,
+    alone,
+  );
 
   const marks = useMemo(
     () => changeMarks(changed.files, { threads: threads?.list, viewed: list.viewed }),
@@ -1732,12 +1746,14 @@ export function AgentChangesTab({
       shown &&
       (reading ||
         (pullRequest?.url !== undefined && shownFileOf(changed.files, list.current) !== undefined))
-      ? host === undefined
-        ? [
-            [paneToggleAction(room), settings.action, foldAllAction(list)],
-            ...barMenuItems(changesMenu),
-          ]
-        : [[paneToggleAction(room), settings.action, foldAllAction(list)]]
+      ? alone
+        ? [[settings.action]]
+        : host === undefined
+          ? [
+              [paneToggleAction(room), settings.action, foldAllAction(list)],
+              ...barMenuItems(changesMenu),
+            ]
+          : [[paneToggleAction(room), settings.action, foldAllAction(list)]]
       : undefined,
   );
   const texts = useFileTexts(source.pullRequest.workspaceId, pullRequest, changed.files);
@@ -1798,7 +1814,7 @@ export function AgentChangesTab({
       {notices}
       <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...room.body}>
         {body}
-        {tree.open || host !== undefined ? null : (
+        {alone || tree.open || host !== undefined ? null : (
           <ChangesStrip
             files={changed.ordered}
             current={current}
@@ -1812,21 +1828,23 @@ export function AgentChangesTab({
   );
 
   if (reading) {
-    const count = changesSkeletonCount(files?.length ?? fileCount);
+    const count = alone ? 1 : changesSkeletonCount(files?.length ?? fileCount);
 
     return frame(
       null,
       <>
         <ChangedFilesSkeleton label={CHANGES_WORDS.READING} count={count} boxRef={setDiffBox} />
-        <FileTreePane
-          {...treeFrame}
-          file={shownFile?.path ?? ""}
-          only={changed.paths}
-          listFolder={changed.folders}
-          search={search}
-          onOpen={choose}
-          reading={count}
-        />
+        {alone ? null : (
+          <FileTreePane
+            {...treeFrame}
+            file={shownFile?.path ?? ""}
+            only={changed.paths}
+            listFolder={changed.folders}
+            search={search}
+            onOpen={choose}
+            reading={count}
+          />
+        )}
       </>,
       undefined,
     );
@@ -1856,7 +1874,11 @@ export function AgentChangesTab({
   }
 
   if (shownFile === undefined) {
-    return <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHANGES_WORDS.EMPTY}</EmptyState>;
+    return (
+      <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>
+        {alone ? FILE_GONE : CHANGES_WORDS.EMPTY}
+      </EmptyState>
+    );
   }
 
   return frame(
@@ -1867,7 +1889,7 @@ export function AgentChangesTab({
           {REFRESH_FAILED_WORDS}
         </ErrorState>
       ) : null}
-      {pullRequest.truncated ? (
+      {pullRequest.truncated && !alone ? (
         <TabNotice>
           <p>{CHANGES_WORDS.TRUNCATED}</p>
         </TabNotice>
@@ -1875,6 +1897,7 @@ export function AgentChangesTab({
     </>,
     <>
       <FilesList
+        key={onlyFile}
         list={list}
         threads={threads}
         images={images}
@@ -1891,16 +1914,18 @@ export function AgentChangesTab({
         flash={flash}
         overscroll={overscroll}
       />
-      <FileTreePane
-        {...treeFrame}
-        file={shownFile.path}
-        only={changed.paths}
-        marks={marks}
-        listFolder={changed.folders}
-        search={search}
-        onOpen={choose}
-        onViewed={list.markViewed}
-      />
+      {alone ? null : (
+        <FileTreePane
+          {...treeFrame}
+          file={shownFile.path}
+          only={changed.paths}
+          marks={marks}
+          listFolder={changed.folders}
+          search={search}
+          onOpen={choose}
+          onViewed={list.markViewed}
+        />
+      )}
     </>,
     shownFile.path,
   );
