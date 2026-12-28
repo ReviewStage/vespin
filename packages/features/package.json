@@ -34,6 +34,7 @@
     "./automation-words": "./src/automation-words.js",
     "./cli-words": "./src/cli-words.js",
     "./code-fence": "./src/code-fence.js",
+    "./code-lines": "./src/code-lines.js",
     "./credential-redaction": "./src/credential-redaction.js",
     "./credential-shape": "./src/credential-shape.js",
     "./device-platform": "./src/device-platform.js",

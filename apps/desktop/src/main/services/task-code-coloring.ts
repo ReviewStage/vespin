@@ -3,7 +3,7 @@ import { type ColorCode, taskCodeProcessColoring } from "@repo/host/task-code-re
 import type { Effect, Scope } from "effect";
 import { utilityProcessSpawn } from "./utility-process-spawn";
 
-const ENTRY = "task-code.js";
+const ENTRY = "task-code.mjs";
 
 const SERVICE_NAME = `${PRODUCT_NAME} Code Coloring`;
 
