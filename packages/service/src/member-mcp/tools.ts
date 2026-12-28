@@ -1342,8 +1342,8 @@ const SetTokenRepositoryInputSchema = Schema.Struct({
 const SET_TOKEN_REPOSITORY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY,
   description:
-    "Add a GitHub repository to a workspace on the member's own GitHub token, as Settings › " +
-    "Workspace's Add repository does, so its tasks and agents may work in it where the " +
+    "Add a GitHub repository to a workspace on the member's own GitHub token, as Add " +
+    "repository in Settings › Integrations › GitHub does, so its tasks and agents may work in it where the " +
     "workspace's installation does not reach it; or remove one, which its adder or a " +
     "workspace owner or admin may. An add is refused where the member's token may not push " +
     "to the repository or they saved none; one the workspace's installation reaches is left " +
