@@ -27,8 +27,7 @@ import {
   selectMessageSlice,
   selectPullRequestsOnGitHub,
   selectReaderThreads,
-  selectSoughtThread,
-  selectThreadOnDevice,
+  selectThreadRoot,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
@@ -434,15 +433,28 @@ it("a thread draws its root and replies from the device, with older replies whil
   );
 });
 
-it("a message that is no thread's root reads its thread from the service once the device has answered", () => {
-  const rows = [pooledRow("m-2", 2, { threadRoot: "chat-root" })];
-  const onDevice = selectThreadOnDevice(MANAGER, "chat-m-2");
-  const select = selectHeldChatThread(MANAGER, "chat-m-2");
+it("a thread opened by one of its replies is read by its root from the device once the reply's row lands", () => {
+  const reply = pooledRow("m-2", 2, { threadRoot: "chat-root" });
+  const root = selectThreadRoot(MANAGER, "chat-m-2");
   const reading = pooledState({ threads: {} });
-  const answered = pooledState({ threads: { "chat-m-2": { rows } } });
 
-  assert.deepEqual([onDevice(reading), select(reading)], [true, undefined]);
-  assert.deepEqual([onDevice(answered), select(answered)?.rows], [false, SERVED_THREAD]);
+  const answered = pooledState({
+    threads: {
+      "chat-m-2": { rows: [reply] },
+      "chat-root": { rows: [reply, pooledRow("root", 1)] },
+    },
+  });
+
+  const read = selectHeldChatThread(MANAGER, root(answered))(answered)?.rows;
+
+  assert.deepEqual(
+    [root(reading), root(answered), root(pooledState({ applied: false }))],
+    ["chat-m-2", "chat-root", "chat-m-2"],
+  );
+  assert.deepEqual(
+    [read?.root?.id, read?.messages.map(({ id }) => id)],
+    ["chat-root", ["chat-m-2"]],
+  );
 });
 
 it("a reader's threads stay the service's kept ones once the store is applied until the device's own rows land", () => {
@@ -466,7 +478,7 @@ it("a reader's threads stay the service's kept ones once the store is applied un
 });
 
 it("a message sought in a chat names its thread's root from the device's row alone, and a deleted one names none", () => {
-  const sought = selectSoughtThread(MANAGER, "chat-m-2");
+  const sought = selectHeldChatThread(MANAGER, "chat-m-2");
 
   const answered = (rows: readonly PooledMessage[]) =>
     sought(pooledState({ threads: { "chat-m-2": { rows } } }))?.rows;

@@ -214,12 +214,12 @@ import {
   useChatGaps,
   useManagerChat,
   useManagerChatRetry,
+  useManagerChatThread,
   useOlderChatPages,
   useOlderPages,
   useOpenThreadSummary,
   useSentFiles,
   useShownAgentRead,
-  useSoughtThread,
   useTranscriptGaps,
   useTranscriptRetry,
   useWholeParts,
@@ -1540,7 +1540,7 @@ const AgentConversation = memo(function AgentConversation({
     chatMessageLanding(chatView, message, (each) => threadRootOf(heldThreads, id, each)).kind ===
       CHAT_LANDING.UNREAD;
 
-  const soughtHeld = useSoughtThread(id, unplaced ? message : undefined);
+  const soughtHeld = useManagerChatThread(id, unplaced ? message : undefined);
   const sought = unplaced ? heldValue(soughtHeld) : undefined;
   const soughtRoot = rootOfThreadRead(sought);
   const soughtGone = sought !== undefined && soughtRoot === undefined;

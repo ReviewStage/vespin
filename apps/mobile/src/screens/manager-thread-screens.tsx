@@ -98,6 +98,7 @@ import {
   useShownAgent,
   useThreadGaps,
   useThreadPaged,
+  useThreadRoot,
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -338,15 +339,16 @@ export function ManagerThread({
   const askMessage = askNamed ?? message;
   const askId = askMessage ?? named;
   const askRow = useManagerAskRows(id).get(askId);
-  const threadHeld = useManagerChatThread(id, named);
+  const threadRoot = useThreadRoot(id, named);
+  const threadHeld = useManagerChatThread(id, threadRoot);
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
   const threadFailed = threadHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const threadGone =
     threadHeld.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(threadHeld.cause);
 
-  const threadUnanswered = useManagerChatThreadUnanswered(id, named);
-  const retryThread = useManagerChatThreadRetry(id, named);
+  const threadUnanswered = useManagerChatThreadUnanswered(id, threadRoot);
+  const retryThread = useManagerChatThreadRetry(id, threadRoot);
 
   const threads = useManagerThreads(false).page?.threads;
 
@@ -356,7 +358,7 @@ export function ManagerThread({
     [threadLive, threadGone, id, named, kept?.messages, threads],
   );
 
-  const { read: landedRead, ask: askOlder } = useThreadPaged(id, named, heldValue(threadHeld));
+  const { read: landedRead, ask: askOlder } = useThreadPaged(id, threadRoot, heldValue(threadHeld));
   const threadGaps = useThreadGaps(id, askOlder);
 
   const threadRead = useMemo(
