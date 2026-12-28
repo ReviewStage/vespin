@@ -760,7 +760,9 @@ function markCitations(parent: MarkdownNode, definitions: ReadonlyMap<string, Ma
       before.value?.endsWith("(") === true &&
       after.value?.startsWith(")") === true;
 
-    if (words !== site && (!bracketed || linkFace(target, words).bare)) continue;
+    const named = !isAutolink(node) && words.toLowerCase().replace(/^www\./u, "") === site;
+
+    if (!named && (!bracketed || linkFace(target, words).bare)) continue;
 
     node.data = {
       hName: CITATION_ELEMENT.TAG,

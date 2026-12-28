@@ -42,6 +42,13 @@ async function drawn(text: string, citations = true) {
 
 test.each([
   ["named by its site", `It streams. [react.dev](${DOCS})`, "It streams. react.dev", "react.dev"],
+  [
+    "named by its www. site",
+    "It streams. [www.React.dev](https://www.react.dev/learn)",
+    "It streams. www.React.dev",
+    "www.React.dev",
+    "https://www.react.dev/learn",
+  ],
   ["alone in brackets", `It streams ([Suspense](${DOCS})).`, "It streams Suspense.", "Suspense"],
   [
     "by reference",
@@ -49,12 +56,13 @@ test.each([
     "It streams Suspense.",
     "Suspense",
   ],
-])("a web link %s is a citation", async (_, text, words, label) => {
-  expect(await drawn(text)).toEqual({ words, citations: [[label, DOCS]] });
+])("a web link %s is a citation", async (_, text, words, label, href = DOCS) => {
+  expect(await drawn(text)).toEqual({ words, citations: [[label, href]] });
 });
 
 test.each([
   ["a link in the sentence", `See [the Suspense page](${DOCS}) first.`],
+  ["a bare www. address", "It is up at www.react.dev now."],
   ["a bare address in brackets", `It is up (${DOCS}).`],
   ["a pull request", "It landed ([relay#42](https://github.com/acme/relay/pull/42))."],
 ])("%s is not a citation", async (_, text) => {
