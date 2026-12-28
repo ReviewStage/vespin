@@ -7,6 +7,7 @@ import {
   type ImageSize,
   type ImageView,
   isZoomed,
+  isZoomedMost,
   pannedBy,
   pressedAt,
   zoomedByStep,
@@ -64,6 +65,8 @@ interface Shown {
 
 export interface ImageZoom {
   readonly zoomed: boolean;
+  readonly most: boolean;
+  readonly scale: number;
   readonly frameRef: (element: HTMLDivElement | null) => (() => void) | undefined;
   readonly imageProps: React.ImgHTMLAttributes<HTMLImageElement> & {
     ref: React.RefObject<HTMLImageElement | null>;
@@ -71,6 +74,7 @@ export interface ImageZoom {
     "data-glide": string;
   };
   readonly step: (direction: 1 | -1) => void;
+  readonly reset: () => void;
   readonly keyDown: (event: React.KeyboardEvent) => boolean;
 }
 
@@ -262,12 +266,14 @@ export function useImageZoom(
   const step = (direction: 1 | -1) =>
     change(true, (view, sizes) => zoomedByStep(view, sizes, direction));
 
+  const reset = () => change(true, () => FITTED_VIEW);
+
   const keyDown = (event: React.KeyboardEvent): boolean => {
     if (event.metaKey || event.ctrlKey || event.altKey) return false;
 
     if (ZOOM_KEY.IN.has(event.key)) step(1);
     else if (ZOOM_KEY.OUT.has(event.key)) step(-1);
-    else if (event.key === ZOOM_KEY.FIT) change(true, () => FITTED_VIEW);
+    else if (event.key === ZOOM_KEY.FIT) reset();
     else return false;
 
     return true;
@@ -277,6 +283,8 @@ export function useImageZoom(
 
   return {
     zoomed: isZoomed(view),
+    most: isZoomedMost(view),
+    scale: view.scale,
     frameRef,
     imageProps: {
       ref: image,
@@ -371,6 +379,7 @@ export function useImageZoom(
       },
     },
     step,
+    reset,
     keyDown,
   };
 }
