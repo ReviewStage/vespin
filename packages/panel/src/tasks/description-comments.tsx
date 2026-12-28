@@ -4440,7 +4440,6 @@ export function MediaCommentLayer({
   pending,
   open,
   pointed,
-  allRegions,
   floats,
   onBeforePick,
   onPick,
@@ -4465,7 +4464,6 @@ export function MediaCommentLayer({
   pending: PendingMediaComment | undefined;
   open: string | undefined;
   pointed: string | undefined;
-  allRegions: boolean;
   floats: boolean;
   onBeforePick?: (() => void) | undefined;
   onPick: (region: MediaRegionBox) => void;
@@ -4652,7 +4650,6 @@ export function MediaCommentLayer({
         picking={picking}
         pending={pending?.region}
         regions={regions}
-        allRegions={allRegions}
         onBeforePick={onBeforePick}
         onPick={onPick}
         onRegionPress={(id) => {

@@ -253,13 +253,13 @@ test.each([
     room: SHELL_ROOM.WIDE,
     fitted: ["Comment", "Show comments", MORE, "Close"],
     zoomed: ["150%", "Comment", "Show comments", MORE, "Close"],
-    first: ["Show all regions", "Zoom out"],
+    first: ["Zoom out", "Fit image, 150%"],
   },
   {
     room: SHELL_ROOM.NARROW,
     fitted: ["Close", "Show comments", MORE],
     zoomed: ["Close", "150%", "Show comments", MORE],
-    first: ["Comment", "Show all regions"],
+    first: ["Comment", "Zoom out"],
   },
 ])(
   "a picture that takes comments keeps them in a $room header",

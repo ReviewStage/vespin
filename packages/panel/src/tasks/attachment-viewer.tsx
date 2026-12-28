@@ -71,7 +71,6 @@ import {
   DownloadIcon,
   MinusIcon,
   PlusIcon,
-  SquareDashedIcon,
 } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
@@ -89,7 +88,6 @@ import { useMemberDirectory } from "../member-directory.js";
 import { RecordingComparisonPlayer } from "../recording-comparison-player.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
@@ -134,7 +132,6 @@ const VIEWER_LABEL = {
   COMMENT: "Comment",
   SHOW_COMMENTS: "Show comments",
   HIDE_COMMENTS: "Hide comments",
-  ALL_REGIONS: "Show all regions",
   SHOW_CHAPTERS: "Show chapters",
   HIDE_CHAPTERS: "Hide chapters",
   DOWNLOAD: "Download file",
@@ -237,8 +234,6 @@ const VIEWER_THING = "Attachment";
 
 const ZOOM_ROW = "Zoom";
 
-const KEPT_ALL_REGIONS = keptKey("app.mediaCommentAllRegions", keptFlag);
-
 function walkItems(at: number, count: number, walk: (step: number) => void): MenuAction[] {
   if (count <= 1) return [];
   const detail = `${String(at + 1)} of ${String(count)}`;
@@ -291,15 +286,6 @@ function zoomItems(zoom: ImageZoom): MenuAction[] {
   ];
 }
 
-function allRegionsItem(shown: boolean, onToggle: () => void): MenuAction {
-  return {
-    label: VIEWER_LABEL.ALL_REGIONS,
-    icon: <SquareDashedIcon aria-hidden="true" />,
-    checked: shown,
-    onSelect: onToggle,
-  };
-}
-
 function actionItems(action: ViewerAction, file: FileChip): MenuAction[] {
   const icon = <>{action.icon}</>;
 
@@ -329,7 +315,6 @@ interface ViewerMediaComments {
   readonly pending: PendingMediaComment | undefined;
   readonly open: string | undefined;
   readonly pointed: string | undefined;
-  readonly allRegions: boolean;
   readonly columnOpen: boolean;
   readonly onPointed: (threadId: string | undefined) => void;
   readonly onPick: (region: MediaRegionBox, timestampMs?: number) => void;
@@ -416,7 +401,6 @@ function ViewerVideo({
             pending={mediaComments.pending}
             open={mediaComments.open}
             pointed={mediaComments.pointed}
-            allRegions={mediaComments.allRegions}
             onPointed={mediaComments.onPointed}
             floats={!mediaComments.columnOpen}
             onBeforePick={() => player.current?.pause()}
@@ -557,7 +541,6 @@ function AttachmentBody({
             pending={mediaComments.pending}
             open={mediaComments.open}
             pointed={mediaComments.pointed}
-            allRegions={mediaComments.allRegions}
             onPointed={mediaComments.onPointed}
             floats={!mediaComments.columnOpen}
             onPick={(region) => mediaComments.onPick(region)}
@@ -743,7 +726,6 @@ export function AttachmentViewer({
   const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
   const [pointedThreadId, setPointedThreadId] = useState<string | undefined>(undefined);
-  const [allRegions, keepAllRegions] = useKept(KEPT_ALL_REGIONS, false);
   const mediaId = file?.mediaId;
 
   const commentable =
@@ -905,7 +887,6 @@ export function AttachmentViewer({
           pending,
           open: openThreadId,
           pointed: pointedThreadId,
-          allRegions,
           columnOpen: commentsOpen,
           onPointed: setPointedThreadId,
           onPick: (region, timestampMs) => {
@@ -1026,9 +1007,6 @@ export function AttachmentViewer({
     phone ? walkItems(at, files.length, walk) : [],
     [
       ...(phone && mediaComments !== undefined ? [commentItem] : []),
-      ...(mediaComments === undefined
-        ? []
-        : [allRegionsItem(allRegions, () => keepAllRegions(!allRegions))]),
       ...(!phone && video && hasMarks ? [chaptersItem] : []),
     ],
     image ? zoomItems(zoom) : [],
