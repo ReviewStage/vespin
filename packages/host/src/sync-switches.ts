@@ -14,7 +14,7 @@ export const SWITCHED_STORED = {
   AGENT: { name: "agent", version: 2 },
   TURN: { name: "turn", version: 1 },
   MANAGER_THREAD: { name: "managerThread", version: 4 },
-  TRANSCRIPT_HEAD: { name: "transcriptHead", version: 1 },
+  TRANSCRIPT_HEAD: { name: "transcriptHead", version: 2 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {

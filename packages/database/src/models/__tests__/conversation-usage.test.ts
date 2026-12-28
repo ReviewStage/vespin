@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import { conversationUsage } from "../../schemas/conversation-usage.js";
+import { conversationUsage, conversationUsageModels } from "../../schemas/conversation-usage.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
@@ -298,6 +298,18 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
         .where(eq(conversationUsage.conversationId, adas));
 
       assert.deepStrictEqual(kept, { turns: 2, attributed: 2 });
+
+      yield* endedTurn(ada, adas, OPUS, counts(10, 1, 0));
+
+      const previousDeploymentReads = yield* db
+        .select({
+          model: conversationUsageModels.model,
+          inputTokens: conversationUsageModels.inputTokens,
+        })
+        .from(conversationUsageModels)
+        .where(eq(conversationUsageModels.conversationId, adas));
+
+      assert.deepStrictEqual(previousDeploymentReads, [{ model: OPUS, inputTokens: 1_110 }]);
     }),
   );
 });

@@ -10,7 +10,11 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRows } from "../core/rows.js";
-import { conversationUsage, conversationUsageShares } from "../schemas/conversation-usage.js";
+import {
+  conversationUsage,
+  conversationUsageModels,
+  conversationUsageShares,
+} from "../schemas/conversation-usage.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import type { TurnUsageRow } from "./message-reads.js";
@@ -28,7 +32,7 @@ export interface UsageShare {
   readonly cacheWriteTokens: number;
 }
 
-export interface PaidUsageShare extends UsageShare {
+interface PaidUsageShare extends UsageShare {
   readonly payer: AgentPayer | null;
 }
 
@@ -48,13 +52,17 @@ export interface UsageTotals {
   readonly shares: readonly PaidUsageShare[];
 }
 
-const PaidShareSchema = Schema.Struct({
+const ModelShareSchema = Schema.Struct({
   model: Schema.NullOr(Schema.String),
-  payer: Schema.NullOr(agentPayerSchema),
   inputTokens: Schema.Number,
   outputTokens: Schema.Number,
   cachedInputTokens: Schema.Number,
   cacheWriteTokens: Schema.Number,
+});
+
+const PaidShareSchema = Schema.Struct({
+  ...ModelShareSchema.fields,
+  payer: Schema.NullOr(agentPayerSchema),
 });
 
 const WholeSchema = Schema.Struct({
@@ -231,6 +239,25 @@ const addShares = SqlSchema.void({
     ),
 });
 
+const addPreviousDeploymentModels = SqlSchema.void({
+  Request: Schema.Struct({ conversationId: Schema.String, shares: Schema.Array(ModelShareSchema) }),
+  execute: ({ conversationId, shares }) =>
+    Database.use((db) =>
+      db
+        .insert(conversationUsageModels)
+        .values(shares.map((share) => ({ conversationId, ...share })))
+        .onConflictDoUpdate({
+          target: [conversationUsageModels.conversationId, conversationUsageModels.model],
+          set: {
+            inputTokens: sql`${conversationUsageModels.inputTokens} + excluded.input_tokens`,
+            outputTokens: sql`${conversationUsageModels.outputTokens} + excluded.output_tokens`,
+            cachedInputTokens: sql`${conversationUsageModels.cachedInputTokens} + excluded.cached_input_tokens`,
+            cacheWriteTokens: sql`${conversationUsageModels.cacheWriteTokens} + excluded.cache_write_tokens`,
+          },
+        }),
+    ),
+});
+
 const dropWhole = SqlSchema.void({
   Request: Schema.String,
   execute: (conversationId) =>
@@ -339,6 +366,11 @@ export function keepTurnUsage(
 
       if (shares.length > 0) {
         yield* addShares({ conversationId: target.conversationId, shares });
+
+        yield* addPreviousDeploymentModels({
+          conversationId: target.conversationId,
+          shares: summed(shares.map((share) => ({ ...share, payer: null }))),
+        });
       }
     }),
   );
