@@ -1,8 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import { BROWSER_LIVE } from "./browser-live-wire.js";
 
-export const BROWSER_LIVE_PORT_CHANNEL = "browser-live:port";
-
 export const BROWSER_LIVE_PORT_MESSAGE = {
   MESSAGE: "message",
   CLOSED: "closed",
