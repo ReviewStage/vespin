@@ -521,12 +521,14 @@ function InboxReplyBody({
   reply,
   at,
   width,
+  more,
   groups,
   drawing,
 }: {
   readonly reply: MessageParts;
   readonly at: number | undefined;
   readonly width: number;
+  readonly more: readonly HeldAct[];
   readonly groups: readonly LongPressGroup[];
   readonly drawing: RowDrawing;
 }) {
@@ -537,7 +539,7 @@ function InboxReplyBody({
         words={reply.words}
         at={at}
         link={undefined}
-        more={[]}
+        more={more}
         groups={groups}
         width={width}
       >
@@ -714,6 +716,7 @@ function ChannelSaid({
           reply={inboxReply}
           at={item.at}
           width={width}
+          more={drawing.messageMore?.(item) ?? []}
           groups={reacting}
           drawing={drawing}
         />

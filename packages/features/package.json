@@ -333,6 +333,7 @@
     "./view-choice-folds": "./src/view-choice-folds.js",
     "./view-choice-wire": "./src/view-choice-wire.js",
     "./manager-overview-model": "./src/manager-overview-model.js",
+    "./raw-text": "./src/raw-text.js",
     "./manager-of-agent": "./src/manager-of-agent.js",
     "./sidebar-agents-model": "./src/sidebar-agents-model.js",
     "./person-page-model": "./src/person-page-model.js",

@@ -1,6 +1,17 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import {
+  itemAsk,
+  RAW_TEXT_WORDS,
+  type RawBlock,
+  type RawSource,
+  rawTextBlocks,
+  rawVersionBlocks,
+  SENT_ROW,
+  type SentRow,
+  sentView,
+} from "@repo/features/raw-text";
 import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -32,17 +43,6 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { KeptPictureRow } from "./agent-pictures.js";
 import { chatVersionsQuery, type EditedMessage } from "./chat-edit-history.js";
-import {
-  itemAsk,
-  RAW_TEXT_WORDS,
-  type RawBlock,
-  type RawSource,
-  rawTextBlocks,
-  rawVersionBlocks,
-  SENT_ROW,
-  type SentRow,
-  sentView,
-} from "./raw-text.js";
 import { useKeptThread } from "./use-inbox-items.js";
 
 interface SentMessage {

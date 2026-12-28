@@ -1,0 +1,40 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    file: account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
+- tapOn:
+    id: "settings-about"
+- extendedWaitUntil:
+    visible: "Developer mode"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn:
+    text: "Developer mode"
+    point: "84%, 50%"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${ON == 'true'}
+    commands:
+      - assertVisible:
+          text: "Developer mode"
+          checked: true
+- runFlow:
+    when:
+      true: ${ON != 'true'}
+    commands:
+      - assertVisible:
+          text: "Developer mode"
+          checked: false
+- takeScreenshot: ${SHOT}
+- runFlow:
+    file: close-sheet.yaml
+- extendedWaitUntil:
+    notVisible: "Developer mode"
+    timeout: 5000

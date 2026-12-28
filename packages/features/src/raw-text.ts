@@ -1,10 +1,10 @@
-import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-picture-places";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
-import { inboxAskingThread } from "@repo/features/inbox-digest";
-import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
-import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
-import type { EditVersion } from "@repo/features/manager-chat-view";
-import { formatBytes } from "@repo/features/number-format";
+import { type MarkedPicture, wordsWithPictures } from "./chat-picture-places.js";
+import { HARNESS_SPEC } from "./harness-spec.js";
+import { inboxAskingThread } from "./inbox-digest.js";
+import type { InboxItem, InboxMessage } from "./inbox-wire.js";
+import type { ManagerChatAttachment } from "./manager-chat-live.js";
+import type { EditVersion } from "./manager-chat-view.js";
+import { formatBytes } from "./number-format.js";
 import {
   SENT_BLOCK,
   SENT_TURN_HARNESS,
@@ -13,7 +13,7 @@ import {
   type SentTurn,
   type SentTurnHarness,
   type SentTurnSource,
-} from "@repo/features/sent-turn-wire";
+} from "./sent-turn-wire.js";
 
 export const RAW_TEXT_WORDS = {
   VIEW: "View raw text",

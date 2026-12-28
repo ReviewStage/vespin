@@ -508,6 +508,7 @@ function DeckThreadCard({
       </DeckSwipeCard>
       {thread.later.sheet}
       {thread.reacting.sheet}
+      {thread.rawText.sheet}
     </>,
   );
 }

@@ -18,6 +18,7 @@ import {
   type ManagerView,
   managerViewOnInbox,
   managerViewsShown,
+  shownManagerView,
 } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -152,7 +153,6 @@ import {
   type ManagerPageHeld,
   type ManagerPagesHeld,
   managerViewOf,
-  shownManagerView,
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";

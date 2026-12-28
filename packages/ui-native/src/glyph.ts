@@ -289,6 +289,7 @@ export const GLYPH = {
   NEXT_ITEM: system("chevron.down"),
   SHARE: system("square.and.arrow.up"),
   SELECT_TEXT: system("selection.pin.in.out"),
+  RAW_TEXT: lucide(LUCIDE_SYMBOL.CODE),
   CLOSE: system("xmark"),
   CLEAR_FIELD: system("xmark.circle.fill"),
   EXPAND: system("arrow.up.left.and.arrow.down.right"),

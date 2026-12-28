@@ -32,6 +32,8 @@ import type { AgentComposer } from "./use-agent-composer.js";
 
 type SaidItem = Extract<MessageItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 
+export type RawTextOf = (item: SaidItem) => () => void;
+
 export interface MessageActs {
   readonly more: (item: MessageItem) => readonly HeldAct[];
   readonly reverting: {
@@ -67,6 +69,7 @@ export function useMessageActs(input: {
   readonly chatMessages?: ReadonlySet<string> | undefined;
   readonly markUnread?: ((messageId: string, sentAt: number) => void) | undefined;
   readonly resolveOf?: ((messageId: string) => (() => void) | undefined) | undefined;
+  readonly rawOf?: RawTextOf | undefined;
 }): MessageActs {
   const {
     agentId,
@@ -78,6 +81,7 @@ export function useMessageActs(input: {
     chatMessages,
     markUnread,
     resolveOf,
+    rawOf,
   } = input;
 
   const acts = useHostActs();
@@ -164,6 +168,7 @@ export function useMessageActs(input: {
               ? undefined
               : () => markUnread(row, sentAt),
           resolve: kept ? resolveOf?.(row) : undefined,
+          raw: kept || item.inbox !== undefined ? rawOf?.(item) : undefined,
         });
       };
 
@@ -234,6 +239,7 @@ export function useMessageActs(input: {
       markUnread,
       onOwnTab,
       points,
+      rawOf,
       resolveOf,
       rewinds,
       router,

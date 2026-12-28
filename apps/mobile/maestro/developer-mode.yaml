@@ -1,0 +1,147 @@
+appId: dev.vespin.ios
+tags: [settings, managers, manager-chat, messages]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/developer-mode.yaml
+    env:
+      SHOT: developer-mode-on
+      ON: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+- tapOn: "Release manager"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 15000
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: ".*Get the invitations work ready to ship this week.*"
+      MENU_ITEM: "View raw text"
+- takeScreenshot: developer-mode-message-menu
+- tapOn: "View raw text"
+- extendedWaitUntil:
+    visible: "Raw text"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Version 1"
+    timeout: 10000
+- assertVisible: "Get the invitations work ready to ship."
+- waitForAnimationToEnd
+- takeScreenshot: developer-mode-raw-text
+- tapOn: "Copy Text"
+- extendedWaitUntil:
+    visible: "Copied"
+    timeout: 2000
+- runFlow:
+    file: subflows/close-sheet.yaml
+- extendedWaitUntil:
+    notVisible: "Raw text"
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "3 replies.*"
+- tapOn: "3 replies.*"
+- extendedWaitUntil:
+    visible: "Which pull request is it?"
+    timeout: 10000
+- waitForAnimationToEnd
+- longPressOn: "Which pull request is it?"
+- extendedWaitUntil:
+    visible: "View raw text"
+    timeout: 5000
+- tapOn: "View raw text"
+- extendedWaitUntil:
+    visible: "Raw text"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: developer-mode-raw-text-thread
+- runFlow:
+    file: subflows/close-sheet.yaml
+- extendedWaitUntil:
+    notVisible: "Raw text"
+    timeout: 5000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/leave-thread.yaml
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Transcript"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: developer-mode-details-menu
+- tapOn: "Transcript"
+- extendedWaitUntil:
+    visible: "Reading the invitations task before I answer."
+    timeout: 15000
+- assertNotVisible:
+    id: "composer-field"
+- waitForAnimationToEnd
+- takeScreenshot: developer-mode-transcript
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "composer-field"
+          timeout: 10000
+      - runFlow:
+          file: subflows/back.yaml
+      - waitForAnimationToEnd
+- runFlow:
+    file: subflows/developer-mode.yaml
+    env:
+      SHOT: developer-mode-off
+      ON: "false"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - tapOn: "Release manager"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 15000
+- assertNotVisible: "Reading the invitations task before I answer."
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Overview"
+    timeout: 10000
+- assertNotVisible: "Transcript"
+- waitForAnimationToEnd
+- takeScreenshot: developer-mode-off-details-menu
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "50%, 60%"
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: ".*Get the invitations work ready to ship this week.*"
+      MENU_ITEM: "Copy message"
+- assertNotVisible: "View raw text"
+- takeScreenshot: developer-mode-off-message-menu
