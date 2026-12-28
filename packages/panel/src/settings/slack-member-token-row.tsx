@@ -18,7 +18,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { useSignedInAccountId } from "./slack-config-token.js";
 
@@ -113,11 +112,9 @@ export function SlackMemberTokenRow({
       row={{
         label: <ReplayPrivate>{teamName}</ReplayPrivate>,
         description: line,
-        error: replayMaskedError(
-          refusedShown(
-            opening.refusal ?? leaving.refusal,
-            FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN,
-          ),
+        error: refusedShown(
+          opening.refusal ?? leaving.refusal,
+          FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN,
         ),
         control: failed ? (
           <RetryButton onRetry={() => void reread()} />

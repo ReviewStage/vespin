@@ -194,9 +194,7 @@ function BotRow({
               </AccountWords>
             ),
           description: team === undefined && !manages ? SLACK_ASK_TO_CONNECT : undefined,
-          error: replayMaskedError(
-            refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
-          ),
+          error: refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
           control:
             team === undefined && manages ? (
               <ConnectButton

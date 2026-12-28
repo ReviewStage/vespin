@@ -9,6 +9,7 @@ import {
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wire";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { SettingsPageColumn } from "@repo/ui";
@@ -209,6 +210,19 @@ test("the list still opens Slack for a member not offered the Slack integration"
   await vi.waitFor(() =>
     expect(sectionTitled(container, "Not connected")?.textContent).toContain("Slack"),
   );
+});
+
+test("why an account could not connect stays out of session replay", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.UNAVAILABLE, {
+    [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => Promise.reject(new Error("Unreached")),
+  });
+
+  await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
+  await act(async () => named(container, "Connect account")?.click());
+  await vi.waitFor(() => expect(container.textContent).toContain(ACT_UNREACHED_WORDS));
+
+  for (const masked of container.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
+  expect(container.textContent).not.toContain(ACT_UNREACHED_WORDS);
 });
 
 test("an account's name beside its sign-in status stays out of session replay", async () => {
