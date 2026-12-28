@@ -432,7 +432,7 @@ const ASKS_FIRST: ReadonlySet<RowActionTone> = new Set([
   ROW_ACTION_TONE.ARCHIVE,
 ]);
 
-function isSubmenu(swipe: RowSwipe): swipe is RowSubmenu {
+export function isSubmenu(swipe: RowSwipe): swipe is RowSubmenu {
   return "choices" in swipe;
 }
 
@@ -638,4 +638,32 @@ export function menuPressAt(
   path: readonly number[],
 ): (() => void) | undefined {
   return pressAt(filledGroups(groups), path);
+}
+
+export interface HeardAct {
+  readonly name: string;
+  readonly onPress: () => void;
+}
+
+export function heardActs(groups: readonly LongPressGroup[]): readonly HeardAct[] {
+  const named = new Map<string, HeardAct>();
+
+  const hear = (items: readonly (MenuChoice | RowSwipe)[], path: readonly string[]) => {
+    for (const item of items) {
+      if ("choices" in item) {
+        hear(submenuItems(item), [...path, item.label]);
+        continue;
+      }
+
+      const name = heard(item, path);
+
+      if ("disabled" in item && item.disabled === true) continue;
+
+      if (!named.has(name)) named.set(name, { name, onPress: item.onPress });
+    }
+  };
+
+  for (const group of filledGroups(groups)) hear(group, []);
+
+  return [...named.values()];
 }

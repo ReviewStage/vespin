@@ -206,7 +206,7 @@ export type DroppedFile = typeof DroppedFileSchema.Type;
 
 export type RowDrop = typeof RowDropSchema.Type;
 
-const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
+export const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
 
 const PressedPlaceSchema = Schema.Struct({ path: Schema.Array(Schema.Number) });
 

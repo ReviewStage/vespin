@@ -278,7 +278,7 @@ export type RowHeard = {
   readonly value: readonly (string | undefined | false)[];
 };
 
-function heardValue(value: RowHeard["value"]): string {
+export function heardValue(value: RowHeard["value"]): string {
   return value
     .filter((part): part is string => Predicate.isString(part) && part !== "")
     .join(HEARD_PART);
