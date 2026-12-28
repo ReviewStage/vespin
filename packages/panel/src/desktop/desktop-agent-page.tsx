@@ -93,6 +93,7 @@ import {
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { ListedAgentCallButton } from "../tasks/agent-talk.js";
@@ -127,7 +128,7 @@ import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
-import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
+import { openPullRequestsHere } from "../tasks/use-open-link.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
@@ -980,7 +981,7 @@ function OwnAgentPage({
     <OwnAgentPlaceProvider place={place} readerId={tasks.me}>
       <OpenSkillFileProvider value={openSkillFile}>
         <ManagerAsksProvider value={manager ? asks : undefined}>
-          <OpenAddressesHere value={openHere}>
+          <AddressesOpenHere open={openHere} ownAgentId={agent.id}>
             <div
               ref={holdArea}
               className="desktop-task relative flex min-h-0 flex-1"
@@ -1147,7 +1148,7 @@ function OwnAgentPage({
                 </ChosenPageAsk>
               )}
             </div>
-          </OpenAddressesHere>
+          </AddressesOpenHere>
         </ManagerAsksProvider>
       </OpenSkillFileProvider>
     </OwnAgentPlaceProvider>

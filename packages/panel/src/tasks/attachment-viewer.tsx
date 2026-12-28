@@ -58,7 +58,7 @@ import {
 } from "@repo/ui";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH, MessageSquarePlusIcon, MessageSquareTextIcon } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isTypingKey } from "@repo/ui/typing-target";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -775,6 +775,7 @@ export function AttachmentViewer({
   note,
   opening = IMAGE_OPENING.FITTED,
   withComments = false,
+  openingThread,
   reviews = false,
   commentHolder,
 }: {
@@ -786,6 +787,7 @@ export function AttachmentViewer({
   note?: React.ReactNode;
   opening?: ImageOpening;
   withComments?: boolean;
+  openingThread?: string | undefined;
   reviews?: boolean;
   commentHolder?: CommentHolder | undefined;
 }): React.JSX.Element | null {
@@ -877,10 +879,24 @@ export function AttachmentViewer({
     setPointedThreadId(undefined);
   }, [at, mediaId]);
 
-  const commentAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
+  const pressedAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
+
+  const [openingAsk, setOpeningAsk] = useState(() =>
+    openingThread === undefined || mediaId === undefined
+      ? undefined
+      : { mediaId, threadId: openingThread },
+  );
+
+  const commentAsk = openingAsk ?? pressedAsk;
+
+  const settleAsk = (ask: NonNullable<typeof commentAsk>) => {
+    if (ask === openingAsk) setOpeningAsk(undefined);
+    else settlePictureComment(ask);
+  };
+
   const askedThread = commentsControl?.threads.find((thread) => thread.id === commentAsk?.threadId);
 
-  useAnsweredAsk(commentAsk, settlePictureComment, askedThread !== undefined, ({ threadId }) => {
+  useAnsweredAsk(commentAsk, settleAsk, askedThread !== undefined, ({ threadId }) => {
     setSelecting(false);
     setCommenting(false);
     setPending(undefined);
@@ -1077,7 +1093,7 @@ export function AttachmentViewer({
     >
       <div
         ref={setViewerNode}
-        className="attachment-viewer relative flex size-full min-h-0 flex-col gap-ui-16"
+        className={`attachment-viewer ${REPLAY_PRIVATE} relative flex size-full min-h-0 flex-col gap-ui-16`}
         data-view={view}
         data-opening={opening}
         data-hug={hug}
