@@ -3172,7 +3172,7 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
   assert.ok(!text.includes("hit its limit"), text);
 });
 
-test("resolving a thread folds it to one line, neighbours fold together, and a newer reply reopens it", async () => {
+test("resolving a thread folds it to one line, neighbors fold together, and a newer reply reopens it", async () => {
   installScrollIntoView();
   window.localStorage.clear();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
