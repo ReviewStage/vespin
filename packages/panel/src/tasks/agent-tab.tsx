@@ -3446,7 +3446,7 @@ function AgentTabView({
   );
 
   return (
-    <AgentTabFrame ref={tab} label={name} drops>
+    <AgentTabFrame ref={tab} label={name} drops chips={chipsRoom > 0}>
       <CallPlaceProvider owner={macOwner} route={callRoute}>
         <AgentPicturesProvider value={pictures}>
           <ComputerAppsProvider value={computerApps}>

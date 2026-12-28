@@ -2225,18 +2225,17 @@ svg.lucide {
 .phone-dock {
   position: absolute;
   z-index: 1;
-  inset-inline: 0;
+  inset-inline: 0 calc(var(--conversation-box-inset) + var(--ui-touch-target));
   inset-block-end: 100%;
   pointer-events: none;
 }
 .phone-dock > * {
   pointer-events: auto;
 }
-.agent-tab:has(.conversation-scroll) .phone-dock {
-  inset-inline-end: calc(var(--conversation-box-inset) + var(--ui-touch-target));
+.agent-tab .phone-dock {
   padding-inline-end: var(--ui-space-8);
 }
-.agent-tab:has(.phone-dock) .conversation-scroll {
+.agent-tab[data-chips="true"] .conversation-scroll {
   inset-inline-end: var(--conversation-box-inset);
   inset-block-end: var(--ui-row-inset);
 }

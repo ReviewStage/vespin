@@ -166,6 +166,7 @@ function PhoneChat(): ReactNode {
     "div",
     { className: "desktop-agent flex flex-col", style: { height: 600 } },
     h(AgentTabFrame, {
+      chips: room > 0,
       children: [
         h(Conversation, {
           key: "log",

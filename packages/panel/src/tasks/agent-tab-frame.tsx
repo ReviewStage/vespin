@@ -12,11 +12,13 @@ export function AgentTabFrame({
   label,
   ref,
   drops = false,
+  chips = false,
   children,
 }: {
   label?: string | undefined;
   ref?: Ref<HTMLElement> | undefined;
   drops?: boolean | undefined;
+  chips?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const [box, setBox] = useState<HTMLElement | null>(null);
@@ -30,6 +32,7 @@ export function AgentTabFrame({
       ref={held}
       className="agent-tab relative"
       aria-label={label}
+      data-chips={chips}
       {...(drops ? pane.target : undefined)}
     >
       {drops ? <PaneDropScope pane={pane}>{drawn}</PaneDropScope> : drawn}

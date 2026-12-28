@@ -1948,7 +1948,7 @@ function ManagerChatTabBody({
   })();
 
   return (
-    <AgentTabFrame label={name} drops>
+    <AgentTabFrame label={name} drops chips={chipsRoom > 0}>
       <AgentPicturesProvider value={pictures}>
         <TranscriptAgent value={agent.id}>
           <UndeliveredLines value={marks}>
