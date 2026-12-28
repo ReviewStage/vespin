@@ -9,6 +9,7 @@ import {
   chatReactionPills,
   type LongPressGroup,
   type ReactionPill,
+  useEmojiTones,
 } from "@repo/ui-native";
 
 import { type ReactNode, useCallback, useMemo, useState } from "react";
@@ -79,6 +80,7 @@ export interface ItemReactions {
 export function useItemReactions(itemId: string, agentId: string): ItemReactions {
   const itemIds = useMemo(() => [itemId], [itemId]);
   const { marksOf, react } = useItemMarks(itemIds, agentId);
+  const { tones } = useEmojiTones();
   const [picking, setPicking] = useState<string | undefined>(undefined);
   const [opened, setOpened] = useState(false);
   const picked = picking === undefined ? undefined : marksOf(picking);
@@ -93,10 +95,10 @@ export function useItemReactions(itemId: string, agentId: string): ItemReactions
         ? NO_OFFERS
         : {
             reactions: chatReactionPills(marked, react),
-            groups: chatReactionGroups(marked, react, () => setPicking(messageId)),
+            groups: chatReactionGroups(marked, react, tones, () => setPicking(messageId)),
           };
     },
-    [marksOf, react],
+    [marksOf, react, tones],
   );
 
   const sheet = opened ? (
