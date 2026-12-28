@@ -8,15 +8,34 @@ import {
   linesLabel,
   peekOf,
   sizeLabel,
+  UPLOADING_WORDS,
 } from "@repo/features/attachment-model";
 import {
   ALIGN,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
+  ATTACHMENT_STATE,
+  Attachment,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+  AttachmentTrigger,
+  FILE_TEXT_EXTENT,
+  FileText,
   GAP,
+  HoverCard,
+  HoverCardHead,
   Inline,
   LAYOUT_ELEMENT,
+  PICTURE_COMMENT_MARK_PLACE,
+  PictureCommentMark,
+  SPINNER_SIZE,
+  SpinnerRing,
+  Tooltip,
+  UPLOAD_COVER_SIZE,
+  UPLOAD_COVER_STATE,
+  UploadCover,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
@@ -78,19 +97,63 @@ function FileChipOf({
     [view, base64],
   );
 
+  const here = base64 !== "";
+  const size = !here ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text);
+  const detail = uploading ? UPLOADING_WORDS : size;
+  const icon = <FileTypeIcon name={file.name} />;
+
+  const card = uploading ? undefined : (
+    <HoverCard>
+      <HoverCardHead
+        glyph={
+          thumbnail ? <img className="rounded-ui-6 object-cover" src={file.url} alt="" /> : icon
+        }
+        name={file.name}
+        sub={size}
+      />
+      {text === undefined ? null : (
+        <FileText text={peekOf(text)} label={file.name} extent={FILE_TEXT_EXTENT.PEEK} />
+      )}
+    </HoverCard>
+  );
+
   return (
-    <AttachmentChip
-      name={file.name}
-      image={thumbnail ? file.url : undefined}
-      icon={<FileTypeIcon name={file.name} />}
-      detail={base64 === "" ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text)}
-      peek={text === undefined ? undefined : peekOf(text)}
-      onOpen={base64 === "" ? undefined : onOpen}
-      state={uploading ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-      openComments={base64 === "" ? undefined : comments?.open}
-      unreadComments={comments?.unread}
-      onOpenComments={onOpenComments}
-    />
+    <Tooltip label={file.name} card={card}>
+      <Attachment
+        render={<li />}
+        state={uploading ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.DONE}
+      >
+        {thumbnail ? (
+          <AttachmentMedia variant="image">
+            <img src={file.url} alt="" />
+            {uploading ? (
+              <UploadCover size={UPLOAD_COVER_SIZE.CHIP} state={UPLOAD_COVER_STATE.UPLOADING} />
+            ) : null}
+          </AttachmentMedia>
+        ) : (
+          <AttachmentMedia>
+            {uploading ? <SpinnerRing size={SPINNER_SIZE.SMALL} /> : icon}
+          </AttachmentMedia>
+        )}
+        <AttachmentContent>
+          <AttachmentTitle>
+            <ReplayPrivate>{file.name}</ReplayPrivate>
+          </AttachmentTitle>
+          {detail === undefined ? null : <AttachmentDescription>{detail}</AttachmentDescription>}
+        </AttachmentContent>
+        {here && !uploading ? (
+          <>
+            <AttachmentTrigger aria-label={`Open ${file.name}`} onClick={onOpen} />
+            <PictureCommentMark
+              count={comments?.open ?? 0}
+              unread={comments?.unread}
+              place={PICTURE_COMMENT_MARK_PLACE.OVERHANG}
+              onPress={onOpenComments}
+            />
+          </>
+        ) : null}
+      </Attachment>
+    </Tooltip>
   );
 }
 

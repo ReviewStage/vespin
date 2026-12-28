@@ -44,6 +44,8 @@ export function chipBase64(file: FileChip): string {
   return file.url.startsWith("data:") ? file.url.slice(file.url.indexOf(",") + 1) : "";
 }
 
+export const UPLOADING_WORDS = "Uploading";
+
 export function sizeLabel(base64: string): string {
   return formatBytes(base64Bytes(base64));
 }
