@@ -24,6 +24,7 @@ const AWAY: IdleRestartReading = {
   screenLocked: true,
   idleMs: 0,
   atStake: false,
+  vmsRunning: false,
 };
 
 const MINUTE_MS = 60 * 1000;
@@ -169,7 +170,7 @@ it.effect("a ready update installs on its own only after fifteen idle minutes", 
   }).pipe(Effect.scoped),
 );
 
-it.effect("a focused window, unsaved work, or the setting turned off holds the restart", () =>
+it.effect("a focused window, unsaved work, a running VM, or the setting holds the restart", () =>
   Effect.gen(function* () {
     let reading: IdleRestartReading = { ...AWAY, windowFocused: true };
     const { events, installs } = yield* serviceFixture(() => reading);
@@ -177,6 +178,8 @@ it.effect("a focused window, unsaved work, or the setting turned off holds the r
 
     yield* TestClock.adjust(MINUTE_MS);
     reading = { ...AWAY, atStake: true };
+    yield* TestClock.adjust(MINUTE_MS);
+    reading = { ...AWAY, vmsRunning: true };
     yield* TestClock.adjust(MINUTE_MS);
     reading = { ...AWAY, enabled: false };
     yield* TestClock.adjust(MINUTE_MS);

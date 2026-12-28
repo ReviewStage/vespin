@@ -1038,6 +1038,12 @@ function AutomationsPages({
       ? () => door.back({ kind: AUTOMATIONS_PAGE.EDIT, automationId: place.automationId })
       : back;
 
+  const finishEditing = () => {
+    setEditorHeld(undefined);
+
+    if (asksEditor) crumbBack();
+  };
+
   if (place.kind === AUTOMATIONS_PAGE.LIST) {
     return <ListPage tasks={tasks} automations={automations} room={room} phoneStart={phoneStart} />;
   }
@@ -1168,6 +1174,7 @@ function AutomationsPages({
           setEditorHeld(automationId);
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId, created: true });
         }}
+        onFinished={narrow ? finishEditing : undefined}
       />
     </Fragment>
   );
