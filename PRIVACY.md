@@ -156,8 +156,8 @@ We do not sell your personal information or use it for advertising. We share
 data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Grok Build run your agents
-  on your saved keys or plans. Our own keys run titles (Anthropic) and
-  calls, dictation, and suggested replies (OpenAI).
+  on your saved keys or plans. Our own OpenAI keys run titles,
+  suggested replies, calls, and dictation.
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
