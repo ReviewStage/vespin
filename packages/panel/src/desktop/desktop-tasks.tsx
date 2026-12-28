@@ -105,8 +105,8 @@ import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import { TaskOrigin } from "../tasks/pull-request-origin.js";
 import {
-  PULL_REQUEST_BACK,
   phonePullRequestHead,
+  pushedBack,
   pushedPullRequest,
 } from "../tasks/pushed-pull-request.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
@@ -1293,21 +1293,23 @@ function DescriptionDocument({
       ? showOverview()
       : backToOr({ task: { taskId, ...overview } }, showOverview);
 
+  const pushed = pushedPullRequest(sidePanel);
+
   const back =
     pane === TASK_PANE.OVERVIEW
       ? away
       : pane === TASK_PANE.PANEL
-        ? pushedPullRequest(sidePanel) === undefined
+        ? pushed === undefined
           ? screenBack(columnLabel ?? planLabel, sidePanel.onToggle)
-          : screenBack(PULL_REQUEST_BACK, sidePanel.onPullRequestUp)
+          : screenBack(pushedBack(pushed), sidePanel.onPullRequestUp)
         : screenBack(planLabel, backToDetails);
 
   const pullRequestHead = pane === TASK_PANE.PANEL ? phonePullRequestHead(sidePanel) : undefined;
 
   const panelTitle =
     pullRequestHead === undefined
-      ? { title: shownTab?.label, path: undefined }
-      : { title: undefined, path: undefined, ...pullRequestHead };
+      ? { title: shownTab?.label, path: undefined, titleReplayMasked: false }
+      : { title: undefined, path: undefined, titleReplayMasked: false, ...pullRequestHead };
 
   const shownGroups = (opener: HTMLElement): readonly (readonly MenuEntry[])[] =>
     pane === TASK_PANE.OVERVIEW
@@ -1340,6 +1342,7 @@ function DescriptionDocument({
               ? columnLabel
               : undefined
       }
+      titleReplayMasked={panelTitle.titleReplayMasked}
       path={pane === TASK_PANE.OVERVIEW ? phonePath(listed, workspaceName) : panelTitle.path}
       pickUp={{ name: descriptionHeading.name, shown: descriptionHeading.away }}
       newAgent={pane === TASK_PANE.OVERVIEW ? newAgentStarts(mainTabs, agents)[0] : undefined}

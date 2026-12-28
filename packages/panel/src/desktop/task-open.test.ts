@@ -312,7 +312,10 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
   const address = { repository: "acme/web", number: 7 };
   let ups = 0;
 
-  const on = (view: (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW]): TasksControl => ({
+  const on = (
+    view: (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW],
+    file?: string,
+  ): TasksControl => ({
     ...read,
     sidePanel: {
       ...read.sidePanel,
@@ -322,7 +325,7 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
       tab: changesTab(address),
       changes: [changesTab(address)],
       strip: [changesTab(address)],
-      pullRequestViews: withPullRequest(new Map(), address, view),
+      pullRequestViews: withPullRequest(new Map(), address, { view, file }),
       onPullRequestUp: () => {
         ups += 1;
       },
@@ -343,6 +346,11 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
     page.container.querySelector<HTMLElement>('[aria-label="Back to Pull request"]')?.click(),
   );
   expect(ups).toBe(1);
+
+  page.draw(on(PULL_REQUEST_VIEW.FILES, "src/seats.ts"));
+  await settle();
+  expect(title()).toBe("seats.ts");
+  expect(page.container.querySelector('[aria-label="Back to Files changed"]')).not.toBeNull();
 });
 
 test("the open task's menu offers every member of its workspace as assignee", async () => {

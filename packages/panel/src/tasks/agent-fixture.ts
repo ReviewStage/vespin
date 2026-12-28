@@ -1274,7 +1274,7 @@ export function agentSidePanel(
       ...panel,
       tasks: { [TASK_ID]: { opened: [], closed: [], changes: [pullRequest] } },
       tab: pullRequest,
-      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, stage.view),
+      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, { view: stage.view }),
     };
   }
 

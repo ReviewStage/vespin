@@ -9,7 +9,7 @@ import {
 import { CHANGED_FILE_STATUS } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { Effect } from "effect";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DiffListProps, DiffViewModule } from "../diff-view/contract.js";
@@ -30,6 +30,8 @@ const HEAD_SHA = "a".repeat(40);
 const PATH = "src/seats.ts";
 const BEFORE = "one\ntwo\nthree\nfour\nfive\n";
 const AFTER = "one\ntwo\nthree\n4\nfive\n";
+
+const CONTROL = agentsControl();
 
 const roots: Root[] = [];
 
@@ -86,6 +88,8 @@ function drawnDiffs() {
   };
 }
 
+const diffs = drawnDiffs();
+
 test("a pull request outside the task's repository expands its unchanged lines", async () => {
   fakeActPort({});
   handState(
@@ -134,8 +138,6 @@ test("a pull request outside the task's repository expands its unchanged lines",
       },
     },
   );
-
-  const diffs = drawnDiffs();
 
   const bundles = await Effect.runPromise(
     landedBundles({ diffView: () => Promise.resolve(diffs.module) }),
@@ -272,4 +274,106 @@ test("a wide room keeps the pull request's four tabs under its header", async ()
   expect(host.querySelectorAll('[role="tab"]')).toHaveLength(4);
   expect(page?.querySelector("header")).toBeNull();
   expect(rows).toHaveLength(0);
+});
+
+test("a phone's changed files are a searchable list that opens one file with its neighbors", async () => {
+  fakeActPort({});
+
+  const files = ["src/seats.ts", "src/rows.ts", "docs/seats.md"].map((path) => ({
+    path,
+    previousPath: null,
+    status: CHANGED_FILE_STATUS.MODIFIED,
+    additions: 1,
+    deletions: 1,
+    patch: "@@ -4 +4 @@\n-four\n+4",
+    omitted: null,
+  }));
+
+  handState(
+    {},
+    {
+      [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: heldRows({
+        pullRequest: {
+          repository: TASK_REPOSITORY,
+          url: `https://github.com/${TASK_REPOSITORY}/pull/${PULL_REQUEST_NUMBER}`,
+          headSha: HEAD_SHA,
+          files,
+          truncated: false,
+        },
+      }),
+    },
+  );
+
+  const bundles = await Effect.runPromise(
+    landedBundles({ diffView: () => Promise.resolve(diffs.module) }),
+  );
+
+  function Tab(): React.JSX.Element {
+    const [file, setFile] = useState<string | undefined>(undefined);
+
+    return createElement(PullRequestTab, {
+      pullRequest: {
+        workspaceId: WORKSPACE_ID,
+        repository: TASK_REPOSITORY,
+        number: PULL_REQUEST_NUMBER,
+      },
+      taskId: "task-1",
+      control: CONTROL,
+      shown: true,
+      repository: TASK_REPOSITORY,
+      tree: { open: false, onToggle: () => undefined },
+      view: PULL_REQUEST_VIEW.FILES,
+      file,
+      onView: (_view, next) => setFile(next),
+    });
+  }
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        onSideBundles(
+          bundles,
+          createElement(ShellRoomContext, { value: SHELL_ROOM.NARROW }, createElement(Tab)),
+        ),
+      ),
+    ),
+  );
+  await settleQueries();
+
+  const rows = () => [
+    ...host.querySelectorAll<HTMLButtonElement>('ul[aria-label="Changed files"] button'),
+  ];
+
+  const names = () => rows().map((row) => row.querySelector(".ui-list-row-title")?.textContent);
+
+  const drawn = (path: string) =>
+    vi.waitFor(() => expect(diffs.now().files.map((each) => each.path)).toEqual([path]));
+
+  const step = (label: string) =>
+    act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click());
+
+  expect(names()).toEqual(["seats.md", "rows.ts", "seats.ts"]);
+
+  const search = host.querySelector<HTMLInputElement>('input[aria-label="Find a file"]');
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    typed?.call(search, "src/");
+    search?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(names()).toEqual(["rows.ts", "seats.ts"]);
+
+  await act(async () => rows()[0]?.click());
+  await drawn("src/rows.ts");
+
+  step("Next file");
+  await drawn("src/seats.ts");
+
+  step("Previous file");
+  step("Previous file");
+  await drawn("docs/seats.md");
 });

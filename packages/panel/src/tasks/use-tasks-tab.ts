@@ -2726,11 +2726,10 @@ export function useTasksTab(input: {
   const paneOver = { routed: routedInbox.open, taskId: boundFor };
   const paneBack = () => backs.pane(paneOver, () => sidePanel.onSetOpen(false));
 
-  const pushedOver = pushedPullRequest(sidePanel)?.tab;
+  const pushed = pushedPullRequest(sidePanel);
 
   const pullRequestUp = () => {
-    if (pushedOver !== undefined)
-      backs.pushed(paneOver, pushedOver, () => sidePanel.onPullRequestUp());
+    if (pushed !== undefined) backs.pushed(paneOver, pushed, () => sidePanel.onPullRequestUp());
   };
 
   const closePane = (tab: SidePanelTab) => {

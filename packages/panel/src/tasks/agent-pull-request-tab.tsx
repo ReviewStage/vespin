@@ -240,6 +240,7 @@ import {
   usePendingComment,
   usePendingThread,
 } from "./pending-comments.js";
+import { PhoneChangedFiles } from "./phone-changed-files.js";
 import { ANCHOR_KIND, anchorIn } from "./pull-request-anchors.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { CheckLead, CheckList, CheckRow } from "./pull-request-check-rows.js";
@@ -2671,7 +2672,8 @@ interface PullRequestTabProps {
   repository: string | null;
   tree: TreeShown;
   view: PullRequestView;
-  onView: (view: PullRequestView) => void;
+  file?: string | undefined;
+  onView: (view: PullRequestView, file?: string) => void;
   onActions?: HandTabActions | undefined;
 }
 
@@ -2681,6 +2683,7 @@ function PullRequestTabBody({
   repository: taskRepository,
   tree,
   view,
+  file,
   onView,
   onActions,
   openerId,
@@ -2973,6 +2976,17 @@ function PullRequestTabBody({
     </header>
   );
 
+  const filesTab = {
+    source,
+    shown: shown && !none && view === PULL_REQUEST_VIEW.FILES,
+    tree,
+    threads: changesThreads,
+    lineComments: { pending: pendingReview, onWritten: written },
+    reads: changes,
+    reveal: threadJumps.filesReveal,
+    fileCount: published?.changedFiles,
+  };
+
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
@@ -3088,16 +3102,15 @@ function PullRequestTabBody({
             >
               <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
                 <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                  <AgentChangesTab
-                    source={source}
-                    shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                    tree={tree}
-                    threads={changesThreads}
-                    lineComments={{ pending: pendingReview, onWritten: written }}
-                    reads={changes}
-                    reveal={threadJumps.filesReveal}
-                    fileCount={published?.changedFiles}
-                  />
+                  {phone ? (
+                    <PhoneChangedFiles
+                      {...filesTab}
+                      file={file}
+                      onFile={(path) => onView(PULL_REQUEST_VIEW.FILES, path)}
+                    />
+                  ) : (
+                    <AgentChangesTab {...filesTab} />
+                  )}
                 </HandTabActionsContext>
               </PendingSurfaceProvider>
             </Fill>

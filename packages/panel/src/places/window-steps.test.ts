@@ -233,3 +233,28 @@ test("Checks pushed from a phone's pull request is a step, and going up to the p
   assert.equal(pushed?.kind, STEP_WRITE.PUSH);
   assert.equal(up?.kind, STEP_WRITE.REPLACE);
 });
+
+test("a changed file opened from a phone's list is a step, and the next file takes its place", () => {
+  const address = "/acme/task/STAG-1";
+  const tab = changesTab({ repository: "acme/web", number: 7 });
+
+  const files = (file?: string) =>
+    taskPlace(address, {
+      taskId: "task-1",
+      panel: { open: true, tab, pushed: PULL_REQUEST_VIEW.FILES, file },
+    });
+
+  const write = (from: Place, to: Place) =>
+    visitWrite(
+      { entries: [{ number: 0, address, place: from }], at: 0 },
+      to,
+      address,
+      undefined,
+      false,
+      () => true,
+    );
+
+  assert.equal(write(files(), files("src/a.ts"))?.kind, STEP_WRITE.PUSH);
+  assert.equal(write(files("src/a.ts"), files("src/b.ts"))?.kind, STEP_WRITE.REPLACE);
+  assert.equal(write(files("src/a.ts"), files("src/a.ts")), undefined);
+});
