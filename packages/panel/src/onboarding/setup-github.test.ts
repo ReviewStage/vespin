@@ -438,7 +438,24 @@ function mountWorkspaces(workspaces: readonly Workspace[], page: React.ReactElem
   return root;
 }
 
-test("GitHub settings stop offering moves from unrelated workspaces once connected", async () => {
+test("GitHub settings move an account here once confirmed, and stop offering it once connected", async () => {
+  const sent: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_GITHUB_MOVE]: (payload) => {
+      sent.push(payload);
+
+      return Promise.resolve();
+    },
+  });
+
+  const press = (words: string) =>
+    act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === words)
+        ?.click(),
+    );
+
   const source = {
     id: "personal",
     name: "Personal",
@@ -452,12 +469,18 @@ test("GitHub settings stop offering moves from unrelated workspaces once connect
     createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB });
 
   const root = mountWorkspaces([source, target], settings(target));
-  await vi.waitFor(() => expect(document.body.textContent).toContain("Move from Personal"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Connected to Personal"));
+  await press("Move here");
+  expect(sent).toEqual([]);
+  await press("Move");
+  await vi.waitFor(() =>
+    expect(sent).toEqual([{ workspaceId: WORKSPACE_ID, sourceWorkspaceId: "personal" }]),
+  );
 
   const connected = { ...target, github: { login: "acme-org", active: true } };
   await act(async () => root.render(withQueryClient(settings(connected))));
   expect(document.body.textContent).toContain("Manage on GitHub");
-  expect(document.body.textContent).not.toContain("Move from Personal");
+  expect(document.body.textContent).not.toContain("Connected to Personal");
 });
 
 test("the account card names both workspaces and moves the connection in one click", async () => {

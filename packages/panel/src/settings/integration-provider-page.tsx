@@ -1,6 +1,9 @@
 import { namedServers, serverRows } from "@repo/features/agent-servers-model";
 import { connectionHealth } from "@repo/features/integration-health";
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
+import {
+  INTEGRATION_ROW_WORDS,
+  INTEGRATIONS_PAGE_WORDS,
+} from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_NAME,
@@ -9,7 +12,7 @@ import {
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { loadingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   ANNOUNCE,
@@ -19,6 +22,7 @@ import {
   GAP,
   SETTINGS_SKELETON_CONTROL,
   SettingsPageAction,
+  SettingsRow,
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
@@ -68,10 +72,12 @@ export function IntegrationProviderPage({
   provider,
   apart,
   unoffered,
+  underYou = false,
 }: {
   provider: IntegrationProvider;
   apart?: React.JSX.Element | undefined;
   unoffered?: React.JSX.Element | undefined;
+  underYou?: boolean;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const name = INTEGRATION_NAME[provider];
@@ -103,7 +109,7 @@ export function IntegrationProviderPage({
     return (
       <SettingsSection>
         <ReadFailed
-          line={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
+          line={readFailedWords(`your ${name} account`)}
           surface={FAILURE_SURFACE.INTEGRATIONS_READ}
           error={statuses.readError}
           onRetry={() => void statuses.read()}
@@ -136,6 +142,31 @@ export function IntegrationProviderPage({
     statuses.canAdd(provider) &&
     (rows[0]?.accounts ?? 0) < INTEGRATION_ACCOUNTS_MAX;
 
+  const refusal = refusedShown(adding.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT);
+  const yourAccount = `${name} account`;
+
+  if (underYou && shown.length === 0) {
+    return (
+      <div {...searchAnchorProps(provider)}>
+        <SettingsSection>
+          <SettingsRow label={yourAccount} error={refusal}>
+            {() => (
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                label={`${INTEGRATION_ROW_WORDS.CONNECT} ${yourAccount}`}
+                busy={adding.busy}
+                busyLabel={ADD_ACCOUNT.RUNNING}
+                onClick={adding.connect}
+              >
+                {INTEGRATION_ROW_WORDS.CONNECT}
+              </Button>
+            )}
+          </SettingsRow>
+        </SettingsSection>
+      </div>
+    );
+  }
+
   return (
     <>
       {shown.length === 0 ? (
@@ -165,7 +196,9 @@ export function IntegrationProviderPage({
       <div {...searchAnchorProps(provider)}>
         <Stack gap={GAP.CONTROL}>
           <SettingsSection
-            {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" })}
+            {...(underYou
+              ? undefined
+              : settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" }))}
             empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT : undefined}
           >
             {shown.map((row) => (
@@ -175,14 +208,12 @@ export function IntegrationProviderPage({
                 statuses={statuses}
                 health={healthOf(row.connection)}
                 onRetryTools={() => retry(row.connection)}
+                fixedLabel={underYou && shown.length === 1 ? yourAccount : undefined}
               />
             ))}
             {apart}
           </SettingsSection>
-          <ErrorLine
-            level={ANNOUNCE.ALERT}
-            error={refusedShown(adding.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
-          />
+          <ErrorLine level={ANNOUNCE.ALERT} error={refusal} />
         </Stack>
       </div>
     </>

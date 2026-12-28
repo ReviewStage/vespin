@@ -80,7 +80,7 @@ const WORDS = {
   OPEN_AGAIN: "Open GitHub again",
 } as const;
 
-function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
+export function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
   return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
 }
 

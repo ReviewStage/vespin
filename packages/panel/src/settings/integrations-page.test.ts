@@ -616,7 +616,7 @@ function mountApp(
   return container;
 }
 
-test("GitHub, Linear, and Sentry show You, then Workspace, with Connect account in the header", async () => {
+test("GitHub, Linear, and Sentry show You, then Workspace, each connected from its own row", async () => {
   for (const provider of [
     INTEGRATION_PROVIDER.GITHUB,
     INTEGRATION_PROVIDER.LINEAR,
@@ -624,7 +624,10 @@ test("GitHub, Linear, and Sentry show You, then Workspace, with Connect account 
   ]) {
     const container = mountApp(provider);
 
-    await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
+    await vi.waitFor(() =>
+      expect(named(sectionTitled(container, "You") ?? container, "Connect")).toBeDefined(),
+    );
+    expect(container.querySelector("header button")).toBeNull();
     expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual([
       "You",
       "Workspace",
@@ -651,6 +654,7 @@ test("a workspace's Linear is disconnected from its row's menu, by an owner or a
     expect(sectionTitled(container, "Workspace")?.textContent).toContain("Acme HQ"),
   );
   await act(async () => sectionTitled(container, "Workspace")?.querySelector("button")?.click());
+  expect(menuItemNamed("Manage in Linear")).toBeDefined();
   await act(async () => menuItemNamed("Disconnect")?.click());
   await act(async () => named(document.body, "Disconnect Linear")?.click());
   await vi.waitFor(() =>
@@ -679,15 +683,29 @@ test("a workspace's Sentry connects from its row, and members see no Connect", a
     },
   );
 
-  await vi.waitFor(() => expect(named(container, "Connect")).toBeDefined());
-  await act(async () => named(container, "Connect")?.click());
+  const connect = () => {
+    const section = sectionTitled(container, "Workspace");
+
+    return section === undefined ? undefined : named(section, "Connect");
+  };
+
+  await vi.waitFor(() => expect(connect()).toBeDefined());
+  await act(async () => connect()?.click());
   expect(sent).toEqual([{ workspaceId: WORKSPACE_ID }]);
 
   const member = mountApp(INTEGRATION_PROVIDER.SENTRY, { role: WORKSPACE_ROLE.MEMBER });
   await vi.waitFor(() =>
     expect(sectionTitled(member, "Workspace")?.textContent).toContain("No account connected"),
   );
-  expect(named(member, "Connect")).toBeUndefined();
+  expect(sectionTitled(member, "Workspace")?.querySelector("button")).toBeNull();
+});
+
+test("a member of a workspace with no GitHub sees that no account is connected, and no row to press", async () => {
+  const member = mountApp(INTEGRATION_PROVIDER.GITHUB, { role: WORKSPACE_ROLE.MEMBER });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(member, "Workspace")?.textContent).toBe("WorkspaceNo account connected"),
+  );
 });
 
 test("the list keeps Linear and Sentry for a member offered only the workspace's connection", async () => {

@@ -1,8 +1,13 @@
-import { activeGitHubAccounts, githubApprovalLine } from "@repo/features/github-held-elsewhere";
+import {
+  activeGitHubAccounts,
+  GITHUB_HELD_WORDS,
+  type GitHubHeldElsewhere,
+  githubApprovalLine,
+} from "@repo/features/github-held-elsewhere";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
-import { noneYetWords, TERM } from "@repo/features/words";
+import { andList, noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   WORKSPACE_SERVICE_OPENING,
@@ -19,11 +24,14 @@ import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
+  AccountWords,
+  ANNOUNCE,
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
   CONFIRM_LOSS,
   ConfirmDialog,
+  ErrorLine,
   GAP,
   Inline,
   SettingsGroup,
@@ -39,7 +47,8 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
 import { refusedShown } from "../failure-report.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
-import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
+import { useHeldElsewhere } from "../onboarding/setup-github.js";
+import { useOpenLink } from "../tasks/use-open-link.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
 import { NO_ACCOUNT } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
@@ -103,6 +112,62 @@ function useGitHubConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
+function HeldElsewhereRow({
+  workspace,
+  held,
+}: {
+  workspace: Workspace;
+  held: GitHubHeldElsewhere;
+}): React.JSX.Element {
+  const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
+  const logins = andList(held.logins);
+
+  const move = useConfirmAtOnce(
+    {
+      send: () =>
+        mutateAsync({ workspaceId: workspace.id, sourceWorkspaceId: held.workspaceId }).then(
+          () => undefined,
+        ),
+      failed: refusedWith,
+    },
+    { surface: FAILURE_SURFACE.WORKSPACE_GITHUB, answered: () => ANSWER_ACCEPTED },
+  );
+
+  return (
+    <>
+      <SettingsRow
+        label={<ReplayPrivate>{logins}</ReplayPrivate>}
+        description={
+          <>
+            Connected to <ReplayPrivate>{held.name}</ReplayPrivate>
+          </>
+        }
+      >
+        {() =>
+          held.canMove ? (
+            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={move.ask}>
+              Move here
+            </Button>
+          ) : null
+        }
+      </SettingsRow>
+      <ConfirmDialog
+        open
+        confirm={move}
+        question={{
+          title: `Move ${logins} to ${workspace.name}?`,
+          titleReplayMasked: true,
+          body: `Its repositories and webhooks move from ${held.name}.`,
+          bodyReplayMasked: true,
+          verb: "Move",
+          running: GITHUB_HELD_WORDS.MOVING,
+          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
+        }}
+      />
+    </>
+  );
+}
+
 function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
@@ -110,52 +175,62 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
   const [addRefusal, setAddRefusal] = useState<string>();
   const [editing, setEditing] = useState(false);
   const connected = connections.length > 0;
+  const manages = managesWorkspace(workspace);
+  const heldElsewhere = useHeldElsewhere(workspace.id);
   const edits = useEditsRepositories(workspace.id, connected, repositories);
 
   const owns =
     connected ||
-    repositories.read !== TOKEN_REPOSITORIES_READ.READY ||
+    repositories.read === TOKEN_REPOSITORIES_READ.FAILED ||
     repositories.listed.length > 0;
 
   return (
     <>
-      <SettingsSection>
-        <SettingsRow
-          label={GITHUB_APP}
-          description={githubApprovalLine(workspace)}
-          error={replayMaskedError(
-            refusedShown(opening.refusal ?? addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
-          )}
-        >
-          {() =>
-            !managesWorkspace(workspace) ? null : connected ? (
-              <Button
-                variant={BUTTON_VARIANT.OUTLINE}
-                icon={<ExternalLinkIcon />}
-                busy={opening.running}
-                busyLabel="Opening GitHub"
-                onClick={opening.connect}
-              >
-                Manage on GitHub
-              </Button>
-            ) : (
-              <ConnectButton
-                running={opening.running}
-                busyLabel="Connecting"
-                onConnect={opening.connect}
-              />
-            )
-          }
-        </SettingsRow>
-      </SettingsSection>
-      {connected ? null : <HeldElsewhereNotices workspaceId={workspace.id} />}
+      {manages ? (
+        <SettingsSection>
+          <SettingsRow
+            label={GITHUB_APP}
+            description={githubApprovalLine(workspace)}
+            error={replayMaskedError(
+              refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
+            )}
+          >
+            {() =>
+              connected ? (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  icon={<ExternalLinkIcon />}
+                  busy={opening.running}
+                  busyLabel="Opening GitHub"
+                  onClick={opening.connect}
+                >
+                  Manage on GitHub
+                </Button>
+              ) : (
+                <ConnectButton
+                  running={opening.running}
+                  busyLabel="Connecting"
+                  onConnect={opening.connect}
+                />
+              )
+            }
+          </SettingsRow>
+          {connected
+            ? null
+            : heldElsewhere.map((held) => (
+                <HeldElsewhereRow key={held.workspaceId} workspace={workspace} held={held} />
+              ))}
+        </SettingsSection>
+      ) : connected ? null : (
+        <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT} />
+      )}
       {editing ? (
         <GitHubRepositoriesEditor
           workspaceId={workspace.id}
           connected={connected}
           onClose={() => setEditing(false)}
         />
-      ) : (
+      ) : owns || edits ? (
         <SettingsSection
           {...settingsSectionHead(SECTION.GITHUB_ACCOUNTS)}
           action={
@@ -181,7 +256,11 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
             </>
           ) : null}
         </SettingsSection>
-      )}
+      ) : null}
+      <ErrorLine
+        level={ANNOUNCE.ALERT}
+        error={replayMaskedError(refusedShown(addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
+      />
     </>
   );
 }
@@ -193,6 +272,8 @@ export function useSlackConnect(workspaceId: string) {
 }
 
 interface ServiceTerms {
+  readonly label: string;
+  readonly manageUrl: (account: WorkspaceServiceAccount) => string | undefined;
   readonly install: string;
   readonly installSurface: FailureSurface;
   readonly disconnectSurface: FailureSurface;
@@ -202,6 +283,11 @@ interface ServiceTerms {
 
 const SERVICE = {
   [INTEGRATION_PROVIDER.SENTRY]: {
+    label: "Sentry organization",
+    manageUrl: ({ name }) =>
+      name === undefined
+        ? undefined
+        : `https://sentry.io/settings/${encodeURIComponent(name)}/integrations/`,
     install: ACT_KIND.WORKSPACE_SENTRY_INSTALL,
     installSurface: FAILURE_SURFACE.WORKSPACE_SENTRY,
     disconnectSurface: FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT,
@@ -209,6 +295,8 @@ const SERVICE = {
     readSurface: FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
   },
   [INTEGRATION_PROVIDER.LINEAR]: {
+    label: "Linear workspace",
+    manageUrl: () => "https://linear.app/settings/applications",
     install: ACT_KIND.WORKSPACE_LINEAR_INSTALL,
     installSurface: FAILURE_SURFACE.WORKSPACE_LINEAR,
     disconnectSurface: FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT,
@@ -224,7 +312,7 @@ function ServiceConnectRow({
   workspace: Workspace;
   service: ConnectedService;
 }): React.JSX.Element {
-  const { install, installSurface } = SERVICE[service];
+  const { install, installSurface, label } = SERVICE[service];
   const { mutateAsync } = useMutation(actMutation(install));
 
   const installing = useConnect(() =>
@@ -233,7 +321,7 @@ function ServiceConnectRow({
 
   return (
     <SettingsRow
-      label={INTEGRATION_NAME[service]}
+      label={label}
       error={replayMaskedError(refusedShown(installing.refusal, installSurface))}
     >
       {() => (
@@ -273,10 +361,25 @@ function ServiceAccountRow({
   account: WorkspaceServiceAccount;
 }): React.JSX.Element {
   const disconnect = useServiceDisconnect(workspace.id, service, account.id);
-  const name = account.name ?? INTEGRATION_NAME[service];
+  const openLink = useOpenLink();
+  const { label, manageUrl } = SERVICE[service];
+  const { name } = account;
+  const url = manageUrl(account);
+
+  const manage =
+    url === undefined
+      ? []
+      : [
+          {
+            label: `Manage in ${INTEGRATION_NAME[service]}`,
+            icon: <ExternalLinkIcon />,
+            onSelect: () => openLink(url),
+          },
+        ];
 
   const actions = managesWorkspace(workspace)
     ? [
+        ...manage,
         {
           label: WORKSPACE_SERVICE_WORDS.DISCONNECT,
           icon: <GLYPH.DISCONNECT />,
@@ -289,9 +392,17 @@ function ServiceAccountRow({
   return (
     <>
       <MenuRow
-        thing={name}
+        thing={label}
         actions={actions}
-        row={{ label: <ReplayPrivate>{name}</ReplayPrivate> }}
+        row={{
+          label,
+          adornment:
+            name === undefined ? undefined : (
+              <AccountWords words={name}>
+                <ReplayPrivate>{name}</ReplayPrivate>
+              </AccountWords>
+            ),
+        }}
       />
       <ConfirmDialog
         open

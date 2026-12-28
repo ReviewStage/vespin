@@ -427,7 +427,7 @@ function AppPage({
       return (
         <Fragment key={workspace.id}>
           <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
-            <IntegrationProviderPage provider={provider} />
+            <IntegrationProviderPage provider={provider} underYou />
           </SettingsGroup>
           <WorkspaceConnectionGroup workspace={workspace} provider={provider} />
         </Fragment>
