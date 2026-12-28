@@ -133,7 +133,7 @@ const IOS = {
   INBOX_VIEWS: notYet(
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
-  SUGGESTED_REPLIES: notYet("Suggested replies are tried on the desktop and the web first"),
+  SUGGESTED_REPLIES: notYet("Suggested replies are on the desktop and the web first"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -728,7 +728,6 @@ export const CLIENT_PARITY = {
 
 const IOS_FEATURE_GAP: ReadonlyMap<string, ClientGap> = new Map([
   [FEATURE_FLAG.INBOX_VIEWS, IOS.INBOX_VIEWS.gap],
-  [FEATURE_FLAG.SUGGESTED_REPLIES, IOS.SUGGESTED_REPLIES.gap],
 ]);
 
 export function iosFeatureGap(flag: string): ClientGap | undefined {

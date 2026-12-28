@@ -1,12 +1,10 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
 import type { Actor } from "../actor-model.js";
-import { useFeatureFlag } from "../feature-flags.js";
 import { agentSuggestionQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
@@ -115,13 +113,8 @@ function DrawnComposerDock({
   const phone = usePhoneRoom();
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
-  const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES) === true;
-
   const followsSuggestion =
-    suggestsReplies &&
-    suggestsIn !== undefined &&
-    onUnarchive === undefined &&
-    continuedNote === undefined;
+    suggestsIn !== undefined && onUnarchive === undefined && continuedNote === undefined;
 
   const suggestions = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
 

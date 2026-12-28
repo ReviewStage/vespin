@@ -73,7 +73,6 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
-import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
 import {
@@ -150,10 +149,6 @@ import {
   openUser,
 } from "../testing/live-asks.js";
 import { mostLoopsOf } from "../testing/live-statement.js";
-import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
-
-const turnSuggestions = posthogServing(FEATURE_FLAG.SUGGESTED_REPLIES);
-
 import { liveProcedures } from "./live-procedures.js";
 import { rowsSql } from "./poll-sealer.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -633,31 +628,25 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           },
         });
 
-        const claim = (userId: string, agent: typeof manager, root: string) =>
-          startThreadSuggestion(userId, agent, root, () => model).pipe(
+        const claim = (agent: typeof manager, root: string) =>
+          startThreadSuggestion(agent, root, () => model).pipe(
             Effect.provideService(HostedEnvironment, {
               ...CHAPTERS_ENVIRONMENT,
               suggestionsOpenAiApiKey: Redacted.make("suggestions-test-key"),
             }),
-            Effect.provide(posthogConfigured),
           );
 
-        const open = (userId: string, root: string) =>
-          Effect.flatMap(claim(userId, manager, root), (started) =>
+        const open = (root: string) =>
+          Effect.flatMap(claim(manager, root), (started) =>
             Option.isSome(started) ? Effect.as(started.value, true) : Effect.succeed(false),
           );
 
-        expect(Option.isNone(yield* claim(dana, coder, "root0001"))).toBe(true);
-        expect(yield* open(dana, "root0001")).toBe(false);
+        expect(Option.isNone(yield* claim(coder, "root0001"))).toBe(true);
+        expect(yield* open("reply001")).toBe(false);
         expect(prompts).toHaveLength(0);
 
-        turnSuggestions(dana, true);
-
-        expect(yield* open(dana, "reply001")).toBe(false);
-        expect(prompts).toHaveLength(0);
-
-        const first = yield* claim(dana, manager, "root0001");
-        const second = yield* claim(dana, manager, "root0001");
+        const first = yield* claim(manager, "root0001");
+        const second = yield* claim(manager, "root0001");
         expect(Option.isSome(first) && Option.isNone(second)).toBe(true);
         yield* Option.getOrThrow(first);
 
@@ -676,7 +665,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           ],
         ]);
 
-        expect(yield* open(dana, "root0001")).toBe(false);
+        expect(yield* open("root0001")).toBe(false);
         expect(prompts).toHaveLength(1);
 
         const path = "/api/live/agent-suggestion";
@@ -719,19 +708,19 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         yield* edit("The fix is pushed and the pull request is open.", 4);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
-        const late = yield* claim(dana, manager, "root0001");
+        const late = yield* claim(manager, "root0001");
         yield* edit("The fix is pushed and the pull request is merged.", 5);
         yield* Option.getOrThrow(late);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
         yield* TestClock.adjust(Duration.seconds(1));
-        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(yield* open("root0001")).toBe(true);
         expect(yield* suggestionFor(dana, "root0001")).toEqual({
           threadRoot: "root0001",
           text: "Yes, open it as ready for review.",
         });
 
-        expect(yield* open(dana, "top00001")).toBe(true);
+        expect(yield* open("top00001")).toBe(true);
         expect(yield* suggestionFor(teammate, "top00001")).toEqual({
           threadRoot: "top00001",
           text: "Yes, open it as ready for review.",
@@ -741,13 +730,13 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
         const asked = prompts.length;
-        yield* open(dana, "root0001");
+        yield* open("root0001");
         expect(prompts).toHaveLength(asked);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
         answer = "User: Keep it to the one fix.";
         yield* say("reply003", "I'll add a cache layer and a retry queue.", "root0001", false, 7);
-        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(yield* open("root0001")).toBe(true);
         expect(prompts.at(-1)).toEqual([
           system,
           {
