@@ -136,7 +136,11 @@ import {
   soonestResetBeside,
 } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
-import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
+import {
+  HARNESS_ADAPTERS,
+  type HarnessReading,
+  type NativeReader,
+} from "../coder-host/harness-adapter.js";
 import { estimatedTokens } from "../coder-host/prefix-tokens.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
@@ -242,6 +246,7 @@ interface Posting {
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
+  readonly idleNotice: HarnessReading["idleNotice"];
   readonly briefJsonBytes: number;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
@@ -885,6 +890,8 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     let afterLimit: AfterLimit | undefined;
     let opening: Readonly<Record<string, string>> | undefined;
     let heard = false;
+    let worked = false;
+    const idleNotices = new Set<string>();
 
     for (const { sequence, message } of events) {
       const held: NativeHeld = {
@@ -905,6 +912,10 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
       const moments = withCallAccounts(state, applying.read(message, held), accounts);
       heard ||= heardFromModel(moments);
+      const idleNotice = applying.idleNotice?.(message);
+
+      if (idleNotice === undefined) worked = true;
+      else idleNotices.add(idleNotice);
 
       if (afterLimit === undefined && endsOnLimit(state, moments)) {
         afterLimit = yield* roomAfterLimitOf(applying, limitResetOf(state, moments, now));
@@ -967,8 +978,18 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     const ends = runnerEndsOf(batch, held.sequence);
 
-    if (ends.length === 0 && turnProgressed(events.length, state)) {
+    const progressed = turnProgressed(worked, state);
+
+    if (ends.length === 0 && progressed) {
       yield* progressTurns(conversationId, launch, now, heard);
+    }
+
+    if (!progressed && state.turn !== undefined && idleNotices.size > 0) {
+      yield* Effect.logInfo(
+        `runner-events: notices that renew no lease: ${[...idleNotices].join(", ")}`,
+      ).pipe(
+        Effect.annotateLogs({ agentId: applying.agentId, conversationId, turnId: state.turn.id }),
+      );
     }
 
     const idle =
@@ -1285,7 +1306,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(target.userId, agent.value.id));
   const harness = harnessReadAs(Option.getOrUndefined(Option.map(routing, (row) => row.runtime)));
-  const reader = read ?? HARNESS_ADAPTERS[harness].reader;
+  const reading: HarnessReading = HARNESS_ADAPTERS[harness];
   const refusedFor = { agentId: agent.value.id, conversationId: target.conversationId };
 
   const body = yield* readBodyBytesEffect(MAX_BODY_BYTES).pipe(
@@ -1343,7 +1364,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     harness,
     reasoningEffort: agent.value.effort,
     writer,
-    read: reader,
+    read: read ?? reading.reader,
+    idleNotice: reading.idleNotice,
     briefJsonBytes: agent.value.briefJsonBytes,
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
