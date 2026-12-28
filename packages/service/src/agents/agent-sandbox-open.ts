@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
+import { agentSandboxSiteOf } from "@repo/database/models/agent-sandbox-placement";
 import {
   agentSandboxStillDeletePending,
   recordAgentSandboxDeleted,
@@ -33,7 +34,10 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
-import { deferSnapshotRelease } from "@repo/database/models/sandbox-release-tombstones";
+import {
+  deferSnapshotRelease,
+  recordSandboxLeftBehind,
+} from "@repo/database/models/sandbox-release-tombstones";
 import {
   type SessionClaimBusy,
   type SessionClaimLost,
@@ -77,6 +81,7 @@ import {
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { DUE_CHECK } from "../due-checks/due-check-bounds.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import {
   DRIVE_MOVE,
@@ -147,6 +152,8 @@ const SESSION_LOST = "the agent's session was taken over while it opened";
 const PUT_AWAY_OVERTAKEN = "an open took the agent's sandbox before its put-away";
 
 const SANDBOX_OWNER_UNRECORDED = "the agent's sandbox owner could not be recorded";
+
+const AGENT_DELETED = "the agent was deleted while its sandbox opened";
 
 const SAVED_SANDBOX_GONE =
   "it expired after a long idle. Send the agent a message to start a fresh one";
@@ -698,14 +705,42 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const createdRecorded = (agentId: string, sandboxName: string) =>
+const unheldDeleted = (api: SandboxService, sandboxName: string) =>
+  api.delete(sandboxName).pipe(
+    Effect.catch((failure) =>
+      Effect.andThen(
+        Effect.logWarning(
+          `a deleted agent's new sandbox was not deleted and waits on the sweep: ${failure.message}`,
+        ),
+        recordSandboxLeftBehind(homeOf(api), sandboxName),
+      ),
+    ),
+    Effect.catch(logStoreFailure),
+  );
+
+const createdRecorded = (api: SandboxService, agentId: string, sandboxName: string) =>
   Effect.gen(function* () {
-    yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
-      Effect.andThen(bookSandboxUsageCheck(sandboxName)),
+    const recordedAt = yield* DateTime.nowAsDate;
+
+    const agentDeleted = yield* Effect.gen(function* () {
+      const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, recordedAt);
+
+      if (!owned && Option.isNone(yield* agentSandboxSiteOf(agentId))) return true;
+      yield* bookSandboxUsageCheck(sandboxName);
+
+      return false;
+    }).pipe(
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: SANDBOX_OWNER_UNRECORDED }),
       ),
     );
+
+    if (agentDeleted) {
+      yield* unheldDeleted(api, sandboxName);
+
+      return yield* new SandboxUnavailable({ retryable: false, detail: AGENT_DELETED });
+    }
+
     yield* recordedSandboxOpen(agentId, sandboxName);
   });
 
@@ -1010,7 +1045,7 @@ const createdFrom = (
 
     const recorded = opened.created
       ? Effect.andThen(
-          createdRecorded(of.agentId, opened.instanceId),
+          createdRecorded(api, of.agentId, opened.instanceId),
           replaced === undefined
             ? Effect.void
             : opened.replacedGone
