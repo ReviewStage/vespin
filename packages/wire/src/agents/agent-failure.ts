@@ -30,6 +30,7 @@ export const AGENT_FAILURE = {
   NOT_REACHED_HERE: "not_reached_here",
   MODES_UNSUPPORTED: "modes_unsupported",
   MODE_REFUSED: "mode_refused",
+  HARNESS_MISSING: "harness_missing",
   DISK_FULL: "disk_full",
   OTHER: "other",
 } as const;
