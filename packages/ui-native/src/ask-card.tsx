@@ -103,6 +103,7 @@ function FieldRows({ children }: { readonly children: readonly ReactNode[] }) {
       spacing={SPACE.S5}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        replayPrivate(),
         padding({ bottom: -ROW_VERTICAL }),
       ]}
     >
