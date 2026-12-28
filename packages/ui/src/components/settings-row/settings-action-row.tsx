@@ -21,6 +21,8 @@ export function SettingsActionRow({
   description,
   value,
   tone = TEXT_TONE.DEFAULT,
+  busy = false,
+  busyLabel,
   disabled = false,
   external = false,
   onPress,
@@ -29,6 +31,8 @@ export function SettingsActionRow({
   description?: ReactNode;
   value?: ReactNode;
   tone?: TextTone | undefined;
+  busy?: boolean | undefined;
+  busyLabel?: string | undefined;
   disabled?: boolean | undefined;
   external?: boolean | undefined;
   onPress?: (() => void) | undefined;
@@ -40,7 +44,7 @@ export function SettingsActionRow({
         <Text
           as={TEXT_ELEMENT.SPAN}
           variant={TEXT_VARIANT.INHERIT}
-          tone={disabled ? TEXT_TONE.MUTED : tone}
+          tone={busy || disabled ? TEXT_TONE.MUTED : tone}
         >
           {label}
         </Text>
@@ -48,11 +52,16 @@ export function SettingsActionRow({
       description={description}
       press={(ids) => (
         <CardPress
-          labelledBy={ids.labelId}
+          label={busy ? busyLabel : undefined}
+          labelledBy={busy && busyLabel !== undefined ? undefined : ids.labelId}
+          aria-busy={busy || undefined}
+          aria-disabled={busy || undefined}
           aria-describedby={ids["aria-describedby"]}
           corner={CARD_PRESS_CORNER.WITHIN}
           disabled={disabled}
-          onPress={() => onPress?.()}
+          onPress={() => {
+            if (!busy) onPress?.();
+          }}
         >
           {null}
         </CardPress>

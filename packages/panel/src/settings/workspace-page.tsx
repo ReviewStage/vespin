@@ -526,7 +526,8 @@ function OwnerLeave({
           {heir === undefined ? null : (
             <SettingsActionRow
               label={TRANSFER_WORDS.VERB}
-              disabled={transfer.busy}
+              busy={transfer.busy}
+              busyLabel={TRANSFER_WORDS.RUNNING}
               onPress={() => transfer.ask()}
             />
           )}

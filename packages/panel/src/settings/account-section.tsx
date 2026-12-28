@@ -141,7 +141,9 @@ export function AccountSection({
             <SettingsActionRow
               label={VERB.SIGN_OUT}
               tone={TEXT_TONE.DANGER}
-              disabled={signOut.running || deletion.busy}
+              busy={signOut.running}
+              busyLabel="Signing out"
+              disabled={deletion.busy}
               onPress={signOutNow}
             />
           </div>

@@ -32,7 +32,9 @@ export function LeaveActRow({
         label={label}
         description={description}
         tone={TEXT_TONE.DANGER}
-        disabled={busy || disabled}
+        busy={busy}
+        busyLabel={busyLabel}
+        disabled={disabled}
         onPress={onPress}
       />
     );
