@@ -5493,70 +5493,210 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         expect((yield* standing).statuses).toEqual([SANDBOX_STATUS.RUNNING]);
       }),
   );
 
+  const frozenIdle = Effect.gen(function* () {
+    const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+
+    const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+      ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
+      sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+    });
+
+    const { userId, agent } = yield* openAgent;
+    yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
+
+    const sessionsOver = (slowed: (api: SandboxService) => SandboxService) =>
+      sessionsFor(userId, { next: 0 }).pipe(
+        Effect.provide(
+          services(
+            placed,
+            Layer.merge(sandboxes, registrySlowed(slowed).pipe(Layer.provide(sandboxes))),
+          ),
+        ),
+      );
+
+    const sessions = yield* sessionsOver((api) => api);
+
+    const opened = yield* deliveredOpen(
+      sessions,
+      yield* writtenLine(agent, "Fix the invitations."),
+    );
+
+    assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+    const { sessionId } = opened;
+    yield* runnerTook(agent.id);
+    yield* openTurnsEnded(agent);
+
+    yield* runnerIdled({
+      target: { userId, conversationId: agent.conversationId },
+      sessionId,
+      sequence: 1,
+    }).pipe(Effect.provide(services(placed, sandboxes)));
+
+    const [frozen] = placed.commands;
+    assert.ok(frozen !== undefined);
+    assert.deepEqual(
+      placed.sandboxes.map((each) => each.status),
+      [SANDBOX_STATUS.STOPPED],
+    );
+
+    return { placed, userId, agent, sessionId, sessionsOver, frozen };
+  });
+
   it.effect(
-    "a message to a frozen runner whose sandbox does not wake in time is queued before the hand-over's deadline, and its delivery leaves one runner, which takes it",
+    "messages to a frozen runner are accepted while its sandbox is still waking, and the runner reads them in order once their files are written",
     () =>
       Effect.gen(function* () {
-        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+        const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+        const waking = yield* Deferred.make<void>();
+        const wake = yield* Deferred.make<void>();
+        const readBeforeFiles: (readonly string[])[] = [];
+        const writtenPaths: string[] = [];
+        const database = yield* Effect.context<DatabaseServices>();
+        const texts = Effect.map(sandboxLaunch(userId, frozen), (launched) => launched.texts);
 
-        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
-          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
-          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        const sessions = yield* sessionsOver((api) => ({
+          ...api,
+          resume: (name) =>
+            Deferred.succeed(waking, undefined).pipe(
+              Effect.andThen(Deferred.await(wake)),
+              Effect.andThen(api.resume(name)),
+            ),
+          writeFiles: (place, files) =>
+            texts.pipe(
+              Effect.provide(database),
+              Effect.orDie,
+              Effect.tap((read) =>
+                Effect.sync(() => {
+                  readBeforeFiles.push(read);
+                  writtenPaths.push(...files.map((file) => file.path));
+                }),
+              ),
+              Effect.andThen(api.writeFiles(place, files)),
+            ),
+        }));
+
+        const first = yield* sessions.send(sessionId, {
+          ...(yield* writtenLine(agent, "Read the report.")),
+          message: [
+            { type: "text", text: "Read the report." },
+            {
+              type: "file",
+              mediaType: "application/pdf",
+              filename: "report.pdf",
+              data: Buffer.from("%PDF-1.7").toString("base64"),
+            },
+          ],
         });
 
-        const { userId, agent } = yield* openAgent;
-        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
-
-        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(services(placed, sandboxes)),
+        const second = yield* sessions.send(
+          sessionId,
+          yield* writtenLine(agent, "Now the emails."),
         );
 
-        const opened = yield* deliveredOpen(
-          sessions,
-          yield* writtenLine(agent, "Fix the invitations."),
+        const wokenBySends = yield* Deferred.isDone(waking);
+
+        const delivering = yield* Effect.forkChild(
+          sessions.deliverTurn(sessionId, agent.conversationId),
         );
 
-        expect.assert(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* runnerTook(agent.id);
-        yield* openTurnsEnded(agent);
-
-        yield* runnerIdled({
-          target: { userId, conversationId: agent.conversationId },
-          sessionId: opened.sessionId,
-          sequence: 1,
-        }).pipe(Effect.provide(services(placed, sandboxes)));
-
-        const waking = yield* Deferred.make<void>();
-
-        const hung = registrySlowed((sandbox) => ({
-          ...sandbox,
-          resume: () => Effect.andThen(Deferred.succeed(waking, undefined), Effect.never),
-        })).pipe(Layer.provide(sandboxes));
-
-        const slowed = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(services(placed, Layer.merge(sandboxes, hung))),
-        );
-
-        const line = yield* writtenLine(agent, "Now the emails.");
-        const sending = yield* Effect.forkChild(slowed.send(opened.sessionId, line));
         yield* Deferred.await(waking);
-        yield* TestClock.adjust(Duration.seconds(20));
-        const sent = sending.pollUnsafe();
+        const third = yield* sessions.send(sessionId, yield* writtenLine(agent, "Then the tests."));
+        const beforeWake = yield* texts;
+        yield* Deferred.succeed(wake, undefined);
+        const handover = yield* Fiber.join(delivering);
 
-        expect.assert(sent !== undefined && Exit.isSuccess(sent));
-        expect(sent.value.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.deepEqual(
+          [first, second, third].map((sent) => sent.outcome),
+          Array.from({ length: 3 }, () => SESSION_SEND_OUTCOME.ACCEPTED),
+        );
+        assert.equal(wokenBySends, false);
+        assert.deepEqual(beforeWake, []);
+        assert.ok(writtenPaths.some((path) => path.endsWith("report.pdf")));
+        assert.deepEqual(
+          readBeforeFiles.filter((read) => read.length > 0),
+          [],
+        );
+        assert.equal(handover, TURN_HANDOVER.AWAITED);
+        const read = (yield* texts).join("\n");
 
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const [taking, ...others] = placed.commands.filter((command) => command.exitCode === null);
-        expect.assert(taking !== undefined);
+        const places = ["Read the report.", "Now the emails.", "Then the tests."].map((words) =>
+          read.indexOf(words),
+        );
+
+        assert.ok(places.every((place) => place >= 0));
+        assert.deepEqual(
+          places,
+          places.toSorted((one, other) => one - other),
+        );
+        assert.deepEqual(
+          placed.commands.map((command) => command.exitCode),
+          [null],
+        );
+      }),
+  );
+
+  const WAKE = { FAILS: "fails to wake", HANGS: "does not wake in time", GONE: "is gone" } as const;
+
+  it.effect.each(Object.values(WAKE))(
+    "a message to a frozen runner whose sandbox %s is delivered to one new runner",
+    (outcome) =>
+      Effect.gen(function* () {
+        const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+        const waking = yield* Deferred.make<void>();
+        let wakes = 0;
+
+        const sessions = yield* sessionsOver((api) => ({
+          ...api,
+          resume: (name) =>
+            Effect.suspend(() => {
+              wakes += 1;
+
+              if (wakes > 1 || outcome === WAKE.GONE) return api.resume(name);
+
+              return Effect.andThen(
+                Deferred.succeed(waking, undefined),
+                outcome === WAKE.HANGS
+                  ? Effect.never
+                  : Effect.fail(new SandboxUnavailable({ retryable: true, detail: "no answer" })),
+              );
+            }),
+        }));
+
+        const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+
+        if (outcome === WAKE.GONE) {
+          for (const { name } of placed.sandboxes) yield* placed.memory.service.delete(name);
+        }
+
+        const delivering = yield* Effect.forkChild(
+          sessions.deliverTurn(sessionId, agent.conversationId),
+        );
+
+        if (outcome === WAKE.HANGS) {
+          yield* Deferred.await(waking);
+          yield* TestClock.adjust(CODER.WAKE_REACH);
+        }
+
+        const handover = yield* Fiber.join(delivering);
+        const goneSession = outcome === WAKE.GONE ? frozen.sandboxSessionId : undefined;
+
+        const [taking, ...others] = placed.commands.filter(
+          (command) => command.exitCode === null && command.sandboxSessionId !== goneSession,
+        );
+
+        assert.ok(taking !== undefined);
         const launched = yield* sandboxLaunch(userId, taking);
 
-        expect(others).toEqual([]);
-        expect(launched.texts).toContainEqual(expect.stringContaining("Now the emails."));
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.notEqual(handover, TURN_HANDOVER.FAILED);
+        assert.deepEqual(others, []);
+        assert.notEqual(taking, frozen);
+        assert.equal(launched.texts.filter((text) => text.includes("Now the emails.")).length, 1);
       }),
   );
 

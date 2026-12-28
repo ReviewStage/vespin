@@ -167,6 +167,22 @@ function launchOnAgentMode(launch: number) {
   );
 }
 
+function runnerNotYetRunning(launch: number) {
+  return exists(
+    queryBuilder
+      .select({ id: agentRunnerRecord.agentId })
+      .from(agentRunnerRecord)
+      .where(
+        and(
+          eq(agentRunnerRecord.userId, runnerLine.userId),
+          eq(agentRunnerRecord.agentId, runnerLine.agentId),
+          eq(agentRunnerRecord.firstSequence, launch),
+          isNull(agentRunnerRecord.sandboxSessionId),
+        ),
+      ),
+  );
+}
+
 function reachesInStandingMode(launch: number) {
   return or(awaitsTurnIn(startedTurn()), launchOnAgentMode(launch));
 }
@@ -202,6 +218,7 @@ const findLinesPast = SqlSchema.findAll({
             eq(runnerLine.userId, userId),
             eq(runnerLine.agentId, agentId),
             runnerTokenHash === undefined ? undefined : bearerStands(runnerTokenHash),
+            not(runnerNotYetRunning(launch)),
             gt(runnerLine.seq, after),
             or(isNull(runnerLine.lineId), isNull(runnerLine.acceptedAt)),
             or(isNull(runnerLine.lineId), reachesInStandingMode(launch)),
