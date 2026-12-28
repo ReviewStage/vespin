@@ -2979,6 +2979,8 @@ test("a thread's card read alone says its Manager is starting in place of the wo
   const starting: AgentSummary = {
     ...FAILED_BOOT,
     status: AGENT_STATUS.STARTING,
+    machine: AGENT_MACHINE.DEVICE,
+    mac: { name: "Studio" },
     turnId: "turn-starting",
     turn: { id: "turn-starting", queuedAt: 1_000, status: TURN_STATUS.QUEUED },
   };
@@ -3018,8 +3020,8 @@ test("a thread's card read alone says its Manager is starting in place of the wo
   await settle();
 
   expect(container.querySelector("[data-manager-working]")).toBeNull();
-  expect(container.textContent).toContain(
-    bootStartingWords(AGENT_MACHINE.VERCEL, undefined, undefined),
+  expect(container.querySelector("[data-working] .ph-mask")?.textContent).toBe(
+    bootStartingWords(AGENT_MACHINE.DEVICE, "Studio", undefined),
   );
 });
 
