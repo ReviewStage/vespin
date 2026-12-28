@@ -19,7 +19,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
@@ -51,6 +51,7 @@ export {
   selectMirrors,
   selectNetwork,
   selectNotifications,
+  selectPendingTasks,
   selectPermissionCoach,
   selectPoolThread,
   selectPortForwarding,
@@ -62,10 +63,14 @@ export {
   selectSupportAccessInputs,
   selectSyncApplied,
   selectTasks,
+  selectTasksStanding,
+  selectUnseenAgents,
+  selectUnseenAmong,
   selectVoiceCall,
   selectWorkspaceOrder,
   selectWorkspaces,
   supportAccessStanding,
+  type TasksStanding,
 } from "@repo/host/app-state-reads";
 
 class AppStateUnread extends Data.TaggedError("AppStateUnread")<{
@@ -403,6 +408,26 @@ function slicesIn(client: QueryClient): AppStateSlices {
   slicesOf.set(client, made);
 
   return made;
+}
+
+export function useAppStateMoved<Slice>(
+  select: (state: AppStateSnapshot) => Slice,
+  moved: (now: Slice | undefined, was: Slice | undefined) => void,
+): void {
+  const slice = slicesIn(useQueryClient())(select);
+  const latest = useRef(moved);
+  useEffect(() => {
+    latest.current = moved;
+  });
+  useEffect(() => {
+    let was = slice.now();
+
+    return slice.subscribe(() => {
+      const before = was;
+      was = slice.now();
+      latest.current(was, before);
+    });
+  }, [slice]);
 }
 
 export function useAppStateSlice<Slice>(

@@ -15,27 +15,91 @@ export type AppStateSlices = <Slice>(
   select: (state: AppStateSnapshot) => Slice,
 ) => AppStateSlice<Slice>;
 
+type AppStateEntry = keyof AppStateSnapshot;
+
 interface SliceRead<Slice> {
   readonly state: AppStateSnapshot | undefined;
   readonly slice: Slice | undefined;
+  readonly entries: ReadonlySet<AppStateEntry>;
+}
+
+const NO_ENTRIES: ReadonlySet<AppStateEntry> = new Set();
+
+const NOTHING_READ = { state: undefined, slice: undefined, entries: NO_ENTRIES } as const;
+
+function notingEntries(state: AppStateSnapshot, entries: Set<AppStateEntry>): AppStateSnapshot {
+  // SAFETY: a select names the document's entries by their own keys.
+  const entryOf = (key: string | symbol) => key as AppStateEntry;
+  const note = (key: string | symbol) => entries.add(entryOf(key));
+
+  return new Proxy(state, {
+    get: (held, key) => {
+      note(key);
+
+      return held[entryOf(key)];
+    },
+    has: (held, key) => {
+      note(key);
+
+      return Reflect.has(held, key);
+    },
+    getOwnPropertyDescriptor: (held, key) => {
+      note(key);
+
+      return Reflect.getOwnPropertyDescriptor(held, key);
+    },
+    ownKeys: (held) => {
+      note("version");
+
+      return Reflect.ownKeys(held);
+    },
+  });
+}
+
+function entriesStand(
+  held: AppStateSnapshot,
+  next: AppStateSnapshot,
+  entries: ReadonlySet<AppStateEntry>,
+): boolean {
+  const readsStageOutsideDocument = next.run.fixtureMode;
+
+  if (readsStageOutsideDocument) return false;
+
+  for (const entry of entries) if (held[entry] !== next[entry]) return false;
+
+  return true;
 }
 
 function appStateSlice<Slice>(
   source: AppStateSource,
   select: (state: AppStateSnapshot) => Slice,
 ): AppStateSlice<Slice> {
-  let read: SliceRead<Slice> = { state: undefined, slice: undefined };
+  let read: SliceRead<Slice> = NOTHING_READ;
   let moved = false;
 
   const sliced = (state: AppStateSnapshot | undefined): Slice | undefined => {
-    if (state !== read.state) {
-      const slice = state === undefined ? undefined : shareAppState(read.slice, select(state));
+    if (state === read.state) return read.slice;
 
-      if (slice !== read.slice) moved = true;
-      read = { state, slice };
+    if (state === undefined) {
+      if (read.slice !== undefined) moved = true;
+      read = NOTHING_READ;
+
+      return undefined;
     }
 
-    return read.slice;
+    if (read.state !== undefined && entriesStand(read.state, state, read.entries)) {
+      read = { ...read, state };
+
+      return read.slice;
+    }
+
+    const entries = new Set<AppStateEntry>();
+    const slice = shareAppState(read.slice, select(notingEntries(state, entries)));
+
+    if (slice !== read.slice) moved = true;
+    read = { state, slice, entries };
+
+    return slice;
   };
 
   const now = () => sliced(source.now());
@@ -72,7 +136,7 @@ function appStateSlice<Slice>(
         if (readers.size > 0) return;
         stop?.();
         stop = undefined;
-        read = { state: undefined, slice: undefined };
+        read = NOTHING_READ;
       };
     },
   };

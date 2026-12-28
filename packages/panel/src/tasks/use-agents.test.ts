@@ -14,7 +14,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { useDraftsOwner } from "../composer-drafts.js";
+import { useDraftsOwner, useNewAgentDraftWords } from "../composer-drafts.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -124,6 +124,7 @@ function mount(initial: Standing, keyPrefix = "key") {
   let keys = 0;
   let control: AgentsControl | undefined;
   let modelsRead: ModelsRead | undefined;
+  let words: ReturnType<typeof useNewAgentDraftWords>;
   let restand: ((next: Standing) => void) | undefined;
 
   const scripted = <Payload>(kind: AnyKind, payload: Payload): Promise<WireBoundaryInput> => {
@@ -177,6 +178,7 @@ function mount(initial: Standing, keyPrefix = "key") {
 
     control = useTaskAgents(agents.control);
     modelsRead = agents.modelsRead;
+    words = useNewAgentDraftWords(control.draft?.id ?? "");
 
     return null;
   }
@@ -189,6 +191,7 @@ function mount(initial: Standing, keyPrefix = "key") {
   return {
     asked,
     started,
+    words: () => words,
     answer: (kind: AnyKind, ...queued: Queued[]) => {
       answers.set(kind, [...(answers.get(kind) ?? []), ...queued]);
     },
@@ -274,11 +277,11 @@ test("a draft asks nothing of the service, one per plan, until its first message
   await tab.stand({ taskId: TASK });
   assert.deepEqual(tab.control().draft, {
     id: draft,
-    prompt,
-    attachments: [],
+    holdsWords: true,
     choice,
     disabledServers,
   });
+  assert.equal(tab.words()?.text, prompt);
 
   let failed: Failure | undefined;
   await act(async () => {
@@ -294,7 +297,7 @@ test("a draft asks nothing of the service, one per plan, until its first message
   act(() =>
     tab.control().onDraftHeld((now) => ({ ...now, attachments: [...now.attachments, notes] })),
   );
-  assert.deepEqual(tab.control().draft?.attachments, [notes]);
+  assert.deepEqual(tab.words()?.attachments, [notes]);
   await act(async () => {
     failed = await tab.control().startPrompt({
       draftId: draft,
@@ -498,5 +501,5 @@ test("a draft closed on a task is still undone there after a press on another ta
   });
   await settle();
 
-  assert.equal(tab.control().draft?.prompt, prompt);
+  assert.equal(tab.words()?.text, prompt);
 });

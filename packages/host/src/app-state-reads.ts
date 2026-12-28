@@ -31,7 +31,7 @@ import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
+import type { TaskListParts, TasksView } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
 import { type HostCapability, PULL_REQUEST_OPEN } from "@repo/settings";
@@ -201,6 +201,42 @@ export function sameAccount(
 export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
 export const selectTasks = (state: AppStateSnapshot) => state.tasks;
+
+export type TasksStanding = Omit<
+  TasksView,
+  | "coldReads"
+  | "github"
+  | "live"
+  | "pendingTasks"
+  | "repositoryPins"
+  | "taskSections"
+  | "workspacesStatus"
+>;
+
+export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
+  const {
+    coldReads: _cold,
+    github: _github,
+    live: _live,
+    pendingTasks: _pending,
+    repositoryPins: _repositories,
+    taskSections: _sections,
+    workspacesStatus: _workspaces,
+    ...standing
+  } = state.tasks;
+
+  return standing;
+};
+
+export const selectPendingTasks = (state: AppStateSnapshot) => state.tasks.pendingTasks;
+
+export const selectUnseenAgents = (state: AppStateSnapshot) => state.agents.unseen;
+
+export function selectUnseenAmong(
+  agentIds: ReadonlySet<string>,
+): (state: AppStateSnapshot) => readonly string[] {
+  return (state) => state.agents.unseen.filter((agentId) => agentIds.has(agentId));
+}
 
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
