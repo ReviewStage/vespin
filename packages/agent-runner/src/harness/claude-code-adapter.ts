@@ -715,16 +715,14 @@ const watchBackground = Effect.fn("agent-runner/watchBackground")(function* (
   held: InFlight,
 ) {
   for (;;) {
-    const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(launch.readAt));
-
-    if (quiet < RUNNER_BACKGROUND_WAIT.QUIET_MS) {
-      yield* Effect.sleep(Duration.millis(RUNNER_BACKGROUND_WAIT.QUIET_MS - quiet));
-      continue;
-    }
-
-    return yield* launch.admission.withPermit(
+    const left = yield* launch.admission.withPermit(
       Effect.gen(function* () {
-        if ((yield* Ref.get(launch.waits)) !== wait || (yield* Ref.get(launch.turnRunning))) return;
+        if ((yield* Ref.get(launch.waits)) !== wait || (yield* Ref.get(launch.turnRunning)))
+          return 0;
+
+        const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(launch.readAt));
+
+        if (quiet < RUNNER_BACKGROUND_WAIT.QUIET_MS) return RUNNER_BACKGROUND_WAIT.QUIET_MS - quiet;
 
         const kinds = [
           ...held.background_tasks.map((task) => task.type),
@@ -735,8 +733,13 @@ const watchBackground = Effect.fn("agent-runner/watchBackground")(function* (
           `agent-runner: ended a turn whose background work went quiet: ${kinds.join(", ")}`,
         );
         yield* Deferred.succeed(launch.ended, ended(RUNNER_END.TURN_ENDED));
+
+        return 0;
       }),
     );
+
+    if (left === 0) return;
+    yield* Effect.sleep(Duration.millis(left));
   }
 });
 
