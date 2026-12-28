@@ -77,6 +77,7 @@ tags: [settings, account]
 - takeScreenshot: settings-provider-accounts-other-workspaces
 - tapOn:
     text: "Add"
+    below: "From other workspaces"
     index: 0
 - waitForAnimationToEnd
 - assertNotVisible: "In Acme"
