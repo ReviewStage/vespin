@@ -10,6 +10,7 @@ import { rowOf } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { brokenBy, LIVE_GONE } from "./live-follow.js";
 import {
   type DrawnManagerThread,
   MANAGER_THREAD,
@@ -112,7 +113,6 @@ function opened(file: string) {
     const messages = yield* Scope.provide(scope)(
       messagesPool({
         pool,
-        on: () => true,
         seal: () => Effect.never,
       }),
     );
@@ -120,7 +120,6 @@ function opened(file: string) {
     const threads = yield* Scope.provide(scope)(
       managerThreadsPool({
         pool,
-        on: () => true,
         lay: messages.lay,
         messagesStood: messages.stood,
         seal: (seal) =>
@@ -457,6 +456,44 @@ it.effect(
 );
 
 it.effect(
+  "a thread drawn below the page for its reminder stays drawn once the reminder is cleared, until it is deleted",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      const firstPage = Array.from({ length: MANAGER_THREADS_PAGE + 1 }, (_, at) =>
+        thread(`new-${at}`, 1000 - at),
+      );
+
+      const reminded = { ...thread("reminded", 7), remindAt: 1 };
+      const pageRoots = firstPage.map((row) => row.rootMessageId);
+
+      yield* held.answered({ threads: [...firstPage, reminded], next: "10" });
+      yield* held.drawnAs([...pageRoots, "reminded"]);
+
+      yield* held.answered({ threads: [thread("reminded", 7)], next: "11", past: "10" });
+
+      yield* held.drawnWhere((rows) => {
+        const cleared = rows.every((row) => row.remindAt === null);
+
+        if (cleared)
+          assert.deepEqual(
+            rows.map((row) => row.id),
+            [...pageRoots, "reminded"],
+          );
+
+        return cleared;
+      });
+
+      yield* held.answered({ threads: [], next: "12", past: "11", threadsGone: ["reminded"] });
+      yield* held.drawnAs(pageRoots);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
   "a store opened cold first paints only the newest threads a screen holds, with their replies, and then draws every thread whole",
   () =>
     Effect.gen(function* () {
@@ -544,7 +581,7 @@ it.effect(
       yield* Effect.yieldNow;
       yield* held.threads.forget;
 
-      assert.equal(yield* Fiber.join(older), OLDER_PAGE.FAILED);
+      assert.deepEqual(yield* Fiber.join(older), { unread: brokenBy(LIVE_GONE) });
 
       yield* held.close;
     }),
@@ -582,7 +619,7 @@ it.effect("an older page asked after the follow stopped for a gone account fails
     yield* held.gone;
     yield* TestClock.adjust(Duration.seconds(5));
 
-    assert.equal(yield* held.threads.older, OLDER_PAGE.FAILED);
+    assert.deepEqual(yield* held.threads.older, { unread: brokenBy(LIVE_GONE) });
 
     yield* held.close;
   }),

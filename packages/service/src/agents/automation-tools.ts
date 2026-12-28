@@ -108,8 +108,8 @@ const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
 
 export const AUTOMATION_TOOL_REFUSAL = {
   PRIVATE_PROPOSE:
-    "Not made: a private Manager and the agents on its tasks save an automation themselves; call " +
-    "again without propose.",
+    "Not made: a Manager with limited access and the agents on its tasks save an automation " +
+    "themselves; call again without propose.",
   UNREADABLE_CREATE:
     `Not made: give a name of at most ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters, a prompt ` +
     `of at most ${AUTOMATION_BOUNDS.MAX_PROMPT_CHARS}, and a trigger: a schedule as ` +

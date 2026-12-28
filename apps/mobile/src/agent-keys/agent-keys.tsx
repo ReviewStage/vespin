@@ -6,6 +6,10 @@ import {
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
+  connectableOf,
+  connectionCopy,
+  connectionOrigin,
+  copyRefusalWords,
   credentialMoved,
   credentialRenamed,
   credentialsOf,
@@ -36,8 +40,9 @@ import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-word
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { percentWords, planUsageMeters, usageHeardSince } from "@repo/features/plan-usage-model";
 import {
+  type AvailableConnection,
   apiKeyName,
-  type PROVIDER_KEY_KIND,
+  PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
@@ -47,6 +52,7 @@ import {
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
   stopsAtUsage,
+  takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
 import { resetCreditExpiryWords, resetCreditPressWords } from "@repo/features/usage-limit-words";
 import { loadingWords, MOVE_WORDS } from "@repo/features/words";
@@ -78,15 +84,15 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
@@ -123,6 +129,7 @@ function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
 export const PASTE_KIND = {
   TOKEN: "token",
   KEY: "key",
+  ENDPOINT: "endpoint",
 } as const;
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
@@ -168,15 +175,12 @@ interface AgentKeyRemoval {
 
 export function useAgentKeys(followed = true, workspace?: string | undefined): AgentKeysRead {
   const acts = useHostActs();
-  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
+  const accountId = signedInAccountId(useAppState(selectAccount));
   const chosen = useTasksWorkspace()?.id;
   const workspaceId = workspace ?? chosen;
   useLiveFollow(followed ? accountId : undefined, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
 
-  const held = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectProviderKeys(workspaceId), [workspaceId]),
-  }).data;
+  const held = useAppState(useMemo(() => selectProviderKeys(workspaceId), [workspaceId]));
 
   return {
     answer: held?.rows,
@@ -237,6 +241,66 @@ function useCredentialWrites(
       });
     },
   };
+}
+
+interface ConnectionCopies {
+  readonly copyingId: string | undefined;
+  readonly copy: (connection: AvailableConnection) => void;
+}
+
+function useConnectionCopies(): ConnectionCopies {
+  const acts = useHostActs();
+  const write = useWrite();
+  const workspaceId = useTasksWorkspace()?.id;
+  const [copyingId, setCopyingId] = useState<string | undefined>(undefined);
+
+  return {
+    copyingId,
+    copy: (connection) => {
+      if (workspaceId === undefined || copyingId !== undefined) return;
+      const copied = connectionCopy(connection, workspaceId);
+      setCopyingId(connection.id);
+      void write(() => acts[ACT_KIND.PROVIDER_KEYS_SAVE](copied), {
+        refused: (answer) => copyRefusalWords(copied, answer),
+        unanswered: CREDENTIAL_WORDS.COPY_FAILED,
+      }).finally(() => setCopyingId(undefined));
+    },
+  };
+}
+
+function OtherWorkspaceConnections({
+  provider,
+  answer,
+}: {
+  readonly provider: CredentialProvider;
+  readonly answer: AppProviderKeyList;
+}) {
+  const { copyingId, copy } = useConnectionCopies();
+  const connectable = connectableOf(answer, provider);
+
+  if (connectable.length === 0) return null;
+
+  return (
+    <ListSection title={CREDENTIAL_WORDS.FROM_OTHER_WORKSPACES}>
+      {connectable.map(({ connection, name, detail }) => (
+        <ConnectionRow
+          key={connection.id}
+          ground={ROW_GROUND.SYSTEM}
+          harness={provider}
+          name={name}
+          lines={[
+            ...(detail === undefined ? [] : [{ text: detail }]),
+            { text: `In ${connectionOrigin(connection)}` },
+          ]}
+          act={{
+            label: connection.id === copyingId ? CREDENTIAL_WORDS.ADDING : CREDENTIAL_WORDS.ADD,
+            disabled: copyingId !== undefined,
+            onPress: () => copy(connection),
+          }}
+        />
+      ))}
+    </ListSection>
+  );
 }
 
 function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
@@ -595,7 +659,17 @@ function ProviderSections({
           onPress={addKey}
           testId={`add-api-key-${provider}`}
         />
+        {takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY) ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT))}
+            testId={`add-custom-endpoint-${provider}`}
+          />
+        ) : null}
       </ListSection>
+      <OtherWorkspaceConnections provider={provider} answer={answer} />
     </>
   );
 }
@@ -702,7 +776,7 @@ function CredentialsPage({
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm spacing={FORM_SPACING.COMPACT}>
+        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) =>
               providers.map((provider) => (

@@ -11,6 +11,7 @@ import {
 import { cn } from "../../cn.js";
 import { joinRefs } from "../../join-refs.js";
 import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
+import { usePhoneSettingsRows } from "../settings-row/settings-rows-look.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -134,7 +135,8 @@ export function Select({
 
   const message = shows(error) ? error : shows(hint) ? hint : null;
   const inert = disabled || locked !== undefined;
-  const wide = options.some((o) => o.description);
+  const phone = usePhoneSettingsRows();
+  const narrowest = options.some((o) => o.description) ? 280 : phone ? 220 : 180;
   const enabled = (i: number) => options[i] !== undefined && !options[i].disabled;
 
   const first = () => options.findIndex((o) => !o.disabled);
@@ -194,7 +196,7 @@ export function Select({
       const above = r.top - gap - edge;
       const want = Math.min(list.current?.scrollHeight ?? 280, 288);
       const up = below < Math.min(want, 160) && above > below;
-      const width = Math.max(r.width, wide ? 280 : 180);
+      const width = Math.max(r.width, narrowest);
       const left = Math.min(Math.max(edge, r.left), window.innerWidth - width - edge);
       setPlace({
         top: up ? r.top - gap : r.bottom + gap,
@@ -220,7 +222,7 @@ export function Select({
 
       if (el && "hidePopover" in el && el.matches(":popover-open")) el.hidePopover();
     };
-  }, [open, wide]);
+  }, [open, narrowest]);
 
   useEffect(() => {
     if (!open) return;

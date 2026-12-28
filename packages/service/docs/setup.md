@@ -79,6 +79,25 @@ public integration:
 
 Set `SENTRY_APP_SLUG`, `SENTRY_APP_CLIENT_ID`, and `SENTRY_APP_CLIENT_SECRET`.
 
+## Discord server
+
+Managers can read one Discord server. The bot's token stays in a Vercel Connect
+connector attached to the project, and two variables name what it reads. With
+either unset, no workspace has the tools.
+
+- `DISCORD_CONNECTOR_UID`: the connector's UID
+- `DISCORD_GUILD_ID`: the server's id
+
+The bot needs View Channels and Read Message History, and the Message Content
+intent on, or Discord answers its messages with no text. The tools show
+only channels `@everyone` can view, and their threads.
+
+The PostHog flag `discord-server-tools` opens the tools to a workspace. Make it
+a plain feature flag, never an early access feature, which any member can turn
+on. Match it on the `workspace` group's key and never on a person or a
+property: a member's client can write properties, and a person's flag follows
+them into every workspace they join.
+
 ## Integration connectors
 
 Each integration is a Vercel Connect connector, named to the service by

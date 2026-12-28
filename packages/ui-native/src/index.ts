@@ -243,6 +243,8 @@ export {
 
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
+export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
@@ -411,7 +413,6 @@ export {
   type MarkdownFile,
   type MarkdownVideo,
   type MarkdownWordPicture,
-  Picture,
 } from "./markdown.js";
 
 export {
@@ -501,6 +502,8 @@ export { type PageFollowing, PageHeader, type StandingMenus } from "./page-heade
 
 export { PersonHead } from "./person-head.js";
 
+export { Picture } from "./picture.js";
+
 export { PictureSet, type SetPicture } from "./picture-set.js";
 
 export {
@@ -571,6 +574,8 @@ export {
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+
+export { type RawTextLook, RawTextSheet } from "./raw-text-sheet.js";
 
 export {
   type ReadingColumn,

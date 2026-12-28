@@ -8,10 +8,10 @@ import {
   useSideRail,
   WorkspaceSwitcher,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { menuAddress, useMenuPictures } from "./menu-photos.js";
 import { nativeAccount, nativeSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
@@ -77,7 +77,7 @@ export function useOpenSettings(): (route?: SettingsRoute) => void {
 
 export function useSettingsAccount(): BarAccount | undefined {
   const open = useOpenSettings();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN;
   const name = signedIn ? (account.name ?? account.email) : undefined;
   const picture = signedIn ? account.pictureUrl : undefined;

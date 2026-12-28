@@ -59,11 +59,11 @@ import {
   WORKING_STYLE_GLYPH,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { Fragment, useMemo, useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useSettingsRowsInput } from "../../../settings-rows-input.js";
 import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
@@ -152,10 +152,7 @@ export default function AgentsScreen() {
 
   const preferencesWorkspace = useTasksWorkspace()?.id;
 
-  const { data: current } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(preferencesWorkspace),
-  });
+  const current = useAppState(selectAgentDefault(preferencesWorkspace));
 
   const view = useSettingsRowsInput();
   const write = useLatestWrites<string, ModelChoice | undefined>(rejectionWords);

@@ -3,11 +3,11 @@ import type { DefaultMachine } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { BUZZ } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 const DEFAULT_MACHINE_REFUSED = "The default machine could not be changed.";
@@ -32,7 +32,7 @@ export function useAgentCommandsPlace(agentId: string): AgentCommandsPlace | und
     [agentId],
   );
 
-  const tools = useQuery({ ...appStateQuery, select }).data;
+  const tools = useAppState(select);
   const standing = tools?.runOnMac;
 
   if (standing === undefined) return undefined;

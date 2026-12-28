@@ -10,8 +10,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 
 const MESSAGE_SEARCH_PAUSE_MS = 250;
 
@@ -58,7 +58,7 @@ export function useMessageSearch(
   searched: boolean,
 ): MessageSearchFound {
   const acts = useHostActs();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   const asked = useMemo(

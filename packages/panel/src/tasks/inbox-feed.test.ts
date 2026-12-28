@@ -73,6 +73,7 @@ import {
 import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.js";
 import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -307,8 +308,11 @@ function handInbox(
         failedRuns: [],
       },
       ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+      ...stagedChatReads({
+        chats: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+        readerThreads: { [READER]: { rows: { threads } } },
+        items,
+      }),
     },
   );
 }
@@ -1547,7 +1551,7 @@ test("a Feed hidden behind Focus counts no loading picture as the Inbox's placeh
 
   const visit = await drawAppWindow();
   await layAppState(() => ({
-    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    ...stagedChatReads({ readerThreads: { [READER]: { rows: { threads: [] } } } }),
   }));
   await visit(`/${ACME.slug}/inbox`);
   await openFeed();
@@ -1747,11 +1751,16 @@ test("Edit on the reader's answer on a Manager's thread card opens the ask's pic
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
   await openFeed();
-  await layAppState(() => ({
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
-    },
-  }));
+  await layAppState((held) =>
+    stagedChatReads(
+      {
+        threads: {
+          [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
+        },
+      },
+      held,
+    ),
+  );
   await settleWindow();
 
   const said = [...cardTitled(root.text).querySelectorAll<HTMLElement>("p")].find(
@@ -2165,15 +2174,11 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
         failedRuns: [],
       },
       [LIVE_READ.INBOX_ITEMS]: itemsRead([pickedCard, fileCard]),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] }, kept: true } },
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER.id]: { rows: { messages: [attachmentOnly] }, kept: true },
-      },
-      [LIVE_READ.MANAGER_CHAT_THREAD]: {
-        [MANAGER.id]: {
-          [rootId]: { rows: { messages: [reply] }, kept: true },
-        },
-      },
+      ...stagedChatReads({
+        chats: { [MANAGER.id]: { rows: { messages: [attachmentOnly] }, kept: true } },
+        threads: { [MANAGER.id]: { [rootId]: { rows: { messages: [reply] }, kept: true } } },
+        readerThreads: { [READER]: { rows: { threads: [] }, kept: true } },
+      }),
     },
   );
 

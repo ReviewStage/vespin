@@ -31,14 +31,13 @@ import {
   IconPickerColors,
   IconPickerGroup,
   type IconPickerHeight,
-  IconPickerMenuPanel,
   PopoverIconButton,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
 import {
   IconPickerEmoji,
-  type IconPickerEmojiColors,
+  type IconPickerEmojiFlyouts,
   useEmojiGroups,
 } from "../icon-picker/icon-picker-emoji.js";
 import {
@@ -327,13 +326,13 @@ function EmojiFaces({
   face,
   tones,
   opened,
-  colors,
+  flyouts,
   onEmoji,
 }: {
   face: ManagerFaceValue | undefined;
   tones: EmojiToneOf;
   opened: Opened | undefined;
-  colors: IconPickerEmojiColors;
+  flyouts: IconPickerEmojiFlyouts;
   onEmoji: (emoji: string) => void;
 }): React.JSX.Element {
   const emoji = useEmojiGroups();
@@ -345,7 +344,7 @@ function EmojiFaces({
       query=""
       chosen={chosenEmoji(face)}
       onEmoji={onEmoji}
-      colors={colors}
+      flyouts={flyouts}
       opened={openedEmoji(opened)}
       variant={openedVariant(opened)}
       tones={tones}
@@ -357,7 +356,7 @@ function FoundFaces(
   props: GridProps & {
     query: string;
     tones: EmojiToneOf;
-    colors: IconPickerEmojiColors;
+    flyouts: IconPickerEmojiFlyouts;
     onEmoji: (emoji: string) => void;
   },
 ): React.JSX.Element {
@@ -378,7 +377,7 @@ function FoundFaces(
       query={props.query}
       chosen={chosenEmoji(props.face)}
       onEmoji={props.onEmoji}
-      colors={props.colors}
+      flyouts={props.flyouts}
       opened={openedEmoji(props.opened)}
       variant={openedVariant(props.opened)}
       tones={props.tones}
@@ -481,7 +480,7 @@ export function ManagerFacePicker({
     latest.current.toneMemory.keep({ emoji, tone: variant.tone });
   }, []);
 
-  const emojiColors = useMemo<IconPickerEmojiColors>(
+  const emojiFlyouts = useMemo<IconPickerEmojiFlyouts>(
     () => ({
       chosen: (emoji) => <ManagerFace face={emojiFace(face, emoji)} size={MANAGER_FACE_SIZE.ROW} />,
       colors: (emoji, worn) => faceColors({ ...emojiFace(face, worn ?? emoji), emoji }, pick),
@@ -546,7 +545,7 @@ export function ManagerFacePicker({
           {...props}
           query={query}
           tones={tones}
-          colors={emojiColors}
+          flyouts={emojiFlyouts}
           onEmoji={openEmoji}
         />
       ) : kind === FACE_KIND.CHARACTERS ? (
@@ -558,7 +557,7 @@ export function ManagerFacePicker({
           face={face}
           tones={tones}
           opened={opened}
-          colors={emojiColors}
+          flyouts={emojiFlyouts}
           onEmoji={openEmoji}
         />
       )}
@@ -621,23 +620,5 @@ export function ManagerFaceWell({
         }}
       />
     </PopoverIconButton>
-  );
-}
-
-export function ManagerFaceMenuPanel({
-  face,
-  recent,
-  toneMemory,
-  onChange,
-}: {
-  face: ManagerFaceValue | undefined;
-  recent: ManagerFaceRecent;
-  toneMemory: EmojiToneMemory;
-  onChange: (next: ManagerFaceValue) => void;
-}): React.JSX.Element {
-  return (
-    <IconPickerMenuPanel>
-      <ManagerFacePicker face={face} recent={recent} toneMemory={toneMemory} onChange={onChange} />
-    </IconPickerMenuPanel>
   );
 }

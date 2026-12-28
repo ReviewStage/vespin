@@ -1,39 +1,19 @@
 import ExpoModulesCore
 import UIKit
 
-struct CardRecord: Record {
-  @Field var source: String = ""
-  @Field var title: String = ""
-  @Field var detail: String = ""
-}
+struct DocumentValue: Convertible {
+  let lines: [DocumentLine]
+  let seen: Int
 
-struct DocumentRunRecord: Record {
-  @Field var text: String? = nil
-  @Field var marks: [String] = []
-  @Field var link: String? = nil
-  @Field var pill: PillRecord? = nil
-  @Field var card: CardRecord? = nil
-  @Field var media: MediaRunRecord? = nil
-  @Field var table: TableRecord? = nil
-}
-
-struct DocumentLineRecord: Record {
-  @Field var block: Int = 0
-  @Field var kind: String = DocumentKind.paragraph.rawValue
-  @Field var level: Int? = nil
-  @Field var start: Int? = nil
-  @Field var language: String? = nil
-  @Field var locked: String? = nil
-  @Field var checked: Bool? = nil
-  @Field var depth: Int? = nil
-  @Field var marker: String? = nil
-  @Field var from: Int? = nil
-  @Field var runs: [DocumentRunRecord] = []
-}
-
-struct DocumentValueRecord: Record {
-  @Field var lines: [DocumentLineRecord] = []
-  @Field var seen: Int = 0
+  static func convert(from value: Any?, appContext: AppContext) throws -> DocumentValue {
+    guard let value = value as? [String: Any], let lines = value["lines"] as? [[String: Any]] else {
+      throw Conversions.ConvertingException<DocumentValue>(value)
+    }
+    return DocumentValue(
+      lines: try lines.map { try DocumentLine($0, appContext: appContext) },
+      seen: value["seen"] as? Int ?? 0
+    )
+  }
 }
 
 struct FormatActRecord: Record {
@@ -137,17 +117,17 @@ final class LineFacts: NSObject {
   let depth: Int?
   let marker: String?
 
-  init(_ record: DocumentLineRecord) {
-    block = record.block
-    kind = record.kind
-    level = record.level
-    start = record.start
-    language = record.language
-    locked = record.locked
-    checked = record.checked
-    from = record.from
-    depth = record.depth
-    marker = record.marker
+  init(_ line: [String: Any]) {
+    block = line["block"] as? Int ?? 0
+    kind = line["kind"] as? String ?? DocumentKind.paragraph.rawValue
+    level = line["level"] as? Int
+    start = line["start"] as? Int
+    language = line["language"] as? String
+    locked = line["locked"] as? String
+    checked = line["checked"] as? Bool
+    from = line["from"] as? Int
+    depth = line["depth"] as? Int
+    marker = line["marker"] as? String
   }
 
   init(
@@ -218,6 +198,12 @@ struct Card: Equatable {
   let source: String
   let title: String
   let detail: String
+
+  init(_ card: [String: Any]) {
+    source = card["source"] as? String ?? ""
+    title = card["title"] as? String ?? ""
+    detail = card["detail"] as? String ?? ""
+  }
 }
 
 enum DocumentRun: Equatable {
@@ -227,17 +213,17 @@ enum DocumentRun: Equatable {
   case media(MediaRun)
   case table(TableModel)
 
-  init?(_ record: DocumentRunRecord) {
-    if let media = record.media {
+  init?(_ run: [String: Any], appContext: AppContext) throws {
+    if let text = run["text"] as? String {
+      self = .words(text, marks: run["marks"] as? [String] ?? [], link: run["link"] as? String)
+    } else if let media = run["media"] as? [String: Any] {
       self = .media(MediaRun(media))
-    } else if let table = record.table {
+    } else if let table = run["table"] as? [String: Any] {
       self = .table(TableModel(table))
-    } else if let pill = record.pill {
-      self = .pill(Pill(pill))
-    } else if let card = record.card {
-      self = .card(Card(source: card.source, title: card.title, detail: card.detail))
-    } else if let text = record.text {
-      self = .words(text, marks: record.marks, link: record.link)
+    } else if let pill = run["pill"] as? [String: Any] {
+      self = .pill(Pill(try PillRecord.convert(from: pill, appContext: appContext)))
+    } else if let card = run["card"] as? [String: Any] {
+      self = .card(Card(card))
     } else {
       return nil
     }
@@ -261,9 +247,9 @@ struct DocumentLine {
   let facts: LineFacts
   let runs: [DocumentRun]
 
-  init(_ record: DocumentLineRecord) {
-    facts = LineFacts(record)
-    runs = record.runs.compactMap(DocumentRun.init)
+  init(_ line: [String: Any], appContext: AppContext) throws {
+    facts = LineFacts(line)
+    runs = try (line["runs"] as? [[String: Any]] ?? []).compactMap { try DocumentRun($0, appContext: appContext) }
   }
 
   init(facts: LineFacts, runs: [DocumentRun]) {

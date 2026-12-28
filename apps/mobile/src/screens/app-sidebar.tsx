@@ -5,7 +5,8 @@ import {
   SWITCHER_LOOK,
   WorkspaceSwitcherItem,
 } from "@repo/ui-native";
-import { useFocusEffect, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSettingsAccount } from "../settings-button.js";

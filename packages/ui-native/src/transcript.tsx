@@ -2,6 +2,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
+import type { EmojiToneOf } from "@repo/features/emoji-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -76,6 +77,7 @@ import {
   useOfferAsk,
   useOfferLatest,
 } from "./dock-latest.js";
+import { useEmojiTones } from "./emoji-tones.js";
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -109,12 +111,12 @@ import {
   MARKDOWN_LOOK,
   Markdown,
   type MarkdownWordPicture,
-  Picture,
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
+import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
   AgentFace,
@@ -128,6 +130,7 @@ import {
 import { NativeButton } from "./native-button.js";
 import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeText as Text, useTextRamp } from "./native-text.js";
+import { Picture } from "./picture.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
@@ -190,7 +193,7 @@ import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model
 import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
-import { Video } from "./video.js";
+import { standsAlone, Video } from "./video.js";
 import { WaitingContent } from "./waiting-content.js";
 
 const SENT_BY_YOU = "You";
@@ -427,6 +430,7 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
   drawing: RowDrawing,
+  tones: EmojiToneOf,
 ): readonly LongPressGroup[] {
   const { reactions } = item;
   const react = drawing.onReact;
@@ -434,7 +438,7 @@ function reactionGroups(
 
   if (reactions === undefined || react === undefined || pick === undefined) return [];
 
-  return chatReactionGroups({ messageId: item.place.row, reactions }, react, pick);
+  return chatReactionGroups({ messageId: item.place.row, reactions }, react, tones, pick);
 }
 
 function ChatReactionChips({
@@ -521,12 +525,14 @@ function InboxReplyBody({
   reply,
   at,
   width,
+  more,
   groups,
   drawing,
 }: {
   readonly reply: MessageParts;
   readonly at: number | undefined;
   readonly width: number;
+  readonly more: readonly HeldAct[];
   readonly groups: readonly LongPressGroup[];
   readonly drawing: RowDrawing;
 }) {
@@ -537,7 +543,7 @@ function InboxReplyBody({
         words={reply.words}
         at={at}
         link={undefined}
-        more={[]}
+        more={more}
         groups={groups}
         width={width}
       >
@@ -554,6 +560,13 @@ function InboxReplyBody({
   );
 }
 
+function joinsStrip(shown: ShownMedia): boolean {
+  return (
+    shown.kind === SHOWN_MEDIA.PICTURE ||
+    (shown.kind === SHOWN_MEDIA.VIDEO && !standsAlone(shown.marks))
+  );
+}
+
 function ShownRun({
   media,
   drawing,
@@ -561,33 +574,43 @@ function ShownRun({
   readonly media: readonly ShownMedia[];
   readonly drawing: RowDrawing;
 }) {
-  if (
-    media.length > 1 &&
-    media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
-  ) {
-    return (
-      <PictureSet
-        pictures={media.map((shown, index) => ({
-          key: shown.id ?? String(index),
-          source: shownSource(drawing, shown),
-          alt: shown.label,
-          onRetry: shownRetry(drawing, shown),
-        }))}
-      />
-    );
-  }
+  return mediaRuns(media, joinsStrip).map((run, index) => {
+    const [first] = run;
 
-  return media.map((shown, index) => (
-    <View key={shown.id ?? index} style={styles.shown}>
-      <ShownMediaView
-        shown={shown}
-        source={shownSource(drawing, shown)}
-        onOpenElsewhere={drawing.onOpenElsewhere}
-        onRetry={shownRetry(drawing, shown)}
-      />
-      <MediaCaption caption={shown.caption} />
-    </View>
-  ));
+    if (first === undefined) return null;
+    const key = first.id ?? index;
+
+    if (run.length > 1) {
+      return (
+        <PictureSet
+          key={key}
+          pictures={run.map((shown, at) => ({
+            key: shown.id ?? String(at),
+            source: shownSource(drawing, shown),
+            alt: shown.label,
+            caption: shown.caption,
+            video:
+              shown.kind === SHOWN_MEDIA.VIDEO
+                ? { onOpenElsewhere: drawing.onOpenElsewhere }
+                : undefined,
+            onRetry: shownRetry(drawing, shown),
+          }))}
+        />
+      );
+    }
+
+    return (
+      <View key={key} style={styles.shown}>
+        <ShownMediaView
+          shown={first}
+          source={shownSource(drawing, first)}
+          onOpenElsewhere={drawing.onOpenElsewhere}
+          onRetry={shownRetry(drawing, first)}
+        />
+        <MediaCaption caption={first.caption} />
+      </View>
+    );
+  });
 }
 
 function slackMarkOf(slack: SlackMark | undefined, drawing: RowDrawing) {
@@ -626,12 +649,13 @@ function ChannelSaid({
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
   const wordsShown = !wordless && inboxReply === undefined;
+  const { tones } = useEmojiTones();
 
   const menu = chatMessageMenu({
     reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
     work: workDoor(item, drawing),
     acts: drawing.messageMore?.(item),
-    reactions: reactionGroups(item, drawing),
+    reactions: reactionGroups(item, drawing, tones),
     later: drawing.messageGroups?.(item),
   });
 
@@ -714,6 +738,7 @@ function ChannelSaid({
           reply={inboxReply}
           at={item.at}
           width={width}
+          more={drawing.messageMore?.(item) ?? []}
           groups={reacting}
           drawing={drawing}
         />

@@ -8,6 +8,7 @@ import {
   prefetchAgentPlaces,
   prefetchDescriptionComments,
   prefetchManagerSettings,
+  prefetchPanes,
   releasePullRequestTabPrefetch,
 } from "./desktop/pages-on-demand.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
@@ -61,6 +62,7 @@ export function usePrefetchBundles(): void {
         releasePullRequestTabPrefetch();
         prefetchEditorBundle();
         prefetchMarkdownHtmlParser();
+        void prefetchPanes().catch(() => undefined);
       });
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }

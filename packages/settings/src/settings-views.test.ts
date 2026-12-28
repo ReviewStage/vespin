@@ -5,6 +5,7 @@ import {
   foundDeviceSettingsGroups,
   PLANS_AND_KEYS_ROW,
   SETTINGS_VIEW,
+  settingsPlaceNamed,
   settingsSubNamed,
   settingsViewNamed,
 } from "./settings-views.js";
@@ -54,7 +55,7 @@ describe("foundDeviceSettingsGroups", () => {
           SETTINGS_VIEW.MEMORY,
         ],
       },
-      { heading: "Personal", rows: [SETTINGS_VIEW.ACCOUNT] },
+      { heading: "You", rows: [SETTINGS_VIEW.ACCOUNT] },
       { heading: "App", rows: [SETTINGS_VIEW.ABOUT, FEEDBACK_ROW, SETTINGS_VIEW.THIS_MAC] },
       { heading: undefined, rows: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);
@@ -83,6 +84,19 @@ describe("settingsSubNamed", () => {
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "github")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "acme/relay")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "github")).toBe("github");
+  });
+});
+
+describe("settingsPlaceNamed", () => {
+  it("opens Integrations for the Slack page Workspace used to hold", () => {
+    expect(settingsPlaceNamed("workspace", "slack")).toEqual({
+      page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+      sub: "slack",
+    });
+    expect(settingsPlaceNamed("workspace", "sentry")).toEqual({
+      page: SETTINGS_VIEW.WORKSPACE,
+      sub: "sentry",
+    });
   });
 });
 

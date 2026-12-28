@@ -51,6 +51,7 @@ export const accountPreference = pgTable("account_preference", {
   workspaceOrder: text("workspace_order"),
   inbox: boolean("inbox"),
   showTips: boolean("show_tips"),
+  developerMode: boolean("developer_mode"),
   lineNumbers: boolean("line_numbers"),
   wordWrap: boolean("word_wrap"),
   diffLayout: text("diff_layout"),

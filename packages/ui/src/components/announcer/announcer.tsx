@@ -1,5 +1,6 @@
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { useKeptShown } from "../kept-pane/kept-pane.js";
 import { VISUALLY_HIDDEN_ELEMENT, VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
@@ -103,7 +104,11 @@ function Region({ level, said }: { level: Announce; said: Said | undefined }) {
       role={REGION_ROLE[level]}
       aria-live={REGION_LIVE[level]}
     >
-      {said === undefined ? null : <span key={said.id}>{said.words}</span>}
+      {said === undefined ? null : (
+        <span key={said.id} className={REPLAY_PRIVATE}>
+          {said.words}
+        </span>
+      )}
     </VisuallyHidden>
   );
 }

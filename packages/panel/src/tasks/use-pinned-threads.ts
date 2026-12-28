@@ -1,39 +1,29 @@
-import type { FailureFacts } from "@repo/features/failure-facts";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { pinnedThreadsOf } from "@repo/host/thread-view";
 import { useMemo } from "react";
-import { managerChatPinsQuery, useLiveRead } from "../live-reads.js";
 import { usePoolRows, usePoolRowsRead } from "../pool-rows.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useAppStateSlice } from "../use-app-state.js";
-import { useMessagesFromDevice } from "./thread-rows.js";
 
 export interface PinnedThreads {
   readonly threads: readonly ManagerThreadView[] | undefined;
   readonly failed: boolean;
-  readonly failedWith: FailureFacts | undefined;
   readonly retry: () => void;
-  readonly fromDevice: boolean;
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
 }
 
 const NOT_LISTED: readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][] = [];
 
-function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
+export function usePinnedThreads(managerId: string): PinnedThreads {
   const { window, retry } = usePoolRowsRead(POOL_KIND.MESSAGE, POOL_INDEX.PINNED, managerId);
   const messages = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
   const readerId = useAppStateSlice(selectAccountId);
 
-  const listing = usePoolRows(
-    POOL_KIND.MANAGER_THREAD,
-    POOL_INDEX.WHOLE,
-    managerId === undefined ? undefined : readerId,
-  );
+  const listing = usePoolRows(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId);
 
   const listed = listing.status === WINDOW_READ.ROWS ? listing.rows : NOT_LISTED;
   const manager = useTaskListRow(useTaskListCollections().agents, managerId);
@@ -51,31 +41,8 @@ function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "from
   return {
     threads,
     failed: window.status === WINDOW_READ.FAILED,
-    failedWith: undefined,
     retry,
     heldSome: messages !== undefined,
     heldNewest: messages !== undefined,
   };
-}
-
-function useServicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
-  const { held: read, retry } = useLiveRead(managerChatPinsQuery(managerId));
-  const page = heldValue(read);
-
-  return {
-    threads: page?.threads,
-    failed: read.standing === HELD_STANDING.NEVER_FAILED,
-    failedWith: read.standing === HELD_STANDING.NEVER_FAILED ? read.cause : undefined,
-    retry,
-    heldSome: page !== undefined,
-    heldNewest: read.standing === HELD_STANDING.LIVE,
-  };
-}
-
-export function usePinnedThreads(managerId: string): PinnedThreads {
-  const fromDevice = useMessagesFromDevice();
-  const device = useDevicePins(fromDevice ? managerId : undefined);
-  const service = useServicePins(fromDevice ? undefined : managerId);
-
-  return { ...(fromDevice ? device : service), fromDevice };
 }

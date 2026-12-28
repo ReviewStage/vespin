@@ -16,12 +16,12 @@ import {
   TRY_AGAIN_WORDS,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWrite } from "../use-write.js";
 import { GITHUB_MARK } from "./github-connection.js";
@@ -50,10 +50,7 @@ export function GitHubTokenSection({
   const now = useMinute();
   useLiveFollow(accountId, () => acts[ACT_KIND.GITHUB_TOKEN_FOLLOW]());
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectGitHubToken(accountId), [accountId]),
-  });
+  const held = useAppState(useMemo(() => selectGitHubToken(accountId), [accountId]));
 
   const row = { name: GITHUB_TOKEN_WORDS.LABEL, mark: GITHUB_MARK } as const;
 

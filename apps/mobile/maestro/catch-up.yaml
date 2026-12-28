@@ -156,7 +156,7 @@ tags: [inbox]
 - tapOn:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - extendedWaitUntil:
     visible: "9 left"
     timeout: 10000
@@ -192,6 +192,27 @@ tags: [inbox]
     timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: catch-up-previous
+- tapOn:
+    text: "Send"
+    below:
+      id: "catch-up-composer-send"
+- extendedWaitUntil:
+    visible: "9 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*audit log line needs a schema change.*"
+- takeScreenshot: catch-up-sent-again
+- tapOn:
+    text: "Previous"
+    above:
+      id: "catch-up-deck"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*withdrawing one deletes it.*"
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible: "9 left"
@@ -227,7 +248,7 @@ tags: [inbox]
 - tapOn:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "9 left"
@@ -292,7 +313,7 @@ tags: [inbox]
 - assertVisible:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - assertVisible:
     id: "catch-up-composer-field"
 - takeScreenshot: catch-up-sent-from-composer
@@ -313,7 +334,7 @@ tags: [inbox]
 - tapOn:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - extendedWaitUntil:
     notVisible: ".*The digest sends from.*"
     timeout: 10000

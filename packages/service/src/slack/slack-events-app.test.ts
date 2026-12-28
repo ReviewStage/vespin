@@ -40,6 +40,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread, slackHeardMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import {
@@ -991,15 +992,104 @@ it.layer(SUITE)("our Slack route", (it) => {
       }),
   );
 
-  it.effect.each([
-    { whose: "a private Manager", opens: openPrivateManagerApp },
-    { whose: "a Chief of Staff", opens: openChiefOfStaffApp },
-  ])(
-    "$whose's own app hears its members' DMs, mentions, thread replies, reactions, edits, and presses, and answers nobody else's",
-    ({ opens }) =>
+  it.effect(
+    "a full Slack member with no account is heard by an Everyone Manager in a DM, a mention, and a thread reply, run as its owner, and is refused nothing",
+    () =>
       Effect.gen(function* () {
         const calls: SlackCall[] = [];
-        const shared = slackBotOver(fakeSlack(calls));
+        const fake = fakeSlack(calls);
+
+        const bot = Layer.succeed(
+          SlackBot,
+          slackBotOver((method, args) =>
+            method === "users.info" && args.user === "UHUNTER"
+              ? Effect.succeed({
+                  ok: true,
+                  user: { team_id: "T0001", profile: { display_name: "Hunter" } },
+                })
+              : fake(method, args),
+          ),
+        );
+
+        const { agentId, owner, conversationId } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+
+        const said = (event: WireRecord) =>
+          answerManager(
+            bot,
+            managerRequest(agentId, "events", {
+              type: "event_callback",
+              team_id: "T0001",
+              event_id: `Ev${randomUUID()}`,
+              authorizations: [{ user_id: "U0MANAGER" }],
+              event: { user: "UHUNTER", ...event },
+            }),
+          );
+
+        const thread = "1700000060.000200";
+        yield* said({
+          type: "message",
+          channel_type: "im",
+          text: "dinner dm",
+          ts: "1700000060.000100",
+          channel: "D0001",
+        });
+        yield* said({
+          type: "app_mention",
+          text: "<@U0MANAGER> dinner tag",
+          ts: thread,
+          channel: "C0001",
+        });
+        yield* said({
+          type: "message",
+          channel_type: "channel",
+          text: "dinner reply",
+          ts: "1700000060.000300",
+          thread_ts: thread,
+          channel: "C0001",
+        });
+
+        const words = (yield* conversationWords(conversationId)).join("\n");
+
+        for (const heard of ["dinner dm", "dinner tag", "dinner reply"]) {
+          expect(words).toContain(heard);
+        }
+
+        const lines = yield* (yield* Database)
+          .select({ sender: messages.sender, name: messages.senderName })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId));
+
+        expect(lines).toEqual(
+          Array.from({ length: 3 }, () => ({ sender: MESSAGE_SENDER.SLACK, name: "Hunter" })),
+        );
+        expect(calls.filter(({ method }) => method.startsWith("chat.post"))).toEqual([]);
+      }),
+  );
+
+  it.effect.each([
+    {
+      whose: "a private Manager",
+      opens: openPrivateManagerApp,
+      notShared: "Chief of Staff isn't shared with you. Ask Dean Owner to share it in Vespin.",
+    },
+    {
+      whose: "a Chief of Staff",
+      opens: openChiefOfStaffApp,
+      notShared: "Dean Owner's Chief of Staff isn't shared with you.",
+    },
+  ])(
+    "$whose's own app hears its members' DMs, mentions, thread replies, reactions, edits, and presses, and tells anyone else only in a DM why it hears nothing",
+    ({ opens, notShared }) =>
+      Effect.gen(function* () {
+        const calls: SlackCall[] = [];
+        const fake = fakeSlack(calls);
+
+        const shared = slackBotOver((method, args) =>
+          method === "users.info" && args.user === "UUNREAD"
+            ? Effect.succeed({ ok: false, error: "internal_error" })
+            : fake(method, args),
+        );
 
         const bot = Layer.succeed(SlackBot, shared);
 
@@ -1008,7 +1098,8 @@ it.layer(SUITE)("our Slack route", (it) => {
         const colleague = `user-${randomUUID()}`;
         yield* (yield* Database)
           .insert(user)
-          .values({ id: colleague, name: "Charles", email: `${colleague}@app.test` });
+          .values({ id: colleague, name: "Dean Other", email: `${colleague}@app.test` });
+        yield* (yield* Database).update(user).set({ name: "Dean Owner" }).where(eq(user.id, owner));
         yield* joinWorkspace(organizationId, colleague);
         yield* recordSlackMemberLookup(organizationId, colleague, "U0CHARLES");
 
@@ -1105,7 +1196,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const before = yield* conversationWords(conversationId);
         const saidBefore = calls.length;
 
-        for (const [at, stranger] of ["U0CHARLES", OUTSIDE_SLACK_USER.ID].entries()) {
+        for (const [at, stranger] of ["U0CHARLES", OUTSIDE_SLACK_USER.ID, "UUNREAD"].entries()) {
           yield* dm(stranger, "stranger dm", `170000004${at + 1}.000100`);
           yield* tag(stranger, "stranger tag", `170000004${at + 1}.000200`);
           yield* reply(stranger, "stranger reply", `170000004${at + 1}.000300`);
@@ -1120,8 +1211,24 @@ it.layer(SUITE)("our Slack route", (it) => {
         expect(
           calls
             .slice(saidBefore)
-            .filter(({ method }) => method.startsWith("chat.post") || method === "reactions.add"),
-        ).toEqual([]);
+            .flatMap(({ method, args }) =>
+              method.startsWith("chat.post") || method === "reactions.add"
+                ? [[method, args.channel, args.text]]
+                : [],
+            ),
+        ).toEqual([
+          ["chat.postMessage", "D0001", notShared],
+          [
+            "chat.postMessage",
+            "D0001",
+            "I couldn't find you in a Vespin workspace connected to this Slack. Connect your Slack account in Vespin's Settings › Integrations, then write to me again.",
+          ],
+          [
+            "chat.postMessage",
+            "D0001",
+            "I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.",
+          ],
+        ]);
 
         yield* dm(slackUserId, "member dm", "1700000045.000100");
         yield* reply(slackUserId, "member reply", "1700000045.000200");
@@ -2867,6 +2974,51 @@ it.layer(SUITE)("our Slack route", (it) => {
     });
   });
 
+  it.effect("a member's reaction on a coding agent's Slack message starts no turn", () => {
+    const threadTs = "1700000040.000100";
+    const fake = fakeSlack([]);
+
+    const slack: SlackWebApi = (method, args) =>
+      method === "conversations.replies"
+        ? Effect.succeed({
+            ok: true,
+            messages: [
+              { ts: threadTs, thread_ts: threadTs, user: "UBOT", bot_id: "B1", text: "Fixed it." },
+            ],
+          })
+        : fake(method, args);
+
+    const bot = Layer.succeed(SlackBot, slackBotOver(slack));
+
+    return Effect.gen(function* () {
+      const { agent, slackUserId } = yield* openThreadAgent(threadTs);
+      const before = yield* conversationWords(agent.conversationId);
+
+      for (const reaction of ["+1", "-1", "tada"]) {
+        const answered = yield* answer(
+          bot,
+          slackEvent({
+            type: "event_callback",
+            team_id: "T0001",
+            event_id: `Ev${randomUUID()}`,
+            authorizations: [{ user_id: "UBOT" }],
+            event: {
+              type: "reaction_added",
+              user: slackUserId,
+              reaction,
+              item_user: "UBOT",
+              item: { type: "message", channel: "C0001", ts: threadTs },
+            },
+          }),
+        );
+
+        expect(answered.status).toBe(HOSTED_HTTP_STATUS.OK);
+      }
+
+      expect(yield* conversationWords(agent.conversationId)).toEqual(before);
+    });
+  });
+
   it.effect(
     "syncs reactions both ways between Slack and a Manager's chat without echo loops, cross-workspace leaks, or waking the Manager",
     () => {
@@ -2972,8 +3124,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         ]);
 
         expect(afterAdded.get(rootChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
-          ["thumbsup", owner],
+          ["thumbsup::skin-tone-3", owner],
         ]);
+        expect(
+          yield* (yield* Database)
+            .select({ emoji: managerChatReaction.emoji })
+            .from(managerChatReaction)
+            .where(eq(managerChatReaction.messageId, rootChatId!)),
+        ).toEqual([{ emoji: "👍🏼" }]);
         expect(afterAdded.get(replyChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
           ["rocket", owner],
         ]);
@@ -2981,7 +3139,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* answerOwn(
           bot,
-          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1", rootTs)),
+          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1::skin-tone-3", rootTs)),
         );
 
         const afterRemoved = yield* readManagerChatReactions(owner, manager.id, [rootChatId!]);
@@ -3037,6 +3195,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           reactCall("react-tool-2"),
           unparsedWire({ message_id: replyChatId!, name: "tada", remove: true }),
         ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-3"),
+          unparsedWire({ message_id: replyChatId!, name: ":+1::skin-tone-4:" }),
+        ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-4"),
+          unparsedWire({ message_id: replyChatId!, name: "thumbsup::skin-tone-4", remove: true }),
+        ).pipe(Effect.provide(bot));
         yield* mirrorChatReactionToSlack(manager, rootChatId!, "heart", true).pipe(
           Effect.provide(bot),
         );
@@ -3055,6 +3221,8 @@ it.layer(SUITE)("our Slack route", (it) => {
         expect(reactionCalls).toEqual([
           ["reactions.add", "C0001", replyTs, "tada"],
           ["reactions.remove", "C0001", replyTs, "tada"],
+          ["reactions.add", "C0001", replyTs, "thumbsup::skin-tone-4"],
+          ["reactions.remove", "C0001", replyTs, "thumbsup::skin-tone-4"],
           ["reactions.add", "C0001", rootTs, "heart"],
           ["reactions.remove", "C0001", rootTs, "heart"],
         ]);

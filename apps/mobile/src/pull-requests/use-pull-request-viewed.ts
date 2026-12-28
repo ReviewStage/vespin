@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { pullRequestWriteWords } from "@repo/features/pull-request-model";
@@ -10,18 +9,18 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   hashKey,
   type Mutation,
   type MutationState,
   useMutation,
   useMutationState,
-  useQuery,
 } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { type PullRequestKey, partIn } from "./use-pull-request.js";
 
 const MUTATION_ROOT = "pull-request-viewed";
@@ -113,14 +112,10 @@ function useMarks(key: PullRequestKey): Marks {
     ),
   );
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
-  const read = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const read = useAppState(
+    useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED], {
           workspaceId,
@@ -129,7 +124,7 @@ function useMarks(key: PullRequestKey): Marks {
         }),
       [workspaceId, repository, number],
     ),
-  }).data;
+  );
 
   const rows = read?.rows;
 

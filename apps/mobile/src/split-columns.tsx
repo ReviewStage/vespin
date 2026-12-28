@@ -13,11 +13,11 @@ import {
 import {
   type NativeStackNavigationProp,
   Stack,
-  useFocusEffect,
   useNavigation,
   usePathname,
   useSegments,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   type ComponentProps,
   createContext,

@@ -35,7 +35,7 @@ import {
   setupActPrimary,
   setupManagerFace,
   setupManagerId,
-  setupManagerPrivate,
+  setupManagerLock,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
@@ -132,7 +132,7 @@ const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
   [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_VIEW.WORKSPACE],
   [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_VIEW.WORKSPACE],
-  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
 ]);
 
 interface SetupDestined {
@@ -424,6 +424,7 @@ function SetupCardDrawn({
   const onSettings = useGear({ key: card.key, destination });
   const install = card.act === SETUP_ACT.INSTALL ? asked : undefined;
   const installed = installedOf(card, asked, workspaceId);
+  const lock = setupManagerLock(card);
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
@@ -435,8 +436,8 @@ function SetupCardDrawn({
             <InstallTitle lead={install.lead} install={install} />
           ) : installed !== undefined ? (
             <InstallTitle lead={installed.install.installedLead} install={installed.install} />
-          ) : setupManagerPrivate(card) ? (
-            <PrivateName isPrivate>
+          ) : lock !== undefined ? (
+            <PrivateName lock={lock}>
               <ReplayPrivate>{card.title}</ReplayPrivate>
             </PrivateName>
           ) : card.account === undefined ? (

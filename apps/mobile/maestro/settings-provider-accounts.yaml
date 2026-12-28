@@ -87,9 +87,76 @@ tags: [settings, account]
 - tapOn: "Replace key"
 - waitForAnimationToEnd
 - assertVisible: "Anthropic API key"
+- assertVisible: "Custom base URL (optional)"
 - takeScreenshot: settings-provider-accounts-replace
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "dean@example.com"
+    centerElement: true
+- assertVisible: "From other workspaces"
+- assertVisible: "Research key"
+- takeScreenshot: settings-provider-accounts-other-workspaces
+- tapOn:
+    text: "Add"
+    below: "From other workspaces"
+    index: 0
+- waitForAnimationToEnd
+- assertNotVisible: "In Acme"
+- takeScreenshot: settings-provider-accounts-copied
+- scrollUntilVisible:
+    element:
+      id: "add-custom-endpoint-anthropic"
+    direction: UP
+- tapOn:
+    id: "add-custom-endpoint-anthropic"
+- waitForAnimationToEnd
+- assertVisible: "Custom endpoint"
+- takeScreenshot: settings-provider-accounts-endpoint
+- tapOn:
+    id: "agent-key-base-url"
+- inputText: "gateway"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "fixture-gateway-token"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Enter an http or https address."
+- takeScreenshot: settings-provider-accounts-endpoint-refused
+- tapOn:
+    id: "agent-key-base-url"
+- eraseText
+- inputText: "https://claude.example.com"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "claude.example.com"
+    direction: UP
+- takeScreenshot: settings-provider-accounts-endpoint-added
+- longPressOn: "claude.example.com"
+- waitForAnimationToEnd
+- tapOn: "Replace key"
+- waitForAnimationToEnd
+- assertVisible: "https://claude.example.com"
+- assertVisible: "Auth token"
+- takeScreenshot: settings-provider-accounts-endpoint-replace
+- tapOn:
+    id: "agent-key-base-url"
+    point: "90%, 50%"
+- eraseText: 60
+- assertVisible: "Paste the key"
+- takeScreenshot: settings-provider-accounts-endpoint-cleared
+- inputText: "https://gateway.example.com/v2"
+- assertVisible: "https://gateway.example.com/v2"
+- assertVisible: "Auth token"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "fixture-gateway-token"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "gateway.example.com"
+- assertNotVisible: "claude.example.com"
+- takeScreenshot: settings-provider-accounts-endpoint-replaced
 - scrollUntilVisible:
     element: "ChatGPT Pro"
     centerElement: true

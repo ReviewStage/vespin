@@ -53,14 +53,7 @@ function rowsQuery(
 }
 
 function useStanding(source: InboxRowsSource) {
-  const [moves, moved] = useReducer((count: number) => count + 1, 0);
-
-  useEffect(() => {
-    const stop = source.watch(moved);
-    moved();
-
-    return stop;
-  }, [source]);
+  const moves = useSyncExternalStore(source.watch, source.moves);
 
   const standing = useMemo(() => (moves >= 0 ? source.standing() : undefined), [source, moves]);
 

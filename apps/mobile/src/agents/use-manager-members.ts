@@ -15,8 +15,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldMembers } from "../member-pictures.js";
 import { useWrite } from "../use-write.js";
 import { useShownAgentRead } from "./use-agent.js";
@@ -45,7 +45,7 @@ export function useManagerMembers(agentId: string): ManagerMembers {
   const acts = useHostActs();
   const write = useWrite();
   const client = useQueryClient();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const shown = useShownAgentRead(agentId);
   const workspaceId = shown.agent?.workspaceId;
   const directory = useHeldMembers(workspaceId);

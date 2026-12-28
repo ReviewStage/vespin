@@ -75,12 +75,11 @@ import {
   selectRefusedMessageSends,
 } from "@repo/host/app-state-reads";
 import { BUZZ, buzz, type HeldValue, SHAKE_UNDO_ACTION, useHeldValue } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
@@ -285,7 +284,7 @@ export function useInboxDraftsSignOut(signedIn: boolean): void {
 }
 
 function useReader(): InboxReader | undefined {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
 
   return useMemo(
     () =>
@@ -333,7 +332,7 @@ type StartSending = Extract<InboxSending, { readonly kind: typeof INBOX_SENDING.
 const NO_STARTS: ReadonlyMap<string, readonly StartSending[]> = new Map();
 
 function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
-  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const data = useAppState(selectInboxStarts);
 
   return useMemo(() => {
     const starts = data?.starts ?? [];
@@ -360,7 +359,7 @@ function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
 const refusedStartsKept = new Set<string>();
 
 export function useRefusedStartsKept(): void {
-  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const data = useAppState(selectInboxStarts);
   const refused = data?.refused;
   const readerId = useReader()?.userId;
 
@@ -388,7 +387,7 @@ export function useRefusedStartsKept(): void {
 const refusedMessagesKept = new Set<string>();
 
 export function useRefusedMessagesKept(): void {
-  const { data: refused } = useQuery({ ...appStateQuery, select: selectRefusedMessageSends });
+  const refused = useAppState(selectRefusedMessageSends);
   const readerId = useReader()?.userId;
 
   useEffect(() => {
@@ -564,7 +563,6 @@ export function useThreadAnswer(
   onStarted?: (itemId: string) => void,
 ): ThreadAnswer {
   const acts = useHostActs();
-  const queryClient = useQueryClient();
   const write = useWrite();
   const settled = useSettleUndo();
   const { item } = listed;
@@ -672,7 +670,7 @@ export function useThreadAnswer(
       at,
     };
 
-    void sendInboxReply({ acts, write, readerId, queryClient }, line, {
+    void sendInboxReply({ acts, write, readerId }, line, {
       refused: (words, heard) => {
         replyLetGo(key);
         hold(item, (was) => {

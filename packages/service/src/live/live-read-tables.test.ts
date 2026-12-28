@@ -102,7 +102,8 @@ const UNWATCHED: readonly Unwatched[] = [
   {
     tables: ["agent"],
     reads: ["taskPages", "taskRecord"],
-    because: "an agent decides a page's reach only where the page is on no task",
+    because:
+      "an agent decides a page's reach only where the page is on no task, and the name on an edit waits for the task's next change",
   },
   {
     tables: ["agent", "inbox_message", "task", "user"],

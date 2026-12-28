@@ -1,5 +1,5 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
-import { type AccountProvider, signedInAccountId } from "@repo/credentials/snapshot";
+import type { AccountProvider } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
@@ -10,7 +10,8 @@ import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import type { SignInFailure } from "@repo/features/words";
 import { sentryReportingEnabled } from "@repo/host";
-import { selectAppSettingsView } from "@repo/host/app-state-reads";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
 import {
   addBreadcrumb,
@@ -38,7 +39,7 @@ import {
   withScope,
   withTouchEventBoundary,
 } from "@sentry/react-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { type Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
@@ -46,12 +47,12 @@ import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { type HomeTurn, type HomeTurnLook, homeTurnEnd } from "./home-turn-model.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import {
   LAUNCH_SENTRY_TEST,
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
 
@@ -254,11 +255,10 @@ function shareCrashReports(shares: boolean): void {
   } else void close();
 }
 
+const selectUsageData = (state: AppStateSnapshot) => selectAppSettingsView(state)?.usageData;
+
 export function useCrashReports(): void {
-  const { data: shares } = useQuery({
-    ...appStateQuery,
-    select: (state) => selectAppSettingsView(state)?.usageData,
-  });
+  const shares = useAppState(selectUsageData);
 
   useEffect(() => {
     if (shares !== undefined) shareCrashReports(shares);
@@ -266,10 +266,7 @@ export function useCrashReports(): void {
 }
 
 export function useCrashReportAccount(): void {
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     namedAccountId = accountId;

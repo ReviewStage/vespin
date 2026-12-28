@@ -99,26 +99,21 @@ export interface ToolHeaderProps {
   refused?: boolean | undefined;
 }
 
-export function ToolLine({
-  state,
-  icon,
-  iconLabel,
+export function ToolWords({
   label,
   labelReplayMasked,
   subject,
   chip,
   subjectIsCode = true,
   placeChip,
-  status,
-  paused = false,
-  refused = false,
-}: Omit<ToolHeaderProps, "subjectInBody">): ReactNode {
+}: Pick<
+  ToolHeaderProps,
+  "label" | "labelReplayMasked" | "subject" | "chip" | "subjectIsCode" | "placeChip"
+>): ReactNode {
   const trailing = subject !== undefined || chip !== undefined;
-  const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
 
   return (
     <>
-      <GlyphSlot label={iconLabel}>{icon}</GlyphSlot>
       <TraceTitle className="flex items-baseline gap-tight-gap">
         {label === undefined ? null : (
           <OneLine
@@ -150,6 +145,25 @@ export function ToolLine({
           <ReplayPrivate>{placeChip}</ReplayPrivate>
         </span>
       )}
+    </>
+  );
+}
+
+export function ToolLine({
+  state,
+  icon,
+  iconLabel,
+  status,
+  paused = false,
+  refused = false,
+  ...words
+}: Omit<ToolHeaderProps, "subjectInBody">): ReactNode {
+  const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
+
+  return (
+    <>
+      <GlyphSlot label={iconLabel}>{icon}</GlyphSlot>
+      <ToolWords {...words} />
       {status === undefined ? null : (
         <TraceDescription className="tool-status"> {status}</TraceDescription>
       )}

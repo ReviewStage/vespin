@@ -262,7 +262,7 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
 
   if (removed === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER && !(isPrivate && removedId === db.userId)) {
+  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
@@ -277,14 +277,9 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
     );
   }
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
-    yield* ownerLeaving(manager);
-  }
-
   const departure = yield* hostedStoreOrUnavailable(removeManagerMember(db, managerId, removedId));
 
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  yield* heirTold(removedId, departure.value);
 
   return yield* answerOf(
     managerId,

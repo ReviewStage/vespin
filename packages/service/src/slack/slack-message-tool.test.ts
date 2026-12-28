@@ -29,7 +29,7 @@ import {
   type RecordingComparisonWire,
   type RecordingMark,
 } from "@repo/features/recording-wire";
-import { sha256Hex } from "@repo/wire";
+import { isWireArray, sha256Hex } from "@repo/wire";
 import { mp4Bytes, webmBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
@@ -1030,6 +1030,72 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           status: ACTION_RESULT_STATUS.ACCEPTED,
         });
         expect(joined).toEqual([UNJOINED_CHANNEL]);
+      }),
+  );
+
+  it.effect(
+    "a read names who reacted on each message, looking up only so many, and says nothing where no one did",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent(AGENT_KIND.CODER);
+
+        const names = new Map([
+          ["U0002", "Ada"],
+          ["U0003", "Grace"],
+        ]);
+
+        const crowd = Array.from({ length: 60 }, (_each, at) => `U1${at}`);
+        const looked: unknown[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "users.info") {
+            looked.push(args.user);
+
+            return Effect.succeed({
+              ok: true,
+              user: { profile: { display_name: names.get(args.user ?? "") ?? "Someone" } },
+            });
+          }
+
+          if (method !== "conversations.history") return slackWithPrivateChannel(method, args);
+
+          return Effect.succeed({
+            ok: true,
+            messages: [
+              { ts: "1700000000.000004", user: "U0002", text: "No one reacted." },
+              {
+                ts: "1700000000.000003",
+                user: "U0002",
+                text: "0.24 is out.",
+                reactions: [
+                  { name: "tada", count: 3, users: ["U0003", "UBOT"] },
+                  { name: "eyes", count: 1, users: ["U0002"] },
+                  { name: "rocket", count: 60, users: crowd },
+                ],
+              },
+            ],
+          });
+        };
+
+        const read = yield* runReadSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent } },
+          unparsedWire({ channel: CHANNEL }),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+        const [reacted, plain] = isWireArray(read.messages) ? read.messages : [];
+
+        expect(reacted).toMatchObject({
+          author: "Ada",
+          reactions: [
+            { name: "tada", count: 3, users: ["Grace", "Vespin"] },
+            { name: "eyes", count: 1, users: ["Ada"] },
+            { name: "rocket", count: 60, users: expect.arrayContaining(["Someone", "U159"]) },
+          ],
+        });
+        expect(looked).not.toContain("UBOT");
+        expect(looked).toHaveLength(21);
+        expect(plain).toMatchObject({ text: "No one reacted." });
+        expect(plain).not.toHaveProperty("reactions");
       }),
   );
 

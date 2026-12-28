@@ -20,6 +20,7 @@
     "./integration-vocabulary": "./src/integration-vocabulary.js",
     "./later-vocabulary": "./src/later-vocabulary.js",
     "./origin-vocabulary": "./src/origin-vocabulary.js",
+    "./models/creating-calls": "./src/models/creating-calls.js",
     "./models/abandoned-turns": "./src/models/abandoned-turns.js",
     "./models/turn-standing": "./src/models/turn-standing.js",
     "./models/turn-state": "./src/models/turn-state.js",

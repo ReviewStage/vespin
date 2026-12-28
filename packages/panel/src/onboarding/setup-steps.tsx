@@ -12,20 +12,15 @@ import {
   joinedTeamOf,
   SETUP_AUDIENCE,
   SETUP_AUDIENCE_CHOICES,
-  SETUP_GATE,
   SETUP_STEP,
   SETUP_SURFACE,
   SETUP_WORDS,
   type SetupAudience,
-  type SetupGate,
   type SetupPlace,
   type SetupSurface,
   setupAtOf,
-  setupGate,
-  setupInvitedOf,
   setupPlaceFrom,
   setupPlaceOf,
-  setupPlacesJson,
   setupStepsOn,
 } from "@repo/settings";
 import {
@@ -40,13 +35,11 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Schema } from "effect";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { usePreferencesWorkspace } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { browserOnMac } from "../app-platform.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
-import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
@@ -55,24 +48,14 @@ import { MacDownloadLink } from "../mac-download-link.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import {
-  selectAppSettingsView,
-  selectWorkspacesFailed,
-  useAppStateSlice,
-} from "../use-app-state.js";
-import { keptKey, useKept } from "../use-kept.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
+import { useKept } from "../use-kept.js";
 import { countSetupStepErrored, countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
+import { SETUP_FINISHED, SETUP_PLACES } from "./setup-gate.js";
 import { useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
-
-const SETUP_FINISHED = keptKey(
-  "app.setupFinished",
-  Schema.fromJsonString(Schema.Array(Schema.String)),
-);
-
-const SETUP_PLACES = keptKey("app.setupPlace", setupPlacesJson);
 
 const TEAM_DELETE_WORDS = {
   TITLE: (name: string) => `Delete ${name}?`,
@@ -95,66 +78,6 @@ const JOINING_WORDS = {
   INVITED_BY: "Invited by ",
   UNREAD: `Welcome to ${PRODUCT_NAME}`,
 } as const;
-
-export function useSetupGate(
-  tasks: TasksControl,
-  accountId: string | undefined,
-  finishedHere: boolean,
-): SetupGate {
-  const [finishedOnDevice] = useKept(SETUP_FINISHED, []);
-  const [placesOnDevice] = useKept(SETUP_PLACES, {});
-  const [startedHere, setStartedHere] = useState<string>();
-  const settings = useAppStateSlice(selectAppSettingsView);
-  const localPlace = accountId === undefined ? undefined : placesOnDevice[accountId];
-
-  const workspacesFailed = useAppStateSlice(selectWorkspacesFailed) === true;
-
-  const finishedOnAccount = settings?.setupFinished === true;
-
-  const finished =
-    finishedHere ||
-    finishedOnAccount ||
-    (accountId !== undefined && finishedOnDevice.includes(accountId));
-
-  const { models, modelsFailed } = tasks.newTask;
-  const listed = useListsTask(undefined);
-  const fresh = tasks.listRead ? welcomed(tasks, listed) : tasks.listFailed ? false : undefined;
-
-  const read =
-    models !== undefined
-      ? models.some((model) => model.credentialMissing !== true)
-      : modelsFailed
-        ? true
-        : undefined;
-
-  const [settled, setSettled] = useState<{ readonly accountId: string; readonly agent: boolean }>();
-  useEffect(() => {
-    if (accountId !== undefined && read !== undefined) setSettled({ accountId, agent: read });
-  }, [accountId, read]);
-
-  const agent =
-    read ?? (settled !== undefined && settled.accountId === accountId ? settled.agent : undefined);
-
-  const gate = setupGate({
-    id: accountId,
-    fresh,
-    finished,
-    accountRead: settings?.accountRead === true,
-    started:
-      accountId !== undefined &&
-      (startedHere === accountId ||
-        localPlace !== undefined ||
-        setupPlaceFrom(settings?.setupPlace) !== undefined),
-    invited: setupInvitedOf(tasks.newTask.workspaces, workspacesFailed),
-    agent,
-  });
-
-  useEffect(() => {
-    if (gate === SETUP_GATE.OWED && accountId !== undefined) setStartedHere(accountId);
-  }, [gate, accountId]);
-
-  return gate;
-}
 
 export function SetupSteps(props: SetupStepsProps): React.JSX.Element {
   useHoldExpiredServerToasts();

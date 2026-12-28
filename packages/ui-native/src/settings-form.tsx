@@ -538,6 +538,7 @@ export function PictureRow({
 
 type ToggleRowProps = {
   readonly label: string;
+  readonly symbol?: Glyph | undefined;
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly detail?: string | undefined;
   readonly on: boolean;
@@ -554,6 +555,7 @@ interface ToggleRowLink {
 
 export function ToggleRow({
   label,
+  symbol,
   mark,
   detail,
   on,
@@ -564,6 +566,25 @@ export function ToggleRow({
 }: ToggleRowProps) {
   const colors = useColors();
   const ground = listRowBackground(colors.RAISED);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const words = <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>;
+
+  const named =
+    symbol === undefined ? (
+      words
+    ) : (
+      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        <RowLead>
+          <Image
+            {...glyphImage(symbol)}
+            size={leadSize}
+            color={colors.TEXT_MUTED}
+            modifiers={[accessibilityHidden()]}
+          />
+        </RowLead>
+        {words}
+      </HStack>
+    );
 
   const toggle = (
     <Toggle
@@ -577,7 +598,7 @@ export function ToggleRow({
       ]}
     >
       {mark === undefined ? (
-        <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+        named
       ) : (
         <ConnectionBody
           lead={<ConnectionMark mark={mark} />}

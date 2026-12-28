@@ -116,6 +116,8 @@ export * from "./components/composer-frame/composer-frame.js";
 
 export * from "./components/confirm-dialog/confirm-dialog.js";
 
+export * from "./components/confirmation/confirmation.js";
+
 export * from "./components/connect-form/connect-form.js";
 
 export * from "./components/context-lines/context-lines.js";
@@ -209,6 +211,8 @@ export * from "./components/icon-picker/icon-picker-categories.js";
 export * from "./components/icon-picker/icon-picker-colors.js";
 
 export { useIconPickerFrame } from "./components/icon-picker/icon-picker-frame.js";
+
+export * from "./components/inline-citation/inline-citation.js";
 
 export * from "./components/inline-code/inline-code.js";
 
@@ -418,11 +422,15 @@ export * from "./components/settings-ordered-rows/settings-ordered-rows.js";
 
 export * from "./components/settings-page/settings-page.js";
 
+export * from "./components/settings-row/settings-action-row.js";
+
 export * from "./components/settings-row/settings-link-row.js";
 
 export * from "./components/settings-row/settings-row.js";
 
 export * from "./components/settings-row/settings-row-fold.js";
+
+export * from "./components/settings-row/settings-rows-look.js";
 
 export * from "./components/settings-section/settings-section.js";
 

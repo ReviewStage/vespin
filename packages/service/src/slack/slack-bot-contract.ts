@@ -45,11 +45,18 @@ export interface SlackMessage {
   readonly ts: string;
 }
 
+interface SlackMessageReaction {
+  readonly name: string;
+  readonly count: number;
+  readonly users: readonly string[];
+}
+
 export interface SlackThreadMessage {
   readonly ts: string;
   readonly user?: string;
   readonly bot: boolean;
   readonly text: string;
+  readonly reactions?: readonly SlackMessageReaction[];
 }
 
 export interface SlackThreadedMessage extends SlackThreadMessage {

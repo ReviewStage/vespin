@@ -10,11 +10,11 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useWrite } from "../use-write.js";
@@ -40,7 +40,7 @@ export function useManagerMachines(
 ): ManagerMachines {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
 
   useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.AGENTS_FOLLOWERS_FOLLOW]({ workspaceId: id, agentId }),
@@ -57,15 +57,18 @@ export function useManagerMachines(
     ),
   );
 
-  const { data: noneSetUp = false } = useQuery({
-    ...appStateQuery,
-    select: (state: AppStateSnapshot) => {
-      const machines =
-        readerId === undefined ? undefined : state[LIVE_READ.MACHINES][readerId]?.rows;
+  const noneSetUp =
+    useAppState(
+      useCallback(
+        (state: AppStateSnapshot) => {
+          const machines =
+            readerId === undefined ? undefined : state[LIVE_READ.MACHINES][readerId]?.rows;
 
-      return machines !== undefined && !machines.some(machineLetsAgents);
-    },
-  });
+          return machines !== undefined && !machines.some(machineLetsAgents);
+        },
+        [readerId],
+      ),
+    ) ?? false;
 
   const followers = heldValue(held);
   const reader = followers?.find(({ userId }) => userId === readerId);

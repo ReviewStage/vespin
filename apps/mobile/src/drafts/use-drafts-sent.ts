@@ -40,7 +40,8 @@ import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { sendChatAgain } from "../agents/chat-sends.js";
 import {
@@ -51,9 +52,9 @@ import {
   useLocalDraftAgents,
   useLocalPicksHeld,
 } from "../agents/composer-drafts.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxRowsSource } from "../host/inbox-rows-context.js";
+import { appState, useAppState } from "../host/use-app-state.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
@@ -239,7 +240,7 @@ export function useSentMessages(
   enabled: boolean,
 ): SentMessagesRead {
   const acts = useHostActs();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   const query = useQuery({
@@ -315,7 +316,7 @@ export function useDraftsSentInboxItems(
   ids: readonly string[],
   needsThreadAsks = false,
 ): AppInboxItems | undefined {
-  const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
+  const feed = useAppState(selectInboxFeed);
   const stored = feed?.stored === true;
   const kept = useInboxRows(stored && needsThreadAsks ? INBOX_WHOLE : undefined);
 
@@ -343,7 +344,7 @@ export function useDraftsSentActions(
   const agentOf = useHeldAgentOf();
   const write = useWrite();
   const queryClient = useQueryClient();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const [retryingKeys, setRetryingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const retryingRef = useRef<Set<string>>(new Set());
@@ -504,7 +505,7 @@ export function useDraftsSentActions(
 
   const sendAgain = useCallback(
     (send: UnsentSend): Promise<boolean> | undefined => {
-      const state = queryClient.getQueryData(appStateQuery.queryKey);
+      const state = appState.now();
 
       if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
         const line =

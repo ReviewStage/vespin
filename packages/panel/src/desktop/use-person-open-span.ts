@@ -1,5 +1,4 @@
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { useEffect, useRef } from "react";
 import {
@@ -8,9 +7,6 @@ import {
   FIRST_DRAW,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-
-const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
 export interface PersonDrawn {
   readonly userId: string;
@@ -35,14 +31,13 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
   const drawn = named && listed;
   const neverStood = standing === HELD_STANDING.NEVER_FAILED && !kept;
-  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
 
   const settledFor = useRef<string | undefined>(undefined);
 
   const first = drawnFrom(standing, kept);
-  const drawnNow = useRef({ drawn, applied, first });
-  drawnNow.current = { drawn, applied, first };
+  const drawnNow = useRef({ drawn, first });
+  drawnNow.current = { drawn, first };
 
   useEffect(() => {
     if (!shown || settledFor.current === userId) return;
@@ -53,7 +48,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
       {
         family: SURFACE_FAMILY.TASKS,
         kind: SURFACE_KIND.PERSON,
-        switched: now.applied,
+        switched: true,
         heldSome: now.drawn,
         heldNewest: now.drawn && now.first !== FIRST_DRAW.KEPT,
       },
@@ -78,6 +73,6 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
     if (!drawn) return;
     opening.current = undefined;
-    endSurfaceOpen({ ...begun, start: { ...begun.start, switched: applied } }, rows, first);
-  }, [userId, shown, drawn, listed, missing, neverStood, listFailed, first, rows, applied]);
+    endSurfaceOpen(begun, rows, first);
+  }, [userId, shown, drawn, listed, missing, neverStood, listFailed, first, rows]);
 }

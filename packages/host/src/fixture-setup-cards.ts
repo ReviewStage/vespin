@@ -118,7 +118,7 @@ const FUNDRAISING_ASK: Omit<SetupAsk, "type"> = {
   card: SETUP_CARD.CONFIRM,
   key: PROPOSAL_SETUP_KEY.MANAGER,
   title: "New Manager: Fundraising Manager",
-  detail: "Private to you and Charles Pan",
+  detail: "Only you and Charles Pan",
   change: { from: "", to: "Fundraising Manager" },
   subject: "5e7c0a12-0000-4ab7-92df-00000000d1a4",
   proposal: {

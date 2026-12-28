@@ -21,12 +21,12 @@ import {
   useMinute,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { appTitle } from "../../../app-title.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
@@ -43,7 +43,7 @@ const NO_BAR_TITLE = "";
 
 export default function McpAppScreen() {
   const { client: clientId = "" } = useLocalSearchParams<{ client: string }>();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;
@@ -64,10 +64,7 @@ function McpAppPage({
   const [asking, setAsking] = useState(false);
   const now = useMinute();
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(selectMcpClients(accountId), [accountId]),
-  });
+  const held = useAppState(useCallback(selectMcpClients(accountId), [accountId]));
 
   const clients = held?.rows?.clients;
 

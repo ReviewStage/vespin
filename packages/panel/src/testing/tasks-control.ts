@@ -477,7 +477,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       viewedAt: [],
       onViewedAt: ignore,
     },
-    unreadTabs: [],
     pages: undefined,
     agents: taskAgentsOf(),
     history: versionHistoryControl(),

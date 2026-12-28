@@ -27,6 +27,7 @@ afterEach(() => {
   expect(posthog.sessionRecordingStarted()).toBe(false);
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  localStorage.clear();
   document.body.replaceChildren();
 });
 

@@ -14,6 +14,7 @@ import {
   OPERATION_STRUCTURE,
   query,
 } from "../operation/operation.js";
+import { creatingCallAnswerSchema } from "./creating-call-wire.js";
 import {
   managerChatReadingAnswerSchema,
   managerChatReadingQuerySchema,
@@ -301,6 +302,16 @@ export const messageOperations = [
     path: `${CHAT_MESSAGE_PATH}/sent`,
     input: EffectSchema.Struct(byChatMessage),
     output: sentTurnAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.chatCreatingCall",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${CHAT_MESSAGE_PATH}/creating-call`,
+    input: EffectSchema.Struct(byChatMessage),
+    output: creatingCallAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
   }),
   mutation({

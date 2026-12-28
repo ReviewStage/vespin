@@ -48,7 +48,7 @@ import { retryOfLine } from "@repo/features/refused-line-retry";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { SLASH_COMMAND } from "@repo/features/slash-command";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppTranscript } from "@repo/host/app-state";
+import type { AppStateSnapshot, AppTranscript } from "@repo/host/app-state";
 import {
   type FollowedAgent,
   selectAppSettingsView,
@@ -70,11 +70,11 @@ import {
   wordsHandedBack,
 } from "@repo/ui-native";
 import { sentLineId } from "@repo/wire/host-ids";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import {
   type AttachPresses,
@@ -234,6 +234,9 @@ function useStash<Stash>() {
   return [stash, set, now] as const;
 }
 
+const selectEnterQueues = (state: AppStateSnapshot) =>
+  selectAppSettingsView(state)?.agentEnter === AGENT_ENTER.QUEUE;
+
 export function useAgentComposer(
   agentId: string,
   agent: FollowedAgent | undefined,
@@ -247,12 +250,9 @@ export function useAgentComposer(
   const acts = useHostActs();
   const write = useWrite();
 
-  const { data: enterQueues = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => selectAppSettingsView(state)?.agentEnter === AGENT_ENTER.QUEUE,
-  });
+  const enterQueues = useAppState(selectEnterQueues) ?? false;
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   const [words, setWords] = useState(() => keptDraft(agentId, draftAs)?.words ?? "");
 
@@ -351,7 +351,7 @@ export function useAgentComposer(
   const chat = thread !== undefined || manager;
 
   const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
-  const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
+  const chatHeld = useAppState(chatSelect);
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
 

@@ -186,7 +186,7 @@ export function useAdminDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
 
 export interface AutomationsDoor {
   readonly open: (place?: AutomationsPlace) => void;
-  readonly back: () => void;
+  readonly back: (to?: AutomationsPlace) => void;
   readonly preload: () => void;
 }
 
@@ -208,8 +208,8 @@ export function useAutomationsDoor(
     open: useSteadyDoor((place: AutomationsPlace = { kind: AUTOMATIONS_PAGE.LIST }) =>
       open(place, listed, false),
     ),
-    back: useSteadyDoor(() =>
-      backOr(() => open({ kind: AUTOMATIONS_PAGE.LIST }, listed ?? route.standingInNow(), true)),
+    back: useSteadyDoor((to: AutomationsPlace = { kind: AUTOMATIONS_PAGE.LIST }) =>
+      backOr(() => open(to, listed ?? route.standingInNow(), true)),
     ),
     preload: () => {
       if (listed !== undefined) route.onPreload({ kind: AUTOMATIONS_PAGE.LIST }, listed);

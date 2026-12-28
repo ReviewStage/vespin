@@ -6,6 +6,7 @@ import { WaitingCount } from "../desktop/task-row-parts.js";
 import type { DockedPullRequest } from "./agent-model.js";
 import { PublishedChip, type PublishedDoors } from "./agent-published.js";
 import { type AgentThreads, threadsLine } from "./threads-dock.js";
+import { useRoomTaken } from "./use-room-taken.js";
 
 const DOCK_WORDS = {
   LABEL: "Agent activity",
@@ -24,16 +25,38 @@ export interface PhoneDockPullRequests {
   readonly doors: PublishedDoors;
 }
 
+function ChipRow({
+  onRoom,
+  children,
+}: {
+  onRoom: (room: number) => void;
+  children: ReactNode;
+}): ReactNode {
+  const row = useRoomTaken<HTMLUListElement>(onRoom);
+
+  return (
+    <ul
+      ref={row}
+      className="phone-dock m-0 flex list-none gap-ui-8 overflow-x-auto overscroll-x-contain pt-0 pb-row-inset [scrollbar-width:none] [&_.ui-chip-face>svg]:text-muted-foreground"
+      aria-label={DOCK_WORDS.LABEL}
+    >
+      {children}
+    </ul>
+  );
+}
+
 export function PhoneDock({
   approvals,
   threads,
   pullRequests,
   queue,
+  onRoom,
 }: {
   approvals: { readonly waiting: number; readonly onShow: () => void } | undefined;
   threads: AgentThreads | undefined;
   pullRequests?: PhoneDockPullRequests | undefined;
   queue?: PhoneDockQueue | undefined;
+  onRoom: (room: number) => void;
 }): ReactNode {
   const [queueOpened, setQueueOpened] = useState(false);
   const rows = useId();
@@ -49,10 +72,7 @@ export function PhoneDock({
 
   return (
     <>
-      <ul
-        className="phone-dock m-0 flex list-none gap-ui-8 overflow-x-auto overscroll-x-contain pt-0 pb-row-inset [scrollbar-width:none] [&_.ui-chip-face>svg]:text-muted-foreground"
-        aria-label={DOCK_WORDS.LABEL}
-      >
+      <ChipRow onRoom={onRoom}>
         {asking ? (
           <li className="flex flex-none">
             <Chip look={CHIP_LOOK.PILL} onClick={approvals.onShow}>
@@ -92,7 +112,7 @@ export function PhoneDock({
             </Chip>
           </li>
         ) : null}
-      </ul>
+      </ChipRow>
       {queueOpen ? <div id={rows}>{queue.rows}</div> : null}
     </>
   );

@@ -29,13 +29,13 @@ export const SETTINGS_PAGE_LIST = [
   SETTINGS_VIEW.WORKSPACE,
   SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+  SETTINGS_VIEW.SKILLS,
   SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.USAGE,
   SETTINGS_VIEW.BILLING,
   SETTINGS_VIEW.HOSTS,
   SETTINGS_VIEW.MCP,
-  SETTINGS_VIEW.SKILLS,
   SETTINGS_VIEW.ABOUT,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.SHORTCUTS,
@@ -87,6 +87,10 @@ export const TOUCH_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.pullRequestOpen.field,
 ] as const satisfies readonly AppSettingField[];
 
+export const TOUCH_ABOUT_FIELDS = [
+  APP_SETTING_SCHEMA.developerMode.field,
+] as const satisfies readonly AppSettingField[];
+
 const FOLDED_PAGE = {
   APPEARANCE: "appearance",
   CLI: "cli",
@@ -130,7 +134,6 @@ export function settingsSubTitle(sub: SettingsSubPage): string {
 const SETTINGS_SUB_PAGES: Partial<Record<SettingsView, readonly SettingsSubPage[]>> = {
   [SETTINGS_VIEW.WORKSPACE]: [
     INTEGRATION_PROVIDER.GITHUB,
-    INTEGRATION_PROVIDER.SLACK,
     INTEGRATION_PROVIDER.SENTRY,
     INTEGRATION_PROVIDER.LINEAR,
   ],
@@ -146,6 +149,29 @@ export function settingsSubNamed(
   if (page === SETTINGS_VIEW.ENVIRONMENT) return isRepositorySubPage(sub) ? sub : undefined;
 
   return SETTINGS_SUB_PAGES[page]?.find((each) => each === sub);
+}
+
+export function settingsSubPageFoldedInto(page: string, sub: string): SettingsView | undefined {
+  if (page === SETTINGS_VIEW.WORKSPACE && sub === INTEGRATION_PROVIDER.SLACK) {
+    return SETTINGS_VIEW.CONNECTED_ACCOUNTS;
+  }
+
+  return settingsPageFoldedInto(page);
+}
+
+export function settingsPlaceNamed(
+  page: string | undefined,
+  sub: string | undefined,
+): Pick<SettingsLink, "page" | "sub"> | undefined {
+  const folded =
+    page === undefined || sub === undefined ? undefined : settingsSubPageFoldedInto(page, sub);
+
+  const view = folded ?? settingsViewNamed(page);
+
+  if (view === undefined) return undefined;
+  const named = settingsSubNamed(view, sub);
+
+  return named === undefined ? { page: view } : { page: view, sub: named };
 }
 
 export const SETTINGS_PAGE_GROUP = {
@@ -169,7 +195,7 @@ const GROUP_OF_PAGE = {
   [SETTINGS_VIEW.HOSTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.MCP]: SETTINGS_PAGE_GROUP.ACCOUNT,
-  [SETTINGS_VIEW.SKILLS]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.SKILLS]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.MEMORY]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.THIS_MAC]: SETTINGS_PAGE_GROUP.THIS_MAC,
   [SETTINGS_VIEW.EXPERIMENTAL]: SETTINGS_PAGE_GROUP.UNHEADED,
@@ -181,9 +207,14 @@ export function settingsPageInWorkspace(page: SettingsView): boolean {
   return GROUP_OF_PAGE[page] === SETTINGS_PAGE_GROUP.WORKSPACE;
 }
 
+export const SETTINGS_SCOPE_HEADING = {
+  YOU: "You",
+  WORKSPACE: "Workspace",
+} as const;
+
 export const SETTINGS_PAGE_GROUP_HEADING = {
-  [SETTINGS_PAGE_GROUP.WORKSPACE]: "Workspace",
-  [SETTINGS_PAGE_GROUP.ACCOUNT]: "Personal",
+  [SETTINGS_PAGE_GROUP.WORKSPACE]: SETTINGS_SCOPE_HEADING.WORKSPACE,
+  [SETTINGS_PAGE_GROUP.ACCOUNT]: SETTINGS_SCOPE_HEADING.YOU,
   [SETTINGS_PAGE_GROUP.THIS_MAC]: "App",
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;

@@ -31,9 +31,13 @@ env:
           below:
             text: "Alerts manager"
       - assertVisible:
-          text: "Triage manager"
+          text: "Managers(, 1)?"
           below:
             text: "Chief of Staff"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Managers(, 1)?"
       - assertVisible: "Experiments(, 1)?"
       - assertVisible: "Ideas"
       - waitForAnimationToEnd
@@ -42,7 +46,7 @@ env:
           file: subflows/tree-row.yaml
           env:
             ROW: "Release manager"
-      - assertNotVisible: "Managers(, 1)?"
+      - assertVisible: "Managers(, 1)?"
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed

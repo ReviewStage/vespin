@@ -115,8 +115,7 @@ pnpm bench:first-sync
 
 The whole client starts with nothing kept and reads the account from a loopback
 service, in Chromium with the web tab's store and in a Node process with the
-desktop's, each with its replica in memory (the default) and kept in SQLite (the
-"Instant sync" experiment). It prints the median of every launch, whether the
+desktop's, each kept in SQLite. It prints the median of every launch, whether the
 runs agree within 10%, and writes `artifacts/first-sync/first-sync.json`.
 
 - `--runs`, `--launches`: how many runs, and launches of each kind in a run

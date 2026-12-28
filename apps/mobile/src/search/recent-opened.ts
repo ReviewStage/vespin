@@ -5,7 +5,7 @@ import {
 } from "@repo/features/search-recent-model";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback } from "react";
 import { Settings } from "react-native";
 import { useOnSignOut } from "../use-on-sign-out.js";

@@ -119,17 +119,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_TRANSCRIPT_RETRY: "agents.transcriptRetry",
   AGENTS_PART: "agents.part",
   AGENTS_TRANSCRIPT_OLDER: "agents.transcriptOlder",
-  AGENTS_MANAGER_CHAT_FOLLOW: "agents.managerChatFollow",
-  AGENTS_MANAGER_CHAT_RETRY: "agents.managerChatRetry",
-  AGENTS_MANAGER_CHAT_THREAD_FOLLOW: "agents.managerChatThreadFollow",
-  AGENTS_MANAGER_CHAT_THREAD_RETRY: "agents.managerChatThreadRetry",
-  AGENTS_MANAGER_CHAT_PINS_FOLLOW: "agents.managerChatPinsFollow",
-  AGENTS_MANAGER_CHAT_PINS_RETRY: "agents.managerChatPinsRetry",
-  AGENTS_MANAGER_THREADS_FOLLOW: "agents.managerThreadsFollow",
-  AGENTS_MANAGER_THREADS_RETRY: "agents.managerThreadsRetry",
-  AGENTS_MANAGER_THREADS_OLDER: "agents.managerThreadsOlder",
-  AGENTS_MANAGER_CHAT_OLDER: "agents.managerChatOlder",
-  AGENTS_MANAGER_CHAT_THREAD_OLDER: "agents.managerChatThreadOlder",
   AGENTS_MESSAGE: "agents.message",
   AGENTS_CHAT_SEND: "agents.chat.send",
   AGENTS_ATTACHMENT_UPLOAD: "agents.attachmentUpload",
@@ -679,17 +668,6 @@ export const PORT_ACT_USE = {
   AGENTS_TRANSCRIPT_RETRY: ACT_USE.READ,
   AGENTS_PART: ACT_USE.FETCH,
   AGENTS_TRANSCRIPT_OLDER: ACT_USE.WRITE,
-  AGENTS_MANAGER_CHAT_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_THREAD_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_THREAD_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_PINS_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_PINS_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_OLDER: ACT_USE.WRITE,
-  AGENTS_MANAGER_CHAT_THREAD_OLDER: ACT_USE.WRITE,
-  AGENTS_MANAGER_THREADS_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_THREADS_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_THREADS_OLDER: ACT_USE.WRITE,
   AGENTS_MESSAGE: ACT_USE.WRITE,
   AGENTS_CHAT_SEND: ACT_USE.WRITE,
   AGENTS_ATTACHMENT_UPLOAD: ACT_USE.FETCH,
@@ -1089,31 +1067,3 @@ export const PLATFORM_PORT_ACT_KIND = {
 
 export type PlatformPortActKind =
   (typeof PLATFORM_PORT_ACT_KIND)[keyof typeof PLATFORM_PORT_ACT_KIND];
-
-export const ACT_PORT = {
-  REQUEST: "app:act-port",
-  CHANNEL: "app:act-port",
-} as const;
-
-export interface ActPortMessage<Port, Source> {
-  readonly data: unknown;
-  readonly source: Source | null;
-  readonly ports: readonly Port[];
-}
-
-export function actPortForwarder<Port, Source>(
-  self: Source,
-  forward: (port: Port) => void,
-  request: string = ACT_PORT.REQUEST,
-): (message: ActPortMessage<Port, Source>) => void {
-  let forwarded = false;
-
-  return (message) => {
-    if (forwarded || message.source !== self || message.data !== request) return;
-    const [port] = message.ports;
-
-    if (port === undefined) return;
-    forwarded = true;
-    forward(port);
-  };
-}

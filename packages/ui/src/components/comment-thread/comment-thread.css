@@ -299,17 +299,10 @@
     flex: none;
     padding: var(--ui-space-4) var(--ui-space-10) var(--ui-space-10) var(--ui-thread-inset);
     caret-color: var(--ui-color-accent);
-    --ui-control-height: var(--ui-thread-control);
-    --ui-control-radius: var(--ui-thread-control-radius);
   }
 
   .ui-ct__head + .ui-ct__composer {
     padding-top: var(--ui-space-10);
-  }
-
-  .ui-ct__composer .ui-button[data-submit]:not(:disabled, [aria-disabled="true"]) {
-    --ui-button-fill: var(--ui-color-accent);
-    --ui-button-ink: var(--ui-color-on-accent);
   }
 
   @container comment-thread (width <= 340px) {

@@ -291,11 +291,11 @@ import {
   CHANGE_AGENT_QUEUE_TOOL,
   DELETE_AGENT_TOOL,
   HAND_BACK_AGENT_BROWSER_TAB_TOOL,
+  LIMIT_MANAGER_ACCESS_TOOL,
   LIST_AGENT_BROWSER_TABS_TOOL,
   LIST_AGENT_PORTS_TOOL,
   LIST_MANAGER_MEMBERS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
-  MAKE_MANAGER_PRIVATE_TOOL,
   ManagerInputSchema,
   MEMBER_CREATE_MANAGER_TOOL,
   MEMBER_LIST_AGENTS_TOOL,
@@ -395,6 +395,8 @@ const MERGED_MEMBER_MCP_TOOL = {
   LIST_TASK_FOLDER: "list_task_folder",
 } as const;
 
+const MAKE_MANAGER_PRIVATE = "make_manager_private";
+
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
 
 export const RENAMED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
@@ -417,6 +419,7 @@ export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, AliasedMemberMcpTool> 
     AGENT_TOOL.UNARCHIVE_AGENT,
     { tool: MEMBER_MCP_TOOL.UPDATE_AGENT, arguments: { archived: false } },
   ],
+  [MAKE_MANAGER_PRIVATE, { tool: MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS }],
 ]);
 
 const NoInputSchema = Schema.Struct({});
@@ -3259,8 +3262,8 @@ const LIST_INSTALLED_SKILLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INSTALLED_SKILLS,
   description:
     "List the skills installed into a workspace the member belongs to that the member's " +
-    "agents load, as Settings › Skills lists them: the workspace's, then the member's own " +
-    "personal ones.",
+    "agents load, as Settings › Skills lists them: the member's own " +
+    "and the workspace's.",
   input: ListInstalledSkillsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) =>
@@ -3800,7 +3803,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_MANAGER_MEMBERS_TOOL,
   ADD_MANAGER_MEMBER_TOOL,
   REMOVE_MANAGER_MEMBER_TOOL,
-  MAKE_MANAGER_PRIVATE_TOOL,
+  LIMIT_MANAGER_ACCESS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
   SET_MANAGER_SERVERS_TOOL,
   MEMBER_MESSAGE_AGENT_TOOL,

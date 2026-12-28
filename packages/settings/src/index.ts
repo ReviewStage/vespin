@@ -32,6 +32,7 @@ export {
   experimentChoicesFrom,
   flagOn,
   GEMINI_GRADUATED_AT,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   HARNESS_SWITCH_GRADUATED_AT,
@@ -189,8 +190,6 @@ export {
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
 
 export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
-
-export { syncFamiliesOn } from "./sync-families.js";
 
 export { THEME, type Theme } from "./theme.js";
 

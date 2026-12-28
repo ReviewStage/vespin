@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
+import { readCreatingCall } from "@repo/database/models/creating-calls";
 import { childConversationId } from "@repo/database/models/ids";
 import { readInboxMessageVersions } from "@repo/database/models/inbox-message-versions";
 import {
@@ -736,7 +737,7 @@ const chatSuggestProcedure = handle(
     }
 
     const started = yield* hostedStoreOrUnavailable(
-      startThreadSuggestion(userId, agent, input.params.message),
+      startThreadSuggestion(agent, input.params.message),
     );
 
     if (Option.isNone(started)) return { started: false };
@@ -781,6 +782,27 @@ const chatSentProcedure = handle(
     if (Option.isNone(answer)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     return answer.value;
+  },
+);
+
+const chatCreatingCallProcedure = handle(
+  hostedOperations["messages.chatCreatingCall"],
+  function* ({ input, db }) {
+    const { agent } = yield* shownAgentById(db, input.id);
+    const named = input.message;
+
+    const call = yield* hostedStoreOrUnavailable(
+      readCreatingCall(db, {
+        agentId: agent.id,
+        messageId: named,
+        rowId: isRowId(named) ? named : null,
+      }),
+    );
+
+    return Option.match(call, {
+      onNone: () => ({ uncalled: true }) as const,
+      onSome: (made) => ({ call: made }),
+    });
   },
 );
 
@@ -1178,6 +1200,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       chatSuggest: chatSuggestProcedure,
       chatVersions: chatVersionsProcedure,
       chatSent: chatSentProcedure,
+      chatCreatingCall: chatCreatingCallProcedure,
       preview: previewProcedure,
       chatThreadDelete: chatThreadDeleteProcedure(writer),
       recordVoiceLine: recordVoiceLineProcedure(writer),

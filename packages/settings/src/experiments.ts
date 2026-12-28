@@ -1,14 +1,12 @@
-import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 export const EXPERIMENT = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  SUGGESTED_REPLIES: "suggested-replies",
 } as const;
 
-export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
+export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
 
 export const GRADUATED_WORKSPACE_EXPERIMENT = {
   DESCRIPTIONS: "descriptions",
@@ -28,6 +26,18 @@ export type RetiredWorkspaceExperiment =
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
 
+const GRADUATED_ACCOUNT_EXPERIMENT = {
+  SUGGESTED_REPLIES: "suggested-replies",
+} as const;
+
+type GraduatedAccountExperiment =
+  (typeof GRADUATED_ACCOUNT_EXPERIMENT)[keyof typeof GRADUATED_ACCOUNT_EXPERIMENT];
+
+export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountExperiment, true>> =
+  {
+    [GRADUATED_ACCOUNT_EXPERIMENT.SUGGESTED_REPLIES]: true,
+  };
+
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 
 export const HARNESS_SWITCH_GRADUATED_AT = Date.parse("2026-12-04T00:00:00Z");
@@ -46,10 +56,7 @@ export type ExperimentChoices = Readonly<Partial<Record<Experiment, boolean>>>;
 
 export const NO_EXPERIMENTS: ExperimentChoices = {};
 
-export const EXPERIMENT_LIST: readonly Experiment[] = [
-  ...Object.values(EXPERIMENT),
-  ...SYNC_SWITCHES,
-];
+export const EXPERIMENT_LIST: readonly Experiment[] = Object.values(EXPERIMENT);
 
 export const isExperiment = Schema.is(Schema.Literals(EXPERIMENT_LIST));
 
@@ -69,8 +76,6 @@ export function experimentChoicesFrom(value: UnparsedWireValue): ExperimentChoic
   return choices;
 }
 
-const isSyncSwitch = Schema.is(Schema.Literals(SYNC_SWITCHES));
-
 export function flagOn(choices: ExperimentChoices, flag: Experiment): boolean {
-  return isSyncSwitch(flag) ? choices[flag] !== false : choices[flag] === true;
+  return choices[flag] === true;
 }

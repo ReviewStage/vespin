@@ -18,6 +18,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
@@ -210,7 +211,7 @@ function AgentHolderDetail({ holder }: { holder: InboxAgentHolder }): React.JSX.
       look={HOVER_CARD_ROW_LOOK.DETAIL}
       label={
         <span className={cn(TASK_CARD_STANDING, "flex-nowrap")} data-holder-detail="">
-          <PrivateName isPrivate={agent.isPrivate}>
+          <PrivateName lock={managerLockWords(agent)}>
             <InlineRef
               look={INLINE_REF_LOOK.PILL}
               glyph={glyph}

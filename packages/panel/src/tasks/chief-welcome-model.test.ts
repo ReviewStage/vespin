@@ -29,22 +29,29 @@ describe("chiefChatFresh", () => {
   });
 });
 
+const SET_UP = {
+  managersLeft: false,
+  environmentLeft: false,
+  agentLeft: false,
+  repositoryLeft: false,
+};
+
 describe("chiefStartShown", () => {
   it("shows the checklist while setup is left, even after the member has written", () => {
-    const left = { agentLeft: false, repositoryLeft: true, written: true };
+    const left = { ...SET_UP, environmentLeft: true, written: true };
 
     expect(chiefStartShown(left)).toBe(CHIEF_START_SHOWN.CHECKLIST);
   });
 
   it("offers the asks once set up, until the member writes", () => {
-    const ready = { agentLeft: false, repositoryLeft: false, written: false };
+    const ready = { ...SET_UP, written: false };
 
     expect(chiefStartShown(ready)).toBe(CHIEF_START_SHOWN.ASKS);
     expect(chiefStartShown({ ...ready, written: true })).toBe(CHIEF_START_SHOWN.NONE);
   });
 
   it("shows nothing while setup is still being read", () => {
-    expect(chiefStartShown({ agentLeft: undefined, repositoryLeft: false, written: false })).toBe(
+    expect(chiefStartShown({ ...SET_UP, managersLeft: undefined, written: false })).toBe(
       CHIEF_START_SHOWN.NONE,
     );
   });

@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   type DescriptionRevisionsAnswer,
   HISTORY_READ,
@@ -6,13 +5,13 @@ import {
 } from "@repo/features/task-wire";
 import type { TasksRevisionAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectTaskHistory } from "@repo/host/app-state-reads";
+import { selectAccountId, selectTaskHistory } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 
@@ -44,10 +43,7 @@ export function useTaskHistory(taskId: string): TaskHistory {
 
   const read = useHeld(useMemo(() => selectTaskHistory(taskId), [taskId]));
 
-  const { data: readerId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const readerId = useAppState(selectAccountId);
 
   const page = heldValue(read);
 

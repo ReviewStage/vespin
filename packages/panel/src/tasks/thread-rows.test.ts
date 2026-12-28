@@ -295,7 +295,6 @@ function OpenSpan(): null {
     shown: true,
     subject: MANAGER,
     kind: SURFACE_KIND.CHAT,
-    switched: false,
     heldSome: true,
     heldNewest: true,
     rows: 3,
@@ -315,7 +314,11 @@ test("a kept chat records an open each time it is shown again", () => {
   root = createRoot(globalThis.document.createElement("div"));
 
   const draw = (shown: boolean) =>
-    act(() => root?.render(createElement(KeptPane, { shown, children: createElement(OpenSpan) })));
+    act(() =>
+      root?.render(
+        withQueryClient(createElement(KeptPane, { shown, children: createElement(OpenSpan) })),
+      ),
+    );
 
   draw(true);
   draw(false);

@@ -83,7 +83,19 @@ function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
     linearConfigured: read.linearConfigured,
     sentryConfigured: read.sentryConfigured,
     slackConfigured: read.slackConfigured,
+    ...(read.discordConnected === undefined
+      ? undefined
+      : { discordConnected: read.discordConnected }),
   };
+}
+
+function sameConfigured(one: IntegrationsConfigured, other: IntegrationsConfigured): boolean {
+  return (
+    one.linearConfigured === other.linearConfigured &&
+    one.sentryConfigured === other.sentryConfigured &&
+    one.slackConfigured === other.slackConfigured &&
+    one.discordConnected === other.discordConnected
+  );
 }
 
 function keptWorkspaceIntegrations(
@@ -167,16 +179,18 @@ function followIntegrations(
       const gone = yield* followTakingRows(
         {
           poll: (after) =>
-            Effect.map(seal(true, after), (sealed) => {
+            Effect.tap(seal(true, after), (sealed) => {
               if ("failure" in sealed) {
                 refused ||= sealed.gone === true && sealed.failure !== LIVE_SIGNED_OUT.failure;
 
-                return sealed;
+                return Effect.void;
               }
 
-              configured = configuredOf(sealed);
+              const next = configuredOf(sealed);
+              const same = sameConfigured(configured, next);
+              configured = next;
 
-              return sealed;
+              return same ? Effect.void : drawn;
             }),
           onTxWait: (handed) => {
             wait = handed;

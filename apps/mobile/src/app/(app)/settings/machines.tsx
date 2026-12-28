@@ -23,11 +23,11 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { MachineRow } from "../../../machine-row.js";
 import { PLATFORM_SYMBOL } from "../../../machine-symbol.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -43,7 +43,7 @@ const READ_WORDS = {
 } as const;
 
 export default function MachinesScreen() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;

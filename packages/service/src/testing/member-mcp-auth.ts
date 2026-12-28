@@ -41,6 +41,7 @@ import {
   type OAuthClient,
   oauthClientRecord,
 } from "../auth/oauth-clients.js";
+import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { pullRequestLinksLayer } from "../github/pull-request-links.js";
@@ -221,6 +222,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
       options.integrations ?? integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       Layer.succeed(SlackBot, slackBotOver(undefined)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
+      Layer.succeed(DiscordServer, discordServerOver(undefined)),
       options.blobStore ?? Layer.empty,
       options.reporting ?? Layer.empty,
     );

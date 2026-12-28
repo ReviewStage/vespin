@@ -15,10 +15,11 @@ import { MANAGER_CHAT_INTRO } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -46,6 +47,7 @@ import {
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
@@ -164,8 +166,9 @@ function managerPageState(
       ? undefined
       : { settings: { ...settings, stored: { ...settings.stored, developerMode: developer } } }),
     tasks: { ...IDLE_TASKS_VIEW, taskAgents: [agent] },
-    [LIVE_READ.MANAGER_CHAT]: landed ? { [MANAGER.id]: chat } : {},
-    [LIVE_READ.MANAGER_CHAT_THREAD]: landed ? { [MANAGER.id]: thread } : {},
+    ...(landed
+      ? stagedChatReads({ chats: { [MANAGER.id]: chat }, threads: { [MANAGER.id]: thread } })
+      : undefined),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [] } },
       kept: true,
@@ -181,9 +184,24 @@ async function mountManagerPage(
   agent: ListedAgent = MANAGER,
   room: ShellRoom = SHELL_ROOM.WIDE,
   away?: TaskHeadBack,
+  people: readonly string[] = [],
 ) {
   fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+    act: ({ kind }) =>
+      Promise.resolve(
+        kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: {
+                agentId: agent.id,
+                members: people.map((userId, at) => ({ userId, owner: at === 0 })),
+                taskCount: 0,
+              },
+            }
+          : kind === ACT_KIND.POOL_ROWS_OLDER
+            ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+            : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
   });
 
   handState({}, managerPageState(landed, developer, agent));
@@ -394,18 +412,48 @@ test.each([
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, isPrivate: true },
-    tagged: true,
+    people: [],
+    tag: "Only you",
   },
-  { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },
-  { whose: "a public Manager's", agent: {}, tagged: false },
-])("$whose page header says Private: $tagged", async ({ agent, tagged }) => {
-  const { container } = await mountManagerPage(true, undefined, false, undefined, {
-    ...MANAGER,
-    ...agent,
-  });
+  {
+    whose: "a private Manager's with one member",
+    agent: { isPrivate: true },
+    people: ["a"],
+    tag: "Only you",
+  },
+  {
+    whose: "a private Manager's with two members",
+    agent: { isPrivate: true },
+    people: ["a", "b"],
+    tag: "2 people",
+  },
+  {
+    whose: "a private Manager's whose members can't be read",
+    agent: { isPrivate: true },
+    people: [],
+    tag: undefined,
+    lock: "Limited access",
+  },
+  { whose: "a public Manager's", agent: {}, people: ["a", "b"], tag: undefined },
+])("$whose page header says who has access: $tag $lock", async ({ agent, people, tag, lock }) => {
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    { ...MANAGER, ...agent },
+    SHELL_ROOM.WIDE,
+    undefined,
+    people,
+  );
+
+  await settleQueries();
 
   expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
-  expect(container.textContent?.includes("Private")).toBe(tagged);
+  expect(container.querySelector(".ui-badge-label")?.textContent).toBe(tag);
+  expect(container.querySelector('[role="img"].private-mark')?.getAttribute("aria-label")).toBe(
+    lock,
+  );
 });
 
 const HOME: TaskHeadBack = { label: "Home", onPress: () => undefined };
@@ -466,9 +514,9 @@ test("off a phone, a Manager's title is no button, and its bar keeps the actions
   expect(menuWords()).toEqual([
     "Copy link",
     "Copy transcript",
-    "Rename",
-    "Change face",
     "Archive",
+    "Pin",
+    "Move to",
     "Permanently delete",
   ]);
 });
@@ -569,15 +617,16 @@ test("a thread asked for by a root older than the loaded chat opens once its thr
       {},
       {
         ...landed,
-        [LIVE_READ.MANAGER_CHAT_THREAD]: {
-          [MANAGER.id]: {
-            [ROOT_MESSAGE.id]: {
-              rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] },
-              kept: true,
+        ...stagedChatReads(
+          {
+            threads: {
+              [MANAGER.id]: {
+                [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
+              },
             },
-            [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
           },
-        },
+          stateWith({}, landed),
+        ),
       },
     ),
   );
@@ -715,8 +764,85 @@ test.each([true, false])(
   },
 );
 
+test("a Manager's thread on its own ends on the Manager's working line, and one beside the chat leaves the line to the chat", async () => {
+  const working: ListedAgent = {
+    ...MANAGER,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-working",
+    turn: { id: "turn-working", queuedAt: 1_000, status: TURN_STATUS.RUNNING },
+  };
+
+  const { container, held } = await mountManagerPage(true, undefined, false, undefined, working);
+
+  const lines = () => container.querySelectorAll("[data-manager-working]");
+
+  const threadLines = () =>
+    container.querySelectorAll(".manager-thread-pane [data-manager-working]");
+
+  act(() => held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane")).not.toBeNull();
+  expect(lines()).toHaveLength(1);
+  expect(threadLines()).toHaveLength(0);
+
+  const expand = container.querySelector<HTMLElement>('[aria-label="Expand thread"]');
+  act(() => expand?.click());
+  await settleFrames();
+
+  expect(threadLines()).toHaveLength(1);
+  expect(threadLines()[0]?.textContent).toContain("is working…");
+
+  act(() => container.querySelector<HTMLElement>('[aria-label="Collapse thread"]')?.click());
+  await settleFrames();
+  expect(threadLines()).toHaveLength(0);
+
+  act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.INBOX));
+  await settleQueries();
+  await settleFrames();
+  expect(threadLines()).toHaveLength(1);
+});
+
+test("a thread beside its Manager's chat is marked in Slack, linked to the Slack thread its device row names", async () => {
+  const slackThreadUrl = "https://slack.com/archives/C0123/p1700000000000100";
+  const page = await mountManagerPage();
+  const root = { ...ROOT_MESSAGE, slackMirrored: true, slackThreadUrl };
+
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        ...managerPageState(true),
+        ...stagedChatReads({
+          chats: { [MANAGER.id]: { rows: { messages: [] } } },
+          threads: {
+            [MANAGER.id]: { [root.id]: { rows: { root, messages: [THREAD_REPLY] } } },
+          },
+        }),
+      },
+    ),
+  );
+  act(() => page.held.of(MANAGER.id).besideThread.setState(() => root.id));
+  await settleQueries();
+  await settleFrames();
+
+  const outsideLogs = [...page.container.querySelectorAll(`a[href="${slackThreadUrl}"]`)].filter(
+    (link) => link.closest("[role='log']") === null,
+  );
+
+  expect(outsideLogs).toHaveLength(1);
+});
+
 test("Edit instructions at the top of a Manager's chat opens the Manager's settings", async () => {
   const { container } = await mountManagerPage();
+  const log = container.querySelector("[role='log']");
+
+  act(() => {
+    log?.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
+  });
+  await settleQueries();
+  await settleFrames();
 
   const edit = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === MANAGER_CHAT_INTRO.EDIT,

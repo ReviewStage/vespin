@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ACT_PORT, actPortForwarder } from "./bridge.js";
+import { checkedBridge } from "./bridge.js";
+import { ACT_PORT, actPortForwarder } from "./bridge-channels.js";
 
 describe("actPortForwarder", () => {
   it("forwards only the window's own first act-port request", () => {
@@ -15,5 +16,18 @@ describe("actPortForwarder", () => {
     hear({ data: ACT_PORT.REQUEST, source: window, ports: ["again"] });
 
     expect(forwarded).toEqual(["own"]);
+  });
+});
+
+describe("checkedBridge", () => {
+  it("refuses an app state the contract cannot read", async () => {
+    const bridge = checkedBridge({
+      requestAppState: () => Promise.resolve({ version: "not a snapshot" }),
+      notifyReady: () => undefined,
+      pageTaskList: () => undefined,
+      wantTaskListRows: () => undefined,
+    });
+
+    await expect(bridge.requestAppState()).rejects.toThrow("Invalid bridge response");
   });
 });

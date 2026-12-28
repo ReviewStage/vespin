@@ -1,4 +1,4 @@
-import type { CodeLines } from "@repo/features/tasks-view";
+import type { CodeLines } from "@repo/features/code-lines";
 import type {
   WRITING_MARK,
   WritingBlock,

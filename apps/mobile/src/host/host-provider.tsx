@@ -14,7 +14,8 @@ import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
-import { useFocusEffect, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   type ReactNode,
@@ -40,11 +41,6 @@ import {
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
 import {
-  type FollowedAppStateInto,
-  followAppStateInto,
-  latestAppState,
-} from "./app-state-query.js";
-import {
   deviceSeams,
   hostStateRoot,
   onAppActiveChanged,
@@ -67,6 +63,7 @@ import {
 } from "./mobile-runtime.js";
 import { followQueryLifecycle } from "./query-lifecycle.js";
 import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
+import { appState, type FollowedAppStateInto, followAppStateInto } from "./use-app-state.js";
 
 const UNVERSIONED = "0.0.0";
 
@@ -381,17 +378,17 @@ async function startHost(): Promise<StandingMobileHost> {
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
 function taskListAnswered(): boolean {
-  const tasks = latestAppState()?.tasks;
+  const tasks = appState.now()?.tasks;
 
   return tasks?.listAnswered === true || tasks?.listStatus === TASKS_READ.FAILED;
 }
 
-function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
+function indexWhenAnswered(following: FollowedAppStateInto): () => void {
   const { tasks, agents } = following.taskList;
 
   return indexWhenSettled(following.indexTaskList, {
     answered: taskListAnswered,
-    hearAnswer: (heard) => client.getQueryCache().subscribe(heard),
+    hearAnswer: appState.hear,
     hearMoves: (heard) => {
       const taskMoves = tasks.subscribeChanges(heard, { includeInitialState: false });
       const agentMoves = agents.subscribeChanges(heard, { includeInitialState: false });
@@ -445,6 +442,12 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
     startHost().then(
       async (host) => {
+        if (!live) {
+          void host.close();
+
+          return;
+        }
+
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
@@ -454,7 +457,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        const stopIndexing = indexWhenAnswered(following, client);
+        const stopIndexing = indexWhenAnswered(following);
 
         stopFollowing = () => {
           stopIndexing();

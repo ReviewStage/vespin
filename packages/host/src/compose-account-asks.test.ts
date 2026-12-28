@@ -363,6 +363,35 @@ it.effect(
     }),
 );
 
+it.effect("a replaced key keeps its name while its save is out", () =>
+  Effect.gen(function* () {
+    const { acts, client, providerKeys } = yield* subject();
+    const named = { ...KEPT, id: "research", label: "Research key" };
+    vi.spyOn(client, "readProviderKeys").mockImplementation(() =>
+      Effect.succeed({ keys: [named] }),
+    );
+    vi.spyOn(client, "saveProviderKey").mockImplementation(() => Effect.never);
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* settled;
+    yield* Effect.forkChild(
+      acts.PROVIDER_KEYS_SAVE({
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        key: PROVIDER_KEY,
+        subscriptionId: named.id,
+        workspaceId: KEYS_WORKSPACE,
+      }),
+    );
+    yield* settled;
+
+    expect(providerKeys().at(-1)).toMatchObject({
+      "user-dana": {
+        [KEYS_WORKSPACE]: { rows: { keys: [{ label: "Research key", sending: true }] } },
+      },
+    });
+  }),
+);
+
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
   Effect.gen(function* () {
     let signedIn = "user-dana";

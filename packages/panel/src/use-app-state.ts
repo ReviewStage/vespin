@@ -6,6 +6,7 @@ import {
   followAppStateOver,
   shareAppState,
 } from "@repo/host/app-state-reads";
+import { type AppStateSlices, appStateSlices } from "@repo/host/app-state-slices";
 import {
   type TaskListAsks,
   type TaskListCollections,
@@ -18,7 +19,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
@@ -45,13 +46,12 @@ export {
   selectInboxWaiting,
   selectMachineCommandDevice,
   selectMachineCommands,
-  selectManagerChat,
   selectManagerChatAsks,
-  selectManagerChatThread,
   selectMessageSlice,
   selectMirrors,
   selectNetwork,
   selectNotifications,
+  selectPendingTasks,
   selectPermissionCoach,
   selectPoolThread,
   selectPortForwarding,
@@ -60,12 +60,16 @@ export {
   selectSessionReplay,
   selectSharesUsageData,
   selectSignedIn,
+  selectSupportAccessInputs,
   selectSyncApplied,
-  selectTasks,
+  selectTasksStanding,
+  selectUnseenAgents,
+  selectUnseenAmong,
   selectVoiceCall,
   selectWorkspaceOrder,
   selectWorkspaces,
   supportAccessStanding,
+  type TasksStanding,
 } from "@repo/host/app-state-reads";
 
 class AppStateUnread extends Data.TaggedError("AppStateUnread")<{
@@ -320,13 +324,6 @@ export const selectListedTasks = (state: AppStateSnapshot): TasksView =>
 export const selectUpdateNeeded = (state: AppStateSnapshot): true | undefined =>
   state.network.updateNeeded;
 
-export const selectSupportAccessInputs = (
-  state: AppStateSnapshot,
-): Pick<AppStateSnapshot, "access" | "account"> => ({
-  access: state.access,
-  account: state.account,
-});
-
 export const selectFixtureMode = (state: AppStateSnapshot): boolean =>
   state.run.fixtureMode === true;
 
@@ -356,16 +353,6 @@ export function appStateIn(client: QueryClient): AppStateSnapshot | undefined {
   return client.getQueryData(appStateQuery.queryKey);
 }
 
-interface SharedSlice<Slice> {
-  readonly now: () => Slice | undefined;
-  readonly subscribe: (heard: () => void) => () => void;
-}
-
-interface SliceRead<Slice> {
-  readonly state: AppStateSnapshot | undefined;
-  readonly slice: Slice | undefined;
-}
-
 interface DocumentHearing {
   readonly heard: Set<(state: AppStateSnapshot | undefined) => void>;
   stop: (() => void) | undefined;
@@ -373,7 +360,7 @@ interface DocumentHearing {
 
 const documentHearings = new WeakMap<QueryClient, DocumentHearing>();
 
-const sharedSlices = new WeakMap<QueryClient, WeakMap<object, SharedSlice<unknown>>>();
+const slicesOf = new WeakMap<QueryClient, AppStateSlices>();
 
 function isAppStateQuery(queryKey: readonly unknown[]): boolean {
   return queryKey.length === 1 && queryKey[0] === QUERY_ROOT.APP_STATE;
@@ -407,77 +394,45 @@ export function onDocumentWritten(
   };
 }
 
-function sharedSlice<Slice>(
-  client: QueryClient,
-  select: (state: AppStateSnapshot) => Slice,
-): SharedSlice<Slice> {
-  const byClient = sharedSlices.get(client) ?? new WeakMap<object, SharedSlice<unknown>>();
-  sharedSlices.set(client, byClient);
-  const held = byClient.get(select);
+function slicesIn(client: QueryClient): AppStateSlices {
+  const held = slicesOf.get(client);
 
-  if (held !== undefined) {
-    // SAFETY: a slice is kept under the select that cuts it, so the one found under `select` is a `Slice`'s.
-    return held as SharedSlice<Slice>;
-  }
+  if (held !== undefined) return held;
 
-  let read: SliceRead<Slice> = { state: undefined, slice: undefined };
+  const made = appStateSlices({
+    now: () => appStateIn(client),
+    hear: (heard) => onDocumentWritten(client, heard),
+  });
 
-  const sliced = (state: AppStateSnapshot | undefined): Slice | undefined => {
-    if (state !== read.state) {
-      read = {
-        state,
-        slice: state === undefined ? undefined : shareAppState(read.slice, select(state)),
-      };
-    }
-
-    return read.slice;
-  };
-
-  const now = () => sliced(appStateIn(client));
-  const readers = new Set<() => void>();
-  let told = now();
-  let stop: (() => void) | undefined;
-
-  const heard = (state: AppStateSnapshot | undefined) => {
-    const slice = sliced(state);
-
-    if (slice === told) return;
-    told = slice;
-
-    for (const reader of readers) reader();
-  };
-
-  const made: SharedSlice<Slice> = {
-    now,
-    subscribe: (reader) => {
-      if (readers.size === 0) {
-        told = now();
-        stop = onDocumentWritten(client, heard);
-      }
-
-      readers.add(reader);
-
-      return () => {
-        readers.delete(reader);
-
-        if (readers.size > 0) return;
-        stop?.();
-        stop = undefined;
-        read = { state: undefined, slice: undefined };
-        told = undefined;
-      };
-    },
-  };
-
-  byClient.set(select, made);
+  slicesOf.set(client, made);
 
   return made;
+}
+
+export function useAppStateMoved<Slice>(
+  select: (state: AppStateSnapshot) => Slice,
+  moved: (now: Slice | undefined, was: Slice | undefined) => void,
+): void {
+  const slice = slicesIn(useQueryClient())(select);
+  const latest = useRef(moved);
+  useLayoutEffect(() => {
+    latest.current = moved;
+  });
+  useLayoutEffect(() => {
+    let was = slice.now();
+
+    return slice.subscribe(() => {
+      const before = was;
+      was = slice.now();
+      latest.current(was, before);
+    });
+  }, [slice]);
 }
 
 export function useAppStateSlice<Slice>(
   select: (state: AppStateSnapshot) => Slice,
 ): Slice | undefined {
-  const slice = sharedSlice(useQueryClient(), select);
+  const slice = slicesIn(useQueryClient())(select);
 
   return useSyncExternalStore(slice.subscribe, slice.now, slice.now);
 }

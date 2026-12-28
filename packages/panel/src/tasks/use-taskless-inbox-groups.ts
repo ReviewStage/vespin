@@ -25,7 +25,10 @@ const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
 
 const NO_AGENTS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
-type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face" | "isPrivate"> &
+type NamedSource = Pick<
+  ListedAgent,
+  "id" | "workspaceId" | "repository" | "face" | "isPrivate" | "managerRole"
+> &
   Parameters<typeof agentName>[0];
 
 const NO_LISTED: readonly NamedSource[] = [];
@@ -40,6 +43,7 @@ function sameSource(a: NamedSource, b: NamedSource | undefined): boolean {
     a.model === b.model &&
     a.automationName === b.automationName &&
     a.isPrivate === b.isPrivate &&
+    a.managerRole === b.managerRole &&
     sameManagerFace(a.face, b.face)
   );
 }
@@ -67,7 +71,17 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
           const agent = agents.get(id);
 
           if (agent === undefined) return [];
-          const { workspaceId, repository, title, model, face, isPrivate, automationName } = agent;
+
+          const {
+            workspaceId,
+            repository,
+            title,
+            model,
+            face,
+            isPrivate,
+            managerRole,
+            automationName,
+          } = agent;
 
           const source: NamedSource = {
             id,
@@ -77,6 +91,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
             model,
             ...(face === undefined ? undefined : { face }),
             ...(isPrivate === true ? { isPrivate } : undefined),
+            ...(managerRole === undefined ? undefined : { managerRole }),
             ...(automationName === undefined ? undefined : { automationName }),
           };
 
@@ -112,6 +127,7 @@ function sameAgent(a: InboxHolderAgent, b: InboxHolderAgent): boolean {
     a.workspaceId === b.workspaceId &&
     a.repository === b.repository &&
     a.isPrivate === b.isPrivate &&
+    a.managerRole === b.managerRole &&
     sameManagerFace(a.face, b.face)
   );
 }
@@ -192,6 +208,7 @@ export function useTasklessInboxGroups(
           repository: source.repository,
           ...(source.face === undefined ? undefined : { face: source.face }),
           ...(source.isPrivate === true ? { isPrivate: true } : undefined),
+          ...(source.managerRole === undefined ? undefined : { managerRole: source.managerRole }),
         };
 
         const was = kept.current.get(agentId);

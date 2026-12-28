@@ -2,10 +2,10 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { TasksOpened } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldAgentOf } from "../tasks/task-windows.js";
 import { useReadAgent } from "./use-agent.js";
 
@@ -13,7 +13,7 @@ export function useTasksOpened(): (agentId: string) => Promise<TasksOpened | und
   const acts = useHostActs();
   const heldAgentOf = useHeldAgentOf();
   const readAgent = useReadAgent();
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspaces = useAppState(selectWorkspaces);
 
   return useCallback(
     async (agentId) => {

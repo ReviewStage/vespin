@@ -1,12 +1,12 @@
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { replicaStorageContract } from "@repo/sync/testing/replica-storage-contract";
 import { Effect, Layer } from "effect";
+import { DEVICE_KEPT_KINDS } from "./device-stored.js";
 import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "./kept-sqlite.js";
 import { portedKeptStore } from "./kept-sqlite-remote.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
-import { DEVICE_KEPT_KINDS } from "./sync-switches.js";
 import { inProcessOver } from "./testing/in-process-kept-store.js";
 import { localPlatform } from "./testing/local-store.js";
 import { previousStoreLaid } from "./testing/previous-store.js";

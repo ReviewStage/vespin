@@ -43,6 +43,7 @@ export {
   hostVmsListed,
   hostVmsNoneListed,
   hostVmsStopped,
+  hostVmsWorking,
 } from "./host-vms.js";
 
 export { launchdJobOf } from "./launchd-job.js";

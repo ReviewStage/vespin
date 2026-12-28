@@ -4,12 +4,7 @@ import { Schema as EffectSchema, Equal, Struct } from "effect";
 import type { UploadedAttachment } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import {
-  type InboxAnswers,
-  type InboxItem,
-  inboxAnswersSchema,
-  inboxItemSchema,
-} from "./inbox-wire.js";
+import { type InboxAnswers, type InboxItem, inboxAnswersSchema } from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -23,7 +18,7 @@ import { LIVE_USER_QUERY } from "./live-wire.js";
 import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
-import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
+import { type SlackEmoji, type SlackEmojiIndex, slackNameParts } from "./slack-emoji.js";
 import { writeViaRowFields } from "./write-via.js";
 
 export {
@@ -139,9 +134,10 @@ export function withReaction(
 
 function reactionOf(index: SlackEmojiIndex, found: SlackEmoji | undefined): SlackEmoji | undefined {
   if (found === undefined) return undefined;
-  const offered = REACTION_ORDER.find((kind) => index.byName(kind)?.emoji === found.emoji);
+  const { base, suffix } = slackNameParts(found.name);
+  const offered = REACTION_ORDER.find((kind) => index.byName(kind)?.name === base);
 
-  return { emoji: found.emoji, name: offered ?? found.name };
+  return { emoji: found.emoji, name: `${offered ?? base}${suffix}` };
 }
 
 export function reactionOfName(index: SlackEmojiIndex, name: string): SlackEmoji | undefined {
@@ -413,20 +409,9 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   slackUnsent: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(SLACK_UNSENT))),
 }));
 
-export const managerChatPageViewSchema = EffectSchema.Struct({
-  messages: EffectSchema.Array(managerChatLiveMessageSchema),
-  before: EffectSchema.optionalKey(countedNumber),
-  asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
-});
-
 export interface ManagerChatThreadView extends ManagerChatPageView {
   readonly root?: ManagerChatLiveMessage;
 }
-
-export const managerChatThreadViewSchema = EffectSchema.Struct({
-  ...managerChatPageViewSchema.fields,
-  root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
-});
 
 function pageViewOf(rows: typeof MANAGER_CHAT_READ.rows.Type, length: number): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);

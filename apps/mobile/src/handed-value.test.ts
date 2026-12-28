@@ -5,21 +5,21 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { handedValue } from "./handed-value.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { appState } from "./host/use-app-state.js";
 
 interface Subject {
   readonly id: string;
   readonly name: string;
 }
 
-function setAccount(client: QueryClient, id: string | undefined): void {
+function setAccount(id: string | undefined): void {
   const account =
     id === undefined
       ? { status: ACCOUNT_STATUS.SIGNED_OUT }
       : { status: ACCOUNT_STATUS.SIGNED_IN, id };
 
-  // SAFETY: the hook reads only the account slice of the document.
-  client.setQueryData(appStateQuery.queryKey, { account } as AppStateSnapshot);
+  // SAFETY: the store and the hook read only the run and the account of the document.
+  appState.write({ run: { fixtureMode: false }, account } as AppStateSnapshot);
 }
 
 afterEach(() => {
@@ -32,7 +32,7 @@ it("keeps a handed value across a slow push and clears it once taken", async () 
 
   const mailbox = handedValue<Subject>();
   const client = new QueryClient();
-  setAccount(client, "account-1");
+  setAccount("account-1");
 
   let hand: ((value: Subject) => void) | undefined;
 
@@ -85,7 +85,7 @@ it("matches account and id and clears on replacement or sign-out", async () => {
 
   const mailbox = handedValue<Subject>();
   const client = new QueryClient();
-  setAccount(client, "account-1");
+  setAccount("account-1");
 
   let hand: ((value: Subject) => void) | undefined;
 
@@ -133,7 +133,7 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   expect(wrongIdRead).toBeUndefined();
 
   await act(async () => {
-    setAccount(client, "account-2");
+    setAccount("account-2");
   });
   let wrongAccountRead: Subject | undefined;
 
@@ -150,7 +150,7 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   expect(wrongAccountRead).toBeUndefined();
 
   await act(async () => {
-    setAccount(client, "account-1");
+    setAccount("account-1");
   });
   hand?.(second);
 

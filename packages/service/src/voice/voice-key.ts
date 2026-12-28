@@ -10,3 +10,13 @@ export const vespinVoiceKey: Effect.Effect<
 
   return Option.fromNullishOr(voiceOpenAiApiKey);
 });
+
+export const vespinDictationKey: Effect.Effect<
+  Option.Option<Redacted.Redacted>,
+  never,
+  HostedEnvironment
+> = Effect.gen(function* () {
+  const { dictationOpenAiApiKey } = yield* HostedEnvironment;
+
+  return Option.fromNullishOr(dictationOpenAiApiKey);
+});

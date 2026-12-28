@@ -18,6 +18,7 @@ export type PageHeaderLook = (typeof PAGE_HEADER_LOOK)[keyof typeof PAGE_HEADER_
 
 export function PageHeader({
   title,
+  mark,
   titleId,
   description,
   actions,
@@ -26,6 +27,7 @@ export function PageHeader({
   look = PAGE_HEADER_LOOK.PAGE,
 }: {
   title: ReactNode;
+  mark?: ReactNode;
   titleId?: string | undefined;
   description?: ReactNode;
   actions?: ReactNode;
@@ -35,6 +37,7 @@ export function PageHeader({
 }): React.JSX.Element {
   return (
     <header className="ui-page-header" data-end={end} data-look={look}>
+      {said(mark) ? <div className="ui-page-header-mark">{mark}</div> : null}
       <div className="ui-page-header-heading">
         <Text
           variant={look === PAGE_HEADER_LOOK.DIALOG ? TEXT_VARIANT.DIALOG : TEXT_VARIANT.TITLE}
