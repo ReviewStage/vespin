@@ -15,21 +15,23 @@ interface Reacted {
   readonly reactions?: readonly ReactionGroup[] | undefined;
 }
 
+function isReaders(held: ReactionGroup | undefined, readerId: string | undefined): boolean {
+  return held?.mine ?? held?.by?.some((person) => person.userId === readerId) ?? false;
+}
+
 function reactionsLaid(
   reactions: readonly ReactionGroup[],
   { content, mine }: Reacting,
   readerId: string | undefined,
 ): readonly ReactionGroup[] {
   const held = reactions.find((reaction) => reaction.content === content);
-  const isReader = (person: { readonly userId?: string }) => person.userId === readerId;
-  const isMine = held?.mine ?? held?.by?.some(isReader) ?? false;
 
-  if (isMine === mine) return reactions;
+  if (isReaders(held, readerId) === mine) return reactions;
   const count = (held?.count ?? 0) + (mine ? 1 : -1);
   const rest = reactions.filter((reaction) => reaction.content !== content);
 
   if (count <= 0) return rest;
-  const by = mine ? held?.by : held?.by?.filter((person) => !isReader(person));
+  const by = mine ? held?.by : held?.by?.filter((person) => person.userId !== readerId);
 
   return [...rest, { content, count, mine, ...(by === undefined ? undefined : { by }) }].sort(
     (a, b) => REACTION_ORDER.indexOf(a.content) - REACTION_ORDER.indexOf(b.content),
@@ -70,4 +72,24 @@ export function reactingLaid(
   });
 
   return { ...answer, pullRequest: { ...answer.pullRequest, conversation } };
+}
+
+export function reactedAlready(
+  answer: RepositoryOverviewConversationAnswerView | undefined,
+  { subject, content }: Reacting,
+  readerId: string | undefined,
+): boolean {
+  if (answer === undefined || "failure" in answer) return false;
+
+  const reacted = answer.pullRequest?.conversation
+    .flatMap((entry): readonly Reacted[] => [
+      entry,
+      ...(entry.threads ?? []).flatMap(({ comments }) => comments),
+    ])
+    .find((each) => each.subject === subject);
+
+  return isReaders(
+    reacted?.reactions?.find((reaction) => reaction.content === content),
+    readerId,
+  );
 }

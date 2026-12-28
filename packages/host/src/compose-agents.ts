@@ -2130,16 +2130,30 @@ function composed(
     PULL_REQUESTS_EDIT_HISTORY: (key) => asked(pullRequests.editHistory(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
     PULL_REQUESTS_ACTION: ({ request, ...key }) => {
-      const send = asked(pullRequests.action(key, request));
-
       if (isReactionRequest(request)) {
         const { subject, content } = request;
         const mine = request.action === PULL_REQUEST_ACTION.ADD_REACTION;
 
-        return repositoryParts.reacted(key, { subject, content, mine }, { send, took: actionDone });
+        return repositoryParts.reacted(
+          key,
+          { subject, content, mine },
+          {
+            send: (reacting) =>
+              asked(
+                pullRequests.action(key, {
+                  action: reacting.mine
+                    ? PULL_REQUEST_ACTION.ADD_REACTION
+                    : PULL_REQUEST_ACTION.REMOVE_REACTION,
+                  subject,
+                  content,
+                }),
+              ),
+            took: actionDone,
+          },
+        );
       }
 
-      return Effect.tap(send, (answer) =>
+      return Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
         VIEWED_ACTIONS.has(request.action) && actionDone(answer)
           ? repositoryParts.viewedWritten(key)
           : Effect.void,

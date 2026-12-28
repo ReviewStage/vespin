@@ -25,7 +25,7 @@ import {
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { entityPool } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Queue } from "effect";
 import { vi } from "vitest";
 import { AGENT, taskListCollections } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
@@ -307,57 +307,81 @@ it.effect(
 
 const PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
 
-it.effect(
-  "a reaction counts on the press, through a read that lands before its answer, and goes back where refused",
-  () =>
-    Effect.gen(function* () {
-      const reactions = [{ content: REACTION.HEART, count: 1, mine: false }];
-      const mine = [{ content: REACTION.HEART, count: 2, mine: true }];
-      const answer = yield* held<AgentPullRequestWriteAnswerView>();
-      let refuses = true;
+const HEART = { content: REACTION.HEART, count: 1, mine: false };
 
-      const harness = yield* subject({
-        pullRequests: {
-          overviewConversation: () =>
-            Effect.succeed({
-              pullRequest: {
-                reviewers: [],
-                conversation: [
-                  {
-                    id: "IC_1",
-                    kind: CONVERSATION_ENTRY.COMMENT,
-                    by: { login: "octo-dev", bot: false },
-                    html: null,
-                    body: "Ship it",
-                    at: 1,
-                    url: "https://github.com/acme/relay/pull/42#IC_1",
-                    subject: "IC_1",
-                    reactions: refuses ? reactions : mine,
-                  },
-                ],
-                earlier: 0,
-              },
-            }),
-          action: (): Effect.Effect<AgentPullRequestWriteAnswerView> =>
-            refuses
-              ? Deferred.await(answer)
-              : Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
-        },
-      });
+const HEART_MINE = { ...HEART, count: 2, mine: true };
 
-      const part = { part: PULL_REQUEST_PART.CONVERSATION, ...PULL_REQUEST };
+const DONE = { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE } as const;
 
-      const drawn = () => {
-        const rows = harness
-          .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
-          .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-        assert.ok(rows !== undefined && !("failure" in rows));
+const reactable = Effect.gen(function* () {
+  const reads: Deferred.Deferred<void>[] = [];
+  const answers = yield* Queue.unbounded<AgentPullRequestWriteAnswerView>();
+  const sent: string[] = [];
+  const service = { reaction: HEART, holdsReads: false };
 
-        return rows.pullRequest?.conversation[0]?.reactions;
-      };
+  const harness = yield* subject({
+    pullRequests: {
+      overviewConversation: () =>
+        Effect.gen(function* () {
+          const reactions = [service.reaction];
 
-      const press = () =>
+          if (service.holdsReads) {
+            const read = yield* Deferred.make<void>();
+            reads.push(read);
+            yield* Deferred.await(read);
+          }
+
+          return {
+            pullRequest: {
+              reviewers: [],
+              conversation: [
+                {
+                  id: "IC_1",
+                  kind: CONVERSATION_ENTRY.COMMENT,
+                  by: { login: "octo-dev", bot: false },
+                  html: null,
+                  body: "Ship it",
+                  at: 1,
+                  url: "https://github.com/acme/relay/pull/42#IC_1",
+                  subject: "IC_1",
+                  reactions,
+                },
+              ],
+              earlier: 0,
+            },
+          };
+        }),
+      action: (_key, { action }) =>
+        Effect.suspend(() => {
+          sent.push(action);
+
+          return Queue.take(answers);
+        }),
+    },
+  });
+
+  const part = { part: PULL_REQUEST_PART.CONVERSATION, ...PULL_REQUEST };
+
+  yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+  yield* settled;
+
+  return {
+    service,
+    sent,
+    reads,
+    drawn: () => {
+      const rows = harness
+        .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+        .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+
+      assert.ok(rows !== undefined && !("failure" in rows));
+
+      return rows.pullRequest?.conversation[0]?.reactions?.[0];
+    },
+    press: Effect.andThen(
+      Effect.forkChild(
         harness.acts.PULL_REQUESTS_ACTION({
           ...PULL_REQUEST,
           request: {
@@ -365,27 +389,143 @@ it.effect(
             subject: "IC_1",
             content: REACTION.HEART,
           },
+        }),
+      ),
+      settled,
+    ),
+    answer: (answer: AgentPullRequestWriteAnswerView) =>
+      Effect.andThen(Queue.offer(answers, answer), settled),
+    reread: Effect.andThen(
+      Effect.forkChild(harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part)),
+      settled,
+    ),
+  };
+});
+
+it.effect(
+  "a reaction counts on the press, through a read that lands before its answer, and goes back where refused",
+  () =>
+    Effect.gen(function* () {
+      const { press, reread, answer, drawn } = yield* reactable;
+      yield* press;
+      const pressed = drawn();
+      yield* reread;
+      const read = drawn();
+      yield* answer(UNANSWERED);
+      const refused = drawn();
+      yield* press;
+      yield* answer(DONE);
+
+      assert.deepEqual(
+        { pressed, read, refused, taken: drawn() },
+        { pressed: HEART_MINE, read: HEART_MINE, refused: HEART, taken: HEART_MINE },
+      );
+    }),
+);
+
+it.effect(
+  "a taken reaction stands through a read begun before it was taken, and gives way to one begun after",
+  () =>
+    Effect.gen(function* () {
+      const { press, reread, answer, drawn, reads, service } = yield* reactable;
+      service.holdsReads = true;
+      yield* press;
+      yield* reread;
+      yield* answer(DONE);
+      const early = reads.at(-1);
+      assert.ok(early !== undefined);
+      service.holdsReads = false;
+      yield* Deferred.succeed(early, undefined);
+      yield* settled;
+      const stale = drawn();
+      service.reaction = { ...HEART, count: 5, mine: false };
+      yield* reread;
+
+      assert.deepEqual({ stale, fresh: drawn() }, { stale: HEART_MINE, fresh: service.reaction });
+    }),
+);
+
+it.effect(
+  "a press repeated before its view redraws toggles back, and a refused one returns to what the service last took",
+  () =>
+    Effect.gen(function* () {
+      const { press, answer, drawn, sent } = yield* reactable;
+      yield* press;
+      yield* press;
+      const twice = drawn();
+      yield* answer(DONE);
+      yield* answer(UNANSWERED);
+
+      assert.deepEqual(
+        { twice, sent, after: drawn() },
+        {
+          twice: HEART,
+          sent: [PULL_REQUEST_ACTION.ADD_REACTION, PULL_REQUEST_ACTION.REMOVE_REACTION],
+          after: HEART_MINE,
+        },
+      );
+    }),
+);
+
+it.effect.each([
+  { to: "a coding agent", act: "AGENTS_MESSAGE" },
+  { to: "a Manager's chat", act: "AGENTS_CHAT_SEND" },
+] as const)(
+  "a clear waits behind a message sent to $to before it, and holds one sent after",
+  ({ act }) =>
+    Effect.gen(function* () {
+      const { acts, client } = yield* listed;
+      const order: string[] = [];
+      const first = yield* Deferred.make<void>();
+      const clearing = yield* Deferred.make<void>();
+
+      const taken = (text: string) =>
+        Effect.gen(function* () {
+          order.push(text);
+
+          if (text === "before") yield* Deferred.await(first);
         });
 
-      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+      vi.spyOn(client, "message").mockImplementation((_agentId, { text }) =>
+        Effect.as(taken(text), { agent: AGENT_SUMMARY }),
+      );
+
+      vi.spyOn(client, "chatSend").mockImplementation((_agentId, { text }) =>
+        Effect.as(taken(text), REFUSED),
+      );
+
+      vi.spyOn(client, "clear").mockImplementation(() =>
+        Effect.gen(function* () {
+          order.push("clear");
+          yield* Deferred.await(clearing);
+
+          return REFUSED;
+        }),
+      );
+
+      const message = (text: string, clientKey: string) =>
+        Effect.forkChild(acts[act]({ agentId: AGENT_ID, text, clientKey }));
+
+      yield* message("before", KEY);
       yield* settled;
-      const reacting = yield* Effect.forkChild(press());
+      yield* Effect.forkChild(acts.AGENTS_CLEAR({ agentId: AGENT_ID }));
       yield* settled;
-      const pressed = drawn();
-      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+      yield* message("after", "8c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5");
       yield* settled;
-      const reread = drawn();
-      yield* Deferred.succeed(answer, { failure: AGENT_CALL_FAILURE.UNANSWERED });
-      yield* Fiber.join(reacting);
+      const waiting = [...order];
+      yield* Deferred.succeed(first, undefined);
       yield* settled;
-      const refused = drawn();
-      refuses = false;
-      yield* press();
+      const cleared = [...order];
+      yield* Deferred.succeed(clearing, undefined);
       yield* settled;
 
       assert.deepEqual(
-        { pressed, reread, refused, taken: drawn() },
-        { pressed: mine, reread: mine, refused: reactions, taken: mine },
+        { waiting, cleared, order },
+        {
+          waiting: ["before"],
+          cleared: ["before", "clear"],
+          order: ["before", "clear", "after"],
+        },
       );
     }),
 );
