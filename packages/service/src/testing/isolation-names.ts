@@ -207,6 +207,8 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["call", ["toolu_words"]],
   ["bundleId", ["dev.app.test"]],
   ["channelId", ["C0123456789"]],
+  ["agentTools.list_discord_channels.channel", ["200000000000000001"]],
+  ["agentTools.read_discord.channel", ["200000000000000001"]],
   ["clientId", ["words"]],
   ["linearIssueId", [ID_OF_NOTHING]],
   ["settledFrom", ["1000"]],

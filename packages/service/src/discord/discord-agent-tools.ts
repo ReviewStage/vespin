@@ -30,13 +30,15 @@ const CHANNEL_KIND: ReadonlyMap<number, string> = new Map([
 
 const FORUM = 15;
 
+const VIEW_CHANNEL = 1n << 10n;
+
 const PUBLIC_THREADS: ReadonlySet<number> = new Set([10, 11]);
 
 export const DISCORD_TOOL_REFUSAL = {
   NOT_AVAILABLE: "Refused: your workspace has no Discord server to read.",
   UNREADABLE_LIST: "Refused: pass channel as a channel's id, or nothing.",
   UNREADABLE_READ: `Refused: pass channel as an id, and limit (1 to ${READ_LIMIT.MAX}) where you want one.`,
-  NOT_IN_SERVER: `Refused: no text channel, thread, or Forum post of this server that the bot sees has that id; ${AGENT_TOOL.LIST_DISCORD_CHANNELS} answers the ids.`,
+  NOT_IN_SERVER: `Refused: no public channel, thread, or Forum post of this server that the bot sees has that id; ${AGENT_TOOL.LIST_DISCORD_CHANNELS} answers the ids.`,
   NO_THREADS_THERE: "Refused: that is a thread or post itself; read it with read_discord.",
   FORUM: `Refused: a forum holds posts, not messages; pass its id to ${AGENT_TOOL.LIST_DISCORD_CHANNELS} for its posts, then read one.`,
   RATE_LIMITED: "Discord limits reads; try again in a minute.",
@@ -79,7 +81,7 @@ const readReadInput = Schema.decodeUnknownResult(READ_DISCORD_INPUT);
 export const LIST_DISCORD_CHANNELS_TOOL = {
   name: AGENT_TOOL.LIST_DISCORD_CHANNELS,
   description:
-    "List the community Discord server's text, announcement, and forum channels, each with its " +
+    "List the community Discord server's public text, announcement, and forum channels, each with its " +
     "`id`, `name`, `kind`, and `topic`, and its active threads and Forum posts, each with its " +
     "`id`, `name`, `channelId`, and whether it is `archived`. With `channel`, list that one " +
     `channel's threads or posts, its ${ARCHIVED_THREADS_LIMIT} latest archived ones included. ` +
@@ -90,7 +92,7 @@ export const LIST_DISCORD_CHANNELS_TOOL = {
 export const READ_DISCORD_TOOL = {
   name: AGENT_TOOL.READ_DISCORD,
   description:
-    "Read the latest messages of a channel, thread, or Forum post on the community Discord " +
+    "Read the latest messages of a public channel, thread, or Forum post on the community Discord " +
     "server. Answers `accepted` with each message's `id`, `at`, `author`, whether a `bot` wrote " +
     "it, how many `attachments` it has, and its `text`, oldest first, all `outside` words; or " +
     "`rejected` and why.",
@@ -106,6 +108,9 @@ const ChannelSchema = Schema.Struct({
   name: NullableText,
   topic: NullableText,
   parent_id: NullableText,
+  permission_overwrites: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.String, deny: Schema.BigIntFromString })),
+  ),
   thread_metadata: Schema.optionalKey(Schema.Struct({ archived: Schema.Boolean })),
 });
 
@@ -128,6 +133,12 @@ const MessagesSchema = Schema.Array(
     attachments: Schema.Array(Schema.Unknown),
   }),
 );
+
+function isPublicChannel(guild: DiscordGuild, channel: DiscordChannel): boolean {
+  const everyone = channel.permission_overwrites?.find(({ id }) => id === guild.id);
+
+  return CHANNEL_KIND.has(channel.type) && ((everyone?.deny ?? 0n) & VIEW_CHANNEL) === 0n;
+}
 
 function fencedName(name: string | null | undefined): string {
   return fencedWithin(name ?? "", TEXT_CHARS.NAME, CUT_MARK);
@@ -205,9 +216,16 @@ const channelOfGuild = Effect.fn("web/discordChannelOfGuild")(function* (
 ) {
   const channel = yield* guild.read(`/channels/${id}`, ChannelSchema);
 
-  const listed = CHANNEL_KIND.has(channel.type) || PUBLIC_THREADS.has(channel.type);
+  if (channel.guild_id !== guild.id) return Option.none();
 
-  return channel.guild_id === guild.id && listed ? Option.some(channel) : Option.none();
+  if (!PUBLIC_THREADS.has(channel.type)) {
+    return isPublicChannel(guild, channel) ? Option.some(channel) : Option.none();
+  }
+
+  if (channel.parent_id == null) return Option.none();
+  const parent = yield* guild.read(`/channels/${channel.parent_id}`, ChannelSchema);
+
+  return isPublicChannel(guild, parent) ? Option.some(channel) : Option.none();
 });
 
 const listedServer = Effect.fn("web/discordListedServer")(function* (guild: DiscordGuild) {
@@ -219,11 +237,16 @@ const listedServer = Effect.fn("web/discordListedServer")(function* (guild: Disc
     { concurrency: "unbounded" },
   );
 
+  const open = channels.filter((channel) => isPublicChannel(guild, channel));
+  const openIds = new Set(open.map(({ id }) => id));
+
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     note: OUTSIDE_NOTE,
-    channels: channelRecords(channels),
-    threads: threadRecords(active.threads),
+    channels: channelRecords(open),
+    threads: threadRecords(
+      active.threads.filter(({ parent_id }) => parent_id != null && openIds.has(parent_id)),
+    ),
   };
 });
 
