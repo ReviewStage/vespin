@@ -407,6 +407,22 @@ it.effect(
 );
 
 it.effect(
+  "a chat message's raw read asks for an agent's tool call, and for what the model was sent where an older panel names no author",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const message = { agentId: AGENT_ID, messageId: "a3c9e1f4" };
+      yield* harness.acts.AGENTS_CHAT_SENT(message);
+      yield* harness.acts.AGENTS_CHAT_SENT({ ...message, author: MANAGER_CHAT_AUTHOR.AGENT });
+
+      assert.deepEqual(
+        harness.asked.filter((each) => each.startsWith("chat")),
+        [`chatSent:${AGENT_ID}:a3c9e1f4`, `chatCreatingCall:${AGENT_ID}:a3c9e1f4`],
+      );
+    }),
+);
+
+it.effect(
   "an Inbox search typed again after another replaced it answers its first ask as replaced, and searches again",
   () =>
     Effect.gen(function* () {

@@ -1,7 +1,9 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import {
+  calledBlocks,
   itemAsk,
   RAW_TEXT_WORDS,
   type RawBlock,
@@ -26,6 +28,8 @@ import {
   Dialog,
   DialogActions,
   GAP,
+  Skeleton,
+  SkeletonRegion,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -45,7 +49,7 @@ import { KeptPictureRow } from "./agent-pictures.js";
 import { chatVersionsQuery, type EditedMessage } from "./chat-edit-history.js";
 import { useKeptThread } from "./use-inbox-items.js";
 
-interface SentMessage {
+interface MessageKey {
   readonly agentId: string;
   readonly messageId: string;
 }
@@ -53,15 +57,18 @@ interface SentMessage {
 export interface RawOffer extends RawSource {
   readonly askItem?: InboxItem | undefined;
   readonly versions?: EditedMessage | undefined;
-  readonly sent?: SentMessage | undefined;
+  readonly sent?: MessageKey | undefined;
+  readonly createdBy?: MessageKey | undefined;
 }
+
+const CALL_SKELETON_WIDTHS = ["40%", "85%", "60%"] as const;
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-function sentQuery({ agentId, messageId }: SentMessage) {
+function sentQuery({ agentId, messageId }: MessageKey, author: ManagerChatAuthor) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.CHAT_SENT, agentId, messageId],
-    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SENT, { agentId, messageId }),
+    queryKey: [QUERY_ROOT.CHAT_SENT, agentId, messageId, author],
+    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SENT, { agentId, messageId, author }),
     retry: false,
   });
 }
@@ -91,16 +98,18 @@ function SentImage({ row }: { row: Extract<SentRow, { kind: typeof SENT_ROW.IMAG
   );
 }
 
-function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
-  const read = useQuery(sentQuery(sent));
-
-  if (read.isPending) return null;
-
-  const muted = (words: string) => (
+function muted(words: string): ReactNode {
+  return (
     <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
       {words}
     </Text>
   );
+}
+
+function SentToModel({ sent }: { sent: MessageKey }): ReactNode {
+  const read = useQuery(sentQuery(sent, MANAGER_CHAT_AUTHOR.PERSON));
+
+  if (read.isPending) return null;
 
   if (readFailed(read)) return muted(RAW_TEXT_WORDS.SENT_UNREAD);
 
@@ -130,6 +139,58 @@ function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
   );
 }
 
+function CallSkeleton(): ReactNode {
+  return (
+    <SkeletonRegion label={RAW_TEXT_WORDS.READING_CALL} delay>
+      <Stack gap={GAP.TIGHT}>
+        {CALL_SKELETON_WIDTHS.map((width) => (
+          <Skeleton key={width} width={width} />
+        ))}
+      </Stack>
+    </SkeletonRegion>
+  );
+}
+
+function AgentMessage({
+  source,
+  createdBy,
+  versions,
+}: {
+  source: RawSource;
+  createdBy: MessageKey;
+  versions: EditedMessage | undefined;
+}): ReactNode {
+  const { agentId, messageId } = createdBy;
+  const read = useQuery(sentQuery(createdBy, MANAGER_CHAT_AUTHOR.AGENT));
+
+  const earlier = useQuery({
+    ...chatVersionsQuery(versions ?? { agentId, message: { id: messageId, editedAt: null } }),
+    enabled: versions !== undefined,
+  });
+
+  if (read.isPending || earlier.isLoading) return <CallSkeleton />;
+
+  const call = read.data !== undefined && "call" in read.data ? read.data.call : undefined;
+
+  const edited =
+    (versions !== undefined && versions.message.editedAt !== null) ||
+    (earlier.data !== undefined && "versions" in earlier.data && earlier.data.versions.length > 0);
+
+  return (
+    <>
+      <RawBlocks blocks={calledBlocks(source, call, edited)} />
+      {call !== undefined ? (
+        readFailed(earlier) && muted(RAW_TEXT_WORDS.VERSIONS_UNREAD)
+      ) : (
+        <>
+          {muted(readFailed(read) ? RAW_TEXT_WORDS.UNREAD_CALL : RAW_TEXT_WORDS.UNCALLED)}
+          {versions === undefined ? null : <EarlierVersions edited={versions} />}
+        </>
+      )}
+    </>
+  );
+}
+
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
   return blocks.map((block) => (
     <CodeBlock key={block.title}>
@@ -150,11 +211,7 @@ function EarlierVersions({ edited }: { edited: EditedMessage }): ReactNode {
   if (versions.isPending) return null;
 
   if (versions.isError || !("versions" in versions.data)) {
-    return (
-      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {RAW_TEXT_WORDS.VERSIONS_UNREAD}
-      </Text>
-    );
+    return muted(RAW_TEXT_WORDS.VERSIONS_UNREAD);
   }
 
   return <RawBlocks blocks={rawVersionBlocks(versions.data.versions)} />;
@@ -169,6 +226,7 @@ function RawTextDialog({
 }): React.JSX.Element {
   const kept = useKeptThread(offer.askItem);
   const ask = offer.ask ?? (kept === undefined ? undefined : itemAsk(kept));
+  const source: RawSource = { text: offer.text, pictures: offer.pictures, ask };
 
   return (
     <Dialog
@@ -180,8 +238,14 @@ function RawTextDialog({
     >
       <ReplayPrivate>
         <Stack gap={GAP.FIELD}>
-          <RawBlocks blocks={rawTextBlocks({ text: offer.text, pictures: offer.pictures, ask })} />
-          {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
+          {offer.createdBy === undefined ? (
+            <>
+              <RawBlocks blocks={rawTextBlocks(source)} />
+              {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
+            </>
+          ) : (
+            <AgentMessage source={source} createdBy={offer.createdBy} versions={offer.versions} />
+          )}
           {offer.sent === undefined ? null : <SentToModel sent={offer.sent} />}
         </Stack>
       </ReplayPrivate>
