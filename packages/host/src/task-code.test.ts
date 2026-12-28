@@ -17,3 +17,27 @@ it.effect(
       assert.deepEqual(unknown, [{ text: SNIPPET }]);
     }),
 );
+
+it.effect("blocks asked for at once are each colored by their own grammar", () =>
+  Effect.gen(function* () {
+    const blocks = [
+      ["ruby", "def answer = 42"],
+      ["xml", "<answer>42</answer>"],
+      ["py", "answer = 42"],
+      ["python", "answer = 42"],
+    ] as const;
+
+    const colored = yield* Effect.forEach(
+      blocks,
+      ([language, code]) => highlightSnippet(language, code),
+      { concurrency: "unbounded" },
+    );
+
+    for (const [index, [, code]] of blocks.entries()) {
+      const line = colored[index]?.[0];
+
+      assert.equal(line?.map((token) => token.text).join(""), code);
+      assert.ok(line?.some((token) => token.color !== undefined));
+    }
+  }),
+);

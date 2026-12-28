@@ -1,4 +1,4 @@
-import type { CodeToken } from "@repo/features/tasks-view";
+import type { CodeToken } from "@repo/features/code-lines";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import { type Cause, Clock, Duration, Effect } from "effect";
 import type { TaskCodeHighlighter } from "./task-code-highlighter.js";
@@ -111,11 +111,23 @@ const sharedHighlighter = sharedHighlighterOf(
   ),
 );
 
-export function highlightSnippet(language: string, code: string): Effect.Effect<CodeToken[][]> {
-  const lower = language.toLowerCase();
+function languageNamed(name: string): Effect.Effect<string | undefined> {
+  return Effect.flatMap(sharedHighlighter, (highlighter) =>
+    highlighter === undefined
+      ? Effect.succeed(undefined)
+      : catchAllButInterrupt(
+          Effect.tryPromise(() => highlighter.languageNamed(name)),
+          (cause) =>
+            Effect.as(
+              Effect.logWarning("Code is drawn plain: its grammar could not be loaded", cause),
+              undefined,
+            ),
+        ),
+  );
+}
 
-  return Effect.flatMap(
-    Effect.map(sharedHighlighter, (highlighter) => highlighter?.languageNamed(lower)),
-    (fenced) => coloredLines(sharedHighlighter, fenced, code.split("\n")),
+export function highlightSnippet(language: string, code: string): Effect.Effect<CodeToken[][]> {
+  return Effect.flatMap(languageNamed(language.toLowerCase()), (fenced) =>
+    coloredLines(sharedHighlighter, fenced, code.split("\n")),
   );
 }
