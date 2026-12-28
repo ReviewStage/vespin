@@ -423,7 +423,9 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           compact
           end={<RowTime at={props.at} />}
           foot={
-            failed ? <UndeliveredStatusLabel newThread={props.newThread === true} /> : undefined
+            failed ? (
+              <UndeliveredStatusLabel newThread={props.newThread === true} status={props.status} />
+            ) : undefined
           }
         />
       }
