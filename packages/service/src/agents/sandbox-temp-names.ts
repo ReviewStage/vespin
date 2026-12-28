@@ -3,6 +3,7 @@ export const SERVICE_TEMP = {
   COPIES: "vespin-copies",
   COPIES_STAGED: "vespin-copies-staged",
   HOME_PREFIX: "vespin-home-",
+  READ_PREFIX: ".vespin-read-",
   RUNNER_UPLOAD: "agent-runner",
   SETUP: "vespin-setup",
   SKILLS_UPLOAD: "agent-installed-skills",

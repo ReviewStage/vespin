@@ -318,8 +318,15 @@ it.layer(getTestDB())("the Discord tools", (it) => {
       Effect.gen(function* () {
         const own = yield* flaggedManager;
         const { layer } = discord();
-        const fetched = vi.fn(() => Promise.reject(new Error("PostHog is unreachable")));
-        vi.stubGlobal("fetch", fetched);
+        const flagsAsked: string[] = [];
+
+        vi.stubGlobal("fetch", (url: string) => {
+          const { pathname } = new URL(url);
+
+          if (pathname.startsWith("/flags")) flagsAsked.push(pathname);
+
+          return Promise.reject(new Error("PostHog is unreachable"));
+        });
 
         const opened = (asked?: readonly ToolGate[]) =>
           Effect.map(
@@ -328,9 +335,9 @@ it.layer(getTestDB())("the Discord tools", (it) => {
           );
 
         assert.equal(yield* opened(), false);
-        assert.equal(fetched.mock.calls.length, 0);
+        assert.deepEqual(flagsAsked, []);
         assert.equal(yield* opened(LISTED_GATES), false);
-        assert.ok(fetched.mock.calls.length > 0);
+        assert.ok(flagsAsked.length > 0);
       }),
   );
 
