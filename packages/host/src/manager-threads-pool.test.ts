@@ -456,6 +456,44 @@ it.effect(
 );
 
 it.effect(
+  "a thread drawn below the page for its reminder stays drawn once the reminder is cleared, until it is deleted",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      const firstPage = Array.from({ length: MANAGER_THREADS_PAGE + 1 }, (_, at) =>
+        thread(`new-${at}`, 1000 - at),
+      );
+
+      const reminded = { ...thread("reminded", 7), remindAt: 1 };
+      const pageRoots = firstPage.map((row) => row.rootMessageId);
+
+      yield* held.answered({ threads: [...firstPage, reminded], next: "10" });
+      yield* held.drawnAs([...pageRoots, "reminded"]);
+
+      yield* held.answered({ threads: [thread("reminded", 7)], next: "11", past: "10" });
+
+      yield* held.drawnWhere((rows) => {
+        const cleared = rows.every((row) => row.remindAt === null);
+
+        if (cleared)
+          assert.deepEqual(
+            rows.map((row) => row.id),
+            [...pageRoots, "reminded"],
+          );
+
+        return cleared;
+      });
+
+      yield* held.answered({ threads: [], next: "12", past: "11", threadsGone: ["reminded"] });
+      yield* held.drawnAs(pageRoots);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
   "a store opened cold first paints only the newest threads a screen holds, with their replies, and then draws every thread whole",
   () =>
     Effect.gen(function* () {
