@@ -1653,9 +1653,8 @@ export function AgentChangesTab({
   const changed = useMemo(() => {
     const whole = files ?? pullRequest?.files ?? [];
     const drawn = onlyFile === undefined ? whole : whole.filter((file) => file.path === onlyFile);
-    const paths = drawn.map((file) => file.path);
 
-    return { files: drawn, paths, ordered: treeOrder(drawn) };
+    return { files: drawn, ordered: treeOrder(drawn) };
   }, [pullRequest, files, onlyFile]);
 
   const viewSettings = useFileViewSettings();
