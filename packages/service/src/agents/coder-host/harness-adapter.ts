@@ -8,6 +8,7 @@ import { codexIdleNotice, codexMoments } from "../native-events/codex-moments.js
 import { cursorMoments } from "../native-events/cursor-moments.js";
 import { geminiMoments } from "../native-events/gemini-moments.js";
 import type { NativeHeld, NativeMoment } from "../native-events/native-moments.js";
+import type { TurnPayer } from "./agent-runtime-choice.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { codexAdapter } from "./codex-sessions.js";
 import { cursorAdapter } from "./cursor-sessions.js";
@@ -39,6 +40,10 @@ export interface LaunchAdapter {
     rewindBefore: string | undefined,
   ) => Effect.Effect<LaunchConfig, AdapterFailure, RunnerServices>;
   readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, AdapterFailure, RunnerServices>;
+  readonly parallelTurns?: (
+    agent: Agent,
+    paidBy: TurnPayer,
+  ) => Effect.Effect<boolean, AdapterFailure, RunnerServices>;
   readonly signInFiles?: (
     agent: Agent,
   ) => Effect.Effect<readonly HomeFile[], AdapterFailure, RunnerServices>;

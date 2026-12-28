@@ -128,12 +128,16 @@ function resolvedInstructionsOf(agent: Agent) {
   return Effect.succeed(resolvedManagerInstructions(agent));
 }
 
+const parallelTurnsOf = (ctx: RunnerContext, agent: Agent, { paidBy }: PaidLaunch) =>
+  ctx.harness.parallelTurns?.(agent, paidBy) ?? Effect.succeed(false);
+
 function launchFingerprint(
   credential: HarnessLaunch,
   integrations: readonly IntegrationServer[],
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
   instructions: string | null | undefined,
+  parallelTurns: boolean,
 ): string {
   const env = Object.entries({
     ...credential.env,
@@ -148,9 +152,10 @@ function launchFingerprint(
 
   const stamps = variables.length === 0 ? undefined : variables;
   const told = instructions === null || instructions === "" ? undefined : instructions;
+  const parallel = parallelTurns ? true : undefined;
 
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told }))
+    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told, parallel }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -205,6 +210,7 @@ export const prepared = <FE, FR>(
     ]);
 
     const target: ConversationTarget = { userId: ctx.userId, conversationId: agent.conversationId };
+    const parallelTurns = yield* parallelTurnsOf(ctx, agent, credential);
 
     const made = Effect.gen(function* () {
       const [[firstSequence, recordedLaunch], resumed] = yield* Effect.all(
@@ -262,6 +268,7 @@ export const prepared = <FE, FR>(
             ...(resumed.fork === true ? { fork: true } : undefined),
             warm: true,
             ...(agent.kind === AGENT_KIND.MANAGER ? { manager: true as const } : undefined),
+            ...(parallelTurns ? { parallelTurns: true as const } : undefined),
             ...(warmForMs === undefined ? undefined : { warmForMs }),
           },
           rewind,
@@ -321,6 +328,7 @@ export const prepared = <FE, FR>(
         permissionModeOf(agent),
         variables,
         yield* resolvedInstructionsOf(agent),
+        parallelTurns,
       ),
     };
   }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -526,6 +534,7 @@ export const staleWarm = (
       permissionModeOf(agent),
       yield* environmentStampsOf(agent, kind),
       yield* resolvedInstructionsOf(agent),
+      yield* parallelTurnsOf(ctx, agent, credential),
     );
 
     return now !== runner.fingerprint;

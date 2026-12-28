@@ -658,6 +658,40 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
+    "a warm Manager relaunches on its next message once its flag turns, and only then",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* openAgent();
+        yield* madeManagerInPlace(agent.id);
+        const api = runnerSandboxApi();
+        const sequence = { next: 0 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Plan the release."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION);
+
+        const nextMessage = Effect.gen(function* () {
+          yield* runnerTook(agent.id);
+          yield* turnsSettled(agent.conversationId);
+          sequence.next += 10;
+          yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
+          yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+          const { config } = yield* launchRead(api.commands.at(-1), readGeminiConfig);
+
+          return [api.commands.length, config.parallelTurns, config.session];
+        });
+
+        expect(yield* nextMessage).toEqual([1, undefined, undefined]);
+        parallelTurned(userId, true);
+        expect(yield* nextMessage).toEqual([2, true, AGY_SESSION]);
+        expect(yield* nextMessage).toEqual([2, true, AGY_SESSION]);
+        parallelTurned(userId, false);
+        expect(yield* nextMessage).toEqual([3, undefined, AGY_SESSION]);
+      }).pipe(Effect.provide(posthogConfigured)),
+  );
+
+  it.effect(
     "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out, or as missing a plan where none is connected, and nothing is launched",
     () =>
       Effect.gen(function* () {

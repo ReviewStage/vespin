@@ -31,6 +31,7 @@ import {
   planStandsAhead,
   recordedPayer,
   subscriptionStanding,
+  type TurnPayer,
 } from "./agent-runtime-choice.js";
 import { apiKeyLaunchOn } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
@@ -137,16 +138,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const { payer } = yield* recordedPayer(userId, agent.id);
       const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
 
-      const parallelTurns =
-        agent.kind === AGENT_KIND.MANAGER &&
-        runsInSandbox(agent) &&
-        !onPlan &&
-        (yield* featureEnabled(
-          FEATURE_FLAG.PARALLEL_MANAGER_TURNS,
-          agent.userId,
-          agent.organizationId,
-        ));
-
       const integrations = yield* options.integrations(agent);
 
       const instructions = yield* options.instructions(agent, layout);
@@ -169,7 +160,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...mode,
         ...allowed,
         ...(onPlan ? { plan: true } : undefined),
-        ...(parallelTurns ? { parallelTurns: true } : undefined),
       };
 
       const launched: LaunchConfig = { config: written, held: instructions.held };
@@ -193,6 +183,13 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return Effect.as(asked, { lines: [choice] });
   };
 
+  const parallelTurns = (agent: Agent, { payer }: TurnPayer) =>
+    agent.kind === AGENT_KIND.MANAGER &&
+    runsInSandbox(agent) &&
+    payer !== AGENT_PAYER.GEMINI_SUBSCRIPTION
+      ? featureEnabled(FEATURE_FLAG.PARALLEL_MANAGER_TURNS, agent.userId, agent.organizationId)
+      : Effect.succeed(false);
+
   const signInFiles = (agent: Agent) =>
     Effect.flatMap(recordedPayer(userId, agent.id), (recorded) =>
       recorded.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
@@ -212,6 +209,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     config,
     ahead,
     signInFiles,
+    parallelTurns,
     ...HARNESS_COMMANDS[RUNNER_HARNESS.GEMINI],
   };
 }
