@@ -41,7 +41,6 @@ import {
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_STATE,
   SettingsLinkRow,
-  SettingsRow,
   SettingsRowMark,
   type SettingsRowState,
   SettingsRowStateLine,
@@ -72,6 +71,7 @@ import {
 import type { IntegrationStatuses } from "./integration-statuses.js";
 import { type RenameTerms, renameWrite } from "./rename-write.js";
 import { Highlighted } from "./search-field.js";
+import { LeaveActRow } from "./settings/leave-act-row.js";
 import { MenuRow } from "./settings/menu-row.js";
 
 const ROW_LINE = {
@@ -685,25 +685,17 @@ export function IntegrationDisconnectRow({ row }: { row: ServerRow }): React.JSX
 
   return (
     <>
-      <SettingsRow
+      <LeaveActRow
         label={
           <ReplayPrivate>{`${INTEGRATION_ROW_WORDS.DISCONNECT} ${several ? name : INTEGRATION_NAME[provider]}`}</ReplayPrivate>
         }
         description={question.body}
-      >
-        {(ids) => (
-          <Button
-            variant={BUTTON_VARIANT.DANGER_OUTLINE}
-            label={`${INTEGRATION_ROW_WORDS.DISCONNECT} ${name}`}
-            aria-describedby={ids["aria-describedby"]}
-            busy={disconnect.busy}
-            busyLabel={question.running}
-            onClick={disconnect.ask}
-          >
-            {INTEGRATION_ROW_WORDS.DISCONNECT}
-          </Button>
-        )}
-      </SettingsRow>
+        press={INTEGRATION_ROW_WORDS.DISCONNECT}
+        pressLabel={`${INTEGRATION_ROW_WORDS.DISCONNECT} ${name}`}
+        busy={disconnect.busy}
+        busyLabel={question.running}
+        onPress={disconnect.ask}
+      />
       <ConfirmDialog
         open
         confirm={disconnect}

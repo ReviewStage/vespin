@@ -641,6 +641,7 @@ function PhoneRows(): React.JSX.Element {
           {() => <SettingsRowValue>Owner</SettingsRowValue>}
         </SettingsRow>
         <SettingsActionRow label="URL" value="example.com/acme" />
+        <SettingsActionRow label="What's new" external />
         <SettingsActionRow label="Leave workspace" tone={TEXT_TONE.DANGER} />
         <SettingsActionRow
           label="Leave workspace"
