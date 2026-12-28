@@ -1,10 +1,10 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOpenAI } from "@ai-sdk/openai";
 import type { ModelApiProvider } from "@repo/features/provider-key-wire";
 import type { LanguageModel } from "ai";
 import { Effect, Redacted } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 
-const TITLE_MODEL_ID = "claude-haiku-5-5";
+const TITLE_MODEL_ID = "gpt-6-luna";
 
 export interface OwnKey {
   readonly provider: ModelApiProvider;
@@ -17,10 +17,10 @@ export function deploymentTitleModel(): Effect.Effect<
   HostedEnvironment
 > {
   return Effect.gen(function* () {
-    const { titleAnthropicApiKey } = yield* HostedEnvironment;
+    const { titleOpenAiApiKey } = yield* HostedEnvironment;
 
-    if (titleAnthropicApiKey === undefined) return undefined;
+    if (titleOpenAiApiKey === undefined) return undefined;
 
-    return createAnthropic({ apiKey: Redacted.value(titleAnthropicApiKey) })(TITLE_MODEL_ID);
+    return createOpenAI({ apiKey: Redacted.value(titleOpenAiApiKey) }).responses(TITLE_MODEL_ID);
   });
 }

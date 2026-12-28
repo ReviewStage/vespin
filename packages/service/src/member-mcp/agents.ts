@@ -543,10 +543,9 @@ export const REMOVE_MANAGER_MEMBER_TOOL = memberMcpTool({
     "Remove someone added to a Manager the member can open, or leave it by naming the " +
     "member's own account id. On one everyone can open, they no longer keep access if its " +
     "access is limited later. On one with limited access, the turns of the agents they " +
-    "started under it stop, and they can open neither it nor its tasks. Only the owner of one " +
-    "with limited access removes the owner, by leaving: another member then owns it, and it " +
-    "runs on their subscriptions and API keys. Where none is left it is archived and nobody " +
-    "can open it again. Remove someone only when the member asks for it.",
+    "started under it stop, and they can open neither it nor its tasks. Nobody removes the " +
+    "owner, the owner included: they hand it over in its Sharing settings, then leave. Remove " +
+    "someone only when the member asks for it.",
   input: RemoveManagerMemberInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId, userId }) => removeManagerMemberAsMember(agentId, userId),

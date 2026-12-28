@@ -263,7 +263,7 @@ import type { MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
-import { removeManagerMemberAsked } from "../manager-members.js";
+import { managersHandedOn } from "../manager-members.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { homeOf } from "../sandbox-home.js";
@@ -6702,7 +6702,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a private Manager's turn after its owner leaves runs in a new sandbox on the new owner's credentials",
+    "a private Manager's turn after its owner leaves the workspace runs in a new sandbox on the new owner's credentials",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -6728,7 +6728,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             Option.some(Effect.succeed(account === leaver ? theirs : ours)),
         });
 
-        yield* removeManagerMemberAsked(yield* memberDb(leaver), manager.id, leaver).pipe(
+        yield* managersHandedOn(leaver, workspace).pipe(
           Effect.provide(Layer.merge(services(api), reached)),
         );
 
