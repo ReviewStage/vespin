@@ -63,8 +63,8 @@ import {
   attachmentUploadAnswerViewSchema,
   chaptersProviderAnswerViewSchema,
   chaptersProviderWriteParamsSchema,
-  chatSourceAnswerViewSchema,
-  chatSourceParamsSchema,
+  chatSentOrCalledAnswerViewSchema,
+  chatSentParamsSchema,
   hostDoneAnswerViewSchema,
   hostIdParamsSchema,
   macAppIconAnswerViewSchema,
@@ -362,9 +362,9 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
-  AGENTS_CHAT_SOURCE: hostAct({
-    input: chatSourceParamsSchema,
-    output: chatSourceAnswerViewSchema,
+  AGENTS_CHAT_SENT: hostAct({
+    input: chatSentParamsSchema,
+    output: chatSentOrCalledAnswerViewSchema,
     refusal: "Could not read what the agent's model was sent or called on this system.",
     panelOnly: true,
     door: ACT.READ,

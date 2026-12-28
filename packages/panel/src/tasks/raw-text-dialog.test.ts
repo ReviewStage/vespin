@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+
+import assert from "node:assert/strict";
+import type { ChatCreatingCallAnswerView } from "@repo/features/agent-view";
+import { ACT_KIND } from "@repo/host/acts";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test } from "vitest";
+import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
+import { handState, stateWith } from "../testing/app-state.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
+import { RAW_TEXT_WORDS } from "./raw-text.js";
+import { useRawText } from "./raw-text-dialog.js";
+
+let root: Root | undefined;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+});
+
+function Opened(): ReactNode {
+  const raw = useRawText({
+    text: "Ship it?",
+    ask: { ask: { type: "decide", options: [{ label: "Ship" }], status: "open" } },
+    createdBy: { agentId: "agent-1", messageId: "a3c9e1f4" },
+  });
+
+  return createElement(
+    "div",
+    null,
+    createElement("button", { type: "button", onClick: raw.item?.onSelect }),
+    raw.dialog,
+  );
+}
+
+function blockTitles(): readonly (string | null)[] {
+  return [...document.querySelectorAll('[role=dialog] [data-slot="code-block-title"]')].map(
+    (title) => title.textContent,
+  );
+}
+
+async function openedOver(answer: Promise<ChatCreatingCallAnswerView>): Promise<void> {
+  const settings = stateWith({}, {}).settings ?? assert.fail("the idle document has settings");
+  handState({}, { settings: { ...settings, stored: { ...settings.stored, developerMode: true } } });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_CHAT_SENT]: () => answer });
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root?.render(withQueryClient(createElement(Opened))));
+  await settle();
+  await act(async () => container.querySelector("button")?.click());
+  await settle();
+}
+
+test("an agent's message waits on its tool call without showing its text first, then shows the call alone", async () => {
+  const answer = Promise.withResolvers<ChatCreatingCallAnswerView>();
+  await openedOver(answer.promise);
+  assert.ok(document.querySelector("[role=dialog]") !== null);
+  expect(blockTitles()).toEqual([]);
+
+  answer.resolve({ call: { tool: "chat_send", input: { text: "Ship it?" } } });
+  await settle();
+  expect(blockTitles()).toEqual(["Tool call · chat_send"]);
+});
+
+test("an agent's message with no tool call found shows its text and ask, and says so", async () => {
+  await openedOver(Promise.resolve({ uncalled: true }));
+  expect(blockTitles()).toEqual([RAW_TEXT_WORDS.TEXT, RAW_TEXT_WORDS.ASK]);
+  assert.ok(document.body.textContent?.includes(RAW_TEXT_WORDS.UNCALLED));
+});

@@ -829,17 +829,17 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
-export const chatSourceParamsSchema = EffectSchema.Struct({
+export const chatSentParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
-  author: EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+  author: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR))),
 });
 
 const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
 
 const chatCreatingCallAnswerViewSchema = answerView(messagesContract.chatCreatingCall);
 
-export const chatSourceAnswerViewSchema = EffectSchema.Union([
+export const chatSentOrCalledAnswerViewSchema = EffectSchema.Union([
   chatSentAnswerViewSchema,
   chatCreatingCallAnswerViewSchema,
 ]);

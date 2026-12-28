@@ -16,6 +16,8 @@ import {
   Dialog,
   DialogActions,
   GAP,
+  Skeleton,
+  SkeletonRegion,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -34,7 +36,7 @@ import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { KeptPictureRow } from "./agent-pictures.js";
 import { chatVersionsQuery, type EditedMessage } from "./chat-edit-history.js";
 import {
-  creatingCallBlock,
+  calledBlocks,
   itemAsk,
   RAW_TEXT_WORDS,
   type RawBlock,
@@ -59,12 +61,14 @@ export interface RawOffer extends RawSource {
   readonly createdBy?: MessageKey | undefined;
 }
 
+const CALL_SKELETON_WIDTHS = ["40%", "85%", "60%"] as const;
+
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-function sourceQuery({ agentId, messageId }: MessageKey, author: ManagerChatAuthor) {
+function sentQuery({ agentId, messageId }: MessageKey, author: ManagerChatAuthor) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.CHAT_SOURCE, agentId, messageId, author],
-    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SOURCE, { agentId, messageId, author }),
+    queryKey: [QUERY_ROOT.CHAT_SENT, agentId, messageId, author],
+    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SENT, { agentId, messageId, author }),
     retry: false,
   });
 }
@@ -103,7 +107,7 @@ function muted(words: string): ReactNode {
 }
 
 function SentToModel({ sent }: { sent: MessageKey }): ReactNode {
-  const read = useQuery(sourceQuery(sent, MANAGER_CHAT_AUTHOR.PERSON));
+  const read = useQuery(sentQuery(sent, MANAGER_CHAT_AUTHOR.PERSON));
 
   if (read.isPending) return null;
 
@@ -135,16 +139,53 @@ function SentToModel({ sent }: { sent: MessageKey }): ReactNode {
   );
 }
 
-function CreatedBy({ message }: { message: MessageKey }): ReactNode {
-  const read = useQuery(sourceQuery(message, MANAGER_CHAT_AUTHOR.AGENT));
+function CallSkeleton(): ReactNode {
+  return (
+    <SkeletonRegion label={RAW_TEXT_WORDS.READING_CALL} delay>
+      <Stack gap={GAP.TIGHT}>
+        {CALL_SKELETON_WIDTHS.map((width) => (
+          <Skeleton key={width} width={width} />
+        ))}
+      </Stack>
+    </SkeletonRegion>
+  );
+}
 
-  if (read.isPending) return null;
+function AgentMessage({
+  source,
+  createdBy,
+  versions,
+}: {
+  source: RawSource;
+  createdBy: MessageKey;
+  versions: EditedMessage | undefined;
+}): ReactNode {
+  const { agentId, messageId } = createdBy;
+  const read = useQuery(sentQuery(createdBy, MANAGER_CHAT_AUTHOR.AGENT));
 
-  if (readFailed(read)) return muted(RAW_TEXT_WORDS.UNREAD_CALL);
+  const earlier = useQuery({
+    ...chatVersionsQuery(versions ?? { agentId, message: { id: messageId, editedAt: null } }),
+    enabled: versions !== undefined,
+  });
 
-  if (read.data === undefined || !("call" in read.data)) return muted(RAW_TEXT_WORDS.UNCALLED);
+  if (read.isPending || earlier.isLoading) return <CallSkeleton />;
 
-  return <RawBlocks blocks={[creatingCallBlock(read.data.call)]} />;
+  const call = read.data !== undefined && "call" in read.data ? read.data.call : undefined;
+
+  const edited =
+    earlier.data !== undefined && "versions" in earlier.data && earlier.data.versions.length > 0;
+
+  return (
+    <>
+      <RawBlocks blocks={calledBlocks(source, call, edited)} />
+      {call !== undefined ? null : (
+        <>
+          {muted(readFailed(read) ? RAW_TEXT_WORDS.UNREAD_CALL : RAW_TEXT_WORDS.UNCALLED)}
+          {versions === undefined ? null : <EarlierVersions edited={versions} />}
+        </>
+      )}
+    </>
+  );
 }
 
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
@@ -182,6 +223,7 @@ function RawTextDialog({
 }): React.JSX.Element {
   const kept = useKeptThread(offer.askItem);
   const ask = offer.ask ?? (kept === undefined ? undefined : itemAsk(kept));
+  const source: RawSource = { text: offer.text, pictures: offer.pictures, ask };
 
   return (
     <Dialog
@@ -193,9 +235,14 @@ function RawTextDialog({
     >
       <ReplayPrivate>
         <Stack gap={GAP.FIELD}>
-          <RawBlocks blocks={rawTextBlocks({ text: offer.text, pictures: offer.pictures, ask })} />
-          {offer.createdBy === undefined ? null : <CreatedBy message={offer.createdBy} />}
-          {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
+          {offer.createdBy === undefined ? (
+            <>
+              <RawBlocks blocks={rawTextBlocks(source)} />
+              {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
+            </>
+          ) : (
+            <AgentMessage source={source} createdBy={offer.createdBy} versions={offer.versions} />
+          )}
           {offer.sent === undefined ? null : <SentToModel sent={offer.sent} />}
         </Stack>
       </ReplayPrivate>

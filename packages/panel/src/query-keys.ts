@@ -37,7 +37,7 @@ export const QUERY_ROOT = {
   WORKSPACE_AGENTS: "workspace-agents",
   AGENT_PART: "agent-part",
   CHAT_VERSIONS: "chat-versions",
-  CHAT_SOURCE: "chat-source",
+  CHAT_SENT: "chat-sent",
   COMMENT_VERSIONS: "comment-versions",
   MESSAGE_PREVIEW: "message-preview",
   GITHUB_EDIT_HISTORY: "github-edit-history",

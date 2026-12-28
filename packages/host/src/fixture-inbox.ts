@@ -77,6 +77,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { markedPictures, wordsWithPictures } from "@repo/features/chat-picture-places";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
@@ -4164,7 +4165,7 @@ function fixtureCreatingCall(agentId: string, messageId: string): ChatCreatingCa
 
   if (said?.authorKind === MANAGER_CHAT_AUTHOR.AGENT) {
     return fixtureChatSend(
-      said.text,
+      wordsWithPictures(said.text, markedPictures(said.attachments)).markdown,
       said.threadRoot,
       items.find((item) => item.key === messageId),
     );
@@ -7319,10 +7320,10 @@ const ANSWERS: StagedAnswers = {
         ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
         : [],
   }),
-  [ACT_KIND.AGENTS_CHAT_SOURCE]: ({ agentId, messageId, author }) =>
-    author === MANAGER_CHAT_AUTHOR.PERSON
-      ? fixtureSentTurn(messageId)
-      : fixtureCreatingCall(agentId, messageId),
+  [ACT_KIND.AGENTS_CHAT_SENT]: ({ agentId, messageId, author }) =>
+    author === MANAGER_CHAT_AUTHOR.AGENT
+      ? fixtureCreatingCall(agentId, messageId)
+      : fixtureSentTurn(messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

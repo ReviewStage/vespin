@@ -608,8 +608,18 @@ function fakeService() {
     chatReact: unasked,
     chatEdit: unasked,
     chatVersions: unasked,
-    chatSent: unasked,
-    chatCreatingCall: unasked,
+    chatSent: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatSent:${agentId}:${messageId}`);
+
+        return { unsent: true } as const;
+      }),
+    chatCreatingCall: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatCreatingCall:${agentId}:${messageId}`);
+
+        return { uncalled: true } as const;
+      }),
     chatSuggest: unasked,
     messagePreview: unasked,
     chatThreadDelete: unasked,
