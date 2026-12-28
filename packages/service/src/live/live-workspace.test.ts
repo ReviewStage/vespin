@@ -34,6 +34,7 @@ import {
   startTask,
   workspaceDb,
 } from "@repo/database/testing";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { orderedLiveRows } from "@repo/features/live-read";
 import { LIVE_POLL_URL, LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { memorySummaryOf, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
@@ -83,6 +84,7 @@ import {
   ORIGIN,
   openUser,
 } from "../testing/live-asks.js";
+import { posthogServing } from "../testing/posthog-flags.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { liveProcedures } from "./live-procedures.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
@@ -258,6 +260,8 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
   );
 });
 
+const turnDiscord = posthogServing(FEATURE_FLAG.DISCORD_SERVER_TOOLS);
+
 it.layer(getTestDB())("a workspace's integrations live read", (it) => {
   it.effect(
     "a member is answered their workspace's active Sentry installations and Linear organizations, its Slack bot's team, default repository, and channels' repositories, and whether the deployment holds each integration; another workspace's never appear, an outsider is not found, and a read named for another account is signed out",
@@ -384,6 +388,36 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           (yield* ask({ bearer: owner, forUser: outsider, path })).status,
           HOSTED_HTTP_STATUS.UNAUTHORIZED,
         );
+      }),
+  );
+
+  it.effect(
+    "a workspace with the Discord flag is told its server is connected, and one without it, or a deployment without a server, is told nothing of Discord",
+    () =>
+      Effect.gen(function* () {
+        const [owner, outsider] = [yield* openUser, yield* openUser];
+        const flagged = yield* openWorkspace(owner);
+        const unflagged = yield* openWorkspace(outsider);
+        turnDiscord(flagged, true);
+        const discord = { connectorUid: "discord/fixture", guildId: "100000000000000001" };
+
+        const read = (bearer: string, workspaceId: string, held?: typeof discord) =>
+          Effect.map(
+            ask({
+              bearer,
+              path: `/api/live/workspace-integrations?workspaceId=${workspaceId}`,
+              ...(held === undefined ? undefined : { discord: held }),
+            }),
+            ({ body }) => {
+              const answer = Schema.decodeUnknownSync(WORKSPACE_INTEGRATIONS_READ.answer)(body);
+
+              return "discordConnected" in answer ? answer.discordConnected : "absent";
+            },
+          );
+
+        assert.equal(yield* read(owner, flagged, discord), true);
+        assert.equal(yield* read(outsider, unflagged, discord), "absent");
+        assert.equal(yield* read(owner, flagged), "absent");
       }),
   );
 });

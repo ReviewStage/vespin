@@ -8,6 +8,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { SettingsPageColumn } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
@@ -112,6 +113,62 @@ test("an account's name beside its sign-in status stays out of session replay", 
 
   expect(container.textContent).toContain("Notion");
   expect(container.textContent).not.toContain("Personal");
+  act(() => root.unmount());
+});
+
+function workspaceNamed(id: string, name: string): Workspace {
+  return { id, name, role: WORKSPACE_ROLE.OWNER, github: null };
+}
+
+test("a workspace told of Discord draws a read-only row for it, and no other workspace does", async () => {
+  const flagged = workspaceNamed(WORKSPACE_ID, "Acme");
+  const unflagged = workspaceNamed("workspace-listed", "Other");
+
+  const rows = {
+    linear: { configured: false, organizations: [] },
+    slack: { configured: false },
+    sentry: { configured: false, installations: [] },
+  };
+
+  handState(
+    {},
+    {
+      [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
+        [flagged.id]: { rows: { ...rows, discordConnected: true } },
+        [unflagged.id]: { rows },
+      },
+    },
+  );
+  holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+
+  const draw = (workspace: Workspace) =>
+    act(() =>
+      root.render(
+        withQueryClient(createElement(IntegrationsSection, { signedIn: true, workspace })),
+      ),
+    );
+
+  draw(flagged);
+  await vi.waitFor(() => expect(container.textContent).toContain("Discord"));
+
+  const section = [...container.querySelectorAll("section")].find((each) =>
+    each.textContent?.includes("Discord"),
+  );
+
+  expect(section?.textContent).toMatch(/^Connected/);
+  expect(section?.textContent).toContain("managers can read public channels and threads");
+  expect(section?.querySelector("button")).toBeNull();
+
+  draw(unflagged);
+  await vi.waitFor(() => expect(container.textContent).toContain("Notion"));
+  expect(container.textContent).not.toContain("Discord");
   act(() => root.unmount());
 });
 

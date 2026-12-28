@@ -76,6 +76,7 @@ const keptWorkspaceIntegrationsSchema = Schema.Struct({
     configured: Schema.Boolean,
     team: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
   }),
+  discordConnected: Schema.optionalKey(Schema.Boolean),
 });
 
 function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
@@ -83,6 +84,9 @@ function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
     linearConfigured: read.linearConfigured,
     sentryConfigured: read.sentryConfigured,
     slackConfigured: read.slackConfigured,
+    ...(read.discordConnected === undefined
+      ? undefined
+      : { discordConnected: read.discordConnected }),
   };
 }
 

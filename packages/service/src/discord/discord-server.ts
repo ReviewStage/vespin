@@ -151,19 +151,25 @@ export function discordServerOver(
   };
 }
 
-export const discordGuildFor = Effect.fnUntraced(function* (
+export const discordGuildOfWorkspace = Effect.fnUntraced(function* (
   { guild }: DiscordServerService,
-  agent: Agent,
+  userId: string,
+  workspaceId: string,
 ) {
-  if (Option.isNone(guild) || agent.kind !== AGENT_KIND.MANAGER) return Option.none();
+  if (Option.isNone(guild)) return Option.none();
 
-  const on = yield* featureEnabled(
-    FEATURE_FLAG.DISCORD_SERVER_TOOLS,
-    agent.userId,
-    agent.organizationId,
-  );
+  const on = yield* featureEnabled(FEATURE_FLAG.DISCORD_SERVER_TOOLS, userId, workspaceId);
 
   return on ? guild : Option.none();
+});
+
+export const discordGuildFor = Effect.fnUntraced(function* (
+  server: DiscordServerService,
+  agent: Agent,
+) {
+  if (agent.kind !== AGENT_KIND.MANAGER) return Option.none();
+
+  return yield* discordGuildOfWorkspace(server, agent.userId, agent.organizationId);
 });
 
 export const discordServerFromEnvironment: Layer.Layer<DiscordServer, Config.ConfigError> =
