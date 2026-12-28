@@ -942,20 +942,23 @@ function OwnAgentPage({
   const thread =
     summary === undefined || !manager
       ? undefined
-      : (tab: ThreadStripTab) => (
-          <OptionKeysContext.Provider value={sideFocused ? optionKeys : undefined}>
+      : (tab: ThreadStripTab, shown: boolean) => (
+          <OptionKeysContext.Provider value={shown && sideFocused ? optionKeys : undefined}>
             <KeptShownNow key={tab.thread} kept={kept}>
               {(pageShown) => (
                 <ManagerThreadTab
                   agent={summary}
                   control={agents}
-                  shown={tasks.shown}
+                  shown={shown && tasks.shown}
                   root={tab.thread}
                   chatBeside={chatBeside}
                   onOpenTarget={openTarget}
                   cards={cards.agent(agent.id)}
                   takesFocus={
-                    sidePanel.fullScreen || asksThread || (sideFocused && tasks.shown && pageShown)
+                    shown &&
+                    (sidePanel.fullScreen ||
+                      asksThread ||
+                      (sideFocused && tasks.shown && pageShown))
                   }
                 />
               )}
