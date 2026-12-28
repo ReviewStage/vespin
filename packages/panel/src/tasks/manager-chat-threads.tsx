@@ -33,7 +33,13 @@ import { usePerson } from "../member-directory.js";
 import { SlackThreadMark } from "../slack-thread.js";
 import { selectPoolThread, useAppStateSlice } from "../use-app-state.js";
 import { ThreadReplies, ThreadRule } from "./channel-message.js";
-import { useAsksReader, useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
+import {
+  asksReader,
+  useChatAsks,
+  useThreadMark,
+  useThreadReplies,
+  withThreadAsks,
+} from "./manager-chat-ask.js";
 import { useReaderThreads } from "./reader-threads.js";
 import { threadStandingOf, useResolvedThreads } from "./resolved-threads.js";
 import { useOpenLink } from "./use-open-link.js";
@@ -329,7 +335,7 @@ export function ThreadResolveButton({
   const { holds, resolve, reopen } = useResolvedThreads(agentId);
   const replies = thread?.messages ?? [];
 
-  const waiting = useAsksReader([
+  const waiting = asksReader(withThreadAsks(useChatAsks(), thread?.asks, agentId), [
     root,
     ...(thread?.root?.thread?.asked ?? []),
     ...replies.map((message) => message.id),

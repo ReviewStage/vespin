@@ -234,9 +234,7 @@ function readerAskOf(
   return undefined;
 }
 
-export function useAsksReader(messages: readonly string[]): boolean {
-  const asks = useContext(ManagerAsksContext);
-
+export function asksReader(asks: ManagerAsks | undefined, messages: readonly string[]): boolean {
   return messages.some((id) => {
     const item = asks?.byMessage.get(id);
 
