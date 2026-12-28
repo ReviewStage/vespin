@@ -198,12 +198,7 @@ const SENT_BY_YOU = "You";
 
 const DEPTH_INSET = SPACE_OFF_GRID.S4_5;
 
-const AUTOSCROLL_SHARE = 0.1;
-
-const FOLLOWING_END = {
-  autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
-  animateAutoScrollToBottom: false,
-} as const;
+const DOCK_HOLDS_END = { disabled: true } as const;
 
 const HOLDING_PLACE = { disabled: false } as const;
 
@@ -3045,7 +3040,7 @@ const Landed = createContext<LandedRow | undefined>(undefined);
 
 const RowLifts = createContext<Lifts>(new Map());
 
-function TranscriptCell({
+const TranscriptCell = memo(function TranscriptCell({
   item,
   drawing,
   topmost,
@@ -3075,7 +3070,7 @@ function TranscriptCell({
       </PictureSetProvider>
     </RecycledRow>
   );
-}
+});
 
 function revealedIndex(items: readonly TranscriptItem[], reveal: TranscriptReveal): number {
   if ("callId" in reveal) {
@@ -3211,6 +3206,7 @@ export function AgentTranscript({
     holdEnd,
     holdRow,
     keepPlace,
+    keepPlaceAsContentMoves,
     settleReveal,
     revealRow,
     rowTop,
@@ -3399,10 +3395,13 @@ export function AgentTranscript({
     lookForAsk();
   }, [askingId, items, lookForAsk]);
 
-  const onContentSize = useCallback(() => {
-    keepPlace();
-    lookForAsk();
-  }, [keepPlace, lookForAsk]);
+  const onContentSize = useCallback(
+    (_width: number, height: number) => {
+      keepPlaceAsContentMoves(height, endsAt.current);
+      lookForAsk();
+    },
+    [keepPlaceAsContentMoves, lookForAsk],
+  );
 
   const onLoad = useCallback(() => {
     keepPlace();
@@ -3426,7 +3425,8 @@ export function AgentTranscript({
       scrolledTo.current = event.nativeEvent.contentOffset.y;
       endsAt.current = fromEnd(event.nativeEvent);
       setAway(endsAt.current > LATEST_REACH);
-      lookForAsk();
+
+      if (askIndexNow.current !== undefined) lookForAsk();
       const pages = olderNow.current;
 
       if (isFollowingEnd() || pages === undefined || pages.reading || pages.failed) return;
@@ -3452,6 +3452,34 @@ export function AgentTranscript({
       });
     },
     [intend],
+  );
+
+  const onMomentumEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScrollSettled(event);
+      focusSentTo();
+    },
+    [onScrollSettled, focusSentTo],
+  );
+
+  const listHead = useMemo(
+    () => (
+      <>
+        {head}
+        {older === undefined ? null : <OlderRow older={older} />}
+      </>
+    ),
+    [head, older],
+  );
+
+  const content = useMemo(
+    () => [
+      styles.content,
+      hasRows ? undefined : styles.emptyContent,
+      { paddingLeft: sides, paddingRight: sides },
+      bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
+    ],
+    [hasRows, sides, bar],
   );
 
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
@@ -3543,12 +3571,7 @@ export function AgentTranscript({
                       keyExtractor={itemKey}
                       getItemType={transcriptItemType}
                       renderItem={renderItem}
-                      ListHeaderComponent={
-                        <>
-                          {head}
-                          {older === undefined ? null : <OlderRow older={older} />}
-                        </>
-                      }
+                      ListHeaderComponent={listHead}
                       ListEmptyComponent={
                         empty === undefined || hasRows ? undefined : (
                           <InlineHost style={styles.emptyHost}>
@@ -3556,12 +3579,7 @@ export function AgentTranscript({
                           </InlineHost>
                         )
                       }
-                      contentContainerStyle={[
-                        styles.content,
-                        hasRows ? undefined : styles.emptyContent,
-                        { paddingLeft: sides, paddingRight: sides },
-                        bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
-                      ]}
+                      contentContainerStyle={content}
                       contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
                       initialScrollIndex={
                         !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
@@ -3571,17 +3589,14 @@ export function AgentTranscript({
                           ? { viewOffset: -revealTop }
                           : { viewOffset: OPEN_PAST_NEWEST }
                       }
-                      maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+                      maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
                       keyboardDismissMode="interactive"
                       onScroll={onScroll}
                       onScrollBeginDrag={onScrollBegin}
                       onContentSizeChange={onContentSize}
                       onLoad={onLoad}
                       onScrollEndDrag={onDragEnd}
-                      onMomentumScrollEnd={(event) => {
-                        onScrollSettled(event);
-                        focusSentTo();
-                      }}
+                      onMomentumScrollEnd={onMomentumEnd}
                       scrollEventThrottle={64}
                       onViewableItemsChanged={onShown}
                       accessibilityLabel="Transcript"
