@@ -31,7 +31,6 @@ import {
   IconPickerColors,
   IconPickerGroup,
   type IconPickerHeight,
-  IconPickerMenuPanel,
   PopoverIconButton,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
@@ -621,23 +620,5 @@ export function ManagerFaceWell({
         }}
       />
     </PopoverIconButton>
-  );
-}
-
-export function ManagerFaceMenuPanel({
-  face,
-  recent,
-  toneMemory,
-  onChange,
-}: {
-  face: ManagerFaceValue | undefined;
-  recent: ManagerFaceRecent;
-  toneMemory: EmojiToneMemory;
-  onChange: (next: ManagerFaceValue) => void;
-}): React.JSX.Element {
-  return (
-    <IconPickerMenuPanel>
-      <ManagerFacePicker face={face} recent={recent} toneMemory={toneMemory} onChange={onChange} />
-    </IconPickerMenuPanel>
   );
 }

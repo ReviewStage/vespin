@@ -405,8 +405,18 @@ async function rightClickMenu(target: Element | null | undefined): Promise<reado
 }
 
 test.each([
-  { agent: CHIEF, group: "Chief of Staff", offered: ["Settings…"], refused: ["Archive", "Pin"] },
-  { agent: RELEASE, group: "Managers", offered: ["Settings…", "Pin", "Move to"], refused: [] },
+  {
+    agent: CHIEF,
+    group: "Chief of Staff",
+    offered: ["Settings…"],
+    refused: ["Rename", "Change face", "Archive", "Pin"],
+  },
+  {
+    agent: RELEASE,
+    group: "Managers",
+    offered: ["Settings…", "Pin", "Move to"],
+    refused: ["Rename", "Change face"],
+  },
 ])("a right-click on $agent.title in the top bar opens its sidebar row's menu", async (row) => {
   const { agent, group, offered, refused } = row;
   const rows = await drawSidebar(WITH_CHIEF, `/${ACME.slug}/agent/${agent.id}`, group);
@@ -424,7 +434,7 @@ test.each([
   for (const label of refused) expect(fromTitle).not.toContain(label);
 });
 
-test("the top bar's actions menu offers Show terminal for an agent on this Mac", async () => {
+test("the top bar's actions menu offers Rename and Show terminal for a coding agent on this Mac", async () => {
   const mac = { deviceId: "mac-studio", name: "Studio" };
   const [coder] = CODERS;
 
@@ -447,7 +457,9 @@ test("the top bar's actions menu offers Show terminal for an agent on this Mac",
   if (more == null) throw new Error("No actions button in the top bar.");
   await click(more);
 
-  expect(menuWords()).toEqual(expect.arrayContaining(["Copy transcript", "Show terminal"]));
+  expect(menuWords()).toEqual(
+    expect.arrayContaining(["Copy transcript", "Rename", "Show terminal"]),
+  );
 });
 
 test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {

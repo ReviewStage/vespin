@@ -20,7 +20,6 @@ import {
   BUTTON_SIZE,
   IconButton,
   InlineEdit,
-  type InlineEditHandle,
   LIST_DENSITY,
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
@@ -40,7 +39,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
@@ -68,9 +67,8 @@ import { Time } from "../time.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { rowMenu } from "./action-menu.js";
-import { FACE_IN, useAgentActions } from "./agent-actions.js";
+import { useAgentActions } from "./agent-actions.js";
 import { useAgentRowMenu } from "./agent-row-menu.js";
-import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
@@ -154,7 +152,6 @@ export function AgentListRow({
     label: name,
     shown,
     terminals: {},
-    faceIn: FACE_IN.EDITOR,
   });
 
   const staged = useAppStateSlice(selectFixtureStaged) === true;
@@ -200,7 +197,6 @@ export function AgentListRow({
 
   const drop = takesDrops ? { over: dropTarget.over, ...dropTarget.target } : undefined;
 
-  const { face } = actions;
   const [startingAgent, setStartingAgent] = useState(false);
   const demo = useInDemo();
 
@@ -213,28 +209,7 @@ export function AgentListRow({
         }
       : undefined;
 
-  const edit = useRef<InlineEditHandle | null>(null);
-  const well = useRef<HTMLButtonElement | null>(null);
-  const [within] = useState<readonly RefObject<HTMLElement | null>[]>(() => [well]);
-
-  const glyph =
-    editing && face !== undefined ? (
-      <RecentManagerFaceWell
-        ref={well}
-        face={agent.face}
-        open={face.picking}
-        onOpenChange={(open, away) => {
-          face.onPicking(open);
-
-          if (away) edit.current?.leave();
-        }}
-        onChange={face.onPick}
-        size={BUTTON_SIZE.COMPACT}
-        finalFocus={() => edit.current?.field()}
-      />
-    ) : (
-      <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />
-    );
+  const glyph = <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />;
 
   const waiting = <WaitingCount count={waits + asked} />;
 
@@ -286,9 +261,6 @@ export function AgentListRow({
       label="Agent name"
       maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
       editing
-      holding={face?.picking === true}
-      within={within}
-      ref={edit}
       onEnd={(end) => {
         endedByKey(end.byKey);
         rename.end(end.value);
@@ -316,7 +288,6 @@ export function AgentListRow({
           density={LIST_DENSITY.DENSE}
           ink={LIST_ROW_INK.SIDEBAR}
           leading={glyph}
-          leadingControl={editing && face !== undefined}
           title={
             editor ?? (
               <PrivateName lock={managerLockWords(agent)}>
