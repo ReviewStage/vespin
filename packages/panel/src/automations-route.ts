@@ -4,6 +4,8 @@ import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-ro
 import { useMemo } from "react";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
 import {
+  AUTOMATION_EDIT_ROUTE,
+  AUTOMATION_ROUTE,
   ROUTED_PLACE,
   useWindowPlaceAt,
   useWindowPlaceNow,
@@ -25,9 +27,14 @@ const AUTOMATIONS_LEAF = {
     kind: AUTOMATIONS_PAGE.NEW,
     runs: false,
   },
-  "/places/$workspace/automation-pages/automation/$automationId/": {
+  [AUTOMATION_ROUTE]: {
     kind: AUTOMATIONS_PAGE.EDIT,
     runs: false,
+  },
+  [AUTOMATION_EDIT_ROUTE]: {
+    kind: AUTOMATIONS_PAGE.EDIT,
+    runs: false,
+    editor: true,
   },
   "/places/$workspace/automation-pages/automation/$automationId/runs": {
     kind: AUTOMATIONS_PAGE.EDIT,
@@ -102,6 +109,13 @@ function placeOf(
 
   if (automationId === undefined) return undefined;
 
+  if ("editor" in page) {
+    return {
+      place: { kind: AUTOMATIONS_PAGE.EDIT, automationId, editor: page.editor },
+      runs: page.runs,
+    };
+  }
+
   const place: AutomationsPlace =
     runId === undefined
       ? { kind: AUTOMATIONS_PAGE.EDIT, automationId }
@@ -131,6 +145,13 @@ function navigationTo(to: AutomationsPlace, workspace: string): NavigateOptions 
         },
       };
     case AUTOMATIONS_PAGE.EDIT:
+      if (to.editor === true) {
+        return {
+          to: "/$workspace/automation/$automationId/edit",
+          params: { workspace, automationId: to.automationId },
+        };
+      }
+
       return to.runId === undefined
         ? {
             to: "/$workspace/automation/$automationId",
