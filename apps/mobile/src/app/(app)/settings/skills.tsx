@@ -9,13 +9,13 @@ import {
   SKILLS_LINE,
   type SkillRow,
   skillGroups,
-  workspaceGroupTitle,
 } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConfirmAsk,
   EmptyState,
@@ -175,10 +175,10 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
       />
     ) : (
       <SettingsForm>
+        {group(SETTINGS_SCOPE_HEADING.YOU, groups.personal)}
         {workspace.personal === true
           ? null
-          : group(workspaceGroupTitle(workspace), groups.workspace)}
-        {group(SKILLS_LINE.PERSONAL, groups.personal)}
+          : group(SETTINGS_SCOPE_HEADING.WORKSPACE, groups.workspace)}
       </SettingsForm>
     );
 

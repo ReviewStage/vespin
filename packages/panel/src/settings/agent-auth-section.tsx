@@ -75,7 +75,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
-import { SETTINGS_SECTION } from "@repo/settings/settings-views";
+import { SETTINGS_SCOPE_HEADING, SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
   BUTTON_SIZE,
@@ -106,6 +106,7 @@ import {
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SettingsConnectedMark,
+  SettingsGroup,
   SettingsLine,
   SettingsOrderedRows,
   SettingsRow,
@@ -2118,73 +2119,75 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
   return (
     <KeysWorkspaceProvider value={workspace.id}>
       <ReplayPrivate>
-        <SettingsSection
-          {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
-          caption={workspaceKeysCaption(workspace, manages)}
-          action={workspaceKeys.length === 0 ? undefined : addPress}
-        >
-          {answer === undefined ? (
-            readFailed ? (
-              <ReadFailed
-                line={WORDS.READ_FAILED}
-                surface={FAILURE_SURFACE.AGENT_KEYS_READ}
-                error={readError}
-                onRetry={retry}
-              />
+        <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+          <SettingsSection
+            {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
+            caption={workspaceKeysCaption(workspace, manages)}
+            action={workspaceKeys.length === 0 ? undefined : addPress}
+          >
+            {answer === undefined ? (
+              readFailed ? (
+                <ReadFailed
+                  line={WORDS.READ_FAILED}
+                  surface={FAILURE_SURFACE.AGENT_KEYS_READ}
+                  error={readError}
+                  onRetry={retry}
+                />
+              ) : (
+                <SettingsSectionsSkeleton
+                  label={loadingWords("workspace keys")}
+                  sections={[
+                    {
+                      headed: false,
+                      rows: [CREDENTIAL_ROW_SKELETON],
+                    },
+                  ]}
+                />
+              )
+            ) : workspaceKeys.length === 0 && adding === undefined ? (
+              <SettingsRow
+                label={WORKSPACE_KEYS_WORDS.NONE}
+                controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+              >
+                {() => addPress}
+              </SettingsRow>
             ) : (
-              <SettingsSectionsSkeleton
-                label={loadingWords("workspace keys")}
-                sections={[
-                  {
-                    headed: false,
-                    rows: [CREDENTIAL_ROW_SKELETON],
-                  },
-                ]}
-              />
-            )
-          ) : workspaceKeys.length === 0 && adding === undefined ? (
-            <SettingsRow
-              label={WORKSPACE_KEYS_WORDS.NONE}
-              controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-            >
-              {() => addPress}
-            </SettingsRow>
-          ) : (
-            HARNESSES_DRAWN.map((provider) => {
-              const rows = workspaceKeys.filter((each) => each.provider === provider);
+              HARNESSES_DRAWN.map((provider) => {
+                const rows = workspaceKeys.filter((each) => each.provider === provider);
 
-              if (rows.length === 0) {
-                return provider === adding ? (
-                  <WorkspaceKeyAddRow
-                    key={provider}
-                    provider={provider}
-                    onClose={() => setOpenKey(undefined)}
-                  />
-                ) : null;
-              }
+                if (rows.length === 0) {
+                  return provider === adding ? (
+                    <WorkspaceKeyAddRow
+                      key={provider}
+                      provider={provider}
+                      onClose={() => setOpenKey(undefined)}
+                    />
+                  ) : null;
+                }
 
-              return rows.map((apiKey, index) => {
-                const id = apiKey.id ?? index;
+                return rows.map((apiKey, index) => {
+                  const id = apiKey.id ?? index;
 
-                return (
-                  <WorkspaceKeyRow
-                    key={id}
-                    provider={provider}
-                    apiKey={apiKey}
-                    manages={manages}
-                    open={
-                      openKey?.kind === "replace" &&
-                      openKey.provider === provider &&
-                      openKey.id === id
-                    }
-                    onOpen={() => setOpenKey({ kind: "replace", provider, id })}
-                    onClose={() => setOpenKey(undefined)}
-                  />
-                );
-              });
-            })
-          )}
-        </SettingsSection>
+                  return (
+                    <WorkspaceKeyRow
+                      key={id}
+                      provider={provider}
+                      apiKey={apiKey}
+                      manages={manages}
+                      open={
+                        openKey?.kind === "replace" &&
+                        openKey.provider === provider &&
+                        openKey.id === id
+                      }
+                      onOpen={() => setOpenKey({ kind: "replace", provider, id })}
+                      onClose={() => setOpenKey(undefined)}
+                    />
+                  );
+                });
+              })
+            )}
+          </SettingsSection>
+        </SettingsGroup>
       </ReplayPrivate>
     </KeysWorkspaceProvider>
   );
