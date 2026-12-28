@@ -1047,6 +1047,20 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
             expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
           },
           {
+            failure: TURN_FAILURE.MACHINE_AWAY,
+            failureDetail: hostAwayDetail("Studio"),
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Machine offline",
+            expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
+          },
+          {
+            failure: TURN_FAILURE.MACHINE_AWAY,
+            failureDetail: HOST_VM_AWAY_DETAIL,
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Machine offline",
+            expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
+          },
+          {
             failure: TURN_FAILURE.MODEL,
             failureDetail: launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING),
             expectedSubtitle: "Relay · Could not start",

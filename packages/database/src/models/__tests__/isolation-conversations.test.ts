@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
-import { RUN_EVENT, RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
+import {
+  RUN_EVENT,
+  RUN_STATUS,
+  RUN_TURN_ORIGIN,
+  TURN_FAILURE,
+  TURN_TRIGGER,
+} from "@repo/features/turn-run";
 import { wireValidatedTool } from "@repo/features/turn-run/tool-set";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
@@ -1308,7 +1314,13 @@ it.layer(getTestDB())(
               Effect.succeed(true),
             );
             yield* TestClock.adjust(Duration.seconds(1));
-            yield* settleRunnerLostTurns(writer, target.conversationId, 1000, "the sandbox failed");
+            yield* settleRunnerLostTurns(
+              writer,
+              target.conversationId,
+              1000,
+              TURN_FAILURE.SANDBOX,
+              "the sandbox failed",
+            );
             const handed: string[] = [];
 
             const dispatch = (line: { readonly clientId: string }) =>
