@@ -12,7 +12,6 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import {
@@ -65,6 +64,7 @@ import {
   type InstallationFixture,
 } from "./github-app-fake.js";
 import { answeredUntilDone, fakeMac, macAnswered, macSeenNow } from "./host-mac-fake.js";
+import { HOST_VM } from "./host-vm-agent.js";
 import { noHostedEnvironment } from "./hosted-environment.js";
 import { instructionsHolding } from "./runner-rig.js";
 import { runnerSandboxApi, runnerTook } from "./runner-sandbox-fake.js";
@@ -312,11 +312,7 @@ const onHostSandboxes = (
   );
 };
 
-const ON_A_HOST_VM = (deviceId: string) => ({
-  machine: AGENT_MACHINE.DEVICE,
-  deviceId,
-  sandboxProvider: SANDBOX_PROVIDER.HOST,
-});
+const ON_A_HOST_VM = (deviceId: string) => ({ ...HOST_VM, deviceId });
 
 export const repositoryAgent = (
   api: ReturnType<typeof runnerSandboxApi>,
