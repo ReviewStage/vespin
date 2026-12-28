@@ -19,7 +19,7 @@ function Section({ onIcon }: { onIcon: (icon: TaskSectionIcon | undefined) => vo
 
 function button(label: string): HTMLButtonElement {
   const found = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-  assert.ok(found, `No button is labelled ${label}`);
+  assert.ok(found, `No button is labeled ${label}`);
 
   return found;
 }
