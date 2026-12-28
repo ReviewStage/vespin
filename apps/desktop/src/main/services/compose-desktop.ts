@@ -1,5 +1,8 @@
+import os from "node:os";
+import path from "node:path";
 import { init } from "@posthog/electron/main";
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { hostVmsWorking, smolvmPlaces } from "@repo/device/daemon";
 import { keptNotificationsAnswer } from "@repo/device/node";
 import { PRODUCT_EVENT, productSessionCountBucket } from "@repo/features/analytics";
 import { CLI_RELEASE } from "@repo/features/cli-release";
@@ -354,6 +357,20 @@ export function composeDesktop(
         });
       }
 
+      let vmsRunning = false;
+
+      if (updateEngine !== undefined) {
+        const { socket } = smolvmPlaces(path.join(os.homedir(), config.flavor.host.stateFolder));
+
+        yield* Effect.forkScoped(
+          Stream.runForEach(hostVmsWorking(socket), (working) =>
+            Effect.sync(() => {
+              vmsRunning = working;
+            }),
+          ),
+        );
+      }
+
       const updates = yield* createUpdateServiceHost({
         config,
         recordProductEvent: telemetry.recordProductEvent,
@@ -369,6 +386,7 @@ export function composeDesktop(
             state.snapshot().settings?.stored.installUpdates ??
             APP_SETTING_SCHEMA.installUpdates.default,
           atStake: leaveQuestion(LEAVE.RESTART, atStake()) !== undefined,
+          vmsRunning,
         }),
         state,
         showSettings: () => {
