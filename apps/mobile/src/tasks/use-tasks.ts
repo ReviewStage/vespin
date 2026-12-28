@@ -1176,32 +1176,34 @@ export function useStatusAsk(doors: StatusWriter): UseStatusAskResult {
 
   const kept = useAppState(selectListNotLive) ?? false;
 
-  const setStatusBy =
-    (asker: RowAsker | undefined): AskStatus =>
-    (taskId, status) => {
-      const ask = statusAskOf(doors, kept, taskId, status);
+  return useMemo(() => {
+    const setStatusBy =
+      (asker: RowAsker | undefined): AskStatus =>
+      (taskId, status) => {
+        const ask = statusAskOf(doors, kept, taskId, status);
 
-      if (ask === undefined) doors.setStatus(taskId, status);
-      else setHeld({ ...ask, presented: true, asker });
+        if (ask === undefined) doors.setStatus(taskId, status);
+        else setHeld({ ...ask, presented: true, asker });
+      };
+
+    const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
+
+    const question: StatusQuestion = {
+      words: held?.words ?? NO_WORDS,
+      destructive: held?.stops !== false,
+      presented: held?.presented === true,
+      taskId: held?.taskId,
+      asker: held?.asker,
+      confirm: () => {
+        if (held === undefined || !held.presented) return;
+        letGo();
+        confirmStatusAsk(doors, held);
+      },
+      dismiss: letGo,
     };
 
-  const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
-
-  const question: StatusQuestion = {
-    words: held?.words ?? NO_WORDS,
-    destructive: held?.stops !== false,
-    presented: held?.presented === true,
-    taskId: held?.taskId,
-    asker: held?.asker,
-    confirm: () => {
-      if (held === undefined || !held.presented) return;
-      letGo();
-      confirmStatusAsk(doors, held);
-    },
-    dismiss: letGo,
-  };
-
-  return { setStatus: setStatusBy(undefined), setStatusBy, question };
+    return { setStatus: setStatusBy(undefined), setStatusBy, question };
+  }, [doors, kept, held]);
 }
 
 interface HeldDelete {
@@ -1224,34 +1226,37 @@ export function useDeleteAsk(
   onDeleted?: () => void,
 ): UseDeleteAskResult {
   const [held, setHeld] = useState<HeldDelete>();
-  const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
 
-  const question: StatusQuestion = {
-    words: held?.words ?? NO_WORDS,
-    destructive: true,
-    presented: held?.presented === true,
-    taskId: held?.taskId,
-    asker: held?.asker,
-    confirm: () => {
-      if (held === undefined || !held.presented) return;
-      letGo();
-      remove(held.taskId);
-      onDeleted?.();
-    },
-    dismiss: letGo,
-  };
+  return useMemo(() => {
+    const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
 
-  const askDeleteBy =
-    (asker: RowAsker | undefined): AskDelete =>
-    (task) =>
-      setHeld({
-        taskId: task.id,
-        words: deleteTaskWords(task),
-        presented: true,
-        asker,
-      });
+    const question: StatusQuestion = {
+      words: held?.words ?? NO_WORDS,
+      destructive: true,
+      presented: held?.presented === true,
+      taskId: held?.taskId,
+      asker: held?.asker,
+      confirm: () => {
+        if (held === undefined || !held.presented) return;
+        letGo();
+        remove(held.taskId);
+        onDeleted?.();
+      },
+      dismiss: letGo,
+    };
 
-  return { askDelete: askDeleteBy(undefined), askDeleteBy, question };
+    const askDeleteBy =
+      (asker: RowAsker | undefined): AskDelete =>
+      (task) =>
+        setHeld({
+          taskId: task.id,
+          words: deleteTaskWords(task),
+          presented: true,
+          asker,
+        });
+
+    return { askDelete: askDeleteBy(undefined), askDeleteBy, question };
+  }, [held, remove, onDeleted]);
 }
 
 export interface RowAsks {
@@ -1294,23 +1299,24 @@ export function useListingAsks<Read extends StatusWriter>(
   const status = useStatusAsk(read);
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove);
-  const questions = [status.question, deletion.question];
 
-  const rowAsks = (asker: RowAsker): RowAsks => ({
-    setStatus: status.setStatusBy(asker),
-    askDelete: deletion.askDeleteBy(asker),
-    question: (taskId) => rowQuestion(questions, taskId, asker),
-  });
+  const listing = useMemo(() => {
+    const questions = [status.question, deletion.question];
 
-  return {
-    listing: {
+    const rowAsks = (asker: RowAsker): RowAsks => ({
+      setStatus: status.setStatusBy(asker),
+      askDelete: deletion.askDeleteBy(asker),
+      question: (taskId) => rowQuestion(questions, taskId, asker),
+    });
+
+    return {
       ...read,
       setStatus: status.setStatus,
       askDelete: deletion.askDelete,
       rowAsks,
       doors,
-    },
-    status: status.question,
-    deletion: deletion.question,
-  };
+    };
+  }, [read, status, deletion, doors]);
+
+  return { listing, status: status.question, deletion: deletion.question };
 }

@@ -181,6 +181,12 @@ export function usePictureOrigin(): PictureOrigin | undefined {
   return useContext(OriginDoor);
 }
 
+function OwnPictureSet({ children }: { readonly children: ReactNode }) {
+  const [members] = useState(() => new Set<SetMember>());
+
+  return <SetDoor value={members}>{children}</SetDoor>;
+}
+
 export function PictureSetProvider({
   apart = false,
   children,
@@ -189,9 +195,8 @@ export function PictureSetProvider({
   readonly children: ReactNode;
 }) {
   const outer = useContext(SetDoor);
-  const [members] = useState(() => new Set<SetMember>());
 
-  return outer === undefined || apart ? <SetDoor value={members}>{children}</SetDoor> : children;
+  return outer === undefined || apart ? <OwnPictureSet>{children}</OwnPictureSet> : children;
 }
 
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {

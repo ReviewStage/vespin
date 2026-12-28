@@ -498,38 +498,45 @@ export function RowList({
     if (!chooses) dragged.current = false;
   }, [chooses]);
 
+  const chosen = choosing?.chosen;
+  const picks = picking !== undefined;
+
+  const selection = useMemo((): string[] => {
+    if (chosen !== undefined) return [...chosen];
+
+    if (picks) return [...pickEcho];
+
+    return selected === undefined ? [] : [selected];
+  }, [chosen, picks, pickEcho, selected]);
+
+  const { scroll } = landed;
+  const countsAbove = newAbove !== undefined;
+  const startsChoosing = onChooseStart !== undefined;
+
   const list = (
     <List
       key={landed.drawn}
-      selection={
-        choosing !== undefined
-          ? [...choosing.chosen]
-          : picking !== undefined
-            ? [...pickEcho]
-            : selected === undefined
-              ? []
-              : [selected]
-      }
+      selection={selection}
       {...(onChooseStart === undefined
         ? {}
         : {
             editing: chooses,
-            onEditingChange: (editing: boolean, selection: readonly (string | number)[]) => {
+            onEditingChange: (editing: boolean, ticked: readonly (string | number)[]) => {
               if (!editing || chooses) return;
 
               dragged.current = true;
-              onChooseStart(dragChosen(selection, selected));
+              onChooseStart(dragChosen(ticked, selected));
             },
           })}
-      onSelectionChange={(selection, editing) => {
+      onSelectionChange={(next, editing) => {
         if (choosing !== undefined) {
-          choosing.onChoose(selection.filter(Predicate.isString));
+          choosing.onChoose(next.filter(Predicate.isString));
 
           return;
         }
 
         if (picking !== undefined) {
-          const id = selectedId(selection);
+          const id = selectedId(next);
 
           if (id === undefined) return;
           setPickEcho([id]);
@@ -538,10 +545,10 @@ export function RowList({
           return;
         }
 
-        const ids = selection.filter(Predicate.isString);
+        const ids = next.filter(Predicate.isString);
 
         if (onChooseStart !== undefined && (editing || dragged.current)) {
-          onChooseStart(dragChosen(selection, selected));
+          onChooseStart(dragChosen(next, selected));
 
           return;
         }
@@ -552,32 +559,47 @@ export function RowList({
           return;
         }
 
-        const id = selectedId(selection);
+        const id = selectedId(next);
 
         if (id === undefined || onSelect === undefined) return;
         picked?.();
         onSelect(id);
       }}
-      modifiers={[
-        listStyle(look),
-        scrollContentBackground("hidden"),
-        ...(sidebar ? [] : listGround(colors, look)),
-        ...reading.modifiers,
-        ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
-        ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
-        scrollDismissesKeyboard("interactively"),
-        floatingFieldRoom(),
-        stackScrollEdge({ inline: barStands }),
-        ...(headersPin ? [] : [softTopEdge()]),
-        ...(holds ? [holdsPlace()] : []),
-        ...(newAbove === undefined ? [] : [landed.scroll]),
-        ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
-        ...(choosing === undefined ? [] : [tint(colors.ACCENT)]),
-        ...(choosing === undefined || onChooseStart !== undefined
-          ? []
-          : [environment("editMode", "active")]),
-        ...(reduceMotion ? [] : [animation(Animation.default, chooses)]),
-      ]}
+      modifiers={useMemo(
+        () => [
+          listStyle(look),
+          scrollContentBackground("hidden"),
+          ...(sidebar ? [] : listGround(colors, look)),
+          ...reading.modifiers,
+          ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
+          ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
+          scrollDismissesKeyboard("interactively"),
+          floatingFieldRoom(),
+          stackScrollEdge({ inline: barStands }),
+          ...(headersPin ? [] : [softTopEdge()]),
+          ...(holds ? [holdsPlace()] : []),
+          ...(!countsAbove ? [] : [scroll]),
+          ...(onRefresh === undefined || chooses ? [] : [refreshable(onRefresh)]),
+          ...(!chooses ? [] : [tint(colors.ACCENT)]),
+          ...(!chooses || startsChoosing ? [] : [environment("editMode", "active")]),
+          ...(reduceMotion ? [] : [animation(Animation.default, chooses)]),
+        ],
+        [
+          look,
+          sidebar,
+          colors,
+          reading.modifiers,
+          barStands,
+          headersPin,
+          holds,
+          countsAbove,
+          scroll,
+          onRefresh,
+          chooses,
+          startsChoosing,
+          reduceMotion,
+        ],
+      )}
     >
       <ReadingSidesContext value={reading.sides}>
         <ListLookContext value={look}>
