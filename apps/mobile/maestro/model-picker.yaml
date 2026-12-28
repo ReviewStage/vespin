@@ -26,12 +26,8 @@ tags: [agents, managers, account]
 - runFlow:
     when:
       visible: "Done"
-    file: subflows/full-sheet.yaml
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Effort"
-      DIRECTION: UP
+    file: subflows/raise-sheet.yaml
+- assertVisible: "Effort"
 - assertVisible: "5-hour"
 - assertVisible: "Weekly"
 - assertVisible: "Updated \\d+m ago"
