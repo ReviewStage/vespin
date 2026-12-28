@@ -49,6 +49,7 @@ import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.j
 import { agentViewer, viewerDb } from "../answer-reach.js";
 import { readableAgent } from "../message-quotes.js";
 import { reactionNamed } from "../reaction-emoji.js";
+import { chatReactionBy, shownReactions } from "../reactions-shown.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { messageNamed, readerOf } from "./forwarded-messages.js";
 import { bodyFiles, type EmbedTerms, unclosedEmbedRefusal } from "./inbox.js";
@@ -289,20 +290,7 @@ function ownerOf(call: AgentCall): ChatOwner | undefined {
 }
 
 function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined, agent: string) {
-  if (given === undefined || given.length === 0) return undefined;
-  const users = new Map<string, string[]>();
-
-  for (const reaction of given) {
-    const named = users.get(reaction.kind) ?? [];
-    named.push(
-      reaction.reactorKind === MANAGER_CHAT_AUTHOR.AGENT ? agent : (reaction.reactorName ?? ""),
-    );
-    users.set(reaction.kind, named);
-  }
-
-  return {
-    reactions: [...users].map(([name, by]) => ({ name, count: by.length, users: by })),
-  };
+  return shownReactions((given ?? []).map((reaction) => chatReactionBy(reaction, agent)));
 }
 
 function mediaShown(message: ManagerChatMessage) {

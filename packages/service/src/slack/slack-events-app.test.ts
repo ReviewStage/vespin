@@ -2868,6 +2868,51 @@ it.layer(SUITE)("our Slack route", (it) => {
     });
   });
 
+  it.effect("a member's reaction on a coding agent's Slack message starts no turn", () => {
+    const threadTs = "1700000040.000100";
+    const fake = fakeSlack([]);
+
+    const slack: SlackWebApi = (method, args) =>
+      method === "conversations.replies"
+        ? Effect.succeed({
+            ok: true,
+            messages: [
+              { ts: threadTs, thread_ts: threadTs, user: "UBOT", bot_id: "B1", text: "Fixed it." },
+            ],
+          })
+        : fake(method, args);
+
+    const bot = Layer.succeed(SlackBot, slackBotOver(slack));
+
+    return Effect.gen(function* () {
+      const { agent, slackUserId } = yield* openThreadAgent(threadTs);
+      const before = yield* conversationWords(agent.conversationId);
+
+      for (const reaction of ["+1", "-1", "tada"]) {
+        const answered = yield* answer(
+          bot,
+          slackEvent({
+            type: "event_callback",
+            team_id: "T0001",
+            event_id: `Ev${randomUUID()}`,
+            authorizations: [{ user_id: "UBOT" }],
+            event: {
+              type: "reaction_added",
+              user: slackUserId,
+              reaction,
+              item_user: "UBOT",
+              item: { type: "message", channel: "C0001", ts: threadTs },
+            },
+          }),
+        );
+
+        expect(answered.status).toBe(HOSTED_HTTP_STATUS.OK);
+      }
+
+      expect(yield* conversationWords(agent.conversationId)).toEqual(before);
+    });
+  });
+
   it.effect(
     "syncs reactions both ways between Slack and a Manager's chat without echo loops, cross-workspace leaks, or waking the Manager",
     () => {
