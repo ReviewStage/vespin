@@ -2207,7 +2207,7 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
     const control = agentsControl({ agents: [manager], me: "user-dana" });
     const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
     const top = (seq: number) => kept(`m-${seq}`, `c-${seq}`, seq, { text: `Message ${seq}` });
-    const sought: ManagerChatLiveMessage = { ...SAID, id: "c-10", seq: 10, text: "Message 10" };
+    const sought = "c-10";
     const root = { ...LONG_THREAD_ROOT, seq: 90, topLevel: true };
 
     const reply = (seq: number) => kept(`reply-${seq}`, `r-${seq}`, seq, THREAD_REPLY);
@@ -2225,9 +2225,11 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
         [LIVE_READ.POOL_ROWS]: {
           [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: chat } } },
         },
-        [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [...replies, root] } } },
-        [LIVE_READ.MANAGER_CHAT_THREAD]: {
-          [MANAGER]: { [sought.id]: { rows: { messages: [], root: sought } } },
+        [LIVE_READ.POOL_THREAD]: {
+          [MANAGER]: {
+            a1b2c3d4: { rows: [...replies, root] },
+            [sought]: { rows: [top(10)] },
+          },
         },
       };
 
@@ -2287,7 +2289,7 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
               MessageRevealProvider,
               {
                 value: {
-                  reveal: asked ? { agentId: MANAGER, messageId: sought.id, ask: 1 } : undefined,
+                  reveal: asked ? { agentId: MANAGER, messageId: sought, ask: 1 } : undefined,
                   onRevealed: (ask) => revealed.push(ask),
                 },
               },
@@ -2326,19 +2328,16 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
   ]);
 
-  const write = (found: { messages: []; root?: ManagerChatLiveMessage }) => {
+  const reply = kept("reply-103", "r-103", 103, THREAD_REPLY);
+
+  const write = (found: readonly (typeof reply)[]) => {
     const patch = {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
       },
       [LIVE_READ.POOL_THREAD]: {
-        [MANAGER]: { [root.id]: { rows: [kept("reply-103", "r-103", 103, THREAD_REPLY), root] } },
-      },
-      [LIVE_READ.MANAGER_CHAT_THREAD]: {
-        [MANAGER]: {
-          [sought]: { rows: found },
-        },
+        [MANAGER]: { [root.id]: { rows: [reply, root] }, [sought]: { rows: found } },
       },
     };
 
@@ -2350,7 +2349,7 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
     [ACT_KIND.POOL_ROWS_OLDER]: async () => ({ more: false }),
     [ACT_KIND.POOL_THREAD_OLDER]: async () => ({ more: false }),
   });
-  write({ messages: [], root: { ...SAID, id: root.id, seq: root.seq } });
+  write([kept("reply-gone", sought, 50, THREAD_REPLY)]);
 
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
@@ -2385,7 +2384,7 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
   await settle();
   expect(revealed).toEqual([]);
 
-  await act(async () => write({ messages: [] }));
+  await act(async () => write([]));
   await settle();
   await vi.waitFor(() => expect(revealed).toEqual([1]));
 });

@@ -51,7 +51,7 @@ import {
   selectAccountId,
   selectHeldChat,
   selectHeldChatThread,
-  selectManagerChatThread,
+  selectSoughtThread,
   selectSyncApplied,
   selectThreadOnDevice,
   selectTranscript,
@@ -593,10 +593,12 @@ export function useSoughtThread(
   agentId: string,
   message: string | undefined,
 ): HeldRead<AppManagerChatThread> {
-  useServiceThreadFollow(agentId, message);
+  const fromDevice = useMessagesFromDevice();
+  useDeviceThreadFollow(agentId, fromDevice ? message : undefined);
+  useServiceThreadFollow(agentId, fromDevice ? undefined : message);
 
   const select = useMemo(
-    () => (message === undefined ? notHeld : selectManagerChatThread(agentId, message)),
+    () => (message === undefined ? notHeld : selectSoughtThread(agentId, message)),
     [agentId, message],
   );
 

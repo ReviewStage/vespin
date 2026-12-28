@@ -1235,6 +1235,16 @@ export function selectHeldChatThread(
   };
 }
 
+export function selectSoughtThread(
+  agentId: string,
+  message: string,
+): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
+  const device = selectDeviceThread(agentId, message);
+  const service = selectManagerChatThread(agentId, message);
+
+  return (state) => (selectMessagesApplied(state) ? device(state) : service(state));
+}
+
 export function heldChatThreads(
   state: AppStateSnapshot,
   agentId: string,

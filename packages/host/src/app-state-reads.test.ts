@@ -5,6 +5,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   APP_SETTING_DEFAULTS,
@@ -25,6 +26,7 @@ import {
   selectItemMarks,
   selectMessageSlice,
   selectPullRequestsOnGitHub,
+  selectSoughtThread,
   selectThreadOnDevice,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
@@ -439,6 +441,25 @@ it("a message that is no thread's root reads its thread from the service once th
 
   assert.deepEqual([onDevice(reading), select(reading)], [true, undefined]);
   assert.deepEqual([onDevice(answered), select(answered)?.rows], [false, SERVED_THREAD]);
+});
+
+it("a message sought in a chat names its thread's root from the device's row alone, and a deleted one names none", () => {
+  const sought = selectSoughtThread(MANAGER, "chat-m-2");
+
+  const answered = (rows: readonly PooledMessage[]) =>
+    sought(pooledState({ threads: { "chat-m-2": { rows } } }))?.rows;
+
+  const reply = answered([pooledRow("m-2", 2, { threadRoot: "chat-root" })]);
+  const top = answered([pooledRow("m-2", 2)]);
+  const deleted = answered([]);
+
+  assert.equal(sought(pooledState({ threads: {} })), undefined);
+  assert.deepEqual([reply, top, deleted].map(rootOfThreadRead), [
+    "chat-root",
+    "chat-m-2",
+    undefined,
+  ]);
+  assert.deepEqual(deleted?.messages, []);
 });
 
 it("pull requests open on GitHub only for a signed-in account that chose it", () => {

@@ -111,7 +111,6 @@ import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
@@ -163,6 +162,7 @@ import {
 import { useChatEditHistory } from "./chat-edit-history.js";
 import { useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { useSoughtThread } from "./chat-reads.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
@@ -1768,7 +1768,7 @@ function ManagerChatTabBody({
     chatMessageLanding(view, sought, (id) => threadRootOf(readerThreads, agent.id, id)).kind ===
       CHAT_LANDING.UNREAD;
 
-  const soughtRead = useHeld(managerChatThreadQuery(agent.id, unplaced ? sought : undefined));
+  const soughtRead = useSoughtThread(agent.id, unplaced ? sought : undefined);
   const soughtRoot = unplaced ? rootOfThreadRead(heldValue(soughtRead)) : undefined;
 
   const rootOf = useCallback(
