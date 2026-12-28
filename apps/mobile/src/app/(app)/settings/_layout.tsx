@@ -144,8 +144,6 @@ export default function SettingsLayout() {
           />
           <Stack.Screen name="member" />
           <Stack.Screen name="invitation" />
-          <Stack.Screen name="workspace-service" />
-          <Stack.Screen name="github" options={{ title: GITHUB_WORDS.NAME }} />
           <Stack.Screen name="github-account" />
           <Stack.Screen name="github-repositories" options={{ title: GITHUB_WORDS.REPOSITORIES }} />
           <Stack.Screen name="notifications" options={{ title: PUSH_NOTIFICATIONS_TITLE }} />

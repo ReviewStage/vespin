@@ -1,10 +1,14 @@
 import { namedServers, serverRows } from "@repo/features/agent-servers-model";
 import { connectionHealth } from "@repo/features/integration-health";
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
+import {
+  connectAccountWords,
+  INTEGRATION_ROW_WORDS,
+  INTEGRATIONS_PAGE_WORDS,
+  NO_ACCOUNT_WORDS,
+} from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
@@ -33,23 +37,7 @@ import { useIntegrationToolReads } from "../integration-tools.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-const ADD_ACCOUNT = {
-  PRESS: "Add account",
-  RUNNING: "Opening the sign-in",
-} as const;
-
-export const NO_ACCOUNT = "No account connected";
-
-const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
-  INTEGRATION_PROVIDER.GITHUB,
-  INTEGRATION_PROVIDER.LINEAR,
-  INTEGRATION_PROVIDER.SENTRY,
-  INTEGRATION_PROVIDER.SLACK,
-]);
-
-export function connectWords(provider: IntegrationProvider): string {
-  return WORKSPACE_APPS.has(provider) ? "Connect account" : "Connect";
-}
+const OPENING_SIGN_IN = "Opening the sign-in";
 
 const PROVIDER_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
@@ -143,10 +131,10 @@ export function IntegrationProviderPage({
           <Button
             variant={BUTTON_VARIANT.PRIMARY}
             busy={adding.busy}
-            busyLabel={ADD_ACCOUNT.RUNNING}
+            busyLabel={OPENING_SIGN_IN}
             onClick={adding.connect}
           >
-            {connectWords(provider)}
+            {connectAccountWords(provider)}
           </Button>
         </SettingsPageAction>
       ) : addable ? (
@@ -155,10 +143,10 @@ export function IntegrationProviderPage({
             variant={BUTTON_VARIANT.OUTLINE}
             icon={<PlusIcon />}
             busy={adding.busy}
-            busyLabel={ADD_ACCOUNT.RUNNING}
+            busyLabel={OPENING_SIGN_IN}
             onClick={adding.add}
           >
-            {ADD_ACCOUNT.PRESS}
+            {INTEGRATION_ROW_WORDS.ADD_ACCOUNT}
           </Button>
         </SettingsPageAction>
       ) : null}
@@ -166,7 +154,7 @@ export function IntegrationProviderPage({
         <Stack gap={GAP.CONTROL}>
           <SettingsSection
             {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" })}
-            empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT : undefined}
+            empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT_WORDS : undefined}
           >
             {shown.map((row) => (
               <IntegrationRow

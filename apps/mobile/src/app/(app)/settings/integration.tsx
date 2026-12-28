@@ -1,209 +1,229 @@
-import type { ServerRow } from "@repo/features/agent-servers-model";
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import {
   INTEGRATION_NAME,
-  INTEGRATION_PURPOSE,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
-import { loadingWords } from "@repo/features/words";
+import { slackRepliesApart } from "@repo/features/slack-member-token-view";
 import {
-  ActionRow,
-  ConfirmAsk,
-  ConnectionRow,
-  EmptyState,
-  GLYPH,
-  INTEGRATION_MARK_ASSET,
-  ListSection,
-  SCREEN_GROUND,
-  Screen,
-  SettingsForm,
-} from "@repo/ui-native";
+  type WorkspaceService,
+  workspaceServiceDisconnectQuestion,
+  workspaceServiceFromWire,
+} from "@repo/features/workspace-services";
+import type { Workspace } from "@repo/features/workspace-wire";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
+import { ConfirmAsk, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { rowLines } from "../../../integrations/integration-lines.js";
+import { useState } from "react";
+import { useChosenWorkspace } from "../../../chosen-workspace.js";
+import { GitHubWorkspaceSections } from "../../../github/github-workspace-sections.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
+import { SlackManagersSections } from "../../../integrations/slack-managers.js";
+import { SlackRepliesRow, useSlackReplies } from "../../../integrations/slack-replies.js";
+import { SlackConfigTokenRemoveAsk } from "../../../integrations/slack-tokens.js";
 import { disconnectAsked, useIntegrations } from "../../../integrations/use-integrations-page.js";
+import { AccountsHead, AccountsSection } from "../../../integrations/your-accounts.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
+import {
+  useServiceDisconnect,
+  useWorkspaceIntegrations,
+  type WorkspaceIntegrationsHeld,
+  WorkspaceServiceSection,
+} from "../../../workspace-services.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-const READING = loadingWords("the integrations");
+const ACCOUNTS = "Accounts";
 
-const NO_BAR_TITLE = "";
-
-type IntegrationsPage = ReturnType<typeof useIntegrations>["page"];
-
-function OneAccount({
-  row,
-  page,
-  connected,
-}: {
-  readonly row: ServerRow;
-  readonly page: IntegrationsPage;
-  readonly connected: boolean;
-}) {
-  const busy = page.busy.has(row.connection);
-  const lines = rowLines(row, page.refusals.get(row.connection));
-
-  const said =
-    lines.length === 0 && connected
-      ? [{ text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] }]
-      : lines;
-
-  const menu = page.menuOf(row, true);
-  const disconnect = menu.find((each) => each.destructive === true);
-
-  const acts = [
-    page.actOf(row),
-    page.addOf([row]),
-    ...menu
-      .filter((each) => each.destructive !== true)
-      .map((each) => ({ label: each.label, disabled: busy, onPress: each.onPress })),
-  ].filter((each) => each !== undefined);
-
-  return (
-    <SettingsForm>
-      <ListSection footer={INTEGRATION_PURPOSE[row.provider]}>
-        <ConnectionRow
-          name={row.accountName ?? row.name}
-          mark={INTEGRATION_MARK_ASSET[row.provider]}
-          lines={said}
-        />
-      </ListSection>
-      {acts.length === 0 ? null : (
-        <ListSection>
-          {acts.map((each) => (
-            <ActionRow
-              key={each.label}
-              label={each.label}
-              disabled={each.disabled}
-              onPress={each.onPress}
-            />
-          ))}
-        </ListSection>
-      )}
-      {disconnect === undefined ? null : (
-        <ListSection>
-          <ActionRow
-            label={disconnect.label}
-            destructive
-            centered
-            disabled={busy}
-            onPress={disconnect.onPress}
-          />
-        </ListSection>
-      )}
-    </SettingsForm>
-  );
-}
-
-function SeveralAccounts({
-  provider,
-  rows,
-  page,
-}: {
-  readonly provider: IntegrationProvider;
-  readonly rows: readonly ServerRow[];
-  readonly page: IntegrationsPage;
-}) {
-  const add = page.addOf(rows);
-
-  return (
-    <SettingsForm>
-      <ListSection
-        title={`${INTEGRATION_NAME[provider]} accounts`}
-        footer={INTEGRATION_PURPOSE[provider]}
-      >
-        {rows.map((row) => (
-          <ConnectionRow
-            key={row.connection}
-            name={row.accountName ?? row.name}
-            mark={INTEGRATION_MARK_ASSET[provider]}
-            lines={rowLines(row, page.refusals.get(row.connection))}
-            act={page.actOf(row)}
-            menu={page.menuOf(row)}
-          />
-        ))}
-      </ListSection>
-      {add === undefined ? null : (
-        <ListSection>
-          <ActionRow label={add.label} disabled={add.disabled} onPress={add.onPress} />
-        </ListSection>
-      )}
-    </SettingsForm>
-  );
-}
+type IntegrationsView = ReturnType<typeof useIntegrations>;
 
 export default function IntegrationScreen() {
   const asks = useLocalSearchParams<{ provider: string }>();
   const provider = integrationProviderFromWire(asks.provider);
-  const { statuses, page, rows, asked, setAsked } = useIntegrations();
-  const own = rows.filter((row) => row.provider === provider);
-  const only = own.length === 1 ? own[0] : undefined;
-
+  const { chosen } = useChosenWorkspace(useWorkspaces());
+  const view = useIntegrations();
   useBackWhenGone(provider === undefined);
 
-  const question = disconnectAsked(asked);
-
-  if (statuses.answer === undefined || provider === undefined) {
-    return (
-      <>
-        <Stack.Screen options={{ title: NO_BAR_TITLE }} />
-        <Screen ground={SCREEN_GROUND.GROUPED}>
-          {provider === undefined ? null : statuses.readFailed ? (
-            <EmptyState
-              title={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
-              symbol={GLYPH.FAILED}
-              readFailed
-              retry={page.retry}
-            />
-          ) : (
-            <EmptyState title={READING} symbol={GLYPH.PLUG} loading />
-          )}
-        </Screen>
-      </>
-    );
-  }
+  if (provider === undefined) return null;
 
   return (
     <>
       <Stack.Screen options={{ title: INTEGRATION_NAME[provider] }} />
+      <AppPage provider={provider} workspace={chosen} view={view} />
+      <AccountDisconnectAsk view={view} />
+    </>
+  );
+}
+
+function AppPage({
+  provider,
+  workspace,
+  view,
+}: {
+  readonly provider: IntegrationProvider;
+  readonly workspace: Workspace | undefined;
+  readonly view: IntegrationsView;
+}) {
+  const service = workspaceServiceFromWire(provider);
+
+  if (workspace !== undefined && service !== undefined) {
+    return <ServicePage key={workspace.id} workspace={workspace} service={service} view={view} />;
+  }
+
+  const inWorkspace = workspace !== undefined && provider === INTEGRATION_PROVIDER.GITHUB;
+
+  return (
+    <Screen ground={SCREEN_GROUND.GROUPED}>
+      <SettingsForm privateContent>
+        <AccountsHead provider={provider} view={view} />
+        <AccountsSection
+          title={inWorkspace ? SETTINGS_SCOPE_HEADING.YOU : ACCOUNTS}
+          provider={provider}
+          view={view}
+        />
+        {inWorkspace ? <GitHubWorkspaceSections key={workspace.id} workspace={workspace} /> : null}
+      </SettingsForm>
+    </Screen>
+  );
+}
+
+function ServicePage({
+  workspace,
+  service,
+  view,
+}: {
+  readonly workspace: Workspace;
+  readonly service: WorkspaceService;
+  readonly view: IntegrationsView;
+}) {
+  const held = useWorkspaceIntegrations(workspace.id);
+  const disconnect = useServiceDisconnect(workspace.id);
+  const [leaving, setLeaving] = useState<string | undefined>(undefined);
+  const [removingTokens, setRemovingTokens] = useState(false);
+  const question = workspaceServiceDisconnectQuestion(service, workspace.name);
+
+  const shared = (
+    <WorkspaceServiceSection
+      workspace={workspace}
+      service={service}
+      held={held}
+      onDisconnect={setLeaving}
+    />
+  );
+
+  return (
+    <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        {own.length === 0 ? (
-          <SettingsForm>
-            <ListSection>
-              <ConnectionRow
-                name={INTEGRATION_NAME[provider]}
-                mark={INTEGRATION_MARK_ASSET[provider]}
-                lines={[{ text: INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[provider]) }]}
-              />
-            </ListSection>
-          </SettingsForm>
-        ) : only === undefined ? (
-          <SeveralAccounts provider={provider} rows={own} page={page} />
-        ) : (
-          <OneAccount
-            row={only}
-            page={page}
-            connected={statuses.statusOf(only.connection) === INTEGRATION_STATUS.CONNECTED}
-          />
-        )}
+        <SettingsForm privateContent>
+          {service === INTEGRATION_PROVIDER.SLACK ? (
+            <SlackSections
+              workspaceId={workspace.id}
+              held={held}
+              view={view}
+              shared={shared}
+              onRemoveTokens={() => setRemovingTokens(true)}
+            />
+          ) : (
+            <>
+              <AccountsHead provider={service} view={view} />
+              <AccountsSection title={SETTINGS_SCOPE_HEADING.YOU} provider={service} view={view} />
+              {shared}
+            </>
+          )}
+        </SettingsForm>
       </Screen>
       <ConfirmAsk
-        title={question?.title ?? ""}
-        message={question?.body}
-        act={question?.verb ?? ""}
+        title={question.title}
+        message={question.body}
+        act={question.verb}
         destructive
-        presented={asked !== undefined}
-        onDismiss={() => setAsked(undefined)}
+        presented={leaving !== undefined}
+        onDismiss={() => setLeaving(undefined)}
         onAct={() => {
-          if (asked === undefined) return;
-          const asking = asked;
-          setAsked(undefined);
-          page.disconnect(asking);
+          if (leaving === undefined) return;
+          setLeaving(undefined);
+          disconnect(service, leaving);
         }}
       />
+      <SlackConfigTokenRemoveAsk
+        workspaceId={workspace.id}
+        presented={removingTokens}
+        onDismiss={() => setRemovingTokens(false)}
+      />
     </>
+  );
+}
+
+const SLACK = INTEGRATION_PROVIDER.SLACK;
+
+function SlackSections({
+  workspaceId,
+  held,
+  view,
+  shared,
+  onRemoveTokens,
+}: {
+  readonly workspaceId: string;
+  readonly held: WorkspaceIntegrationsHeld;
+  readonly view: IntegrationsView;
+  readonly shared: React.JSX.Element;
+  readonly onRemoveTokens: () => void;
+}) {
+  const replies = useSlackReplies(workspaceId);
+  const slack = held.integrations?.slack;
+  const team = slack?.configured === true ? slack.team : undefined;
+  const agentsConnected = view.statuses.statusOf(SLACK) === INTEGRATION_STATUS.CONNECTED;
+
+  const apart =
+    team !== undefined && slackRepliesApart(replies, agentsConnected) ? (
+      <SlackRepliesRow teamName={team.name} replies={replies} />
+    ) : undefined;
+
+  return (
+    <>
+      <AccountsHead
+        provider={SLACK}
+        view={view}
+        replies={team === undefined ? undefined : replies}
+      />
+      {shared}
+      <AccountsSection
+        title={SETTINGS_SCOPE_HEADING.YOU}
+        provider={SLACK}
+        view={view}
+        apart={apart}
+        offeredApart={team !== undefined}
+      />
+      {slack?.configured === true ? (
+        <SlackManagersSections
+          workspaceId={workspaceId}
+          teamName={team?.name}
+          onRemoveTokens={onRemoveTokens}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function AccountDisconnectAsk({ view }: { readonly view: IntegrationsView }) {
+  const { page, asked, setAsked } = view;
+  const question = disconnectAsked(asked);
+
+  return (
+    <ConfirmAsk
+      title={question?.title ?? ""}
+      message={question?.body}
+      act={question?.verb ?? ""}
+      destructive
+      presented={asked !== undefined}
+      onDismiss={() => setAsked(undefined)}
+      onAct={() => {
+        if (asked === undefined) return;
+        const asking = asked;
+        setAsked(undefined);
+        page.disconnect(asking);
+      }}
+    />
   );
 }

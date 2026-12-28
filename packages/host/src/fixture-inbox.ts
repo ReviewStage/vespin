@@ -5221,6 +5221,8 @@ const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGR
 
 const slackConfigTokensSaved = new Set<string>();
 
+const slackManagersAdded = new Set<string>();
+
 let slackMemberConnected = false;
 
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
@@ -7603,10 +7605,29 @@ const ANSWERS: StagedAnswers = {
         title: "Release manager",
         state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
         handle: managerSlackHandle,
+        slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE1&team=T0STAGE",
+      },
+      {
+        agentId: AGENT.TRIAGE_MANAGER,
+        title: "Triage manager",
+        state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
+        handle: "Triage manager",
+      },
+      {
+        agentId: AGENT.DOCS_MANAGER,
+        title: "Docs manager",
+        state: slackManagersAdded.has(AGENT.DOCS_MANAGER)
+          ? SLACK_MANAGER_APP_ROW_STATE.INSTALLED
+          : SLACK_MANAGER_APP_ROW_STATE.NONE,
       },
     ],
     channelNames: SLACK_CHANNEL_NAMES,
   }),
+  [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: ({ agentId }) => {
+    slackManagersAdded.add(agentId);
+
+    return {};
+  },
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: ({ workspaceId }) => ({
     saved: slackConfigTokensSaved.has(workspaceId),

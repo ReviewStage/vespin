@@ -84,8 +84,11 @@ import {
   READING_AUTOMATIONS,
 } from "@repo/features/automation-words";
 import { readerZone } from "@repo/features/date-mention";
-import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { choiceAtModel, withoutPersistent } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
@@ -102,7 +105,6 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAgentDefault } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
   BUZZ,
@@ -156,12 +158,12 @@ import {
   useWorkspaceAutomations,
   useWorkspaceIntegrations,
 } from "../automations/use-automations.js";
+import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
 import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
-import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -522,20 +524,25 @@ function SentrySections({
   readonly problems: DraftProblems;
   readonly onDraft: (patch: Partial<AutomationDraft>) => void;
 }) {
+  const router = useRouter();
+  const { choose } = useChosenWorkspace(useWorkspaces());
+
   if (sentry !== undefined && sentry.installations.length === 0) {
     return (
       <ListSection title={SENTRY_WORDS.NOT_INSTALLED} footer={SENTRY_WORDS.INSTALL_DETAIL}>
         <PushRow
           label={SENTRY_WORDS.INSTALL}
-          goes={PUSH_ROW_GOES.OUT}
-          onPress={() =>
-            openInSafari(
-              linkOf(
-                { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_PAGE.WORKSPACE },
-                workspace.slug ?? workspace.id,
-              ),
-            )
-          }
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={() => {
+            choose(workspace.id);
+            router.push(
+              {
+                pathname: SETTINGS_ROUTE.INTEGRATION,
+                params: { provider: INTEGRATION_PROVIDER.SENTRY },
+              },
+              { withAnchor: true },
+            );
+          }}
         />
       </ListSection>
     );

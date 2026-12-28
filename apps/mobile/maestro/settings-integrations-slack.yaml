@@ -1,0 +1,97 @@
+appId: dev.vespin.ios
+tags: [settings, integrations]
+---
+- runFlow: subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Slack"
+- tapOn: "Slack"
+- waitForAnimationToEnd
+- assertVisible: "Connect account"
+- assertVisible: "Workspace"
+- assertVisible: "Vespin Slack bot"
+- assertVisible: "You"
+- assertVisible: "No account connected"
+- takeScreenshot: settings-integration-slack
+- tapOn: "More"
+- tapOn: "Disconnect"
+- assertVisible: "Disconnect the Slack bot from .*"
+- waitForAnimationToEnd
+- takeScreenshot: settings-integration-slack-disconnect
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Disconnect the Slack bot from .*"
+- scrollUntilVisible:
+    element: "Managers in Slack"
+- assertVisible: "Release manager"
+- scrollUntilVisible:
+    element: "Add Managers to Slack"
+- assertVisible: "Generate your configuration tokens for Stage"
+- tapOn:
+    id: "slack-access-token-field"
+- inputText: "fixture-access-token-0001"
+- runFlow: subflows/lower-keyboard.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "slack-refresh-token-field"
+- tapOn:
+    id: "slack-refresh-token-field"
+- inputText: "fixture-refresh-token-0001"
+- runFlow: subflows/lower-keyboard.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Save tokens"
+- takeScreenshot: settings-integration-slack-tokens
+- tapOn: "Save tokens"
+- waitForAnimationToEnd
+- assertNotVisible: "Save tokens"
+- scrollUntilVisible:
+    element: "Docs manager"
+- assertVisible: "Managers not in Slack"
+- assertVisible: "Triage manager"
+- takeScreenshot: settings-integration-slack-managers
+- tapOn:
+    text: "Add to Slack"
+    rightOf: "Docs manager"
+- assertVisible: "Slack handle"
+- waitForAnimationToEnd
+- takeScreenshot: settings-integration-slack-handle
+- tapOn:
+    text: "Add to Slack"
+    below: "Slack handle"
+- waitForAnimationToEnd
+- tapOn: "More for Slack tokens"
+- tapOn: "Remove your Slack tokens"
+- assertVisible: "Remove your Slack configuration tokens?"
+- tapOn: "Remove tokens"
+- waitForAnimationToEnd
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Bramble.*"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Slack"
+- tapOn: "Slack"
+- waitForAnimationToEnd
+- assertVisible: "Vespin Slack bot"
+- assertVisible: "Connect"
+- takeScreenshot: settings-integration-slack-unconnected

@@ -1725,6 +1725,8 @@ type ConnectionRowProps = {
   readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFaceValue | undefined;
+  readonly step?: number | undefined;
   readonly ground?: RowGround | undefined;
   readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
@@ -1837,6 +1839,8 @@ export function ConnectionRow({
   symbol,
   app,
   harness,
+  face,
+  step,
   ground = ROW_GROUND.RAISED,
   macApp,
   lines,
@@ -1850,7 +1854,7 @@ export function ConnectionRow({
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const large = useAccessibilitySize();
-  const macAppSize = useScaledSize(CONNECTION_MARK_SIZE);
+  const connectionSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1871,7 +1875,13 @@ export function ConnectionRow({
             <HarnessMark provider={harness} size={leadSize} />
           </RowLead>
         ) : macApp !== undefined ? (
-          <AppIconMark icon={macApp.icon} size={macAppSize} />
+          <AppIconMark icon={macApp.icon} size={connectionSize} />
+        ) : face !== undefined ? (
+          <ManagerFace face={face} size={connectionSize} />
+        ) : step !== undefined ? (
+          <RowLead>
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{String(step)}</Text>
+          </RowLead>
         ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
         ) : symbol === undefined ? null : (

@@ -1,21 +1,26 @@
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
+import {
+  connectAccountWords,
+  INTEGRATIONS_PAGE_WORDS,
+  NO_ACCOUNT_WORDS,
+} from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import {
+  slackManagerGroups,
+  SLACK_APP_PAGE_WORDS as WORDS,
+} from "@repo/features/slack-app-page-view";
 import {
   SLACK_CONFIG_TOKEN_WORDS,
   slackConfigTokenMissing,
   slackConfigTokenSaved,
 } from "@repo/features/slack-config-token-view";
-import {
-  SLACK_MANAGER_APP_ROW_STATE,
-  type SlackManagerAppRow,
-} from "@repo/features/slack-manager-app-wire";
+import type { SlackManagerAppRow } from "@repo/features/slack-manager-app-wire";
+import { slackRepliesApart } from "@repo/features/slack-member-token-view";
 import { MANAGER_WORDS } from "@repo/features/task-standing-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
@@ -58,10 +63,9 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useAgentsPending } from "../task-list-collections.js";
 import { useAgentFace } from "../tasks/use-known-names.js";
-import { connectWords, IntegrationProviderPage, NO_ACCOUNT } from "./integration-provider-page.js";
+import { IntegrationProviderPage } from "./integration-provider-page.js";
 import {
   ManagerSlackSetupRow,
-  SLACK_ASK_TO_CONNECT,
   slackManagerAppsQuery,
   useManagerSlackSetup,
 } from "./manager-slack-app-row.js";
@@ -77,7 +81,6 @@ import {
 import {
   type SlackMemberConnect,
   SlackMemberTokenRow,
-  slackRepliesApart,
   useSlackMemberConnect,
 } from "./slack-member-token-row.js";
 import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
@@ -86,13 +89,7 @@ const SLACK = INTEGRATION_PROVIDER.SLACK;
 
 const MANAGERS_HEADING = "Managers";
 
-const BOT_NAME = `${PRODUCT_NAME} Slack bot`;
-
-const BOT_USE = `Mention or DM @${PRODUCT_NAME} in Slack`;
-
-const BOT_FIRST = `Connect the ${BOT_NAME} first`;
-
-const NO_MANAGERS = "No Managers";
+const { BOT_NAME } = WORDS;
 
 const MANAGERS_SKELETON = [
   { described: false, mark: SETTINGS_ROW_MARK_WIDTH, controls: [SETTINGS_SKELETON_CONTROL.BUTTON] },
@@ -121,13 +118,13 @@ function RepliesAccount({
             busyLabel={WORKSPACE_SERVICE_OPENING[SLACK]}
             onClick={connect}
           >
-            {connectWords(SLACK)}
+            {connectAccountWords(SLACK)}
           </Button>
         </SettingsPageAction>
       ) : null}
       <SettingsSection
         {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" })}
-        empty={apart === undefined ? NO_ACCOUNT : undefined}
+        empty={apart === undefined ? NO_ACCOUNT_WORDS : undefined}
       >
         {apart}
       </SettingsSection>
@@ -211,7 +208,7 @@ function BotRow({
                 <ReplayPrivate>{team.name}</ReplayPrivate>
               </AccountWords>
             ),
-          description: team === undefined && !manages ? SLACK_ASK_TO_CONNECT : BOT_USE,
+          description: team === undefined && !manages ? WORDS.ASK_TO_CONNECT : WORDS.BOT_USE,
           error: refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
           control:
             team === undefined && manages ? (
@@ -308,14 +305,7 @@ function ManagersGroup({
   const missing = slackConfigTokenMissing(tokens.data);
   const unread = readFailed(tokens) && !saved && !missing;
 
-  const inSlack = managers.filter(({ state }) => state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED);
-
-  const notInSlack = managers.filter(
-    ({ state }) => state !== SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
-  );
-
-  const unmade = notInSlack.filter(({ state }) => state === SLACK_MANAGER_APP_ROW_STATE.NONE);
-  const listed = missing ? notInSlack.filter((manager) => !unmade.includes(manager)) : notInSlack;
+  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(managers, missing);
 
   const rowsOf = (rows: readonly SlackManagerAppRow[]) =>
     rows.map((manager) => (
@@ -333,7 +323,10 @@ function ManagersGroup({
       )}
       {team === undefined ? (
         notInSlack.length === 0 ? null : (
-          <SettingsSection {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)} empty={BOT_FIRST} />
+          <SettingsSection
+            {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
+            empty={WORDS.BOT_FIRST}
+          />
         )
       ) : (
         <>
@@ -347,16 +340,14 @@ function ManagersGroup({
               />
             </SettingsSection>
           ) : null}
-          {missing && unmade.length > 0 ? (
-            <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} />
-          ) : null}
-          {listed.length === 0 && !saved ? null : (
+          {awaitsTokens ? <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} /> : null}
+          {notInSlack.length === 0 && !saved ? null : (
             <SettingsSection
               {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
               action={saved ? <SlackTokensMenu workspaceId={workspaceId} /> : undefined}
-              empty={listed.length === 0 ? NO_MANAGERS : undefined}
+              empty={notInSlack.length === 0 ? WORDS.NO_MANAGERS : undefined}
             >
-              {rowsOf(listed)}
+              {rowsOf(notInSlack)}
             </SettingsSection>
           )}
         </>

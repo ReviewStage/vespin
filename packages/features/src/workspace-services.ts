@@ -25,7 +25,6 @@ export const WORKSPACE_SERVICE_OPENING = {
 export interface WorkspaceServiceAccount {
   readonly id: string;
   readonly name: string | undefined;
-  readonly line?: string;
 }
 
 export const LINEAR_CONNECTED_LINE = "Its issues and comments start this workspace's automations";
@@ -64,7 +63,6 @@ export function workspaceServiceAccounts(
       return linear.organizations.map(({ organizationId, name }) => ({
         id: organizationId,
         name,
-        line: LINEAR_CONNECTED_LINE,
       }));
   }
 }

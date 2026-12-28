@@ -9,6 +9,7 @@ import {
 import { countWords, noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConnectionRow,
   EmptyState,
@@ -19,79 +20,59 @@ import {
   MemberRow,
   PUSH_ROW_GOES,
   PushRow,
-  SCREEN_GROUND,
-  Screen,
-  SettingsForm,
 } from "@repo/ui-native";
 
 import { useRouter } from "expo-router";
-import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import {
-  GITHUB_MARK,
-  GITHUB_WORDS,
-  HeldElsewhereSections,
-  useGitHubConnection,
-} from "../../../github/github-connection.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
+import { GITHUB_WORDS, HeldElsewhereSections, useGitHubConnection } from "./github-connection.js";
 import {
   useGitHubListing,
   useHoldsGitHubToken,
   useTokenRepositories,
-} from "../../../github/github-repositories.js";
-import { useWorkspaces } from "../../../host/use-app-state.js";
-import { SETTINGS_ROUTE } from "../../../settings-button.js";
+} from "./github-repositories.js";
 
-export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
-
-export default function GitHubScreen() {
-  const workspaces = useWorkspaces();
-  const { chosen } = useChosenWorkspace(workspaces);
-
-  if (chosen === undefined) return null;
-
-  return <GitHubPage key={chosen.id} workspace={chosen} />;
-}
-
-function GitHubPage({ workspace }: { readonly workspace: Workspace }) {
+export function GitHubWorkspaceSections({ workspace }: { readonly workspace: Workspace }) {
   const { install, opening, refusal } = useGitHubConnection(workspace.id);
   const connected = activeGitHubAccounts(workspace).length > 0;
   const manages = managesWorkspace(workspace);
   const approval = githubApprovalLine(workspace);
 
   return (
-    <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm>
-        <ListSection footer={refusal} footerTone={footerToneOf(refusal)}>
-          <ConnectionRow
-            name={GITHUB_WORDS.NAME}
-            mark={GITHUB_MARK}
-            lines={approval === undefined ? [] : [{ text: approval }]}
-            act={
-              manages && !connected
-                ? {
-                    label: opening ? GITHUB_WORDS.OPENING : GITHUB_WORDS.CONNECT,
-                    disabled: opening,
-                    onPress: install,
-                  }
-                : undefined
-            }
+    <>
+      <ListSection
+        title={SETTINGS_SCOPE_HEADING.WORKSPACE}
+        footer={refusal}
+        footerTone={footerToneOf(refusal)}
+      >
+        <ConnectionRow
+          name={GITHUB_WORDS.APP}
+          lines={approval === undefined ? [] : [{ text: approval }]}
+          act={
+            manages && !connected
+              ? {
+                  label: opening ? GITHUB_WORDS.OPENING : GITHUB_WORDS.CONNECT,
+                  disabled: opening,
+                  onPress: install,
+                }
+              : undefined
+          }
+        />
+        {manages && connected ? (
+          <PushRow
+            label={GITHUB_WORDS.MANAGE}
+            detail={opening ? GITHUB_WORDS.OPENING : undefined}
+            goes={PUSH_ROW_GOES.OUT}
+            onPress={install}
           />
-          {manages && connected ? (
-            <PushRow
-              label={GITHUB_WORDS.MANAGE}
-              detail={opening ? GITHUB_WORDS.OPENING : undefined}
-              goes={PUSH_ROW_GOES.OUT}
-              onPress={install}
-            />
-          ) : null}
-        </ListSection>
-        {connected ? null : <HeldElsewhereSections workspaceId={workspace.id} />}
-        <RepositoriesSection workspace={workspace} />
-      </SettingsForm>
-    </Screen>
+        ) : null}
+      </ListSection>
+      {connected ? null : <HeldElsewhereSections workspaceId={workspace.id} />}
+      <GitHubRepositoriesSection workspace={workspace} />
+    </>
   );
 }
 
-function RepositoriesSection({ workspace }: { readonly workspace: Workspace }) {
+function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspace }) {
   const router = useRouter();
   const accounts = activeGitHubAccounts(workspace);
   const connected = accounts.length > 0;
