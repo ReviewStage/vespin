@@ -684,7 +684,9 @@ test("a workspace's Sentry connects from its row, and members see no Connect", a
   expect(sent).toEqual([{ workspaceId: WORKSPACE_ID }]);
 
   const member = mountApp(INTEGRATION_PROVIDER.SENTRY, { role: WORKSPACE_ROLE.MEMBER });
-  await vi.waitFor(() => expect(sectionTitled(member, "Workspace")).toBeDefined());
+  await vi.waitFor(() =>
+    expect(sectionTitled(member, "Workspace")?.textContent).toContain("No account connected"),
+  );
   expect(named(member, "Connect")).toBeUndefined();
 });
 

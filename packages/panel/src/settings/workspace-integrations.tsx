@@ -41,6 +41,7 @@ import { refusedShown } from "../failure-report.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
+import { NO_ACCOUNT } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -51,6 +52,8 @@ import {
   TokenOwnerRows,
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
+
+const GITHUB_APP = "GitHub App";
 
 type ConnectedService = Exclude<WorkspaceService, typeof INTEGRATION_PROVIDER.SLACK>;
 
@@ -118,7 +121,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
     <>
       <SettingsSection>
         <SettingsRow
-          label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
+          label={GITHUB_APP}
           description={githubApprovalLine(workspace)}
           error={replayMaskedError(
             refusedShown(opening.refusal ?? addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
@@ -233,15 +236,13 @@ function ServiceConnectRow({
       label={INTEGRATION_NAME[service]}
       error={replayMaskedError(refusedShown(installing.refusal, installSurface))}
     >
-      {() =>
-        managesWorkspace(workspace) ? (
-          <ConnectButton
-            running={installing.running}
-            busyLabel={WORKSPACE_SERVICE_OPENING[service]}
-            onConnect={installing.connect}
-          />
-        ) : null
-      }
+      {() => (
+        <ConnectButton
+          running={installing.running}
+          busyLabel={WORKSPACE_SERVICE_OPENING[service]}
+          onConnect={installing.connect}
+        />
+      )}
     </SettingsRow>
   );
 }
@@ -290,7 +291,7 @@ function ServiceAccountRow({
       <MenuRow
         thing={name}
         actions={actions}
-        row={{ label: <ReplayPrivate>{name}</ReplayPrivate>, description: account.line }}
+        row={{ label: <ReplayPrivate>{name}</ReplayPrivate> }}
       />
       <ConfirmDialog
         open
@@ -336,6 +337,10 @@ function ServiceSection({
   }
 
   const accounts = workspaceServiceAccounts(service, integrations);
+
+  if (accounts.length === 0 && !managesWorkspace(workspace)) {
+    return <SettingsSection empty={NO_ACCOUNT} />;
+  }
 
   return (
     <SettingsSection>
