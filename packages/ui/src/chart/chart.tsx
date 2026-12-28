@@ -3,9 +3,9 @@ import * as React from "react";
 import type { TooltipValueType } from "recharts";
 import * as RechartsPrimitive from "recharts";
 import { cn } from "../cn.js";
-import { MenuCardFrame } from "../components/card/card.js";
 import { countText } from "../number-text.js";
 import { isSafeChartCssColor, isSafeChartCssKey } from "./chart-css.js";
+import { ChartTooltipCard, ChartTooltipRow, ChartTooltipSwatch } from "./chart-tooltip.js";
 
 const THEMES = { light: "", dark: '[data-ui-theme="dark"]' } as const;
 
@@ -126,61 +126,6 @@ ${colorConfig
 };
 
 const ChartTooltip = RechartsPrimitive.Tooltip;
-
-function ChartTooltipRow({
-  indicator,
-  name,
-  value,
-}: {
-  indicator: React.ReactNode;
-  name: React.ReactNode;
-  value: React.ReactNode;
-}) {
-  return (
-    <div className="ui-chart-tooltip-row">
-      {indicator}
-      <div className="ui-chart-tooltip-entry">
-        <span className="ui-chart-tooltip-name">{name}</span>
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function ChartTooltipSwatch({ color }: { color: string | undefined }) {
-  return <div className="ui-chart-tooltip-swatch" style={{ backgroundColor: color }} />;
-}
-
-function ChartTooltipCard({ children }: { children: React.ReactNode }) {
-  return <MenuCardFrame className="ui-chart-tooltip grid px-2 py-1.5">{children}</MenuCardFrame>;
-}
-
-function ChartTooltipFrame({
-  label,
-  rows,
-}: {
-  label: React.ReactNode;
-  rows: readonly {
-    readonly key: string;
-    readonly color: string;
-    readonly name: React.ReactNode;
-    readonly value: React.ReactNode;
-  }[];
-}) {
-  return (
-    <ChartTooltipCard>
-      <div className="ui-chart-tooltip-label">{label}</div>
-      {rows.map((row) => (
-        <ChartTooltipRow
-          key={row.key}
-          indicator={<ChartTooltipSwatch color={row.color} />}
-          name={row.name}
-          value={<span className="ui-chart-tooltip-value">{row.value}</span>}
-        />
-      ))}
-    </ChartTooltipCard>
-  );
-}
 
 function ChartTooltipContent({
   active,
@@ -307,4 +252,4 @@ function getPayloadConfigFromPayload<Payload>(config: ChartConfig, payload: Payl
   return configLabelKey in config ? config[configLabelKey] : config[key];
 }
 
-export { ChartContainer, ChartTooltip, ChartTooltipContent, ChartTooltipFrame };
+export { ChartContainer, ChartTooltip, ChartTooltipContent };
