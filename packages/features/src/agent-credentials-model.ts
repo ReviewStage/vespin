@@ -135,6 +135,7 @@ export function keepsPlan(provider: CredentialProvider): provider is PlanProvide
 export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
+  YOURS_USED_BY: "Only your agents and Managers use these",
   READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
@@ -808,22 +809,35 @@ function connectedLine(
   return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);
 }
 
+export interface ProviderRow {
+  readonly provider: CredentialProvider;
+  readonly line: string | undefined;
+}
+
 export interface ProviderSection {
   readonly heading: ServerSection;
-  readonly rows: readonly {
-    readonly provider: CredentialProvider;
-    readonly line: string | undefined;
-  }[];
+  readonly rows: readonly ProviderRow[];
+}
+
+export function providerRows(answer: ProviderKeysAnswer, now: number): readonly ProviderRow[] {
+  return HARNESSES_DRAWN.map((provider) => ({
+    provider,
+    line: connectedLine(provider, answer, now),
+  }));
+}
+
+export function workspaceKeyRows(
+  keys: readonly ProviderKeySummary[],
+  now: number,
+): readonly ProviderRow[] {
+  return providerRows({ keys }, now).filter((row) => row.line !== undefined);
 }
 
 export function providerSections(
   answer: ProviderKeysAnswer,
   now: number,
 ): readonly ProviderSection[] {
-  const rows = HARNESSES_DRAWN.map((provider) => ({
-    provider,
-    line: connectedLine(provider, answer, now),
-  }));
+  const rows = providerRows(answer, now);
 
   return [
     { heading: SERVER_SECTION.CONNECTED, rows: rows.filter((row) => row.line !== undefined) },

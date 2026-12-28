@@ -16,6 +16,7 @@ import {
   providersWithoutKey,
   sentBaseUrl,
   workspaceKeyName,
+  workspaceKeyRows,
   workspaceKeySave,
   workspaceKeysCaption,
   workspaceKeysShown,
@@ -277,6 +278,21 @@ describe("workspace API keys", () => {
     expect(workspaceKeyName(provider, gateway)).toBe("gateway.example.com");
     expect(providersWithoutKey([shared])).not.toContain(provider);
     expect(providersWithoutKey([shared])).toHaveLength(HARNESSES_DRAWN.length - 1);
+  });
+
+  it("draws only the providers with a key, each with the line a personal key gets", () => {
+    const rejected = {
+      ...shared,
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      status: PROVIDER_KEY_STATUS.INVALID,
+    };
+
+    expect(workspaceKeyRows([], 0)).toEqual([]);
+    expect(workspaceKeyRows([rejected, shared], 0)).toEqual([
+      { provider, line: "API key · …5c1e" },
+      { provider: PROVIDER_KEY_PROVIDER.GOOGLE, line: "Gemini rejected this key." },
+    ]);
+    expect(workspaceKeyRows([gateway], 0)).toEqual([{ provider, line: "gateway.example.com" }]);
   });
 
   it("saves to the workspace, keeping a replaced key's base URL until it is changed or cleared", () => {

@@ -38,10 +38,15 @@ tags: [settings, account, workspace]
 - inputText: "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
 - tapOn: "Save"
 - waitForAnimationToEnd
-- assertVisible:
-    text: "Codex"
-    below: "gateway.example.com"
+- assertVisible: "API key · …6789"
 - takeScreenshot: settings-workspace-api-keys-added
+- tapOn:
+    text: "Grok Build"
+    index: -1
+- waitForAnimationToEnd
+- assertVisible: "(?i)Workspace API keys"
+- assertVisible: "Replace key"
+- takeScreenshot: settings-workspace-api-keys-rejected
 - longPressOn: "Grok Build rejected this key\\."
 - waitForAnimationToEnd
 - tapOn: "Delete key"
@@ -51,19 +56,33 @@ tags: [settings, account, workspace]
 - tapOn: "Delete key"
 - waitForAnimationToEnd
 - assertNotVisible: "Grok Build rejected this key\\."
-- assertNotVisible: "Replace key"
+- assertVisible: "Add API key"
+- takeScreenshot: settings-workspace-api-keys-deleted
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- assertNotVisible: "Grok Build rejected this key\\."
+- tapOn:
+    text: "Claude"
+    index: -1
+- waitForAnimationToEnd
+- assertVisible: "Connected"
+- takeScreenshot: settings-workspace-api-keys-provider
 - longPressOn: "gateway.example.com"
 - waitForAnimationToEnd
 - assertVisible: "Delete key"
 - takeScreenshot: settings-workspace-api-keys-menu
 - tapOn: "Replace key"
 - waitForAnimationToEnd
-- assertVisible: "Anthropic API key"
 - assertVisible: "https://gateway.example.com/v1"
 - takeScreenshot: settings-workspace-api-keys-replace
-- tapOn: "Cancel"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
+- tapOn: "Save"
 - waitForAnimationToEnd
 - assertVisible: "gateway.example.com"
+- assertVisible: "Connected"
 - launchApp:
     clearState: true
     arguments:

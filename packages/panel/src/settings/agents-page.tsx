@@ -1,3 +1,4 @@
+import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
@@ -113,7 +114,7 @@ const DEFAULT_SKELETON: readonly SettingsRowSkeletonLayout[] = [
 
 const FAST_ACCESS_WORD = "Request access";
 
-const PROVIDERS_CAPTION = "Only your agents and Managers use these, in the order listed.";
+const PROVIDERS_CAPTION = `${CREDENTIAL_WORDS.YOURS_USED_BY}, in the order listed.`;
 
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;

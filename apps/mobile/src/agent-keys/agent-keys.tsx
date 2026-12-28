@@ -21,16 +21,18 @@ import {
   PLAN_ACTS,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
+  type ProviderRow,
   planFixAddsKey,
   planFixWords,
   planLineWords,
   planProblemWords,
   planStanding,
   plansOf,
+  providerRows,
   providerSections,
   providersWithoutKey,
   usageNeverRead,
-  workspaceKeyName,
+  workspaceKeyRows,
   workspaceKeysCaption,
   workspaceKeysShown,
 } from "@repo/features/agent-credentials-model";
@@ -97,8 +99,8 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
-import type { SETTINGS_ROUTE } from "../settings-button.js";
-import type { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
+import { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { refusalOf, useWrite } from "../use-write.js";
 
@@ -129,8 +131,6 @@ function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
       return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
   }
 }
-
-type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -432,6 +432,64 @@ function usageRefusal(
     : undefined;
 }
 
+function KeyRow({
+  provider,
+  held,
+  scope,
+  manages = true,
+  rename,
+  moves = [],
+  onRemove,
+}: {
+  readonly provider: CredentialProvider;
+  readonly held: AppSending<ProviderKeySummary>;
+  readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
+  readonly manages?: boolean;
+  readonly rename?: MenuRowAct | undefined;
+  readonly moves?: readonly MenuRowAct[];
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const now = useMinute();
+  const stands = keyStanding(held.status);
+  const changes = manages && held.sending !== true;
+  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
+
+  return (
+    <ConnectionRow
+      ground={ROW_GROUND.SYSTEM}
+      swipeSymbols
+      harness={provider}
+      name={apiKeyName(held)}
+      lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+      act={
+        stands || !changes ? undefined : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
+      }
+      menu={
+        changes
+          ? [
+              ...(rename === undefined ? [] : [rename]),
+              { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
+              ...moves,
+              {
+                label: CREDENTIAL_WORDS.DELETE_KEY,
+                symbol: GLYPH.DELETE,
+                destructive: true,
+                onPress: () =>
+                  onRemove({
+                    provider,
+                    ...(scope === undefined ? undefined : { scope }),
+                    ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
+                    ...keyRemovalWords(provider),
+                  }),
+              },
+            ]
+          : []
+      }
+    />
+  );
+}
+
 function ProviderSections({
   provider,
   answer,
@@ -444,7 +502,6 @@ function ProviderSections({
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const now = useMinute();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
   const credentials = credentialsOf(plans, keysOf(answer, provider));
@@ -483,56 +540,23 @@ function ProviderSections({
               ]),
         ];
 
-  const keyRow = (
-    credential: HeldCredential & { readonly key: AppSending<ProviderKeySummary> },
-    at: number,
-  ) => {
-    const { key } = credential;
-    const name = apiKeyName(key);
-    const stands = keyStanding(key.status);
-    const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, key.id));
-
-    return (
-      <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
-        swipeSymbols
-        harness={provider}
-        name={name}
-        lines={[{ text: keyLineWords(provider, key, now) ?? WORDS.CONNECTED, problem: !stands }]}
-        act={
-          stands || key.sending === true
-            ? undefined
-            : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
-        }
-        menu={
-          key.sending === true
-            ? []
-            : [
-                ...(key.id === undefined ? [] : [renameAct(credential, name)]),
-                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
-                ...moveActs(at),
-                {
-                  label: CREDENTIAL_WORDS.DELETE_KEY,
-                  symbol: GLYPH.DELETE,
-                  destructive: true,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-                      ...keyRemovalWords(provider),
-                    }),
-                },
-              ]
-        }
-      />
-    );
-  };
-
   return (
     <>
       {credentials.map((credential, at) =>
         "key" in credential ? (
-          <ListSection key={credential.id}>{keyRow(credential, at)}</ListSection>
+          <ListSection key={credential.id}>
+            <KeyRow
+              provider={provider}
+              held={credential.key}
+              rename={
+                credential.key.id === undefined
+                  ? undefined
+                  : renameAct(credential, apiKeyName(credential.key))
+              }
+              moves={moveActs(at)}
+              onRemove={onRemove}
+            />
+          </ListSection>
         ) : keepsPlan(provider) ? (
           <PlanSection
             key={credential.id}
@@ -583,7 +607,7 @@ function ProviderSections({
   );
 }
 
-export function useAgentKeyRemoval(): AgentKeyRemoval {
+function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
   const workspaceId = useTasksWorkspace()?.id;
@@ -622,13 +646,19 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
   return { ask, remove: setAsked };
 }
 
-function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList) => ReactNode }) {
+function KeysRead({
+  title,
+  children,
+}: {
+  readonly title?: string;
+  readonly children: (answer: AppProviderKeyList) => ReactNode;
+}) {
   const { answer, failed, retry } = useAgentKeys();
 
   if (answer !== undefined) return children(answer);
 
   return (
-    <ListSection>
+    <ListSection title={title}>
       {failed ? (
         <EmptyState
           title={CREDENTIAL_WORDS.READ_FAILED}
@@ -643,13 +673,25 @@ function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList
   );
 }
 
-export function ProvidersSection({
-  route,
-  bareUntilConnected = false,
+function ProviderRows({
+  rows,
+  onOpen,
 }: {
-  readonly route: ProviderRoute;
-  readonly bareUntilConnected?: boolean | undefined;
+  readonly rows: readonly ProviderRow[];
+  readonly onOpen?: ((provider: CredentialProvider) => void) | undefined;
 }) {
+  return rows.map(({ provider, line }) => (
+    <NoteRow
+      key={provider}
+      harness={provider}
+      words={HARNESS_INFO[provider].name}
+      line={line}
+      onPress={onOpen === undefined ? undefined : () => onOpen(provider)}
+    />
+  ));
+}
+
+export function SetupProvidersSection() {
   const router = useRouter();
   const now = useMinute();
 
@@ -657,22 +699,16 @@ export function ProvidersSection({
     <KeysRead>
       {(answer) => {
         const sections = providerSections(answer, now);
-
-        const bare =
-          bareUntilConnected &&
-          sections.every((section) => section.heading === SERVER_SECTION.NOT_CONNECTED);
+        const bare = sections.every(({ heading }) => heading === SERVER_SECTION.NOT_CONNECTED);
 
         return sections.map(({ heading, rows }) => (
           <ListSection key={heading} title={bare ? undefined : heading}>
-            {rows.map(({ provider, line }) => (
-              <NoteRow
-                key={provider}
-                harness={provider}
-                words={HARNESS_INFO[provider].name}
-                line={line}
-                onPress={() => router.push({ pathname: route, params: { provider } })}
-              />
-            ))}
+            <ProviderRows
+              rows={rows}
+              onOpen={(provider) =>
+                router.push({ pathname: SETUP_PROVIDER_ROUTE, params: { provider } })
+              }
+            />
           </ListSection>
         ));
       }}
@@ -680,11 +716,31 @@ export function ProvidersSection({
   );
 }
 
-export function WorkspaceKeysSection({
-  onRemove,
-}: {
-  readonly onRemove: (removal: Removal) => void;
-}) {
+export function ProvidersSection() {
+  const router = useRouter();
+  const now = useMinute();
+  const title = SETTINGS_SECTIONS[SECTION.PROVIDERS].head;
+
+  return (
+    <KeysRead title={title}>
+      {(answer) => (
+        <ListSection title={title} footer={`${CREDENTIAL_WORDS.YOURS_USED_BY}.`}>
+          <ProviderRows
+            rows={providerRows(answer, now).map(({ provider, line }) => ({
+              provider,
+              line: line ?? SERVER_SECTION.NOT_CONNECTED,
+            }))}
+            onOpen={(provider) =>
+              router.push({ pathname: SETTINGS_ROUTE.PROVIDER, params: { provider } })
+            }
+          />
+        </ListSection>
+      )}
+    </KeysRead>
+  );
+}
+
+export function WorkspaceKeysSection() {
   const router = useRouter();
   const now = useMinute();
   const workspace = useTasksWorkspace();
@@ -697,58 +753,18 @@ export function WorkspaceKeysSection({
   const manages = managesWorkspace(workspace);
   const unkeyed = providersWithoutKey(keys);
 
-  const paste = (provider: CredentialProvider, replacing?: string) =>
-    router.push(
-      agentKeyPasteRoute(provider, PASTE_KIND.KEY, replacing, PROVIDER_KEY_SCOPE.WORKSPACE),
-    );
-
-  const keyRow = (provider: CredentialProvider, key: AppSending<ProviderKeySummary>) => {
-    const line = keyLineWords(provider, key, now);
-    const stands = keyStanding(key.status);
-    const changes = manages && key.sending !== true;
-    const replace = () => paste(provider, key.id);
-
-    return (
-      <ConnectionRow
-        key={key.id ?? provider}
-        swipeSymbols
-        harness={provider}
-        name={workspaceKeyName(provider, key)}
-        lines={line === undefined ? [] : [{ text: line, problem: !stands }]}
-        act={
-          stands || !changes ? undefined : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
-        }
-        menu={
-          changes
-            ? [
-                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
-                {
-                  label: CREDENTIAL_WORDS.DELETE_KEY,
-                  symbol: GLYPH.DELETE,
-                  destructive: true,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      scope: PROVIDER_KEY_SCOPE.WORKSPACE,
-                      ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-                      ...keyRemovalWords(provider),
-                    }),
-                },
-              ]
-            : []
-        }
-      />
-    );
-  };
+  const open = (provider: CredentialProvider) =>
+    router.push({
+      pathname: SETTINGS_ROUTE.PROVIDER,
+      params: { provider, scope: PROVIDER_KEY_SCOPE.WORKSPACE },
+    });
 
   return (
     <ListSection
       title={SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].head}
       footer={workspaceKeysCaption(workspace)}
     >
-      {HARNESSES_DRAWN.flatMap((provider) =>
-        keys.filter((key) => key.provider === provider).map((key) => keyRow(provider, key)),
-      )}
+      <ProviderRows rows={workspaceKeyRows(keys, now)} onOpen={manages ? open : undefined} />
       {keys.length === 0 && !manages ? (
         <NoteRow words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
       ) : null}
@@ -759,7 +775,7 @@ export function WorkspaceKeysSection({
           acts={unkeyed.map((provider) => ({
             label: HARNESS_INFO[provider].name,
             mark: { kind: CHOICE_MARK.HARNESS, provider },
-            onPress: () => paste(provider),
+            onPress: () => router.push(workspaceKeyPasteRoute(provider)),
           }))}
         />
       ) : null}
@@ -767,8 +783,61 @@ export function WorkspaceKeysSection({
   );
 }
 
+function workspaceKeyPasteRoute(provider: CredentialProvider) {
+  return agentKeyPasteRoute(provider, PASTE_KIND.KEY, undefined, PROVIDER_KEY_SCOPE.WORKSPACE);
+}
+
+function WorkspaceProviderSection({
+  provider,
+  answer,
+  onRemove,
+}: {
+  readonly provider: CredentialProvider;
+  readonly answer: AppProviderKeyList;
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const workspace = useTasksWorkspace();
+
+  if (workspace === undefined) return null;
+  const keys = (answer.workspaceKeys ?? []).filter((key) => key.provider === provider);
+  const manages = managesWorkspace(workspace);
+
+  return (
+    <ListSection
+      title={SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].head}
+      footer={workspaceKeysCaption(workspace)}
+    >
+      {keys.map((key) => (
+        <KeyRow
+          key={key.id ?? provider}
+          provider={provider}
+          held={key}
+          scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+          manages={manages}
+          onRemove={onRemove}
+        />
+      ))}
+      {keys.length > 0 ? null : manages ? (
+        <ActionRow
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.ADD_API_KEY}
+          symbol={GLYPH.ADD}
+          onPress={() => router.push(workspaceKeyPasteRoute(provider))}
+        />
+      ) : (
+        <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+      )}
+    </ListSection>
+  );
+}
+
 export function ProviderScreen() {
-  const { provider: asked = "" } = useLocalSearchParams<{ provider: string }>();
+  const { provider: asked = "", scope } = useLocalSearchParams<{
+    provider: string;
+    scope?: string;
+  }>();
+
   const removal = useAgentKeyRemoval();
   const resets = useResetCreditSpend();
   const provider = HARNESSES_DRAWN.find((one) => one === asked);
@@ -793,14 +862,22 @@ export function ProviderScreen() {
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
-            {(answer) => (
-              <ProviderSections
-                provider={provider}
-                answer={answer}
-                offerReset={resets.offer}
-                onRemove={removal.remove}
-              />
-            )}
+            {(answer) =>
+              scope === PROVIDER_KEY_SCOPE.WORKSPACE ? (
+                <WorkspaceProviderSection
+                  provider={provider}
+                  answer={answer}
+                  onRemove={removal.remove}
+                />
+              ) : (
+                <ProviderSections
+                  provider={provider}
+                  answer={answer}
+                  offerReset={resets.offer}
+                  onRemove={removal.remove}
+                />
+              )
+            }
           </KeysRead>
         </SettingsForm>
       </Screen>

@@ -38,18 +38,13 @@ import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useState } from "react";
-import { agentConnected, ProvidersSection, useAgentKeys } from "../agent-keys/agent-keys.js";
+import { agentConnected, SetupProvidersSection, useAgentKeys } from "../agent-keys/agent-keys.js";
 import { askChief, forgetChiefAsk } from "../agents/chief-ask.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { GitHubSection } from "../github/github-connection.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import {
-  SETUP_PROVIDER_ROUTE,
-  SETUP_STEP_ROUTE,
-  type SetupPlaceRead,
-  useSetupPlace,
-} from "../setup/setup-place.js";
+import { SETUP_STEP_ROUTE, type SetupPlaceRead, useSetupPlace } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
@@ -396,7 +391,7 @@ function AgentStep({ read, at, forward }: StepProps) {
         disabled: !connected,
       }}
     >
-      <ProvidersSection route={SETUP_PROVIDER_ROUTE} bareUntilConnected />
+      <SetupProvidersSection />
     </StepFrame>
   );
 }
