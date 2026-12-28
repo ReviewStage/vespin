@@ -1,4 +1,5 @@
 import type { InboxRow } from "@repo/features/inbox-digest";
+import type { SettledSaid } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -20,6 +21,19 @@ export interface RawMessage extends RawSource {
 export interface RawAsked {
   readonly messageId: string;
   readonly inbox: ChatInboxReply | undefined;
+}
+
+export function offersRawText(
+  item: {
+    readonly inbox?: ChatInboxReply | undefined;
+    readonly settled?: SettledSaid | undefined;
+    readonly words: string;
+  },
+  kept: boolean,
+): boolean {
+  const eventOnly = item.settled !== undefined && item.words === "";
+
+  return kept || (item.inbox !== undefined && !eventOnly);
 }
 
 export function inboxRawMessage(

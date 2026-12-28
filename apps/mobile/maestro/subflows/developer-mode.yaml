@@ -15,22 +15,22 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn:
-    text: "Developer mode"
-    point: "84%, 50%"
+    id: "setting-developerMode"
+    point: "90%, 50%"
 - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${ON == 'true'}
     commands:
       - assertVisible:
-          text: "Developer mode"
+          id: "setting-developerMode"
           checked: true
 - runFlow:
     when:
       true: ${ON != 'true'}
     commands:
       - assertVisible:
-          text: "Developer mode"
+          id: "setting-developerMode"
           checked: false
 - takeScreenshot: ${SHOT}
 - runFlow:

@@ -28,6 +28,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useWrite } from "../use-write.js";
+import { offersRawText } from "./raw-text-model.js";
 import type { AgentComposer } from "./use-agent-composer.js";
 
 type SaidItem = Extract<MessageItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
@@ -168,7 +169,7 @@ export function useMessageActs(input: {
               ? undefined
               : () => markUnread(row, sentAt),
           resolve: kept ? resolveOf?.(row) : undefined,
-          raw: kept || item.inbox !== undefined ? rawOf?.(item) : undefined,
+          raw: offersRawText(item, kept) ? rawOf?.(item) : undefined,
         });
       };
 

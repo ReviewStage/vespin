@@ -1,4 +1,5 @@
 import { inboxRowOf } from "@repo/features/inbox-digest";
+import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
@@ -9,7 +10,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { EDIT_HISTORY_READ } from "@repo/features/manager-chat-view";
 import { RAW_TEXT_WORDS } from "@repo/features/raw-text";
 import { expect, test } from "vitest";
-import { chatRawMessage, inboxRawMessage, rawTextLook } from "./raw-text-model.js";
+import { chatRawMessage, inboxRawMessage, offersRawText, rawTextLook } from "./raw-text-model.js";
 
 const SAID: ManagerChatLiveMessage = {
   id: "message-1",
@@ -115,4 +116,14 @@ test("earlier versions follow the text once read, and a failed read says so", ()
 
 test("a message never edited shows no problem while its versions go unread", () => {
   expect(rawTextLook({ text: "once", versioned: undefined }, READING).problem).toBe(undefined);
+});
+
+test("a resolution offers raw text only where someone left a note", () => {
+  const resolved = {
+    inbox: { itemId: ITEM.id, messageId: ASKING.id },
+    settled: SETTLED_SAID.RESOLVED,
+  };
+
+  expect(offersRawText({ ...resolved, words: "" }, false)).toBe(false);
+  expect(offersRawText({ ...resolved, words: "Ship it." }, false)).toBe(true);
 });

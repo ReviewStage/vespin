@@ -92,6 +92,7 @@ export function SchemaSettingsScreen({
     <ToggleRow
       key={rounds.get(field) ?? 0}
       label={entry.label}
+      testId={`setting-${field}`}
       on={entry.value === APP_TOGGLE_VALUE.ON}
       onChange={(on) => store(field, String(on), on)}
     />
