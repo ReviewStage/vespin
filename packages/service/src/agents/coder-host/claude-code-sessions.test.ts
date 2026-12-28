@@ -41,6 +41,7 @@ import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit
 import { registerDevice } from "@repo/database/models/device-store";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import {
@@ -420,7 +421,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       db
         .select({
           sender: messages.sender,
-          parts: messages.parts,
+          parts: partsOf(messages),
           turnId: sql<string | null>`coalesce(${messages.turnId}, ${messages.awaitsTurnId})`,
         })
         .from(messages)

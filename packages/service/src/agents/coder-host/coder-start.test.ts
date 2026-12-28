@@ -16,6 +16,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
@@ -682,7 +683,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             const db = yield* Database;
 
             const rows = yield* db
-              .select({ parts: messages.parts })
+              .select({ parts: partsOf(messages) })
               .from(messages)
               .where(eq(messages.conversationId, conversationId));
 

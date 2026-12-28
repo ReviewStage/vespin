@@ -1,10 +1,11 @@
 import { MessageRoleSchema } from "@repo/wire";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
-import { count, eq, getColumnTable } from "drizzle-orm";
+import { count, eq, getColumnTable, getTableColumns } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { Database } from "../core/query.js";
 import { EpochMillisColumnSchema, InstantColumnSchema } from "../models/columns.js";
+import { partsOf } from "../models/message-parts.js";
 import { user } from "../schemas/auth.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
@@ -96,7 +97,7 @@ export function readMessagesByConversationTyped(
     Effect.map(
       Database.use((db) =>
         db
-          .select()
+          .select({ ...getTableColumns(messages), parts: partsOf(messages) })
           .from(messages)
           .where(eq(messages.conversationId, conversationId))
           .orderBy(messages.seq),

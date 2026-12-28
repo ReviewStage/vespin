@@ -16,6 +16,7 @@ import { chiefOfStaffOf, ensureChiefOfStaff } from "@repo/database/models/chief-
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { makeManagerPrivate } from "@repo/database/models/manager-member-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -749,7 +750,7 @@ const conversationWords = (conversationId: string) =>
   Effect.map(
     Effect.flatMap(Database, (database) =>
       database
-        .select({ parts: messages.parts })
+        .select({ parts: partsOf(messages) })
         .from(messages)
         .where(eq(messages.conversationId, conversationId))
         .orderBy(messages.seq),
@@ -1845,7 +1846,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* answerManager(bot, managerRequest(agentId, "events", tagged));
 
         const [asked] = yield* (yield* Database)
-          .select({ parts: messages.parts })
+          .select({ parts: partsOf(messages) })
           .from(messages)
           .where(eq(messages.conversationId, conversationId));
 
@@ -2381,7 +2382,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           .select({
             metadata: messages.metadata,
             sender: messages.senderUserId,
-            parts: messages.parts,
+            parts: partsOf(messages),
           })
           .from(messages)
           .where(eq(messages.conversationId, manager.conversationId));
@@ -2948,7 +2949,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* delivered;
 
         const lines = yield* (yield* Database)
-          .select({ parts: messages.parts })
+          .select({ parts: partsOf(messages) })
           .from(messages)
           .where(eq(messages.conversationId, manager.conversationId));
 

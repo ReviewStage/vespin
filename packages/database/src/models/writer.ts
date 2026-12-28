@@ -53,6 +53,7 @@ import {
   GOAL_PART,
   isSettledToolPartState,
   isStoredToolPart,
+  isToolPartState,
   readStoredUIMessages,
   SESSION_CLEARED_PART,
   type StoredToolPart,
@@ -140,7 +141,17 @@ import {
   type ManagerChatOutcome,
   writeManagerChatMessage,
 } from "./manager-chat-messages.js";
-import { partsOf } from "./message-parts.js";
+import {
+  contentsOf,
+  type HeldPart,
+  type HeldParts,
+  outlineOf,
+  PartOutlineSchema,
+  partsOf,
+  storedPart,
+  unwrittenPart,
+  writeParts,
+} from "./message-parts.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { unstartedTurn } from "./turn-standing.js";
 import {
@@ -606,12 +617,9 @@ const ConversationTargetSchema = Schema.Struct({
 
 const SequenceSchema = Schema.Struct({ next: EpochMillisColumnSchema });
 
-const MESSAGE_ROW_DECODERS = {
-  parts: StoredPartsColumnSchema,
-  metadata: Schema.NullOr(MessageMetadataColumnSchema),
-};
-
-type MessageRow = RowOf<typeof findMessageByClientId>;
+interface MessageRow extends HeldParts {
+  readonly finishedAt: Date | null;
+}
 
 const MessageInsertSchema = Schema.Struct({
   userId: Schema.String,
@@ -694,14 +702,13 @@ const findTurn = findRowOption({
 
 const findMessageByClientId = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String, clientId: Schema.String }),
-  decode: MESSAGE_ROW_DECODERS,
+  decode: { outline: Schema.Array(PartOutlineSchema) },
   execute: (request) =>
     Database.use((db) =>
       db
         .select({
           id: messages.id,
-          parts: partsOf(messages),
-          metadata: messages.metadata,
+          outline: outlineOf(messages),
           finishedAt: messages.finishedAt,
         })
         .from(messages)
@@ -780,30 +787,10 @@ const bumpedRevision = (conversationId: string) =>
 const landedRevision = (bumped: ReturnType<typeof bumpedRevision>) =>
   sql<number>`(select ${bumped.journalRevision} from ${bumped})`;
 
-const updateMessageParts = SqlSchema.void({
-  Request: Schema.Struct({
-    id: Schema.String,
-    conversationId: Schema.String,
-    parts: StoredPartsColumnSchema,
-  }),
-  execute: (row) => {
-    const bumped = bumpedRevision(row.conversationId);
-
-    return Database.use((db) =>
-      db
-        .with(bumped)
-        .update(messages)
-        .set({ parts: row.parts, revision: landedRevision(bumped) })
-        .where(eq(messages.id, row.id)),
-    );
-  },
-});
-
 const finishMessage = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
     conversationId: Schema.String,
-    parts: StoredPartsColumnSchema,
     finishedAt: Schema.Date,
   }),
   execute: (row) => {
@@ -813,11 +800,7 @@ const finishMessage = SqlSchema.void({
       db
         .with(bumped)
         .update(messages)
-        .set({
-          parts: row.parts,
-          finishedAt: row.finishedAt,
-          revision: landedRevision(bumped),
-        })
+        .set({ finishedAt: row.finishedAt, revision: landedRevision(bumped) })
         .where(eq(messages.id, row.id)),
     );
   },
@@ -827,7 +810,6 @@ const completeMessage = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
     conversationId: Schema.String,
-    parts: StoredPartsColumnSchema,
     metadata: Schema.NullOr(MessageMetadataColumnSchema),
     finishedAt: Schema.Date,
   }),
@@ -839,7 +821,6 @@ const completeMessage = SqlSchema.void({
         .with(bumped)
         .update(messages)
         .set({
-          parts: row.parts,
           metadata: row.metadata,
           finishedAt: row.finishedAt,
           revision: landedRevision(bumped),
@@ -1010,14 +991,31 @@ function reasoningPart(summary: string, id: string): ReasoningUIPart {
   return { type: UI_PART_TYPE.REASONING, id, text: summary, state: UI_PART_STATE.DONE };
 }
 
-function toolPartOf(
-  parts: Parts,
-  callId: string,
-): { index: number; part: StoredToolPart } | undefined {
-  const index = parts.findIndex((part) => isStoredToolPart(part) && part.toolCallId === callId);
-  const part = parts[index];
+function isUnansweredCall({ toolCallId, state }: HeldPart): boolean {
+  return (
+    toolCallId !== undefined &&
+    state !== undefined &&
+    isToolPartState(state) &&
+    !isSettledToolPartState(state)
+  );
+}
 
-  return part !== undefined && isStoredToolPart(part) ? { index, part } : undefined;
+function answeredUnknown(
+  row: MessageRow,
+  parts: readonly HeldPart[],
+  reason: UnansweredReason,
+): Write<readonly HeldPart[]> {
+  return Effect.map(contentsOf(row.id, parts.filter(isUnansweredCall)), (calls) => {
+    const unanswered = calls.values();
+
+    return parts.map((held) => {
+      const call = isUnansweredCall(held) ? unanswered.next().value : undefined;
+
+      return call !== undefined && isStoredToolPart(call)
+        ? unwrittenPart(unansweredToolPart(call, reason))
+        : held;
+    });
+  });
 }
 
 interface HeldJournal {
@@ -1094,10 +1092,15 @@ function messageByClientId(
   context: WriterContext,
   clientId: string,
 ): Write<Option.Option<MessageRow>> {
-  return findMessageByClientId({
-    conversationId: context.target.conversationId,
-    clientId,
-  });
+  return Effect.map(
+    findMessageByClientId({ conversationId: context.target.conversationId, clientId }),
+    Option.map(({ id, outline, finishedAt }) => ({
+      id,
+      finishedAt,
+      stored: outline.length,
+      parts: outline.map(storedPart),
+    })),
+  );
 }
 
 function journalRow(context: WriterContext, turnId: string): Write<Option.Option<MessageRow>> {
@@ -1122,32 +1125,35 @@ const TRANSCRIPT_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 const JOURNAL_METRIC = {
-  REWRITE_BYTES: Metric.histogram("app.transcript.journal_rewrite_bytes", {
-    description: "Bytes of parts a landed journal amendment wrote, as the row's whole parts",
-    boundaries: Metric.exponentialBoundaries({ start: 1024, factor: 2, count: 12 }),
+  WRITTEN_BYTES: Metric.histogram("app.transcript.journal_written_bytes", {
+    description: "Bytes of parts a write of a reply sent, as the parts it changed",
+    boundaries: Metric.exponentialBoundaries({ start: 256, factor: 2, count: 14 }),
   }),
 } as const;
+
+const landJournal = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: WriterContext,
+  turnId: string,
+  row: MessageRow,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  const written = yield* writeParts(row);
+
+  if (TRANSCRIPT_KINDS.has(context.kind) && written.length > 0) {
+    yield* Metric.update(JOURNAL_METRIC.WRITTEN_BYTES, Buffer.byteLength(JSON.stringify(written)));
+  }
+
+  const landed = { ...row, stored: row.parts.length, parts: row.parts.map(storedPart) };
+  holdJournal(context, turnId, landed, false);
+});
 
 function landJournals(context: WriterContext): Write<void> {
   return Effect.forEach(
     [...context.journals.entries()],
-    ([turnId, held]) =>
-      held.dirty
+    ([turnId, { row, dirty }]) =>
+      dirty
         ? Effect.andThen(
-            updateMessageParts({
-              id: held.row.id,
-              conversationId: context.target.conversationId,
-              parts: held.row.parts,
-            }),
-            Effect.andThen(
-              TRANSCRIPT_KINDS.has(context.kind)
-                ? Metric.update(
-                    JOURNAL_METRIC.REWRITE_BYTES,
-                    Buffer.byteLength(JSON.stringify(held.row.parts)),
-                  )
-                : Effect.void,
-              Effect.sync(() => holdJournal(context, turnId, held.row, false)),
-            ),
+            landJournal(context, turnId, row),
+            reviseJournal({ id: row.id, conversationId: context.target.conversationId }),
           )
         : Effect.void,
     { discard: true },
@@ -1247,7 +1253,7 @@ const journal = /* @__PURE__ */ Effect.fnUntraced(function* (
     finishedAt: undefined,
   });
 
-  const opened: MessageRow = { id, parts: [], metadata: MODEL_AUTHORED, finishedAt: null };
+  const opened: MessageRow = { id, stored: 0, parts: [], finishedAt: null };
   holdJournal(context, turnId, opened, false);
 
   return Result.succeed(opened);
@@ -1257,17 +1263,20 @@ const amendJournal = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   turnId: string,
   row: MessageRow,
-  parts: Parts,
+  part: Parts[number],
+  place: number = row.parts.length,
+  replaced: 0 | 1 = 0,
 ): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
   const read = yield* admitted(context, {
     id: row.id,
     role: MESSAGE_ROLE.ASSISTANT,
     metadata: MODEL_AUTHORED,
-    parts,
+    parts: [part],
   });
 
   if (Result.isFailure(read)) return Result.fail(read.failure);
-  holdJournal(context, turnId, { ...row, parts: read.success.parts }, true);
+  const parts = row.parts.toSpliced(place, replaced, ...read.success.parts.map(unwrittenPart));
+  holdJournal(context, turnId, { ...row, parts }, true);
 
   return Result.succeed(STORE_WRITE_EFFECT.WRITTEN);
 });
@@ -1375,21 +1384,15 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     const keepsWords = context.kind === CONVERSATION_KIND.AGENT;
 
-    const parts = open.value.parts.flatMap((part): Parts => {
-      if (part.type === UI_PART_TYPE.TEXT) return keepsWords ? [part] : [];
+    const kept = open.value.parts.filter((part) => keepsWords || part.type !== UI_PART_TYPE.TEXT);
 
-      return isStoredToolPart(part) && !isSettledToolPartState(part.state)
-        ? [unansweredToolPart(part, reason)]
-        : [part];
-    });
-
+    const parts = yield* answeredUnknown(open.value, kept, reason);
+    yield* landJournal(context, event.turnId, { ...open.value, parts, finishedAt: settledAt });
     yield* finishMessage({
       id: open.value.id,
       conversationId: context.target.conversationId,
-      parts,
       finishedAt: settledAt,
     });
-    holdJournal(context, event.turnId, { ...open.value, parts, finishedAt: settledAt }, false);
   }
 
   return Result.succeed(STORE_WRITE_EFFECT.WRITTEN);
@@ -1400,25 +1403,18 @@ const settleRetriedCalls = /* @__PURE__ */ Effect.fnUntraced(function* (
   turnId: string,
   row: MessageRow,
 ): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
-  const boundary = row.parts.findLastIndex((part) => part.type === UI_PART_TYPE.STEP_START);
+  const start = row.parts.findLastIndex((part) => part.type === UI_PART_TYPE.STEP_START) + 1;
   const dropsWords = context.kind === CONVERSATION_KIND.AGENT;
-
-  const parts = row.parts.flatMap((part, index): Parts => {
-    if (index <= boundary) return [part];
-
-    if (dropsWords && part.type === UI_PART_TYPE.TEXT) return [];
-
-    return isStoredToolPart(part) && !isSettledToolPartState(part.state)
-      ? [unansweredToolPart(part, UNANSWERED_REASON.RETRIED)]
-      : [part];
-  });
-
-  const settled =
-    parts.length !== row.parts.length || parts.some((part, index) => part !== row.parts[index]);
+  const again = row.parts.slice(start);
+  const kept = again.filter((part) => !dropsWords || part.type !== UI_PART_TYPE.TEXT);
+  const settled = kept.length !== again.length || kept.some(isUnansweredCall);
 
   if (!settled || row.finishedAt !== null) return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
+  const answered = yield* answeredUnknown(row, kept, UNANSWERED_REASON.RETRIED);
+  const parts = [...row.parts.slice(0, start), ...answered];
+  holdJournal(context, turnId, { ...row, parts }, true);
 
-  return yield* amendJournal(context, turnId, row, parts);
+  return Result.succeed(STORE_WRITE_EFFECT.WRITTEN);
 });
 
 const stepStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1437,7 +1433,7 @@ const stepStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [...row.parts, STEP_START_PART]);
+  return yield* amendJournal(context, event.turnId, row, STEP_START_PART);
 });
 
 const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1449,13 +1445,13 @@ const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(opened)) return Result.fail(opened.failure);
   const row = opened.success;
 
-  if (toolPartOf(row.parts, event.callId) !== undefined) {
+  if (row.parts.some((part) => part.toolCallId === event.callId)) {
     return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
   }
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [...row.parts, pendingToolPart(event)]);
+  return yield* amendJournal(context, event.turnId, row, pendingToolPart(event));
 });
 
 const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1473,27 +1469,28 @@ const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const row = standing.value;
-  const found = toolPartOf(row.parts, event.callId);
+  const place = row.parts.findIndex((part) => part.toolCallId === event.callId);
+  const [call] = place === -1 ? [] : yield* contentsOf(row.id, row.parts.slice(place, place + 1));
 
-  if (found === undefined) return Result.fail({ refusal: STORE_WRITE_REFUSAL.NO_CALL });
+  if (call === undefined || !isStoredToolPart(call)) {
+    return Result.fail({ refusal: STORE_WRITE_REFUSAL.NO_CALL });
+  }
 
   const settled = settledToolPart(
-    event.input === undefined ? found.part : { ...found.part, input: event.input },
+    event.input === undefined ? call : { ...call, input: event.input },
     event.settlement,
     event.canonical,
   );
 
-  if (isSettledToolPartState(found.part.state)) {
-    return isDeepStrictEqual(settled, found.part)
+  if (isSettledToolPartState(call.state)) {
+    return isDeepStrictEqual(settled, call)
       ? Result.succeed(STORE_WRITE_EFFECT.REPEATED)
       : Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
   }
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
-  const parts = [...row.parts];
-  parts[found.index] = settled;
 
-  return yield* amendJournal(context, event.turnId, row, parts);
+  return yield* amendJournal(context, event.turnId, row, settled, place, 1);
 });
 
 const reasoningCompleted = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1514,10 +1511,7 @@ const reasoningCompleted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    reasoningPart(event.summary, id),
-  ]);
+  return yield* amendJournal(context, event.turnId, row, reasoningPart(event.summary, id));
 });
 
 const textDrafted = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1544,19 +1538,17 @@ const textDrafted = /* @__PURE__ */ Effect.fnUntraced(function* (
     (part, index) => index > start && index < end && part.type === UI_PART_TYPE.TEXT,
   );
 
-  const held = row.parts[at];
+  const [held] = at === -1 ? [] : yield* contentsOf(row.id, row.parts.slice(at, at + 1));
 
   if (held?.type === UI_PART_TYPE.TEXT && held.text.length >= event.text.length) {
     return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
   }
 
   const part = { type: UI_PART_TYPE.TEXT, text: event.text, state: UI_PART_STATE.DONE } as const;
-  const parts = [...row.parts];
 
-  if (at === -1) parts.splice(end, 0, part);
-  else parts[at] = part;
-
-  return yield* amendJournal(context, event.turnId, row, parts);
+  return yield* at === -1
+    ? amendJournal(context, event.turnId, row, part, end)
+    : amendJournal(context, event.turnId, row, part, at, 1);
 });
 
 const messageCompleted = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1591,29 +1583,22 @@ const messageCompleted = /* @__PURE__ */ Effect.fnUntraced(function* (
   const row = opened.success;
 
   if (row.finishedAt !== null) {
-    return isDeepStrictEqual(row.parts, message.parts)
+    return isDeepStrictEqual(yield* contentsOf(row.id, row.parts), message.parts)
       ? Result.succeed(STORE_WRITE_EFFECT.REPEATED)
       : Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
   }
 
+  yield* landJournal(context, event.turnId, {
+    ...row,
+    parts: message.parts.map(unwrittenPart),
+    finishedAt: context.now,
+  });
   yield* completeMessage({
     id: row.id,
     conversationId: context.target.conversationId,
-    parts: message.parts,
     metadata: nullable(message.metadata),
     finishedAt: context.now,
   });
-  holdJournal(
-    context,
-    event.turnId,
-    {
-      id: row.id,
-      parts: message.parts,
-      metadata: nullable(message.metadata),
-      finishedAt: context.now,
-    },
-    false,
-  );
   yield* moveJournalBehindWhatFollowed(context, row.id);
 
   return Result.succeed(STORE_WRITE_EFFECT.WRITTEN);
@@ -1665,10 +1650,7 @@ const noticeKept = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    { type, id, data: event.notice },
-  ]);
+  return yield* amendJournal(context, event.turnId, row, { type, id, data: event.notice });
 });
 
 const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1680,7 +1662,8 @@ const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(opened)) return Result.fail(opened.failure);
   const row = opened.success;
   const id = String(event.lostSequence);
-  const lost = row.parts.find((part) => part.type === CONNECTION_LOST_PART && part.id === id);
+  const at = row.parts.findIndex((part) => part.type === CONNECTION_LOST_PART && part.id === id);
+  const [lost] = at === -1 ? [] : yield* contentsOf(row.id, row.parts.slice(at, at + 1));
 
   if (lost === undefined || !("data" in lost)) return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
   // SAFETY: a part of this type was written with its notice as `data`, which the read back holds to the vocabulary.
@@ -1691,12 +1674,7 @@ const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
   const restored = { ...lost, data: { ...notice, restoredAt: event.restoredAt } };
 
-  return yield* amendJournal(
-    context,
-    event.turnId,
-    row,
-    row.parts.map((part) => (part === lost ? restored : part)),
-  );
+  return yield* amendJournal(context, event.turnId, row, restored, at, 1);
 });
 
 const noticeMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -2152,10 +2130,14 @@ const recordVoiceLine = /* @__PURE__ */ Effect.fn("web/recordVoiceLine")(functio
     return Result.succeed({ effect: STORE_WRITE_EFFECT.REPEATED });
   }
 
+  yield* writeParts({
+    id: standing.value.id,
+    stored: standing.value.parts.length,
+    parts: read.success.parts.map(unwrittenPart),
+  });
   yield* completeMessage({
     id: standing.value.id,
     conversationId: context.target.conversationId,
-    parts: read.success.parts,
     metadata,
     finishedAt: context.now,
   });

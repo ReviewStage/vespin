@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { partsOf } from "@repo/database/models/message-parts";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
@@ -129,7 +130,7 @@ const outputsOf = (conversationId: string) =>
       .select({
         outputs: sql<
           readonly string[]
-        >`(select jsonb_agg(coalesce(part -> 'output', part -> 'errorText')) from jsonb_array_elements(${messages.parts}) part)`,
+        >`(select jsonb_agg(coalesce(part -> 'output', part -> 'errorText')) from jsonb_array_elements(${partsOf(messages)}) part)`,
       })
       .from(messages)
       .where(eq(messages.conversationId, conversationId));
@@ -143,7 +144,7 @@ const canonicalOutputsOf = (conversationId: string) =>
 
     const [line] = yield* db
       .select({
-        outputs: sql`jsonb_path_query_array(${messages.parts}, '$[*].canonical.output')`,
+        outputs: sql`jsonb_path_query_array(${partsOf(messages)}, '$[*].canonical.output')`,
       })
       .from(messages)
       .where(eq(messages.conversationId, conversationId));

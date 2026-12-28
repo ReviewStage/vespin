@@ -37,6 +37,7 @@ import {
   rememberMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { readLinkedAgentLine } from "@repo/database/models/message-previews";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { removeWorkspaceMember } from "@repo/database/models/organization-store";
@@ -3033,7 +3034,7 @@ test("a Chief of Staff and a teammate's public Manager message each other, while
   const [gathered] = await database.run(
     Database.use((db) =>
       db
-        .select({ parts: messages.parts })
+        .select({ parts: partsOf(messages) })
         .from(messages)
         .where(eq(messages.conversationId, chief.conversationId))
         .orderBy(desc(messages.seq))

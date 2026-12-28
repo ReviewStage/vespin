@@ -5,16 +5,13 @@ import { sessionKey } from "@repo/runtime/vocabulary";
 import { MESSAGE_ROLE, UNKNOWN_ACTION_STATUS } from "@repo/wire";
 import { tool } from "ai";
 import { asc, eq, sql } from "drizzle-orm";
-import { Effect, Fiber } from "effect";
-import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
+import { Effect } from "effect";
 import { z } from "zod";
 import { Database } from "../../core/query.js";
 import { messagePart } from "../../schemas/message-part.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, openRunningTurn } from "../../testing/index.js";
-import { backfillMessageParts, readMessagePartDrift } from "../message-parts.js";
 import { readMessageByClientId } from "../message-reads.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
@@ -92,8 +89,6 @@ const partRows = (turnId: string) =>
       .orderBy(asc(messagePart.place)),
   );
 
-const IN_STEP = { missing: 0, differing: 0 };
-
 it.layer(getTestDB())("message part rows", (it) => {
   it.effect("a reply adds a row a part, and a tool's answer rewrites only its own row", () =>
     Effect.gen(function* () {
@@ -118,7 +113,15 @@ it.layer(getTestDB())("message part rows", (it) => {
       expect(after.filter((row, index) => row.writtenBy !== before[index]?.writtenBy)).toEqual([
         after[2],
       ]);
-      expect(yield* readMessagePartDrift).toMatchObject(IN_STEP);
+
+      const [message] = yield* Database.use((db) =>
+        db
+          .select({ parts: messages.parts })
+          .from(messages)
+          .where(eq(messages.clientId, reply.turnId)),
+      );
+
+      expect(message?.parts).toEqual([]);
     }),
   );
 
@@ -127,13 +130,53 @@ it.layer(getTestDB())("message part rows", (it) => {
       const owner = yield* openAccount;
       const reply = yield* openReply(owner);
       yield* reply.stepped(1);
-      yield* reply.said(1, "Looking.");
+      yield* reply.called("earlier");
+      yield* reply.stepped(2);
+      yield* reply.said(2, "Looking.");
       yield* reply.called("lost");
-      yield* reply.stepped(1);
+      yield* reply.stepped(2);
       const rows = yield* partRows(reply.turnId);
 
-      expect(rows.map(({ part }) => part.type)).toEqual(["step-start", SEARCH_PART]);
-      expect(yield* readMessagePartDrift).toMatchObject(IN_STEP);
+      expect(rows.map(({ part }) => part.type)).toEqual([
+        "step-start",
+        SEARCH_PART,
+        "step-start",
+        SEARCH_PART,
+      ]);
+      expect(rows[1]?.part).toEqual({
+        type: SEARCH_PART,
+        toolCallId: "earlier",
+        state: "input-available",
+        input: { q: "earlier" },
+      });
+      expect(rows[3]?.part).toMatchObject({
+        toolCallId: "lost",
+        input: { q: "lost" },
+        output: { status: UNKNOWN_ACTION_STATUS },
+      });
+    }),
+  );
+
+  it.effect("words of an earlier step take their place before the step after it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const reply = yield* openReply(owner);
+      yield* reply.stepped(1);
+      yield* reply.called("first");
+      yield* reply.stepped(2);
+      yield* reply.called("second");
+      yield* reply.said(1, "Late.");
+      yield* reply.said(1, "Late words.");
+      const rows = yield* partRows(reply.turnId);
+
+      expect(rows.map(({ place }) => place)).toEqual([0, 1, 2, 3, 4]);
+      expect(rows.map(({ part }) => part)).toMatchObject([
+        { type: "step-start" },
+        { toolCallId: "first", input: { q: "first" } },
+        { type: "text", text: "Late words." },
+        { type: "step-start" },
+        { toolCallId: "second", input: { q: "second" } },
+      ]);
     }),
   );
 
@@ -181,51 +224,6 @@ it.layer(getTestDB())("message part rows", (it) => {
       expect(yield* partRows(mine.turnId)).toEqual([]);
       expect(yield* partRows(theirs.turnId)).toEqual(before);
     }),
-  );
-
-  it.effect(
-    "the backfill fills messages from before the rows, and a write to one fills it whole",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* SqlClient.SqlClient;
-        const owner = yield* openAccount;
-        const { target } = yield* openReply(owner);
-        const old = [randomUUID(), randomUUID()];
-        const parts = ["One.", "Two.", "Three."].map((text) => ({ type: "text" as const, text }));
-
-        yield* Database.use((db) =>
-          db.insert(messages).values(
-            old.map((clientId, index) => ({
-              ...target,
-              seq: 1000 + index,
-              clientId,
-              role: MESSAGE_ROLE.ASSISTANT,
-              parts,
-              placedAt: new Date(0),
-            })),
-          ),
-        );
-        yield* client`delete from message_part where message_id in (select id from messages where client_id = ${old[0]} or client_id = ${old[1]})`;
-        expect(yield* readMessagePartDrift).toMatchObject({ missing: 2, differing: 0 });
-
-        const grown = [...parts, { type: "text" as const, text: "Four." }];
-        yield* Database.use((db) =>
-          db
-            .update(messages)
-            .set({ parts: grown })
-            .where(eq(messages.clientId, old[1] ?? "")),
-        );
-        expect((yield* partRows(old[1] ?? "")).map(({ part }) => part)).toEqual(grown);
-
-        const filling = yield* Effect.forkChild(backfillMessageParts);
-        yield* TestClock.adjust("1 minute");
-        yield* Fiber.join(filling);
-        expect((yield* partRows(old[0] ?? "")).map(({ part }) => part)).toEqual(parts);
-        expect(yield* readMessagePartDrift).toMatchObject(IN_STEP);
-
-        yield* client`delete from message_part where place = 1 and message_id in (select id from messages where client_id = ${old[0]})`;
-        expect(yield* readMessagePartDrift).toMatchObject({ missing: 0, differing: 1 });
-      }),
   );
 
   it.effect("a write of the whole reply leaves its rows as written, over rows written alone", () =>
@@ -293,7 +291,6 @@ it.layer(getTestDB())("message part rows", (it) => {
 
   it.effect("a message reads from its rows, in the order its parts were written", () =>
     Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
       const owner = yield* openAccount;
       const { target, turnId, stepped, called, answered } = yield* openReply(owner);
       const calls = Array.from({ length: 12 }, (_, index) => `call-${index}`);
@@ -304,10 +301,6 @@ it.layer(getTestDB())("message part rows", (it) => {
         yield* called(call);
         yield* answered(call, `Answer ${call}`);
       }
-
-      yield* client`alter table messages disable trigger message_part_mirror`;
-      yield* client`update messages set parts = '[]'::jsonb where client_id = ${turnId}`;
-      yield* client`alter table messages enable trigger message_part_mirror`;
 
       const read = yield* readMessageByClientId(owner, target.conversationId, TOOLS, turnId);
       const parts = read.ok ? (read.value[0]?.message.parts ?? []) : [];
