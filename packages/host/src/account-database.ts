@@ -283,7 +283,7 @@ const tablesReady = Effect.fnUntraced(function* (
 function countsAfterDamage(salvaged: QueuesLeft, left: QueuesLeft | undefined): OpenCounts {
   if (salvaged.counts.opens > 0) return salvaged.counts;
 
-  return { opens: 1, seen: left?.counts.opens ?? 0 };
+  return { opens: (left?.counts.seen ?? 0) + 1, seen: NOTHING_LEFT.counts.seen };
 }
 
 const DAMAGED = /database disk image is malformed|file is not a database/iu;
@@ -372,7 +372,12 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
     queues: accountQueues(sql),
     held: accountHeldKept(sql),
     words: async () => {
-      await earlier.words(sql).catch(uncopied);
+      try {
+        await earlier.words(sql);
+      } catch (cause) {
+        await uncopied(cause);
+        throw cause;
+      }
 
       return keptWordsIn(sql);
     },

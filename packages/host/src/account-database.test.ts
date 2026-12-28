@@ -186,27 +186,34 @@ function pageOverwritten(file: string, table: string): void {
   writeFileSync(file, bytes);
 }
 
-it.live("sets a damaged database aside, keeping the queued writes it can still read", () =>
+it.live("sets a damaged database aside, losing no write queued in it or during a rollback", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
-    yield* launched(root, false)(added(["sent"]));
-
-    yield* launched(
-      root,
-      true,
-    )((opened) =>
-      Effect.gen(function* () {
-        const { outbox } = yield* queuesOf(opened);
-        yield* outbox.removed(queued("sent"));
-        yield* outbox.added(queued("waiting"));
-      }),
-    );
-
+    yield* launched(root, true)(added(["before"]));
+    yield* launched(root, false)(added(["rolledBack"]));
     pageOverwritten(join(folderOf(root), "account.sqlite"), "meta");
 
-    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["waiting"]);
-    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["waiting"]);
+    const recovered = yield* launched(root, true)(keptBy);
+    assert.deepEqual(recovered.outbox, ["before", "rolledBack"]);
     assert.ok(readdirSync(folderOf(root)).includes("account.sqlite.damaged"));
+
+    yield* launched(root, true)(added(["after"]));
+    const back = yield* launched(root, false)(keptBy);
+    assert.deepEqual(back.outbox, ["before", "rolledBack", "after"]);
+  }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+it.live("copies the search words at a later launch when the first could not read them", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    yield* launched(root, false)(filled);
+    const file = join(folderOf(root), "words.sqlite");
+    const words = readFileSync(file);
+    writeFileSync(file, "no database ".repeat(1_000));
+    assert.deepEqual((yield* launched(root, true)(keptBy)).said, []);
+
+    writeFileSync(file, words);
+    assert.deepEqual((yield* launched(root, true)(keptBy)).said, FILLED.said);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
