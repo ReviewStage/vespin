@@ -23,8 +23,6 @@ const COLLECTIONS_FILE = "collections.sqlite";
 
 const WORDS_FILE = "words.sqlite";
 
-const SQLITE_SIDECARS = ["-wal", "-shm", "-journal", ""];
-
 const NOT_PARKED = Promise.resolve(undefined);
 
 const FOLDER_MODE = 0o700;
@@ -212,9 +210,6 @@ export const keepsInboxWords = (kept: KeptKinds) =>
   [INBOX_THREAD.stored, INBOX_MESSAGE.stored].every(
     (stored) => stored !== undefined && keepsKind(kept, stored),
   );
-
-export const sqliteFilesOf = (name: string): readonly string[] =>
-  SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`);
 
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;

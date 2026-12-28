@@ -14,7 +14,7 @@ export const SYNC_FAMILY = {
   },
 } as const satisfies Record<string, SyncFamilyDeclaration>;
 
-export type SyncFamily = (typeof SYNC_FAMILY)[keyof typeof SYNC_FAMILY];
+type SyncFamily = (typeof SYNC_FAMILY)[keyof typeof SYNC_FAMILY];
 
 export type SyncSwitch = SyncFamily["switch"];
 

@@ -60,7 +60,7 @@ export const PRESS_PAGE = {
 
 export type PressPage = (typeof PRESS_PAGE)[keyof typeof PRESS_PAGE];
 
-export type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
+type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
   Partial<SurfaceOpenAttributes> &
   Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, typeof TRANSCRIPT_PATH>>> &
   Partial<Readonly<Record<typeof PRESS_PAGE_ATTRIBUTE, PressPage>>>;
