@@ -5990,12 +5990,7 @@ function stagedThreadMarked(
 ): ManagerThreadsPageView {
   if (thread === undefined) return page;
 
-  return threadMarkChange(
-    unreadFrom === undefined
-      ? { agentId, thread, readMark }
-      : { agentId, thread, readMark, unreadFrom },
-    at,
-  )(page);
+  return threadMarkChange({ agentId, thread, readMark, unreadFrom }, at)(page);
 }
 
 export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks): AppStateSnapshot {

@@ -25,7 +25,6 @@ import type { ConversationPlace } from "@repo/ui/conversation";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useThreadDrafted } from "../composer-drafts.js";
-import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { usePerson } from "../member-directory.js";
 import { SlackThreadMark } from "../slack-thread.js";
@@ -37,6 +36,7 @@ import {
 } from "../use-app-state.js";
 import { ThreadReplies, ThreadRule } from "./channel-message.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
+import { useReaderThreads } from "./reader-threads.js";
 import { useOpenLink } from "./use-open-link.js";
 
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -102,7 +102,7 @@ function useFresherSummary(
   const select = useMemo(() => selectManagerChatThread(agentId, root), [agentId, root]);
   const held = useAppStateSlice(select);
   const readerId = useChatAsks()?.readerId;
-  const threadsRead = useHeld(managerThreadsQuery(readerId));
+  const threadsRead = useReaderThreads(readerId);
 
   const thread = useMemo(
     () =>

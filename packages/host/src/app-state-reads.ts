@@ -24,6 +24,7 @@ import type { IntegrationStatusesAnswer } from "@repo/features/integration-live"
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
@@ -75,7 +76,7 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
-import { threadMissesReplies } from "./thread-view.js";
+import { threadMissesReplies, threadViewOf } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -235,9 +236,6 @@ export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
-export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_THREADS][accountId];
-
 export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
 
@@ -249,11 +247,36 @@ export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapsho
     | RowsRead<typeof POOL_KIND.MESSAGE>
     | undefined;
 
-export const selectListedThreads = (accountId: string) => (state: AppStateSnapshot) =>
+export const selectListedThreads = (accountId: string) => (state: AppState) =>
   // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
   state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
     | undefined;
+
+type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
+
+function threadsReadOf(
+  read: RowsRead<typeof POOL_KIND.MANAGER_THREAD> | undefined,
+): ThreadsRead | undefined {
+  if (read === undefined) return undefined;
+  const { rows, ...standing } = read;
+
+  return rows === undefined
+    ? standing
+    : { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
+}
+
+export const selectReaderThreads = keyedSelect((accountId: string) => {
+  const device = memoizedSelect(
+    (state: AppState) => [selectListedThreads(accountId)(state)],
+    threadsReadOf,
+  );
+
+  return (state: AppState): ThreadsRead | undefined =>
+    state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch)
+      ? device(state)
+      : state[LIVE_READ.MANAGER_THREADS][accountId];
+});
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
@@ -346,10 +369,10 @@ export function supportAccessStanding(
   };
 }
 
-function keyedSelect<Key, State>(
-  selectOf: (key: Key) => (state: State) => boolean,
-): (key: Key) => (state: State) => boolean {
-  const selects = new Map<Key, (state: State) => boolean>();
+function keyedSelect<Key, State, Slice>(
+  selectOf: (key: Key) => (state: State) => Slice,
+): (key: Key) => (state: State) => Slice {
+  const selects = new Map<Key, (state: State) => Slice>();
 
   return (key) => {
     const held = selects.get(key) ?? selectOf(key);

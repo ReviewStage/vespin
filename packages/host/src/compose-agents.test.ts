@@ -44,6 +44,7 @@ import {
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
+import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import type {
   RepositoryOverviewConversationAnswerView,
@@ -102,6 +103,7 @@ import type { KeptWords } from "./kept-words.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import { type DrawnManagerThread, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesPool } from "./messages-pool.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -126,6 +128,7 @@ import {
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
+import { messageRow } from "./testing/message-row.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TURN, turnsPool } from "./turns-pool.js";
@@ -4318,6 +4321,126 @@ it.effect(
       assert.deepEqual(
         { drawn, polled, refused: unread(), answered },
         { drawn: false, polled: false, refused: true, answered: { failure: "not-found" } },
+      );
+    }),
+);
+
+it.effect(
+  "with messages kept on the device, a thread's mark and reminder are drawn on its device row at once, stay once taken, and are taken back where the service refuses",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const messages = yield* messagesPool({ pool, on: () => true, seal: () => Effect.never });
+      let answered = false;
+
+      const sealedRows = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+        capability: LIVE_POLL_URL,
+        queryFingerprint: LIVE_POLL_URL,
+        expiresAt: 0,
+        digest: "1",
+        rows,
+        sync: { next: "1" },
+      });
+
+      const threads = yield* managerThreadsPool({
+        pool,
+        on: () => true,
+        lay: messages.lay,
+        messagesStood: messages.stood,
+        seal: () => {
+          if (answered) return Effect.never;
+          answered = true;
+
+          return Effect.succeed({
+            url: LIVE_POLL_URL,
+            queries: {
+              threads: sealedRows(
+                Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.threads.row))([
+                  {
+                    agentId: AGENT_ID,
+                    rootId: "chat-one",
+                    rootMessageId: "one",
+                    rootSeq: 1,
+                    latestSeq: 1,
+                    replyCount: 0,
+                    managerTitle: null,
+                    managerFace: null,
+                    lastActivityAt: 1,
+                    unread: true,
+                    mentionsUnread: true,
+                    readThrough: null,
+                    markedUnread: false,
+                    remindAt: null,
+                    remindThrough: null,
+                  },
+                ]),
+              ),
+              messages: sealedRows(
+                Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.messages.row))([
+                  messageRow("one", 1, { agentId: AGENT_ID }),
+                ]),
+              ),
+              files: sealedRows([]),
+            },
+          });
+        },
+      });
+
+      let drawn: readonly DrawnManagerThread[] = [];
+      yield* Effect.forkScoped(
+        threads.drawn((rows) => {
+          drawn = rows;
+        }),
+      );
+
+      const harness = yield* subject({ pool, messagesOn: () => true, agentListed: () => AGENT });
+      yield* harness.open;
+
+      const landed: Effect.Effect<void> = Effect.suspend(() =>
+        drawn.length > 0
+          ? Effect.void
+          : Effect.andThen(
+              Effect.promise(() => new Promise((resolve) => setImmediate(resolve))),
+              Effect.andThen(TestClock.adjust(1), landed),
+            ),
+      );
+
+      yield* landed;
+
+      const stands = () => drawn.map(({ unread, mentionsUnread }) => ({ unread, mentionsUnread }));
+      const read = { agentId: AGENT_ID, readMark: READ_MARK.READ, thread: "chat-one" } as const;
+      const refusal = yield* Deferred.make<{ readonly failure: "not-found" }>();
+      const taking = yield* Deferred.make<{ readonly agent: typeof AGENT }>();
+      const marked = vi.spyOn(harness.client, "markRead");
+      marked.mockReturnValueOnce(Deferred.await(refusal));
+      marked.mockReturnValueOnce(Deferred.await(taking));
+
+      const before = stands();
+      const refused = yield* Effect.forkChild(harness.acts.AGENTS_MARK_READ(read));
+      yield* settled;
+      const pressed = stands();
+      yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Fiber.join(refused);
+      yield* settled;
+      const takenBack = stands();
+
+      const taken = yield* Effect.forkChild(harness.acts.AGENTS_MARK_READ(read));
+      yield* settled;
+      yield* Deferred.succeed(taking, { agent: AGENT });
+      yield* Fiber.join(taken);
+      yield* settled;
+
+      vi.spyOn(harness.client, "remindThread").mockReturnValue(Effect.never);
+      yield* Effect.forkScoped(
+        harness.acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: "chat-one", until: 500 }),
+      );
+      yield* settled;
+
+      const unread = [{ unread: true, mentionsUnread: true }];
+      const marks = [{ unread: false, mentionsUnread: undefined }];
+      assert.deepEqual(
+        { before, pressed, takenBack, stays: stands(), remindAt: drawn[0]?.remindAt },
+        { before: unread, pressed: marks, takenBack: unread, stays: marks, remindAt: 500 },
       );
     }),
 );
