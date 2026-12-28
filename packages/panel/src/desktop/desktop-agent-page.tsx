@@ -155,7 +155,7 @@ import {
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
-import { AgentDetails, AgentTitleMenu, DETAILS } from "./phone-agent-head.js";
+import { AgentDetails, AgentTitleMenu, DETAILS, inboxEntry } from "./phone-agent-head.js";
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
@@ -305,6 +305,7 @@ function OwnAgentHead({
   label,
   away,
   managerDetails,
+  threads,
   onOpenPullRequest,
   instructions,
 }: {
@@ -314,6 +315,7 @@ function OwnAgentHead({
   label: string;
   away: TaskHeadBack | undefined;
   managerDetails: ManagerDetailsDoors | undefined;
+  threads: AgentThreads | undefined;
   onOpenPullRequest: (pullRequest: NumberedAddress) => void;
   instructions: RefObject<(() => void) | undefined>;
 }): React.JSX.Element {
@@ -406,6 +408,7 @@ function OwnAgentHead({
         agents={agents}
         actions={actions}
         shown={shown}
+        threads={threads}
         onOpenPullRequest={onOpenPullRequest}
       />
     ) : (
@@ -1008,6 +1011,7 @@ function OwnAgentPage({
                     managerDetails={
                       manager ? { needsYou: inboxStanding.needsYou, onOpen: setView } : undefined
                     }
+                    threads={threads}
                     onOpenPullRequest={openPullRequest}
                     instructions={instructions}
                   />
@@ -1247,12 +1251,7 @@ function ManagerDetails({
       icon: <GLYPH.STATUS />,
       onSelect: () => onOpen(MANAGER_VIEW.OVERVIEW),
     },
-    {
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
-      icon: <GLYPH.INBOX />,
-      detail: needsYou === 0 ? undefined : `${needsYou} waiting`,
-      onSelect: () => onOpen(MANAGER_VIEW.INBOX),
-    },
+    inboxEntry(needsYou, () => onOpen(MANAGER_VIEW.INBOX)),
     ...(pinned === 0
       ? []
       : [

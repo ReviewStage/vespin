@@ -21,7 +21,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
+import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useMemo } from "react";
 import { useAgentOwner } from "../tasks/agent-box.js";
 import { usageMenuPanel } from "../tasks/agent-context.js";
@@ -31,6 +31,7 @@ import { usePullRequestPress } from "../tasks/agent-published.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
 import { TAB_KIND, tabLook } from "../tasks/tab-look.js";
+import { type AgentThreads, threadsLine } from "../tasks/threads-dock.js";
 import { useAgentPullRequest, useDockedPullRequests } from "../tasks/use-agent-pull-request.js";
 import { useAgentTranscript } from "../tasks/use-agent-transcript.js";
 import {
@@ -63,6 +64,19 @@ const SECTION = {
   PULL_REQUESTS: "Pull requests",
   SUB_AGENTS: "Sub-agents",
 } as const;
+
+export function inboxEntry(
+  waiting: number,
+  onSelect: () => void,
+  quiet?: string | undefined,
+): MenuEntry {
+  return {
+    label: TAB_WORDS.INBOX,
+    icon: <GLYPH.INBOX />,
+    detail: waiting === 0 ? quiet : `${waiting} waiting`,
+    onSelect,
+  };
+}
 
 function useDrawnTranscript(agentId: string) {
   return useAgentTranscript({
@@ -117,6 +131,7 @@ interface AgentDetailsDoors {
   readonly agents: AgentsControl;
   readonly actions: AgentActions;
   readonly task?: { readonly status: TaskStatus | undefined; readonly onOpen: () => void };
+  readonly threads: AgentThreads | undefined;
   readonly onOpenPullRequest: (pullRequest: NumberedAddress) => void;
   readonly onOpenWorker?: (callId: string, task: string, status: AgentStatus) => void;
 }
@@ -145,6 +160,7 @@ function AgentDetailsMenu({
   agents,
   actions,
   task,
+  threads,
   ports,
   onOpenPullRequest,
   onOpenWorker,
@@ -164,8 +180,13 @@ function AgentDetailsMenu({
   const pullRequests = useDockedPullRequests(published, id, agent.taskId);
   const pressPullRequest = usePullRequestPress(onOpenPullRequest);
 
-  const places: MenuEntry[] =
-    task === undefined
+  const inbox = threads === undefined ? undefined : threadsLine(threads);
+
+  const places: MenuEntry[] = [
+    ...(threads === undefined || inbox === undefined
+      ? []
+      : [inboxEntry(inbox.waiting, () => threads.onOpen(inbox.opens), inbox.words)]),
+    ...(task === undefined
       ? []
       : [
           {
@@ -173,7 +194,8 @@ function AgentDetailsMenu({
             icon: tabLook({ kind: TAB_KIND.PLAN, name: TASK, status: task.status }).icon,
             onSelect: task.onOpen,
           },
-        ];
+        ]),
+  ];
 
   const surfaces: MenuEntry[] = [
     ...(ports === undefined ? [] : [ports]),
@@ -228,6 +250,7 @@ interface TaskAgentHeadDoors {
   readonly back: TaskHeadBack;
   readonly shown: boolean;
   readonly task: NonNullable<AgentDetailsDoors["task"]>;
+  readonly threads: AgentThreads | undefined;
   readonly terminals: AgentTerminalDoors;
   readonly onOpenBrowser: (agentId: string) => void;
   readonly onOpenPullRequest: (pullRequest: NumberedAddress) => void;
@@ -266,6 +289,7 @@ function ListedTaskAgentHead({
   back,
   shown,
   task,
+  threads,
   terminals,
   onOpenBrowser,
   onOpenPullRequest,
@@ -323,6 +347,7 @@ function ListedTaskAgentHead({
             actions={actions}
             shown={shown}
             task={task}
+            threads={threads}
             onOpenPullRequest={onOpenPullRequest}
             onOpenWorker={(callId, asked, status) => onOpenWorker(agent.id, callId, asked, status)}
           />

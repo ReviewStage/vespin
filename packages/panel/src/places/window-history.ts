@@ -682,7 +682,7 @@ export function useWindowHistory(input: {
   const stripsKnown = boundFor !== undefined && tasks.hostTaskId === boundFor;
   const columnKnown = stripsKnown && tasks.mainTabs.openAgents !== undefined;
   const columnTab = columnKnown ? tasks.mainTabs.tab : undefined;
-  const columnAgent = narrow ? undefined : agentOfTab(columnTab);
+  const columnAgent = agentOfTab(columnTab);
 
   const threadsShown =
     columnAgent === undefined || boundFor === undefined
