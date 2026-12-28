@@ -63,7 +63,7 @@ export const INTEGRATION_NAME = {
 export const INTEGRATION_PURPOSE = {
   [INTEGRATION_PROVIDER.EXECUTOR]:
     "Agents can use the apps, APIs, and skills you set up in Executor.",
-  [INTEGRATION_PROVIDER.GITHUB]: "Agents can work with repositories, issues, and pull requests.",
+  [INTEGRATION_PROVIDER.GITHUB]: "Agents can work in the repositories the Vespin GitHub App is on.",
   [INTEGRATION_PROVIDER.GMAIL]: "Agents can read your mail and write drafts.",
   [INTEGRATION_PROVIDER.GOOGLE_CALENDAR]:
     "Agents can read and change events, and answer invitations.",
