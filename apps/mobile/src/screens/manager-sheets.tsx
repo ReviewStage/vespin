@@ -10,7 +10,7 @@ import {
   managerSharedToggled,
 } from "@repo/features/manager-members-view";
 import { MANAGER_USAGE_WORDS } from "@repo/features/manager-usage-view";
-import { agentName } from "@repo/features/model-label";
+import { agentName, providerOf } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
@@ -31,6 +31,7 @@ import {
   ManagerFaceRow,
   MenuPickRow,
   MenuRow,
+  type ModelOption,
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
@@ -52,6 +53,7 @@ import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import { ModelPlanSection, menuModelOptions, useConnectProvider } from "../agents/model-plan.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
@@ -62,6 +64,7 @@ import {
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useManagerMode } from "../agents/use-agent-mode.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
+import { type ModelPaying, useStartPaying } from "../agents/use-agent-usage.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
@@ -301,8 +304,11 @@ function NewManagerForm({
   const router = useRouter();
   const leave = useCloseSheet();
 
+  const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
+
   const model = useModelPick(
     workspace?.id,
+    runsOn,
     asked === undefined ? undefined : { model: asked.model, effort: asked.effort },
   );
 
@@ -312,12 +318,19 @@ function NewManagerForm({
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState(asked?.name ?? "");
-  const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
   const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
   const choice = model.shown;
+  const connect = useConnectProvider();
+
+  const paying = useStartPaying(
+    workspace?.id,
+    choice === undefined ? undefined : providerOf(choice.model),
+    model.device,
+  );
+
   const trimmed = name.trim();
 
   const ready = trimmed !== "" && choice !== undefined;
@@ -408,11 +421,11 @@ function NewManagerForm({
               <LoadingRow words={loadingWords("your default model")} />
             ) : (
               <>
-                <MenuPickRow
-                  label={WORDS.MODEL}
-                  options={model.models}
-                  picked={model.model}
-                  onPick={(picked) => {
+                <ModelMenuRow
+                  models={model.models}
+                  model={model.model}
+                  paying={paying}
+                  onModel={(picked) => {
                     model.pickModel(picked);
                     changed();
                   }}
@@ -429,6 +442,7 @@ function NewManagerForm({
               </>
             )}
           </ListSection>
+          <ModelPlanSection paying={paying} models={model.models} onConnect={connect} />
         </SettingsForm>
       </Screen>
       <FaceSheet
@@ -441,6 +455,37 @@ function NewManagerForm({
         }}
       />
     </>
+  );
+}
+
+function ModelMenuRow({
+  models,
+  model,
+  paying,
+  onModel,
+  disabled = false,
+}: {
+  readonly models: readonly ModelOption[];
+  readonly model: string | undefined;
+  readonly paying: ModelPaying;
+  readonly onModel: (model: string) => void;
+  readonly disabled?: boolean | undefined;
+}) {
+  const connect = useConnectProvider();
+
+  return (
+    <MenuPickRow
+      label={WORDS.MODEL}
+      options={menuModelOptions(models, paying)}
+      picked={model}
+      onPick={(id) => {
+        const picked = models.find((option) => option.id === id);
+
+        if (picked?.disabled === true) connect(picked.provider);
+        else onModel(id);
+      }}
+      disabled={disabled}
+    />
   );
 }
 
@@ -475,6 +520,7 @@ function UsageSection({
 }
 
 export function ManagerSettingsScreen() {
+  const connect = useConnectProvider();
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
   const read = useShownAgentRead(agentId);
@@ -549,11 +595,11 @@ export function ManagerSettingsScreen() {
                 />
               </ListSection>
               <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
-                <MenuPickRow
-                  label={WORDS.MODEL}
-                  options={model.models}
-                  picked={model.model}
-                  onPick={model.pickModel}
+                <ModelMenuRow
+                  models={model.models}
+                  model={model.model}
+                  paying={model.paying}
+                  onModel={model.pickModel}
                   disabled={!settled}
                 />
                 <MenuPickRow
@@ -564,6 +610,7 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <ModelPlanSection paying={model.paying} models={model.models} onConnect={connect} />
               {permissions === undefined ? null : (
                 <ListSection footer={permissions.note} footerTone={FOOTER_TONE.FAILURE}>
                   <MenuPickRow

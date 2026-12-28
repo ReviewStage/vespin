@@ -105,16 +105,14 @@ env:
       - scrollUntilVisible:
           element: "Full access.*"
           direction: DOWN
-- repeat:
-    times: 3
-    while:
+- runFlow:
+    when:
       notVisible: "Full access.*"
     commands:
-      - swipe:
-          from:
-            text: "Ask for approval"
-          direction: UP
-      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Full access.*"
 - assertVisible: "Full access.*"
 - waitForAnimationToEnd:
     timeout: 5000

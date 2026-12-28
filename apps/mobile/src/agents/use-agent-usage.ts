@@ -7,21 +7,149 @@ import {
   planWordsOf,
 } from "@repo/features/agent-payer-model";
 import { teammateStarter } from "@repo/features/agent-starter";
-import type { AgentContext, ListedAgent } from "@repo/features/agent-wire";
+import {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentContext,
+  type AgentPayer,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
+import type { ProviderKeysAnswer, SubscriptionKeySummary } from "@repo/features/provider-key-wire";
+import { type NextPayer, nextPayer } from "@repo/features/provider-room-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHeldTranscript } from "./use-agent.js";
 
-export interface AgentUsageShown {
+const WORKSPACE_KEY = "Workspace API key";
+
+const ON_MACHINE_LOGIN: NextPayer = {
+  payer: AGENT_PAYER.MAC_SIGN_IN,
+  plan: undefined,
+  workspace: false,
+};
+
+export interface ShownPayer {
   readonly payer: (PayerParts & { readonly whose: string }) | undefined;
   readonly provider: ModelProvider | undefined;
   readonly plan: SubscriptionKeySummary | undefined;
+  readonly managesUsage: boolean;
+}
+
+export interface ModelPaying extends ShownPayer {
+  readonly own: boolean;
+  readonly keys: ProviderKeysAnswer | undefined;
+}
+
+export interface AgentPaying extends ModelPaying {
+  readonly recorded: AgentPayer | undefined;
+}
+
+export interface AgentUsageShown extends ShownPayer {
   readonly context: AgentContext | undefined;
+}
+
+function nextShown(
+  next: NextPayer | undefined,
+  provider: ModelProvider | undefined,
+  keys: ProviderKeysAnswer | undefined,
+): ShownPayer {
+  const plan = next?.plan;
+  const planWords = plan === undefined ? undefined : planWordsOf(plan, keys?.subscriptions ?? []);
+  const parts = agentPayerParts(next?.payer, provider, undefined, planWords);
+
+  return {
+    payer:
+      parts === undefined
+        ? undefined
+        : { ...parts, whose: next?.workspace === true ? WORKSPACE_KEY : payerWords(parts) },
+    provider,
+    plan,
+    managesUsage: next?.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+  };
+}
+
+export function useStartPaying(
+  workspaceId: string | undefined,
+  provider: ModelProvider | undefined,
+  device: { readonly providers: readonly ModelProvider[] } | undefined,
+): ModelPaying {
+  const { answer } = useAgentKeys(true, workspaceId);
+
+  if (provider !== undefined && device?.providers.includes(provider) === true) {
+    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys: undefined };
+  }
+
+  const next =
+    answer === undefined || provider === undefined ? undefined : nextPayer(answer, provider);
+
+  return { ...nextShown(next, provider, answer), own: true, keys: answer };
+}
+
+export function useAgentPaying(agentId: string, agent: ListedAgent | undefined): AgentPaying {
+  const word = useHeldTranscript(agentId)?.rows?.word;
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const teammate = teammateStarter(agent?.startedBy, readerId);
+  const own = readerId !== undefined && agent?.startedBy?.userId === readerId;
+  const answer = useAgentKeys(own, agent?.workspaceId).answer;
+  const { payer, usage, payerSubscriptionId } = word ?? {};
+  const recorded = payer ?? usage?.payer;
+  const provider = agent === undefined ? undefined : providerOf(agent.model);
+  const onDevice = agent?.machine === AGENT_MACHINE.DEVICE;
+  const onWorkspace = agent?.credentialSource === AGENT_CREDENTIAL_SOURCE.WORKSPACE;
+  const keys = own && !onDevice && !onWorkspace ? answer : undefined;
+  const standing = { own, keys, recorded };
+
+  if (agent === undefined) {
+    return { ...standing, ...nextShown(undefined, undefined, undefined) };
+  }
+
+  const paying = payingOf({
+    recorded,
+    subscriptionId: payerSubscriptionId,
+    runtime: agent.runtime,
+    provider,
+  });
+
+  if (paying.next && own && onDevice) {
+    return { ...standing, ...nextShown(ON_MACHINE_LOGIN, provider, undefined) };
+  }
+
+  if (paying.next && keys !== undefined && provider !== undefined) {
+    return { ...standing, ...nextShown(nextPayer(keys, provider), provider, keys) };
+  }
+
+  const subscriptions = answer?.subscriptions;
+  const plan = payerPlanOf(paying.payer, subscriptions, paying.subscriptionId, paying.next, !own);
+  const planWords = plan === undefined ? undefined : planWordsOf(plan, subscriptions ?? []);
+
+  const parts = agentPayerParts(
+    onWorkspace && paying.next ? AGENT_PAYER.API_KEY : paying.payer,
+    provider,
+    usage?.costUsd,
+    planWords,
+  );
+
+  const known = own || teammate !== undefined;
+  const workspaceKey = onWorkspace && (paying.next || paying.payer === AGENT_PAYER.API_KEY);
+
+  return {
+    ...standing,
+    payer:
+      parts === undefined
+        ? undefined
+        : {
+            ...parts,
+            whose: workspaceKey ? WORKSPACE_KEY : known ? payerWords(parts, teammate) : parts.words,
+          },
+    provider,
+    plan: workspaceKey ? undefined : plan,
+    managesUsage: own && !workspaceKey && paying.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+  };
 }
 
 export function useAgentUsage(
@@ -29,38 +157,12 @@ export function useAgentUsage(
   agent: ListedAgent | undefined,
 ): AgentUsageShown | undefined {
   const word = useHeldTranscript(agentId)?.rows?.word;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const teammate = teammateStarter(agent?.startedBy, readerId);
-  const own = readerId !== undefined && agent?.startedBy?.userId === readerId;
-  const subscriptions = useAgentKeys(own, agent?.workspaceId).answer?.subscriptions;
+  const { payer, provider, plan, managesUsage } = useAgentPaying(agentId, agent);
+  const context = word?.context;
 
   if (agent === undefined) return undefined;
-  const { payer, usage, payerSubscriptionId, context } = word ?? {};
-  const provider = providerOf(agent.model);
 
-  const paying = payingOf({
-    recorded: payer ?? usage?.payer,
-    subscriptionId: payerSubscriptionId,
-    runtime: agent.runtime,
-    provider,
-  });
+  if (word !== undefined && payer === undefined && context === undefined) return undefined;
 
-  const plan = payerPlanOf(paying.payer, subscriptions, paying.subscriptionId, paying.next, !own);
-
-  const planWords = plan === undefined ? undefined : planWordsOf(plan, subscriptions ?? []);
-  const parts = agentPayerParts(paying.payer, provider, usage?.costUsd, planWords);
-
-  if (word !== undefined && parts === undefined && context === undefined) return undefined;
-
-  const known = own || teammate !== undefined;
-
-  return {
-    payer:
-      parts === undefined
-        ? undefined
-        : { ...parts, whose: known ? payerWords(parts, teammate) : parts.words },
-    provider,
-    plan,
-    context,
-  };
+  return { payer, provider, plan, managesUsage, context };
 }

@@ -458,11 +458,13 @@ export type { MessageFaces } from "./message-row.js";
 export { useMinute, useToday } from "./minute.js";
 
 export {
+  type ContextChoice,
   type ModeChoice,
   ModelChoicePopover,
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type ProviderStanding,
   type SpeedChoice,
   SpeedRow,
   type SpeedRowChoice,

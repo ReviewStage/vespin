@@ -34,7 +34,7 @@ tags: [agents]
 - waitForAnimationToEnd
 - tapOn: "Opus 5\\.6.*"
 - assertVisible: "Effort"
-- assertVisible: ".*Sonnet 5.5"
+- assertVisible: "Your Claude plan \\(Team\\)"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
 - runFlow:
@@ -57,9 +57,18 @@ tags: [agents]
             ELEMENT: "Speed"
             DIRECTION: UP
 - assertVisible: "Speed"
+- assertVisible: "Context"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-speed
+- scrollUntilVisible:
+    element: ".*Sonnet 5.5"
+    direction: DOWN
 - tapOn: ".*Sonnet 5.5"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Effort"
+      DIRECTION: UP
 - assertNotVisible: "Speed"
 - assertNotVisible: "Fast"
 - waitForAnimationToEnd

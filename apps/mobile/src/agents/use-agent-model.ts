@@ -2,18 +2,21 @@ import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { modelsRunOn } from "@repo/features/model-connect";
 import { choiceAtModel, effortDescription, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
-import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
+import type { ContextChoice, ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
+import { contextRead, effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
+import { type AgentPaying, useAgentPaying } from "./use-agent-usage.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
 
@@ -26,6 +29,8 @@ export interface AgentModelPick {
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
   readonly speed: SpeedRowChoice | undefined;
+  readonly context: ContextChoice | undefined;
+  readonly paying: AgentPaying;
 }
 
 function withRunning<Option extends PickOption>(
@@ -64,8 +69,8 @@ export function useAgentModelPick(
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
-  const catalog = read?.models ?? NO_MODELS;
-
+  const paying = useAgentPaying(agentId, agent);
+  const { own, recorded } = paying;
   const runtime = agent?.runtime;
 
   const transcript = useHeldTranscript(agentId)?.rows;
@@ -82,16 +87,33 @@ export function useAgentModelPick(
 
   const reach = transcript?.word?.switchReach;
   const permissionMode = agent?.permissionMode;
+  const paidElsewhere = !own || (reach === undefined && agent?.machine === AGENT_MACHINE.DEVICE);
+
+  const catalog = useMemo(() => {
+    const paid = MODEL_PROVIDERS.filter(
+      (provider) =>
+        paidElsewhere ||
+        reach?.paidProviders.includes(provider) === true ||
+        reach?.macProviders?.includes(provider) === true,
+    );
+
+    return modelsRunOn(read?.models, { providers: paid }) ?? NO_MODELS;
+  }, [read?.models, reach, paidElsewhere]);
 
   const offered = useMemo(() => {
     if (goalRunning !== false || reach === undefined) {
-      return runtimeModels(catalog, runtime);
+      return runtimeModels(catalog, runtime, recorded);
     }
 
     const { macProviders, paidProviders } = reach;
 
-    return switchModels(catalog, runtime, { permissionMode, macProviders, paidProviders });
-  }, [goalRunning, reach, catalog, runtime, permissionMode]);
+    return switchModels(
+      catalog,
+      runtime,
+      { permissionMode, macProviders, paidProviders },
+      recorded,
+    );
+  }, [goalRunning, reach, catalog, runtime, permissionMode, recorded]);
 
   const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 
@@ -116,9 +138,11 @@ export function useAgentModelPick(
   };
 
   const speeds =
-    agent === undefined || !runtimeModelRule(runtime).fast
+    agent === undefined || !runtimeModelRule(runtime, recorded).fast
       ? undefined
       : speedRead(offered, agent.model);
+
+  const context = agent === undefined ? undefined : contextRead(offered, agent);
 
   const chooseAt = (id: string) => {
     if (agent === undefined || id === agent.model) return;
@@ -162,5 +186,15 @@ export function useAgentModelPick(
             picked: speeds.speed,
             onPick: (speed) => chooseAt(speeds.idAt(speed)),
           },
+    context:
+      context === undefined
+        ? undefined
+        : {
+            ...context,
+            onPick: (window) => {
+              if (window !== context.picked) choose(context.choiceAt(window));
+            },
+          },
+    paying,
   };
 }

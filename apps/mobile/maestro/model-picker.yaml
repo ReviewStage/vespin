@@ -1,0 +1,106 @@
+appId: dev.vespin.ios
+tags: [agents, managers, account]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- scrollUntilVisible:
+    element: "New agent"
+    direction: DOWN
+- tapOn: "New agent"
+- assertVisible: "Ask to make changes"
+- waitForAnimationToEnd
+- tapOn: "Opus 5\\.6.*"
+- assertVisible: "Effort"
+- assertVisible: "Your Claude plan 1"
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/full-sheet.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Effort"
+      DIRECTION: UP
+- assertVisible: "5-hour"
+- assertVisible: "Weekly"
+- assertVisible: "Updated \\d+m ago"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-claude
+- scrollUntilVisible:
+    element: "At its limit, back at .*"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-codex-limit
+- scrollUntilVisible:
+    element: "Connect Grok Build"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-unconnected
+- scrollUntilVisible:
+    element: ".*GPT-6.1 Sol"
+    direction: UP
+- tapOn: ".*GPT-6.1 Sol"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Effort"
+      DIRECTION: UP
+- assertVisible: "Context"
+- assertVisible: "Your Codex plan \\(ChatGPT Pro\\)"
+- assertVisible: "At its limit, back at .* · Updated 2h ago"
+- assertVisible:
+    id: "model-manage-usage"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-codex
+- scrollUntilVisible:
+    element: "Connect Grok Build"
+    direction: DOWN
+- tapOn: "Connect Grok Build"
+- extendedWaitUntil:
+    visible: "Add API key"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-connect
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
+- tapOn: "New Manager"
+- extendedWaitUntil:
+    visible: "Access"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Your Claude plan 1"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "Updated \\d+m ago"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-manager
+- tapOn: ".*Opus 5\\.6.*"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-manager-menu

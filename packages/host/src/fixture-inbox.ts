@@ -5003,6 +5003,7 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
     listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
+    listedModel("cursor/composer-2.5", "Composer 2.5", { credentialMissing: true }),
   ],
 };
 
