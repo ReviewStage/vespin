@@ -428,7 +428,13 @@ export {
   threadResolveOf,
 } from "./fixture-pull-requests.js";
 
-export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
+export {
+  fixtureCapSet,
+  fixtureProviderAccounts,
+  fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
+} from "./fixture-usage-limit-agent.js";
 
 export { renamedOver, reorderedOver } from "./settings-writes.js";
 
