@@ -19,7 +19,9 @@ import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
+import { AddressesOpenHere } from "./addresses-open-here.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { MediaCommentsProvider } from "./media-comments-context.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -70,6 +72,8 @@ function threadOn(
   };
 }
 
+const PNG = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+
 let root: Root | undefined;
 
 afterEach(() => {
@@ -82,10 +86,15 @@ afterEach(() => {
 async function drawReply(
   threads: readonly DescriptionCommentThread[],
   onOpenLink: (link: ReadLink) => void = () => undefined,
+  { inInbox = false }: { inInbox?: boolean } = {},
 ) {
-  const readPicture = vi.fn(() =>
-    Promise.resolve({ contentType: "image/png", base64: "iVBORw0KGgo=" } as const),
-  );
+  const readPicture = vi.fn(() => Promise.resolve(PNG));
+
+  const body = createElement(ChatMessageBody, {
+    agentId: MANAGER,
+    message: REPLY,
+    children: ({ words }) => words,
+  });
 
   fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_PICTURE]: readPicture });
   handState(
@@ -123,11 +132,13 @@ async function drawReply(
           createElement(
             LinkWorkspaceProvider,
             { value: "stage" },
-            createElement(ChatMessageBody, {
-              agentId: MANAGER,
-              message: REPLY,
-              children: ({ words }) => words,
-            }),
+            inInbox
+              ? createElement(
+                  MediaCommentsProvider,
+                  { value: { doors: { agents: undefined, me: undefined } } },
+                  createElement(AddressesOpenHere, { open: () => false, children: body }),
+                )
+              : body,
           ),
         ),
       ),
@@ -206,4 +217,20 @@ test("pressing the chip's thumbnail opens the comment", async () => {
   act(() => thumbOf(container)?.click());
 
   expect(opened.map((link) => link.place)).toEqual([COMMENT]);
+});
+
+test("in the Inbox, pressing the chip opens the picture with its comment and leaves the Inbox standing", async () => {
+  const opened: ReadLink[] = [];
+
+  const { container } = await drawReply([threadOn({ region: BOX })], (link) => opened.push(link), {
+    inInbox: true,
+  });
+
+  act(() => thumbOf(container)?.click());
+  await settle();
+
+  const viewer = document.querySelector(".attachment-viewer");
+  expect(viewer?.closest("[role=dialog]")?.textContent).toContain("Inbox header.png");
+  expect(viewer?.querySelector("aside[aria-label=Comments]")).not.toBeNull();
+  expect(opened).toEqual([]);
 });

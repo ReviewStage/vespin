@@ -22,6 +22,7 @@ import { MemberDirectory } from "../member-directory.js";
 import { HERE } from "../places/pressed-address.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   FeedManagerThreadTab,
@@ -49,7 +50,7 @@ import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
-import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
+import { openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { CatchUpHead } from "./catch-up-head.js";
@@ -424,7 +425,7 @@ const DrawnInbox = memo(function DrawnInbox({
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks} onOpenFile={openFile}>
           <OpenSkillFileProvider value={openSkillFile}>
-            <OpenAddressesHere value={openHere}>
+            <AddressesOpenHere open={openHere}>
               <div
                 ref={placeArea}
                 className="desktop-task relative flex min-h-0 flex-1"
@@ -516,7 +517,7 @@ const DrawnInbox = memo(function DrawnInbox({
                   </ChosenPageAsk>
                 )}
               </div>
-            </OpenAddressesHere>
+            </AddressesOpenHere>
           </OpenSkillFileProvider>
         </FeedThreadsProvider>
       </MemberDirectory>
