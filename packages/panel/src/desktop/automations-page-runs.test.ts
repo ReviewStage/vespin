@@ -21,6 +21,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
@@ -509,4 +510,55 @@ test("a member who can't connect Slack is told who can, and picking it installs 
   expect(page.textContent).toContain("An owner or admin needs to connect Slack to this workspace.");
   expect(() => button("Connect")).toThrow();
   expect(world.slackInstalls).toEqual([]);
+});
+
+test("a phone searches its automations by name or trigger and starts a new one from the bar", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST }, WORKSPACE, SHELL_ROOM.NARROW);
+  await settle();
+
+  const names = () =>
+    [...page.querySelectorAll(".automation-row-name")].map((each) => each.textContent);
+
+  const search = () =>
+    page.querySelector<HTMLInputElement>("input[aria-label='Search automations']");
+
+  const all = names();
+  expect(all.length).toBe(3);
+
+  type(search(), "DIGEST morning");
+  expect(names()).toEqual(["Morning digest"]);
+  expect(page.textContent).not.toContain("Suggested");
+
+  type(search(), "weekdays");
+  expect(names()).toEqual(all);
+
+  type(search(), "nothing like it");
+  expect(names()).toEqual([]);
+  expect(page.textContent).toContain("No automations match.");
+
+  act(() => button("Clear search").click());
+  expect(names()).toEqual(all);
+
+  act(() => button("New automation").click());
+  await settle();
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automations/new`);
+});
+
+test("a phone with no automations says a search matched none, without its suggestions", async () => {
+  world.standing = [];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST }, WORKSPACE, SHELL_ROOM.NARROW);
+  await settle();
+  expect(page.textContent).toContain("Suggested");
+
+  type(page.querySelector("input[aria-label='Search automations']"), "digest");
+  expect(page.textContent).toContain("No automations match.");
+  expect(page.textContent).not.toContain("Suggested");
+});
+
+test("a wide window draws no search over its automations", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+
+  expect(page.querySelector("input[aria-label='Search automations']")).toBeNull();
+  expect(button("New automation").textContent).toBe("New automation");
 });

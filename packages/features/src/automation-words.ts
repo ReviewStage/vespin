@@ -161,6 +161,8 @@ export const AUTOMATION_PHONE_WORDS = {
   TITLE: "Automations",
   FAILED: "Couldn't load the automations.",
   EMPTY: noneYetWords(TERM.AUTOMATION),
+  SEARCH: "Search automations",
+  NO_MATCH: "No automations match.",
   GONE: AUTOMATION_SAVE_REFUSAL_WORDS[AUTOMATION_CALL_FAILURE.NOT_FOUND],
   RUN_NOW: "Run now",
   TURN_ON: "Turn on",

@@ -15,7 +15,7 @@ import {
   automationGroups,
   automationManager,
   automationRunStanding,
-  automationTriggerText,
+  automationsFound,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
   RUNS_SHOWN,
@@ -43,7 +43,7 @@ import {
 } from "@repo/features/automation-words";
 import { IOS_TAB, iosAgentRoute } from "@repo/features/ios-app-links";
 import { agentName } from "@repo/features/model-label";
-import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import { searchTokens } from "@repo/features/search-tokens";
 import { TASKS_VIEW_WORDS } from "@repo/features/tasks-page-model";
 import { sinceText } from "@repo/features/time-format";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
@@ -111,15 +111,11 @@ import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
 
-const SEARCH_AUTOMATIONS = "Search automations";
-
 const KEPT_FOLDS = deviceFold(VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED, "automationsFolded");
 
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
 
 const OPEN_MANAGER = "Open";
-
-const NO_MATCH = "No automations match.";
 
 const NEW_AUTOMATION = "New automation";
 
@@ -181,16 +177,6 @@ function viewMenu(order: AutomationsOrder, setOrder: (next: AutomationsOrder) =>
   };
 }
 
-function found(automation: AutomationSummary, tokens: readonly string[], now: number): boolean {
-  return matchesTokens(
-    [
-      automation.name,
-      automationTriggerText(automation.trigger, automation.repositories ?? [], now),
-    ],
-    tokens,
-  );
-}
-
 function automationsTabs(
   tab: AutomationsTab,
   working: number | undefined,
@@ -242,7 +228,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
       >
         <Stack.SearchBar
           ref={field}
-          placeholder={SEARCH_AUTOMATIONS}
+          placeholder={AUTOMATION_PHONE_WORDS.SEARCH}
           placement={placement}
           {...TAB_ROOT_SEARCH}
           onChangeText={(event) => setSearch(event.nativeEvent.text)}
@@ -318,7 +304,10 @@ function AutomationsList({
   });
 
   const tokens = searchTokens(search);
-  const automations = read.rows?.filter((automation) => found(automation, tokens, now));
+
+  const automations =
+    read.rows === undefined ? undefined : automationsFound(read.rows, search, now);
+
   const groups = automations === undefined ? [] : automationGroups(automations, order);
   const finished = automations === undefined ? [] : finishedAutomations(automations);
 
@@ -358,7 +347,7 @@ function AutomationsList({
       )
     ) : automations.length === 0 ? (
       tokens.length > 0 ? (
-        <EmptyState title={NO_MATCH} symbol={GLYPH.SEARCH} />
+        <EmptyState title={AUTOMATION_PHONE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
       ) : (
         <EmptyState title={AUTOMATION_PHONE_WORDS.EMPTY} symbol={GLYPH.AUTOMATION} />
       )

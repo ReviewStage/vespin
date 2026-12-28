@@ -35,6 +35,7 @@ import {
 import { readerZone } from "./date-mention.js";
 import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { matchesTokens, searchTokens } from "./search-tokens.js";
 import { titlesNothing } from "./task-wire.js";
 import { clockText } from "./time-format.js";
 import {
@@ -499,6 +500,24 @@ export function automationTriggerText(
       return `When ${words} in ${provider.name}${kept.join("")}`;
     }
   }
+}
+
+export function automationsFound(
+  automations: readonly AutomationSummary[],
+  search: string,
+  now: number,
+): readonly AutomationSummary[] {
+  const tokens = searchTokens(search);
+
+  return automations.filter((automation) =>
+    matchesTokens(
+      [
+        automation.name,
+        automationTriggerText(automation.trigger, automation.repositories ?? [], now),
+      ],
+      tokens,
+    ),
+  );
 }
 
 export function automationRunStanding(run: AutomationRunSummary | null): AutomationRunStanding {
