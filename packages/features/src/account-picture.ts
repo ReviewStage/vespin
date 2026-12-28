@@ -1,4 +1,4 @@
-import { parsedUrl } from "./parsed-url.js";
+import { httpsUrl } from "./parsed-url.js";
 
 const GOOGLE_PICTURE_HOST = "googleusercontent.com";
 const GITHUB_PICTURE_HOST = "avatars.githubusercontent.com";
@@ -9,13 +9,6 @@ const GOOGLE_PICTURE_SIZE = /=s\d+(-c)?$/u;
 const GITHUB_AVATAR_REVISION = "4";
 
 export const PERSON_PICTURE_PIXELS = 96;
-
-function httpsUrl(value: string | null | undefined): URL | undefined {
-  if (value === null || value === undefined || value === "") return undefined;
-  const url = parsedUrl(value);
-
-  return url?.protocol === "https:" ? url : undefined;
-}
 
 function githubAvatarAddress(path: string): string {
   const url = new URL(path, `https://${GITHUB_PICTURE_HOST}/`);
@@ -29,7 +22,7 @@ function githubAccountAvatarUrl(accountId: number): string {
 }
 
 export function pinnedPictureUrl(value: string | null | undefined): string | undefined {
-  const url = httpsUrl(value);
+  const url = httpsUrl(value ?? "");
 
   if (url === undefined) return undefined;
   const host = url.hostname;
@@ -39,7 +32,7 @@ export function pinnedPictureUrl(value: string | null | undefined): string | und
 }
 
 export function slackAvatarUrl(value: string | undefined): string | undefined {
-  const url = httpsUrl(value);
+  const url = httpsUrl(value ?? "");
 
   return url?.hostname === SLACK_PICTURE_HOST ? url.toString() : undefined;
 }
@@ -51,7 +44,7 @@ export function pictureOf(image: string | null): { readonly pictureUrl?: string 
 }
 
 export function githubAvatarUrl(value: string | null | undefined): string | undefined {
-  const url = httpsUrl(value);
+  const url = httpsUrl(value ?? "");
 
   return url?.hostname === GITHUB_PICTURE_HOST ? url.toString() : undefined;
 }

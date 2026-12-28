@@ -41,7 +41,6 @@ import {
   type AgentDefaultAnswer,
   type AgentDefaultMachineAnswerView,
   type AgentDeleteAnswerView,
-  type AgentDoneThreadView,
   type AgentGitHubImageView,
   type AgentInboxAnsweredView,
   type AgentInboxAttachmentView,
@@ -1513,22 +1512,6 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.agents.remindThread,
         { params: { id: agentId, thread }, body: reminder },
-        inboxWrite(HOSTED_DEADLINE.USUAL, key),
-      ),
-      writtenAlreadyKept,
-    );
-  }
-
-  doneThread(
-    agentId: string,
-    thread: string,
-    done: boolean,
-    key?: string,
-  ): Effect.Effect<AgentDoneThreadView, never, HttpClient.HttpClient> {
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.doneThread,
-        { params: { id: agentId, thread }, body: { done } },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

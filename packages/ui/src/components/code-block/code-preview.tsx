@@ -1,5 +1,5 @@
 import type { CodeLines } from "../../code-lines.js";
-import { drawnLine } from "./code-card.js";
+import { drawnLine } from "./code-block.js";
 
 export const CODE_PREVIEW_LINES = 3;
 

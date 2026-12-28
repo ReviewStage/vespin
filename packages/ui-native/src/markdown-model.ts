@@ -236,6 +236,12 @@ export type MarkdownBlock =
       readonly blocks: readonly MarkdownBlock[];
     };
 
+export function onlyWords(blocks: readonly MarkdownBlock[]): boolean {
+  return blocks.every(
+    ({ kind }) => kind === MARKDOWN_BLOCK.PARAGRAPH || kind === MARKDOWN_BLOCK.HEADING,
+  );
+}
+
 export interface MarkdownReading {
   readonly repository: string | null;
   readonly now: number;

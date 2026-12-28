@@ -556,6 +556,7 @@ export const IN_CONTEXT_KEY = {
   MENTION_OPEN: "in-context-mention-open",
   MESSAGE_REACT: "in-context-message-react",
   MESSAGE_THREAD: "in-context-message-thread",
+  MESSAGE_FORWARD: "in-context-message-forward",
   MESSAGE_EDIT: "in-context-message-edit",
   MESSAGE_COPY: "in-context-message-copy",
   MESSAGE_PIN: "in-context-message-pin",
@@ -703,6 +704,10 @@ export const IN_CONTEXT_SHORTCUTS = {
   [IN_CONTEXT_KEY.MESSAGE_THREAD]: {
     label: "Reply in thread",
     chord: { key: SHORTCUT_KEY.T, plain: true },
+  },
+  [IN_CONTEXT_KEY.MESSAGE_FORWARD]: {
+    label: "Forward message",
+    chord: { key: SHORTCUT_KEY.F, plain: true },
   },
   [IN_CONTEXT_KEY.MESSAGE_EDIT]: {
     label: "Edit message",

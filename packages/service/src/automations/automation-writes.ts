@@ -213,7 +213,7 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     preset: automation.preset,
     runsOn: automationRunsOn(automation),
     mine: automation.userId === db.userId,
-    creatorId: automation.userId,
+    ...(automation.userId === null ? undefined : { creatorId: automation.userId }),
   };
 });
 

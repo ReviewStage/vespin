@@ -80,6 +80,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { TURN_FAILURE } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
@@ -381,6 +382,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           writer,
           agent.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MACHINE_AWAY,
           HOST_VM_AWAY_DETAIL,
         );
 
@@ -424,6 +426,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         writer,
         agent.conversationId,
         yield* Clock.currentTimeMillis,
+        TURN_FAILURE.MODEL,
         launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING, DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN),
       );
 

@@ -100,6 +100,7 @@ it.effect("a hidden tab posts a browser notification as a Later reminder comes d
         workspacesRefresh: () => Effect.void,
       },
       acts: {
+        POOL_ROWS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
         AGENTS_MANAGER_THREADS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
         LATER_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
       },

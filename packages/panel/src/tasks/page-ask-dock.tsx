@@ -11,7 +11,6 @@ import { DockedTray } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { usePageAskHeight } from "../desktop/folded-groups.js";
-import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { HeldReplies } from "./held-reply.js";
@@ -26,6 +25,7 @@ import {
   threadAskOf,
 } from "./page-ask.js";
 import { PlaceMark } from "./place-mark.js";
+import { useReaderThreadsPage } from "./reader-threads.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
@@ -59,9 +59,7 @@ export function ChosenPageAsk({
 }): React.JSX.Element {
   const held = heldValue(useInboxItems(INBOX_ITEMS_REACH.ATTENTION));
 
-  const threads = heldValue(
-    useHeld(managerThreadsQuery(thread === undefined ? undefined : readerId)),
-  );
+  const threads = useReaderThreadsPage(thread === undefined ? undefined : readerId);
 
   const summary = threads?.threads.find(
     (each) => each.agentId === thread?.managerId && each.rootId === thread?.root,

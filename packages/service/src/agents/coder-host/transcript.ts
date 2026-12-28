@@ -69,6 +69,7 @@ import {
 } from "@repo/features/agent-wire";
 import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { SENDER_NAME } from "@repo/features/transcript-window";
 import { turnRecordOf } from "@repo/features/turn-record";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
@@ -471,7 +472,7 @@ const routingOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
 
 const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
   Effect.gen(function* () {
-    if (own === undefined) return undefined;
+    if (own === undefined || target.userId === NO_OWNER) return undefined;
 
     if (!runsInSandbox(own)) {
       const mac = (yield* macOffers(target.userId)).find((each) => each.deviceId === own.deviceId);

@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
-import { RUN_EVENT, RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
+import {
+  RUN_EVENT,
+  RUN_STATUS,
+  RUN_TURN_ORIGIN,
+  TURN_FAILURE,
+  TURN_TRIGGER,
+} from "@repo/features/turn-run";
 import { wireValidatedTool } from "@repo/features/turn-run/tool-set";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
@@ -1308,7 +1314,13 @@ it.layer(getTestDB())(
               Effect.succeed(true),
             );
             yield* TestClock.adjust(Duration.seconds(1));
-            yield* settleRunnerLostTurns(writer, target.conversationId, 1000, "the sandbox failed");
+            yield* settleRunnerLostTurns(
+              writer,
+              target.conversationId,
+              1000,
+              TURN_FAILURE.SANDBOX,
+              "the sandbox failed",
+            );
             const handed: string[] = [];
 
             const dispatch = (line: { readonly clientId: string }) =>
@@ -1333,19 +1345,22 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a settled turn that took every line, identical words included, queues no turn after it",
+        "a turn takes each line by its own id, identical words included, and never another member's",
         () =>
           Effect.gen(function* () {
             const target = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const other = yield* openConversation(CONVERSATION_KIND.AGENT);
             const writer = yield* storeWriter({ tools: TOOLS });
             const keys = ["first", "second", "third"];
 
-            for (const clientKey of keys) {
-              yield* writer.writeAwaitingLine(
-                target,
-                { text: "Carry on.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
-                Effect.succeed(true),
-              );
+            for (const written of [target, other]) {
+              for (const clientKey of keys) {
+                yield* writer.writeAwaitingLine(
+                  written,
+                  { text: "Carry on.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+                  Effect.succeed(true),
+                );
+              }
             }
 
             const db = yield* Database;
@@ -1390,6 +1405,22 @@ it.layer(getTestDB())(
               .where(eq(turns.conversationId, target.conversationId));
 
             assert.deepEqual(standing, [{ id: queued.id, status: TURN_STATUS.SETTLED }]);
+
+            const takenBy = (conversationId: string) =>
+              Effect.map(
+                db
+                  .select({ turnId: messages.turnId })
+                  .from(messages)
+                  .where(eq(messages.conversationId, conversationId)),
+                (rows) => rows.map((row) => row.turnId),
+              );
+
+            assert.deepEqual(yield* takenBy(target.conversationId), [
+              queued.id,
+              queued.id,
+              queued.id,
+            ]);
+            assert.deepEqual(yield* takenBy(other.conversationId), [null, null, null]);
           }),
       );
 

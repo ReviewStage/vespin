@@ -12,8 +12,10 @@ import {
   type ManagerChatReactionPress,
 } from "@repo/features/manager-chat-live";
 import { MANAGER_CHAT_REACTION_FACES } from "@repo/features/manager-chat-view";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { AppStateSnapshot } from "./app-state.js";
+import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import { pinnedRootsOf } from "./message-caps.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -253,14 +255,28 @@ function chatRow(
 }
 
 function chatThreadsOf(rows: readonly PooledMessage[]) {
-  const roots = rows.filter((row) => rows.some((reply) => reply.threadRoot === row.chatId));
-
   return Object.fromEntries(
-    roots.map((root) => [
-      root.chatId,
-      { rows: [root, ...rows.filter((row) => row.threadRoot === root.chatId)] },
+    rows.map((named) => [
+      named.chatId,
+      { rows: [named, ...rows.filter((row) => row.threadRoot === named.chatId)] },
     ]),
   );
+}
+
+function threadRow(
+  { root, replies, askedEarlier, ...thread }: ManagerThreadView,
+  items: readonly InboxItem[],
+): DrawnManagerThread {
+  const row = (message: ManagerChatLiveMessage) => chatRow(thread.agentId, message, items);
+  const drawn = row(root);
+
+  return {
+    ...thread,
+    id: drawn.id,
+    rootMessageId: drawn.id,
+    root: drawn,
+    replies: [...askedEarlier, ...replies].map(row),
+  };
 }
 
 function pinnedRowsOf(rows: readonly PooledMessage[]): readonly PooledMessage[] {
@@ -335,6 +351,14 @@ export function deviceMessagesAppState(
     ]),
   );
 
+  const listed = Object.fromEntries(
+    Object.entries(state[LIVE_READ.MANAGER_THREADS]).flatMap(([readerId, read]) =>
+      read.rows === undefined
+        ? []
+        : [[readerId, { rows: read.rows.threads.map((thread) => threadRow(thread, items)) }]],
+    ),
+  );
+
   return {
     ...state,
     syncApplied: [...(state.syncApplied ?? []), SYNC_FAMILY.MESSAGES.switch],
@@ -350,6 +374,7 @@ export function deviceMessagesAppState(
           chats.map(({ agentId, rows }) => [agentId, { rows: pinnedRowsOf(rows) }]),
         ),
       },
+      [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: listed },
     },
     [LIVE_READ.POOL_THREAD]: Object.fromEntries(
       chats.map(({ agentId, rows }) => [agentId, chatThreadsOf(rows)]),

@@ -523,7 +523,7 @@ export function readOriginRunAutomation(
 export function agentWorksForSeenBy(readerId: string): SQL<readonly string[]> {
   return sql<
     readonly string[]
-  >`case when ${trailNamesRequester(agentTable.id)} then ${requestersSeenBy(readerId)} else array[${agentTable.userId}] end`;
+  >`case when ${trailNamesRequester(agentTable.id)} then ${requestersSeenBy(readerId)} when ${agentTable.userId} is null then array[]::text[] else array[${agentTable.userId}] end`;
 }
 
 export function agentWorksFor(userId: string, readerId: string): SQL {

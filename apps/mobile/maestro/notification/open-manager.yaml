@@ -7,26 +7,29 @@ env:
 - runFlow:
     file: ../subflows/notification-center.yaml
     env:
-      PUSH: ".*Cut the release.*"
+      PUSH: ".*Merge #128 now.*"
 - takeScreenshot: notification-center-manager
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn: ".*Cut the release.*"
+      - tapOn: ".*Merge #128 now.*"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - swipe:
           from:
-            text: ".*Cut the release.*"
+            text: ".*Merge #128 now.*"
           direction: RIGHT
 - tapOn:
     id: "swipe-action-button-identifier"
     optional: true
 - extendedWaitUntil:
-    visible: "Cut it now"
+    visible: "Which pull request is it?"
     timeout: 30000
+- assertVisible: "Merge #128 now, or wait for the audit log line\\?.*"
+- assertVisible:
+    id: "thread-composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: notification-thread-manager

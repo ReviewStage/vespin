@@ -1,9 +1,12 @@
 import { expect, it } from "@effect/vitest";
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import { APP_SETTING_DEFAULTS, NO_EXPERIMENTS, SOUND_WHEN } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type AgentNotice, AgentNoticeDoors, NOTICE_KIND } from "../agent-notices.js";
+import { POOL_INDEX, POOL_KIND } from "../pool-rows.js";
 import { testAppState } from "../testing/app-state.js";
 import { linkClientNotices } from "./client-notices.js";
 
@@ -11,6 +14,7 @@ const ASK_WAITED = Duration.seconds(10);
 
 const NO_FOLLOWS = {
   AGENTS_MANAGER_THREADS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
+  POOL_ROWS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
   LATER_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
 };
 
@@ -140,5 +144,82 @@ it.effect(
 
       expect(yield* Effect.scoped(linked)).toEqual([1, 0, 1]);
       expect(holders).toBe(0);
+    }),
+);
+
+it.effect(
+  "the Inbox badge follows the service's threads until messages are kept on the device, and only the device's after",
+  () =>
+    Effect.gen(function* () {
+      const held: string[] = [];
+
+      const holding = (name: string) =>
+        Effect.asVoid(
+          Effect.acquireRelease(
+            Effect.sync(() => held.push(name)),
+            () => Effect.sync(() => held.splice(held.indexOf(name), 1)),
+          ),
+        );
+
+      const state = testAppState();
+      state.update({
+        account: {
+          status: ACCOUNT_STATUS.SIGNED_IN,
+          id: "user-dana",
+          email: "dana@app.test",
+          provider: ACCOUNT_PROVIDER.GITHUB,
+        },
+      });
+
+      const heldOnceApplied = (syncApplied: readonly SyncSwitch[]) =>
+        Effect.gen(function* () {
+          state.update({ syncApplied });
+          yield* settle;
+
+          return [...held];
+        });
+
+      const linked = Effect.gen(function* () {
+        yield* linkClientNotices({
+          state,
+          host: { on: () => () => undefined, workspacesRefresh: () => Effect.void },
+          acts: {
+            ...NO_FOLLOWS,
+            AGENTS_MANAGER_THREADS_FOLLOW: {
+              ...NO_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW,
+              hold: () => holding("service"),
+            },
+            POOL_ROWS_FOLLOW: {
+              ...NO_FOLLOWS.POOL_ROWS_FOLLOW,
+              hold: ({ kind, index, value }) => holding([kind, index, value].join()),
+            },
+          },
+          accountInboxFollow: Effect.void,
+          taskList: Effect.succeed(Stream.never),
+          presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
+          onPanelFocusChanged: () => () => undefined,
+          report: () => undefined,
+          remindsLater: false,
+        });
+
+        return [
+          yield* heldOnceApplied([]),
+          yield* heldOnceApplied([SYNC_FAMILY.MESSAGES.switch]),
+          yield* heldOnceApplied([]),
+        ];
+      }).pipe(
+        Effect.provideService(AgentNoticeDoors, {
+          post: () => undefined,
+          badge: () => undefined,
+          waitingCount: () => undefined,
+          chime: () => undefined,
+        }),
+      );
+
+      expect(yield* Effect.scoped(linked)).toEqual([
+        ["service"],
+        [[POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, "user-dana"].join()],
+        ["service"],
+      ]);
     }),
 );

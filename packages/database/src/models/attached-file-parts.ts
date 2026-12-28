@@ -105,10 +105,6 @@ function base64Of(url: string): string | undefined {
   return url.startsWith("data:") && comma >= 0 ? url.slice(comma + 1) : undefined;
 }
 
-function fileMark(filename: string | undefined, mediaType: string): string {
-  return `[file: ${filename ?? ""} (${mediaType})]`;
-}
-
 export function inlinedFile(name: string, text: string): string {
   const longest = Math.max(0, ...Array.from(text.matchAll(/`+/gu), (run) => run[0].length));
   const fence = "`".repeat(Math.max(SHORTEST_FENCE, longest + 1));
@@ -144,34 +140,6 @@ export function lineParts(
       }),
     ),
   ];
-}
-
-export function receivedPartsOf(
-  parts: readonly UIMessage["parts"][number][],
-): readonly string[] | undefined {
-  const [words, ...rest] = parts;
-
-  if (words === undefined || !isTextUIPart(words)) return undefined;
-  const files = rest.filter(isFileUIPart);
-
-  const texts = files.flatMap((part) => {
-    if (part.mediaType !== AGENT_ATTACHMENT_TYPE.TEXT) return [];
-    const base64 = base64Of(part.url);
-
-    return base64 === undefined ? [] : [inlinedFile(part.filename ?? "", textOf(base64))];
-  });
-
-  const marks = files.flatMap((part) => {
-    if (part.mediaType === AGENT_ATTACHMENT_TYPE.TEXT) return [];
-    const kept = keptImageOf(part);
-    const mark = fileMark(part.filename, part.mediaType);
-
-    return kept === undefined ? [mark] : [mark, keptImageLine(part.filename ?? "", kept)];
-  });
-
-  const mentioned = rest.flatMap((part) => mentionedTextOf(part) ?? []);
-
-  return [...(words.text === "" ? [] : [words.text]), ...mentioned, ...texts, ...marks];
 }
 
 const ATTACHMENT_TYPES: ReadonlySet<string> = new Set(Object.values(AGENT_ATTACHMENT_TYPE));

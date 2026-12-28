@@ -6,6 +6,7 @@ import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import type { SendTracer } from "@repo/panel/send-traces";
 import type { Layer } from "effect";
+import { webDeployment } from "../web-deployment";
 import { DEPLOYMENT_META } from "./deployment-meta";
 
 export interface WebSentryBuild {
@@ -54,7 +55,6 @@ const UNREADABLE_ADDRESS = "an unreadable address";
 const UNNAMED_DEPLOYMENT = "development";
 
 declare const WEB_SENTRY_DSN: string | undefined;
-declare const WEB_DEPLOYMENT: string | undefined;
 
 function buildDefine(read: () => string | undefined, fallback: string): string {
   try {
@@ -62,10 +62,6 @@ function buildDefine(read: () => string | undefined, fallback: string): string {
   } catch {
     return fallback;
   }
-}
-
-export function webDeployment(): string {
-  return buildDefine(() => WEB_DEPLOYMENT, "");
 }
 
 export function webDeploymentCommit(): string {
@@ -161,17 +157,18 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   if (build.dsn) listenForRefusals(say);
   const pageGone = watchPageGone();
 
+  const sayFailure: typeof say = (report) => !pageGone() && say(report);
+
   return {
-    reportBlankTab: (error) => say((sentry) => sentry.reportBlankTab(error)),
+    reportBlankTab: (error) => sayFailure((sentry) => sentry.reportBlankTab(error)),
     traceSend: (name, send) =>
       standing === undefined ? send(undefined) : standing.traceSend(name, send),
     recordSpan: (span) => {
       say((sentry) => sentry.recordSpan(span));
     },
     reportShownFailure: (report) => {
-      if (pageGone()) return undefined;
       let sent: ShownFailureSent | undefined;
-      say((sentry) => {
+      sayFailure((sentry) => {
         sent = sentry.reportShownFailure(report);
       });
 
@@ -179,7 +176,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
     },
     errorReporting: sentryReporterLayer({
       captureException: (error, hint) => {
-        say((sentry) => sentry.captureException(error, hint));
+        sayFailure((sentry) => sentry.captureException(error, hint));
 
         return "";
       },

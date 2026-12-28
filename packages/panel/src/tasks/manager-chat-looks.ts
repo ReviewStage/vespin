@@ -11,15 +11,15 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE, useKeptShown, useKeptShownNow, whileKeptShown } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
-import { managerThreadsQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
+import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 
 const CHAT_MARK_REFUSED = "Couldn't mark the chat. Try again.";
 
@@ -242,16 +242,10 @@ export function useManagerThreadLooks({
   const page = useKeptShown();
   const pageShown = useKeptShownNow();
 
-  const { data: handMark } = useQuery({
-    ...managerThreadsQuery(readerId),
-    select: (page) => {
-      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const thread = threadIn(useReaderThreadsPage(readerId), agentId, root);
 
-      return thread?.markedUnread === true
-        ? (thread.readThrough ?? Number.NEGATIVE_INFINITY)
-        : undefined;
-    },
-  });
+  const handMark =
+    thread?.markedUnread === true ? (thread.readThrough ?? Number.NEGATIVE_INFINITY) : undefined;
 
   const handMarked = useRef(handMark);
   handMarked.current = handMark;

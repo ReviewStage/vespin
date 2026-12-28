@@ -9,7 +9,7 @@ import {
   agentSandboxHolds,
   WORK_BEATS,
 } from "@repo/database/models/agent-sandbox-holds";
-import { agentSandboxRelease, recordAgentSandboxUse } from "@repo/database/models/agent-sandboxes";
+import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
 import {
   latestTurnOf,
   RUNNING_TURN_STATUSES,
@@ -48,7 +48,7 @@ import { AgentMachine, type MachineLifecycle, RUNNER_RECORD } from "../machine/a
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { hasEnded } from "../machine/sandbox-state.js";
 import { onSessionSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
-import { recordedSandboxStopped } from "../sandbox-use.js";
+import { agentSandboxUsed, recordedSandboxStopped } from "../sandbox-use.js";
 import { CODER } from "./bounds.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { answerApproval, retuneRunner } from "./runner-answer.js";
@@ -482,6 +482,8 @@ export const sandboxLetGo = (sessionId: string) =>
 
       if (Option.isNone(row)) return;
       const { userId, agentId } = row.value;
+
+      if (userId === null) return;
       yield* sandboxStoppedIfUnheld({ userId, agentId, sessionId });
     }),
   );
@@ -537,7 +539,7 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
     const until = now + Duration.toMillis(CODER.MANAGER_WARM);
     const at = new Date(until - Duration.toMillis(SANDBOX_LEASE_TTL));
     yield* sandbox.touch(sandboxName, { until });
-    yield* recordAgentSandboxUse({ sandboxName, at, writtenBefore: at });
+    yield* agentSandboxUsed({ sandboxName, at, writtenBefore: at });
   });
 
   return yield* onSessionSandbox(sessionId, kept).pipe(

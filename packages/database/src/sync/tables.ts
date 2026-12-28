@@ -718,6 +718,7 @@ export const inboxItemSync = defineSyncTable(inboxItem, {
       ],
     },
   ],
+  ignore: [inboxItem.closeNotice],
   log: LOG.EVERY,
 });
 

@@ -1,5 +1,7 @@
 import { REWIND_ACTION, type RewindAction } from "@repo/features/agent-rewind-model";
 import { fileMarkers } from "@repo/features/file-marker";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { BUTTON_SIZE, CopyButton } from "@repo/ui";
 import { LinkIcon } from "lucide-react";
 import { type ReactNode, useContext } from "react";
@@ -11,6 +13,7 @@ import { copiedFileOf } from "../description-editor/copied-files.js";
 import { messageFormatted } from "../message-clipboard.js";
 import { type WordFiles, WordFilesContext } from "./file-chips.js";
 import { ForkMessageAction } from "./fork-action.js";
+import { ForwardMenuAction, useForward } from "./forward-message.js";
 import { useMessagePlace } from "./message-links.js";
 import { EditMessageAction, RevertMessageAction } from "./rewind-action.js";
 
@@ -45,6 +48,8 @@ export function CopyMessageAction({
   forkable = false,
   lead,
   rewind,
+  forwardable = false,
+  forwards,
 }: {
   words: string;
   copyable?: boolean;
@@ -52,10 +57,16 @@ export function CopyMessageAction({
   forkable?: boolean;
   lead?: ReactNode;
   rewind?: RewindAction | undefined;
+  forwardable?: boolean;
+  forwards?: LinkedMessageKey | undefined;
 }): ReactNode {
   const place = useMessagePlace(messageId ?? "");
   const copyLink = useCopyLink();
   const copy = useMessageCopy();
+
+  const forward = useForward(
+    forwardable && place?.kind === LINK_DESTINATION.MESSAGE ? place : forwards,
+  );
 
   return (
     <MessageActions>
@@ -80,6 +91,7 @@ export function CopyMessageAction({
       ) : (
         <EditMessageAction messageId={messageId} />
       )}
+      <ForwardMenuAction forward={forward} />
     </MessageActions>
   );
 }

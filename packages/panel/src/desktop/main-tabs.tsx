@@ -61,12 +61,7 @@ import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
 import { agentForkDoors, ForkProvider } from "../tasks/fork-action.js";
-import {
-  RunActionsButton,
-  type RunSubmenu,
-  runSubmenu,
-  useRunActions,
-} from "../tasks/run-actions-button.js";
+import { RunActionsButton, useRunActions } from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { isOverviewTab, type MAIN_TAB } from "../tasks/task-tab-model.js";
@@ -162,9 +157,7 @@ export function AgentMenuTab({
   surfaceOpen,
   keys,
   terminals,
-  onOpenBrowser,
   onShown,
-  run,
 }: {
   agent: AgentSummary;
   agents: AgentsControl;
@@ -173,16 +166,12 @@ export function AgentMenuTab({
   surfaceOpen: boolean;
   keys: boolean;
   terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
-  onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShown: ((shown: ShownTab | undefined) => void) | undefined;
-  run?: RunSubmenu | undefined;
 }): React.JSX.Element {
   const actions = useAgentActions(agent, agents, {
     label: look.label,
     shown: surfaceOpen,
     terminals,
-    onOpenBrowser,
-    run,
     onDeleted: doors.onClose,
   });
 
@@ -313,35 +302,11 @@ interface StripAgentTabProps {
   others: boolean;
   surfaceOpen: boolean;
   keys: boolean;
-  phone: boolean;
   onChoose: (tab: MainTab) => void;
   onCloseTab: (tab: MainTab) => void;
   onCloseOthers: (tab: MainTab) => void;
   onPin: (agentId: string, pinned: boolean) => void;
   onOpenLocal?: ((agentId: string) => void) | undefined;
-  onOpenBrowser?: ((agentId: string) => void) | undefined;
-  onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
-  onShown?: ((shown: ShownTab | undefined) => void) | undefined;
-}
-
-function PhoneAgentMenuTab({
-  onShowShell,
-  ...tab
-}: Omit<Parameters<typeof AgentMenuTab>[0], "run"> & {
-  onShowShell: StripAgentTabProps["onShowShell"];
-}): React.JSX.Element {
-  const { agent } = tab;
-  const runAgent = tab.doors.chosen && agent.archivedAt === undefined ? agent : undefined;
-
-  const run = useRunActions(
-    runAgent,
-    tab.surfaceOpen,
-    runAgent === undefined || onShowShell === undefined
-      ? undefined
-      : (terminal) => onShowShell(runAgent.id, terminal),
-  );
-
-  return <AgentMenuTab {...tab} run={tab.doors.chosen ? runSubmenu(run) : undefined} />;
 }
 
 const HeldStripAgentTab = memo(function HeldStripAgentTab({
@@ -358,15 +323,11 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   others,
   surfaceOpen,
   keys,
-  phone,
   onChoose,
   onCloseTab,
   onCloseOthers,
   onPin,
   onOpenLocal,
-  onOpenBrowser,
-  onShowShell,
-  onShown,
 }: StripAgentTabProps & { agents: AgentsSource }): React.JSX.Element | null {
   const agents = useTaskAgentsFor(source, agentId);
   const linkItemsOf = useLinkItems();
@@ -415,22 +376,17 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
     links: linkItemsOf({ kind: LINK_DESTINATION.AGENT, agentId }),
   };
 
-  const drawn = {
-    agent,
-    agents,
-    look,
-    doors,
-    surfaceOpen,
-    keys,
-    terminals: { onOpenLocal },
-    onOpenBrowser,
-    onShown,
-  };
-
-  return phone ? (
-    <PhoneAgentMenuTab {...drawn} onShowShell={onShowShell} />
-  ) : (
-    <AgentMenuTab {...drawn} />
+  return (
+    <AgentMenuTab
+      agent={agent}
+      agents={agents}
+      look={look}
+      doors={doors}
+      surfaceOpen={surfaceOpen}
+      keys={keys}
+      terminals={{ onOpenLocal }}
+      onShown={undefined}
+    />
   );
 });
 
@@ -450,7 +406,7 @@ function ChosenRunActions({
   agents: AgentsSource;
   agentId: string;
   shown: boolean;
-  onShowShell: StripAgentTabProps["onShowShell"];
+  onShowShell: AgentTerminalDoors["onShowShell"];
 }): React.JSX.Element | null {
   const agent = useTaskAgent(agents, agentId);
   const runAgent = agent?.archivedAt === undefined ? agent : undefined;
@@ -675,9 +631,8 @@ export function MainTabBars({
   keys,
   shown,
   onOpenLocal,
-  onOpenBrowser,
   onShowShell,
-  onShown,
+  phone,
   onOpenAgent,
   waiting,
 }: {
@@ -693,9 +648,8 @@ export function MainTabBars({
   keys: boolean;
   shown: boolean;
   onOpenLocal?: ((agentId: string) => void) | undefined;
-  onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
-  onShown?: ((shown: ShownTab | undefined) => void) | undefined;
+  phone: boolean;
   onOpenAgent: (agentId: string) => void;
   waiting?: ReadonlyMap<string, readonly unknown[]> | undefined;
 }): React.JSX.Element {
@@ -723,7 +677,6 @@ export function MainTabBars({
 
   const isChosen = (entry: DrawnTab) => main.tab !== undefined && sameTab(entry.tab, main.tab);
   const chosen = strip.find(isChosen);
-  const phone = onShown !== undefined;
   const tabSubject = (entry: DrawnTab) => shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(entry.tab));
   useShortcutTarget(chosen === undefined ? undefined : tabSubject(chosen), CHOSEN_TAB_KEYS);
   const answering = keys && shown;
@@ -763,12 +716,7 @@ export function MainTabBars({
           >
             {strip.map((entry) =>
               entry.look !== undefined ? (
-                <DoorsTab
-                  key={tabKey(entry.tab)}
-                  look={entry.look}
-                  doors={doorsOf(entry)}
-                  onShown={onShown}
-                />
+                <DoorsTab key={tabKey(entry.tab)} look={entry.look} doors={doorsOf(entry)} />
               ) : entry.agentId === undefined ? null : (
                 <StripAgentTab
                   key={tabKey(entry.tab)}
@@ -787,7 +735,6 @@ export function MainTabBars({
                   others={closeOthersOf(entry) !== undefined}
                   surfaceOpen={surfaceOpen}
                   keys={keys && surfaceOpen}
-                  phone={phone}
                   onChoose={main.onChoose}
                   onCloseTab={(tab) => entryOf(tab)?.close?.()}
                   onCloseOthers={(tab) => {
@@ -797,9 +744,6 @@ export function MainTabBars({
                   }}
                   onPin={pins.onPin}
                   onOpenLocal={onOpenLocal}
-                  onOpenBrowser={onOpenBrowser}
-                  onShowShell={onShowShell}
-                  onShown={onShown}
                 />
               ),
             )}

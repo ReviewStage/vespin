@@ -41,6 +41,7 @@ import {
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
+import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
 import {
@@ -473,6 +474,35 @@ export function looseApprovals(
   return asks.filter(
     (ask) => ask.approval.subagentId !== undefined || !callIds.has(ask.approval.toolUseId),
   );
+}
+
+function showCall(log: HTMLElement | null, callId: string): boolean {
+  const call = [...(log?.querySelectorAll<HTMLElement>("[data-call-id]") ?? [])].find(
+    (each) => each.dataset.callId === callId,
+  );
+
+  call?.scrollIntoView({ block: "center" });
+
+  return call !== undefined;
+}
+
+export function showWaitingCall({
+  asks,
+  log,
+  rows,
+  rowOf,
+}: {
+  asks: readonly ApprovalView[];
+  log: HTMLElement | null;
+  rows: VirtualRowsHandle | null;
+  rowOf?: ((callId: string) => string | undefined) | undefined;
+}): void {
+  const callId = asks.find((ask) => ask.settled === undefined)?.approval.toolUseId;
+
+  if (callId === undefined || showCall(log, callId)) return;
+  const row = rowOf?.(callId) ?? rows?.keys().at(-1);
+
+  if (row !== undefined) rows?.bringIn(row, () => void showCall(log, callId));
 }
 
 export function useTurnAsks(

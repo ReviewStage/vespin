@@ -347,40 +347,137 @@ func treeHasPreview(_ json: String) -> Bool {
   readTree(json, as: RowMenuData.self)?.preview != nil
 }
 
-private let liftShare: CGFloat = 0.5
-
-private let liftLeast: CGFloat = 160
-
-func liftRoom() -> CGFloat {
-  let window = UIApplication.shared.connectedScenes
-    .compactMap { $0 as? UIWindowScene }
-    .flatMap { $0.windows }
-    .first { $0.isKeyWindow }
-  guard let window else { return .greatestFiniteMagnitude }
-  let inside = window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom
-  return max(inside * liftShare, liftLeast)
+private enum MenuMetric {
+  static let row: CGFloat = 44
+  static let detail: CGFloat = 16
+  static let divider: CGFloat = 21
+  static let chrome: CGFloat = 80
+  static let leastShare: CGFloat = 0.5
+  static let liftGrowth: CGFloat = 1.25
+  static let stillRim: CGFloat = 8
 }
 
-private struct LiftedCard: Shape {
-  let cornerRadius: CGFloat
-  let cap: CGFloat
+@MainActor
+private func roomBesideMenu(_ json: String, in window: UIWindow) -> CGFloat {
+  let inside = window.bounds.inset(by: window.safeAreaInsets).height
+  let groups = readTree(json, as: RowMenuData.self)?.groups ?? []
+  let rows = groups.joined().reduce(CGFloat(0)) { sum, node in
+    sum + MenuMetric.row + (node.detail == nil ? 0 : MenuMetric.detail)
+  }
+  let dividers = CGFloat(max(groups.count - 1, 0)) * MenuMetric.divider
+  let menu = UIFontMetrics.default.scaledValue(for: rows + dividers + MenuMetric.chrome)
+  return max(inside - menu, inside * MenuMetric.leastShare)
+}
 
-  func path(in rect: CGRect) -> Path {
-    let shown = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.height, cap))
-    return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: shown)
+private struct HeldStill: View {
+  let image: UIImage
+  let edge: UIImage
+  let size: CGSize
+
+  var body: some View {
+    Image(uiImage: image)
+      .resizable()
+      .padding(MenuMetric.stillRim)
+      .background(Image(uiImage: edge).resizable())
+      .frame(width: size.width, height: size.height)
+      .accessibilityHidden(true)
+      .modifier(ReplayPrivateModifier())
   }
 }
 
-private struct LiftedCardShape: ViewModifier {
-  let card: Double
+@MainActor
+private func heldStill(_ view: UIView, from drawn: UIView, within room: CGFloat) -> HeldStill? {
+  guard view.bounds.height > 0 else { return nil }
+  let place = view.convert(view.bounds, to: drawn)
+  let rims = MenuMetric.stillRim * 2
+  let scale = min(1, (room - rims) / place.height)
+  let size = CGSize(width: place.width * scale, height: place.height * scale)
+  let image = UIGraphicsImageRenderer(size: size).image { _ in
+    drawn.drawHierarchy(
+      in: CGRect(
+        x: -place.minX * scale, y: -place.minY * scale,
+        width: drawn.bounds.width * scale, height: drawn.bounds.height * scale),
+      afterScreenUpdates: false)
+  }
+  let edgePixel = CGRect(x: image.size.width * image.scale / 2, y: image.scale, width: 1, height: 1).integral
+  guard let edge = image.cgImage?.cropping(to: edgePixel) else { return nil }
+  return HeldStill(
+    image: image,
+    edge: UIImage(cgImage: edge),
+    size: CGSize(width: size.width + rims, height: size.height + rims))
+}
 
-  @ViewBuilder
+@MainActor
+func tallPreviewController(_ view: UIView, menu json: String) -> UIViewController? {
+  guard let window = view.window else { return nil }
+  let room = roomBesideMenu(json, in: window)
+  guard view.bounds.height * MenuMetric.liftGrowth > room, let still = heldStill(view, from: view, within: room) else { return nil }
+  let controller = UIHostingController(rootView: still)
+  controller.view.backgroundColor = .clear
+  controller.preferredContentSize = still.size
+  return controller
+}
+
+@MainActor
+private final class HeldPlace {
+  weak var view: UIView?
+
+  private var still: HeldStill?
+
+  func take(menu json: String) -> HeldStill? {
+    if let still { return still }
+    guard let view, let window = view.window else { return nil }
+    var drawn = view
+    while let above = drawn.superview, !(above is UIScrollView) { drawn = above }
+    still = heldStill(view, from: drawn, within: roomBesideMenu(json, in: window))
+    return still
+  }
+
+  func letGo() {
+    still = nil
+  }
+}
+
+private struct HeldPlaceMark: UIViewRepresentable {
+  let place: HeldPlace
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.isAccessibilityElement = false
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    place.view = view
+  }
+}
+
+private struct HeldCardPreview: View {
+  let json: String
+  let place: HeldPlace
+
+  var body: some View {
+    place.take(menu: json).onDisappear { place.letGo() }
+  }
+}
+
+private struct HeldCardMenu: ViewModifier {
+  let json: String
+  let card: Double
+  let press: PressPlace
+
+  @State private var place = HeldPlace()
+
   func body(content: Content) -> some View {
-    if card > 0 {
-      content.contentShape(.contextMenuPreview, LiftedCard(cornerRadius: card, cap: liftRoom()))
-    } else {
-      content
-    }
+    content
+      .background(HeldPlaceMark(place: place))
+      .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: card, style: .continuous))
+      .contextMenu {
+        RowMenuItems(json: json, press: press, timesMenu: true)
+      } preview: {
+        HeldCardPreview(json: json, place: place)
+      }
   }
 }
 
@@ -409,8 +506,10 @@ internal struct RowMenuModifier: ViewModifier, Record {
       } preview: {
         RowMenuPreview(json: json)
       }
+    } else if card > 0 {
+      content.modifier(HeldCardMenu(json: json, card: card, press: press))
     } else {
-      content.modifier(LiftedCardShape(card: card)).contextMenu {
+      content.contextMenu {
         RowMenuItems(json: json, press: press, timesMenu: true)
       }
     }

@@ -2,7 +2,7 @@ import { Fragment, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef }
 import type { CodeLines } from "../../code-lines.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
-import { drawnLine } from "./code-card.js";
+import { drawnLine } from "./code-block.js";
 
 const WELL =
   "ui-code-editor grid min-w-0 rounded-control border border-border-strong bg-field transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus data-[changed=true]:border-accent-fill";

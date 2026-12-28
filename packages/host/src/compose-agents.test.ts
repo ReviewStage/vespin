@@ -44,6 +44,7 @@ import {
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
+import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import type {
   RepositoryOverviewConversationAnswerView,
@@ -102,6 +103,7 @@ import type { KeptWords } from "./kept-words.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import { type DrawnManagerThread, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesPool } from "./messages-pool.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -126,6 +128,7 @@ import {
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
+import { messageRow } from "./testing/message-row.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TURN, turnsPool } from "./turns-pool.js";
@@ -4139,6 +4142,46 @@ it.effect(
 );
 
 it.effect(
+  "a pooled send is drawn going in the service's chat until message sync is applied, and never after",
+  () =>
+    Effect.gen(function* () {
+      let applied = false;
+
+      const harness = yield* subject({
+        agentListed: () => AGENT,
+        messagesOn: () => true,
+        messagesApplied: () => applied,
+      });
+
+      harness.live.managerChat.set(chatRows(3, 1));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      harness.answerChat({ agent: AGENT, messageId: SENT_KEY }, Effect.never);
+
+      const send = (clientKey: string) =>
+        Effect.forkChild(
+          harness.acts.AGENTS_CHAT_SEND({ agentId: AGENT_ID, clientKey, text: "Plan my week" }),
+        );
+
+      const going = () =>
+        harness
+          .managerChats()
+          .at(-1)
+          ?.[AGENT_ID]?.rows?.sending?.map(({ clientKey }) => clientKey);
+
+      yield* send(SENT_KEY);
+      yield* settled;
+      assert.deepEqual(going(), [SENT_KEY]);
+
+      applied = true;
+      yield* send(DELIVERED_KEY);
+      yield* settled;
+      assert.deepEqual(going(), [SENT_KEY]);
+    }),
+);
+
+it.effect(
   "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
   () =>
     Effect.gen(function* () {
@@ -4278,6 +4321,126 @@ it.effect(
       assert.deepEqual(
         { drawn, polled, refused: unread(), answered },
         { drawn: false, polled: false, refused: true, answered: { failure: "not-found" } },
+      );
+    }),
+);
+
+it.effect(
+  "with messages kept on the device, a thread's mark and reminder are drawn on its device row at once, stay once taken, and are taken back where the service refuses",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const messages = yield* messagesPool({ pool, on: () => true, seal: () => Effect.never });
+      let answered = false;
+
+      const sealedRows = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+        capability: LIVE_POLL_URL,
+        queryFingerprint: LIVE_POLL_URL,
+        expiresAt: 0,
+        digest: "1",
+        rows,
+        sync: { next: "1" },
+      });
+
+      const threads = yield* managerThreadsPool({
+        pool,
+        on: () => true,
+        lay: messages.lay,
+        messagesStood: messages.stood,
+        seal: () => {
+          if (answered) return Effect.never;
+          answered = true;
+
+          return Effect.succeed({
+            url: LIVE_POLL_URL,
+            queries: {
+              threads: sealedRows(
+                Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.threads.row))([
+                  {
+                    agentId: AGENT_ID,
+                    rootId: "chat-one",
+                    rootMessageId: "one",
+                    rootSeq: 1,
+                    latestSeq: 1,
+                    replyCount: 0,
+                    managerTitle: null,
+                    managerFace: null,
+                    lastActivityAt: 1,
+                    unread: true,
+                    mentionsUnread: true,
+                    readThrough: null,
+                    markedUnread: false,
+                    remindAt: null,
+                    remindThrough: null,
+                  },
+                ]),
+              ),
+              messages: sealedRows(
+                Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.messages.row))([
+                  messageRow("one", 1, { agentId: AGENT_ID }),
+                ]),
+              ),
+              files: sealedRows([]),
+            },
+          });
+        },
+      });
+
+      let drawn: readonly DrawnManagerThread[] = [];
+      yield* Effect.forkScoped(
+        threads.drawn((rows) => {
+          drawn = rows;
+        }),
+      );
+
+      const harness = yield* subject({ pool, messagesOn: () => true, agentListed: () => AGENT });
+      yield* harness.open;
+
+      const landed: Effect.Effect<void> = Effect.suspend(() =>
+        drawn.length > 0
+          ? Effect.void
+          : Effect.andThen(
+              Effect.promise(() => new Promise((resolve) => setImmediate(resolve))),
+              Effect.andThen(TestClock.adjust(1), landed),
+            ),
+      );
+
+      yield* landed;
+
+      const stands = () => drawn.map(({ unread, mentionsUnread }) => ({ unread, mentionsUnread }));
+      const read = { agentId: AGENT_ID, readMark: READ_MARK.READ, thread: "chat-one" } as const;
+      const refusal = yield* Deferred.make<{ readonly failure: "not-found" }>();
+      const taking = yield* Deferred.make<{ readonly agent: typeof AGENT }>();
+      const marked = vi.spyOn(harness.client, "markRead");
+      marked.mockReturnValueOnce(Deferred.await(refusal));
+      marked.mockReturnValueOnce(Deferred.await(taking));
+
+      const before = stands();
+      const refused = yield* Effect.forkChild(harness.acts.AGENTS_MARK_READ(read));
+      yield* settled;
+      const pressed = stands();
+      yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Fiber.join(refused);
+      yield* settled;
+      const takenBack = stands();
+
+      const taken = yield* Effect.forkChild(harness.acts.AGENTS_MARK_READ(read));
+      yield* settled;
+      yield* Deferred.succeed(taking, { agent: AGENT });
+      yield* Fiber.join(taken);
+      yield* settled;
+
+      vi.spyOn(harness.client, "remindThread").mockReturnValue(Effect.never);
+      yield* Effect.forkScoped(
+        harness.acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: "chat-one", until: 500 }),
+      );
+      yield* settled;
+
+      const unread = [{ unread: true, mentionsUnread: true }];
+      const marks = [{ unread: false, mentionsUnread: undefined }];
+      assert.deepEqual(
+        { before, pressed, takenBack, stays: stands(), remindAt: drawn[0]?.remindAt },
+        { before: unread, pressed: marks, takenBack: unread, stays: marks, remindAt: 500 },
       );
     }),
 );
@@ -5039,8 +5202,10 @@ for (const messagesOn of [true, false]) {
   );
 }
 
+const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";
+
 it.effect(
-  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent",
+  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent, and one that went is kept nowhere as unsent",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool({
@@ -5124,6 +5289,15 @@ it.effect(
       yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
       yield* settled;
       expect(harness.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+
+      const delivered = yield* harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "Shipped",
+        clientKey: DELIVERED_KEY,
+      });
+
+      expect(delivered).not.toHaveProperty("failure");
+      expect(harness.refused.kept()).toEqual([]);
     }),
 );
 

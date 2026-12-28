@@ -1,5 +1,5 @@
-import type { AgentPart, TurnStretch } from "@repo/features/agent-parts";
-import { readAlike, TURN_ROW_DEPTH, type TurnRow } from "@repo/features/turn-rows";
+import { AGENT_PART, type AgentPart, type TurnStretch } from "@repo/features/agent-parts";
+import { readAlike, TURN_ROW, TURN_ROW_DEPTH, type TurnRow } from "@repo/features/turn-rows";
 
 export const PIECE_ROWS = 6;
 
@@ -101,4 +101,12 @@ export function keptPieces(
 
     return was !== undefined && samePiece(was, piece) ? was : piece;
   });
+}
+
+export function pieceHoldsCall(piece: TurnPiece, callId: string): boolean {
+  return piece.stretches.some((stretch) =>
+    (stretch.rows ?? [])
+      .flatMap((row) => (row.kind === TURN_ROW.GROUP ? row.blocks : [row.block]))
+      .some((part) => part.kind === AGENT_PART.TOOL && part.callId === callId),
+  );
 }

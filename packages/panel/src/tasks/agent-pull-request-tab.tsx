@@ -36,12 +36,17 @@ import {
   checksCountOf,
   checksSummaryOf,
   conversationCount,
+  isLivePullRequest,
+  mergeActionFor,
+  mergeSentence,
   moreRepliesWords,
   PULL_REQUEST_READ_WORDS,
   reviewersOf,
   THREAD_STATE_WORDS,
   threadLineSpan,
   threadStateWords,
+  unresolvedThreadCount,
+  unresolvedWords,
 } from "@repo/features/pull-request-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import {
@@ -93,7 +98,6 @@ import {
   MENU_ITEM_MARK,
   MoreButton,
   moreLabel,
-  OneLine,
   OutsideLink,
   PAGE_FRAME,
   PaneBar,
@@ -137,6 +141,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
+import { Predicate } from "effect";
 import {
   type ComponentProps,
   createContext,
@@ -179,7 +184,6 @@ import {
 } from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
-import { SHELL_ROOM } from "../shell-room.js";
 import {
   placedSubject,
   SHORTCUT_PLACE,
@@ -188,7 +192,7 @@ import {
   shortcutSubject,
   useShortcutTarget,
 } from "../shortcut-target.js";
-import { ShellRoomContext, usePhoneRoom } from "../stage-room.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
@@ -218,7 +222,6 @@ import {
   filteredConversation,
   useConversationFilters,
 } from "./conversation-filters.js";
-import { DiffListTopRoomContext } from "./diff-list.js";
 import { EditedMark } from "./edit-history.js";
 import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
@@ -290,7 +293,11 @@ import {
   WritePlaceProvider,
 } from "./pull-request-writes.js";
 import { repeatKeys } from "./repeat-keys.js";
-import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
+import {
+  PULL_REQUEST_VIEW,
+  PULL_REQUEST_VIEW_WORDS,
+  type PullRequestView,
+} from "./task-tab-model.js";
 import {
   THREAD_REVEAL_WORDS,
   type ThreadLanding,
@@ -342,6 +349,7 @@ const PULL_REQUEST_WORDS = {
   HIDE_BOTS: "Hide bots",
   HIDE_RESOLVED: "Hide resolved",
   VIEW_OPTIONS: "View options",
+  PAGES: "Checks, chapters, and files",
   FILTERED: "Filtered",
   earlier: PULL_REQUEST_READ_WORDS.earlierCount,
   moreReplies: moreRepliesWords,
@@ -1416,6 +1424,7 @@ function PullRequestHead({
     readonly refreshing: boolean;
   };
 }): React.JSX.Element {
+  const phone = usePhoneRoom();
   const { pullRequest: part, conversation } = parts;
 
   if (part.kind === PART.FAILED || part.kind === PART.NONE) {
@@ -1448,15 +1457,19 @@ function PullRequestHead({
   if (facts === undefined) return <HeadSkeleton />;
   const { author, opened, merged } = facts;
 
+  const branches = (
+    <span className="pull-request-branch-row flex min-w-0 max-w-full flex-wrap items-center gap-control-gap">
+      <PullRequestBranches base={facts.base} head={facts.head} headOwner={facts.headOwner} />
+      {pullRequest === undefined ? null : (
+        <PullRequestStack stack={pullRequest.stack ?? []} number={pullRequest.number} />
+      )}
+      {lines === undefined ? null : <HeaderLines lines={lines} />}
+    </span>
+  );
+
   return (
     <PeopleLine>
-      <span className="pull-request-branch-row flex min-w-0 max-w-full flex-wrap items-center gap-control-gap">
-        <PullRequestBranches base={facts.base} head={facts.head} headOwner={facts.headOwner} />
-        {pullRequest === undefined ? null : (
-          <PullRequestStack stack={pullRequest.stack ?? []} number={pullRequest.number} />
-        )}
-        {lines === undefined ? null : <HeaderLines lines={lines} />}
-      </span>
+      {phone ? null : branches}
       {author === undefined && opened === undefined && merged === undefined ? null : (
         <OpenedLine
           person={author}
@@ -1480,6 +1493,7 @@ function PullRequestHead({
           {pullRequest === undefined ? null : <LabelPicker writes={writes} {...editing} />}
         </span>
       )}
+      {phone ? branches : null}
     </PeopleLine>
   );
 }
@@ -2155,13 +2169,13 @@ function tabsOf(
     {
       value: PULL_REQUEST_VIEW.CONVERSATION,
       icon: <MessagesSquareIcon />,
-      label: "Conversation",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.CONVERSATION],
       count: conversation === undefined ? undefined : formatCount(conversationCount(conversation)),
     },
     {
       value: PULL_REQUEST_VIEW.CHECKS,
       icon: <GLYPH.CHECKS />,
-      label: "Checks",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.CHECKS],
       count:
         held === undefined
           ? undefined
@@ -2173,16 +2187,69 @@ function tabsOf(
     {
       value: PULL_REQUEST_VIEW.CHAPTERS,
       icon: <GLYPH.PULL_REQUEST_CHAPTERS />,
-      label: "Chapters",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.CHAPTERS],
       count: chaptersTabCount(chapters, changes),
     },
     {
       value: PULL_REQUEST_VIEW.FILES,
       icon: <GLYPH.PULL_REQUEST_CHANGES />,
-      label: "Files changed",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.FILES],
       count: filesTabCount(published, changes),
     },
   ];
+}
+
+function pushes({ value }: ChoiceItem<PullRequestView>): boolean {
+  return value !== PULL_REQUEST_VIEW.CONVERSATION;
+}
+
+function PushRows({
+  items,
+  onView,
+}: {
+  items: readonly ChoiceItem<PullRequestView>[];
+  onView: (view: PullRequestView) => void;
+}): React.JSX.Element {
+  return (
+    <section className="pull-request-section" aria-label={PULL_REQUEST_WORDS.PAGES}>
+      <List label={PULL_REQUEST_WORDS.PAGES} variant={LIST_VARIANT.CARD}>
+        {items.map(({ value, icon, label, count }) => (
+          <ListRow
+            key={value}
+            leading={icon}
+            title={label}
+            meta={
+              count === undefined ? undefined : Predicate.isString(count) ? (
+                count
+              ) : (
+                <CountParts parts={count} />
+              )
+            }
+            chevron
+            onPress={() => onView(value)}
+          />
+        ))}
+      </List>
+    </section>
+  );
+}
+
+function MergeSentence({
+  pullRequest,
+  conversation,
+}: {
+  pullRequest: AgentOverviewPullRequest;
+  conversation: AgentOverviewConversation | undefined;
+}): React.JSX.Element | null {
+  if (!isLivePullRequest(pullRequest)) return null;
+  const unresolved = conversation === undefined ? 0 : unresolvedThreadCount(conversation);
+
+  return (
+    <p className="pull-request-merge-sentence mx-0 mt-control-gap mb-0 text-caption text-muted-foreground">
+      {mergeSentence(pullRequest, mergeActionFor(pullRequest), { queueShown: true })}
+      {unresolved === 0 ? null : ` · ${unresolvedWords(unresolved)}`}
+    </p>
+  );
 }
 
 function ConversationViewOptions({
@@ -2251,7 +2318,11 @@ function ConversationView({
   landing,
   shown: viewShown,
   origin,
+  header,
+  rows,
 }: {
+  header: ReactNode;
+  rows: ReactNode;
   origin: {
     readonly pullRequest: RepositoryPullRequestParams;
     readonly openerId: string | undefined;
@@ -2322,6 +2393,7 @@ function ConversationView({
       tabIndex={0}
       gutter={SCROLL_GUTTER.STABLE}
     >
+      {header}
       <div className="pull-request-page px-pull-request-page pt-section-gap text-body text-foreground wrap-anywhere [--pull-request-page-measure:var(--ui-page-measure)]">
         <PullRequestOrigin
           pullRequest={origin.pullRequest}
@@ -2340,6 +2412,7 @@ function ConversationView({
             onOpenChange: (descriptionOpen) => change({ descriptionOpen }),
           }}
         />
+        {rows}
         <ThreadLandingProvider value={landing}>
           <ConversationPart
             parts={parts}
@@ -2602,160 +2675,6 @@ interface PullRequestTabProps {
   onActions?: HandTabActions | undefined;
 }
 
-const VIEW_SCROLLER =
-  ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-scroll-area, .diff-list > .ui-scroll-area";
-
-function viewScroller(box: Element, root: Element): boolean {
-  const view = box.closest(".pull-request-view");
-
-  return (
-    box.matches(VIEW_SCROLLER) &&
-    box.parentElement?.closest(VIEW_SCROLLER) === null &&
-    root.contains(box) &&
-    view instanceof HTMLElement &&
-    !view.hidden
-  );
-}
-
-function shownScroller(root: Element): Element | undefined {
-  return [...root.querySelectorAll(VIEW_SCROLLER)].find((box) => viewScroller(box, root));
-}
-
-function leadsView(box: Element): boolean {
-  const view = box.closest(".pull-request-view");
-
-  if (view === null) return false;
-  const inset = Number.parseFloat(getComputedStyle(view).paddingTop) || 0;
-
-  return box.getBoundingClientRect().top - view.getBoundingClientRect().top - inset < 1;
-}
-
-function glideOf(box: Element): ScrollBehavior {
-  return getComputedStyle(box).getPropertyValue("--ui-scroll-glide").trim() === "auto"
-    ? "instant"
-    : "smooth";
-}
-
-const FOLD_PROPERTY = {
-  ROOM: "--pull-request-fold-room",
-  SLID: "--pull-request-fold",
-  TITLE: "--pull-request-fold-title",
-} as const;
-
-interface FoldExtent {
-  readonly room: number;
-  readonly lead: boolean;
-}
-
-const NO_FOLD: FoldExtent = { room: 0, lead: false };
-
-interface HeaderFold {
-  readonly extent: FoldExtent;
-  readonly root: React.RefObject<HTMLElement | null>;
-  readonly header: React.RefObject<HTMLElement | null>;
-  readonly compact: React.RefObject<HTMLDivElement | null>;
-  readonly onScrollCapture: (event: React.UIEvent<HTMLElement>) => void;
-  readonly onScrollEndCapture: (event: React.UIEvent<HTMLElement>) => void;
-}
-
-function useHeaderFold(phone: boolean): HeaderFold {
-  const [extent, setExtent] = useState<FoldExtent>(NO_FOLD);
-  const root = useRef<HTMLElement>(null);
-  const header = useRef<HTMLElement>(null);
-  const compact = useRef<HTMLDivElement>(null);
-  const measured = useRef<Element | undefined>(undefined);
-  const room = useRef(0);
-
-  const follow = (top: number) => {
-    const whole = room.current;
-    const slid = Math.min(Math.max(top, 0), whole);
-    const line = compact.current?.offsetHeight ?? 0;
-    const title = line === 0 ? 1 : Math.min(Math.max((slid - (whole - line)) / line, 0), 1);
-    root.current?.style.setProperty(FOLD_PROPERTY.SLID, `${slid}px`);
-    root.current?.style.setProperty(FOLD_PROPERTY.TITLE, String(title));
-    header.current?.toggleAttribute("data-folded", whole > 0 && slid >= whole);
-  };
-
-  const measure = () => {
-    const tab = root.current;
-    const head = header.current;
-    const line = compact.current;
-
-    if (!phone || tab === null || head === null || line === null) return;
-    const box = shownScroller(tab);
-    const whole = Math.max(0, head.offsetHeight - line.offsetHeight);
-    const lead = box !== undefined && leadsView(box);
-    measured.current = box;
-    room.current = whole;
-    tab.style.setProperty(FOLD_PROPERTY.ROOM, `${whole}px`);
-    setExtent((held) => (held.room === whole && held.lead === lead ? held : { room: whole, lead }));
-    follow(box?.scrollTop ?? 0);
-  };
-
-  const measureNow = useRef(measure);
-  measureNow.current = measure;
-  useLayoutEffect(() => measureNow.current());
-  useEffect(() => {
-    const tab = root.current;
-    const head = header.current;
-
-    if (!phone || tab === null || head === null) return undefined;
-    const sizes = new ResizeObserver(() => measureNow.current());
-    sizes.observe(tab);
-    sizes.observe(head);
-
-    return () => sizes.disconnect();
-  }, [phone]);
-
-  return {
-    extent,
-    root,
-    header,
-    compact,
-    onScrollCapture: (event) => {
-      const box = event.target;
-
-      if (!phone || !(box instanceof Element) || !viewScroller(box, event.currentTarget)) return;
-
-      if (box === measured.current) follow(box.scrollTop);
-      else measure();
-    },
-    onScrollEndCapture: (event) => {
-      const box = event.target;
-
-      if (!phone || !(box instanceof Element) || box !== measured.current) return;
-      const top = box.scrollTop;
-      const whole = room.current;
-      const end = box.scrollHeight - box.clientHeight;
-
-      if (top <= 0 || top >= whole || top >= end - 1) return;
-      box.scrollTo({ top: top < whole / 2 ? 0 : whole, behavior: glideOf(box) });
-    },
-  };
-}
-
-function CompactTitle({
-  title,
-  ref,
-}: {
-  title: Pick<AgentPullRequest, "title" | "number"> | undefined;
-  ref: React.Ref<HTMLDivElement>;
-}): React.JSX.Element {
-  const number = title === undefined ? "" : pullRequestNumberLabel(title);
-
-  return (
-    <div ref={ref} className="pull-request-compact px-column-inset" aria-hidden="true">
-      <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.DIALOG}>
-        {title === undefined ? null : (
-          <OneLine words={`${title.title} ${number}`} hint={(line) => line}>
-            {title.title} <span className="pull-request-number">{number}</span>
-          </OneLine>
-        )}
-      </Text>
-    </div>
-  );
-}
-
 function PullRequestTabBody({
   source,
   shown,
@@ -2770,11 +2689,6 @@ function PullRequestTabBody({
   openerId: string | undefined;
 }): React.JSX.Element {
   const id = useId();
-
-  const tabsFold =
-    useContext(ShellRoomContext) === SHELL_ROOM.NARROW
-      ? CHOICE_BAR_FOLD.OWN
-      : CHOICE_BAR_FOLD.CHOSEN_LAST;
 
   const ids = (each: PullRequestView) => ({
     tab: `${id}-${each}-tab`,
@@ -2919,7 +2833,6 @@ function PullRequestTabBody({
   );
 
   const title = overview ?? published;
-  const reviewable = held !== undefined;
   const now = useMinute();
   const written = refresh;
   const writes = usePullRequestWrites(written);
@@ -2972,23 +2885,99 @@ function PullRequestTabBody({
     [threadJumps.kept, anchors.kept].filter((each): each is string => each !== undefined),
   );
 
-  const fold = useHeaderFold(phone);
   const claimHeadRoom = useContext(PanelHeadRoomContext);
   const headRoom = phone ? undefined : claimHeadRoom;
-  const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
+
+  const panelProps = (each: PullRequestView) =>
+    phone
+      ? {}
+      : {
+          role: "tabpanel" as const,
+          id: ids(each).panel,
+          "aria-labelledby": ids(each).tab,
+        };
+
+  const tabs = tabsOf(parts, published, held, changes, chapters);
+
+  const reviewPress =
+    held === undefined ? null : (
+      <PullRequestReview
+        writes={review}
+        pending={pendingReview}
+        pendingItems={drafts?.map((draft) => ({
+          key: draft.id,
+          comment: <PendingDraft draft={draft} now={now} picture={picture} />,
+        }))}
+      />
+    );
+
+  const mergeControl =
+    overview === undefined ? null : (
+      <MergeControl
+        pullRequest={overview}
+        repository={repository}
+        shown={shown}
+        writes={writes}
+        width={phone ? SPLIT_BUTTON_WIDTH.FULL : SPLIT_BUTTON_WIDTH.HUG}
+      />
+    );
+
+  const header = (
+    <header className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset">
+      <div className="pull-request-title-row" data-docked={headRoom === undefined ? undefined : ""}>
+        {headRoom === undefined ? (
+          <HeaderTitle title={title} writes={writes} />
+        ) : (
+          <div className="pull-request-title-line">
+            <HeaderTitle title={title} writes={writes} />
+            <div ref={headRoom} className="pull-request-head-room" />
+          </div>
+        )}
+        {held === undefined ? null : (
+          <div className="pull-request-state">
+            <PullRequestStateMenu
+              pullRequest={held}
+              queued={headerQueuedOf(overview, published, held.number)}
+              shown={shown}
+              writes={writes}
+            />
+          </div>
+        )}
+        <div className="pull-request-title-actions">
+          {phone ? (
+            reviewPress
+          ) : (
+            <>
+              {overview === undefined ? null : <MergeStatus pullRequest={overview} />}
+              {held === undefined ? null : <OpenOnGitHubButton url={held.url} />}
+              <PreviewControl checks={landed(parts.checks)} shown={shown} />
+              {mergeControl}
+            </>
+          )}
+        </div>
+      </div>
+      <PullRequestHead
+        parts={parts}
+        standing={standing}
+        now={now}
+        writes={writes}
+        editing={{ options, picks, refreshing: pullRequestRead.out }}
+        lines={linesOf(published, changes)}
+      />
+      {phone && overview !== undefined ? (
+        <>
+          <MergeSentence pullRequest={overview} conversation={conversation} />
+          <div className="pull-request-merge-row">{mergeControl}</div>
+        </>
+      ) : null}
+    </header>
+  );
 
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
         <AnchorsContext value={anchors.open}>
-          <Fill
-            ref={fold.root}
-            className="file-view pull-request-tab"
-            data-header-fold={phone ? "" : undefined}
-            data-fold-lead={phone && fold.extent.lead ? "" : undefined}
-            onScrollCapture={fold.onScrollCapture}
-            onScrollEndCapture={fold.onScrollEndCapture}
-          >
+          <Fill className="file-view pull-request-tab">
             <PullRequestWriteNote writes={writes} />
             {unreachable !== undefined ? (
               <PullRequestUnreachable
@@ -3004,104 +2993,33 @@ function PullRequestTabBody({
               </EmptyState>
             ) : (
               <>
-                <header
-                  ref={fold.header}
-                  className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset"
-                >
-                  <div
-                    className="pull-request-title-row"
-                    data-docked={headRoom === undefined ? undefined : ""}
-                  >
-                    {headRoom === undefined ? (
-                      <HeaderTitle title={title} writes={writes} />
-                    ) : (
-                      <div className="pull-request-title-line">
-                        <HeaderTitle title={title} writes={writes} />
-                        <div ref={headRoom} className="pull-request-head-room" />
-                      </div>
-                    )}
-                    {held === undefined ? null : (
-                      <div className="pull-request-state">
-                        <PullRequestStateMenu
-                          pullRequest={held}
-                          queued={headerQueuedOf(overview, published, held.number)}
-                          shown={shown}
-                          writes={writes}
+                {phone ? null : (
+                  <>
+                    {header}
+                    <PaneBar
+                      middle={
+                        <ChoiceBar<PullRequestView>
+                          label="Pull request"
+                          items={tabs}
+                          value={view}
+                          onChange={onView}
+                          look={CHOICE_BAR_LOOK.UNDERLINE}
+                          fold={CHOICE_BAR_FOLD.CHOSEN_LAST}
+                          panels={ids}
                         />
-                      </div>
-                    )}
-                    <div className="pull-request-title-actions">
-                      {overview === undefined ? null : <MergeStatus pullRequest={overview} />}
-                      {held === undefined ? null : <OpenOnGitHubButton url={held.url} />}
-                      {phone ? null : (
-                        <PreviewControl checks={landed(parts.checks)} shown={shown} />
-                      )}
-                      {phone || overview === undefined ? null : (
-                        <MergeControl
-                          pullRequest={overview}
-                          repository={repository}
-                          shown={shown}
-                          writes={writes}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  {phone && overview !== undefined ? (
-                    <div className="pull-request-merge-row">
-                      <MergeControl
-                        pullRequest={overview}
-                        repository={repository}
-                        shown={shown}
-                        writes={writes}
-                        width={SPLIT_BUTTON_WIDTH.FULL}
-                      />
-                    </div>
-                  ) : null}
-                  <PullRequestHead
-                    parts={parts}
-                    standing={standing}
-                    now={now}
-                    writes={writes}
-                    editing={{ options, picks, refreshing: pullRequestRead.out }}
-                    lines={linesOf(published, changes)}
-                  />
-                  {phone ? <CompactTitle ref={fold.compact} title={title} /> : null}
-                </header>
-                <PaneBar
-                  middle={
-                    <ChoiceBar<PullRequestView>
-                      label="Pull request"
-                      items={tabsOf(parts, published, held, changes, chapters)}
-                      value={view}
-                      onChange={onView}
-                      look={CHOICE_BAR_LOOK.UNDERLINE}
-                      fold={tabsFold}
-                      panels={ids}
+                      }
+                      menu={
+                        view !== PULL_REQUEST_VIEW.FILES || viewActions.held?.view !== view
+                          ? undefined
+                          : handedBarMenu(FILES_MENU_THING, viewActions.held.actions)
+                      }
+                      actions={reviewPress}
                     />
-                  }
-                  menu={
-                    phone || view !== PULL_REQUEST_VIEW.FILES || viewActions.held?.view !== view
-                      ? undefined
-                      : handedBarMenu(FILES_MENU_THING, viewActions.held.actions)
-                  }
-                  actions={
-                    reviewable ? (
-                      <PullRequestReview
-                        writes={review}
-                        pending={pendingReview}
-                        pendingItems={drafts?.map((draft) => ({
-                          key: draft.id,
-                          comment: <PendingDraft draft={draft} now={now} picture={picture} />,
-                        }))}
-                      />
-                    ) : null
-                  }
-                />
+                  </>
+                )}
                 <Fill
                   className={VIEW_CLASS}
-                  role="tabpanel"
-                  id={ids(PULL_REQUEST_VIEW.CONVERSATION).panel}
-                  aria-labelledby={ids(PULL_REQUEST_VIEW.CONVERSATION).tab}
+                  {...panelProps(PULL_REQUEST_VIEW.CONVERSATION)}
                   hidden={view !== PULL_REQUEST_VIEW.CONVERSATION}
                 >
                   <ConversationView
@@ -3113,13 +3031,13 @@ function PullRequestTabBody({
                     landing={threadJumps.conversationLanding ?? anchors.landing}
                     shown={view === PULL_REQUEST_VIEW.CONVERSATION}
                     origin={{ pullRequest, openerId }}
+                    header={phone ? header : null}
+                    rows={phone ? <PushRows items={tabs.filter(pushes)} onView={onView} /> : null}
                   />
                 </Fill>
                 <Fill
                   className={VIEW_CLASS}
-                  role="tabpanel"
-                  id={ids(PULL_REQUEST_VIEW.CHECKS).panel}
-                  aria-labelledby={ids(PULL_REQUEST_VIEW.CHECKS).tab}
+                  {...panelProps(PULL_REQUEST_VIEW.CHECKS)}
                   hidden={view !== PULL_REQUEST_VIEW.CHECKS}
                 >
                   <DetailPage
@@ -3137,9 +3055,7 @@ function PullRequestTabBody({
                 </Fill>
                 <Fill
                   className={VIEW_CLASS}
-                  role="tabpanel"
-                  id={ids(PULL_REQUEST_VIEW.CHAPTERS).panel}
-                  aria-labelledby={ids(PULL_REQUEST_VIEW.CHAPTERS).tab}
+                  {...panelProps(PULL_REQUEST_VIEW.CHAPTERS)}
                   hidden={view !== PULL_REQUEST_VIEW.CHAPTERS}
                 >
                   {chaptersSeen ? (
@@ -3167,27 +3083,23 @@ function PullRequestTabBody({
             )}
             <Fill
               className={VIEW_CLASS}
-              role="tabpanel"
-              id={ids(PULL_REQUEST_VIEW.FILES).panel}
-              aria-labelledby={ids(PULL_REQUEST_VIEW.FILES).tab}
+              {...panelProps(PULL_REQUEST_VIEW.FILES)}
               hidden={none || view !== PULL_REQUEST_VIEW.FILES}
             >
-              <DiffListTopRoomContext value={listRoom}>
-                <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
-                  <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                    <AgentChangesTab
-                      source={source}
-                      shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                      tree={tree}
-                      threads={changesThreads}
-                      lineComments={{ pending: pendingReview, onWritten: written }}
-                      reads={changes}
-                      reveal={threadJumps.filesReveal}
-                      fileCount={published?.changedFiles}
-                    />
-                  </HandTabActionsContext>
-                </PendingSurfaceProvider>
-              </DiffListTopRoomContext>
+              <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
+                <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
+                  <AgentChangesTab
+                    source={source}
+                    shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
+                    tree={tree}
+                    threads={changesThreads}
+                    lineComments={{ pending: pendingReview, onWritten: written }}
+                    reads={changes}
+                    reveal={threadJumps.filesReveal}
+                    fileCount={published?.changedFiles}
+                  />
+                </HandTabActionsContext>
+              </PendingSurfaceProvider>
             </Fill>
           </Fill>
         </AnchorsContext>

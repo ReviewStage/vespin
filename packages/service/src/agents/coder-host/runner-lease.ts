@@ -70,14 +70,6 @@ const runnerLeaseIfFree = (agentId: string) =>
     return claimed ? Option.some(holder) : Option.none<string>();
   });
 
-export const runnerLeaseIfFreeScoped = (agentId: string) =>
-  Effect.map(
-    Effect.acquireRelease(runnerLeaseIfFree(agentId), (claimed) =>
-      Option.isSome(claimed) ? released(agentId, claimed.value) : Effect.void,
-    ),
-    Option.isSome,
-  );
-
 export const holdingRunnerIfFree = <A, E, R>(agentId: string, body: Effect.Effect<A, E, R>) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {

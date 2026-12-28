@@ -22,6 +22,7 @@ import {
 } from "@repo/database/models/automation-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import {
@@ -94,6 +95,7 @@ import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
+  INBOX_TAKE_BACK,
   inboxAnswerSchema,
   inboxItemHomeSchema,
   inboxMessagedSchema,
@@ -155,7 +157,10 @@ import { accountProcedureSeams } from "../accounts/account-seams.js";
 import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
+import { DUE_CHECK_ACTED, DUE_CHECK_SETTLED } from "../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { closeAsMember } from "../inbox/inbox-procedures.js";
 import {
   answerInboxAsk,
   editInboxMessage,
@@ -167,6 +172,7 @@ import {
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { confirmedSetupWrite } from "../inbox/setup-confirms.js";
+import { INBOX_UNDO_WINDOW } from "../inbox/undo-window.js";
 import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
@@ -361,6 +367,26 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         message,
         transcript,
       };
+    });
+
+  const closeNotices = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.INBOX_CLOSE_NOTICE];
+
+  const dueCloseNotice = (itemId: string) =>
+    Effect.gen(function* () {
+      const at = (yield* Clock.currentTimeMillis) + Duration.toMillis(INBOX_UNDO_WINDOW);
+
+      return (yield* closeNotices.overdue(at, 0, 1_000)).find(({ id }) => id === itemId);
+    });
+
+  const undoWindowPassed = (
+    { run }: Pick<Effect.Success<ReturnType<typeof openTask>>, "run">,
+    itemId: string,
+  ) =>
+    Effect.gen(function* () {
+      const due = yield* run(dueCloseNotice(itemId));
+      assert.ok(due, "the resolved item holds no notice for its agent");
+
+      return yield* run(closeNotices.handle(due.id, due.dueAt));
     });
 
   const QUESTION = {
@@ -1629,7 +1655,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, agent, ask, item, post } = yield* askedOnManagerChat(agentSessions);
+        const { owner, agent, ask, item, post, run } = yield* askedOnManagerChat(agentSessions);
 
         const closing = request(INBOX_CLOSE, owner, {
           method: "POST",
@@ -1644,6 +1670,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const closed = yield* ask(new Request(closing, { headers }));
 
         assert.equal(closed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(closed.body));
+        yield* undoWindowPassed({ run }, item.id);
         const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
         assert.ok(said !== undefined, JSON.stringify(thread));
@@ -1676,7 +1703,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, agent, ask, item, askId, db, read } =
+        const { owner, agent, ask, item, askId, db, read, run } =
           yield* askedOnManagerChat(agentSessions);
 
         const closing = request(INBOX_CLOSE, owner, {
@@ -1689,6 +1716,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
         headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
         yield* ask(new Request(closing, { headers }));
+        yield* undoWindowPassed({ run }, item.id);
 
         const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
@@ -2232,6 +2260,71 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual(yield* closing(second.success, owner), taken);
         yield* joinWorkspace(task.workspaceId, other);
         assert.deepEqual(yield* closing(first.success, other), taken);
+      }),
+  );
+
+  it.effect(
+    "a resolve undone in its window opens the item again and tells the agent nothing, and one left standing tells the agent once, past undoing",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, post, read, close, takeBack, run } = yield* openInbox(agentSessions);
+        const posted = yield* post(QUESTION);
+        assert.ok(Result.isSuccess(posted));
+        const { id, revision } = posted.success;
+        const before = agentSessions.sent.length;
+        const armed: DueCheck[] = [];
+
+        const standing = Effect.map(read(), ({ items }) => {
+          const item = items.find((each) => each.id === id);
+
+          return [item?.status, item?.thread?.[0]?.ask?.status];
+        });
+
+        const undoneKey = randomUUID();
+        assert.equal(
+          (yield* close(id, { revision, clientKey: undoneKey })).status,
+          HOSTED_HTTP_STATUS.OK,
+        );
+        assert.equal((yield* standing)[0], INBOX_STATUS.CLOSED);
+        const undone = yield* run(dueCloseNotice(id));
+
+        assert.equal((yield* takeBack(id, undoneKey)).outcome, INBOX_TAKE_BACK.TAKEN);
+        assert.ok(undone);
+        assert.deepEqual(yield* standing, [INBOX_STATUS.OPEN, INBOX_ASK_STATUS.OPEN]);
+        assert.deepEqual(
+          yield* run(closeNotices.handle(undone.id, undone.dueAt)),
+          DUE_CHECK_SETTLED,
+        );
+        assert.equal(agentSessions.sent.length, before, "an undone resolve told the agent");
+
+        const keptKey = randomUUID();
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* run(
+          closeAsMember(
+            storeWriter({ tools: CODER_TOOL_SET }),
+            yield* memberDb(owner),
+            id,
+            { revision, clientKey: keptKey },
+            true,
+          ).pipe(
+            Effect.provideService(DueCheckListener, {
+              heard: (check) => Effect.sync(() => void armed.push(check)),
+            }),
+          ),
+        );
+        assert.equal(agentSessions.sent.length, before, "a resolve told the agent at once");
+        const kept = yield* run(dueCloseNotice(id));
+        assert.ok(kept);
+        assert.deepEqual(
+          armed.filter(({ kind }) => kind === DUE_CHECK_KIND.INBOX_CLOSE_NOTICE),
+          [{ kind: DUE_CHECK_KIND.INBOX_CLOSE_NOTICE, ...kept }],
+        );
+        assert.deepEqual(yield* run(closeNotices.handle(kept.id, kept.dueAt)), DUE_CHECK_ACTED);
+        assert.deepEqual(yield* run(closeNotices.handle(kept.id, kept.dueAt)), DUE_CHECK_SETTLED);
+        assert.equal(agentSessions.sent.length, before + 1);
+        assert.equal((yield* takeBack(id, keptKey)).outcome, INBOX_TAKE_BACK.TOLD);
+        assert.equal((yield* standing)[0], INBOX_STATUS.CLOSED);
       }),
   );
 

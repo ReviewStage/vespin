@@ -15,7 +15,7 @@ import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import type { DeckSettled } from "./deck-sent.js";
 import type { InboxResolver } from "./inbox-close.js";
-import type { FeedActs } from "./inbox-feed.js";
+import { type FeedActs, removeDueOf } from "./inbox-feed.js";
 import {
   chatLaterSubject,
   type ItemLaters,
@@ -51,6 +51,8 @@ function settleDeckCard(
 
     return;
   }
+
+  removeDueOf(card, acts.clearDue)?.();
 
   if (act.items.length > 0) marks.onMarkEach(act.items, unhandled);
 

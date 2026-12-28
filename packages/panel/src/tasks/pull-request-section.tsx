@@ -7,9 +7,10 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
+  TraceCollapsible,
+  TraceCollapsibleContent,
 } from "@repo/ui";
 import type { ReactNode } from "react";
-import { Fold, FoldBody } from "../ai-elements/fold.js";
 
 export interface SectionFold {
   readonly open: boolean;
@@ -65,7 +66,7 @@ export function Section({
           )
         }
       >
-        <Fold
+        <TraceCollapsible
           className="pull-request-section-fold"
           open={fold.open}
           onOpenChange={fold.onOpenChange}
@@ -74,8 +75,10 @@ export function Section({
             <DisclosureChevron />
             {heading}
           </DisclosureSummary>
-          <FoldBody className="pull-request-section-body pt-tight-gap">{children}</FoldBody>
-        </Fold>
+          <TraceCollapsibleContent className="pull-request-section-body pt-tight-gap">
+            {children}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
       </DisclosureFrame>
     </section>
   );

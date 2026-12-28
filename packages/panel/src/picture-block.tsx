@@ -1,13 +1,25 @@
-import { chipBase64, type RecordingComparison, sizeLabel } from "@repo/features/attachment-model";
+import {
+  chipBase64,
+  type RecordingComparison,
+  sizeLabel,
+  UPLOADING_WORDS,
+} from "@repo/features/attachment-model";
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
 import { groupRecordingMarks } from "@repo/features/recording-marks";
 import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
 import { recordingHasSound } from "@repo/features/video-signature";
+import { VERB } from "@repo/features/words";
 import {
-  ATTACHMENT_CHIP_HOVER,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
-  type AttachmentChipState,
+  ATTACHMENT_STATE,
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  type AttachmentState,
+  AttachmentTitle,
+  AttachmentTrigger,
   AudioPlayer,
   CARD_CORNER,
   CARD_ELEMENT,
@@ -23,12 +35,16 @@ import {
   RECORDING_STEP_RAIL_VIEW,
   RecordingStepRail,
   recordingChapters,
+  SPINNER_SIZE,
+  SpinnerRing,
+  useFailureDetails,
   VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
   type VideoPlayerHandle,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
-import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
+import { isReported, type ReportedFailure, type Unreported } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { isAudioDataUrl, isVideoDataUrl } from "./media-data-url.js";
@@ -149,7 +165,7 @@ export function PdfFile({
   url,
   name,
   onOpen,
-  state = ATTACHMENT_CHIP_STATE.READY,
+  state = ATTACHMENT_STATE.DONE,
   failure,
   reported,
   onRetry,
@@ -158,29 +174,56 @@ export function PdfFile({
   url: string;
   name: string;
   onOpen?: (() => void) | undefined;
-  state?: AttachmentChipState;
+  state?: AttachmentState;
   failure?: string | undefined;
   reported?: ReportedFailure | Unreported | undefined;
   onRetry?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
 }): React.JSX.Element {
   const base64 = chipBase64({ name, mediaType: DESCRIPTION_FILE_TYPE.PDF, url });
+  const uploading = state === ATTACHMENT_STATE.UPLOADING;
+  const failed = state === ATTACHMENT_STATE.ERROR;
+  useFailureDetails(failed && isReported(reported) ? reported : undefined);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a picture stands inside its paragraph's `p`, which holds no `ul`, so the chip's list is a span.
     <span className="picture-file flex" role="list" aria-label="Attached file">
-      <AttachmentChip
-        name={name}
-        icon={<FileTypeIcon name={pdfIconName(name)} />}
-        detail={sizeLabel(base64)}
-        onOpen={onOpen}
-        state={state}
-        failure={state === ATTACHMENT_CHIP_STATE.FAILED ? (failure ?? name) : undefined}
-        reported={reported}
-        onRetry={onRetry}
-        onRemove={onRemove}
-        hover={ATTACHMENT_CHIP_HOVER.NONE}
-      />
+      <Attachment render={<li />} state={state} className={failed ? "max-w-full" : undefined}>
+        <AttachmentMedia>
+          {uploading ? (
+            <SpinnerRing size={SPINNER_SIZE.SMALL} />
+          ) : failed ? (
+            <GLYPH.FAILED />
+          ) : (
+            <FileTypeIcon name={pdfIconName(name)} />
+          )}
+        </AttachmentMedia>
+        <AttachmentContent>
+          <AttachmentTitle>
+            <ReplayPrivate>{name}</ReplayPrivate>
+          </AttachmentTitle>
+          <AttachmentDescription>
+            {uploading ? UPLOADING_WORDS : failed ? failure : sizeLabel(base64)}
+          </AttachmentDescription>
+        </AttachmentContent>
+        {onOpen === undefined || state !== ATTACHMENT_STATE.DONE ? null : (
+          <AttachmentTrigger aria-label={`Open ${name}`} onClick={onOpen} />
+        )}
+        {onRetry === undefined && onRemove === undefined ? null : (
+          <AttachmentActions>
+            {onRetry === undefined ? null : (
+              <AttachmentAction aria-label={`${VERB.TRY_AGAIN}: ${name}`} onClick={onRetry}>
+                <GLYPH.RETRY />
+              </AttachmentAction>
+            )}
+            {onRemove === undefined ? null : (
+              <AttachmentAction aria-label={`Remove ${name}`} onClick={onRemove}>
+                <GLYPH.CLOSE />
+              </AttachmentAction>
+            )}
+          </AttachmentActions>
+        )}
+      </Attachment>
     </span>
   );
 }

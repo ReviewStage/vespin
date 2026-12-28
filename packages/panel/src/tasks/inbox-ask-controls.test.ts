@@ -14,6 +14,7 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
+import { TRACE_TRIGGER } from "@repo/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -102,7 +103,7 @@ test("an answer in the member's own words folds the unpicked ask behind a line t
     ),
   );
 
-  const fold = page.querySelector("summary");
+  const fold = page.querySelector<HTMLElement>(TRACE_TRIGGER);
   assert.equal(fold?.textContent, "2 options, none picked");
   assert.equal(page.textContent?.includes("Merge now"), false);
 
@@ -138,8 +139,9 @@ test("FoldedAsk folds a resolved-without-answer ask behind one quiet line that o
     ),
   );
 
-  const fold = page.querySelector("summary");
+  const fold = page.querySelector<HTMLElement>(TRACE_TRIGGER);
   expect(fold?.textContent).toBe("2 options, none picked");
+  expect(fold?.tabIndex).toBe(0);
   expect(page.textContent?.includes("Approve")).toBe(false);
 
   await act(async () => fold?.click());
@@ -343,7 +345,7 @@ test("an answered to-do folds its steps behind a ticked tally above the member's
     ),
   );
 
-  const fold = page.querySelector("summary");
+  const fold = page.querySelector<HTMLElement>(TRACE_TRIGGER);
   expect(fold?.textContent).toBe("2/3 done");
   expect(page.textContent).toMatch(/2\/3 done.*Which account did I install it with\?/);
   expect(page.textContent).not.toContain("Ticked");

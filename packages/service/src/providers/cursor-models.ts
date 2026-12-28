@@ -36,8 +36,6 @@ const CURSOR_MODELS_REFRESH_GRACE = Duration.minutes(1);
 
 const CURSOR_KEY_REFUSED_STATUSES: readonly number[] = [401, 403];
 
-export const CURSOR_PLAN_REQUIRED = "plan_required";
-
 const CURSOR_MODELS_KEPT = 1_000;
 
 const CURSOR_MODELS_TIMEOUT = Duration.seconds(5);

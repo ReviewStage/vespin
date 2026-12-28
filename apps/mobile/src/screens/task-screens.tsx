@@ -3685,6 +3685,12 @@ function timedStatusDoors(
   };
 }
 
+function TaskReadOnOpen({ task }: { readonly task: TaskSummary }) {
+  useTaskReadOnOpen(task);
+
+  return null;
+}
+
 function useTaskDetail(
   selected: string | undefined,
   doors: TaskDetailDoors,
@@ -3702,12 +3708,12 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
     overview !== undefined ? (
       <InlineFoot chrome={chrome}>
+        <TaskReadOnOpen task={overview.task} />
         <OverviewPage
           key={overview.task.id}
           overview={overview}
@@ -3892,7 +3898,6 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
   const described = held?.document !== undefined;
 
   const taskOpenDrawn = useScreenOpenSpan(
@@ -3959,6 +3964,7 @@ export function TaskScreen() {
           </FocusedPlaceholderScope>
         </Screen>
       </InlineDock>
+      {handed || !stood || overview === undefined ? null : <TaskReadOnOpen task={overview.task} />}
       <StatusQuestionAsk question={question} />
       <StatusQuestionAsk question={deletion.question} />
     </>

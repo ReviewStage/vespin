@@ -8,7 +8,6 @@ import {
   managerThreadsPageViewSchema,
   threadClaimsReader,
 } from "@repo/features/manager-threads-live";
-import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads, AppManagerThreadsPage, ManagerThreadsGap } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
@@ -18,6 +17,12 @@ import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./li
 import type { SealedRead } from "./live-follow.js";
 import { olderRefused, pushLive, sealedOrGone } from "./live-push.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
+import {
+  type ThreadMarkPress,
+  type ThreadReminderPress,
+  threadMarked,
+  threadReminded,
+} from "./thread-marks.js";
 
 type ThreadsPart = keyof typeof MANAGER_THREADS_READ.parts;
 
@@ -33,27 +38,6 @@ export interface ManagerThreadsFollowDependencies {
   readonly now: () => number;
   readonly tell: (held: AppManagerThreads) => void;
   readonly held?: HeldKeptStore | undefined;
-}
-
-export interface ThreadMarkPress {
-  readonly agentId: string;
-  readonly thread: string;
-  readonly readMark: ReadMark;
-  readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
-}
-
-export interface ThreadDonePress {
-  readonly agentId: string;
-  readonly thread: string;
-  readonly done: boolean;
-  readonly kept?: number | null | undefined;
-}
-
-export interface ThreadReminderPress {
-  readonly agentId: string;
-  readonly thread: string;
-  readonly until: number | null;
-  readonly messageId?: string | undefined;
 }
 
 export type HeldManagerThreads = HeldSlice<string> &
@@ -360,32 +344,6 @@ function withThread(
   return held === undefined ? page : { ...page, threads: page.threads.with(at, change(held)) };
 }
 
-function readMoved(held: ThreadView): Omit<ThreadView, "mentionsUnread"> {
-  const { mentionsUnread: _mentionsUnread, ...moved } = held;
-
-  return moved;
-}
-
-function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): ThreadView {
-  const readThrough = Math.max(held.readThrough ?? now, now);
-
-  switch (press.readMark) {
-    case READ_MARK.READ:
-      return { ...readMoved(held), readThrough, markedUnread: false, unread: false };
-    case READ_MARK.SEEN:
-      return { ...readMoved(held), readThrough, unread: held.markedUnread };
-    case READ_MARK.UNREAD:
-      return press.unreadFrom === undefined
-        ? held
-        : {
-            ...readMoved(held),
-            readThrough: unreadThroughOf(press.unreadFrom.sentAt),
-            markedUnread: true,
-            unread: true,
-          };
-  }
-}
-
 export function threadMarkChange(press: ThreadMarkPress, now: number): ThreadsChange {
   return (page) =>
     withThread(page, press.agentId, press.thread, (held) => threadMarked(held, press, now));
@@ -394,25 +352,6 @@ export function threadMarkChange(press: ThreadMarkPress, now: number): ThreadsCh
 export function threadReminderChange(press: ThreadReminderPress): ThreadsChange {
   return (page) =>
     withThread(page, press.agentId, press.thread, (held) => threadReminded(held, press));
-}
-
-function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPress): ThreadView {
-  return until === null
-    ? { ...held, remindAt: null, remindThrough: null, remindMessageId: null }
-    : {
-        ...held,
-        remindAt: until,
-        remindThrough: held.lastActivityAt,
-        remindMessageId: messageId ?? null,
-      };
-}
-
-export function threadDoneChange(press: ThreadDonePress): ThreadsChange {
-  return (page) =>
-    withThread(page, press.agentId, press.thread, (held) => ({
-      ...held,
-      doneThrough: press.kept !== undefined ? press.kept : press.done ? held.lastActivityAt : null,
-    }));
 }
 
 export function heldManagerThreads(
@@ -489,6 +428,7 @@ export function heldManagerThreads(
           settledGone(userId, page, held, joined),
         ),
       tell: dependencies.tell,
+      pause: true,
       kept: keptThreads(dependencies.held),
     });
 

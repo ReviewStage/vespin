@@ -1,4 +1,4 @@
-import { CODE_CARD_CLASS, CODE_LINES_CLASS } from "@repo/ui/code-face";
+import { CODE_BLOCK_CLASS, CODE_BLOCK_CONTENT_CLASS } from "@repo/ui/code-face";
 import { type AnyExtension, Extension, type NodeViewRenderer } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
@@ -23,7 +23,7 @@ const CODE_BLOCK = "codeBlock";
 
 const CODE_COLORING = "codeColoring";
 
-const FRAME_CLASS = `description-code-block ${CODE_CARD_CLASS}`;
+const FRAME_CLASS = `description-code-block ${CODE_BLOCK_CLASS}`;
 const HEAD_CLASS = "description-code-head";
 
 const LANGUAGE_CLASS_PREFIX = "language-";
@@ -47,7 +47,7 @@ function frameOf(node: PmNode): Frame {
   head.className = HEAD_CLASS;
   head.contentEditable = "false";
   const pre = document.createElement("pre");
-  pre.className = CODE_LINES_CLASS;
+  pre.className = CODE_BLOCK_CONTENT_CLASS;
   const code = document.createElement("code");
   code.className = languageClass(node);
   pre.append(code);

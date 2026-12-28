@@ -15,6 +15,7 @@ import {
   type ToolbarPickUp,
   Tooltip,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HOME_WORDS } from "../history-titles.js";
 import type { AwayStep } from "../places/window-steps.js";
@@ -128,7 +129,7 @@ export function TaskHead({
   );
 }
 
-function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
+export function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
   return (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -136,7 +137,9 @@ function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
       tone={TEXT_TONE.MUTED}
       className="ui-toolbar-title"
     >
-      <OneLine>{path}</OneLine>
+      <OneLine>
+        <ReplayPrivate>{path}</ReplayPrivate>
+      </OneLine>
     </Text>
   );
 }

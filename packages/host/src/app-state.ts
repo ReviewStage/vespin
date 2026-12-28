@@ -1790,10 +1790,10 @@ export function sessionReplayBootstrap(
   state: Pick<AppState, "run" | "sessionReplay">,
   usageData: boolean | undefined,
 ): SessionReplayBootstrap {
-  const flags = state.run.packaged && state.sessionReplay.permitted && !state.sessionReplay.halted;
+  const flags = state.sessionReplay.permitted && !state.sessionReplay.halted;
 
   return {
-    permitted: flags && usageData === true,
+    permitted: state.run.packaged && flags && usageData === true,
     flags,
     appVersion: state.run.appVersion,
     packaged: state.run.packaged,

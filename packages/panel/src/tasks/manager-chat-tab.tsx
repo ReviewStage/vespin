@@ -92,7 +92,7 @@ import {
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type ReactNode,
@@ -111,7 +111,6 @@ import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
@@ -126,6 +125,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
   heldCallPart,
+  showWaitingCall,
   useAgentApprovals,
   useApprovingSend,
   useTurnAsks,
@@ -162,6 +162,7 @@ import {
 import { useChatEditHistory } from "./chat-edit-history.js";
 import { useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { useSoughtThread } from "./chat-reads.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
@@ -224,6 +225,8 @@ import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./messag
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
+import { PhoneDock } from "./phone-dock.js";
+import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -1153,8 +1156,6 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
 
-const NOTHING = (): void => {};
-
 const NO_LINES: readonly ManagerChatLine[] = [];
 
 const NO_INBOX_MESSAGES: readonly InboxMessage[] = [];
@@ -1714,7 +1715,7 @@ function ManagerChatTabBody({
   const phone = usePhoneRoom();
 
   const headed = useRef(new Set<string>());
-  const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
+  const readerThreads = useReaderThreadsPage(control.me)?.threads;
 
   const written =
     (chat?.gaps ?? NO_GAPS).length > 0 ||
@@ -1767,7 +1768,7 @@ function ManagerChatTabBody({
     chatMessageLanding(view, sought, (id) => threadRootOf(readerThreads, agent.id, id)).kind ===
       CHAT_LANDING.UNREAD;
 
-  const soughtRead = useHeld(managerChatThreadQuery(agent.id, unplaced ? sought : undefined));
+  const soughtRead = useSoughtThread(agent.id, unplaced ? sought : undefined);
   const soughtRoot = unplaced ? rootOfThreadRead(heldValue(soughtRead)) : undefined;
 
   const rootOf = useCallback(
@@ -1777,12 +1778,11 @@ function ManagerChatTabBody({
     [readerThreads, agent.id, sought, soughtRoot],
   );
 
-  const soughtOut = unplaced && soughtRead.standing === HELD_STANDING.NEVER;
-
   const soughtGone = unplaced && heldValue(soughtRead) !== undefined && soughtRoot === undefined;
 
-  const seeksInChat =
-    !unplaced || soughtRoot === sought || soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+  const soughtUnknown = unplaced && soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+
+  const seeksInChat = !unplaced || soughtRoot === sought || soughtUnknown;
 
   const askedLanding =
     asked?.thread === true ? chatMessageLanding(view, asked.messageId, rootOf) : undefined;
@@ -1808,7 +1808,7 @@ function ManagerChatTabBody({
     agentId: agent.id,
     shown,
     caughtUp: chat !== undefined,
-    whole: (before === undefined && !soughtOut) || soughtGone,
+    whole: soughtGone || (before === undefined && (!unplaced || soughtUnknown)),
     olderFailed,
     loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
@@ -2026,7 +2026,22 @@ function ManagerChatTabBody({
           <UndeliveredLines value={marks}>
             {log}
             <AgentTabFoot>
-              <ThreadsDock threads={threads} />
+              {phone ? (
+                <PhoneDock
+                  approvals={{
+                    waiting: approvals.waiting,
+                    onShow: () =>
+                      showWaitingCall({
+                        asks: approvals.asks,
+                        log: list.current,
+                        rows: rowsHandle.current,
+                      }),
+                  }}
+                  threads={threads}
+                />
+              ) : (
+                <ThreadsDock threads={threads} />
+              )}
               <CallPlaceProvider owner={macOwner} route={callRoute}>
                 <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
               </CallPlaceProvider>
@@ -2102,19 +2117,19 @@ function useThreadNewLine({
   replies,
   opened,
 }: ThreadNewLooking): ThreadNewLine {
-  const { data: held } = useQuery({
-    ...managerThreadsQuery(readerId),
-    select: (page) => {
-      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const page = useReaderThreadsPage(readerId);
 
-      return thread === undefined
-        ? NOT_IN_THREADS
-        : {
-            mark: { unread: thread.unread, readThrough: thread.readThrough },
-            replies: [...thread.askedEarlier, ...thread.replies],
-          };
-    },
-  });
+  const held = useMemo(() => {
+    if (page === undefined) return undefined;
+    const thread = threadIn(page, agentId, root);
+
+    return thread === undefined
+      ? NOT_IN_THREADS
+      : {
+          mark: { unread: thread.unread, readThrough: thread.readThrough },
+          replies: [...thread.askedEarlier, ...thread.replies],
+        };
+  }, [page, agentId, root]);
 
   const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 
@@ -2331,7 +2346,6 @@ function ManagerThreadTabBody({
 
       return key !== undefined && (rowsHandle.current?.bringIn(key, then) ?? false);
     },
-    gone: NOTHING,
   });
 
   const reader = useReaderAuthor(control.me);

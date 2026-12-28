@@ -1,8 +1,14 @@
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { AGENT_PART } from "./agent-parts.js";
+import { KEPT_IMAGE_PROVIDER_KEY } from "./conversation-picture-wire.js";
 import { LINK_ORIGIN } from "./link-home.js";
-import { commentedMediaName, commentLineOf, mediaCommentReplyOf } from "./transcript-lines.js";
+import {
+  commentedMediaName,
+  commentLineOf,
+  linePicturesOf,
+  mediaCommentReplyOf,
+} from "./transcript-lines.js";
 
 describe("mediaCommentReplyOf", () => {
   const mediaId = "11111111-1111-4111-8111-111111111111";
@@ -120,5 +126,30 @@ describe("commentedMediaName", () => {
     { quote: "", name: undefined },
   ])("reads $quote as $name", ({ quote, name }) => {
     expect(commentedMediaName({ quote })).toBe(name);
+  });
+});
+
+describe("linePicturesOf", () => {
+  it.each([
+    { standing: "still inline", url: "data:image/png;base64,iVBORw0KGgo=" },
+    { standing: "kept", url: "" },
+  ])("names a picture $standing by the id it is kept under", ({ url }) => {
+    const id = "11111111-1111-4111-8111-111111111111";
+
+    const pictures = linePicturesOf({
+      id: "msg-1",
+      role: MESSAGE_ROLE.USER,
+      parts: [
+        {
+          type: "file",
+          mediaType: "image/png",
+          filename: "header.png",
+          url,
+          providerMetadata: { [KEPT_IMAGE_PROVIDER_KEY]: { attachmentId: id } },
+        },
+      ],
+    });
+
+    expect(pictures).toEqual([{ id, name: "header.png", mediaType: "image/png" }]);
   });
 });

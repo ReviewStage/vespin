@@ -61,16 +61,17 @@ export function useManagerStep(
   pages: ManagerPagesHeld,
   agentId: string | undefined,
   mailThread: string | undefined,
+  narrow: boolean,
 ): ManagerStep | undefined {
   const held = agentId === undefined ? UNHELD : pages.of(agentId);
-  const developer = useAppStateSlice(selectDeveloperMode) === true;
+  const developer = useAppStateSlice(selectDeveloperMode) === true && !narrow;
   const view = shownManagerView(managerViewOf(useSelector(held.view), mailThread), developer);
   const thread = useSelector(held.besideThread);
 
   return useMemo(() => {
     if (agentId === undefined) return undefined;
-    const open = showsThreadBeside(view) ? thread : undefined;
+    const open = !narrow && showsThreadBeside(view) ? thread : undefined;
 
     return { view, threads: open === undefined ? undefined : { agentId, itemId: open } };
-  }, [agentId, view, thread]);
+  }, [agentId, view, thread, narrow]);
 }

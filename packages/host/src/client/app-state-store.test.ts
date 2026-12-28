@@ -10,3 +10,23 @@ it("a device that does not share usage data never records, nor one whose setting
   assert.equal(sessionReplayBootstrap(app.snapshot(), false).permitted, false);
   assert.equal(sessionReplayBootstrap(app.snapshot(), undefined).permitted, false);
 });
+
+it("an unpackaged build reads flags and never records, and reads none offline or once halted", () => {
+  const app = testAppState();
+  const run = { ...app.snapshot().run, packaged: false };
+  const online = { permitted: true, accountId: "person", halted: false };
+
+  const word = (sessionReplay: typeof online, packaged = false) => {
+    const { flags, permitted } = sessionReplayBootstrap(
+      { run: { ...run, packaged }, sessionReplay },
+      true,
+    );
+
+    return { flags, permitted };
+  };
+
+  assert.deepEqual(word(online), { flags: true, permitted: false });
+  assert.deepEqual(word(online, true), { flags: true, permitted: true });
+  assert.deepEqual(word({ ...online, permitted: false }), { flags: false, permitted: false });
+  assert.deepEqual(word({ ...online, halted: true }), { flags: false, permitted: false });
+});

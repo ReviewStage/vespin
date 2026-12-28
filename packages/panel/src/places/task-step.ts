@@ -2,7 +2,7 @@ import { type LinkDestination, taskLinkStep } from "@repo/features/link-grammar"
 import type { ManagerView } from "@repo/features/manager-overview-model";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { type StripTab, sameTab } from "@repo/ui/tab-strip-model";
-import { isOverviewTab } from "../tasks/task-tab-model.js";
+import { isOverviewTab, type PushedPullRequestView } from "../tasks/task-tab-model.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 
@@ -11,6 +11,7 @@ export type SideStep = SidePanelTab | null | undefined;
 export interface PanelStep {
   readonly open: boolean;
   readonly tab: SidePanelTab | undefined;
+  readonly pushed?: PushedPullRequestView | undefined;
 }
 
 export interface ThreadsStep {
@@ -62,8 +63,10 @@ export function openPanelTab(panel: PanelStep | undefined): SidePanelTab | undef
   return panel?.open === true ? panel.tab : undefined;
 }
 
-function subStepOf(shown: StepShown): boolean | undefined {
-  return shown.panel?.open;
+function subStepOf(shown: StepShown): boolean | PushedPullRequestView | undefined {
+  const { panel } = shown;
+
+  return panel?.open === true ? (panel.pushed ?? true) : panel?.open;
 }
 
 function sameOrUnknownTab(one: StripTab | undefined, other: StripTab | undefined): boolean {
@@ -141,7 +144,7 @@ function opensWithin(standing: StepShown, next: StepShown): boolean {
   return next.threads?.itemId !== undefined && !sameThreadsOrNone(standing.threads, next.threads);
 }
 
-export function sameSubStep(one: StepShown, other: StepShown): boolean {
+function sameSubStep(one: StepShown, other: StepShown): boolean {
   const mine = subStepOf(one);
   const theirs = subStepOf(other);
 

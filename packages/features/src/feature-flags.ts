@@ -4,6 +4,7 @@ export const FEATURE_FLAG = {
   SUGGESTED_REPLIES: "suggested-replies",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
+  MESSAGE_FORWARDING: "message-forwarding",
 } as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAG)[keyof typeof FEATURE_FLAG];
