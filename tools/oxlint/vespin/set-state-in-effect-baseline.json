@@ -2,7 +2,7 @@
   "apps/mobile/src/agents/machine-asks.tsx": 1,
   "apps/mobile/src/agents/use-agent-actions.ts": 2,
   "apps/mobile/src/agents/use-agent-composer.ts": 3,
-  "apps/mobile/src/agents/use-agent.ts": 2,
+  "apps/mobile/src/agents/use-agent.ts": 1,
   "apps/mobile/src/app-ready.ts": 2,
   "apps/mobile/src/app/(app)/settings/mcp.tsx": 1,
   "apps/mobile/src/host/host-provider.tsx": 2,
