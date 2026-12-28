@@ -33,8 +33,7 @@ env:
       - swipe:
           from:
             id: "media-strip"
-            containsDescendants:
-              - text: "Type an address.*"
+            below: "Each step of the flow, in order:"
           direction: LEFT
       - waitForAnimationToEnd
 - repeat:
@@ -43,8 +42,7 @@ env:
       - swipe:
           from:
             id: "media-strip"
-            containsDescendants:
-              - text: "Accept it.*"
+            below: "Each step of the flow, in order:"
           direction: LEFT
       - waitForAnimationToEnd
 - assertVisible: "Accept it, Step 6 of the invite flow"
