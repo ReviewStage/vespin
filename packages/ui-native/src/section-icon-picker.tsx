@@ -1,3 +1,4 @@
+import { type EmojiToneMemory, emojiToneOf } from "@repo/features/emoji-model";
 import {
   TASK_SECTION_ICON_KIND,
   type TaskSectionIcon,
@@ -12,6 +13,7 @@ import { sectionGlyph } from "./glyph.js";
 import { readGlyphs } from "./glyph-choices.js";
 import { ICON_PICKER_LOOK, type IconPickerChoice, IconPickerSheet } from "./icon-picker.js";
 import {
+  emojiIcon,
   ICON_COLORS,
   ICON_PICKER_WORDS,
   ICON_TAB,
@@ -49,7 +51,13 @@ function iconLook(icon: TaskSectionIcon, inks: Inks): IconPickerChoice["look"] {
 }
 
 function iconChoice(cell: IconCell, inks: Inks): IconPickerChoice {
-  return { key: cell.key, label: cell.label, look: iconLook(cell.icon, inks), picked: cell.picked };
+  return {
+    key: cell.key,
+    label: cell.label,
+    look: iconLook(cell.icon, inks),
+    picked: cell.picked,
+    variants: cell.variants,
+  };
 }
 
 function colorRow(inks: Inks) {
@@ -63,12 +71,14 @@ function colorRow(inks: Inks) {
 export function SectionIconSheet({
   icon,
   recent,
+  toneMemory,
   presented,
   onDismiss,
   onPick,
 }: {
   readonly icon: TaskSectionIcon | undefined;
   readonly recent: readonly TaskSectionIcon[];
+  readonly toneMemory: EmojiToneMemory;
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (icon: TaskSectionIcon | null) => void;
@@ -93,11 +103,22 @@ export function SectionIconSheet({
 
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === ICON_TAB.EMOJI));
+  const tones = useMemo(() => emojiToneOf(toneMemory.kept), [toneMemory.kept]);
   const inks = useMemo(() => ({ text, dark }), [text, dark]);
 
   const groups = useMemo(
-    () => iconGroups({ tab, query, recent, standing: opened, color, glyphs: readGlyphs(), emoji }),
-    [tab, query, recent, opened, color, emoji],
+    () =>
+      iconGroups({
+        tab,
+        query,
+        recent,
+        standing: opened,
+        color,
+        glyphs: readGlyphs(),
+        emoji,
+        tones,
+      }),
+    [tab, query, recent, opened, color, emoji, tones],
   );
 
   const choices = useMemo(
@@ -159,12 +180,16 @@ export function SectionIconSheet({
       }
       empty={waiting && groups.length === 0 ? WORDS.LOADING : WORDS.NONE}
       groups={choices}
-      onPick={(group, key) => {
-        const picked = groups
-          .find((each) => each.key === group)
-          ?.cells.find((each) => each.key === key)?.icon;
+      onPick={(group, key, variant) => {
+        const picked =
+          variant === undefined
+            ? groups.find((each) => each.key === group)?.cells.find((each) => each.key === key)
+                ?.icon
+            : emojiIcon(variant.emoji);
 
         if (picked === undefined) return;
+
+        if (variant !== undefined) toneMemory.keep({ emoji: key, tone: variant.tone });
 
         if (!sameIcon(opened, picked)) onPick(picked);
         dismiss();
