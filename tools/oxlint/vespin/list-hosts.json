@@ -1,0 +1,19 @@
+{
+  "kept": {
+    "apps/mobile/src/agents/use-chat-ask-drawing.tsx": {
+      "chatAsk": "An open ask the reader can answer: its card is SwiftUI, and drawing it in one host stayed under 7 ms. Every other chat ask draws without a host."
+    },
+    "packages/ui-native/src/transcript.tsx": {
+      "AskInCallPlace": "The same open ask, drawn in place of the call that posted it.",
+      "ListEmptyComponent": "The empty state, which stands alone while the list holds no rows, so no scroll mounts it."
+    },
+    "packages/ui-native/src/transcript-warmup.tsx": {
+      "warmAsk": "The open ask warmed off screen before a transcript opens. It draws in the host the real one draws in, or it warms nothing."
+    }
+  },
+  "notListRows": {
+    "packages/ui-native/src/glass-bar.tsx": {
+      "DockedRow": "The row of controls docked over the keyboard: one a screen, in no list."
+    }
+  }
+}
