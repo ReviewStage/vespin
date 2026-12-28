@@ -30,6 +30,8 @@ const READ_MESSAGE_CHARS = 2_000;
 
 const NAMES_AT_ONCE = 4;
 
+const REACTORS_NAMED = 20;
+
 const CUT_MARK = "…";
 
 const SLACK_RATE_LIMITED = "ratelimited";
@@ -182,12 +184,19 @@ const memberNames = Effect.fn("web/slackMemberNames")(function* (
   reach: SlackReach,
   messages: readonly SlackThreadMessage[],
 ) {
-  const users = new Set(
-    messages.flatMap(({ user, reactions = [] }) => [
-      ...(user === undefined ? [] : [user]),
-      ...reactions.flatMap((reaction) => reaction.users),
-    ]),
+  const authors = new Set(messages.flatMap(({ user }) => (user === undefined ? [] : [user])));
+
+  const reactors = new Set(
+    messages
+      .toReversed()
+      .flatMap(({ reactions = [] }) => reactions.flatMap((reaction) => reaction.users))
+      .filter((user) => user !== reach.botUserId && !authors.has(user)),
   );
+
+  const users = [
+    ...[...authors].filter((user) => user !== reach.botUserId),
+    ...[...reactors].slice(0, REACTORS_NAMED),
+  ];
 
   const named = yield* Effect.forEach(
     users,
