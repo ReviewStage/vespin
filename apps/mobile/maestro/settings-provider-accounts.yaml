@@ -121,6 +121,9 @@ tags: [settings, account]
 - eraseText: 60
 - assertVisible: "Paste the key"
 - takeScreenshot: settings-provider-accounts-endpoint-cleared
+- inputText: "https://claude.example.com/v2"
+- assertVisible: "https://claude.example.com/v2"
+- assertVisible: "Auth token"
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - scrollUntilVisible:

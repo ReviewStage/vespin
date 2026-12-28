@@ -174,6 +174,7 @@ export function AgentKeyPaste({
       title={addsEndpoint ? CREDENTIAL_WORDS.ENDPOINT_BASE_URL : CREDENTIAL_WORDS.BASE_URL_OPTIONAL}
       footer={baseUrlCheck.refusal}
       footerTone={footerToneOf(baseUrlCheck.refusal)}
+      footerComesAndGoes
     >
       <WordsField
         look={WORDS_LOOK.LINE}
@@ -239,6 +240,7 @@ export function AgentKeyPaste({
             }
             footer={save.refusal ?? note}
             footerTone={footerToneOf(save.refusal)}
+            footerComesAndGoes
           >
             <WordsField
               look={WORDS_LOOK.SECRET}
