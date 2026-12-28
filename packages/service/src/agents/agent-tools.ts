@@ -74,11 +74,11 @@ import {
   type AgentPullRequestAnswer,
   type AgentRunsOnRequest,
   type AgentStartFrom,
-  type AgentStatus,
   agentRunsOnRequestSchema,
   CONTEXT_WINDOW,
   contextWindowSchema,
   disabledServersSchema,
+  type ListedAgentStatus,
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
@@ -213,6 +213,7 @@ import {
 import { startedByNote } from "./coder-host/starter-note.js";
 import {
   agentFailureOf,
+  listedStatusOf,
   startedBlank,
   statusClockEdge,
   statusOfStanding,
@@ -255,6 +256,7 @@ import {
   type AgentTaskReading,
   agentTaskOf,
   listedFilter,
+  PAUSED_STATUS_WORDS,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
   workspaceAgentsOf,
@@ -937,6 +939,7 @@ export const LIST_AGENTS_TOOL = {
     "archived or private (seen only by its private Manager's members). The agent that started you " +
     "and those you started come first, then those on your task, then the rest, newest first, " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
+    `${PAUSED_STATUS_WORDS}. ` +
     "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +
     "or tell the developer. One still running long after its last activity may have lost its session; " +
     "a message refused as ended for good settles it as failed.",
@@ -1439,7 +1442,7 @@ interface AgentReading {
   readonly model: string;
   readonly modelName: string;
   readonly effort: string;
-  readonly status: AgentStatus;
+  readonly status: ListedAgentStatus;
   readonly failureReason?: AgentFailure;
   readonly waiting?: string;
   readonly repository: string | null;
@@ -1465,6 +1468,7 @@ export const standingsOf = (agents: readonly Agent[]) =>
 
       return {
         status,
+        listedStatus: listedStatusOf(status, standing.turn),
         failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
         waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
       };
@@ -1491,7 +1495,7 @@ const readAgentReading = (
   agent: Agent,
   task: AgentTaskReading,
   standing: {
-    readonly status: AgentStatus;
+    readonly listedStatus: ListedAgentStatus;
     readonly failureReason: AgentFailure | undefined;
     readonly waiting: string | undefined;
   },
@@ -1518,7 +1522,7 @@ const readAgentReading = (
     model: agent.model,
     modelName: modelLabel(agent.model, offered),
     effort: agent.effort,
-    status: standing.status,
+    status: standing.listedStatus,
     ...(standing.failureReason === undefined
       ? undefined
       : { failureReason: standing.failureReason }),
@@ -2248,11 +2252,12 @@ export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
       turnId: standing.turn?.id ?? null,
       newestMessageId: newest?.id ?? null,
       edge,
+      atWork: agentAtWork(status),
       reading: readAgentReading(
         agent,
         task,
         {
-          status,
+          listedStatus: listedStatusOf(status, standing.turn),
           failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
           waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
         },

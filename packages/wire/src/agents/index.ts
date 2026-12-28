@@ -85,7 +85,13 @@ export {
   startBrief,
 } from "./agent-start.js";
 
-export { AGENT_STATUS, type AgentStatus, agentStatusSchema } from "./agent-status.js";
+export {
+  AGENT_STATUS,
+  type AgentStatus,
+  agentStatusSchema,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
+} from "./agent-status.js";
 
 export {
   AGENT_ARCHIVER,

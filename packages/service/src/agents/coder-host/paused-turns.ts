@@ -5,7 +5,7 @@ import type { HttpClient } from "effect/http";
 import { turnPauseCounted } from "../../events/server-events.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { routedSessions } from "./runtime-sessions.js";
-import { reportPauseToStarter, starterTold } from "./starter-report.js";
+import { reportPause, starterTold } from "./starter-report.js";
 
 export const pausedTurnListener: Layer.Layer<
   PausedTurnListener,
@@ -21,8 +21,8 @@ export const pausedTurnListener: Layer.Layer<
         Effect.andThen(
           turnPauseCounted(turn),
           starterTold(
-            "a started agent's pause at its usage limit",
-            reportPauseToStarter(routedSessions, turn).pipe(Effect.provideContext(reach)),
+            "an agent's pause at its usage limit",
+            reportPause(routedSessions, turn).pipe(Effect.provideContext(reach)),
           ),
         ),
     };
