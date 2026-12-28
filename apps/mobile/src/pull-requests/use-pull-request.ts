@@ -29,7 +29,7 @@ import type {
 import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";

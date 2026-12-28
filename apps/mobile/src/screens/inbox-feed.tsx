@@ -136,7 +136,8 @@ import {
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import {
