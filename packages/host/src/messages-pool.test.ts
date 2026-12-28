@@ -819,6 +819,70 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an ask answered in a thread keeps its item when the Manager threads read lays the thread's rows over it",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), {
+        kind: THREAD_KEY.CHAT,
+        agentId: AGENT,
+        root: "chat-m-20",
+      });
+
+      const root = messageRow("m-20", 20);
+      const row = messageRow("m-21", 21, { itemId: "item-1", threadRoot: "chat-m-20" });
+      const { item = null } = askOf("m-21", 21, INBOX_STATUS.ANSWERED, "item-1", "chat-m-21");
+
+      yield* follow.answered({ rows: [root, row], asks: [{ ...row, item }], next: "21" });
+      yield* follow.sealed;
+
+      yield* follow.messages.lay({
+        messages: [
+          root,
+          row,
+          messageRow("answer-1", 22, { itemId: "item-1", threadRoot: "chat-m-20" }),
+        ],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      assert.deepEqual(yield* standingsOf(follow), [
+        ["answer-1", null, []],
+        ["m-21", INBOX_STATUS.ANSWERED, []],
+      ]);
+      yield* follow.close;
+    }),
+);
+
+it.effect("an earlier page gives an ask the device keeps without its item that item", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+    const row = messageRow("m-19", 19, { itemId: "item-1" });
+    const { item = null } = askOf("m-19", 19, INBOX_STATUS.ANSWERED, "item-1", "chat-m-19");
+
+    yield* follow.messages.lay({
+      messages: [row],
+      files: [],
+      goneMessages: [],
+      goneFiles: [],
+      at: undefined,
+    });
+    yield* follow.answered({
+      rows: Array.from({ length: 51 }, (_, at) => messageRow(`m-${at + 20}`, at + 20)),
+      next: "70",
+    });
+    yield* follow.sealed;
+
+    const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+    yield* follow.paged({ rows: [row], asks: [{ ...row, item }], next: "70" });
+    yield* Fiber.join(paging);
+    assert.deepEqual(yield* standingsOf(follow), [["m-19", INBOX_STATUS.ANSWERED, []]]);
+    yield* follow.close;
+  }),
+);
+
 it.effect("an earlier page never lays an older copy of an ask over a newer one", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
