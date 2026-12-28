@@ -200,3 +200,23 @@ test("a connected app's page adds an account from the header and disconnects fro
   );
   act(() => root.unmount());
 });
+
+test("an app's logo is drawn whether its name is in the page or a phone's bar", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+
+  for (const titled of [false, true]) {
+    const props = {
+      title: "Notion",
+      mark: createElement("i", { id: "logo" }),
+      description: "Agents can read pages.",
+      titled,
+      children: null,
+    };
+
+    act(() => root.render(createElement(SettingsPageColumn, props)));
+    expect(container.querySelector("#logo")).not.toBeNull();
+  }
+
+  act(() => root.unmount());
+});

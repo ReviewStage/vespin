@@ -85,7 +85,8 @@ export function SettingsPageColumn({
         {titled ? (
           <>
             {said(description) ? (
-              <div className="ui-settings-page-head mb-ui-24">
+              <div className="ui-settings-page-head mb-ui-24 flex items-center gap-ui-12">
+                {said(mark) ? <div className="flex flex-none">{mark}</div> : null}
                 <Text tone={TEXT_TONE.MUTED}>{description}</Text>
               </div>
             ) : null}
