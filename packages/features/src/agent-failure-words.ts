@@ -57,7 +57,7 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.MODES_UNSUPPORTED]:
     "this agent's machine runs an older version that can't ask for approval; update it, or switch this agent to Full access",
   [AGENT_FAILURE.MODE_REFUSED]: "this agent's machine refused its permission mode",
-  [AGENT_FAILURE.HARNESS_MISSING]: "the machine can't run this model",
+  [AGENT_FAILURE.HARNESS_MISSING]: "update the CLI on that machine, or switch models",
   [AGENT_FAILURE.DISK_FULL]: "the agent's machine ran out of disk space",
   [AGENT_FAILURE.OTHER]: undefined,
 } as const satisfies Record<AgentFailure, string | undefined>;
