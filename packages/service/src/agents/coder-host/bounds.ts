@@ -91,7 +91,7 @@ export const HANDOVER_REFUSAL = {
     [RUNTIME_REFUSAL.MODES_UNSUPPORTED]:
       "Not run: the agent's machine does not support permission modes.",
     [RUNTIME_REFUSAL.MODE_REFUSED]: "Not run: the agent's machine refused its permission mode.",
-    [RUNTIME_REFUSAL.HARNESS_MISSING]: "Not run: the agent's machine can't run its harness.",
+    [RUNTIME_REFUSAL.HARNESS_MISSING]: "Not run: the machine can't run this model.",
   },
 } as const satisfies {
   readonly PLAN: Record<PlanRefusal, string>;
