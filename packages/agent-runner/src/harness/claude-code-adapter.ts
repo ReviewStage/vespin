@@ -361,6 +361,9 @@ function queryOptions(
       ...(config.manager === true ? CLAUDE_CODE_SKILL_OVERRIDES.MANAGER : undefined),
     },
     ...(config.fast === true ? { fastMode: true } : undefined),
+    ...(config.autoCompactWindow === undefined
+      ? undefined
+      : { autoCompactWindow: config.autoCompactWindow }),
   };
 
   if (from.resume !== undefined) options.resume = from.resume;
