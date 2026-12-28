@@ -33,7 +33,7 @@
   ],
   "rules": {
     "unicorn/no-useless-spread": "off",
-    "no-useless-escape": ["warn", { "allowRegexCharacters": ["["] }],
+    "no-useless-escape": ["error", { "allowRegexCharacters": ["["] }],
     "no-restricted-imports": [
       "error",
       {
