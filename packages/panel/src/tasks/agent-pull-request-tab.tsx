@@ -406,6 +406,16 @@ function partRead<Answer>({ held, retry, retrying }: LiveReadHeld<Answer>) {
   return { answer, out: retrying || held.standing === HELD_STANDING.NEVER, ask: retry };
 }
 
+function useLastAnswered<Answer>(read: PartRead<Answer>): PartRead<Answer> {
+  const [last, setLast] = useState(read.answer);
+
+  if (read.answer === undefined) return { ...read, answer: last };
+
+  if (read.answer !== last) setLast(read.answer);
+
+  return read;
+}
+
 function partOf<A>(read: PartRead<A>): Part<A> {
   const { answer, out } = read;
 
@@ -2712,13 +2722,19 @@ function PullRequestTabBody({
 
   const asked = shown ? pullRequest : undefined;
 
-  const pullRequestRead = partRead(useLiveRead(repositoryPullRequestQuery(asked)));
+  const pullRequestRead = useLastAnswered(partRead(useLiveRead(repositoryPullRequestQuery(asked))));
 
-  const conversationRead = partRead(useLiveRead(repositoryPullRequestConversationQuery(asked)));
+  const conversationRead = useLastAnswered(
+    partRead(useLiveRead(repositoryPullRequestConversationQuery(asked))),
+  );
 
-  const checksRead = partRead(useLiveRead(repositoryPullRequestChecksQuery(asked)));
+  const checksRead = useLastAnswered(
+    partRead(useLiveRead(repositoryPullRequestChecksQuery(asked))),
+  );
 
-  const publishedRead = partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked)));
+  const publishedRead = useLastAnswered(
+    partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked))),
+  );
 
   const ask = {
     pullRequest: pullRequestRead.ask,

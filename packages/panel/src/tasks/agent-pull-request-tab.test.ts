@@ -200,31 +200,36 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(
-          ShellRoomContext,
-          { value: room },
-          createElement(PullRequestTab, {
-            pullRequest: {
-              workspaceId: WORKSPACE_ID,
+
+  const show = async (shown: boolean) => {
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(
+            ShellRoomContext,
+            { value: room },
+            createElement(PullRequestTab, {
+              pullRequest: {
+                workspaceId: WORKSPACE_ID,
+                repository: TASK_REPOSITORY,
+                number: PULL_REQUEST_NUMBER,
+              },
+              taskId: "task-1",
+              control: agentsControl(),
+              shown,
               repository: TASK_REPOSITORY,
-              number: PULL_REQUEST_NUMBER,
-            },
-            taskId: "task-1",
-            control: agentsControl(),
-            shown: true,
-            repository: TASK_REPOSITORY,
-            tree: { open: false, onToggle: () => undefined },
-            view: PULL_REQUEST_VIEW.CONVERSATION,
-            onView,
-          }),
+              tree: { open: false, onToggle: () => undefined },
+              view: PULL_REQUEST_VIEW.CONVERSATION,
+              onView,
+            }),
+          ),
         ),
       ),
-    ),
-  );
-  await settleQueries();
+    );
+    await settleQueries();
+  };
+
+  await show(true);
 
   const page = host.querySelector('[aria-label="Pull request conversation"]');
 
@@ -234,7 +239,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
     ) ?? []),
   ];
 
-  return { host, page, rows, onView };
+  return { host, page, rows, onView, show };
 }
 
 test("a phone's pull request is one page whose rows push Checks, Chapters, and Files", async () => {
@@ -274,6 +279,17 @@ test("a wide room keeps the pull request's four tabs under its header", async ()
   expect(host.querySelectorAll('[role="tab"]')).toHaveLength(4);
   expect(page?.querySelector("header")).toBeNull();
   expect(rows).toHaveLength(0);
+});
+
+test("a pull request out of view keeps what it last drew", async () => {
+  const { host, show } = await drawnIn(SHELL_ROOM.WIDE);
+  const drawn = host.querySelector(".merge-control");
+  const words = host.textContent;
+
+  expect(drawn).not.toBeNull();
+  await show(false);
+  expect(host.querySelector(".merge-control")).toBe(drawn);
+  expect(host.textContent).toBe(words);
 });
 
 test("a phone's changed files are a searchable list that opens one file with its neighbors", async () => {
