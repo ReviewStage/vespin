@@ -39,6 +39,7 @@ import {
   TextButton,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
@@ -49,6 +50,7 @@ import {
   useIntegrationStatuses,
 } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
+import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -56,6 +58,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { SlackLinkRow } from "./workspace-integrations.js";
 import { useConnectedSlacks, YourSlackSection } from "./your-slack-section.js";
 
 export interface IntegrationsFilter {
@@ -137,13 +140,18 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
 
 function IntegrationRows({
   filter,
+  workspace,
   onOpen,
+  onOpenWorkspaceSlack,
 }: {
   filter: IntegrationsFilter;
+  workspace: Workspace | undefined;
   onOpen: (provider: SettingsSubPage) => void;
+  onOpenWorkspaceSlack: () => void;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const connectedSlacks = useConnectedSlacks();
+  const { data: integrations } = useQuery(workspaceIntegrationsQuery(workspace?.id));
 
   const { reads, retry } = useIntegrationToolReads(
     namedServers({
@@ -181,8 +189,13 @@ function IntegrationRows({
   const tokens = searchTokens(query);
   const found = foundProviderGroups(rows, query);
 
-  const yourSlackShown =
-    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+  const slackFound = integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+  const yourSlackShown = connectedSlacks.length > 0 && slackFound;
+
+  const workspaceSlack =
+    slackFound && integrations?.slack.configured ? integrations.slack : undefined;
+
+  const slackShown = yourSlackShown || workspaceSlack !== undefined;
 
   return (
     <Stack gap={GAP.PAGE}>
@@ -196,11 +209,19 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 && !yourSlackShown ? (
+      {rows.length === 0 && !slackShown ? (
         <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
       ) : null}
-      {rows.length > 0 && found.length === 0 && !yourSlackShown ? (
-        <NoMatchNote query={query} />
+      {rows.length > 0 && found.length === 0 && !slackShown ? <NoMatchNote query={query} /> : null}
+      {workspace !== undefined && workspaceSlack !== undefined ? (
+        <SettingsSection {...settingsSectionHead(SECTION.WORKSPACE_SLACK)}>
+          <SlackLinkRow
+            key={workspace.id}
+            workspace={workspace}
+            slack={workspaceSlack}
+            onOpen={onOpenWorkspaceSlack}
+          />
+        </SettingsSection>
       ) : null}
       {yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null}
       {found.map((group) => (
@@ -296,10 +317,12 @@ function SearchedRows({
   filter,
   workspace,
   onOpen,
+  onOpenWorkspaceSlack,
 }: {
   filter: IntegrationsFilter | undefined;
   workspace: Workspace | undefined;
   onOpen: (provider: SettingsSubPage) => void;
+  onOpenWorkspaceSlack: () => void;
 }): React.JSX.Element {
   const [query, setQuery] = useState("");
   const shown = filter ?? { query, onQueryChange: setQuery };
@@ -307,7 +330,12 @@ function SearchedRows({
   return (
     <>
       <FilterField filter={shown} />
-      <IntegrationRows filter={shown} onOpen={onOpen} />
+      <IntegrationRows
+        filter={shown}
+        workspace={workspace}
+        onOpen={onOpen}
+        onOpenWorkspaceSlack={onOpenWorkspaceSlack}
+      />
       <ConnectionRequestLine workspace={workspace} />
       <CustomMcpServersSection key={workspace?.id} workspaceId={workspace?.id} />
     </>
@@ -322,12 +350,14 @@ export function IntegrationsSection({
   workspace,
   sub,
   onSubChange = OPENS_NOTHING,
+  onOpenWorkspaceSlack = OPENS_NOTHING,
 }: {
   signedIn: boolean;
   filter?: IntegrationsFilter | undefined;
   workspace?: Workspace | undefined;
   sub?: SettingsSubPage | undefined;
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
+  onOpenWorkspaceSlack?: (() => void) | undefined;
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;
 
@@ -337,7 +367,12 @@ export function IntegrationsSection({
         {sub !== undefined && !isRepositorySubPage(sub) ? (
           <IntegrationProviderPage provider={sub} />
         ) : (
-          <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />
+          <SearchedRows
+            filter={filter}
+            workspace={workspace}
+            onOpen={onSubChange}
+            onOpenWorkspaceSlack={onOpenWorkspaceSlack}
+          />
         )}
       </IntegrationStatusesProvider>
     </ShownWorkspaceProvider>

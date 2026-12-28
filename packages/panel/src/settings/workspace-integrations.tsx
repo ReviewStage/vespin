@@ -283,7 +283,7 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 }
 
-function SlackLinkRow({
+export function SlackLinkRow({
   workspace,
   slack,
   onOpen,

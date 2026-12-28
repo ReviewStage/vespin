@@ -27,7 +27,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
 import { refusalOf, useWrite } from "../use-write.js";
 
-function selectWorkspaceIntegrations(state: AppStateSnapshot) {
+export function selectWorkspaceIntegrations(state: AppStateSnapshot) {
   return state[LIVE_READ.WORKSPACE_INTEGRATIONS];
 }
 

@@ -122,6 +122,7 @@ export const SECTION = {
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
+  WORKSPACE_SLACK: "workspace-slack",
   YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
@@ -212,6 +213,10 @@ export const SETTINGS_SECTIONS = {
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
     head: "Configuration",
+  },
+  [SECTION.WORKSPACE_SLACK]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Workspace Slack",
   },
   [SECTION.YOUR_SLACK]: {
     found: SECTION_FOUND.PAGE,

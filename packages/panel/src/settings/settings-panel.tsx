@@ -1,5 +1,6 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { SIGNED_OUT_WORDS } from "@repo/features/words";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type {
@@ -57,6 +58,7 @@ export function SettingsPanel({
   account,
   onSignOut,
   view,
+  onViewChange,
   sub,
   onSubChange,
   microphone,
@@ -170,6 +172,9 @@ export function SettingsPanel({
           workspace={shown}
           sub={sub}
           onSubChange={onSubChange}
+          onOpenWorkspaceSlack={() =>
+            onViewChange(SETTINGS_VIEW.WORKSPACE, INTEGRATION_PROVIDER.SLACK)
+          }
         />
       ) : null}
 

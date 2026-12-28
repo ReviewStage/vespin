@@ -8,6 +8,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
@@ -75,6 +76,61 @@ test("a member not offered the Slack integration still links their account to th
   await act(async () => button?.click());
 
   expect(connect).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
+test("a workspace's connected Slack opens its setup from Integrations", async () => {
+  const openWorkspaceSlack = vi.fn();
+
+  handState(
+    {},
+    {
+      [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
+        [WORKSPACE_ID]: {
+          rows: {
+            linear: { configured: false, organizations: [] },
+            slack: { configured: true, team: { id: "T0ACME", name: "Acme Slack" } },
+            sentry: { configured: false, installations: [] },
+          },
+        },
+      },
+    },
+  );
+  holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => Promise.resolve({ connected: false }),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(IntegrationsSection, {
+          signedIn: true,
+          workspace: { id: WORKSPACE_ID, name: "Acme", role: WORKSPACE_ROLE.MEMBER, github: null },
+          onOpenWorkspaceSlack: openWorkspaceSlack,
+        }),
+      ),
+    ),
+  );
+
+  const row = await vi.waitFor(() => {
+    const section = [...container.querySelectorAll("section")].find((each) =>
+      each.textContent?.includes("Workspace Slack"),
+    );
+
+    const found = section?.querySelector("button");
+    expect(found).toBeTruthy();
+
+    return found;
+  });
+
+  await act(async () => row?.click());
+
+  expect(openWorkspaceSlack).toHaveBeenCalledOnce();
   act(() => root.unmount());
 });
 

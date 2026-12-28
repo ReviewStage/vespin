@@ -9,6 +9,8 @@ import {
 } from "@repo/features/integration-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { loadingWords } from "@repo/features/words";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ConnectionRow,
   EmptyState,
@@ -22,14 +24,22 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
+import { useChosenWorkspace } from "../../../chosen-workspace.js";
+import { appStateQuery } from "../../../host/app-state-query.js";
 import { CustomMcpSection } from "../../../integrations/custom-mcp-section.js";
 import { appWords } from "../../../integrations/integration-lines.js";
 import { useCustomMcpServers } from "../../../integrations/use-custom-mcp-servers.js";
 import { useIntegrations } from "../../../integrations/use-integrations-page.js";
-import { useConnectedSlacks, YourSlackSection } from "../../../integrations/your-slack-section.js";
+import {
+  selectWorkspaceIntegrations,
+  useConnectedSlacks,
+  YourSlackSection,
+} from "../../../integrations/your-slack-section.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
+import { ServicePageRow } from "../../../workspace-services.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -42,6 +52,10 @@ export default function IntegrationsScreen() {
   const { statuses, page, rows } = useIntegrations();
   const [query, setQuery] = useState("");
   const connectedSlacks = useConnectedSlacks();
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const { chosen } = useChosenWorkspace(workspaces);
+  const { data: held } = useQuery({ ...appStateQuery, select: selectWorkspaceIntegrations });
+  const slack = chosen === undefined ? undefined : held?.[chosen.id]?.rows?.slack;
   const found = foundProviderGroups(rows, query);
   const servers = useCustomMcpServers();
   const tokens = searchTokens(query);
@@ -60,8 +74,10 @@ export default function IntegrationsScreen() {
       />
     );
 
-  const yourSlackShown =
-    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+  const slackFound = integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+  const yourSlackShown = connectedSlacks.length > 0 && slackFound;
+  const workspaceSlackShown = slack?.configured === true && slackFound;
+  const slackShown = yourSlackShown || workspaceSlackShown;
 
   const open = (provider: IntegrationProvider) =>
     router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
@@ -75,20 +91,34 @@ export default function IntegrationsScreen() {
       }),
   };
 
-  const yourSlack = yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null;
+  const slackSections = (
+    <>
+      {chosen !== undefined && workspaceSlackShown ? (
+        <ListSection title={SETTINGS_SECTIONS[SECTION.WORKSPACE_SLACK].head}>
+          <ServicePageRow
+            key={chosen.id}
+            workspace={chosen}
+            service={INTEGRATION_PROVIDER.SLACK}
+            connected={slack.team !== undefined}
+          />
+        </ListSection>
+      ) : null}
+      {yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null}
+    </>
+  );
 
   const body =
     statuses.answer === undefined ? (
       statuses.readFailed ? (
         <SettingsForm privateContent>
           <ReadFailedSection words={INTEGRATIONS_PAGE_WORDS.READ_FAILED} onRetry={page.retry} />
-          {yourSlack}
+          {slackSections}
           {custom}
         </SettingsForm>
       ) : (
         <EmptyState title={READING} symbol={INTEGRATIONS_SYMBOL} loading />
       )
-    ) : searching && found.length === 0 && custom === null && !yourSlackShown ? (
+    ) : searching && found.length === 0 && custom === null && !slackShown ? (
       <EmptyState
         title={INTEGRATIONS_PAGE_WORDS.NO_MATCH(query)}
         symbol={GLYPH.SEARCH}
@@ -96,10 +126,10 @@ export default function IntegrationsScreen() {
       />
     ) : (
       <SettingsForm privateContent>
-        {rows.length === 0 && !yourSlackShown ? (
+        {rows.length === 0 && !slackShown ? (
           <ListSection footer={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}>{null}</ListSection>
         ) : null}
-        {yourSlack}
+        {slackSections}
         {found.map((group) => (
           <ListSection
             key={group.heading ?? ""}
