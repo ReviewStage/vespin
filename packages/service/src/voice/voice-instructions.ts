@@ -114,7 +114,7 @@ export function voiceInstructions(names: VoiceNames): string {
   ].join("\n\n");
 }
 
-export function inputTokensOf({ role, text }: LiveInputMessage): number {
+function inputTokensOf({ role, text }: LiveInputMessage): number {
   return LIVE_INPUT.FRAME_TOKENS[role] + tokensOf(text);
 }
 
