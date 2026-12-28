@@ -1105,6 +1105,54 @@ describe("a turn held at its plan's usage limit", () => {
   });
 });
 
+describe("a Manager's thread on its own", () => {
+  const TURN_ID = "turn-live";
+
+  const messages: readonly AgentTranscriptMessage[] = [
+    {
+      id: TURN_ID,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "text", text: "Reading the queue." }],
+      startedAt: 1_000,
+    },
+  ];
+
+  const thread = (writing: boolean, liveWork = false) => {
+    const reply = { ...said(2), threadRoot: idOf(1) };
+    const view = managerChatView([reply, said(1)], messages, {
+      running: writing ? TURN_ID : undefined,
+    });
+
+    return managerThreadItems(view, idOf(1), messages, {
+      writing,
+      readerId: TEAMMATE.userId,
+      toggles: { ...NO_TOGGLES, liveWork },
+      now: 500_000,
+      pullRequests: [],
+      managerName: "Release manager",
+    });
+  };
+
+  it("ends on the Manager's working line, whose work opens under it, and drops both once the turn settles", () => {
+    expect(thread(true)?.at(-1)).toMatchObject({
+      kind: TRANSCRIPT_ITEM.WORKING,
+      words: "Release manager is working…",
+      chat: true,
+      workShown: false,
+    });
+
+    const opened = thread(true, true) ?? [];
+    const line = opened.findIndex((item) => item.kind === TRANSCRIPT_ITEM.WORKING);
+    expect(opened.slice(line + 1).length).toBeGreaterThan(0);
+
+    const settled = thread(false, true) ?? [];
+    expect(settled.some((item) => item.kind === TRANSCRIPT_ITEM.WORKING)).toBe(false);
+    expect(settled.map((item) => item.place)).toEqual(
+      opened.slice(0, line).map((item) => item.place),
+    );
+  });
+});
+
 describe("a message Vespin sent into an agent's transcript", () => {
   it("is marked as the app's own, so its byline wears the Vespin mark", () => {
     const items = transcriptItems(

@@ -1,3 +1,4 @@
+import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import {
   keptRefusedAgent,
   messageRefusalWords,
@@ -71,6 +72,7 @@ import {
   useKept,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  withWaitingLine,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -121,6 +123,7 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
+import { useUsageHold } from "../agents/use-usage-hold.js";
 import { attachMenu } from "../attach-menu.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -316,6 +319,7 @@ export function ManagerThread({
   message,
   ask: askNamed,
   landing: landingNamed,
+  chatBeside,
   subtitled = false,
 }: {
   readonly id: string;
@@ -323,6 +327,7 @@ export function ManagerThread({
   readonly message?: string | undefined;
   readonly ask?: string | undefined;
   readonly landing?: string | undefined;
+  readonly chatBeside: boolean;
   readonly subtitled?: boolean | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -429,6 +434,8 @@ export function ManagerThread({
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
   const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
+  const drawsWorking = writing && !chatBeside;
+  const usageHold = useUsageHold(shown, transcript);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id);
   const openLink = useOpenLink(shown?.workspaceId);
@@ -582,7 +589,8 @@ export function ManagerThread({
       chatView === undefined
         ? undefined
         : managerThreadItems(chatView, root, messages ?? [], {
-            writing: false,
+            writing: drawsWorking,
+            usageHold,
             readerId,
             toggles,
             now: Date.now(),
@@ -610,6 +618,8 @@ export function ManagerThread({
       chatView,
       messages,
       root,
+      drawsWorking,
+      usageHold,
       readerId,
       toggles,
       whole.read,
@@ -626,7 +636,18 @@ export function ManagerThread({
     ],
   );
 
-  const rows = useKept(items ?? NO_ROWS, shareAppState);
+  const waitingCount = agent?.pendingApprovals?.length ?? 0;
+
+  const waitingItems = useMemo(
+    () =>
+      withWaitingLine(
+        items ?? NO_ROWS,
+        waitingCount === 0 ? undefined : waitingOnYouWords(waitingCount),
+      ),
+    [items, waitingCount],
+  );
+
+  const rows = useKept(waitingItems, shareAppState);
 
   const threadOpenDrawn = useScreenOpenSpan({
     of: named,
@@ -962,6 +983,7 @@ export function ManagerThreadScreen() {
           message={message}
           ask={ask}
           landing={landing}
+          chatBeside={false}
           subtitled
         />
       </FocusedPlaceholderScope>

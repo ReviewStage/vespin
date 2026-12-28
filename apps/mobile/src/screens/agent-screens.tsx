@@ -15,9 +15,8 @@ import {
   messageRefusalWords,
   type RefusedAgent,
 } from "@repo/features/agent-refusal-words";
-import { usageLimitAgentOf, usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
-import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -157,7 +156,6 @@ import {
   transcriptItems,
   transcriptOriginOf,
   type UndeliveredLine,
-  type UsageHoldReading,
   useAnnounced,
   useChipMarkOf,
   useColors,
@@ -252,6 +250,7 @@ import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
+import { useUsageHold } from "../agents/use-usage-hold.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
@@ -1035,21 +1034,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
-  const turn = shown?.turn;
-  const payer = transcript?.word?.payer;
-
-  const payingHarness = shown === undefined ? undefined : usagePayingHarness(payer, shown);
-
-  const usageHold = useMemo((): UsageHoldReading | undefined => {
-    const hold = usageHoldOf(turn);
-
-    return hold === undefined
-      ? undefined
-      : {
-          hold,
-          agent: payingHarness === undefined ? undefined : usageLimitAgentOf(payingHarness),
-        };
-  }, [turn, payingHarness]);
+  const usageHold = useUsageHold(shown, transcript);
 
   const chatView = useMemo(
     () =>

@@ -327,6 +327,7 @@ async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
     rendered.render(
       withQueryClient(
         createElement(ManagerThreadTab, {
+          chatBeside: false,
           agent: manager,
           control: agentsControl({ agents: [manager] }),
           shown: true,
@@ -381,6 +382,7 @@ test("a thread opened under sync-messages draws its root and replies from the de
     rendered.render(
       withQueryClient(
         createElement(ManagerThreadTab, {
+          chatBeside: false,
           agent: manager,
           control: agentsControl({ agents: [manager] }),
           shown: true,
@@ -679,6 +681,7 @@ test("a reply still sending in an Inbox thread card joins the reader's own reply
     rendered.render(
       withQueryClient(
         createElement(ManagerThreadBox, {
+          alone: false,
           agent: manager,
           control: agentsControl({ agents: [manager], me: "user-dana" }),
           shown: false,
@@ -809,6 +812,7 @@ async function threadWithAsks(
           WithAsks,
           null,
           createElement(ManagerThreadTab, {
+            chatBeside: false,
             agent: manager,
             control,
             shown: true,
@@ -1362,6 +1366,7 @@ test("a thread whose device read failed says so with a retry that asks the devic
     rendered.render(
       withQueryClient(
         createElement(ManagerThreadTab, {
+          chatBeside: false,
           agent: manager,
           control: agentsControl({ agents: [manager] }),
           shown: true,
@@ -1706,6 +1711,7 @@ test("a thread's box carries the reader's open ask in place of its message's inl
                 )
               : null,
             createElement(ManagerThreadBox, {
+              alone: false,
               agent: manager,
               control,
               shown: false,
@@ -1863,6 +1869,7 @@ test("a thread's ask box and its reply box are one draft, so what was typed whil
       ManagerAsksProvider,
       { value: asks },
       createElement(ManagerThreadBox, {
+        alone: false,
         agent: manager,
         control,
         shown: false,
@@ -2200,6 +2207,7 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
               null,
               createElement(ManagerChatTab, { agent: manager, control, shown: true }),
               createElement(ManagerThreadTab, {
+                chatBeside: true,
                 agent: manager,
                 control,
                 shown: true,
@@ -2299,6 +2307,7 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
       ...(beside === "a Thread"
         ? [
             createElement(ManagerThreadTab, {
+              chatBeside: true,
               key: "thread",
               agent: manager,
               control,
@@ -2386,7 +2395,13 @@ test("a thread opened while the device's list of threads is still partly read dr
   await act(async () =>
     rendered.render(
       withQueryClient(
-        createElement(ManagerThreadTab, { agent: manager, control, shown: true, root: "a1b2c3d4" }),
+        createElement(ManagerThreadTab, {
+          chatBeside: false,
+          agent: manager,
+          control,
+          shown: true,
+          root: "a1b2c3d4",
+        }),
       ),
     ),
   );
@@ -2455,6 +2470,7 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
             { value: doors },
             createElement(ManagerChatTab, { agent: manager, control, shown: true }),
             createElement(ManagerThreadTab, {
+              chatBeside: true,
               agent: manager,
               control,
               shown: true,
@@ -2894,6 +2910,62 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
     answers: { ask: oneAskId, reply: INBOX_REPLY.CHOSE, choices: ["Wait"] },
   });
 });
+
+test.each([true, false])(
+  "a thread's card draws its Manager's working line over the box only where it is read alone, until the turn settles (%s)",
+  async (alone) => {
+    installScrollIntoView();
+
+    const manager: AgentSummary = {
+      ...FAILED_BOOT,
+      status: AGENT_STATUS.RUNNING,
+      turnId: "turn-working",
+      turn: { id: "turn-working", queuedAt: 1_000, status: TURN_STATUS.RUNNING },
+    };
+
+    handState({});
+    pushedTranscripts(() => [
+      { messages: [], cursor: "0:0", status: AGENT_STATUS.RUNNING, title: null },
+    ]);
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const rendered = createRoot(container);
+    roots.push(rendered);
+
+    const draw = async (agent: AgentSummary) => {
+      await act(async () =>
+        rendered.render(
+          withQueryClient(
+            createElement(ManagerThreadBox, {
+              alone,
+              agent,
+              control: agentsControl({ agents: [agent] }),
+              shown: false,
+              root: "a1b2c3d4",
+              messages: ["a1b2c3d4"],
+              replyScope: createRef<HTMLElement>(),
+              landed: new Set<string>(),
+              runBefore: undefined,
+            }),
+          ),
+        ),
+      );
+      await settle();
+    };
+
+    const lines = () => container.querySelectorAll("[data-manager-working]");
+
+    await draw(manager);
+    expect(lines()).toHaveLength(alone ? 1 : 0);
+
+    await draw({
+      ...manager,
+      status: AGENT_STATUS.COMPLETED,
+      turn: { id: "turn-working", queuedAt: 1_000, status: TURN_STATUS.SETTLED },
+    });
+    expect(lines()).toHaveLength(0);
+  },
+);
 
 test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {
   installScrollIntoView();
