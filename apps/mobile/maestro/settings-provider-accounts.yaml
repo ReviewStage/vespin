@@ -118,6 +118,7 @@ tags: [settings, account]
 - takeScreenshot: settings-provider-accounts-endpoint-replace
 - tapOn:
     id: "agent-key-base-url"
+    point: "90%, 50%"
 - eraseText: 60
 - assertVisible: "Paste the key"
 - takeScreenshot: settings-provider-accounts-endpoint-cleared
