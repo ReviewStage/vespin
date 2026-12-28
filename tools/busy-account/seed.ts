@@ -25,6 +25,7 @@ import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { TASK_LIST_READ, TASK_ROWS_READ, taskSummaryOf } from "@repo/features/task-list-live";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { workspaceSchema } from "@repo/features/workspace-wire";
+import { accountSqlOver, inOneTurn } from "@repo/host/account-sql";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   keptCollectionsOver,
@@ -54,11 +55,7 @@ import {
 } from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
-import {
-  type KeptWordsDatabase,
-  keptWordsIn,
-  messageWordsOf,
-} from "../../packages/host/src/kept-words.js";
+import { keptWordsIn, messageWordsOf } from "../../packages/host/src/kept-words.js";
 import { leadingAgent } from "../../packages/host/src/task-list-first.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
@@ -794,27 +791,10 @@ function tasksDeltaBody(agents: readonly AgentRow[]): string {
   return JSON.stringify(body);
 }
 
-function nodeWordsDatabase(file: string): KeptWordsDatabase {
-  const database = new DatabaseSync(file);
-
-  return {
-    exec: async (sql) => {
-      database.exec(sql);
-    },
-    run: async (sql, params) => {
-      database.prepare(sql).run(...params);
-    },
-    all: async (sql, params) => database.prepare(sql).all(...params),
-    close: async () => {
-      database.close();
-    },
-  };
-}
-
 const keepWords = (file: string, inbox: readonly SeededThread[]) =>
   Effect.promise(async () => {
-    const database = nodeWordsDatabase(file);
-    const words = await keptWordsIn(database);
+    const database = nodeSqlitePrimitives(file);
+    const words = await keptWordsIn(accountSqlOver(inOneTurn(database)));
     await words.replaced(inbox.flatMap(({ item }) => messageWordsOf(item)));
     await database.close();
   });

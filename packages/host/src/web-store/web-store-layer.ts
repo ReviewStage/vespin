@@ -4,6 +4,7 @@ import { LocalStoreBackend } from "../local-copy.js";
 import { FILES_KEY } from "./local-storage-file-system.js";
 import {
   type AccountMemory,
+  accountDatabaseChosen,
   forgetAccountFolders,
   KEPT_MEMORY_KEYS,
   type OpfsStorage,
@@ -34,6 +35,7 @@ export function webStoreLayer(
           locks,
           kept: DEVICE_KEPT_KINDS,
           disk: usable,
+          accountDatabase: accountDatabaseChosen(memory),
         }),
     ),
   );

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { access, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
 import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
 import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
 import {
@@ -209,6 +210,11 @@ const folderIn = (folder: string) => ({
     rm(join(folder, entry), options).catch((failure: NodeJS.ErrnoException) => {
       throw failure.code === "ENOENT" ? new DOMException(entry, "NotFoundError") : failure;
     }),
+  getFileHandle: (entry: string) =>
+    access(join(folder, entry)).then(
+      () => ({ kind: "file" }),
+      () => Promise.reject(new DOMException(entry, "NotFoundError")),
+    ),
   getDirectoryHandle: (name: string) => directoryIn(join(folder, name)),
 });
 
@@ -271,6 +277,8 @@ const rawDiskIn = (directory: string, watch: RawWatch = {}): RawDisk<RawFile> =>
       await keptSqliteStore(primitives, { budgetBytes: Number.MAX_SAFE_INTEGER }),
     ),
   words: async ({ primitives }) => primitives,
+  account: async ({ primitives }) =>
+    accountDatabaseOf(await accountStoreOver(primitives, { budgetBytes: Number.MAX_SAFE_INTEGER })),
 });
 
 const FREE: EarlyTerms = { free: () => Promise.resolve(true), expire: () => undefined };
@@ -899,4 +907,103 @@ it.effect("waits on an early open its expiry is still closing before the store i
 
     assert.deepEqual(closedWhenForgotten, DANA_PATHS);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const queuesKept = ({ queues }: { readonly queues: LocalQueues | undefined }) =>
+  Effect.gen(function* () {
+    if (queues === undefined) return yield* Effect.die("the tab keeps no queues");
+
+    return {
+      outbox: (yield* queues.outbox.restored).map(({ key }) => key),
+      refused: yield* queues.refused.kept,
+      drafts: yield* queues.drafts.restored,
+    };
+  });
+
+it.effect("moves a tab's stores into one database and back, losing and repeating no write", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const on = browser();
+
+    const launch = (accountDatabase: boolean) =>
+      webLocalStore({
+        ...on,
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory), memory, FREE),
+        accountDatabase,
+      });
+
+    const inTab = <A, Failure>(
+      accountDatabase: boolean,
+      step: (queues: LocalQueues) => Effect.Effect<A, Failure>,
+    ) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* launch(accountDatabase).open(ACCOUNT);
+          yield* step(yield* queuesOf(opened));
+
+          return yield* queuesKept(opened);
+        }),
+      );
+
+    yield* keptTurns(launch(false), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+    yield* keptSaying(launch(false), ACCOUNT, true);
+
+    yield* inTab(false, ({ outbox, refused, drafts }) =>
+      Effect.gen(function* () {
+        yield* outbox.added(RENAME);
+        yield* outbox.added({ ...RENAME, key: "key-2" });
+        yield* refused.keep([{ said: "no" }]);
+        yield* drafts.kept("task-1", JSON.stringify(DRAFT));
+      }),
+    );
+
+    const moved = {
+      turns: yield* keptTurns(launch(true), ACCOUNT),
+      said: yield* keptSaying(launch(true), ACCOUNT, false),
+      queues: yield* inTab(true, () => Effect.void),
+    };
+
+    assert.deepEqual(moved, {
+      turns: ["turn-1"],
+      said: [SAID.threadId],
+      queues: { outbox: ["key-1", "key-2"], refused: [{ said: "no" }], drafts: [DRAFT] },
+    });
+
+    yield* inTab(true, ({ outbox, refused, drafts }) =>
+      Effect.gen(function* () {
+        yield* outbox.removed(RENAME);
+        yield* outbox.added({ ...RENAME, key: "key-3" });
+        yield* refused.keep([]);
+        yield* drafts.settled("task-1");
+      }),
+    );
+
+    const back = { outbox: ["key-2", "key-3"], refused: [], drafts: [] };
+    assert.deepEqual(yield* inTab(false, () => Effect.void), back);
+    yield* inTab(false, ({ outbox }) => outbox.removed({ ...RENAME, key: "key-2" }));
+    assert.deepEqual(yield* inTab(true, () => Effect.void), { ...back, outbox: ["key-3"] });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("reads the tab's own stores in a second tab, which cannot open the one database", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const { memory } = memoryOf();
+
+    const tab = {
+      ...browser(),
+      kept: KEPT_WITH_INBOX,
+      disk: earlyDisk(rawDiskIn(directory), memory, FREE),
+      accountDatabase: true,
+    };
+
+    yield* webLocalStore(tab).open(ACCOUNT);
+    const second = yield* webLocalStore(tab).open(ACCOUNT);
+
+    assert.equal(second.queues, undefined);
+    assert.equal(yield* second.collections, undefined);
+    assert.equal(yield* second.rows.loaded(TASK_LIST), undefined);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
