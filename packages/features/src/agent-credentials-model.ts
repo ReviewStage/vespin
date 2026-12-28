@@ -28,6 +28,7 @@ import {
   type ProviderKeysAnswer,
   planLimitResetsAt,
   planNamesOf,
+  planRoomResetsAt,
   planStopped,
   planStoppedUntil,
   type SubscriptionKeySummary,
@@ -369,10 +370,14 @@ export function anyHarnessReady(answer: ProviderKeysAnswer): boolean {
   return HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
 }
 
-function limitWords(resetsAt: number | undefined, now: number): string {
+function backAtWords(words: string, resetsAt: number | undefined, now: number): string {
   return resetsAt === undefined
-    ? CREDENTIAL_WORDS.AT_LIMIT
-    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(resetsAt, now)}`;
+    ? words
+    : `${words}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(resetsAt, now)}`;
+}
+
+function limitWords(resetsAt: number | undefined, now: number): string {
+  return backAtWords(CREDENTIAL_WORDS.AT_LIMIT, resetsAt, now);
 }
 
 function planLimitWords(plan: SubscriptionKeySummary, now: number): string | undefined {
@@ -452,12 +457,8 @@ function planStopWords(plan: SubscriptionKeySummary, now: number): string | unde
   const at = stopAtLabel(plan.stopAtPercent);
 
   if (!planStopped(plan, now)) return `${CREDENTIAL_WORDS.STOPS_AT} ${at}`;
-  const until = planStoppedUntil(plan, now);
-  const stopped = `${CREDENTIAL_WORDS.STOPPED_AT} ${at}`;
 
-  return until === undefined
-    ? stopped
-    : `${stopped}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
+  return backAtWords(`${CREDENTIAL_WORDS.STOPPED_AT} ${at}`, planStoppedUntil(plan, now), now);
 }
 
 function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
@@ -690,6 +691,45 @@ export function credentialsLine(
   ].join(" · ");
 }
 
+interface AccountWait {
+  readonly words: string;
+  readonly resetsAt: number | undefined;
+}
+
+function planWait(plan: SubscriptionKeySummary, now: number): AccountWait | undefined {
+  if (!planStanding(plan)) return undefined;
+  const resetsAt = planRoomResetsAt(plan, now);
+
+  if (planLimitWords(plan, now) !== undefined) {
+    return { words: CREDENTIAL_WORDS.AT_LIMIT, resetsAt };
+  }
+
+  return plan.stopAtPercent !== undefined && planStopped(plan, now)
+    ? { words: `${CREDENTIAL_WORDS.STOPPED_AT} ${stopAtLabel(plan.stopAtPercent)}`, resetsAt }
+    : undefined;
+}
+
+function keyWait(key: ProviderKeySummary, now: number): AccountWait | undefined {
+  const resetsAt = planLimitResetsAt(key, now);
+
+  return resetsAt === undefined ? undefined : { words: CREDENTIAL_WORDS.AT_LIMIT, resetsAt };
+}
+
+function keyWorks(key: ProviderKeySummary, now: number): boolean {
+  const lifted =
+    key.status === PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+    key.limitResetsAt !== undefined &&
+    keyWait(key, now) === undefined;
+
+  return keyStanding(key.status) || lifted;
+}
+
+function soonestBack(waits: readonly AccountWait[]): AccountWait | undefined {
+  const at = (wait: AccountWait) => wait.resetsAt ?? Number.MAX_SAFE_INTEGER;
+
+  return waits.toSorted((a, b) => at(a) - at(b))[0];
+}
+
 function connectedLine(
   provider: CredentialProvider,
   answer: ProviderKeysAnswer,
@@ -700,7 +740,19 @@ function connectedLine(
 
   if (plans.length + keys.length === 0) return undefined;
 
-  if (harnessReady(answer, provider)) return credentialsLine(provider, plans, keys);
+  const works =
+    plans.some((plan) => planStanding(plan) && planWait(plan, now) === undefined) ||
+    keys.some((key) => keyWorks(key, now));
+
+  if (works) return credentialsLine(provider, plans, keys);
+
+  const back = soonestBack(
+    [...plans.map((plan) => planWait(plan, now)), ...keys.map((key) => keyWait(key, now))].filter(
+      (wait) => wait !== undefined,
+    ),
+  );
+
+  if (back !== undefined) return backAtWords(back.words, back.resetsAt, now);
 
   const problems = [
     ...(keepsPlan(provider) ? plans.map((plan) => planProblemWords(provider, plan, now)) : []),

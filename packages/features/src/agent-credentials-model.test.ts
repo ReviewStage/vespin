@@ -141,6 +141,105 @@ describe("providerSections", () => {
     expect(line(works, refused)).toBe("2 API keys");
     expect(line(refused)).toBe("Gemini rejected this key.");
   });
+
+  const NOW = new Date(2026, 11, 27, 18).getTime();
+  const EIGHT_FORTY = new Date(2026, 11, 27, 20, 40).getTime();
+  const NINE_FIFTY = new Date(2026, 11, 27, 21, 50).getTime();
+  const limited = { status: PROVIDER_KEY_STATUS.LIMIT_REACHED };
+  const lateLimit = { ...limited, limitResetsAt: NINE_FIFTY };
+  const earlyLimit = { ...limited, limitResetsAt: EIGHT_FORTY };
+  const rejected = { status: PROVIDER_KEY_STATUS.INVALID };
+
+  const cappedUntil = (stopAtPercent: number, resetsAt: number) => ({
+    stopAtPercent,
+    usageWindows: [{ usedPercent: 90, windowMins: 300, resetsAt }],
+  });
+
+  it.each([
+    {
+      said: "the earliest reset, though a later one is first",
+      plans: [lateLimit, earlyLimit],
+      words: `At its limit, back at ${dueText(EIGHT_FORTY, NOW)}`,
+    },
+    {
+      said: "a known reset over an unknown one",
+      plans: [limited, lateLimit],
+      words: `At its limit, back at ${dueText(NINE_FIFTY, NOW)}`,
+    },
+    {
+      said: "a reset over a rejected plan",
+      plans: [rejected, earlyLimit],
+      words: `At its limit, back at ${dueText(EIGHT_FORTY, NOW)}`,
+    },
+    {
+      said: "a key's reset over a later plan's",
+      plans: [lateLimit],
+      keys: [earlyLimit],
+      words: `At its limit, back at ${dueText(EIGHT_FORTY, NOW)}`,
+    },
+    {
+      said: "a plan's reset over a key out of credit",
+      plans: [lateLimit],
+      keys: [limited],
+      words: `At its limit, back at ${dueText(NINE_FIFTY, NOW)}`,
+    },
+    {
+      said: "a capped plan back before a limited one",
+      plans: [lateLimit, cappedUntil(80, EIGHT_FORTY)],
+      words: `Stopped at 80%, back at ${dueText(EIGHT_FORTY, NOW)}`,
+    },
+    {
+      said: "a limited plan's cap where it outlasts the limit",
+      plans: [{ ...earlyLimit, ...cappedUntil(80, NINE_FIFTY) }],
+      words: `At its limit, back at ${dueText(NINE_FIFTY, NOW)}`,
+    },
+    {
+      said: "a limit with no reset over a rejected plan",
+      plans: [rejected, limited],
+      words: "At its limit",
+    },
+    {
+      said: "the first problem where no account comes back",
+      plans: [rejected, { status: PROVIDER_KEY_STATUS.INELIGIBLE }],
+      words: "Token rejected",
+    },
+    { said: "the accounts while one works", plans: [lateLimit, {}], words: "2 Claude plans" },
+    {
+      said: "the accounts while one is under its cap",
+      plans: [rejected, cappedUntil(95, EIGHT_FORTY)],
+      words: "2 Claude plans",
+    },
+    {
+      said: "the accounts once a limit has passed",
+      plans: [lateLimit, { ...limited, limitResetsAt: NOW - 1 }],
+      words: "2 Claude plans",
+    },
+    {
+      said: "the accounts while a key works",
+      plans: [lateLimit],
+      keys: [{}],
+      words: "Claude plan · API key",
+    },
+  ])("says $said", ({ plans, keys = [], words }) => {
+    const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+
+    const answer = {
+      subscriptions: plans.map((plan, position) => ({
+        ...held(PROVIDER_KEY_STATUS.VERIFIED, `plan-${String(position)}`),
+        provider,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        position,
+        ...plan,
+      })),
+      keys: keys.map((key, at) => ({
+        ...held(PROVIDER_KEY_STATUS.VERIFIED, `key-${String(at)}`),
+        provider,
+        ...key,
+      })),
+    };
+
+    expect(providerSections(answer, NOW)[0]?.rows[0]?.line).toBe(words);
+  });
 });
 
 describe("planLineWords", () => {
