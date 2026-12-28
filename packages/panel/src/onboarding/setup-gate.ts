@@ -7,7 +7,7 @@ import {
   setupPlacesJson,
 } from "@repo/settings";
 import { Schema } from "effect";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
@@ -56,9 +56,14 @@ export function useSetupGate(
         : undefined;
 
   const [settled, setSettled] = useState<{ readonly accountId: string; readonly agent: boolean }>();
-  useEffect(() => {
-    if (accountId !== undefined && read !== undefined) setSettled({ accountId, agent: read });
-  }, [accountId, read]);
+
+  if (
+    accountId !== undefined &&
+    read !== undefined &&
+    (settled?.accountId !== accountId || settled.agent !== read)
+  ) {
+    setSettled({ accountId, agent: read });
+  }
 
   const agent =
     read ?? (settled !== undefined && settled.accountId === accountId ? settled.agent : undefined);
@@ -77,9 +82,9 @@ export function useSetupGate(
     agent,
   });
 
-  useEffect(() => {
-    if (gate === SETUP_GATE.OWED && accountId !== undefined) setStartedHere(accountId);
-  }, [gate, accountId]);
+  if (gate === SETUP_GATE.OWED && accountId !== undefined && startedHere !== accountId) {
+    setStartedHere(accountId);
+  }
 
   return gate;
 }
