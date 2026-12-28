@@ -321,8 +321,8 @@ function PlanSection({
   const fix = stands
     ? undefined
     : planFixAddsKey(provider, plan)
-      ? { label: CREDENTIAL_WORDS.ADD_API_KEY, symbol: GLYPH.ADD, onPress: onAddKey }
-      : { label: planFixWords(provider, plan), symbol: GLYPH.RETRY, onPress: reconnect };
+      ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey }
+      : { label: planFixWords(provider, plan), onPress: reconnect };
 
   const manageUsage = () =>
     void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
@@ -360,7 +360,6 @@ function PlanSection({
       title={title}
       footer={usage.busy ? undefined : usage.refusal}
       footerTone={footerToneOf(usage.refusal)}
-      footerComesAndGoes
     >
       <ConnectionRow
         ground={ROW_GROUND.SYSTEM}
@@ -473,7 +472,6 @@ function KeyRow({
         <ActionRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.REPLACE_KEY}
-          symbol={GLYPH.KEY}
           onPress={replace}
         />
       )}
