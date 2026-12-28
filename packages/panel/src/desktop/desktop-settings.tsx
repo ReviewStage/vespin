@@ -29,6 +29,7 @@ import {
   ResizeEdge,
   ScrollArea,
   SettingsPage,
+  SettingsRowsLookProvider,
   Stack,
   TEXT_ELEMENT,
   TEXT_VARIANT,
@@ -73,7 +74,7 @@ import { OfflineMark, OfflineStrip } from "./offline-mark.js";
 import { PhoneHead } from "./phone-head.js";
 import { PAGE_ACTIONS, PhoneSettingsHome } from "./phone-settings.js";
 import { PLACE_LIST_TITLE, PLACE_PAGE } from "./place-columns.js";
-import { SettingsClose, settingsLook } from "./settings-sheet.js";
+import { SettingsClose, settingsLook, settingsRowsLook } from "./settings-sheet.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
 import { WorkspaceTile } from "./workspace-tile.js";
 
@@ -452,10 +453,15 @@ export function DesktopSettings({
           }
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
         >
-          <SettingsPanel
-            {...settings}
-            integrationsFilter={{ query: integrationsQuery, onQueryChange: setIntegrationsQuery }}
-          />
+          <SettingsRowsLookProvider value={settingsRowsLook(room, settings.view)}>
+            <SettingsPanel
+              {...settings}
+              integrationsFilter={{
+                query: integrationsQuery,
+                onQueryChange: setIntegrationsQuery,
+              }}
+            />
+          </SettingsRowsLookProvider>
         </SettingsPage>
       </section>
     </div>

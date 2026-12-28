@@ -98,6 +98,7 @@ import {
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_ROW_REACH,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SettingsConnectedMark,
@@ -1177,6 +1178,7 @@ function PlanRow({
           </>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={SETTINGS_ROW_REACH.MENU}
         end={
           plan.sending === true
             ? undefined
@@ -1282,6 +1284,7 @@ function KeyRow({
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={SETTINGS_ROW_REACH.MENU}
         end={
           apiKey.sending === true
             ? undefined
@@ -1664,6 +1667,7 @@ function HarnessCredentials({
             }
           : undefined)}
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={folded ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
         below={
           replacing !== undefined
             ? () =>
@@ -2018,6 +2022,7 @@ function WorkspaceKeyRow({
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={SETTINGS_ROW_REACH.MENU}
         end={
           !manages || apiKey.sending === true
             ? undefined
