@@ -73,13 +73,13 @@ export type SectionWordsAct = {
   readonly onPress: () => void;
 };
 
-export type SectionProgress = {
+type SectionProgress = {
   readonly done: number;
   readonly total: number;
   readonly heard: string;
 };
 
-export type SectionAct = {
+type SectionAct = {
   readonly label: string;
   readonly symbol: Glyph;
   readonly onPress: () => void;

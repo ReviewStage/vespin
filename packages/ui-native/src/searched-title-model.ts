@@ -1,4 +1,4 @@
-import { type MatchRange, matchRanges } from "@repo/features/search-tokens";
+import type { MatchRange } from "@repo/features/search-tokens";
 
 const MARKDOWN_MARKS = /[\\`*_{}[\]()#+\-.!|~<>]/g;
 
@@ -86,16 +86,6 @@ export function markedParts(words: string, marks: readonly MatchRange[]): readon
   parts.push({ text: words.slice(from), marked: false });
 
   return parts.filter(({ text }) => text !== "");
-}
-
-export function searchedTitleMarkdown(
-  title: string,
-  searched: readonly string[],
-): string | undefined {
-  return rangesMarkdown(
-    title,
-    matchRanges(title, searched).flatMap((range) => wordBound(title, range) ?? []),
-  );
 }
 
 export function markedWordsMarkdown(

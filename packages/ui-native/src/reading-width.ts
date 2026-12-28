@@ -8,7 +8,7 @@ export function readingSides(width: number): number {
   return Math.max(0, (width - READING_WIDTH) / 2);
 }
 
-export const ReadingSidesContext = createContext(0);
+const ReadingSidesContext = createContext(0);
 
 export function useReadingSides(): number {
   return useContext(ReadingSidesContext);

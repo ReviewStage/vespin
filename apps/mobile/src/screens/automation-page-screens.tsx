@@ -43,7 +43,6 @@ import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   type BarMenu,
   ConfirmAsk,
@@ -93,6 +92,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useBarRoom } from "../use-bar-room.js";
 
 const NO_BAR_TITLE = "";
 
@@ -545,6 +545,7 @@ export function WorkspaceRunsList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
+  const bar = useBarRoom();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
   const older = useWorkspaceOlderRuns(workspaceId, rows?.at(-1)?.id);
@@ -605,6 +606,7 @@ export function WorkspaceRunsList({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      bar={bar}
       scopes={tabs}
       narrowing={narrowing}
       searched={search}
@@ -614,7 +616,6 @@ export function WorkspaceRunsList({
       <RowForEach data={kept} keyOf={runKey} onAtEnd={atEnd}>
         {(run) => (
           <AutomationRow
-            look={AUTOMATION_ROW_LOOK.LIST}
             title={run.automation.name}
             line={`${automationRunTitle(run)} · ${automationRunLine(run)}`}
             standing={automationRunStanding(run)}

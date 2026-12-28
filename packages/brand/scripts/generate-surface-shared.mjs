@@ -1381,6 +1381,12 @@ export const LEAD_COLUMN = {
     mark: MARK_SIZE.FORM_GLYPH,
     span: MARK_SIZE.FORM_GLYPH,
   },
+  FACE: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_FACE,
+    mark: MARK_SIZE.ROW_FACE,
+    span: MARK_SIZE.ROW_FACE,
+  },
   SIDEBAR: {
     gutter: 0,
     width: MARK_SIZE.ROW_MARK,

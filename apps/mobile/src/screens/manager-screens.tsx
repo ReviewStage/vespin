@@ -30,7 +30,6 @@ import {
   ListSection,
   PullRequestRow as NativePullRequestRow,
   RowList,
-  Screen,
   SectionMoreRow,
   StackSubtitle,
   useColors,
@@ -55,11 +54,11 @@ import {
   useTaskWindow,
 } from "../tasks/task-windows.js";
 import { agentLine, useListingAsks, useTasksListing } from "../tasks/use-tasks.js";
-import { InboxItemRows, useAgentLabel } from "./inbox-screens.js";
+import { inboxItemRows, useAgentLabel } from "./inbox-screens.js";
 import {
   StatusQuestionAsk,
   TaskAgentRow,
-  TaskRows,
+  taskRows,
   useAgentRowAsk,
   useTaskRowDoors,
 } from "./task-screens.js";
@@ -257,90 +256,89 @@ function ManagerOverviewList({
     void refreshTasks();
   };
 
+  const nothingYet = standing === MANAGER_OVERVIEW_STANDING.NOTHING_YET && waiting.length === 0;
+
   const empty =
     standing === MANAGER_OVERVIEW_STANDING.READING ? (
       <EmptyState title={OVERVIEW_WORDS.READING} symbol={GLYPH.AGENT} loading />
     ) : standing === MANAGER_OVERVIEW_STANDING.FAILED ? (
       <EmptyState title={OVERVIEW_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={tryAgain} />
+    ) : nothingYet ? (
+      <EmptyState
+        title={OVERVIEW_WORDS.NOTHING_YET}
+        symbol={GLYPH.AGENT}
+        description={OVERVIEW_WORDS.NOTHING_YET_HINT}
+      />
     ) : undefined;
-
-  const nothingYet = standing === MANAGER_OVERVIEW_STANDING.NOTHING_YET && waiting.length === 0;
 
   return (
     <>
-      <Screen>
-        <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks} empty={empty}>
-          {nothingYet ? (
-            <ListSection footer={OVERVIEW_WORDS.NOTHING_YET_HINT}>
-              <EmptyState title={OVERVIEW_WORDS.NOTHING_YET} symbol={GLYPH.AGENT} />
-            </ListSection>
-          ) : null}
-          {waiting.length === 0 ? null : (
-            <ListSection
-              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.WAITING]}
-              count={waiting.length}
-            >
-              <InboxItemRows
-                listed={waitingRows.shown}
-                readerId={readerId}
-                pictureOf={pictureOf}
-                onMark={mark}
-                laterMenu={later.threadMenu}
-                onResolve={resolve}
+      <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks} empty={empty}>
+        {waiting.length === 0 ? null : (
+          <ListSection
+            title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.WAITING]}
+            count={waiting.length}
+          >
+            {inboxItemRows({
+              listed: waitingRows.shown,
+              readerId,
+              pictureOf,
+              onMark: mark,
+              laterMenu: later.threadMenu,
+              onResolve: resolve,
+            })}
+            {waitingRows.foot}
+          </ListSection>
+        )}
+        {overview.agents.length === 0 ? null : (
+          <ListSection
+            title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.AGENTS]}
+            count={overview.agents.length}
+          >
+            {agentRows.shown.map(agentRow)}
+            {agentRows.foot}
+          </ListSection>
+        )}
+        {overview.pullRequests.length === 0 ? null : (
+          <ListSection
+            title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS]}
+            count={overview.pullRequests.length}
+          >
+            {pullRequestRows.shown.map((each) => (
+              <PullRequestRow
+                key={each.pullRequest.url}
+                each={each}
+                onOpen={({ pullRequest, agent }) =>
+                  openPullRequest({
+                    url: pullRequest.url,
+                    workspaceId: agent.workspaceId,
+                    agentId: agent.id,
+                  })
+                }
               />
-              {waitingRows.foot}
-            </ListSection>
-          )}
-          {overview.agents.length === 0 ? null : (
-            <ListSection
-              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.AGENTS]}
-              count={overview.agents.length}
-            >
-              {agentRows.shown.map(agentRow)}
-              {agentRows.foot}
-            </ListSection>
-          )}
-          {overview.pullRequests.length === 0 ? null : (
-            <ListSection
-              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS]}
-              count={overview.pullRequests.length}
-            >
-              {pullRequestRows.shown.map((each) => (
-                <PullRequestRow
-                  key={each.pullRequest.url}
-                  each={each}
-                  onOpen={({ pullRequest, agent }) =>
-                    openPullRequest({
-                      url: pullRequest.url,
-                      workspaceId: agent.workspaceId,
-                      agentId: agent.id,
-                    })
-                  }
-                />
-              ))}
-              {pullRequestRows.foot}
-            </ListSection>
-          )}
-          {overview.openTasks.length === 0 ? null : (
-            <ListSection
-              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS]}
-              count={overview.openTasks.length}
-            >
-              <TaskRows tasks={openRows.shown} listing={listing} />
-              {openRows.foot}
-            </ListSection>
-          )}
-          {overview.doneThisWeek.length === 0 ? null : (
-            <ListSection
-              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.DONE]}
-              count={overview.doneThisWeek.length}
-            >
-              <TaskRows tasks={doneRows.shown} listing={listing} />
-              {doneRows.foot}
-            </ListSection>
-          )}
-        </RowList>
-      </Screen>
+            ))}
+            {pullRequestRows.foot}
+          </ListSection>
+        )}
+        {overview.openTasks.length === 0 ? null : (
+          <ListSection
+            title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS]}
+            count={overview.openTasks.length}
+          >
+            {taskRows(openRows.shown, listing)}
+            {openRows.foot}
+          </ListSection>
+        )}
+        {overview.doneThisWeek.length === 0 ? null : (
+          <ListSection
+            title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.DONE]}
+            count={overview.doneThisWeek.length}
+          >
+            {taskRows(doneRows.shown, listing)}
+            {doneRows.foot}
+          </ListSection>
+        )}
+      </RowList>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {later.sheet}

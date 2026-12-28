@@ -28,7 +28,6 @@ import {
   GLYPH,
   LIST_LOOK,
   ListSection,
-  LOADING_ROW_LOOK,
   LoadingRow,
   type LongPressGroup,
   ROW_ACTION_TONE,
@@ -44,7 +43,7 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { useKeeping } from "../keeping.js";
@@ -212,7 +211,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
   const earlier = page?.earlier;
   const newest = revisions[0]?.seq;
 
-  const body =
+  const empty =
     history.read.standing === HELD_STANDING.NEVER_FAILED ? (
       <EmptyState
         title={VERSION_HISTORY_WORDS.UNREAD}
@@ -224,8 +223,12 @@ function History({ taskId: id }: { readonly taskId: string }) {
       <EmptyState title={loadingWords("the version history")} symbol={HISTORY_SYMBOL} loading />
     ) : revisions.length === 0 ? (
       <EmptyState title={VERSION_HISTORY_WORDS.NONE} symbol={HISTORY_SYMBOL} />
-    ) : (
-      <RowList look={LIST_LOOK.PLAIN}>
+    ) : undefined;
+
+  return (
+    <>
+      <Stack.Screen options={{ title: VERSION_HISTORY_WORDS.TITLE }} />
+      <RowList look={LIST_LOOK.PLAIN} empty={empty}>
         <ListSection
           footer={
             history.older === HISTORY_READ.FAILED ? VERSION_HISTORY_WORDS.OLDER_UNREAD : undefined
@@ -240,7 +243,6 @@ function History({ taskId: id }: { readonly taskId: string }) {
                 summary={revisionSummary(line)}
                 at={line.lastEdit.at}
                 current={line.seq === newest}
-                first={line.seq === newest}
                 menu={versionMenu(line.seq, line.seq === newest)}
                 onPress={() =>
                   router.push({
@@ -257,16 +259,10 @@ function History({ taskId: id }: { readonly taskId: string }) {
             )}
           </RowForEach>
           {earlier !== undefined && history.older === HISTORY_READ.READING ? (
-            <LoadingRow words={loadingWords("older versions")} look={LOADING_ROW_LOOK.LIST_END} />
+            <LoadingRow words={loadingWords("older versions")} />
           ) : null}
         </ListSection>
       </RowList>
-    );
-
-  return (
-    <>
-      <Stack.Screen options={{ title: VERSION_HISTORY_WORDS.TITLE }} />
-      <Screen>{body}</Screen>
     </>
   );
 }
@@ -297,21 +293,23 @@ export function VersionScreen() {
 
 function VersionWords({
   diff,
+  empty,
   first,
   onOpenLink,
   pictureSource,
   videoAt,
   fileAt,
 }: DescriptionPictures & {
-  readonly diff: VersionDiff;
+  readonly diff: VersionDiff | undefined;
+  readonly empty: ReactNode;
   readonly first: boolean;
   readonly onOpenLink: (address: string) => void;
 }) {
-  const unchanged = !first && !diff.changed;
-  const placed = useMemo(() => diff.units.map((unit, at) => ({ unit, at })), [diff]);
+  const unchanged = diff !== undefined && !first && !diff.changed;
+  const placed = useMemo(() => (diff?.units ?? []).map((unit, at) => ({ unit, at })), [diff]);
 
   return (
-    <RowList look={LIST_LOOK.PLAIN}>
+    <RowList look={LIST_LOOK.PLAIN} empty={empty}>
       <ListSection footer={unchanged ? VERSION_HISTORY_WORDS.NO_CHANGE : undefined}>
         <RowForEach data={placed} keyOf={({ at }) => `${at}`}>
           {({ unit, at }) => (
@@ -390,7 +388,7 @@ function Version({
     if (navigation.isFocused()) router.back();
   };
 
-  const body = version.isPending ? (
+  const empty = version.isPending ? (
     <EmptyState title={loadingWords("this version")} symbol={HISTORY_SYMBOL} loading />
   ) : read === undefined || diff === undefined ? (
     <EmptyState
@@ -399,16 +397,7 @@ function Version({
       readFailed
       retry={() => void version.refetch()}
     />
-  ) : (
-    <VersionWords
-      diff={diff}
-      first={read.previous === null}
-      onOpenLink={openLink}
-      pictureSource={pictureSource}
-      videoAt={videoAt}
-      fileAt={fileAt}
-    />
-  );
+  ) : undefined;
 
   const name = at === undefined ? VERSION_HISTORY_WORDS.TITLE : dayAndTimeText(at);
 
@@ -427,7 +416,15 @@ function Version({
           {RESTORE_BAR}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-      <Screen>{body}</Screen>
+      <VersionWords
+        diff={diff}
+        empty={empty}
+        first={read?.previous === null}
+        onOpenLink={openLink}
+        pictureSource={pictureSource}
+        videoAt={videoAt}
+        fileAt={fileAt}
+      />
     </LinkWorkspace>
   );
 }

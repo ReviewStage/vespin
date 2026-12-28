@@ -22,7 +22,6 @@ import {
   ListSection,
   MarkRow,
   RowList,
-  Screen,
   STATUS_TONE,
   type StatusTone,
   useColors,
@@ -36,6 +35,7 @@ import { type PullRequestKey, usePullRequestParts } from "../pull-requests/use-p
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useBarRoom } from "../use-bar-room.js";
 
 const PULL_REQUEST_ONLY = [PULL_REQUEST_PART.PULL_REQUEST] as const;
 
@@ -123,6 +123,7 @@ export function PullRequestChaptersScreen() {
   };
 
   const colors = useColors();
+  const bar = useBarRoom();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const openLink = useOpenLink(key.workspaceId);
@@ -147,77 +148,76 @@ export function PullRequestChaptersScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <Screen>
-        <RowList
-          look={LIST_LOOK.PLAIN}
-          headersPin
-          empty={emptyOf(shown, () => void chapters.retry(), chapters.generate)}
-          onRefresh={chapters.retry}
-          onSelect={(row) => {
-            if (filesRows.has(row)) router.push(onOwnTab(iosPullRequestFilesRoute(key)));
-          }}
-        >
-          {stale && ready !== undefined ? (
-            <ListSection footer={ready.generatable ? undefined : CHAPTERS_WORDS.STALE}>
-              {ready.generatable ? (
-                <LinkRow
-                  symbol={GLYPH.RESTORE}
-                  label={CHAPTERS_WORDS.REGENERATE_CHAPTERS}
-                  detail={CHAPTERS_WORDS.STALE}
-                  onPress={chapters.generate}
-                />
-              ) : null}
-            </ListSection>
-          ) : null}
-          {(ready?.chapters ?? []).map((chapter, at) => (
-            <ListSection
-              key={`${at}${chapter.title}`}
-              title={`${CHAPTERS_WORDS.place(at + 1)}${chapter.title}`}
-              footer={
-                at === (ready?.chapters.length ?? 0) - 1 && ready !== undefined
-                  ? CHAPTERS_WORDS.credit(chaptersModelLabel(ready.model))
-                  : undefined
-              }
-            >
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        bar={bar}
+        headersPin
+        empty={emptyOf(shown, () => void chapters.retry(), chapters.generate)}
+        onRefresh={chapters.retry}
+        onSelect={(row) => {
+          if (filesRows.has(row)) router.push(onOwnTab(iosPullRequestFilesRoute(key)));
+        }}
+      >
+        {stale && ready !== undefined ? (
+          <ListSection footer={ready.generatable ? undefined : CHAPTERS_WORDS.STALE}>
+            {ready.generatable ? (
+              <LinkRow
+                symbol={GLYPH.RESTORE}
+                label={CHAPTERS_WORDS.REGENERATE_CHAPTERS}
+                detail={CHAPTERS_WORDS.STALE}
+                onPress={chapters.generate}
+              />
+            ) : null}
+          </ListSection>
+        ) : null}
+        {(ready?.chapters ?? []).map((chapter, at) => (
+          <ListSection
+            key={`${at}${chapter.title}`}
+            title={`${CHAPTERS_WORDS.place(at + 1)}${chapter.title}`}
+            footer={
+              at === (ready?.chapters.length ?? 0) - 1 && ready !== undefined
+                ? CHAPTERS_WORDS.credit(chaptersModelLabel(ready.model))
+                : undefined
+            }
+          >
+            <WordsRow
+              words={chapter.summary}
+              repository={key.repository}
+              onOpenLink={openLink}
+              edge={WORDS_EDGE.ROWS}
+            />
+            {chapter.risk === null ? null : (
+              <MarkRow
+                id={`risk-${at}`}
+                mark={RISK_LOOK[chapter.risk]}
+                title={CHAPTER_RISK_WORDS[chapter.risk]}
+              />
+            )}
+            {chapter.riskReasons.length === 0 ? null : (
               <WordsRow
-                words={chapter.summary}
+                words={reasonsWords(chapter.riskReasons)}
                 repository={key.repository}
                 onOpenLink={openLink}
                 edge={WORDS_EDGE.ROWS}
               />
-              {chapter.risk === null ? null : (
-                <MarkRow
-                  id={`risk-${at}`}
-                  mark={RISK_LOOK[chapter.risk]}
-                  title={CHAPTER_RISK_WORDS[chapter.risk]}
-                />
-              )}
-              {chapter.riskReasons.length === 0 ? null : (
-                <WordsRow
-                  words={reasonsWords(chapter.riskReasons)}
-                  repository={key.repository}
-                  onOpenLink={openLink}
-                  edge={WORDS_EDGE.ROWS}
-                />
-              )}
-              {chapter.keyChanges.length === 0 ? null : (
-                <WordsRow
-                  words={`**${CHAPTERS_WORDS.WHAT_TO_REVIEW}**\n\n${reviewWords(chapter)}`}
-                  repository={key.repository}
-                  onOpenLink={openLink}
-                  edge={WORDS_EDGE.ROWS}
-                />
-              )}
-              <MarkRow
-                id={filesRowOf(at)}
-                mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
-                title={CHAPTERS_WORDS.files(fileCount(chapter))}
-                pushes
+            )}
+            {chapter.keyChanges.length === 0 ? null : (
+              <WordsRow
+                words={`**${CHAPTERS_WORDS.WHAT_TO_REVIEW}**\n\n${reviewWords(chapter)}`}
+                repository={key.repository}
+                onOpenLink={openLink}
+                edge={WORDS_EDGE.ROWS}
               />
-            </ListSection>
-          ))}
-        </RowList>
-      </Screen>
+            )}
+            <MarkRow
+              id={filesRowOf(at)}
+              mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
+              title={CHAPTERS_WORDS.files(fileCount(chapter))}
+              pushes
+            />
+          </ListSection>
+        ))}
+      </RowList>
     </LinkWorkspace>
   );
 }

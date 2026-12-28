@@ -44,6 +44,7 @@ export interface RowListParts<Section extends ListedSection> {
 export interface RowListItem<Section extends ListedSection> {
   readonly kind: RowListItemKind;
   readonly key: string;
+  readonly pool: string;
   readonly section: { readonly key: string; readonly props: Section } | undefined;
   readonly parted: boolean;
   readonly home: boolean;
@@ -56,6 +57,7 @@ export interface RowListItem<Section extends ListedSection> {
 
 interface Row {
   readonly key: string;
+  readonly pool: string;
   readonly draw: () => ReactNode;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
 }
@@ -86,6 +88,7 @@ function propsOf<Props>(element: ReactElement): Props {
 function runRows<Item>(run: ListedRun<Item>, around: string): readonly Row[] {
   return run.data.map((item, index) => ({
     key: keyIn(around, run.keyOf(item)),
+    pool: ROW_LIST_ITEM.ROW,
     draw: () => run.children(item),
     onAtEnd: index === run.data.length - 1 ? run.onAtEnd : undefined,
   }));
@@ -99,13 +102,13 @@ function rowsOf<Section extends ListedSection>(
   return Children.toArray(children).flatMap((child, index): readonly Row[] => {
     const key = keyIn(around, childKey(child, index));
 
-    if (!isValidElement(child)) return [{ key, draw: () => child, onAtEnd: undefined }];
+    if (!isValidElement(child)) return [{ key, pool: key, draw: () => child, onAtEnd: undefined }];
 
     if (child.type === Fragment) return rowsOf(propsOf<ListedParts>(child).children, parts, key);
 
     if (child.type === parts.run) return runRows(propsOf<ListedRun<never>>(child), key);
 
-    return [{ key, draw: () => child, onAtEnd: undefined }];
+    return [{ key, pool: key, draw: () => child, onAtEnd: undefined }];
   });
 }
 
@@ -124,7 +127,15 @@ export function rowListItems<Section extends ListedSection>(
     return [
       ...(props.title === undefined
         ? []
-        : [{ ...shared, ...lone, kind: ROW_LIST_ITEM.HEAD, key: keyIn(key, ROW_LIST_ITEM.HEAD) }]),
+        : [
+            {
+              ...shared,
+              ...lone,
+              kind: ROW_LIST_ITEM.HEAD,
+              pool: ROW_LIST_ITEM.HEAD,
+              key: keyIn(key, ROW_LIST_ITEM.HEAD),
+            },
+          ]),
       ...rows.map((row, index) => ({
         ...shared,
         ...row,
@@ -134,7 +145,15 @@ export function rowListItems<Section extends ListedSection>(
       })),
       ...(props.footer === undefined
         ? []
-        : [{ ...shared, ...lone, kind: ROW_LIST_ITEM.FOOT, key: keyIn(key, ROW_LIST_ITEM.FOOT) }]),
+        : [
+            {
+              ...shared,
+              ...lone,
+              kind: ROW_LIST_ITEM.FOOT,
+              pool: ROW_LIST_ITEM.FOOT,
+              key: keyIn(key, ROW_LIST_ITEM.FOOT),
+            },
+          ]),
     ];
   };
 

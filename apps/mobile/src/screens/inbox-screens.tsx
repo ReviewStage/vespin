@@ -148,6 +148,7 @@ import { useFocusEffect } from "expo-router/react-navigation";
 import {
   type ComponentProps,
   memo,
+  type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -298,14 +299,14 @@ type InboxRowActs = {
   readonly compact?: boolean | undefined;
 };
 
-export function InboxItemRows({
+export function inboxItemRows({
   listed,
   onAtEnd,
   ...acts
 }: InboxRowActs & {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
-}) {
+}): ReactElement {
   return (
     <RowForEach data={listed} keyOf={(each) => each.item.id} onAtEnd={onAtEnd}>
       {(each) => <InboxItemRow listed={each} {...acts} />}

@@ -38,7 +38,7 @@ import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { AgentListSections } from "./dms-screens.js";
+import { useAgentListSections } from "./dms-screens.js";
 
 const SIDEBAR_PLACE = {
   CALL: "place-call",
@@ -134,6 +134,7 @@ export function AppSidebarPane() {
   const pickAgent = usePickInPlace(SPLIT_TAB.AGENTS);
   const { drawn, read } = useDms();
   const { refreshTasks } = useInboxActs();
+  const sections = useAgentListSections();
   const standing = iosTabOfGroup(tabGroupOf(useSegments()));
   const [opened, echoOpened] = useOpenedEcho();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -238,7 +239,7 @@ export function AppSidebarPane() {
             ) : null}
             <SidebarRule />
           </ListSection>
-          {listShows(drawn.length > 0, read) === LIST_SHOWS.READING ? null : <AgentListSections />}
+          {listShows(drawn.length > 0, read) === LIST_SHOWS.READING ? null : sections}
         </RowList>
       }
     />

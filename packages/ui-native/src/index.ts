@@ -12,11 +12,11 @@ export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-
 export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
-  AgentTree,
   type AgentTreeFold,
   type AgentTreeGroup,
   type AgentTreeNest,
   type AgentTreeTop,
+  agentTreeSections,
 } from "./agent-tree.js";
 
 export {
@@ -464,6 +464,8 @@ export {
 
 export { MarksInFront } from "./native-marks.js";
 
+export { NativeProblemLine } from "./native-row-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -654,6 +656,7 @@ export {
   footerToneOf,
   SECTION_LOOK,
   type SectionLook,
+  type SectionOptions,
 } from "./section-look.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
@@ -662,7 +665,6 @@ export {
   AccountHead,
   AccountRow,
   ActionRow,
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   ButtonsRow,
   CodeRow,

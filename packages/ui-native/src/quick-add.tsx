@@ -1,8 +1,7 @@
 import { TASK_STATUS } from "@repo/features/task-wire";
-import type { ReactElement, ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
-import { RowForEach } from "./list-section.js";
 import { RowGround } from "./native-row-frame.js";
 import { NativeRowHead } from "./native-row-head.js";
 import { NativeProblemLine, NativeTaskStatusMark } from "./native-row-marks.js";
@@ -97,11 +96,6 @@ type QuickAddRowsProps = {
   readonly look?: LinkRowLook | undefined;
 };
 
-interface QuickAddLine {
-  readonly key: string;
-  readonly draw: () => ReactElement;
-}
-
 function QuickAddLineRow({
   look,
   title = "",
@@ -151,10 +145,6 @@ function QuickAddNote({ note }: { readonly note: string }) {
   );
 }
 
-function quickAddLineKey(line: QuickAddLine): string {
-  return line.key;
-}
-
 export function quickAddRows({
   drafting,
   words,
@@ -166,53 +156,36 @@ export function quickAddRows({
   maxLength,
   look = LINK_ROW_LOOK.HOME,
 }: QuickAddRowsProps): ReactElement {
-  const lines: readonly QuickAddLine[] = [
-    ...(drafting
-      ? [
-          {
-            key: "draft",
-            draw: () => (
-              <QuickAddLineRow
-                look={look}
-                faded={false}
-                field={
-                  <TitleField
-                    words={words}
-                    onWords={onWords}
-                    onAdd={onAdd}
-                    onClose={onClose}
-                    maxLength={maxLength}
-                  />
-                }
-              />
-            ),
-          },
-        ]
-      : []),
-    ...pending.map((each) => ({
-      key: String(each.id),
-      draw: () => <QuickAddLineRow look={look} title={each.name} faded />,
-    })),
-    ...(note === undefined
-      ? []
-      : [
-          {
-            key: "note",
-            draw: () => (
-              <QuickAddLineRow
-                look={look}
-                faded={false}
-                ringed={false}
-                field={<QuickAddNote note={note} />}
-              />
-            ),
-          },
-        ]),
-  ];
-
   return (
-    <RowForEach key="quick-add" data={lines} keyOf={quickAddLineKey}>
-      {(line) => line.draw()}
-    </RowForEach>
+    <Fragment key="quick-add">
+      {drafting ? (
+        <QuickAddLineRow
+          key="draft"
+          look={look}
+          faded={false}
+          field={
+            <TitleField
+              words={words}
+              onWords={onWords}
+              onAdd={onAdd}
+              onClose={onClose}
+              maxLength={maxLength}
+            />
+          }
+        />
+      ) : null}
+      {pending.map((each) => (
+        <QuickAddLineRow key={each.id} look={look} title={each.name} faded />
+      ))}
+      {note === undefined ? null : (
+        <QuickAddLineRow
+          key="note"
+          look={look}
+          faded={false}
+          ringed={false}
+          field={<QuickAddNote note={note} />}
+        />
+      )}
+    </Fragment>
   );
 }

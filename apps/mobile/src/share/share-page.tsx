@@ -22,8 +22,8 @@ import {
   ListSection,
   RecipientField,
   RecipientRow,
+  RowForEach,
   RowList,
-  Screen,
   useColors,
   useShortWindow,
 } from "@repo/ui-native/share-sheet";
@@ -177,21 +177,20 @@ export function SharePage(props: SharePageProps) {
   };
 
   const body = listing ? (
-    <Screen>
-      <RowList
-        look={LIST_LOOK.PLAIN}
-        onSelect={pick}
-        searched={typed}
-        empty={
-          found.length === 0 ? (
-            <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
-          ) : undefined
-        }
-      >
-        <ListSection>
-          {found.map((row) => (
+    <RowList
+      look={LIST_LOOK.PLAIN}
+      onSelect={pick}
+      searched={typed}
+      empty={
+        found.length === 0 ? (
+          <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+        ) : undefined
+      }
+    >
+      <ListSection>
+        <RowForEach data={found} keyOf={(row) => row.id}>
+          {(row) => (
             <RecipientRow
-              key={row.id}
               {...row}
               detail={
                 row.kind === SHARE_DESTINATION_KIND.AGENT && row.task !== row.name
@@ -199,10 +198,10 @@ export function SharePage(props: SharePageProps) {
                   : undefined
               }
             />
-          ))}
-        </ListSection>
-      </RowList>
-    </Screen>
+          )}
+        </RowForEach>
+      </ListSection>
+    </RowList>
   ) : picked === undefined ? null : thread === undefined ? (
     <ShareChatPane
       key={picked.id}

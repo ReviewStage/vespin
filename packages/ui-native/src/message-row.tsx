@@ -110,8 +110,10 @@ export function NativeAvatar({
   const dark = useColorScheme() === "dark";
   const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
+
   const address =
     photo ?? (pinned === undefined ? undefined : accountPictureAt(pinned, size * PixelRatio.get()));
+
   const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
   if (address !== undefined && address !== failed) {

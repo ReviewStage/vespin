@@ -40,7 +40,7 @@ const styles = StyleSheet.create({
   padded: { padding: CARD_SIZE.PADDING },
 });
 
-export function cardLook(colors: BrandColors, surface?: CardSurface): readonly ModifierConfig[] {
+function cardLook(colors: BrandColors, surface?: CardSurface): readonly ModifierConfig[] {
   const fill = surface?.fill ?? colors.SURFACE;
   const edge = surface?.edge ?? colors.CHIP_EDGE;
 

@@ -1,5 +1,11 @@
 import { HStack, Spacer } from "@expo/ui/swift-ui";
-import { padding } from "@expo/ui/swift-ui/modifiers";
+import {
+  alignmentGuide,
+  listRowBackground,
+  listRowInsets,
+  listRowSeparatorTint,
+  padding,
+} from "@expo/ui/swift-ui/modifiers";
 import { useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -10,7 +16,6 @@ import { NativeProblemLine } from "./native-row-marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
 import { InRowListContext, RowGroupedContext } from "./row-open.js";
-import { rowPlacement } from "./swift-row.js";
 import { useColors } from "./tokens/colors.js";
 import { ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 
@@ -32,11 +37,19 @@ const styles = StyleSheet.create({
 function FormFailedRead({ label, act, onPress }: FailedReadRowProps) {
   const colors = useColors();
   const inset = useRowInset();
-  const grouped = useContext(RowGroupedContext);
 
   return (
-    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={rowPlacement(colors, inset, { grouped })}>
-      <HStack modifiers={grouped ? [] : [padding({ leading: ROW_INSET.UNREAD_LEAD })]}>
+    <HStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[
+        listRowBackground("clear"),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        padding({ leading: inset.dotted, trailing: inset.margin, vertical: ROW_INSET.VERTICAL }),
+        listRowSeparatorTint(colors.CHIP_EDGE),
+        alignmentGuide("listRowSeparatorLeading", inset.text),
+      ]}
+    >
+      <HStack modifiers={[padding({ leading: ROW_INSET.UNREAD_LEAD })]}>
         <ProblemLine text={label} />
       </HStack>
       <Spacer />

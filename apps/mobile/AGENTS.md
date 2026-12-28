@@ -31,9 +31,9 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 ## Building a screen
 
 - Build from the platform's own components: SwiftUI through `@expo/ui`, then the
-  Expo SDK, then a widely used library. React Native draws only what SwiftUI has
-  no piece for. Where nothing standard does what was asked, ask before building
-  a lookalike.
+  Expo SDK, then a widely used library. React Native draws row lists and what
+  SwiftUI has no piece for. Where nothing standard fits, ask before building a
+  lookalike.
 - Layout follows the window, never the device.
 - Session replay masks all text and media. Unmask only fixed app words, never a
   member's content, a name, or a secret.

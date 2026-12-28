@@ -46,7 +46,7 @@ export type AgentTreeNest = {
 
 type AgentRowDraw<Agent> = (agent: Agent, nest: AgentTreeNest) => ReactElement;
 
-export function AgentTree<Agent>({
+export function agentTreeSections<Agent>({
   groups,
   keyOf,
   row,
@@ -54,7 +54,7 @@ export function AgentTree<Agent>({
   readonly groups: readonly AgentTreeGroup<Agent>[];
   readonly keyOf: (agent: Agent) => string;
   readonly row: AgentRowDraw<Agent>;
-}) {
+}): ReactElement {
   return (
     <HomeSections>
       {groups.map((group, index) => {

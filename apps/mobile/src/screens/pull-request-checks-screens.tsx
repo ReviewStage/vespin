@@ -17,8 +17,8 @@ import {
   LIST_LOOK,
   ListSection,
   MarkRow,
+  RowForEach,
   RowList,
-  Screen,
   StackSubtitle,
   useColors,
   useWindowSizeClass,
@@ -109,19 +109,18 @@ export function PullRequestChecksScreen() {
         words={checks === undefined ? "" : (checksLineOf(checks) ?? "")}
         leading={regular}
       />
-      <Screen>
-        <RowList
-          look={LIST_LOOK.PLAIN}
-          empty={empty}
-          onRefresh={retry}
-          onSelect={(row) => {
-            if (opens.has(row)) openInSafari(row);
-          }}
-        >
-          <ListSection>
-            {(checks ?? []).map((check) => (
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        empty={empty}
+        onRefresh={retry}
+        onSelect={(row) => {
+          if (opens.has(row)) openInSafari(row);
+        }}
+      >
+        <ListSection>
+          <RowForEach data={checks ?? []} keyOf={(check) => check.url ?? check.name}>
+            {(check) => (
               <MarkRow
-                key={check.url ?? check.name}
                 id={check.url ?? check.name}
                 mark={CHECK_LOOK[check.state]}
                 title={check.name}
@@ -130,10 +129,10 @@ export function PullRequestChecksScreen() {
                 face={checkFace(check)}
                 opens={check.url ?? undefined}
               />
-            ))}
-          </ListSection>
-        </RowList>
-      </Screen>
+            )}
+          </RowForEach>
+        </ListSection>
+      </RowList>
     </>
   );
 }

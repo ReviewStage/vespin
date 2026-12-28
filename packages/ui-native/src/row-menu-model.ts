@@ -429,8 +429,6 @@ export type MenuInks = {
   readonly section: (color: TaskSectionIconColor) => string;
 };
 
-export type SwipeEdgeTree = { readonly full: boolean; readonly nodes: readonly MenuNode[] };
-
 const ASKS_FIRST: ReadonlySet<RowActionTone> = new Set([
   ROW_ACTION_TONE.DESTRUCTIVE,
   ROW_ACTION_TONE.ARCHIVE,
@@ -607,21 +605,6 @@ export function swipesInFull(swipes: readonly RowSwipe[]): boolean {
   return first !== undefined && !isSubmenu(first) && !ASKS_FIRST.has(first.tone);
 }
 
-export function swipeTree(
-  swipes: readonly RowSwipe[],
-  fill: (tone: RowActionTone) => string,
-  inks: MenuInks,
-): SwipeEdgeTree {
-  return {
-    full: swipesInFull(swipes),
-    nodes: swipes.map((swipe) => {
-      const ink = fill(swipe.tone ?? ROW_ACTION_TONE.NEUTRAL);
-
-      return isSubmenu(swipe) ? submenuNode(swipe, inks, ink) : actNode(swipe, ink, false);
-    }),
-  };
-}
-
 function itemPressAt(items: MenuGroup, path: readonly number[]): (() => void) | undefined {
   const [at, ...rest] = path;
   const item = at === undefined ? undefined : items[at];
@@ -634,10 +617,7 @@ function itemPressAt(items: MenuGroup, path: readonly number[]): (() => void) | 
   return rest.length === 0 ? item.onPress : undefined;
 }
 
-export function pressAt(
-  lists: readonly MenuGroup[],
-  path: readonly number[],
-): (() => void) | undefined {
+function pressAt(lists: readonly MenuGroup[], path: readonly number[]): (() => void) | undefined {
   const [list, ...rest] = path;
   const items = list === undefined ? undefined : lists[list];
 

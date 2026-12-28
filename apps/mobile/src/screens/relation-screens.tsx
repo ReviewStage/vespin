@@ -28,6 +28,7 @@ import {
   LinkRow,
   ListSection,
   RelationRow,
+  RowForEach,
   RowList,
   Screen,
   TRY_AGAIN_WORDS,
@@ -234,30 +235,32 @@ export function TaskRelationScreen({
       />
     ) : null;
 
+  const none =
+    candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined;
+
   return (
     <>
       {bar}
-      <Screen>
-        {candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined ? (
-          <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} />
-        ) : (
-          <RowList key={live ? "live" : "kept"} look={LIST_LOOK.PLAIN} onSelect={pick}>
-            <ListSection>
-              {newSubTask}
-              {candidates.map(({ task, key, why }) => (
-                <RelationRow
-                  key={task.id}
-                  id={task.id}
-                  name={task.name}
-                  status={task.status}
-                  relation={why ?? key ?? ""}
-                  faded={why !== undefined || !live}
-                />
-              ))}
-            </ListSection>
-          </RowList>
-        )}
-      </Screen>
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        onSelect={pick}
+        empty={none ? <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} /> : undefined}
+      >
+        <ListSection>
+          {newSubTask}
+          <RowForEach data={candidates} keyOf={(each) => each.task.id}>
+            {({ task, key, why }) => (
+              <RelationRow
+                id={task.id}
+                name={task.name}
+                status={task.status}
+                relation={why ?? key ?? ""}
+                faded={why !== undefined || !live}
+              />
+            )}
+          </RowForEach>
+        </ListSection>
+      </RowList>
     </>
   );
 }

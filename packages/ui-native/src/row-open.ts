@@ -8,8 +8,6 @@ export const RowSelectedContext = createContext<string | undefined>(undefined);
 
 export const RowSidebarPickedContext = createContext<string | undefined>(undefined);
 
-export const RowPickedContext = createContext<ReadonlySet<string> | undefined>(undefined);
-
 export const RowSystemLookContext = createContext(false);
 
 export const RowApartContext = createContext(false);
@@ -17,8 +15,6 @@ export const RowApartContext = createContext(false);
 export const RowGroupedContext = createContext(false);
 
 export const RowSearchedContext = createContext<readonly string[]>([]);
-
-export const RowChoosingContext = createContext(false);
 
 export const RowWidthContext = createContext(0);
 

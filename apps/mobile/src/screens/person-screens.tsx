@@ -47,6 +47,7 @@ import {
   LIST_LOOK,
   ListSection,
   PersonHead,
+  RowForEach,
   RowList,
   Screen,
   TRY_AGAIN_WORDS,
@@ -81,13 +82,13 @@ import {
   useTasksListing,
 } from "../tasks/use-tasks.js";
 import { AutomationListRow } from "./automation-screens.js";
-import { InboxItemRows } from "./inbox-screens.js";
+import { inboxItemRows } from "./inbox-screens.js";
 import {
   MANAGER_ROW_AMONG,
   ManagerTaskRow,
   StatusQuestionAsk,
   TaskAgentRow,
-  TaskRows,
+  taskRows,
   useAgentRowAsk,
   useTaskRowDoors,
 } from "./task-screens.js";
@@ -447,96 +448,97 @@ function PersonPage({
   const assigned = page.assigned.slice(0, PERSON_TASKS_SHOWN);
   const created = page.created.slice(0, PERSON_TASKS_SHOWN);
 
-  const agentRows = (agents: readonly PersonAgent[]) =>
-    agents.map((each) => (
-      <TaskAgentRow
-        key={each.agent.id}
-        line={line(each)}
-        task={each.agent.taskId === null ? undefined : tasksById.get(each.agent.taskId)}
-        named
-        asking={asking}
-      />
-    ));
+  const agentRows = (agents: readonly PersonAgent[]) => (
+    <RowForEach data={agents} keyOf={(each) => each.agent.id}>
+      {(each) => (
+        <TaskAgentRow
+          line={line(each)}
+          task={each.agent.taskId === null ? undefined : tasksById.get(each.agent.taskId)}
+          named
+          asking={asking}
+        />
+      )}
+    </RowForEach>
+  );
 
   return (
     <>
       {bar}
-      <Screen>
-        <RowList
-          look={LIST_LOOK.DETAIL}
-          onSelect={open}
-          onRefresh={async () => {
-            await Promise.all([refresh(), refreshTasks()]);
-          }}
+      <RowList
+        look={LIST_LOOK.DETAIL}
+        onSelect={open}
+        onRefresh={async () => {
+          await Promise.all([refresh(), refreshTasks()]);
+        }}
+      >
+        <ListSection
+          footer={empty && answered ? personWords(PERSON_SECTION_WORDS.NOTHING, you) : undefined}
         >
-          <ListSection
-            footer={empty && answered ? personWords(PERSON_SECTION_WORDS.NOTHING, you) : undefined}
-          >
-            <PersonHead
-              id={userId}
-              name={name}
-              picture={pictureOf(userId)}
-              line={headLine(member, left !== undefined)}
-            />
-          </ListSection>
-          {page.managers.length === 0 ? null : (
-            <ListSection title={PERSON_PAGE_WORDS.MANAGERS} count={page.managers.length}>
-              {page.managers.map((agent) => (
-                <ManagerTaskRow
-                  key={agent.id}
-                  agent={agent}
-                  asking={asking}
-                  among={MANAGER_ROW_AMONG.MANAGERS}
-                />
-              ))}
-            </ListSection>
-          )}
-          {page.working.length === 0 ? null : (
-            <ListSection title={PERSON_PAGE_WORDS.WORKING} count={page.working.length}>
-              {agentRows(page.working)}
-            </ListSection>
-          )}
-          {waiting.length === 0 ? null : (
-            <ListSection
-              title={personWords(PERSON_SECTION_WORDS.WAITING, you)}
-              count={waiting.length}
-            >
-              <InboxItemRows
-                listed={waiting}
-                readerId={readerId}
-                pictureOf={pictureOf}
-                onMark={mark}
-                laterMenu={later.threadMenu}
-                onResolve={resolve}
+          <PersonHead
+            id={userId}
+            name={name}
+            picture={pictureOf(userId)}
+            line={headLine(member, left !== undefined)}
+          />
+        </ListSection>
+        {page.managers.length === 0 ? null : (
+          <ListSection title={PERSON_PAGE_WORDS.MANAGERS} count={page.managers.length}>
+            {page.managers.map((agent) => (
+              <ManagerTaskRow
+                key={agent.id}
+                agent={agent}
+                asking={asking}
+                among={MANAGER_ROW_AMONG.MANAGERS}
               />
-            </ListSection>
-          )}
-          {assigned.length === 0 ? null : (
-            <ListSection
-              title={personWords(PERSON_SECTION_WORDS.ASSIGNED, you)}
-              count={page.assigned.length}
-            >
-              <TaskRows tasks={assigned} listing={listing} />
-            </ListSection>
-          )}
-          {created.length === 0 ? null : (
-            <ListSection
-              title={personWords(PERSON_SECTION_WORDS.CREATED, you)}
-              count={page.created.length}
-            >
-              <TaskRows tasks={created} listing={listing} />
-            </ListSection>
-          )}
-          {page.agents.length === 0 ? null : (
-            <ListSection title={PERSON_PAGE_WORDS.AGENTS} count={page.agents.length}>
-              {agentRows(page.agents)}
-            </ListSection>
-          )}
-          {automations.length === 0 ? null : (
-            <ListSection title={PERSON_PAGE_WORDS.AUTOMATIONS} count={automations.length}>
-              {automations.map((automation) => (
+            ))}
+          </ListSection>
+        )}
+        {page.working.length === 0 ? null : (
+          <ListSection title={PERSON_PAGE_WORDS.WORKING} count={page.working.length}>
+            {agentRows(page.working)}
+          </ListSection>
+        )}
+        {waiting.length === 0 ? null : (
+          <ListSection
+            title={personWords(PERSON_SECTION_WORDS.WAITING, you)}
+            count={waiting.length}
+          >
+            {inboxItemRows({
+              listed: waiting,
+              readerId,
+              pictureOf,
+              onMark: mark,
+              laterMenu: later.threadMenu,
+              onResolve: resolve,
+            })}
+          </ListSection>
+        )}
+        {assigned.length === 0 ? null : (
+          <ListSection
+            title={personWords(PERSON_SECTION_WORDS.ASSIGNED, you)}
+            count={page.assigned.length}
+          >
+            {taskRows(assigned, listing)}
+          </ListSection>
+        )}
+        {created.length === 0 ? null : (
+          <ListSection
+            title={personWords(PERSON_SECTION_WORDS.CREATED, you)}
+            count={page.created.length}
+          >
+            {taskRows(created, listing)}
+          </ListSection>
+        )}
+        {page.agents.length === 0 ? null : (
+          <ListSection title={PERSON_PAGE_WORDS.AGENTS} count={page.agents.length}>
+            {agentRows(page.agents)}
+          </ListSection>
+        )}
+        {automations.length === 0 ? null : (
+          <ListSection title={PERSON_PAGE_WORDS.AUTOMATIONS} count={automations.length}>
+            <RowForEach data={automations} keyOf={(automation) => automation.id}>
+              {(automation) => (
                 <AutomationListRow
-                  key={automation.id}
                   automation={automation}
                   workspace={workspace}
                   managers={managers}
@@ -545,34 +547,34 @@ function PersonPage({
                   onOpen={() => router.push(onOwnTab(automationRoute(automation.id)))}
                   onAskDelete={() => setDeleting(automation)}
                 />
-              ))}
-            </ListSection>
-          )}
-          {automationsRead.failed ? (
-            <ListSection title={PERSON_PAGE_WORDS.AUTOMATIONS}>
-              <FailedReadRow
-                label={personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
-                act={TRY_AGAIN_WORDS}
-                onPress={automationsRead.retry}
-              />
-            </ListSection>
-          ) : null}
-          {machines.length === 0 ? null : (
-            <ListSection title={PERSON_PAGE_WORDS.MACHINES} count={machines.length}>
-              <MachineRows machines={machines} />
-            </ListSection>
-          )}
-          {machinesRead.failed ? (
-            <ListSection title={PERSON_PAGE_WORDS.MACHINES}>
-              <FailedReadRow
-                label={personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
-                act={TRY_AGAIN_WORDS}
-                onPress={machinesRead.retry}
-              />
-            </ListSection>
-          ) : null}
-        </RowList>
-      </Screen>
+              )}
+            </RowForEach>
+          </ListSection>
+        )}
+        {automationsRead.failed ? (
+          <ListSection title={PERSON_PAGE_WORDS.AUTOMATIONS}>
+            <FailedReadRow
+              label={personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
+              act={TRY_AGAIN_WORDS}
+              onPress={automationsRead.retry}
+            />
+          </ListSection>
+        ) : null}
+        {machines.length === 0 ? null : (
+          <ListSection title={PERSON_PAGE_WORDS.MACHINES} count={machines.length}>
+            <MachineRows machines={machines} />
+          </ListSection>
+        )}
+        {machinesRead.failed ? (
+          <ListSection title={PERSON_PAGE_WORDS.MACHINES}>
+            <FailedReadRow
+              label={personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
+              act={TRY_AGAIN_WORDS}
+              onPress={machinesRead.retry}
+            />
+          </ListSection>
+        ) : null}
+      </RowList>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {later.sheet}

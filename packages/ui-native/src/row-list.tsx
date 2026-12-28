@@ -110,8 +110,8 @@ function itemKey(item: Item): string {
   return item.key;
 }
 
-function itemKind(item: Item): string {
-  return item.kind;
+function itemPool(item: Item): string {
+  return item.pool;
 }
 
 function useListScroll() {
@@ -310,7 +310,7 @@ export function RowList({
             target === "StickyHeader" ? { backgroundColor: ground } : undefined,
           ]}
         >
-          <SectionItemView key={item.key} item={item} onFold={onFold} />
+          <SectionItemView item={item} onFold={onFold} />
         </View>
       </RecycledRow>
     ),
@@ -340,7 +340,7 @@ export function RowList({
                     ref={list}
                     data={items}
                     keyExtractor={itemKey}
-                    getItemType={itemKind}
+                    getItemType={itemPool}
                     renderItem={draw}
                     stickyHeaderIndices={heads}
                     stickyHeaderConfig={{ offset: top }}

@@ -137,4 +137,12 @@ describe("rowListItems", () => {
 
     expect(list.map(({ onAtEnd }) => onAtEnd)).toEqual([undefined, atEnd]);
   });
+
+  it("pools a run's rows with each other, and keeps every other row in a pool of its own", () => {
+    const list = items(createElement(Section, { title: "Tasks" }, row("a"), run(["b", "c"])));
+    const pools = list.map(({ pool }) => pool);
+
+    expect(pools[2]).toBe(pools[3]);
+    expect(new Set(pools).size).toBe(3);
+  });
 });

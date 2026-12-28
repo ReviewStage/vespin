@@ -1,6 +1,7 @@
 import {
   type AgentOverviewPullRequest,
   type CheckSummary,
+  type ConversationEntry,
   PULL_REQUEST_STATE,
   type PullRequestCheck,
   type PullRequestStackEntry,
@@ -130,6 +131,7 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowCount,
+  RowForEach,
   RowList,
   Screen,
   SHAKE_UNDO_ACTION,
@@ -188,6 +190,7 @@ import {
   useListedPullRequestOpener,
   useOriginMessage,
 } from "../tasks/use-origin-trail.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 
 const MENU_WORDS = {
@@ -823,6 +826,24 @@ export function AgentPullRequestScreen() {
   );
 }
 
+type SaidThread = {
+  readonly thread: ReviewThread;
+  readonly first: ReviewThread["comments"][number];
+  readonly acts: readonly RowAction[];
+};
+
+type SaidRow = SaidThread | { readonly entry: ConversationEntry };
+
+function saidThread(thread: ReviewThread, acts: readonly RowAction[]): readonly SaidThread[] {
+  const [first] = thread.comments;
+
+  return first === undefined ? [] : [{ thread, first, acts }];
+}
+
+function saidKey(said: SaidRow): string {
+  return "thread" in said ? said.first.url : (said.entry.id ?? said.entry.url);
+}
+
 function PullRequestPage({
   pullRequest: key,
   agentId = "",
@@ -835,6 +856,7 @@ function PullRequestPage({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
+  const barRoom = useBarRoom();
   const openLink = useOpenLink(key.workspaceId);
   const agent = useAgentRow(id);
 
@@ -1056,10 +1078,10 @@ function PullRequestPage({
             />
           }
         >
-          <Screen>{view}</Screen>
+          {view}
         </GlassDock>
       ) : (
-        <Screen>{view}</Screen>
+        view
       )}
       {asks}
     </LinkWorkspace>
@@ -1104,12 +1126,14 @@ function PullRequestPage({
 
   if ((title === undefined || state === undefined) && readFailed) {
     return page(
-      <EmptyState
-        title={PULL_REQUEST_READ_WORDS.FAILED}
-        symbol={GLYPH.FAILED}
-        readFailed
-        retry={() => void retry()}
-      />,
+      <Screen>
+        <EmptyState
+          title={PULL_REQUEST_READ_WORDS.FAILED}
+          symbol={GLYPH.FAILED}
+          readFailed
+          retry={() => void retry()}
+        />
+      </Screen>,
     );
   }
 
@@ -1159,15 +1183,11 @@ function PullRequestPage({
   const drafts = conversation?.pendingReview?.drafts ?? [];
   const pendingIds = new Set(drafts.map((draft) => draft.id));
 
-  const threadRow = (thread: ReviewThread, acts: readonly RowAction[]) => {
-    const first = thread.comments[0];
-
-    if (first === undefined) return [];
+  const threadRow = ({ thread, first, acts }: SaidThread) => {
     const pending = pendingIds.has(first.url);
 
-    return [
+    return (
       <ThreadRow
-        key={first.url}
         id={first.url}
         path={thread.path}
         lines={threadLineSpan(thread)}
@@ -1185,9 +1205,24 @@ function PullRequestPage({
         repository={agent?.repository}
         onOpenLink={openLink}
         acts={acts}
-      />,
-    ];
+      />
+    );
   };
+
+  const said: readonly SaidRow[] =
+    conversation === undefined
+      ? []
+      : [
+          ...conversation.conversation.flatMap((entry): readonly SaidRow[] => [
+            { entry },
+            ...(entry.threads ?? []).flatMap((thread) =>
+              saidThread(withPendingReplies(thread, drafts), threadActs(thread)),
+            ),
+          ]),
+          ...pendingStarts(reviewThreadsOf(conversation.conversation), drafts).flatMap((thread) =>
+            saidThread(thread, []),
+          ),
+        ];
 
   const headPickers =
     pullRequest === undefined
@@ -1202,6 +1237,7 @@ function PullRequestPage({
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
+      bar={barRoom}
       headersPin
       holdsRows={older !== undefined}
       onSelect={(row) => {
@@ -1427,32 +1463,39 @@ function PullRequestPage({
                 rule={false}
               />
             )}
-            {conversation.conversation.flatMap((entry) => [
-              <ConversationEntryRow
-                key={entry.id ?? entry.url}
-                id={entry.url}
-                by={githubFace(entry.by)}
-                standing={
-                  entry.state === undefined
-                    ? undefined
-                    : { mark: REVIEW_LOOK[entry.state], words: REVIEW_WORDS[entry.state] }
-                }
-                at={entry.at}
-                now={now}
-                words={entry.markdown ?? entry.body}
-                open={opened.has(entry.url)}
-                repository={agent?.repository}
-                onOpenLink={openLink}
-                reactions={reactionPills(entry.subject, entry.reactions, writes, false)}
-                submenus={reactionMenu(entry.subject, entry.reactions, writes)}
-              />,
-              ...(entry.threads ?? []).flatMap((thread) =>
-                threadRow(withPendingReplies(thread, drafts), threadActs(thread)),
-              ),
-            ])}
-            {pendingStarts(reviewThreadsOf(conversation.conversation), drafts).flatMap((thread) =>
-              threadRow(thread, []),
-            )}
+            <RowForEach data={said} keyOf={saidKey}>
+              {(each) =>
+                "thread" in each ? (
+                  threadRow(each)
+                ) : (
+                  <ConversationEntryRow
+                    id={each.entry.url}
+                    by={githubFace(each.entry.by)}
+                    standing={
+                      each.entry.state === undefined
+                        ? undefined
+                        : {
+                            mark: REVIEW_LOOK[each.entry.state],
+                            words: REVIEW_WORDS[each.entry.state],
+                          }
+                    }
+                    at={each.entry.at}
+                    now={now}
+                    words={each.entry.markdown ?? each.entry.body}
+                    open={opened.has(each.entry.url)}
+                    repository={agent?.repository}
+                    onOpenLink={openLink}
+                    reactions={reactionPills(
+                      each.entry.subject,
+                      each.entry.reactions,
+                      writes,
+                      false,
+                    )}
+                    submenus={reactionMenu(each.entry.subject, each.entry.reactions, writes)}
+                  />
+                )
+              }
+            </RowForEach>
           </>
         )}
       </ListSection>

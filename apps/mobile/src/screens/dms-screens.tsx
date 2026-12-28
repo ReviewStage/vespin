@@ -20,12 +20,11 @@ import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-manag
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
-  AgentTree,
   type AgentTreeGroup,
   type AgentTreeTop,
+  agentTreeSections,
   askForName,
   askForWords,
-  type BarMenu,
   BUTTON_LOOK,
   CallAccessory,
   EmptyState,
@@ -39,7 +38,7 @@ import {
   type RowAction,
   RowList,
   type RowSubmenu,
-  Screen,
+  type SectionOptions,
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
@@ -279,16 +278,11 @@ function managerViewOptions(
   list: SidebarAgentList,
   acts: HeadActs,
   reveal: RevealHold,
-): BarMenu {
-  const { label, symbol, choices } = acts.sortBy;
-
+): SectionOptions {
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
     symbol: GLYPH.OPTIONS,
-    choices: [],
-    actions: [],
-    submenus: [{ label, symbol, choices, actions: [] }],
-    groups: [{ items: foldAllActs(dms, list, reveal) }],
+    groups: [[acts.sortBy], foldAllActs(dms, list, reveal)],
   };
 }
 
@@ -419,7 +413,7 @@ function agentGroups(
   return [...pinned, ...chief, managers, ...sections, ...other];
 }
 
-export const AgentListSections = memo(function AgentListSections() {
+export function useAgentListSections(): ReactElement {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
   const acts = useAgentListActs(dms, placing);
@@ -437,24 +431,22 @@ export const AgentListSections = memo(function AgentListSections() {
     onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, dms.shown, managerIds)),
   };
 
-  return (
-    <AgentTree
-      groups={agentGroups(dms, list, placing, askIcon, acts, reveal)}
-      keyOf={(agent) => agent.id}
-      row={(agent, nest) => (
-        <AgentListRow
-          nest={nest}
-          line={{
-            agent,
-            unread: dms.unread(agent),
-            needsYou: dms.needsYou(agent.id),
-          }}
-          asking={asking}
-        />
-      )}
-    />
-  );
-});
+  return agentTreeSections({
+    groups: agentGroups(dms, list, placing, askIcon, acts, reveal),
+    keyOf: (agent) => agent.id,
+    row: (agent, nest) => (
+      <AgentListRow
+        nest={nest}
+        line={{
+          agent,
+          unread: dms.unread(agent),
+          needsYou: dms.needsYou(agent.id),
+        }}
+        asking={asking}
+      />
+    ),
+  });
+}
 
 function agentsEmpty(
   shows: ListShows,
@@ -525,6 +517,7 @@ function DmsRows() {
   const dmsNow = useDmsNow();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const sections = useAgentListSections();
   const { refreshTasks } = useInboxActs();
   useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
 
@@ -533,7 +526,6 @@ function DmsRows() {
       <AgentsListReady shows={shows} />
       <RowList
         look={LIST_LOOK.PLAIN}
-        barStands
         lead={<HomeLead />}
         onSelect={(id) => {
           if (dmsNow().drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
@@ -542,7 +534,7 @@ function DmsRows() {
         onRefresh={refreshTasks}
         empty={agentsEmpty(shows, newManager, refreshTasks)}
       >
-        {shows === LIST_SHOWS.ROWS ? <AgentListSections /> : null}
+        {shows === LIST_SHOWS.ROWS ? sections : null}
       </RowList>
     </>
   );
@@ -595,9 +587,7 @@ function DmsStackScreen() {
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       )}
-      <Screen>
-        <DmsRows />
-      </Screen>
+      <DmsRows />
       <HomeTurnWatch />
     </>
   );

@@ -104,8 +104,6 @@ export const ROW_TEST_ID = {
   SENT: "sent-row",
 } as const;
 
-export type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
-
 const HEARD_PART = ", ";
 
 export type RowHeard = {

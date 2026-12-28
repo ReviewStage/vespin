@@ -50,7 +50,6 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import {
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   type BarMenu,
   ConfirmAsk,
@@ -65,7 +64,6 @@ import {
   ROW_ACTION_TONE,
   RowForEach,
   RowList,
-  Screen,
   useMinute,
 } from "@repo/ui-native";
 
@@ -106,6 +104,7 @@ import { useAppSidebar } from "../sidebar-shown.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
@@ -247,26 +246,24 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
         </Stack.Toolbar.Button>
         {ownBar ? account : null}
       </Stack.Toolbar>
-      <Screen>
-        {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
-          <WorkspaceRunsList
-            key={chosen.id}
-            workspaceId={chosen.id}
-            read={runs}
-            tabs={tabs}
-            search={search}
-          />
-        ) : (
-          <AutomationsList
-            key={chosen.id}
-            workspace={chosen}
-            order={order}
-            search={search}
-            tabs={tabs}
-            menu={menu}
-          />
-        )}
-      </Screen>
+      {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
+        <WorkspaceRunsList
+          key={chosen.id}
+          workspaceId={chosen.id}
+          read={runs}
+          tabs={tabs}
+          search={search}
+        />
+      ) : (
+        <AutomationsList
+          key={chosen.id}
+          workspace={chosen}
+          order={order}
+          search={search}
+          tabs={tabs}
+          menu={menu}
+        />
+      )}
     </>
   );
 }
@@ -290,6 +287,7 @@ function AutomationsList({
   const read = useWorkspaceAutomations(workspace.id);
   const acts = useAutomationActs();
   const managers = useWorkspaceManagers(workspace.id);
+  const bar = useBarRoom();
   const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
   const switcher = useWorkspaceSwitcher();
   const account = useSettingsAccount();
@@ -358,6 +356,7 @@ function AutomationsList({
     <>
       <RowList
         look={LIST_LOOK.PLAIN}
+        bar={bar}
         headersPin
         scopes={tabs}
         scopesMenu={menu}
@@ -440,7 +439,6 @@ function SuggestedAutomations({
     return [
       <AutomationRow
         key={suggestion.preset}
-        look={AUTOMATION_ROW_LOOK.LIST}
         title={filled.name}
         line={filled.description}
         standing={AUTOMATION_RUN_STANDING.REST}
@@ -462,7 +460,6 @@ function SuggestedAutomations({
   return (
     <ListSection title={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}>
       <AutomationRow
-        look={AUTOMATION_ROW_LOOK.LIST}
         title={CREATE_WITH_AGENT_WORDS.TITLE}
         line={CREATE_WITH_AGENT_WORDS.PLACEHOLDER}
         standing={AUTOMATION_RUN_STANDING.REST}
@@ -543,7 +540,6 @@ export function AutomationListRow({
 
   return (
     <AutomationRow
-      look={AUTOMATION_ROW_LOOK.LIST}
       title={automation.name}
       line={automationPhoneLine(automation, now)}
       standing={automationRunStanding(automation.lastRun)}

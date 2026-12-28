@@ -1,8 +1,9 @@
 import { Option } from "effect";
 import { requireNativeView } from "expo";
-import { type ComponentType, type ReactNode, useState } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import { decodeRowDrop, type RowDrop, rowDropCarries } from "./interactions.js";
+import { useRecycledRowState } from "./recycled-row.js";
 
 export const ROW_DROP_TAKES = { ANYTHING: "anything", LINK: "link" } as const;
 
@@ -31,7 +32,7 @@ export function RowDragDrop({
   readonly onDrop?: ((drop: RowDrop) => void) | undefined;
   readonly children: (targeted: boolean) => ReactNode;
 }) {
-  const [targeted, setTargeted] = useState(false);
+  const [targeted, setTargeted] = useRecycledRowState(false);
 
   if (link === undefined && onDrop === undefined) return children(false);
 
