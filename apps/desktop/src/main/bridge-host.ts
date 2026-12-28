@@ -1,13 +1,12 @@
 import type { ActPortHandler, ActSender } from "@repo/host/act-port";
 import type { AppStateRead } from "@repo/host/app-state";
 import {
-  ACT_PORT,
   BRIDGE,
   type Bridge,
   type BridgeArgumentsFor,
-  type BridgeMethod,
   type BridgeResultFor,
 } from "@repo/host/bridge";
+import { ACT_PORT, type BridgeMethod } from "@repo/host/bridge-channels";
 import { type Context, Record } from "effect";
 import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from "electron";
 

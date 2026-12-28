@@ -38,7 +38,7 @@ import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
-import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
+import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import {
   GATEWAY_EVENT,
   GATEWAY_METHOD,
@@ -50,7 +50,6 @@ import {
   computerUseAppsOf,
   computerUseAppsStored,
   computerUseAppsWith,
-  NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
@@ -155,7 +154,6 @@ import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { serviceCalls } from "./service-calls.js";
-import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -442,9 +440,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
-    const keepingSwitched = local?.keepsInbox === KEEPS_INBOX.ON_SWITCH;
-    const switches = syncSwitches(keepingSwitched ? INBOX_SWITCHED : undefined);
-    const keeping = yield* keepingSessions(keepingSwitched, () => account.signedIn());
+    const keepsOnceOpened = local?.keepsInbox === KEEPS_INBOX.ONCE_OPENED;
+    const keeping = yield* keepingSessions(keepsOnceOpened, () => account.signedIn());
 
     let outboxStood = yield* Deferred.make<boolean>();
 
@@ -487,7 +484,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             store:
               local === undefined
                 ? undefined
-                : switches.kept({
+                : {
                     ...local.store,
                     stood: Effect.suspend(() =>
                       account.signedIn()
@@ -499,7 +496,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                           )
                         : Effect.void,
                     ),
-                  }),
+                  },
             drawn: yield* FirstDrawn,
           }
         : undefined,
@@ -513,7 +510,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const turns = yield* turnsPool({
       pool,
-      on: () => switches.on(SYNC_FAMILY.TRANSCRIPTS.switch),
       seal: ({ key, poll, after, cursor }) => {
         const userId = accountId();
 
@@ -547,7 +543,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const messages = yield* messagesPool({
       pool,
-      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
       spared: (agentId) =>
         threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
       seal: ({ key, poll, after, sync, before }) => {
@@ -575,7 +570,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const threadsPool = yield* managerThreadsPool({
       pool,
-      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
       lay: messages.lay,
       messagesStood: messages.stood,
       seal: ({ poll, after, sync, before }) => {
@@ -614,9 +608,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       outbox: outboxLanded({
         pool,
         messages,
-        on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         answeredInto: () => inboxAnswered.answeredInto(accountId()),
-        moved: [switches.heard, inboxAnswered.heard],
+        moved: [inboxAnswered.heard],
       }),
       turns,
       threads: threadsPool,
@@ -684,7 +677,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         recordProductEvent: settings.recordProductEvent,
         held,
         keptPageVersions: held,
-        syncs: switches.on,
         drafts: local?.drafts,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
@@ -788,8 +780,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           agentListed(row.agentId)?.workspaceId,
         taskListMoves: tasks.taskListMoves,
         pool,
-        messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
-        messagesApplied: () => syncApplied.includes(SYNC_FAMILY.MESSAGES.switch),
         messagesStood: messages.stood,
         inboxAnswered,
         turns,
@@ -1052,15 +1042,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         const stillSignedIn = () => stopped === capabilitiesStopped;
         const signedInId = account.signedIn() ? accountId() : undefined;
 
-        if (!keeping.current(session)) return false;
+        if (!keeping.current(session) || !stillSignedIn()) return false;
         inboxKeeping = composedKeeping;
 
         if (signedInId === undefined || local === undefined) return false;
-        const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
-
-        if (!keeping.current(session) || !stillSignedIn()) return false;
-        switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
-        inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
+        inboxKeeping = inboxKeepingOf(local.keepsInbox, true);
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: listDrawn,
@@ -1072,7 +1058,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               }),
             ),
           warm: warmFirstOpened,
-          keeps: switches.keeps,
         });
 
         if (waiting === undefined || !stillSignedIn()) return false;
@@ -1153,7 +1138,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             yield* poolThreads.open;
             yield* poolTurns.open;
 
-            if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
+            if (opened && opening === capabilitiesOpened) publishSyncApplied(SYNC_SWITCHES);
             yield* passed(GATE_STEP.LOCAL);
 
             if (inboxKeeping === INBOX_KEEPING.LEAN) {
@@ -1279,9 +1264,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const olderAnswered = (page: Effect.Effect<OlderPage>) =>
       Effect.flatMap(page, (answered) =>
-        answered === OLDER_PAGE.FAILED
-          ? Effect.fail(new ActRefused({}))
-          : Effect.succeed({ more: answered === OLDER_PAGE.MORE }),
+        answered === OLDER_PAGE.MORE || answered === OLDER_PAGE.DONE
+          ? Effect.succeed({ more: answered === OLDER_PAGE.MORE })
+          : Effect.fail(new ActRefused({ cause: answered.unread })),
       );
 
     const olderOf = (key: PoolRowsOlder): Effect.Effect<OlderPage> => {

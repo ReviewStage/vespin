@@ -1,4 +1,4 @@
-import { agentAtWork } from "@repo/features/agent-status";
+import { agentWorking } from "@repo/features/agent-status";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { type StandingCall, VOICE_BOUNDS, VOICE_CALL_PRESS } from "@repo/features/voice-wire";
 import { CallCard, type CallCardSurface } from "@repo/ui";
@@ -37,7 +37,7 @@ function useListedFacts(agentId: string | undefined) {
       agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
       provider: agent === undefined ? undefined : providerOf(agent.model),
       face: agent?.face,
-      status: agent?.status,
+      working: agent !== undefined && agentWorking(agent),
     }),
     [agent],
   );
@@ -56,7 +56,7 @@ export function StandingCallProvider({
   const { call } = voice;
   const facts = useListedFacts(call?.agentId);
 
-  const working = facts.status !== undefined && agentAtWork(facts.status);
+  const { working } = facts;
   const standingShare = useMemo(() => standingShareOf(voice.share), [voice.share]);
 
   const standing = useMemo<StandingCall | null>(() => {

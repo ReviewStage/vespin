@@ -31,6 +31,7 @@ import {
   NOT_FOUND_THING,
   NotFound,
   Skeleton,
+  TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
@@ -81,6 +82,7 @@ import { renameWrite } from "../rename-write.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDrawRead } from "../steady-door.js";
 import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
+import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
 import { AgentViewers } from "../tasks/agent-viewers.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -105,8 +107,8 @@ import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import { TaskOrigin } from "../tasks/pull-request-origin.js";
 import {
-  PULL_REQUEST_BACK,
   phonePullRequestHead,
+  pushedBack,
   pushedPullRequest,
 } from "../tasks/pushed-pull-request.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
@@ -122,17 +124,18 @@ import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
-import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
+import { openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
 import type { SidePanelControl, SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskInbox } from "../tasks/use-task-inbox.js";
 import { type TaskLooks, useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useUnreadTabs } from "../tasks/use-unread-tabs.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
-import { ChiefOfStaffHome } from "./agent-page-frame.js";
+import { ChiefOfStaffHome, PHONE_PLACE } from "./agent-page-frame.js";
 import { AgentInboxFeed } from "./agent-threads.js";
 import {
   AutomationRunSteps,
@@ -483,8 +486,18 @@ type DescriptionTasks = FeedTasks &
     | "tabKeys"
     | "takeTabKeys"
     | "taskOnScreen"
-    | "unreadTabs"
   >;
+
+type SidePanelProps = React.ComponentProps<typeof SidePanel>;
+
+type TaskHost = Extract<SidePanelProps["host"], { readonly kind: typeof SIDE_PANEL_HOST.TASK }>;
+
+function TaskSidePanel({
+  host,
+  ...panel
+}: Omit<SidePanelProps, "host"> & { host: Omit<TaskHost, "unread"> }): React.JSX.Element {
+  return <SidePanel {...panel} host={{ ...host, unread: useUnreadTabs() }} />;
+}
 
 function DescriptionDocument({
   tasks,
@@ -834,17 +847,13 @@ function DescriptionDocument({
   const waitingOf = useMemo(() => waitingByAgent(inbox.board.waiting), [inbox.board.waiting]);
 
   const openWaitingThread = useSteadyDoor((item: InboxItem) => {
-    if (openedId === undefined) return;
-
-    if (phone) tasks.onShowInbox({ taskId: openedId, itemId: item.id, itemAgentId: item.agentId });
-    else agentThreads.onOpen(openedId, item.agentId, item.id);
+    if (openedId !== undefined) agentThreads.onOpen(openedId, item.agentId, item.id);
   });
 
   const tabAgent = tab === undefined ? undefined : agentOfTab(tab);
   const tabAgentName = useTaskAgentName(agents, tabAgent);
 
   const threadsAgent =
-    phone ||
     tabAgent === undefined ||
     openedId === undefined ||
     agentThreads.shown(openedId, tabAgent) === undefined
@@ -1195,6 +1204,7 @@ function DescriptionDocument({
         chosen={threadsShown.itemId}
         shown={tasks.shown && !sidePanel.fullScreen}
         active={tasks.shown && !sideFocused}
+        phone={phone}
         onFeedKeys={() => setFocus(COLUMN.MAIN)}
         onBack={() => leaveThreads(tabAgent)}
       />
@@ -1293,21 +1303,23 @@ function DescriptionDocument({
       ? showOverview()
       : backToOr({ task: { taskId, ...overview } }, showOverview);
 
+  const pushed = pushedPullRequest(sidePanel);
+
   const back =
     pane === TASK_PANE.OVERVIEW
       ? away
       : pane === TASK_PANE.PANEL
-        ? pushedPullRequest(sidePanel) === undefined
+        ? pushed === undefined
           ? screenBack(columnLabel ?? planLabel, sidePanel.onToggle)
-          : screenBack(PULL_REQUEST_BACK, sidePanel.onPullRequestUp)
+          : screenBack(pushedBack(pushed), sidePanel.onPullRequestUp)
         : screenBack(planLabel, backToDetails);
 
   const pullRequestHead = pane === TASK_PANE.PANEL ? phonePullRequestHead(sidePanel) : undefined;
 
   const panelTitle =
     pullRequestHead === undefined
-      ? { title: shownTab?.label, path: undefined }
-      : { title: undefined, path: undefined, ...pullRequestHead };
+      ? { title: shownTab?.label, path: undefined, titleReplayMasked: false }
+      : { title: undefined, path: undefined, titleReplayMasked: false, ...pullRequestHead };
 
   const shownGroups = (opener: HTMLElement): readonly (readonly MenuEntry[])[] =>
     pane === TASK_PANE.OVERVIEW
@@ -1340,6 +1352,7 @@ function DescriptionDocument({
               ? columnLabel
               : undefined
       }
+      titleReplayMasked={panelTitle.titleReplayMasked}
       path={pane === TASK_PANE.OVERVIEW ? phonePath(listed, workspaceName) : panelTitle.path}
       pickUp={{ name: descriptionHeading.name, shown: descriptionHeading.away }}
       newAgent={pane === TASK_PANE.OVERVIEW ? newAgentStarts(mainTabs, agents)[0] : undefined}
@@ -1360,7 +1373,19 @@ function DescriptionDocument({
     />
   );
 
-  const head = !phone ? null : pane === TASK_PANE.AGENT && tabAgent !== undefined ? (
+  const head = !phone ? null : pane !== TASK_PANE.AGENT || tabAgent === undefined ? (
+    taskHead
+  ) : agentThreadsView !== undefined ? (
+    <PhoneHead
+      place={PHONE_PLACE}
+      start={
+        <PhoneBack back={screenBack(columnLabel ?? planLabel, () => leaveThreads(tabAgent))} />
+      }
+      title={TAB_WORDS.INBOX}
+      end={null}
+      corners={TOOLBAR_CORNERS.FIT}
+    />
+  ) : (
     <TaskAgentHead
       key={tabAgent}
       agentId={tabAgent}
@@ -1369,14 +1394,13 @@ function DescriptionDocument({
       back={back}
       shown={tasks.shown}
       task={{ status: listed.status, onOpen: backToDetails }}
+      threads={threads}
       terminals={terminalDoors}
       onOpenBrowser={openBrowser}
       onOpenPullRequest={openPullRequestDoor}
       onOpenWorker={openDelegationDoor}
       onDeleted={() => mainTabs.onClose(agentTab(tabAgent))}
     />
-  ) : (
-    taskHead
   );
 
   const mediaComments =
@@ -1399,7 +1423,7 @@ function DescriptionDocument({
           >
             <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
               <TaskMentions value={mentions}>
-                <OpenAddressesHere value={openHere}>
+                <AddressesOpenHere open={openHere}>
                   {taskMenu.dialog}
                   {head}
                   <TaskTopbarRow
@@ -1485,7 +1509,6 @@ function DescriptionDocument({
                           task={listed}
                           main={mainTabs}
                           agents={agents}
-                          unread={tasks.unreadTabs}
                           views={views}
                           pins={{
                             pinned: (agentId) =>
@@ -1545,14 +1568,13 @@ function DescriptionDocument({
                   >
                     {drawing.panel !== undefined || sidePanel.toggleAsked ? (
                       <Activity mode={detailsWide ? "hidden" : "visible"}>
-                        <SidePanel
+                        <TaskSidePanel
                           {...drawing}
                           panel={drawing.panel ?? sidePanel}
                           host={{
                             kind: SIDE_PANEL_HOST.TASK,
                             taskId: task.id,
                             repository: task.repository,
-                            unread: tasks.unreadTabs,
                             openAgents: mainTabs.openAgents,
                             shownAgent: followedAgent(mainTabs.tab, {
                               shown: tasks.shown,
@@ -1573,7 +1595,7 @@ function DescriptionDocument({
                     {stranded.dialog}
                     {standingDoor.dialog}
                   </TaskPage>
-                </OpenAddressesHere>
+                </AddressesOpenHere>
               </TaskMentions>
             </AutomationDirectory>
           </CommentFocusScope>

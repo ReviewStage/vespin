@@ -32,7 +32,12 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { type ProviderKeysAnswer, RESET_CREDIT_OUTCOME } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
+  type ProviderKeysAnswer,
+  RESET_CREDIT_OUTCOME,
+} from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -53,6 +58,7 @@ import {
   type AppInboxRead,
   type AppMessageSends,
   type AppProviderKeyList,
+  type AppSending,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -60,6 +66,7 @@ import {
   RUN_PROFILE,
   type RunProfile,
 } from "@repo/host/app-state";
+import { selectHeldChat } from "@repo/host/app-state-reads";
 import type { AppStateStore } from "@repo/host/client";
 import type {
   ActPortClient,
@@ -68,6 +75,7 @@ import type {
   PortActPayload,
   PortActResult,
 } from "@repo/host/contract";
+import { withChatMessages, withChatSending } from "@repo/host/fixture-chats";
 import {
   type AgentChoices,
   type AutomationSwitches,
@@ -81,6 +89,7 @@ import {
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
   fixtureCapSet,
+  fixtureConnectionsCopied,
   fixtureManagerPlan,
   fixtureProviderAccounts,
   fixtureResetPlan,
@@ -109,8 +118,6 @@ import {
   machineAskAppState,
   machineChipsAppState,
   managerChatThreadsAppState,
-  managerGapAnswer,
-  managerGapAppState,
   managerThreadGapAnswer,
   managerThreadGapAppState,
   NEW_MEMORY_ID,
@@ -150,6 +157,7 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -202,8 +210,6 @@ function stagedTasks(
 const MOVES = new WeakMap<object, PullRequestMoves>();
 
 const OLDER_ASKS = new WeakMap<object, number>();
-
-const GAPS_READ = new WeakSet<object>();
 
 const THREAD_GAPS_READ = new WeakMap<object, number>();
 
@@ -699,16 +705,31 @@ function stagedKeys(
   };
 }
 
-function landedKeys(rows: AppProviderKeyList): AppProviderKeyList {
+function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
+  sending,
+  ...row
+}: AppSending<Row>) {
+  return sending === true ? { ...row, status: PROVIDER_KEY_STATUS.VERIFIED } : row;
+}
+
+function providerAccountsSaved(
+  accounts: AppProviderKeyList,
+  save: PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>,
+): AppProviderKeyList {
+  const now = Date.now();
+
+  if ("sourceWorkspaceId" in save) return fixtureConnectionsCopied(accounts, save, now);
+  const saved = savedOver(save, { now: () => now, createId: () => `fixture-key-${now}` })(accounts);
+
   return {
-    ...rows,
-    keys: rows.keys.map((row) => Struct.omit(row, ["sending"])),
-    ...(rows.subscriptions !== undefined && {
-      subscriptions: rows.subscriptions.map((row) => Struct.omit(row, ["sending"])),
-    }),
-    ...(rows.workspaceKeys !== undefined && {
-      workspaceKeys: rows.workspaceKeys.map((row) => Struct.omit(row, ["sending"])),
-    }),
+    ...saved,
+    keys: saved.keys.map(accountSettled),
+    ...(saved.subscriptions === undefined
+      ? undefined
+      : { subscriptions: saved.subscriptions.map(accountSettled) }),
+    ...(saved.workspaceKeys === undefined
+      ? undefined
+      : { workspaceKeys: saved.workspaceKeys.map(accountSettled) }),
   };
 }
 
@@ -717,6 +738,10 @@ function providerAccountsAfter(
   act: PortActCall,
 ): AppProviderKeyList | undefined {
   switch (act.kind) {
+    case ACT_KIND.PROVIDER_KEYS_SAVE:
+      return providerAccountsSaved(accounts, act.payload);
+    case ACT_KIND.PROVIDER_KEYS_REMOVE:
+      return removedOver(act.payload)(accounts);
     case ACT_KIND.SUBSCRIPTION_RENAME:
       return renamedOver(act.payload)(accounts);
     case ACT_KIND.SUBSCRIPTIONS_REORDER:
@@ -727,16 +752,6 @@ function providerAccountsAfter(
       return fixtureUsageHeard(accounts, act.payload.subscriptionId, Date.now());
     case ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT:
       return fixtureResetSpent(accounts, act.payload.subscriptionId, Date.now());
-    case ACT_KIND.PROVIDER_KEYS_REMOVE:
-      return removedOver(act.payload)(accounts);
-    case ACT_KIND.PROVIDER_KEYS_SAVE:
-      return "key" in act.payload
-        ? landedKeys(
-            savedOver(act.payload, { now: Date.now, createId: () => crypto.randomUUID() })(
-              accounts,
-            ),
-          )
-        : undefined;
     default:
       return undefined;
   }
@@ -829,7 +844,14 @@ const SENT_CHAT_SEQ = 1_000_000;
 
 const CHATS_HELD = new WeakSet<object>();
 
-const NO_CHATS_READ: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT] = {};
+function withoutChats(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.POOL_ROWS] {
+  const pooled = state[LIVE_READ.POOL_ROWS];
+
+  return {
+    ...pooled,
+    [POOL_KIND.MESSAGE]: { ...pooled[POOL_KIND.MESSAGE], [POOL_INDEX.CHAT]: {} },
+  };
+}
 
 const NO_KEPT_CHAT: ReadonlyMap<string, readonly ManagerChatLiveMessage[]> = new Map();
 
@@ -903,35 +925,20 @@ function chatUnsentAppState(
   state: AppStateSnapshot,
   refused: ReadonlyMap<string, readonly ManagerChatSending[]>,
 ): AppStateSnapshot {
-  if (refused.size === 0) return state;
-  const held = state[LIVE_READ.MANAGER_CHAT];
-  const laid = { ...held };
-
-  for (const [agentId, sending] of refused) {
-    const chat = held[agentId]?.rows;
-
-    if (chat !== undefined) laid[agentId] = { rows: { ...chat, sending } };
-  }
-
-  return { ...state, [LIVE_READ.MANAGER_CHAT]: laid };
+  return [...refused].reduce(
+    (laid, [agentId, sending]) => withChatSending(laid, agentId, sending),
+    state,
+  );
 }
 
 function chatSentAppState(
   state: AppStateSnapshot,
   sent: ReadonlyMap<string, readonly ManagerChatLiveMessage[]>,
 ): AppStateSnapshot {
-  if (sent.size === 0) return state;
-  const held = state[LIVE_READ.MANAGER_CHAT];
-  const laid = { ...held };
-
-  for (const [agentId, rows] of sent) {
-    const chat = held[agentId]?.rows;
-
-    if (chat !== undefined)
-      laid[agentId] = { rows: { ...chat, messages: [...rows.toReversed(), ...chat.messages] } };
-  }
-
-  return { ...state, [LIVE_READ.MANAGER_CHAT]: laid };
+  return [...sent].reduce(
+    (laid, [agentId, rows]) => withChatMessages(laid, agentId, rows.toReversed()),
+    state,
+  );
 }
 
 function sendsAppState(
@@ -1120,12 +1127,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
-  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
-
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
       inboxRemindersAppState(
-        inboxSentRepliesAppState(gapRead, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
+        inboxSentRepliesAppState(parts, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
         REMINDERS.get(state) ?? NO_REMINDERS,
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
@@ -1200,9 +1205,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       ),
       QUEUED_ANSWERS.has(state),
     ),
-    [LIVE_READ.MANAGER_CHAT]: CHATS_HELD.has(state)
-      ? NO_CHATS_READ
-      : chosen[LIVE_READ.MANAGER_CHAT],
+    ...(CHATS_HELD.has(state) ? { [LIVE_READ.POOL_ROWS]: withoutChats(chosen) } : undefined),
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
@@ -1488,12 +1491,14 @@ const LANDED_CHAT_WORDS = [
 ] as const;
 
 export function landManagerMessage(state: FixtureState): void {
-  const chats = state.snapshot()[LIVE_READ.MANAGER_CHAT];
+  const snapshot = state.snapshot();
+
+  const chats = snapshot[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT] ?? {};
   const held = KEPT_CHAT.get(state) ?? NO_KEPT_CHAT;
   const kept = new Map(held);
 
-  for (const [agentId, chat] of Object.entries(chats)) {
-    const said = chat?.rows?.messages.find(
+  for (const agentId of Object.keys(chats)) {
+    const said = selectHeldChat(agentId)(snapshot)?.rows?.messages.find(
       (message) => message.authorKind === MANAGER_CHAT_AUTHOR.AGENT,
     );
 
@@ -1833,27 +1838,6 @@ function olderRead(
   return answer;
 }
 
-const GAP_LANDS_AFTER = 20_000;
-
-function gapRead(
-  state: FixtureState,
-  profile: RunProfile,
-  act: PortActCall,
-): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER>> | undefined {
-  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) return undefined;
-  const answer = managerGapAnswer(profile, act.payload);
-
-  if (answer === undefined) return undefined;
-
-  return new Promise((landed) => {
-    setTimeout(() => {
-      GAPS_READ.add(state);
-      stageFixture(state);
-      landed(answer);
-    }, GAP_LANDS_AFTER);
-  });
-}
-
 const THREAD_GAP_LANDS_AFTER = 20_000;
 
 const TOP_LANDS_AFTER = 25_000;
@@ -1866,10 +1850,13 @@ const NO_TOP_LANDINGS: ReadonlySet<TopLanding> = new Set();
 
 function landTopRead(state: FixtureState, profile: RunProfile, act: PortActCall): void {
   const landing =
-    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW ||
-    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
+    act.kind === ACT_KIND.POOL_THREAD_FOLLOW
       ? topLandingFollowed(profile, act.payload)
-      : undefined;
+      : act.kind === ACT_KIND.POOL_ROWS_FOLLOW &&
+          act.payload.kind === POOL_KIND.MESSAGE &&
+          act.payload.index === POOL_INDEX.CHAT
+        ? topLandingFollowed(profile, { agentId: act.payload.value })
+        : undefined;
 
   const asked = TOP_ASKED.get(state) ?? NO_TOP_LANDINGS;
 
@@ -1886,8 +1873,8 @@ function threadGapRead(
   state: FixtureState,
   profile: RunProfile,
   act: PortActCall,
-): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
-  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+): Promise<PortActResult<typeof ACT_KIND.POOL_THREAD_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.POOL_THREAD_OLDER) return undefined;
   const top = topThreadGapLanding(profile, act.payload);
 
   if (top !== undefined) {
@@ -1895,7 +1882,7 @@ function threadGapRead(
       setTimeout(() => {
         TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(top));
         stageFixture(state);
-        landed({ landed: true });
+        landed({ more: false });
       }, THREAD_GAP_LANDS_AFTER);
     });
   }
@@ -2032,9 +2019,6 @@ export function fixtureActs(
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
-        const gap = gapRead(state, profile, act);
-
-        if (gap !== undefined) return gap;
         const threadGap = threadGapRead(state, profile, act);
 
         if (threadGap !== undefined) return threadGap;

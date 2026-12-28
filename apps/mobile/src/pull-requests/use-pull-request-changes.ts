@@ -5,7 +5,7 @@ import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-vi
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldAnswer, heldValue } from "@repo/host/held-read";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useMemo } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";

@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   DESKTOP_HELD_ROWS,
@@ -6,7 +7,6 @@ import {
 } from "@repo/host/kept-sqlite";
 import { portedKeptStore } from "@repo/host/kept-sqlite-remote";
 import type { KeptCollectionsDriver } from "@repo/host/local-database";
-import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { utilityProcessSpawn } from "./utility-process-spawn";
 
 const ENTRY = "kept-collections.js";

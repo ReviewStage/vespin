@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   anyHarnessReady,
+  CREDENTIAL_WORDS,
   type CredentialProvider,
+  connectableOf,
+  connectionCopy,
+  connectionOrigin,
+  copyRefusalWords,
   credentialMoved,
   credentialRenamed,
   credentialsLine,
   credentialsOf,
-  gatewayBaseUrlWritten,
   HARNESSES_DRAWN,
   keepsPlan,
   keyLineWords,
@@ -14,10 +18,7 @@ import {
   planLineWords,
   providerSections,
   providersWithoutKey,
-  sentBaseUrl,
   workspaceKeyName,
-  workspaceKeyRows,
-  workspaceKeySave,
   workspaceKeysCaption,
   workspaceKeysShown,
 } from "./agent-credentials-model.js";
@@ -25,7 +26,6 @@ import {
   PLAN_NAME,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeyStatus,
 } from "./provider-key-wire.js";
@@ -262,8 +262,6 @@ describe("workspace API keys", () => {
     statusAt: 1,
   };
 
-  const gateway = { ...shared, baseUrl: "https://gateway.example.com/v1" };
-
   it("tells a member who manages them, and hides them from a personal workspace without any", () => {
     expect(workspaceKeysCaption(workspace)).toContain("Fallback for coding agents");
     expect(workspaceKeysCaption({ ...workspace, role: WORKSPACE_ROLE.MEMBER })).toBe(
@@ -275,45 +273,72 @@ describe("workspace API keys", () => {
 
   it("names a key by its provider or its gateway, and offers the providers without one", () => {
     expect(workspaceKeyName(provider, shared)).toBe("Claude");
-    expect(workspaceKeyName(provider, gateway)).toBe("gateway.example.com");
-    expect(providersWithoutKey([shared])).not.toContain(provider);
-    expect(providersWithoutKey([shared])).toHaveLength(HARNESSES_DRAWN.length - 1);
+    expect(
+      workspaceKeyName(provider, { ...shared, baseUrl: "https://gateway.example.com/v1" }),
+    ).toBe("gateway.example.com");
+    expect(providersWithoutKey([shared])).toEqual(
+      HARNESSES_DRAWN.filter((one) => one !== provider),
+    );
   });
+});
 
-  it("draws only the providers with a key, each with the line a personal key gets", () => {
-    const rejected = {
-      ...shared,
-      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-      status: PROVIDER_KEY_STATUS.INVALID,
-    };
+describe("connections from other workspaces", () => {
+  const shared = {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    addedAt: 0,
+    sources: [
+      { workspaceId: "acme", workspaceName: "Acme" },
+      { workspaceId: "relay", workspaceName: "Relay" },
+    ],
+  } as const;
 
-    expect(workspaceKeyRows([], 0)).toEqual([]);
-    expect(workspaceKeyRows([rejected, shared], 0)).toEqual([
-      { provider, line: "API key · …5c1e" },
-      { provider: PROVIDER_KEY_PROVIDER.GOOGLE, line: "Gemini rejected this key." },
+  const connection = {
+    ...shared,
+    ...endpoint,
+    id: "endpoint",
+    kind: PROVIDER_KEY_KIND.API_KEY,
+  };
+
+  const plan = {
+    ...shared,
+    id: "plan",
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    hint: "…5e1b",
+  };
+
+  it("lists one provider's, each named as it would be once added", () => {
+    const answer = { availableConnections: [connection, plan] };
+
+    expect(
+      connectableOf(answer, PROVIDER_KEY_PROVIDER.ANTHROPIC).map(({ name, detail }) => [
+        name,
+        detail,
+      ]),
+    ).toEqual([
+      ["gateway.example.com", "https://gateway.example.com/v1"],
+      ["Claude plan", undefined],
     ]);
-    expect(workspaceKeyRows([gateway], 0)).toEqual([{ provider, line: "gateway.example.com" }]);
+    expect(connectableOf(answer, PROVIDER_KEY_PROVIDER.OPENAI)).toEqual([]);
+    expect(connectionOrigin(connection)).toBe("Acme, Relay");
   });
 
-  it("saves to the workspace, keeping a replaced key's base URL until it is changed or cleared", () => {
-    const save = (written: string, touched: boolean) =>
-      workspaceKeySave(
-        provider,
-        "token",
-        sentBaseUrl(gatewayBaseUrlWritten(written, touched)),
-        gateway,
-      );
+  it("copies one connection from its first workspace, and says when it did not arrive", () => {
+    const copied = connectionCopy(connection, "stage");
 
-    expect(workspaceKeySave(provider, "token", undefined)).toEqual({
-      provider,
-      key: "token",
-      scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+    expect(copied).toEqual({
+      sourceWorkspaceId: "acme",
+      sourceCredentialId: "endpoint",
+      workspaceId: "stage",
+      providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
     });
-    expect(save(gateway.baseUrl, false)).toMatchObject({
-      subscriptionId: "shared",
-      baseUrl: gateway.baseUrl,
-    });
-    expect(save("https://other.example.com/", true).baseUrl).toBe("https://other.example.com");
-    expect(save(" ", true).baseUrl).toBeNull();
+    expect(
+      copyRefusalWords(copied, {
+        keys: [],
+        connectedFromSource: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+      }),
+    ).toBeUndefined();
+    expect(copyRefusalWords(copied, { keys: [], connectedFromSource: [] })).toBe(
+      CREDENTIAL_WORDS.COPY_PARTIAL,
+    );
   });
 });

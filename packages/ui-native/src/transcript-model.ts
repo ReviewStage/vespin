@@ -3161,8 +3161,18 @@ export function managerChatItems(
     runs,
   );
 
-  if (!reading.writing) return drawn;
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
+
+  return [...drawn, ...chatWorkingItems(view, last, reading, read)];
+}
+
+function chatWorkingItems(
+  view: ManagerChatView,
+  last: string,
+  reading: ChatReading,
+  read: ItemsReading,
+): readonly TranscriptItem[] {
+  if (!reading.writing) return NO_ITEMS;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
   const held =
@@ -3178,7 +3188,6 @@ export function managerChatItems(
   });
 
   return [
-    ...drawn,
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
       depth: 0,
@@ -3413,11 +3422,15 @@ export function managerThreadItems(
           },
         ];
 
-  return inRuns(
+  const drawn = inRuns(
     [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
     reading.now,
     runs,
   );
+
+  const last = going.at(-1)?.clientKey ?? replies.at(-1)?.message.id ?? root;
+
+  return [...drawn, ...chatWorkingItems(view, last, reading, read)];
 }
 
 export function withWaitingLine(

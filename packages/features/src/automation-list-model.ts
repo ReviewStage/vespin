@@ -35,6 +35,7 @@ import {
 import { readerZone } from "./date-mention.js";
 import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { matchesTokens, searchTokens } from "./search-tokens.js";
 import { titlesNothing } from "./task-wire.js";
 import { clockText } from "./time-format.js";
 import {
@@ -64,7 +65,7 @@ const RUN_REASON_WORDS = {
     "Its task is gone, or no longer in one of your workspaces.",
   [AUTOMATION_RUN_REASON.CREATOR_LEFT]: "Its creator is no longer in the workspace.",
   [AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE]:
-    "Its creator is not a member of the private Manager it runs for.",
+    "Its creator doesn't have access to the manager it runs for.",
   [AUTOMATION_RUN_REASON.NO_REPOSITORY]: "It names no repository to work in.",
   [AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE]: `${PRODUCT_NAME} can no longer reach its repository on GitHub.`,
   [AUTOMATION_RUN_REASON.GITHUB_SIGN_IN]: "Its GitHub sign-in expired.",
@@ -214,6 +215,10 @@ export const RUNS_SHOWN_WORDS = {
   [RUNS_SHOWN.RUNNING]: "Running",
   [RUNS_SHOWN.FAILED]: "Failed",
 } as const satisfies Record<RunsShown, string>;
+
+export const RECENT_RUNS = 10;
+
+export const NEXT_RUNS_SHOWN = 3;
 
 export const NO_RUNS_WORDS = noneYetWords(TERM.RUN);
 
@@ -499,6 +504,24 @@ export function automationTriggerText(
       return `When ${words} in ${provider.name}${kept.join("")}`;
     }
   }
+}
+
+export function automationsFound(
+  automations: readonly AutomationSummary[],
+  search: string,
+  now: number,
+): readonly AutomationSummary[] {
+  const tokens = searchTokens(search);
+
+  return automations.filter((automation) =>
+    matchesTokens(
+      [
+        automation.name,
+        automationTriggerText(automation.trigger, automation.repositories ?? [], now),
+      ],
+      tokens,
+    ),
+  );
 }
 
 export function automationRunStanding(run: AutomationRunSummary | null): AutomationRunStanding {

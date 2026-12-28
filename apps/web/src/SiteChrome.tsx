@@ -24,6 +24,8 @@ const DOCS_URL = "/docs";
 
 const DEMO_URL = "/demo";
 
+const DISCORD_URL = "/discord";
+
 export const WEB_APP_URL = PANEL_PATH;
 
 export const WORDMARK =
@@ -93,6 +95,11 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
             href={REPOSITORY_URL}
             icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
             label={`${PRODUCT_NAME} on GitHub`}
+          />
+          <IconButtonLink
+            href={DISCORD_URL}
+            icon={<ProviderMark provider={MARK_PROVIDER.DISCORD} />}
+            label={`${PRODUCT_NAME} on Discord`}
           />
         </span>
         <TextLink href={WEB_APP_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>

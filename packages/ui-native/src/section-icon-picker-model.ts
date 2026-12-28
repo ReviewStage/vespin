@@ -1,5 +1,14 @@
-import type { EmojiGroup } from "@repo/features/emoji-model";
-import { findEmoji } from "@repo/features/emoji-model";
+import {
+  type EmojiChoice,
+  type EmojiGroup,
+  type EmojiToneOf,
+  type EmojiVariant,
+  emojiInKeptTone,
+  emojiVariants,
+  findEmoji,
+  wearsEmoji,
+  withTypedTone,
+} from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import {
@@ -44,6 +53,7 @@ export type IconCell = {
   readonly label: string;
   readonly icon: TaskSectionIcon;
   readonly picked: boolean;
+  readonly variants?: readonly EmojiVariant[] | undefined;
 };
 
 export type IconGroup = {
@@ -60,6 +70,7 @@ export type IconPickerState = {
   readonly color: TaskSectionIconColor | undefined;
   readonly glyphs: readonly GlyphChoice[];
   readonly emoji: readonly EmojiGroup[] | undefined;
+  readonly tones: EmojiToneOf;
 };
 
 function lookKey(icon: TaskSectionIcon): string {
@@ -99,10 +110,16 @@ function glyphCells(glyphs: readonly GlyphChoice[], state: IconPickerState): Ico
   return glyphs.map((one) => cell(glyphIcon(one.glyph, state.color), state.standing));
 }
 
-function emojiCells(emoji: readonly string[], state: IconPickerState): IconCell[] {
-  return emoji.map((one) =>
-    cell({ kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: one }, state.standing),
-  );
+export function emojiIcon(emoji: string): TaskSectionIcon {
+  return { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji };
+}
+
+function emojiCell(one: Pick<EmojiChoice, "emoji" | "tones">, state: IconPickerState): IconCell {
+  const { standing } = state;
+  const worn = standing?.kind === TASK_SECTION_ICON_KIND.EMOJI ? standing.emoji : undefined;
+  const drawn = wearsEmoji(one, worn) ? worn : emojiInKeptTone(one, state.tones);
+
+  return { ...cell(emojiIcon(drawn), standing), key: one.emoji, variants: emojiVariants(one) };
 }
 
 function group(name: string, cells: readonly IconCell[]): readonly IconGroup[] {
@@ -111,15 +128,24 @@ function group(name: string, cells: readonly IconCell[]): readonly IconGroup[] {
 
 function foundGroups(state: IconPickerState): readonly IconGroup[] {
   const typed = state.query.trim();
-  const typedOne = isEmoji(typed) ? [typed] : [];
 
-  const named = findEmoji(state.emoji ?? [], state.query)
-    .map((one) => one.emoji)
-    .filter((one) => one !== typed);
+  const listed = (state.emoji ?? [])
+    .flatMap((each) => each.emojis)
+    .find((one) => wearsEmoji(one, typed));
+
+  const typedOne = isEmoji(typed) ? [listed ?? { emoji: typed }] : [];
+  const named = findEmoji(state.emoji ?? [], state.query).filter((one) => one.emoji !== typed);
+
+  const emoji = [
+    ...typedOne.map((one) =>
+      emojiCell(one, { ...state, tones: withTypedTone(one, typed, state.tones) }),
+    ),
+    ...named.map((one) => emojiCell(one, state)),
+  ];
 
   return [
     ...group(ICON_PICKER_WORDS.ICONS, glyphCells(findGlyphs(state.glyphs, state.query), state)),
-    ...group(ICON_PICKER_WORDS.EMOJI, emojiCells([...typedOne, ...named], state)),
+    ...group(ICON_PICKER_WORDS.EMOJI, emoji),
   ];
 }
 
@@ -130,10 +156,7 @@ export function iconGroups(state: IconPickerState): readonly IconGroup[] {
     return (state.emoji ?? []).flatMap((one) =>
       group(
         one.name,
-        emojiCells(
-          one.emojis.map((each) => each.emoji),
-          state,
-        ),
+        one.emojis.map((each) => emojiCell(each, state)),
       ),
     );
 

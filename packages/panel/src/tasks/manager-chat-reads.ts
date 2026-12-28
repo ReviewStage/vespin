@@ -1,17 +1,7 @@
 import { threadOlderBefore } from "@repo/features/manager-chat-thread-read";
-import { ACT_KIND } from "@repo/host/acts";
-import { heldValue } from "@repo/host/held-read";
 import { threadReadOf } from "@repo/host/message-chat";
 import { POOL_INDEX } from "@repo/host/pool-rows";
-import { useMutation } from "@tanstack/react-query";
-import { actMutation } from "../act-mutations.js";
-import { managerChatQuery, managerChatThreadQuery, useLiveRead } from "../live-reads.js";
-import {
-  type ThreadOlder,
-  useMessagesFromDevice,
-  usePoolThread,
-  useThreadRows,
-} from "./thread-rows.js";
+import { usePoolThread, useThreadRows } from "./thread-rows.js";
 
 export type ChatOlderAsk = { readonly agentId: string; readonly before: number };
 
@@ -22,34 +12,13 @@ export type ThreadOlderAsk = {
 };
 
 export function useManagerChatReads(agentId: string, held: boolean, thread: string | undefined) {
-  const fromDevice = useMessagesFromDevice();
-  const onDevice = fromDevice && held;
-  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, onDevice ? agentId : undefined);
-  const threadOnDevice = onDevice && thread !== undefined;
-  const pooledThread = usePoolThread<ThreadOlderAsk>(agentId, threadOnDevice ? thread : undefined);
-
-  const { held: read, retry: retryChat } = useLiveRead(
-    managerChatQuery(held && !fromDevice ? agentId : undefined),
-  );
-
-  const { held: threadRead, retry: retryThread } = useLiveRead(
-    managerChatThreadQuery(agentId, fromDevice ? undefined : thread),
-  );
-
-  const chat = fromDevice ? pooled.chat : heldValue(read);
+  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, held ? agentId : undefined);
+  const pooledThread = usePoolThread<ThreadOlderAsk>(agentId, held ? thread : undefined);
 
   const threadPage =
-    threadOnDevice && thread !== undefined
-      ? pooledThread.chat && threadReadOf(pooledThread.chat, thread)
-      : heldValue(threadRead);
-
-  const liveOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
-  const liveThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
-  const older: ThreadOlder<ChatOlderAsk> = fromDevice ? pooled.older : liveOlder;
-
-  const threadOlder: ThreadOlder<ThreadOlderAsk> = threadOnDevice
-    ? pooledThread.older
-    : liveThreadOlder;
+    thread === undefined || pooledThread.chat === undefined
+      ? undefined
+      : threadReadOf(pooledThread.chat, thread);
 
   const before = threadOlderBefore(threadPage);
 
@@ -57,18 +26,12 @@ export function useManagerChatReads(agentId: string, held: boolean, thread: stri
     thread === undefined || before === undefined ? undefined : { agentId, root: thread, before };
 
   return {
-    fromDevice,
     pooled,
-    threadOnDevice,
     pooledThread,
-    read,
-    retryChat,
-    threadRead,
-    retryThread,
-    chat,
+    chat: pooled.chat,
     threadPage,
-    older,
-    threadOlder,
+    older: pooled.older,
+    threadOlder: pooledThread.older,
     threadOlderAsk,
   };
 }

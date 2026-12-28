@@ -1,16 +1,16 @@
 import {
   anyHarnessReady,
-  apiKeyDetail,
   CHATGPT_USAGE_URL,
+  type Connectable,
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
+  connectableOf,
+  connectionOrigin,
   credentialMoved,
   credentialRenamed,
   credentialsLine,
   credentialsOf,
-  GATEWAY_BASE_URL_STATE,
-  gatewayBaseUrlWritten,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -33,21 +33,23 @@ import {
   planProblemWords,
   plansOf,
   providersWithoutKey,
-  sentBaseUrl,
   planStanding as standing,
   tokenRejectionWords,
   usageNeverRead,
   workspaceKeyName,
-  workspaceKeySave,
   workspaceKeysCaption,
   workspaceKeysShown,
 } from "@repo/features/agent-credentials-model";
 import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import {
+  GATEWAY_BASE_URL_STATE,
+  gatewayBaseUrlWritten,
+  sentBaseUrl,
+} from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
 import {
-  type AvailableConnection,
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
   type CredentialSaveKind,
@@ -77,7 +79,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
-import { SETTINGS_SECTION } from "@repo/settings/settings-views";
+import { SETTINGS_SCOPE_HEADING, SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
   BUTTON_SIZE,
@@ -104,9 +106,11 @@ import {
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_ROW_REACH,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SettingsConnectedMark,
+  SettingsGroup,
   SettingsLine,
   SettingsOrderedRows,
   SettingsRow,
@@ -155,7 +159,6 @@ import {
   AddConnection,
   ConnectionMark,
   type CopyConnections,
-  connectionOrigin,
   useCopyConnections,
 } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
@@ -542,12 +545,17 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
 }
 
 function workspaceKeyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): PasteKind {
+  const paste = keyPaste(provider, replacing);
+  const endpoint = takesEndpoint(provider);
+  const shownBaseUrl = replacing === undefined ? undefined : (replacing.baseUrl ?? null);
+
   return {
-    ...keyPaste(provider, replacing),
-    payload: (key, baseUrl) => workspaceKeySave(provider, key, baseUrl, replacing),
-    ...(takesEndpoint(provider)
-      ? { gateway: { saved: replacing?.baseUrl, required: false } }
-      : undefined),
+    ...paste,
+    payload: (key, baseUrl) => ({
+      ...paste.payload(key, baseUrl === undefined && endpoint ? shownBaseUrl : baseUrl),
+      scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+    }),
+    ...(endpoint ? { gateway: { saved: replacing?.baseUrl, required: false } } : undefined),
   };
 }
 
@@ -839,33 +847,6 @@ function CancelPress({ onCancel }: { onCancel: () => void }): React.JSX.Element 
   );
 }
 
-interface Connectable {
-  readonly connection: AvailableConnection;
-  readonly name: string;
-  readonly detail: string | undefined;
-}
-
-function connectableOf(answer: ProviderKeysAnswer, provider: SettingsProvider): Connectable[] {
-  const available = (answer.availableConnections ?? []).filter(
-    (item) => item.provider === provider,
-  );
-
-  const planNames = planNamesOf(
-    provider,
-    available.filter((item) => item.kind !== PROVIDER_KEY_KIND.API_KEY),
-  );
-
-  return available.map((connection) =>
-    connection.kind === PROVIDER_KEY_KIND.API_KEY
-      ? { connection, name: apiKeyName(connection), detail: apiKeyDetail(connection) }
-      : {
-          connection,
-          name: planNames.get(connection.id) ?? HARNESS[provider].name,
-          detail: undefined,
-        },
-  );
-}
-
 function AddPress({
   provider,
   action,
@@ -898,7 +879,7 @@ function AddPress({
   const carried: MenuEntry[] = connectable.map(({ connection, name }) => ({
     key: connection.id,
     label: name,
-    section: "From other workspaces",
+    section: WORDS.FROM_OTHER_WORKSPACES,
     tag: (
       <span className="ms-auto inline-flex">
         <ReplayPrivate>
@@ -1141,6 +1122,7 @@ function PlanRow({
           </>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={SETTINGS_ROW_REACH.MENU}
         end={
           plan.sending === true
             ? undefined
@@ -1246,6 +1228,7 @@ function KeyRow({
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={SETTINGS_ROW_REACH.MENU}
         end={
           apiKey.sending === true
             ? undefined
@@ -1628,6 +1611,7 @@ function HarnessCredentials({
             }
           : undefined)}
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={folded ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
         below={
           replacing !== undefined
             ? () =>
@@ -1970,6 +1954,7 @@ function WorkspaceKeyRow({
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        reach={SETTINGS_ROW_REACH.MENU}
         end={
           !manages || apiKey.sending === true
             ? undefined
@@ -2124,73 +2109,75 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
   return (
     <KeysWorkspaceProvider value={workspace.id}>
       <ReplayPrivate>
-        <SettingsSection
-          {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
-          caption={workspaceKeysCaption(workspace)}
-          action={workspaceKeys.length === 0 ? undefined : addPress}
-        >
-          {answer === undefined ? (
-            readFailed ? (
-              <ReadFailed
-                line={WORDS.READ_FAILED}
-                surface={FAILURE_SURFACE.AGENT_KEYS_READ}
-                error={readError}
-                onRetry={retry}
-              />
+        <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+          <SettingsSection
+            {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
+            caption={workspaceKeysCaption(workspace)}
+            action={workspaceKeys.length === 0 ? undefined : addPress}
+          >
+            {answer === undefined ? (
+              readFailed ? (
+                <ReadFailed
+                  line={WORDS.READ_FAILED}
+                  surface={FAILURE_SURFACE.AGENT_KEYS_READ}
+                  error={readError}
+                  onRetry={retry}
+                />
+              ) : (
+                <SettingsSectionsSkeleton
+                  label={loadingWords("workspace keys")}
+                  sections={[
+                    {
+                      headed: false,
+                      rows: [CREDENTIAL_ROW_SKELETON],
+                    },
+                  ]}
+                />
+              )
+            ) : workspaceKeys.length === 0 && adding === undefined ? (
+              <SettingsRow
+                label={WORDS.NO_WORKSPACE_KEYS}
+                controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+              >
+                {() => addPress}
+              </SettingsRow>
             ) : (
-              <SettingsSectionsSkeleton
-                label={loadingWords("workspace keys")}
-                sections={[
-                  {
-                    headed: false,
-                    rows: [CREDENTIAL_ROW_SKELETON],
-                  },
-                ]}
-              />
-            )
-          ) : workspaceKeys.length === 0 && adding === undefined ? (
-            <SettingsRow
-              label={WORDS.NO_WORKSPACE_KEYS}
-              controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-            >
-              {() => addPress}
-            </SettingsRow>
-          ) : (
-            HARNESSES_DRAWN.map((provider) => {
-              const rows = workspaceKeys.filter((each) => each.provider === provider);
+              HARNESSES_DRAWN.map((provider) => {
+                const rows = workspaceKeys.filter((each) => each.provider === provider);
 
-              if (rows.length === 0) {
-                return provider === adding ? (
-                  <WorkspaceKeyAddRow
-                    key={provider}
-                    provider={provider}
-                    onClose={() => setOpenKey(undefined)}
-                  />
-                ) : null;
-              }
+                if (rows.length === 0) {
+                  return provider === adding ? (
+                    <WorkspaceKeyAddRow
+                      key={provider}
+                      provider={provider}
+                      onClose={() => setOpenKey(undefined)}
+                    />
+                  ) : null;
+                }
 
-              return rows.map((apiKey, index) => {
-                const id = apiKey.id ?? index;
+                return rows.map((apiKey, index) => {
+                  const id = apiKey.id ?? index;
 
-                return (
-                  <WorkspaceKeyRow
-                    key={id}
-                    provider={provider}
-                    apiKey={apiKey}
-                    manages={manages}
-                    open={
-                      openKey?.kind === "replace" &&
-                      openKey.provider === provider &&
-                      openKey.id === id
-                    }
-                    onOpen={() => setOpenKey({ kind: "replace", provider, id })}
-                    onClose={() => setOpenKey(undefined)}
-                  />
-                );
-              });
-            })
-          )}
-        </SettingsSection>
+                  return (
+                    <WorkspaceKeyRow
+                      key={id}
+                      provider={provider}
+                      apiKey={apiKey}
+                      manages={manages}
+                      open={
+                        openKey?.kind === "replace" &&
+                        openKey.provider === provider &&
+                        openKey.id === id
+                      }
+                      onOpen={() => setOpenKey({ kind: "replace", provider, id })}
+                      onClose={() => setOpenKey(undefined)}
+                    />
+                  );
+                });
+              })
+            )}
+          </SettingsSection>
+        </SettingsGroup>
       </ReplayPrivate>
     </KeysWorkspaceProvider>
   );

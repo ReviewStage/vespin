@@ -41,6 +41,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { EmojiVariant } from "@repo/features/emoji-model";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
@@ -53,6 +54,7 @@ import { headerMenu } from "./interactions.js";
 import { replayPrivate } from "./replay-private.js";
 import { MENU_ICON, MENU_NODE, type MenuNode } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
+import { SkinTonePopover } from "./skin-tone-popover.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -112,6 +114,7 @@ export type IconPickerChoice = {
   readonly label: string;
   readonly look: IconPickerLook;
   readonly picked: boolean;
+  readonly variants?: readonly EmojiVariant[] | undefined;
 };
 
 type IconPickerGroup = {
@@ -145,7 +148,7 @@ type IconPickerSheetProps = {
   readonly swatch?: IconPickerSwatch | undefined;
   readonly empty: string;
   readonly groups: readonly IconPickerGroup[];
-  readonly onPick: (group: string, key: string) => void;
+  readonly onPick: PickChoice;
 };
 
 type GridRow = { readonly group: string } & (
@@ -153,7 +156,7 @@ type GridRow = { readonly group: string } & (
   | { readonly kind: typeof GRID_ROW.CHOICES; readonly choices: readonly IconPickerChoice[] }
 );
 
-type PickChoice = (group: string, key: string) => void;
+type PickChoice = (group: string, key: string, variant?: EmojiVariant) => void;
 
 function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly side: number }) {
   if (look.kind === ICON_PICKER_LOOK.GLYPH)
@@ -172,6 +175,34 @@ function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly si
   );
 }
 
+function ChoiceMark({
+  look,
+  side,
+  ring,
+}: {
+  readonly look: IconPickerLook;
+  readonly side: number;
+  readonly ring: string;
+}) {
+  const ringed = side + RINGED_ROOM;
+
+  return (
+    <ZStack
+      modifiers={[
+        frame({ width: ringed, height: ringed }),
+        strokeBorder({
+          content: ring,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "circle",
+          style: { lineWidth: RING_WIDTH },
+        }),
+      ]}
+    >
+      <ChoiceFace look={look} side={side} />
+    </ZStack>
+  );
+}
+
 const Choice = memo(function Choice({
   group,
   choice,
@@ -183,11 +214,11 @@ const Choice = memo(function Choice({
 }) {
   const colors = useColors();
   const side = useScaledSize(CHOICE_SIDE);
-  const ringed = side + RINGED_ROOM;
+  const { variants } = choice;
 
-  return (
+  const button = (onPress: () => void) => (
     <SwiftUIButton
-      onPress={() => onPick(group, choice.key)}
+      onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
@@ -195,20 +226,27 @@ const Choice = memo(function Choice({
         ...(choice.picked ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     >
-      <ZStack
-        modifiers={[
-          frame({ width: ringed, height: ringed }),
-          strokeBorder({
-            content: choice.picked ? colors.ACCENT : CLEAR,
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-            shape: "circle",
-            style: { lineWidth: RING_WIDTH },
-          }),
-        ]}
-      >
-        <ChoiceFace look={choice.look} side={side} />
-      </ZStack>
+      <ChoiceMark look={choice.look} side={side} ring={choice.picked ? colors.ACCENT : CLEAR} />
     </SwiftUIButton>
+  );
+
+  if (variants === undefined || variants.length === 0)
+    return button(() => onPick(group, choice.key));
+
+  return (
+    <SkinTonePopover
+      variants={variants}
+      worn={choice.look.kind === ICON_PICKER_LOOK.EMOJI ? choice.look.emoji : undefined}
+      trigger={button}
+      mark={(emoji, picked) => (
+        <ChoiceMark
+          look={{ kind: ICON_PICKER_LOOK.EMOJI, emoji }}
+          side={side}
+          ring={picked ? colors.ACCENT : CLEAR}
+        />
+      )}
+      onChoose={(variant) => onPick(group, choice.key, variant)}
+    />
   );
 });
 
@@ -465,9 +503,9 @@ function IconPickerPage(props: IconPickerSheetProps) {
     latestPick.current = props.onPick;
   });
 
-  const onPick = useCallback<PickChoice>((group, key) => {
+  const onPick = useCallback<PickChoice>((group, key, variant) => {
     buzz(BUZZ.SELECTION);
-    latestPick.current(group, key);
+    latestPick.current(group, key, variant);
   }, []);
 
   const rebuild = () => {

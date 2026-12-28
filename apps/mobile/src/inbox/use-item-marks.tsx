@@ -9,13 +9,14 @@ import {
   chatReactionPills,
   type LongPressGroup,
   type ReactionPill,
+  useEmojiTones,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useChatReact } from "../agents/use-chat-react.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 
 const NO_ITEMS: readonly string[] = [];
 
@@ -28,7 +29,7 @@ export interface ItemMarks {
 
 export function useItemMarks(itemIds: readonly string[], agentId: string): ItemMarks {
   const acts = useHostActs();
-  const { data: applied } = useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED });
+  const applied = useAppState(SELECT_MESSAGES_APPLIED);
   const followed = applied === true ? itemIds : NO_ITEMS;
 
   useLiveFollows(followed, (itemId) =>
@@ -40,7 +41,7 @@ export function useItemMarks(itemIds: readonly string[], agentId: string): ItemM
   );
 
   const select = useMemo(() => selectItemMarks(followed), [followed]);
-  const { data: marked } = useQuery({ ...appStateQuery, select });
+  const marked = useAppState(select);
   const reacting = useChatReact(agentId);
 
   const drawn = useMemo(() => {
@@ -79,6 +80,7 @@ export interface ItemReactions {
 export function useItemReactions(itemId: string, agentId: string): ItemReactions {
   const itemIds = useMemo(() => [itemId], [itemId]);
   const { marksOf, react } = useItemMarks(itemIds, agentId);
+  const { tones } = useEmojiTones();
   const [picking, setPicking] = useState<string | undefined>(undefined);
   const [opened, setOpened] = useState(false);
   const picked = picking === undefined ? undefined : marksOf(picking);
@@ -93,10 +95,10 @@ export function useItemReactions(itemId: string, agentId: string): ItemReactions
         ? NO_OFFERS
         : {
             reactions: chatReactionPills(marked, react),
-            groups: chatReactionGroups(marked, react, () => setPicking(messageId)),
+            groups: chatReactionGroups(marked, react, tones, () => setPicking(messageId)),
           };
     },
-    [marksOf, react],
+    [marksOf, react, tones],
   );
 
   const sheet = opened ? (

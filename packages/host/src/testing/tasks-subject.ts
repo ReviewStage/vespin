@@ -63,7 +63,10 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
-import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
+import {
+  type IntegrationsConfigured,
+  WORKSPACE_INTEGRATIONS_READ,
+} from "@repo/features/workspace-integrations-live";
 import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
@@ -128,6 +131,8 @@ export function task(id: string, name: string, body: string, updatedAt: number):
 
 const MARKED_AT = 5_000;
 
+type IntegrationsPart = "linearOrganizations" | "sentryInstallations" | "slackInstallation";
+
 export interface FakeService extends TasksClient, WorkspacesClient {
   listLive: (
     userId: string | undefined,
@@ -183,6 +188,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     readonly workspaces: PolledLive<"workspaces" | "installations" | "experiments">;
     readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries" | "pins">;
     readonly environment: PolledLive<"variables">;
+    readonly integrations: PolledLive<IntegrationsPart>;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
       {
@@ -192,6 +198,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     >;
   };
   notPermitted: boolean;
+  integrationsConfigured: IntegrationsConfigured | undefined;
   environmentConfigs: readonly { readonly name: string; readonly value: string }[];
   environmentGate: Effect.Effect<void>;
   variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
@@ -488,6 +495,11 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     ),
     environment: polledLive<"variables">(["variables"]),
+    integrations: polledLive<IntegrationsPart>([
+      "linearOrganizations",
+      "sentryInstallations",
+      "slackInstallation",
+    ]),
     list: polledLive<
       "tasks" | "agents" | "issues",
       {
@@ -648,6 +660,7 @@ export function fakeService(tasks: Task[]): FakeService {
     },
     live,
     notPermitted: false,
+    integrationsConfigured: undefined,
     environmentConfigs: [],
     environmentGate: Effect.void,
     variablesSaved: UNANSWERED_WORKSPACE,
@@ -734,7 +747,13 @@ export function fakeService(tasks: Task[]): FakeService {
             case WORKSPACE_INTEGRATIONS_READ.name:
               if (!polled) service.reads.push(`integrations-live:${workspaceId}`);
 
-              return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
+              if (service.integrationsConfigured === undefined)
+                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
+
+              return Effect.map(asked(live.integrations, polled, after), (answer) => ({
+                ...answer,
+                ...service.integrationsConfigured,
+              }));
             case WORKSPACE_SANDBOX_MOVED_READ.name:
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             case WORKSPACE_ENVIRONMENT_READ.name:
@@ -1201,7 +1220,6 @@ export function subject(
     pool?: EntityPool;
     held?: HeldKeptStore;
     drafts?: DraftStore;
-    syncs?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1254,7 +1272,6 @@ export function subject(
       offlineRefused: { clear: () => undefined },
       held: options.held,
       drafts: options.drafts,
-      syncs: () => options.syncs === true,
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({

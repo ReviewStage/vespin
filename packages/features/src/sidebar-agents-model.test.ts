@@ -55,9 +55,10 @@ const AGENTS = [
   listed("digest", 6, { status: AGENT_STATUS.RUNNING }),
   listed("settled", 7, {}),
   listed("teammate's", 8, { status: AGENT_STATUS.RUNNING, startedBy: TEAMMATE }),
+  listed("backlog", 9, { startedByAgentId: CHIEF.id }),
 ];
 
-it("stands each agent once: the Chief first, then Pinned, sections, Managers with the agents they hold, and the reader's other unarchived agents", () => {
+it("stands each agent once: the Chief with only the agents it started, then Pinned, sections, Managers with the agents they hold, and the reader's other unarchived agents", () => {
   const list = sidebarAgentList({
     workspaceId: WORKSPACE_ID,
     agents: AGENTS,
@@ -81,6 +82,7 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
 
   expect({
     chief: list.chief?.title,
+    underChief: titles(list.byManager.get(CHIEF.id) ?? []),
     pinned: titles(list.pinned),
     sections: list.sections.map(({ section, agents }) => [section.title, titles(agents)]),
     managers: titles(list.managers),
@@ -88,6 +90,7 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
     other: titles(list.other),
   }).toEqual({
     chief: "chief",
+    underChief: ["backlog"],
     pinned: ["docs"],
     sections: [["Experiments", ["triage"]]],
     managers: ["release"],

@@ -82,6 +82,7 @@ import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { HOST_VERSION, hostSecretHash } from "../auth/device-secret.js";
 import { BillingEnvironment } from "../billing/billing-environment.js";
 import { RUN_STATUS } from "../core.js";
+import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { githubUnlink } from "../github/github-unlink.js";
@@ -481,6 +482,7 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(SlackBot, slackBotOver(undefined)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
+      Layer.succeed(DiscordServer, discordServerOver(undefined)),
       Layer.succeed(PageLinks, {
         sandbox: {
           origin: PAGE_SANDBOX_ORIGIN,

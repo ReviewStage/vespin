@@ -9,15 +9,15 @@ tags: [settings]
     id: "settings-agents"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Grok Build"
-- assertVisible: "(?i)Your plans & API keys"
-- assertVisible: "Not connected"
-- assertVisible: "Claude"
-- assertVisible: "Codex"
-- assertVisible: "Gemini"
+    element:
+      id: "settings-plans-and-keys"
+    centerElement: true
 - takeScreenshot: settings-agent-keys
-- tapOn: "Claude"
+- tapOn:
+    id: "settings-plans-and-keys"
 - waitForAnimationToEnd
+- assertVisible: "Plans & API keys"
+- assertVisible: "Claude"
 - assertVisible: "Sign in with Claude"
 - takeScreenshot: settings-provider-claude
 - tapOn: "Sign in with Claude"
@@ -30,16 +30,21 @@ tags: [settings]
 - takeScreenshot: settings-agent-key-token
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- tapOn: "Add API key"
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-anthropic"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-api-key-anthropic"
 - waitForAnimationToEnd
 - assertVisible: "Anthropic API key"
 - takeScreenshot: settings-agent-key-api
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- tapOn:
-    id: "BackButton"
-- waitForAnimationToEnd
-- tapOn: "Codex"
+- scrollUntilVisible:
+    element: "Sign in with ChatGPT"
+    centerElement: true
 - waitForAnimationToEnd
 - tapOn: "Sign in with ChatGPT"
 - waitForAnimationToEnd
@@ -47,12 +52,10 @@ tags: [settings]
 - takeScreenshot: settings-chatgpt-sign-in
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- tapOn:
-    id: "BackButton"
+- scrollUntilVisible:
+    element: "Sign in with Google"
+    centerElement: true
 - waitForAnimationToEnd
-- tapOn: "Gemini"
-- waitForAnimationToEnd
-- assertVisible: "Sign in with Google"
 - takeScreenshot: settings-provider-gemini
 - tapOn: "Sign in with Google"
 - waitForAnimationToEnd
@@ -64,21 +67,29 @@ tags: [settings]
 - tapOn: "Connect"
 - waitForAnimationToEnd
 - assertNotVisible: "Google AI plan"
-- tapOn: "Add API key"
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-google"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-api-key-google"
 - waitForAnimationToEnd
 - assertVisible: "Gemini API key"
 - takeScreenshot: settings-agent-key-gemini
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-cursor"
+    centerElement: true
+- waitForAnimationToEnd
 - tapOn:
-    id: "BackButton"
-- waitForAnimationToEnd
-- tapOn: "Grok Build"
-- waitForAnimationToEnd
-- tapOn: "Add API key"
+    id: "add-api-key-cursor"
 - waitForAnimationToEnd
 - assertVisible: "Grok Build API key"
 - takeScreenshot: settings-agent-key-grok-build
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Add API key"
+- assertVisible:
+    id: "add-api-key-cursor"

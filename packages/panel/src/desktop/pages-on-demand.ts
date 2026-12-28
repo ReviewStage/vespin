@@ -8,8 +8,11 @@ import {
   useEffect,
   useState,
 } from "react";
+import type { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
+import type { SetupSteps } from "../onboarding/setup-steps.js";
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
+import type { CloudBrowserDraftPane, CloudBrowserPane } from "../tasks/cloud-browser-pane.js";
 import type {
   DescriptionCommentLayer,
   HeldComments,
@@ -23,7 +26,9 @@ import type {
   PageComments,
   PendingPageComment,
 } from "../tasks/description-comments.js";
+import type { EntryViewer } from "../tasks/entry-viewer.js";
 import type { ManagerChatTab, ManagerThreadTab } from "../tasks/manager-chat-tab.js";
+import type { PagePane } from "../tasks/page-pane.js";
 import type { ManagerSettingsBodyProps } from "./manager-settings-dialog.js";
 
 export const PLACE_ON_DEMAND = {
@@ -155,6 +160,16 @@ const managerSettings = onDemand(() =>
   Promise.all([import("./manager-settings-body.js"), loadMarkdown()]).then(([body]) => body),
 );
 
+const setupSteps = onDemand(() => import("../onboarding/setup-steps.js"));
+
+const newWorkspaceSteps = onDemand(() => import("../onboarding/new-workspace-steps.js"));
+
+const pagePane = onDemand(() => import("../tasks/page-pane.js"));
+
+const cloudBrowser = onDemand(() => import("../tasks/cloud-browser-pane.js"));
+
+const entryViewer = onDemand(() => import("../tasks/entry-viewer.js"));
+
 const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
   [PLACE_ON_DEMAND.PAGE]: agentPage.prefetch,
   [PLACE_ON_DEMAND.TAB]: agentTab.prefetch,
@@ -196,6 +211,30 @@ export const MANAGER_THREAD_BOX = drawnOnDemand(managerChat, (loaded) => loaded.
 export const MANAGER_SETTINGS_BODY: ComponentType<ManagerSettingsBodyProps> = drawnOnDemand(
   managerSettings,
   (loaded) => loaded.ManagerSettingsBody,
+);
+
+export const SETUP_STEPS: ComponentType<ComponentProps<typeof SetupSteps>> = drawnOnDemand(
+  setupSteps,
+  (loaded) => loaded.SetupSteps,
+);
+
+export const NEW_WORKSPACE_STEPS: ComponentType<ComponentProps<typeof NewWorkspaceSteps>> =
+  drawnOnDemand(newWorkspaceSteps, (loaded) => loaded.NewWorkspaceSteps);
+
+export const PAGE_PANE: ComponentType<ComponentProps<typeof PagePane>> = drawnOnDemand(
+  pagePane,
+  (loaded) => loaded.PagePane,
+);
+
+export const CLOUD_BROWSER_PANE: ComponentType<ComponentProps<typeof CloudBrowserPane>> =
+  drawnOnDemand(cloudBrowser, (loaded) => loaded.CloudBrowserPane);
+
+export const CLOUD_BROWSER_DRAFT_PANE: ComponentType<ComponentProps<typeof CloudBrowserDraftPane>> =
+  drawnOnDemand(cloudBrowser, (loaded) => loaded.CloudBrowserDraftPane);
+
+export const ENTRY_VIEWER: ComponentType<ComponentProps<typeof EntryViewer>> = boundedOnDemand(
+  entryViewer,
+  (loaded) => loaded.EntryViewer,
 );
 
 export const DESCRIPTION_COMMENT_LAYER: ComponentType<
@@ -256,7 +295,21 @@ export const managerChatLoaded = managerChat.loaded;
 
 export const managerSettingsLoaded = managerSettings.loaded;
 
+export const setupStepsLoaded = setupSteps.loaded;
+
+export const newWorkspaceStepsLoaded = newWorkspaceSteps.loaded;
+
+export const pagePaneLoaded = pagePane.loaded;
+
+export const cloudBrowserLoaded = cloudBrowser.loaded;
+
 export const prefetchManagerSettings = managerSettings.prefetch;
+
+export function prefetchPanes(): Promise<void> {
+  return Promise.all(
+    [pagePane, cloudBrowser, entryViewer, newWorkspaceSteps].map((place) => place.prefetch()),
+  ).then(() => undefined);
+}
 
 export const releasePullRequestTabPrefetch = pullRequestTabGate.open;
 

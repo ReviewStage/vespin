@@ -17,12 +17,12 @@ import {
   TRY_AGAIN_WORDS,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo } from "react";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useManagerPins } from "../agents/use-manager-pins.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useInboxStanding } from "../inbox/inbox-standing.js";
 import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
@@ -105,7 +105,7 @@ export function ManagerPinsList({
   readonly views?: ManagerViews | undefined;
 }) {
   const { threads = NO_THREADS, standing, retry } = useManagerPins(id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const { entries, inboxRead } = usePinnedEntries(id, threads, readerId);
   const inbox = useInboxStanding(inboxRead);
   const retryInbox = useInboxItemsRetry();

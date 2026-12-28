@@ -196,6 +196,7 @@ import {
   type MachinePlace,
   type MachineRunning,
   PHONE_COPY,
+  type RecordedRunner,
   type RepositorySetup,
   RUNNER_ABSENCE,
   RUNNER_RECORD,
@@ -782,23 +783,28 @@ function runnerInSession(
   session: string,
   sandbox: AgentSandbox,
   record: AgentRunnerRecord | undefined,
-): Pick<FoundPlace, "runner" | "runnerAbsence"> {
+  keepsRunner: boolean,
+): Pick<FoundPlace, "runner" | "runnerAbsence" | "frozen"> {
   if (record === undefined || record.sandboxSessionId === null || record.commandId === null) {
     return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.UNRECORDED };
   }
 
+  const recorded: RecordedRunner = {
+    handle: {
+      ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
+      command: record.commandId,
+    },
+    mark: markOf(record),
+  };
+
   const runnerAbsence = absenceIn(sandbox.state, record.sandboxSessionId);
 
-  if (runnerAbsence !== undefined) return { runner: undefined, runnerAbsence };
+  if (runnerAbsence === undefined) return { runner: recorded };
 
   return {
-    runner: {
-      handle: {
-        ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
-        command: record.commandId,
-      },
-      mark: markOf(record),
-    },
+    runner: undefined,
+    runnerAbsence,
+    frozen: keepsRunner && isAwaitingResume(sandbox.state) ? recorded : undefined,
   };
 }
 
@@ -832,9 +838,7 @@ function foundOf(
     running,
     ended: hasEnded(sandbox.state),
     pauseKeepsRunner: keepsRunner,
-    frozen:
-      keepsRunner && isAwaitingResume(sandbox.state) && own !== undefined && own.commandId !== null,
-    ...runnerInSession(session, sandbox, own),
+    ...runnerInSession(session, sandbox, own, keepsRunner),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
     kept: kept as KeptPlace & MachineKept,
@@ -1056,6 +1060,50 @@ const boxEnv = (
     return yield* boxGitEnv(claimsOf(place), Option.getOrUndefined(agent));
   });
 
+const READ_COPY_PREFIX = `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.READ_PREFIX}`;
+
+const READ_COPY_EXIT = { NO_FILE: 3 } as const;
+
+const READ_COPY_SCRIPT = [
+  `[ -f "$1" ] || exit ${READ_COPY_EXIT.NO_FILE}`,
+  'umask 0022; head -c "$2" -- "$1" > "$3"',
+].join("\n");
+
+const agentFileRead = (
+  api: SandboxService,
+  running: SandboxRunning,
+  path: string,
+  maxBytes: number,
+) => {
+  const copy = `${READ_COPY_PREFIX}${randomUUID()}`;
+
+  return Effect.gen(function* () {
+    const { exitCode } = yield* api.run(
+      running,
+      agentUserCommand({
+        command: "bash",
+        args: ["-c", READ_COPY_SCRIPT, "read-copy", path, String(maxBytes), copy],
+      }),
+    );
+
+    if (exitCode === READ_COPY_EXIT.NO_FILE) return undefined;
+
+    if (exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: `the agent's file could not be copied to be read (exit ${exitCode})`,
+      });
+    }
+
+    return yield* api.readFile(running, copy, maxBytes);
+  }).pipe(
+    Effect.ensuring(
+      api
+        .run(running, agentUserCommand({ command: "rm", args: ["-f", "--", copy] }))
+        .pipe(Effect.ignore),
+    ),
+  );
+};
+
 function lifecycleOver(
   api: SandboxService,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
@@ -1203,7 +1251,7 @@ function lifecycleOver(
       Effect.succeed({
         readFile: (path, bound) =>
           Effect.flatMap(runningSession(session), (running) =>
-            api.readFile(running, path, bound + 1),
+            agentFileRead(api, running, path, bound + 1),
           ),
 
         checkoutPath: Effect.map(

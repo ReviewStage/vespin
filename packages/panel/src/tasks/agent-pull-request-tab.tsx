@@ -240,6 +240,7 @@ import {
   usePendingComment,
   usePendingThread,
 } from "./pending-comments.js";
+import { PhoneChangedFiles } from "./phone-changed-files.js";
 import { ANCHOR_KIND, anchorIn } from "./pull-request-anchors.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { CheckLead, CheckList, CheckRow } from "./pull-request-check-rows.js";
@@ -403,6 +404,16 @@ function partRead<Answer>({ held, retry, retrying }: LiveReadHeld<Answer>) {
     heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   return { answer, out: retrying || held.standing === HELD_STANDING.NEVER, ask: retry };
+}
+
+function useLastAnswered<Answer>(read: PartRead<Answer>): PartRead<Answer> {
+  const [last, setLast] = useState(read.answer);
+
+  if (read.answer === undefined) return { ...read, answer: last };
+
+  if (read.answer !== last) setLast(read.answer);
+
+  return read;
 }
 
 function partOf<A>(read: PartRead<A>): Part<A> {
@@ -2657,7 +2668,12 @@ export function PullRequestTab({
   return (
     <PullRequestSourceProvider value={source}>
       <WritePlaceProvider value={source.place}>
-        <PullRequestTabBody {...props} source={source} openerId={opened?.[0]} />
+        <PullRequestTabBody
+          key={`${pullRequest.workspaceId}/${pullRequest.repository.toLowerCase()}#${pullRequest.number}`}
+          {...props}
+          source={source}
+          openerId={opened?.[0]}
+        />
       </WritePlaceProvider>
     </PullRequestSourceProvider>
   );
@@ -2671,7 +2687,8 @@ interface PullRequestTabProps {
   repository: string | null;
   tree: TreeShown;
   view: PullRequestView;
-  onView: (view: PullRequestView) => void;
+  file?: string | undefined;
+  onView: (view: PullRequestView, file?: string) => void;
   onActions?: HandTabActions | undefined;
 }
 
@@ -2681,6 +2698,7 @@ function PullRequestTabBody({
   repository: taskRepository,
   tree,
   view,
+  file,
   onView,
   onActions,
   openerId,
@@ -2709,13 +2727,19 @@ function PullRequestTabBody({
 
   const asked = shown ? pullRequest : undefined;
 
-  const pullRequestRead = partRead(useLiveRead(repositoryPullRequestQuery(asked)));
+  const pullRequestRead = useLastAnswered(partRead(useLiveRead(repositoryPullRequestQuery(asked))));
 
-  const conversationRead = partRead(useLiveRead(repositoryPullRequestConversationQuery(asked)));
+  const conversationRead = useLastAnswered(
+    partRead(useLiveRead(repositoryPullRequestConversationQuery(asked))),
+  );
 
-  const checksRead = partRead(useLiveRead(repositoryPullRequestChecksQuery(asked)));
+  const checksRead = useLastAnswered(
+    partRead(useLiveRead(repositoryPullRequestChecksQuery(asked))),
+  );
 
-  const publishedRead = partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked)));
+  const publishedRead = useLastAnswered(
+    partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked))),
+  );
 
   const ask = {
     pullRequest: pullRequestRead.ask,
@@ -2973,6 +2997,17 @@ function PullRequestTabBody({
     </header>
   );
 
+  const filesTab = {
+    source,
+    shown: shown && !none && view === PULL_REQUEST_VIEW.FILES,
+    tree,
+    threads: changesThreads,
+    lineComments: { pending: pendingReview, onWritten: written },
+    reads: changes,
+    reveal: threadJumps.filesReveal,
+    fileCount: published?.changedFiles,
+  };
+
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
@@ -3088,16 +3123,15 @@ function PullRequestTabBody({
             >
               <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
                 <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                  <AgentChangesTab
-                    source={source}
-                    shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                    tree={tree}
-                    threads={changesThreads}
-                    lineComments={{ pending: pendingReview, onWritten: written }}
-                    reads={changes}
-                    reveal={threadJumps.filesReveal}
-                    fileCount={published?.changedFiles}
-                  />
+                  {phone ? (
+                    <PhoneChangedFiles
+                      {...filesTab}
+                      file={file}
+                      onFile={(path) => onView(PULL_REQUEST_VIEW.FILES, path)}
+                    />
+                  ) : (
+                    <AgentChangesTab {...filesTab} />
+                  )}
                 </HandTabActionsContext>
               </PendingSurfaceProvider>
             </Fill>

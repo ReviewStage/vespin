@@ -564,8 +564,9 @@ describe("unsent sends helpers", () => {
     expect(unsentStatusLine(queuedInbox)).toBeUndefined();
     expect(unsentStatusLine(failedFilesLost)).toBe(UNDELIVERED_FILES_LOST);
     expect(unsentStatusLine(failedChat)).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
+    expect(unsentStatusLine({ ...failedChat, why: "" })).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
     expect(unsentStatusLine({ ...failedChat, why: "You can't do this on this agent." })).toBe(
-      UNDELIVERED_WORDS.NOT_DELIVERED,
+      "You can't do this on this agent.",
     );
 
     expect(unsentCanRetry(queuedInbox)).toBe(false);

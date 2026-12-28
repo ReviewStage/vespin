@@ -68,7 +68,6 @@ export interface MessageSender {
 
 export interface MessageWritesDependencies {
   readonly pool: EntityPool;
-  readonly on: () => boolean;
   readonly sendOnce: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly edit: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
   readonly react: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
@@ -463,7 +462,7 @@ const deleteDeclaration: WriteDeclaration<PooledMessage, MessageChange, DeleteIn
 };
 
 export function messageWrites(dependencies: MessageWritesDependencies): MessageWrites {
-  const { pool, on, now, sender } = dependencies;
+  const { pool, now, sender } = dependencies;
   const stood = dependencies.stood ?? Effect.void;
   const taskIdOf = dependencies.taskIdOf ?? (() => null);
   const refused = new Map<string, AppRefusedMessageSend>();
@@ -578,9 +577,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   );
 
   const clientMinted = (params: ClientMinted) =>
-    on() &&
-    isChosenId(params.clientKey) &&
-    (params.id === undefined || params.id === params.clientKey);
+    isChosenId(params.clientKey) && (params.id === undefined || params.id === params.clientKey);
 
   const sentInput = <Params extends ClientMinted>(params: Params) =>
     Effect.sync((): SendInput<Params> => ({ params, at: now(), sender: sender() ?? null }));
@@ -590,14 +587,11 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     Answer extends Unchanged,
   >(
     declaration: WriteDeclaration<PooledMessage, MessageChange, Pressing<Params>, Answer>,
-    send: Pressed<Params, Answer>,
   ): Pressed<Params, Answer> => {
     return (params) =>
-      on()
-        ? Effect.flatMap(chatMessage(pool, params.agentId, params.messageId), (held) =>
-            pool.write(declaration, { params, id: held?.id ?? params.messageId }),
-          )
-        : send(params);
+      Effect.flatMap(chatMessage(pool, params.agentId, params.messageId), (held) =>
+        pool.write(declaration, { params, id: held?.id ?? params.messageId }),
+      );
   };
 
   const editing = pressDeclaration<ManagerChatEditParams, ManagerChatEditAnswerView>(
@@ -649,9 +643,9 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     },
   );
 
-  const edited = pressing(editing, dependencies.edit);
-  const reacted = pressing(reacting, dependencies.react);
-  const pinned = pressing(pinning, dependencies.pin);
+  const edited = pressing(editing);
+  const reacted = pressing(reacting);
+  const pinned = pressing(pinning);
 
   const sends = (params: AgentChatSendParams) => {
     const held = pool.row(MESSAGE, params.clientKey);

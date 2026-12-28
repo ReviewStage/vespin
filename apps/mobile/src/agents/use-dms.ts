@@ -16,7 +16,7 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import {
   createContext,
   useContext,
@@ -27,7 +27,7 @@ import {
   useState,
 } from "react";
 import { useDeviceFold } from "../device-folds.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
@@ -146,12 +146,9 @@ function useAgentListRead(shown: string | undefined): DmsShown {
   const listed = useWorkspaceManagersRead(workspaceId);
   const managers = useWithPendingManagers(workspaceId, listed.managers);
   const chief = useChiefOfStaff(workspaceId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
 
-  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
-    ...appStateQuery,
-    select: selectSections,
-  });
+  const readSections = useAppState(selectSections) ?? NO_TASK_SECTIONS;
 
   const listRead = useListRead();
 

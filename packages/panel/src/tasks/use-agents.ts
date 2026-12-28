@@ -70,10 +70,10 @@ import { actMutation, sendMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
   type Draft,
-  type KeptDraft,
+  type NewAgentDraftStanding,
   type NewAgentPlace,
   useDraftWriter,
-  useNewAgentDraft,
+  useNewAgentDraftStanding,
 } from "../composer-drafts.js";
 import type { ShownFailure } from "../failure-report.js";
 import { retryLiveRead } from "../live-reads.js";
@@ -700,7 +700,7 @@ export interface AgentsControl {
   macs: readonly MacOffer[] | undefined;
   teammateMacs: readonly TeammateMac[] | undefined;
   readModels: () => void;
-  draft: AgentDraft | undefined;
+  draft: StandingDraft | undefined;
   onNewDraft: () => string;
   onForkDraft: (fork: AgentFork) => string;
   onContinueDraft: (
@@ -761,10 +761,9 @@ export interface AgentsControl {
   readInboxImage: InboxImageReader;
 }
 
-export interface AgentDraft {
+export interface StandingDraft {
   readonly id: string;
-  readonly prompt: string;
-  readonly attachments: readonly MessageAttachment[];
+  readonly holdsWords: boolean;
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly fork?: AgentFork | undefined;
@@ -773,23 +772,24 @@ export interface AgentDraft {
   readonly refused?: StartFailure | undefined;
 }
 
-type DraftChoices = Pick<
-  AgentDraft,
-  "id" | "choice" | "disabledServers" | "fork" | "runsOn" | "permissionMode" | "refused"
->;
+type DraftChoices = Omit<StandingDraft, "holdsWords">;
+
+export interface AgentDraft extends DraftChoices {
+  readonly prompt: string;
+  readonly attachments: readonly MessageAttachment[];
+}
 
 function taskDraft(
   held: DraftChoices | undefined,
-  kept: KeptDraft<NewAgentPlace> | undefined,
-): AgentDraft | undefined {
+  kept: NewAgentDraftStanding | undefined,
+): StandingDraft | undefined {
   const id = held?.id ?? kept?.place.draftId;
 
   if (id === undefined) return undefined;
 
   return {
     id,
-    prompt: kept?.text ?? "",
-    attachments: kept?.attachments ?? [],
+    holdsWords: kept?.holdsWords === true,
     choice: held?.choice,
     ...serversOf(held?.disabledServers),
     ...forkOf(held === undefined ? kept?.place.fork : held.fork),
@@ -848,7 +848,7 @@ interface ClosedDraft {
   readonly words: Pick<Draft, "text" | "attachments">;
 }
 
-function choicesOf(draft: AgentDraft): DraftChoices {
+function choicesOf(draft: StandingDraft): DraftChoices {
   const { id, choice, disabledServers, fork, runsOn, permissionMode, refused } = draft;
 
   return {
@@ -862,13 +862,9 @@ function choicesOf(draft: AgentDraft): DraftChoices {
   };
 }
 
-function holdsNoWords(draft: AgentDraft): boolean {
-  return draft.prompt === "" && draft.attachments.length === 0;
-}
-
-export function holdsNothing(draft: AgentDraft): boolean {
+export function holdsNothing(draft: StandingDraft): boolean {
   return (
-    holdsNoWords(draft) &&
+    !draft.holdsWords &&
     draft.fork === undefined &&
     draft.choice === undefined &&
     draft.disabledServers === undefined &&
@@ -878,25 +874,30 @@ export function holdsNothing(draft: AgentDraft): boolean {
   );
 }
 
-function closedDraft(on: string, draft: AgentDraft): ClosedDraft | undefined {
-  if (holdsNoWords(draft)) return undefined;
+function closedDraft(
+  on: string,
+  draft: StandingDraft,
+  words: ClosedDraft["words"],
+): ClosedDraft | undefined {
+  if (!draft.holdsWords) return undefined;
 
   return {
     on,
     choices: choicesOf(draft),
-    words: { text: draft.prompt, attachments: draft.attachments },
+    words,
   };
 }
 
 interface DraftDoors {
   readonly taskId: string | undefined;
-  readonly draft: AgentDraft | undefined;
+  readonly draft: StandingDraft | undefined;
+  readonly wordsOf: (draftId: string) => ClosedDraft["words"];
   readonly letGo: (draftId: string) => void;
   readonly restore: (closed: ClosedDraft) => void;
 }
 
-function holdsWords(draft: AgentDraft, words: ClosedDraft["words"]): boolean {
-  return draft.prompt === words.text && draft.attachments.length === words.attachments.length;
+function sameWords(held: ClosedDraft["words"], words: ClosedDraft["words"]): boolean {
+  return held.text === words.text && held.attachments.length === words.attachments.length;
 }
 
 const DRAFT_CLOSING = {
@@ -904,8 +905,8 @@ const DRAFT_CLOSING = {
   act: ({ letGo }, { choices }) => letGo(choices.id),
   undo: ({ restore }, closed) => restore(closed),
   holds: ({ taskId, draft }, { on, choices }) => on === taskId && draft?.id !== choices.id,
-  undone: ({ taskId, draft }, { on, choices, words }) =>
-    on === taskId && draft?.id === choices.id && holdsWords(draft, words),
+  undone: ({ taskId, draft, wordsOf }, { on, choices, words }) =>
+    on === taskId && draft?.id === choices.id && sameWords(wordsOf(draft.id), words),
 } satisfies LocalWrite<DraftDoors, ClosedDraft>;
 
 interface PendingStart {
@@ -1052,7 +1053,7 @@ export function useAgents(input: {
   const modelsGeneration = useRef(0);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftChoices>>(new Map());
   const heldDraft = taskId === undefined ? undefined : drafts.get(taskId);
-  const keptDraft = useNewAgentDraft(taskId, heldDraft?.id);
+  const keptDraft = useNewAgentDraftStanding(taskId, heldDraft?.id);
   const writer = useDraftWriter();
   const draft = taskId === undefined ? undefined : taskDraft(heldDraft, keptDraft);
 
@@ -1341,6 +1342,14 @@ export function useAgents(input: {
     writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
   };
 
+  const wordsOf = (draftId: string): ClosedDraft["words"] => {
+    const kept = writer.heldAt(
+      (place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId,
+    );
+
+    return { text: kept?.text ?? "", attachments: kept?.attachments ?? [] };
+  };
+
   const onNewDraft = (): string => {
     if (draft !== undefined) return draft.id;
     const id = mintKey();
@@ -1365,10 +1374,7 @@ export function useAgents(input: {
     fork: AgentFork | undefined,
     carried: BoxHeld = NOTHING_CARRIED,
   ) => {
-    const standing =
-      draft === undefined
-        ? NOTHING_CARRIED
-        : { text: draft.prompt, attachments: draft.attachments };
+    const standing = draft === undefined ? NOTHING_CARRIED : wordsOf(draft.id);
 
     const moved = joinedAhead(standing, carried);
 
@@ -1489,7 +1495,9 @@ export function useAgents(input: {
 
   const onDiscardDraft = (draftId: string) => {
     const closed =
-      taskId === undefined || draft?.id !== draftId ? undefined : closedDraft(taskId, draft);
+      taskId === undefined || draft?.id !== draftId
+        ? undefined
+        : closedDraft(taskId, draft, wordsOf(draftId));
 
     if (closed === undefined) {
       letGo(draftId);
@@ -1538,8 +1546,8 @@ export function useAgents(input: {
     latest.current.onDraftRestored?.(on, id);
   };
 
-  const draftDoors = useRef<DraftDoors>({ taskId, draft, letGo, restore: restoreDraft });
-  draftDoors.current = { taskId, draft, letGo, restore: restoreDraft };
+  const draftDoors = useRef<DraftDoors>({ taskId, draft, wordsOf, letGo, restore: restoreDraft });
+  draftDoors.current = { taskId, draft, wordsOf, letGo, restore: restoreDraft };
 
   const landDraft = (on: string, draftId: string, agent: AgentSummary) => {
     dropHeld(on, draftId);

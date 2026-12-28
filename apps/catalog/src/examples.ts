@@ -37,6 +37,7 @@ import { COMMENTS_EXAMPLE } from "./examples/comments";
 import { COMPOSER_FOOTS_EXAMPLE } from "./examples/composer-foots";
 import { COMPOSER_FRAMES_EXAMPLE } from "./examples/composer-frames";
 import { CONFIRM_DIALOGS_EXAMPLE } from "./examples/confirm-dialogs";
+import { CONFIRMATIONS_EXAMPLE } from "./examples/confirmations";
 import { CONNECT_FORMS_EXAMPLE } from "./examples/connect-forms";
 import { COPY_BUTTONS_EXAMPLE } from "./examples/copy-buttons";
 import { CORNER_COUNTS_EXAMPLE } from "./examples/corner-counts";
@@ -75,6 +76,7 @@ import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
 import { ICONS_EXAMPLE } from "./examples/icons";
+import { INLINE_CITATIONS_EXAMPLE } from "./examples/inline-citations";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
@@ -221,6 +223,7 @@ export const EXAMPLES: readonly Example[] = [
   COLLECTION_PAGE_EXAMPLE,
   COMBOBOX_EXAMPLE,
   CONFIRM_DIALOGS_EXAMPLE,
+  CONFIRMATIONS_EXAMPLE,
   CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
   CODE_BLOCKS_EXAMPLE,
@@ -253,6 +256,7 @@ export const EXAMPLES: readonly Example[] = [
   GROUP_HEADERS_EXAMPLE,
   HOVER_CARDS_EXAMPLE,
   INLINE_EDITS_EXAMPLE,
+  INLINE_CITATIONS_EXAMPLE,
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,

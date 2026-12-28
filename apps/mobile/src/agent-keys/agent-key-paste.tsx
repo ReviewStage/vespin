@@ -1,23 +1,25 @@
 import {
   CREDENTIAL_WORDS,
   type CredentialProvider,
-  GATEWAY_BASE_URL_STATE,
-  gatewayBaseUrlWritten,
   HARNESS_INFO,
   keyRejectionWords,
   keysOf,
   pastedKeyRejectionWords,
   planPlacement,
-  sentBaseUrl,
   tokenRejectionWords,
-  workspaceKeySave,
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import {
+  GATEWAY_BASE_URL_STATE,
+  gatewayBaseUrlWritten,
+  sentBaseUrl,
+} from "@repo/features/gateway-base-url";
 import {
   CREDENTIAL_SAVE_KIND,
   KEY_REJECTION_STAGE,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_SCOPE,
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
@@ -51,11 +53,11 @@ const WORDS = {
     "Run it on any computer with Claude Code installed. It signs in with your Claude plan and prints a token.",
   KEY_FOOTER: (provider: CredentialProvider) =>
     `Make one on ${HARNESS_INFO[provider].keySite}, then copy it.`,
+  REQUIRED: "Required",
   SAVE: "Save",
 } as const;
 
 const SECRET_FIELD_ID = "agent-key-field";
-
 const BASE_URL_FIELD_ID = "agent-key-base-url";
 
 export function AgentKeyPaste({
@@ -88,11 +90,12 @@ export function AgentKeyPaste({
         ),
   );
 
-  const takesBaseUrl = shared && takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY);
-  const [typedBaseUrl, setTypedBaseUrl] = useState<string | undefined>(undefined);
-  const [baseUrlRefused, setBaseUrlRefused] = useState(false);
-  const baseUrl = typedBaseUrl ?? keyWhenOpened?.baseUrl ?? "";
-  const throughGateway = baseUrl.trim() !== "";
+  const takesEndpoint = !token && takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY);
+  const addsEndpoint = takesEndpoint && kind === PASTE_KIND.ENDPOINT;
+  const showsBaseUrl = addsEndpoint || (takesEndpoint && (shared || keyWhenOpened !== undefined));
+  const [baseUrl, setBaseUrl] = useState(keyWhenOpened?.baseUrl ?? "");
+  const baseUrlCheck = useAsyncAction<string>(() => CREDENTIAL_WORDS.BASE_URL_INVALID);
+  const throughGateway = addsEndpoint || baseUrl.trim() !== "";
 
   const sentAtOnce = useRef(false);
   const workspaceId = useTasksWorkspace()?.id;
@@ -111,13 +114,22 @@ export function AgentKeyPaste({
     const trimmed = pasted.trim();
 
     if (trimmed === "" || workspaceId === undefined) return;
-    const written = gatewayBaseUrlWritten(baseUrl, typedBaseUrl !== undefined);
 
-    if (written.state === GATEWAY_BASE_URL_STATE.INVALID) {
-      setBaseUrlRefused(true);
+    const written = gatewayBaseUrlWritten(
+      baseUrl,
+      throughGateway || (showsBaseUrl && keyWhenOpened !== undefined),
+    );
+
+    if (
+      written.state === GATEWAY_BASE_URL_STATE.INVALID ||
+      (addsEndpoint && written.state !== GATEWAY_BASE_URL_STATE.SET)
+    ) {
+      baseUrlCheck.refuse(CREDENTIAL_WORDS.BASE_URL_INVALID);
 
       return;
     }
+
+    const endpoint = sentBaseUrl(written);
 
     const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
     const checked = validatePastedKey(trimmed, { provider, kind: keyKind, throughGateway });
@@ -144,21 +156,14 @@ export function AgentKeyPaste({
               ...planPlacement(replacing),
               workspaceId,
             }
-          : shared
-            ? {
-                ...workspaceKeySave(provider, checked.key, sentBaseUrl(written), keyWhenOpened),
-                ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
-                workspaceId,
-              }
-            : {
-                provider,
-                key: checked.key,
-                ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
-                ...(keyWhenOpened === undefined
-                  ? undefined
-                  : { baseUrl: keyWhenOpened.baseUrl ?? null }),
-                workspaceId,
-              },
+          : {
+              provider,
+              key: checked.key,
+              ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+              ...(endpoint === undefined ? undefined : { baseUrl: endpoint }),
+              ...(shared ? { scope: PROVIDER_KEY_SCOPE.WORKSPACE } : undefined),
+              workspaceId,
+            },
       );
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>
@@ -174,10 +179,41 @@ export function AgentKeyPaste({
     void write(sent, { refused: refusedIn, unanswered: failedWords });
   };
 
+  const baseUrlSection = (
+    <ListSection
+      title={addsEndpoint ? CREDENTIAL_WORDS.ENDPOINT_BASE_URL : CREDENTIAL_WORDS.BASE_URL_OPTIONAL}
+      footer={baseUrlCheck.refusal}
+      footerTone={footerToneOf(baseUrlCheck.refusal)}
+      footerComesAndGoes
+    >
+      <WordsField
+        look={WORDS_LOOK.LINE}
+        label={addsEndpoint ? CREDENTIAL_WORDS.ENDPOINT_BASE_URL : CREDENTIAL_WORDS.BASE_URL}
+        placeholder={CREDENTIAL_WORDS.BASE_URL_EXAMPLE}
+        initialWords={baseUrl}
+        onWords={(words) => {
+          setBaseUrl(words);
+          baseUrlCheck.clear();
+          save.clear();
+        }}
+        url
+        verbatim
+        autoFocus={addsEndpoint}
+        testId={BASE_URL_FIELD_ID}
+      />
+    </ListSection>
+  );
+
   return (
     <>
       <SheetBar
-        title={token ? WORDS.TOKEN_TITLE : WORDS.KEY_TITLE(provider)}
+        title={
+          token
+            ? WORDS.TOKEN_TITLE
+            : addsEndpoint
+              ? CREDENTIAL_WORDS.CUSTOM_ENDPOINT
+              : WORDS.KEY_TITLE(provider)
+        }
         act={{ words: WORDS.SAVE, disabled: pasted.trim() === "", onPress: send }}
         onCancel={close}
       />
@@ -187,6 +223,8 @@ export function AgentKeyPaste({
             <ListSection title={CREDENTIAL_WORDS.RUN_SETUP_TOKEN} footer={WORDS.TOKEN_FOOTER}>
               <CodeRow code={CREDENTIAL_WORDS.SETUP_TOKEN_COMMAND} spelled={false} />
             </ListSection>
+          ) : addsEndpoint ? (
+            baseUrlSection
           ) : (
             <ListSection footer={WORDS.KEY_FOOTER(provider)}>
               <PushRow
@@ -212,43 +250,26 @@ export function AgentKeyPaste({
             }
             footer={save.refusal ?? note}
             footerTone={footerToneOf(save.refusal)}
+            footerComesAndGoes
           >
             <WordsField
               look={WORDS_LOOK.SECRET}
               placeholder={
-                token ? CREDENTIAL_WORDS.TOKEN_EXAMPLE : HARNESS_INFO[provider].keyExample
+                token
+                  ? CREDENTIAL_WORDS.TOKEN_EXAMPLE
+                  : throughGateway
+                    ? WORDS.REQUIRED
+                    : HARNESS_INFO[provider].keyExample
               }
               onWords={(words) => {
                 setPasted(words);
                 save.clear();
               }}
-              autoFocus
+              autoFocus={!addsEndpoint}
               testId={SECRET_FIELD_ID}
             />
           </ListSection>
-          {takesBaseUrl ? (
-            <ListSection
-              title={CREDENTIAL_WORDS.BASE_URL_OPTIONAL}
-              footer={baseUrlRefused ? CREDENTIAL_WORDS.BASE_URL_INVALID : undefined}
-              footerTone={footerToneOf(
-                baseUrlRefused ? CREDENTIAL_WORDS.BASE_URL_INVALID : undefined,
-              )}
-            >
-              <WordsField
-                look={WORDS_LOOK.LINE}
-                verbatim
-                url
-                label={CREDENTIAL_WORDS.BASE_URL}
-                placeholder={CREDENTIAL_WORDS.BASE_URL_EXAMPLE}
-                initialWords={keyWhenOpened?.baseUrl}
-                onWords={(words) => {
-                  setTypedBaseUrl(words);
-                  setBaseUrlRefused(false);
-                }}
-                testId={BASE_URL_FIELD_ID}
-              />
-            </ListSection>
-          ) : null}
+          {showsBaseUrl && !addsEndpoint ? baseUrlSection : null}
         </SettingsForm>
       </Screen>
     </>

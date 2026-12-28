@@ -31,11 +31,11 @@ const client = {
 
 afterEach(() => {
   vi.clearAllMocks();
-  delete window.__PosthogExtensions__;
+  vi.unstubAllGlobals();
 });
 
 async function mask(): Promise<Mask> {
-  window.__PosthogExtensions__ = { initSessionRecording: () => undefined };
+  vi.stubGlobal("__PosthogExtensions__", { initSessionRecording: () => undefined });
   sessionReplay({
     platform: PRODUCT_PLATFORM.DESKTOP,
     projectApiKey: () => "test-project-key",

@@ -4,55 +4,36 @@ import { type HeldRead, heldRead } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import {
-  managerChatQuery,
-  managerChatThreadQuery,
-  poolRowsQuery,
-  poolThreadQuery,
-  useHeld,
-} from "../live-reads.js";
+import { poolRowsQuery, poolThreadQuery } from "../live-reads.js";
 import { useAppStateSlice } from "../use-app-state.js";
-import { useMessagesFromDevice } from "./thread-rows.js";
 
 const notHeld = (): undefined => undefined;
 
 export function useChatRead(agentId: string | undefined): HeldRead<AppManagerChat> {
-  const fromDevice = useMessagesFromDevice();
-  const onDevice = fromDevice ? agentId : undefined;
-  const service = useHeld(managerChatQuery(fromDevice ? undefined : agentId));
-
   useQuery({
-    ...poolRowsQuery(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, onDevice),
+    ...poolRowsQuery(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, agentId),
     notifyOnChangeProps: [],
   });
 
   const read = useAppStateSlice(
-    useMemo(() => (onDevice === undefined ? notHeld : selectHeldChat(onDevice)), [onDevice]),
+    useMemo(() => (agentId === undefined ? notHeld : selectHeldChat(agentId)), [agentId]),
   );
 
-  const device = useMemo(() => heldRead(read), [read]);
-
-  return fromDevice ? device : service;
+  return useMemo(() => heldRead(read), [read]);
 }
 
 export function useSoughtThread(
   agentId: string,
   messageId: string | undefined,
 ): HeldRead<AppManagerChatThread> {
-  const fromDevice = useMessagesFromDevice();
-  const onDevice = fromDevice ? messageId : undefined;
-  const service = useHeld(managerChatThreadQuery(agentId, fromDevice ? undefined : messageId));
-
-  useQuery({ ...poolThreadQuery(agentId, onDevice), notifyOnChangeProps: [] });
+  useQuery({ ...poolThreadQuery(agentId, messageId), notifyOnChangeProps: [] });
 
   const read = useAppStateSlice(
     useMemo(
-      () => (onDevice === undefined ? notHeld : selectHeldChatThread(agentId, onDevice)),
-      [agentId, onDevice],
+      () => (messageId === undefined ? notHeld : selectHeldChatThread(agentId, messageId)),
+      [agentId, messageId],
     ),
   );
 
-  const device = useMemo(() => heldRead(read), [read]);
-
-  return fromDevice ? device : service;
+  return useMemo(() => heldRead(read), [read]);
 }

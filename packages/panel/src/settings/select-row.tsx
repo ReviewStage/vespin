@@ -7,6 +7,7 @@ import {
   type FootRow,
   type RowActions,
   SavedTick,
+  SETTINGS_ROW_REACH,
   Select,
   SettingsRow,
   type SettingsRowDensity,
@@ -15,7 +16,7 @@ import {
 import type { ShownError } from "@repo/ui/reported-failure";
 import { refusalShown } from "../failure-report.js";
 import { replayMaskedError } from "./marks.js";
-import { FIELD_WIDTH, PickerRow } from "./picker-row.js";
+import { PickerRow, useFieldWidth } from "./picker-row.js";
 import { type RowChange, useSettledWrite } from "./row-write.js";
 
 export function SelectRow<Value extends string | number>({
@@ -66,6 +67,7 @@ export function SelectRow<Value extends string | number>({
   foot?: readonly FootRow[] | undefined;
   pickOther?: ((id: string) => boolean) | undefined;
 }): React.JSX.Element {
+  const fieldWidth = useFieldWidth(width);
   const run = write === undefined ? onChange : write.run;
   const ahead = write?.ahead;
   useSettledWrite(write, value);
@@ -90,6 +92,7 @@ export function SelectRow<Value extends string | number>({
         adornment={<SavedTick saves={write?.savedAt ?? 0} />}
         description={detail}
         error={replayMaskedError(refused)}
+        reach={SETTINGS_ROW_REACH.VALUE}
       >
         {(control) => (
           <>
@@ -98,7 +101,7 @@ export function SelectRow<Value extends string | number>({
               aria-label={label}
               aria-describedby={control["aria-describedby"]}
               aria-invalid={control["aria-invalid"]}
-              className={FIELD_WIDTH[width]}
+              className={fieldWidth}
               disabled={write?.busy === true}
               locked={locked}
               value={String(shown)}

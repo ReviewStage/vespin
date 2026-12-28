@@ -13,10 +13,11 @@ import { linkClientNotices } from "./client-notices.js";
 const ASK_WAITED = Duration.seconds(10);
 
 const NO_FOLLOWS = {
-  AGENTS_MANAGER_THREADS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
   POOL_ROWS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
   LATER_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
 };
+
+const DEVICE_THREADS = [POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, "user-dana"].join();
 
 const settle = Effect.repeat(Effect.yieldNow, { times: 20 });
 
@@ -148,7 +149,7 @@ it.effect(
 );
 
 it.effect(
-  "the Inbox badge follows the service's threads until messages are kept on the device, and only the device's after",
+  "the Inbox badge follows the device's threads alone, before its store opens and after",
   () =>
     Effect.gen(function* () {
       const held: string[] = [];
@@ -185,10 +186,6 @@ it.effect(
           host: { on: () => () => undefined, workspacesRefresh: () => Effect.void },
           acts: {
             ...NO_FOLLOWS,
-            AGENTS_MANAGER_THREADS_FOLLOW: {
-              ...NO_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW,
-              hold: () => holding("service"),
-            },
             POOL_ROWS_FOLLOW: {
               ...NO_FOLLOWS.POOL_ROWS_FOLLOW,
               hold: ({ kind, index, value }) => holding([kind, index, value].join()),
@@ -217,9 +214,9 @@ it.effect(
       );
 
       expect(yield* Effect.scoped(linked)).toEqual([
-        ["service"],
-        [[POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, "user-dana"].join()],
-        ["service"],
+        [DEVICE_THREADS],
+        [DEVICE_THREADS],
+        [DEVICE_THREADS],
       ]);
     }),
 );

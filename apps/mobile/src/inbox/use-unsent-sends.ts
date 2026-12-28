@@ -6,18 +6,18 @@ import {
 } from "@repo/features/unsent-sends";
 import type { AppQueuedMessageSend } from "@repo/host/app-state";
 import { selectAccountId, selectMessageSends } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
 import { useUndelivered } from "./undelivered.js";
 
 const NO_QUEUED: readonly AppQueuedMessageSend[] = [];
 
 export function useUnsentSends(): UnsentSendsSummary {
-  const { data: sends } = useQuery({ ...appStateQuery, select: selectMessageSends });
+  const sends = useAppState(selectMessageSends);
 
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const undelivered = useUndelivered(accountId);
 

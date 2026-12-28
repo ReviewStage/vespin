@@ -1,7 +1,8 @@
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
-import { type NativeStackNavigationProp, useFocusEffect, useNavigation } from "expo-router";
+import { type NativeStackNavigationProp, useNavigation } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
 

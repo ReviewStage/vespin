@@ -17,7 +17,6 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { TASK_PRIORITY, TASK_STATUS, type Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
@@ -312,7 +311,10 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
   const address = { repository: "acme/web", number: 7 };
   let ups = 0;
 
-  const on = (view: (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW]): TasksControl => ({
+  const on = (
+    view: (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW],
+    file?: string,
+  ): TasksControl => ({
     ...read,
     sidePanel: {
       ...read.sidePanel,
@@ -322,7 +324,7 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
       tab: changesTab(address),
       changes: [changesTab(address)],
       strip: [changesTab(address)],
-      pullRequestViews: withPullRequest(new Map(), address, view),
+      pullRequestViews: withPullRequest(new Map(), address, { view, file }),
       onPullRequestUp: () => {
         ups += 1;
       },
@@ -343,6 +345,11 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
     page.container.querySelector<HTMLElement>('[aria-label="Back to Pull request"]')?.click(),
   );
   expect(ups).toBe(1);
+
+  page.draw(on(PULL_REQUEST_VIEW.FILES, "src/seats.ts"));
+  await settle();
+  expect(title()).toBe("seats.ts");
+  expect(page.container.querySelector('[aria-label="Back to Files changed"]')).not.toBeNull();
 });
 
 test("the open task's menu offers every member of its workspace as assignee", async () => {
@@ -384,7 +391,7 @@ test("the open task's menu offers every member of its workspace as assignee", as
   expect(item(GRACE.name)).toBeDefined();
 });
 
-test("on a phone, an agent's title opens its menu, and Details lists its task, pull requests and sub-agents", async () => {
+test("on a phone, an agent's title opens its menu, and Details lists its Inbox, task, pull requests and sub-agents", async () => {
   const pullRequest = {
     url: "https://github.com/acme/app/pull/42",
     number: 42,
@@ -404,7 +411,26 @@ test("on a phone, an agent's title opens its menu, and Details lists its task, p
     output: "Done.",
   });
 
-  handState({}, { tasks: { ...IDLE_TASKS_VIEW, workspaces: [PERSONAL], tasks: [ROW] } });
+  const waiting = {
+    id: "1f2e3d4c-5b6a-4978-8675-6a5b4c3d2e1f",
+    agentId: AGENT.id,
+    key: "a1b2",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Expire after 7 days?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, workspaces: [PERSONAL], tasks: [ROW] },
+      [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK.id]: [waiting] } } },
+    },
+  );
 
   tellingTranscripts().tell(
     { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT.id },
@@ -430,23 +456,25 @@ test("on a phone, an agent's title opens its menu, and Details lists its task, p
   const read = opened({ read: true, listed: true });
   const onChoose = vi.fn();
   const onOpen = vi.fn();
+  const onOpenThreads = vi.fn();
+  const onCloseThreads = vi.fn();
 
-  const { container } = mount(
-    {
-      ...read,
-      workspaces: [PERSONAL],
-      mainTabs: { ...read.mainTabs, onChoose },
-      sidePanel: { ...read.sidePanel, onOpen },
-      agents: taskAgentsOf(
-        agentsControl({
-          agents: [AGENT],
-          agentIds: [AGENT.id],
-          pullRequests: new Map([[AGENT.id, pullRequest]]),
-        }),
-      ),
-    },
-    SHELL_ROOM.NARROW,
-  );
+  const drawn = (threads: { itemId: string } | undefined): TasksControl => ({
+    ...read,
+    agentThreads: { shown: () => threads, onOpen: onOpenThreads, onClose: onCloseThreads },
+    workspaces: [PERSONAL],
+    mainTabs: { ...read.mainTabs, onChoose },
+    sidePanel: { ...read.sidePanel, onOpen },
+    agents: taskAgentsOf(
+      agentsControl({
+        agents: [AGENT],
+        agentIds: [AGENT.id],
+        pullRequests: new Map([[AGENT.id, pullRequest]]),
+      }),
+    ),
+  });
+
+  const { container, draw } = mount(drawn(undefined), SHELL_ROOM.NARROW);
 
   await settle();
 
@@ -479,6 +507,27 @@ test("on a phone, an agent's title opens its menu, and Details lists its task, p
   await press(item("Task"));
 
   expect(onChoose).toHaveBeenCalledWith(MAIN_TAB.OVERVIEW);
+
+  await press(details());
+
+  expect(items()[0]?.textContent).toBe("Inbox1 thread");
+
+  await press(items()[0]);
+
+  expect(onOpenThreads).toHaveBeenCalledWith(TASK.id, AGENT.id, waiting.id);
+
+  draw(drawn({ itemId: waiting.id }));
+  await settle();
+
+  expect(container.querySelector("h1")?.textContent).toBe("Inbox");
+  expect(details()).toBeNull();
+
+  await press(container.querySelector<HTMLElement>(`[aria-label="Back to ${AGENT.title}"]`));
+
+  expect(onCloseThreads).toHaveBeenCalledWith(TASK.id, AGENT.id);
+
+  draw(drawn(undefined));
+  await settle();
 
   const title = () => container.querySelector<HTMLElement>("h1 button");
   await press(title());
@@ -553,7 +602,6 @@ function mountTab(
       signedIn: true,
       account: "dev@example.com",
       shown: true,
-      unseenAgents: [],
       onOpenIntegrations: () => undefined,
       onOpenApiKeys: () => undefined,
       onOpenSettings: () => undefined,
@@ -1089,10 +1137,9 @@ test("a page the device kept for the task can be chosen before the task's pages 
   const listed = { ...LISTED, listed: true, activeTaskId: "alerts" };
 
   handState(
-    { [SYNC_FAMILY.TASKS.switch]: true },
+    {},
     {
       tasks: listed,
-      syncApplied: [SYNC_FAMILY.TASKS.switch],
       [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: {}, [PAGE_OWNER.AGENT]: {} },
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.PAGE]: {

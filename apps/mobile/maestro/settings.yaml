@@ -441,6 +441,14 @@ env:
     id: "settings-billing"
 - takeScreenshot: settings-search-invoices
 - eraseText
+- inputText: "codex"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-plans-and-keys"
+- assertNotVisible:
+    id: "settings-agents"
+- takeScreenshot: settings-search-plans-and-keys
+- eraseText
 - inputText: "feedback"
 - waitForAnimationToEnd
 - assertVisible:

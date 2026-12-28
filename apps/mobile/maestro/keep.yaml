@@ -48,7 +48,7 @@ env:
 - runFlow:
     file: subflows/dismiss.yaml
     env:
-      POINT: "94%, 60%"
+      POINT: "3%, 60%"
 - assertNotVisible: "Save to Photos"
 - assertVisible: "The invite settings"
 - runFlow:

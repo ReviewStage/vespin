@@ -6,10 +6,12 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writePage } from "@repo/database/models/task-pages";
 import { readTaskDescription, saveDescriptionText } from "@repo/database/models/task-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
   joinWorkspace,
+  openChiefOfStaff,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -17,13 +19,16 @@ import {
 } from "@repo/database/testing";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_RECORD_READ, type TaskRecordLiveRows } from "@repo/features/task-record-live";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, UNKNOWN_AGENT_LABEL } from "@repo/features/task-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { saveNotes } from "../../tasks/description-notes.js";
 import { createTaskAsked } from "../../tasks/task-create-relation.js";
 import { GITHUB_APP_WITH_TOKENS, overNoGitHub } from "../../testing/github-app-fake.js";
+import { added } from "../../testing/task-contents.js";
 import { taskPagesServed } from "./pages.js";
 import { taskRecordRead } from "./task-record.js";
 
@@ -250,5 +255,70 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "names the agents behind an edit only to a member who can open them, whoever read the task first",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(task.workspaceId, teammate);
+
+        const chief = yield* openChiefOfStaff(owner, task.workspaceId);
+        const coder = yield* openTaskAgent(owner, task.workspaceId, task.id);
+
+        for (const [agentId, title] of [
+          [chief.id, "Runway plan"],
+          [coder, "Invite links"],
+        ] as const) {
+          yield* Database.use((db) =>
+            db.update(agentTable).set({ title }).where(eq(agentTable.id, agentId)),
+          );
+        }
+
+        const save = (agentId: string, heading: string) =>
+          Effect.andThen(
+            TestClock.adjust(Duration.hours(1)),
+            saveNotes({ userId: owner, taskId: task.id }, [added(heading, "Links expire.")], {
+              actor: DESCRIPTION_ACTOR.AGENT,
+              agentId,
+            }),
+          );
+
+        yield* save(coder, "Context");
+        yield* save(chief.id, "Hard parts");
+
+        const labelsRead = (reader: string) =>
+          Effect.gen(function* () {
+            const held = yield* heldRecordOf(reader, task.id);
+            const live = (yield* liveRecordOf(reader, task.id)).description;
+            assert.deepEqual(live, [describedOf(held)], "the live row is the open document");
+            const { agentEdits, lastEdit, sectionEdits } = Option.getOrThrow(held.description);
+
+            return {
+              agents: agentEdits?.map(({ label }) => label),
+              last: lastEdit?.label,
+              sections: sectionEdits?.map(({ label }) => label),
+            };
+          });
+
+        const named = {
+          agents: ["Invite links", "Runway plan"],
+          last: "Runway plan",
+          sections: ["Invite links", "Runway plan"],
+        };
+
+        const unnamed = {
+          agents: ["Invite links", UNKNOWN_AGENT_LABEL],
+          last: UNKNOWN_AGENT_LABEL,
+          sections: ["Invite links", UNKNOWN_AGENT_LABEL],
+        };
+
+        assert.deepEqual(yield* labelsRead(owner), named);
+        assert.deepEqual(yield* labelsRead(teammate), unnamed);
+        assert.deepEqual(yield* labelsRead(owner), named);
+      }),
   );
 });

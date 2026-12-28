@@ -18,11 +18,11 @@ import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
@@ -69,11 +69,7 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunGro
   const agent = useAgentRow(agentId);
   const workspaceId = agent?.workspaceId;
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    enabled: agentId !== undefined,
-    select: agentId === undefined ? selectNothing : selectAccountId,
-  });
+  const accountId = useAppState(agentId === undefined ? selectNothing : selectAccountId);
 
   const asks =
     agentId !== undefined &&

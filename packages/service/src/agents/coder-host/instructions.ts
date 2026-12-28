@@ -371,10 +371,10 @@ function publishLines(
 
 function privateLines(inRepository: boolean): string[] {
   return [
-    "You work for a private Manager: only its members see its chat, its tasks, and the agents on them. You may read public Managers, tasks, agents, and automations, but you change, start, and message none, and what you make stays under your private Manager. Assign work to, and ask, only its members.",
+    "You work for a Manager with limited access: only its owner and the people it is shared with can open its chat, its tasks, and the agents on them. You may read the Managers, tasks, agents, and automations everyone in the workspace can open, but you change, start, and message none, and what you make stays under your Manager. Assign work to, and ask, only the people who can open it.",
     ...(inRepository
       ? [
-          "Name neither your private Manager nor its tasks in a branch, a commit, or a pull request, which anyone who reads the repository can see.",
+          "Name neither your Manager nor its tasks in a branch, a commit, or a pull request, which anyone who reads the repository can see.",
         ]
       : []),
   ];
@@ -586,7 +586,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 
   return [
     `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, send them a \`${AGENT_TOOL.SEND_TO_USER}\` message with an \`ask\`, which lands back in their Inbox.`,
-    `You see the private Managers your member belongs to, their tasks, and their agents. Hand private work to its private Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\`, and never put what is private to one in a public Manager, task, agent, or message.`,
+    `You see the Managers with limited access your member can open, their tasks, and their agents. Hand work that belongs to one to that Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\`, and never put what only the people who can open one may see in a Manager, task, agent, or message others can open.`,
   ];
 }
 
@@ -602,7 +602,7 @@ function startWorkLines(place: ManagerPlace): readonly string[] {
       : "";
 
   return [
-    `When work comes in, first find the Manager whose area it falls in, public or private, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part. Where the call answers with a note that the Manager cannot answer you, wait for no report: follow the work yourself with \`${AGENT_TOOL.LIST_TASKS}\` and \`${AGENT_TOOL.READ_AGENT}\`, as something you took on to watch, and tell your member how it goes.`,
+    `When work comes in, first find the Manager whose area it falls in, limited access or not, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part. Where the call answers with a note that the Manager cannot answer you, wait for no report: follow the work yourself with \`${AGENT_TOOL.LIST_TASKS}\` and \`${AGENT_TOOL.READ_AGENT}\`, as something you took on to watch, and tell your member how it goes.`,
     ...managerRosterLines(roster),
     `Only where no Manager fits, or your member asks you to run the work directly, start it under yourself: ${start}`,
   ];
@@ -643,9 +643,9 @@ export function managerInstructions(
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
     `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a second message in the same thread once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
-    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""} On every one but \`${MANAGER_CHAT_INTENT.QUIET}\`, name in \`to\` the member it is for, by their mention: whoever asked, or, where no member did, the one it matters to.`,
+    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, queued, waiting, or in-progress updates ("I'll post when ready"), handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` only when the message holds the answer or deliverable I asked for; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""} On every one but \`${MANAGER_CHAT_INTENT.QUIET}\`, name in \`to\` the member it is for, by their mention: whoever asked, or, where no member did, the one it matters to.`,
     place.privateSide === true
-      ? "You may keep and search your private Manager's memory and make automations aimed at yourself."
+      ? "You may keep and search your Manager's memory and make automations aimed at yourself."
       : `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.SAVE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     ...chiefOfStaffLines(place),

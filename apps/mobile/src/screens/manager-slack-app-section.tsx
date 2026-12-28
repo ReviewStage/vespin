@@ -14,7 +14,7 @@ import {
 } from "@repo/features/slack-manager-app-wire";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   ActionRow,
@@ -32,8 +32,8 @@ import {
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { openInSafari } from "../open-link.js";
 import { heldNote } from "../refusal-place.js";
 import { useWrite } from "../use-write.js";
@@ -56,8 +56,8 @@ export function ManagerSlackAppSection({
   const acts = useHostActs();
   const client = useQueryClient();
   const write = useWrite();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const accountId = useAppState(selectAccountId);
+  const workspaces = useWorkspaces();
   const renaming = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [needsTokens, setNeedsTokens] = useState(false);
@@ -135,7 +135,7 @@ export function ManagerSlackAppSection({
       linkOf(
         {
           kind: LINK_DESTINATION.SETTINGS,
-          page: SETTINGS_VIEW.WORKSPACE,
+          page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
           sub: INTEGRATION_PROVIDER.SLACK,
         },
         linkWorkspaceStep(workspaceId, workspaces),

@@ -10,6 +10,7 @@ import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
+import { keptDescriptionEditsSeenBy } from "./description-edits.js";
 import { movedPages } from "./pages.js";
 
 function descriptionStatement(userId: string, taskId: string, narrowed?: SQL) {
@@ -17,7 +18,11 @@ function descriptionStatement(userId: string, taskId: string, narrowed?: SQL) {
     TASK_RECORD_READ.parts.description,
     {
       ordered: false,
-      columns: { taskId: task.id, body: task.description, edits: task.descriptionEdits },
+      columns: {
+        taskId: task.id,
+        body: task.description,
+        edits: keptDescriptionEditsSeenBy(userId),
+      },
       instants: { savedAt: task.updatedAt },
     },
     (selection) =>

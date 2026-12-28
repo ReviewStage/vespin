@@ -1,5 +1,5 @@
 import { ADMIN_PAGE_PATH } from "@repo/features/admin-wire";
-import type { CodeLines } from "@repo/features/tasks-view";
+import type { CodeLines } from "@repo/features/code-lines";
 import { Effect } from "effect";
 import { TASKS_ACT_KIND, TASKS_ACTS } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";

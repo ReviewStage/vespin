@@ -5,13 +5,12 @@ import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import { noneYetWords, TERM } from "@repo/features/words";
-import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
+import { linearReachable } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   LINEAR_CONNECTED_LINE,
   WORKSPACE_SERVICE_OPENING,
   WORKSPACE_SERVICE_WORDS,
-  WORKSPACE_SERVICES,
   type WorkspaceServiceQuestion,
   workspaceServiceDisconnectQuestion,
 } from "@repo/features/workspace-services";
@@ -48,7 +47,6 @@ import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-import { SlackConfigTokensSection } from "./slack-config-token.js";
 import { GitHubAccountRows } from "./workspace-github-accounts.js";
 import {
   AddTokenRepository,
@@ -59,7 +57,8 @@ import {
 
 const CONNECTIONS = [
   INTEGRATION_PROVIDER.GITHUB,
-  ...WORKSPACE_SERVICES,
+  INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.LINEAR,
 ] as const satisfies readonly SettingsSubPage[];
 
 type Connection = (typeof CONNECTIONS)[number];
@@ -70,11 +69,6 @@ const MARK = {
   [INTEGRATION_PROVIDER.GITHUB]: (
     <SettingsRowMark>
       <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />
-    </SettingsRowMark>
-  ),
-  [INTEGRATION_PROVIDER.SLACK]: (
-    <SettingsRowMark>
-      <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
     </SettingsRowMark>
   ),
   [INTEGRATION_PROVIDER.SENTRY]: (
@@ -258,53 +252,7 @@ export function useSlackConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const installing = useSlackConnect(workspace.id);
-  const manages = managesWorkspace(workspace);
-
-  return (
-    <SettingsRow
-      leading={MARK[INTEGRATION_PROVIDER.SLACK]}
-      label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      error={replayMaskedError(
-        refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
-      )}
-    >
-      {() =>
-        manages ? (
-          <ConnectButton
-            running={installing.running}
-            busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SLACK]}
-            onConnect={installing.connect}
-          />
-        ) : null
-      }
-    </SettingsRow>
-  );
-}
-
-function SlackLinkRow({
-  workspace,
-  slack,
-  onOpen,
-}: {
-  workspace: Workspace;
-  slack: WorkspaceSlack;
-  onOpen: () => void;
-}): React.JSX.Element {
-  if (slack.team === undefined) return <SlackConnectRow workspace={workspace} />;
-
-  return (
-    <SettingsLinkRow
-      leading={MARK[INTEGRATION_PROVIDER.SLACK]}
-      label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      onOpen={onOpen}
-    />
-  );
-}
-
 type DisconnectKind =
-  | typeof ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT
   | typeof ACT_KIND.WORKSPACE_SENTRY_DISCONNECT
   | typeof ACT_KIND.WORKSPACE_LINEAR_DISCONNECT;
 
@@ -348,52 +296,6 @@ function ServiceDisconnect<Kind extends DisconnectKind>({
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </>
-  );
-}
-
-function SlackPage({
-  workspace,
-  slack,
-}: {
-  workspace: Workspace;
-  slack: WorkspaceSlack;
-}): React.JSX.Element {
-  const { team } = slack;
-
-  if (team === undefined) {
-    return (
-      <SettingsSection>
-        <SlackConnectRow workspace={workspace} />
-      </SettingsSection>
-    );
-  }
-
-  const manages = managesWorkspace(workspace);
-
-  return (
-    <>
-      <SettingsSection>
-        <SettingsRow
-          leading={MARK[INTEGRATION_PROVIDER.SLACK]}
-          label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-        >
-          {() =>
-            manages ? (
-              <ServiceDisconnect
-                kind={ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT}
-                variables={{ workspaceId: workspace.id }}
-                surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT}
-                words={workspaceServiceDisconnectQuestion(
-                  INTEGRATION_PROVIDER.SLACK,
-                  workspace.name,
-                )}
-              />
-            ) : null
-          }
-        </SettingsRow>
-      </SettingsSection>
-      <SlackConfigTokensSection workspace={workspace} teamName={team.name} />
     </>
   );
 }
@@ -626,7 +528,6 @@ function IntegrationsRead({
   failedSurface: FailureSurface;
   children: (integrations: {
     linear: WorkspaceLinear;
-    slack: WorkspaceSlack;
     sentry: WorkspaceSentry;
   }) => React.JSX.Element | null;
 }): React.JSX.Element | null {
@@ -652,21 +553,6 @@ export function WorkspaceConnectionRows({
   return (
     <>
       <GitHubLinkRow workspace={workspace} onOpen={() => onOpen(INTEGRATION_PROVIDER.GITHUB)} />
-      <IntegrationsRead
-        workspace={workspace}
-        failedLine={WORKSPACE_READ_FAILED.SLACK_BOT}
-        failedSurface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
-      >
-        {({ slack }) =>
-          slack.configured ? (
-            <SlackLinkRow
-              workspace={workspace}
-              slack={slack}
-              onOpen={() => onOpen(INTEGRATION_PROVIDER.SLACK)}
-            />
-          ) : null
-        }
-      </IntegrationsRead>
       <IntegrationsRead
         workspace={workspace}
         failedLine={WORKSPACE_READ_FAILED.SENTRY}
@@ -711,22 +597,6 @@ export function WorkspaceIntegrationPage({
   switch (service) {
     case INTEGRATION_PROVIDER.GITHUB:
       return <GitHubPage workspace={workspace} />;
-    case INTEGRATION_PROVIDER.SLACK:
-      return (
-        <IntegrationsRead
-          workspace={workspace}
-          failedLine={WORKSPACE_READ_FAILED.SLACK_BOT}
-          failedSurface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
-        >
-          {({ slack }) =>
-            !slack.configured ? (
-              <UnavailableRow service={INTEGRATION_PROVIDER.SLACK} />
-            ) : (
-              <SlackPage key={slack.team?.id} workspace={workspace} slack={slack} />
-            )
-          }
-        </IntegrationsRead>
-      );
     case INTEGRATION_PROVIDER.SENTRY:
       return (
         <IntegrationsRead

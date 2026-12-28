@@ -9,7 +9,7 @@ import {
   type SettingsRowsInput,
 } from "@repo/settings";
 import { NOTIFICATIONS_STATUS, type NotificationsControl } from "@repo/settings/settings-controls";
-import { IconButton, Reveal, SettingsSection, Tooltip } from "@repo/ui";
+import { IconButton, Reveal, SettingsSection, Tooltip, usePhoneSettingsRows } from "@repo/ui";
 import { PlayIcon } from "@repo/ui/icons";
 import { appPlatform } from "../app-platform.js";
 import { playCompletionSound } from "../completion-sound.js";
@@ -44,6 +44,7 @@ export function SoundsSection({
   };
 
   const clips = useYourSounds(view);
+  const phone = usePhoneSettingsRows();
 
   const actions = (field: AppSettingField) =>
     field === APP_SETTING_SCHEMA.completionSound.field ||
@@ -59,6 +60,27 @@ export function SoundsSection({
         {clips.upload(field)}
       </>
     ) : undefined;
+
+  const menusWithPlay = (field: AppSettingField) => {
+    const menu = clips.menus(field);
+
+    if (
+      menu === undefined ||
+      (field !== APP_SETTING_SCHEMA.completionSound.field &&
+        field !== APP_SETTING_SCHEMA.askSound.field)
+    ) {
+      return menu;
+    }
+
+    const play = {
+      id: "play",
+      label: "Play",
+      icon: <PlayIcon />,
+      onPress: () => playCompletionSound(chosen[field]),
+    };
+
+    return { ...menu, foot: [play, ...(menu.foot ?? [])] };
+  };
 
   const ask = () => appPlatform().askForNotifications?.();
 
@@ -76,8 +98,8 @@ export function SoundsSection({
           page={SCHEMA_SETTINGS_PAGE.PREFERENCES}
           section={SETTING_SECTION.NOTIFICATIONS}
           view={view}
-          actions={actions}
-          menus={clips.menus}
+          actions={phone ? undefined : actions}
+          menus={phone ? menusWithPlay : clips.menus}
           onTurned={onTurned}
         />
         {clips.drawn}

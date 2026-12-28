@@ -100,7 +100,7 @@ import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@r
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAgentDefault, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAgentDefault } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { SETTINGS_PAGE } from "@repo/settings";
 import {
@@ -138,7 +138,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -157,8 +157,8 @@ import {
   useWorkspaceIntegrations,
 } from "../automations/use-automations.js";
 import { useCloseSheet } from "../close-sheet.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
 import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
 import { openInSafari } from "../open-link.js";
@@ -342,10 +342,7 @@ function ModelRows({
 
   const preferencesWorkspace = useTasksWorkspace()?.id;
 
-  const { data: fallback } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(preferencesWorkspace),
-  });
+  const fallback = useAppState(selectAgentDefault(preferencesWorkspace));
 
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
@@ -1298,7 +1295,7 @@ export function AutomationEditorScreen() {
 
   const preset = Object.values(AUTOMATION_PRESET).find((each) => each === presetParam);
   const chosen = useTasksWorkspace();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const workspace = workspaces.find((each) => each.id === workspaceParam) ?? chosen;
   const read = useWorkspaceAutomations(automationId === undefined ? undefined : workspace?.id);
   const leave = useCloseSheet();

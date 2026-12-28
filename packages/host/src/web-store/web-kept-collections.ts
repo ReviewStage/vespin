@@ -3,7 +3,6 @@ import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persis
 import { Duration, Effect, Option, Schema, type Scope } from "effect";
 import { type Closable, earlyOpenings } from "../early-openings.js";
 import {
-  type KeepsKind,
   type KeptCollections,
   type KeptCollectionsDatabase,
   type KeptKinds,
@@ -12,8 +11,6 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
-  sqliteFilesOf,
-  unkeptCollectionsDropped,
   warmStringCollation,
 } from "../local-database.js";
 
@@ -40,7 +37,6 @@ const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
 const KEPT_STORE = {
   COLLECTIONS: "collections",
   WORDS: "words",
-  SWITCHED_OFF: "switched-off collections",
 } as const;
 
 type KeptStore = (typeof KEPT_STORE)[keyof typeof KEPT_STORE];
@@ -72,7 +68,6 @@ interface CollectionsRoot {
 
 interface KeptEarly {
   readonly forgone: (keptAccountId?: string) => Promise<void>;
-  readonly wordsForgone: (accountId: string) => Promise<void>;
   readonly remembered: (accountId: string, wordsKept: boolean) => void;
   readonly forgotten: () => void;
 }
@@ -195,7 +190,6 @@ export function earlyDisk<Raw extends Closable>(
     early: {
       forgone: (keptAccountId) =>
         early.forgone(new Set(keptAccountId === undefined ? [] : accountPaths(keptAccountId))),
-      wordsForgone: (accountId) => early.closed(databasePath(accountId, WORDS_FILE)),
       remembered: (accountId, wordsKept) =>
         stored(() => {
           memory.setItem(KEPT_ACCOUNT_KEY, accountId);
@@ -279,28 +273,6 @@ export async function forgetAccountFolders(
   );
 }
 
-async function wordsForgotten(
-  disk: CollectionsDisk,
-  accountId: string,
-  signal: AbortSignal,
-): Promise<void> {
-  await disk.early?.wordsForgone(accountId);
-  const root = await disk.root();
-
-  const account = await root
-    .getDirectoryHandle(ACCOUNTS_FOLDER, { create: false })
-    .then((folder) => folder.getDirectoryHandle(accountId, { create: false }))
-    .catch(unlessGone);
-
-  signal.throwIfAborted();
-
-  await Promise.all(
-    sqliteFilesOf(WORDS_FILE).map((name) =>
-      account?.removeEntry(name, { recursive: false }).catch(unlessGone),
-    ),
-  );
-}
-
 const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
   store: KeptStore,
   open: () => Promise<Database>,
@@ -343,58 +315,14 @@ export const earlyForgone = (
 export const webKeptCollections = (
   disk: CollectionsDisk | undefined,
   kept: KeptKinds,
-  keeps: KeepsKind,
   accountId: string,
 ): Effect.Effect<KeptCollections | undefined, LocalDatabaseFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    if (disk === undefined) return undefined;
+    if (disk === undefined || keepsNoKind(kept)) return undefined;
     const path = databasePath(accountId);
 
-    if (keepsNoKind(kept, keeps)) {
-      disk.early?.forgotten();
-      yield* earlyForgone(disk);
-
-      const forgotten = yield* Effect.promise(() =>
-        forgetAccountFolders(
-          disk,
-          (other) => other === accountId,
-          (_, remove) => remove(),
-        ).then(
-          () => true,
-          () => false,
-        ),
-      ).pipe(Effect.timeoutOption(OPEN_TIMEOUT));
-
-      if (Option.getOrElse(forgotten, () => false)) return undefined;
-      const opening = yield* openedWithin(KEPT_STORE.SWITCHED_OFF, () => disk.open(path));
-
-      if (Option.isNone(opening)) {
-        yield* Effect.logWarning("the kept collections of switched-off families were not cleared");
-
-        return undefined;
-      }
-
-      yield* unkeptCollectionsDropped(opening.value, accountId).pipe(
-        Effect.ensuring(Effect.promise(() => opening.value.close())),
-      );
-
-      return undefined;
-    }
-
-    const wordsKept = keepsInboxWords(kept, keeps);
+    const wordsKept = keepsInboxWords(kept);
     const openWords = wordsKept ? disk.words : undefined;
-
-    if (!wordsKept) {
-      const forgotten = yield* Effect.tryPromise((signal) =>
-        wordsForgotten(disk, accountId, signal),
-      ).pipe(
-        Effect.timeoutOption(OPEN_TIMEOUT),
-        Effect.map(Option.isSome),
-        Effect.catch(() => Effect.succeed(false)),
-      );
-
-      if (!forgotten) yield* Effect.logWarning("the Inbox's unkept words store was not removed");
-    }
 
     const [opening, words] = yield* Effect.all(
       [
@@ -426,7 +354,6 @@ export const webKeptCollections = (
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
-      keeps,
       wordsKept
         ? {
             place: databasePath(accountId, WORDS_FILE),

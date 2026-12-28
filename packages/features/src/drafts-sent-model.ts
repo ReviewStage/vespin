@@ -206,7 +206,7 @@ export function unsentStatusLine(send: UnsentSend): string | undefined {
     return UNDELIVERED_FILES_LOST;
   }
 
-  return UNDELIVERED_WORDS.NOT_DELIVERED;
+  return send.why || UNDELIVERED_WORDS.NOT_DELIVERED;
 }
 
 export function unsentCanRetry(send: UnsentSend): boolean {

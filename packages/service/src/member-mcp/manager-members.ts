@@ -40,12 +40,13 @@ const REMOVE_REFUSAL: ManagerRefusalWords = {
     `Not removed: ${NO_MANAGER}, or the person is not one of its members; ` +
     `${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} names them.`,
   notPermitted:
-    "Not removed: nobody removes a Manager's owner but the owner, by leaving a private one.",
+    "Not removed: nobody removes a Manager's owner; they can hand it over in its Sharing settings.",
 };
 
 const MAKE_PRIVATE_REFUSAL: ManagerRefusalWords = {
   notFound: "Not changed: no Manager the member can see has that id, or it is a Chief of Staff.",
-  notPermitted: "Not changed: a Manager whose owner left the workspace is never made private.",
+  notPermitted:
+    "Not changed: a Manager whose owner left the workspace can't have its access limited.",
 };
 
 const SERVERS_REFUSAL: ManagerRefusalWords = {

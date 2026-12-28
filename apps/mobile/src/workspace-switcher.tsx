@@ -20,11 +20,11 @@ import {
   type SwitcherWorkspace,
   type WorkspaceSwitcher,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { type ComponentProps, useCallback, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useInboxWaitingIn } from "./inbox/inbox-groups.js";
 import { type MenuPictures, menuAddress, useMenuPictures } from "./menu-photos.js";
 import { openInSafari } from "./open-link.js";
@@ -72,7 +72,7 @@ export function switcherWorkspace(
 }
 
 export function useWorkspaceMark(): (workspace: Workspace) => SwitcherWorkspace {
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const photos = useAppState(selectPhotos);
 
   return useCallback((workspace) => switcherWorkspace(workspace, false, photos), [photos]);
 }
@@ -84,15 +84,12 @@ function menuPictureAddress(photo: string | undefined, picture: string | undefin
 export function useWorkspaceSwitcher(): SwitcherProps | undefined {
   const router = useRouter();
 
-  const { data: workspaces = NO_WORKSPACES } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaces,
-  });
+  const workspaces = useAppState(selectWorkspaces) ?? NO_WORKSPACES;
 
-  const { data: order } = useQuery({ ...appStateQuery, select: selectWorkspaceOrder });
+  const order = useAppState(selectWorkspaceOrder);
   const listed = useMemo(() => inWorkspaceOrder(workspaces, order), [workspaces, order]);
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
-  const admin = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
+  const photos = useAppState(selectPhotos);
+  const admin = useAppState(selectAdminAccess) === true;
 
   const { chosen, choose } = useChosenWorkspace(workspaces);
   const ids = useMemo(() => listed.map((workspace) => workspace.id), [listed]);

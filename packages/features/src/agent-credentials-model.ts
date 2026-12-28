@@ -1,23 +1,22 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { Option } from "effect";
 import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
 import type {
-  ProviderKeySaveParams,
   ProviderKeysAnswerView,
+  ProviderKeysCopyParams,
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "./agent-view.js";
-import { gatewayBaseUrlOf } from "./gateway-base-url.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  type AvailableConnection,
   apiKeyName,
   type DetectedPastedKey,
-  GATEWAY_BASE_URL_MAX_CHARS,
   type NamedPlan,
+  type OtherWorkspaceProviders,
   PASTED_KEY_REJECTION,
   type PastedKeyKind,
   type PastedKeyRejection,
@@ -25,7 +24,6 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
-  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeyRejection,
   type ProviderKeyStatus,
@@ -36,7 +34,6 @@ import {
   planStopped,
   planStoppedUntil,
   type SubscriptionKeySummary,
-  takesGatewayBaseUrl,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
@@ -135,7 +132,6 @@ export function keepsPlan(provider: CredentialProvider): provider is PlanProvide
 export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
-  YOURS_USED_BY: "Only your agents and Managers use these",
   READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
@@ -169,6 +165,9 @@ export const CREDENTIAL_WORDS = {
   ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
+  FROM_OTHER_WORKSPACES: "From other workspaces",
+  COPY_FAILED: "Couldn't add your connections. Try again.",
+  COPY_PARTIAL: "Some connections are no longer available. Check your providers.",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   CHECKING: "Checking",
@@ -504,13 +503,78 @@ export function planLineWords(
   );
 }
 
-export function apiKeyDetail(
+function apiKeyDetail(
   key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
 ): string | undefined {
   return (
     key.baseUrl ??
     (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
   );
+}
+
+export interface Connectable {
+  readonly connection: AvailableConnection;
+  readonly name: string;
+  readonly detail: string | undefined;
+}
+
+export function connectableOf(
+  answer: Pick<ProviderKeysAnswer, "availableConnections">,
+  provider: CredentialProvider,
+): readonly Connectable[] {
+  const available = (answer.availableConnections ?? []).filter(
+    (item) => item.provider === provider,
+  );
+
+  const planNames = planNamesOf(
+    provider,
+    available.filter((item) => item.kind !== PROVIDER_KEY_KIND.API_KEY),
+  );
+
+  return available.map((connection) =>
+    connection.kind === PROVIDER_KEY_KIND.API_KEY
+      ? { connection, name: apiKeyName(connection), detail: apiKeyDetail(connection) }
+      : {
+          connection,
+          name: planNames.get(connection.id) ?? HARNESS_INFO[provider].name,
+          detail: undefined,
+        },
+  );
+}
+
+export function connectionOrigin({ sources }: AvailableConnection): string {
+  return sources.map((source) => source.workspaceName).join(", ");
+}
+
+export function connectionsCopy(
+  source: OtherWorkspaceProviders,
+  workspaceId: string,
+  sourceCredentialId?: string,
+): ProviderKeysCopyParams {
+  return {
+    sourceWorkspaceId: source.workspaceId,
+    workspaceId,
+    providers: source.providers,
+    ...(sourceCredentialId === undefined ? undefined : { sourceCredentialId }),
+  };
+}
+
+export function connectionCopy(
+  { sources, provider, id }: AvailableConnection,
+  workspaceId: string,
+): ProviderKeysCopyParams {
+  return connectionsCopy({ ...sources[0], providers: [provider] }, workspaceId, id);
+}
+
+export function copyRefusalWords(
+  { providers }: Pick<ProviderKeysCopyParams, "providers">,
+  answer: ProviderKeysAnswerView,
+): string | undefined {
+  if ("failure" in answer) return CREDENTIAL_WORDS.COPY_FAILED;
+
+  return providers.every((provider) => answer.connectedFromSource?.includes(provider))
+    ? undefined
+    : CREDENTIAL_WORDS.COPY_PARTIAL;
 }
 
 export function keyLineWords(
@@ -543,42 +607,6 @@ export function keyLineWords(
   }
 }
 
-export const GATEWAY_BASE_URL_STATE = {
-  UNCHANGED: "unchanged",
-  CLEARED: "cleared",
-  SET: "set",
-  INVALID: "invalid",
-} as const;
-
-export type GatewayBaseUrlWritten =
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.UNCHANGED }
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.CLEARED }
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.SET; readonly baseUrl: string }
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.INVALID };
-
-export function gatewayBaseUrlWritten(written: string, touched: boolean): GatewayBaseUrlWritten {
-  if (!touched) return { state: GATEWAY_BASE_URL_STATE.UNCHANGED };
-
-  if (written.trim() === "") return { state: GATEWAY_BASE_URL_STATE.CLEARED };
-  const baseUrl = gatewayBaseUrlOf(written);
-
-  return Option.isSome(baseUrl) && baseUrl.value.length <= GATEWAY_BASE_URL_MAX_CHARS
-    ? { state: GATEWAY_BASE_URL_STATE.SET, baseUrl: baseUrl.value }
-    : { state: GATEWAY_BASE_URL_STATE.INVALID };
-}
-
-export function sentBaseUrl(written: GatewayBaseUrlWritten): string | null | undefined {
-  switch (written.state) {
-    case GATEWAY_BASE_URL_STATE.UNCHANGED:
-    case GATEWAY_BASE_URL_STATE.INVALID:
-      return undefined;
-    case GATEWAY_BASE_URL_STATE.CLEARED:
-      return null;
-    case GATEWAY_BASE_URL_STATE.SET:
-      return written.baseUrl;
-  }
-}
-
 export function workspaceKeysShown(
   workspace: Workspace,
   keys: readonly ProviderKeySummary[],
@@ -602,28 +630,6 @@ export function providersWithoutKey(
   keys: readonly ProviderKeySummary[],
 ): readonly CredentialProvider[] {
   return HARNESSES_DRAWN.filter((provider) => !keys.some((key) => key.provider === provider));
-}
-
-export function workspaceKeySave(
-  provider: CredentialProvider,
-  key: string,
-  baseUrl: string | null | undefined,
-  replacing?: ProviderKeySummary,
-): Omit<ProviderKeySaveParams, "workspaceId"> {
-  const shown =
-    replacing === undefined || !takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
-      ? undefined
-      : (replacing.baseUrl ?? null);
-
-  const sent = baseUrl === undefined ? shown : baseUrl;
-
-  return {
-    provider,
-    key,
-    scope: PROVIDER_KEY_SCOPE.WORKSPACE,
-    ...(replacing?.id === undefined ? undefined : { subscriptionId: replacing.id }),
-    ...(sent === undefined ? undefined : { baseUrl: sent }),
-  };
 }
 
 export function keyRejectionWords(
@@ -809,35 +815,22 @@ function connectedLine(
   return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);
 }
 
-export interface ProviderRow {
-  readonly provider: CredentialProvider;
-  readonly line: string | undefined;
-}
-
 export interface ProviderSection {
   readonly heading: ServerSection;
-  readonly rows: readonly ProviderRow[];
-}
-
-export function providerRows(answer: ProviderKeysAnswer, now: number): readonly ProviderRow[] {
-  return HARNESSES_DRAWN.map((provider) => ({
-    provider,
-    line: connectedLine(provider, answer, now),
-  }));
-}
-
-export function workspaceKeyRows(
-  keys: readonly ProviderKeySummary[],
-  now: number,
-): readonly ProviderRow[] {
-  return providerRows({ keys }, now).filter((row) => row.line !== undefined);
+  readonly rows: readonly {
+    readonly provider: CredentialProvider;
+    readonly line: string | undefined;
+  }[];
 }
 
 export function providerSections(
   answer: ProviderKeysAnswer,
   now: number,
 ): readonly ProviderSection[] {
-  const rows = providerRows(answer, now);
+  const rows = HARNESSES_DRAWN.map((provider) => ({
+    provider,
+    line: connectedLine(provider, answer, now),
+  }));
 
   return [
     { heading: SERVER_SECTION.CONNECTED, rows: rows.filter((row) => row.line !== undefined) },

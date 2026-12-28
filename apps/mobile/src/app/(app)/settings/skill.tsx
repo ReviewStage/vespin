@@ -5,7 +5,8 @@ import { fencedSkillFile, SKILLS_LINE } from "@repo/features/skills-settings-wor
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen, useColors } from "@repo/ui-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { LINK_OPENS, useOpenLink } from "../../../open-link.js";

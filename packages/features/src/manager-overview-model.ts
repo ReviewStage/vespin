@@ -1,4 +1,4 @@
-import { agentAtWork } from "./agent-status.js";
+import { agentWorking } from "./agent-status.js";
 import { type AgentPullRequest, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
 import type { PersonAgent } from "./person-page-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -90,6 +90,10 @@ export function managerViewsShown({
   ];
 }
 
+export function shownManagerView(view: ManagerView, developer: boolean): ManagerView {
+  return view === MANAGER_VIEW.TRANSCRIPT && !developer ? MANAGER_VIEW.MESSAGES : view;
+}
+
 export function managerViewOnInbox(
   view: ManagerView,
   inbox: { readonly read: boolean; readonly holds: boolean },
@@ -149,6 +153,7 @@ export interface ManagerCardCount {
 interface CardAgent {
   readonly id: string;
   readonly status: ListedAgent["status"];
+  readonly turn?: ListedAgent["turn"] | undefined;
   readonly startedByAgentId?: string | undefined;
   readonly archivedAt?: number | undefined;
 }
@@ -192,8 +197,8 @@ export function managerOverview({
   });
 
   const newest = (a: PersonAgent, b: PersonAgent) => b.at - a.at;
-  const atWork = started.filter(({ agent }) => agentAtWork(agent.status)).toSorted(newest);
-  const resting = started.filter(({ agent }) => !agentAtWork(agent.status)).toSorted(newest);
+  const atWork = started.filter(({ agent }) => agentWorking(agent)).toSorted(newest);
+  const resting = started.filter(({ agent }) => !agentWorking(agent)).toSorted(newest);
   const ordered = [...atWork, ...resting];
 
   const byAgent = new Map((pullRequests ?? []).map((each) => [each.agentId, each.pullRequest]));
@@ -275,7 +280,7 @@ export function managerCardCounts({
     { label: MANAGER_CARD_WORDS.WAITING, count: waiting },
     {
       label: MANAGER_CARD_WORDS.AT_WORK,
-      count: started.filter((agent) => agentAtWork(agent.status)).length,
+      count: started.filter((agent) => agentWorking(agent)).length,
     },
     {
       label: MANAGER_CARD_WORDS.OPEN_PULL_REQUESTS,

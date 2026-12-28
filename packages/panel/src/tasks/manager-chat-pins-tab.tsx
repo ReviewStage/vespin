@@ -41,8 +41,7 @@ function ManagerChatPinsTabBody({
   workspaceId: string;
   shown: boolean;
 }): React.JSX.Element | null {
-  const { threads, failed, failedWith, retry, fromDevice, heldSome, heldNewest } =
-    usePinnedThreads(managerId);
+  const { threads, failed, retry, heldSome, heldNewest } = usePinnedThreads(managerId);
 
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -50,7 +49,6 @@ function ManagerChatPinsTabBody({
     shown,
     subject: managerId,
     kind: SURFACE_KIND.PINS,
-    switched: fromDevice,
     heldSome,
     heldNewest,
     rows: threads?.length ?? 0,
@@ -58,7 +56,7 @@ function ManagerChatPinsTabBody({
 
   if (failed) {
     return (
-      <TranscriptReadFailed failedWith={failedWith} agentId={managerId} onRetry={retry} centered />
+      <TranscriptReadFailed failedWith={undefined} agentId={managerId} onRetry={retry} centered />
     );
   }
 

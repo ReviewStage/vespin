@@ -21,16 +21,16 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { atForeground } from "@repo/runtime/effect";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { FIRST_FRAME_WAIT_MS } from "./first-frame.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { forgetInboxKept, inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
 import { APP_BUILD, INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
@@ -380,6 +380,8 @@ export function noteSignedIn(): void {
   };
 }
 
+const selectInboxKept = (state: AppStateSnapshot) => state[LIVE_READ.INBOX_ITEMS].kept === true;
+
 function useReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
@@ -409,10 +411,7 @@ function useReadyCount(
     return () => cancelAnimationFrame(frame);
   }, [failed]);
 
-  const { data: inboxKept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state[LIVE_READ.INBOX_ITEMS].kept === true,
-  });
+  const inboxKept = useAppState(selectInboxKept) ?? false;
 
   const keptRows = rowsKept ?? inboxKept;
 
@@ -559,7 +558,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
     if (sinceLaunch() === undefined) return;
 
     return atForeground(foregroundClock, launchForegroundAfter(NOT_READY_MS), () => {
-      const state = client.getQueryData(appStateQuery.queryKey);
+      const state = appState.now();
 
       if (run.counted || notReadyCounted || state === undefined) return;
       notReadyCounted = true;

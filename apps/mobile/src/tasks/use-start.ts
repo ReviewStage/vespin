@@ -54,12 +54,12 @@ import {
   type SpeedRowChoice,
   useServiceReached,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
@@ -120,11 +120,11 @@ export function effortOptions(
 
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
   const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const following = deviceId === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(following, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
   const workspaceId = useTasksWorkspace()?.id;
-  const { data } = useQuery({ ...appStateQuery, select: selectModels(workspaceId) });
+  const data = useAppState(selectModels(workspaceId));
 
   if (deviceId === undefined) return undefined;
 
@@ -137,11 +137,11 @@ export function useModelCatalog(): ModelsAnswer | undefined {
 
 function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
   const workspaceId = useTasksWorkspace()?.id;
 
-  return useQuery({ ...appStateQuery, select: selectModels(workspaceId) }).data;
+  return useAppState(selectModels(workspaceId));
 }
 
 export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
@@ -150,10 +150,7 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const reached = useServiceReached();
   const read = held?.rows;
 
-  const { data: fallback } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(workspaceId),
-  });
+  const fallback = useAppState(selectAgentDefault(workspaceId));
 
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
   const catalog = read?.models ?? NO_MODELS;

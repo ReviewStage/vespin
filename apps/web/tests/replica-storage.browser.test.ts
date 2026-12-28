@@ -1,5 +1,5 @@
+import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
 import { KEPT_ROWS_GENERATION_VALUE, keptRowsHash, META_KEY } from "@repo/host/local-database";
-import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { opfsDatabase } from "@repo/host/web-kept-sqlite";
 import { OPEN_TIMEOUT, storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
 import { replicaStorageContract } from "@repo/sync/testing/replica-storage-contract";

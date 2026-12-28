@@ -31,6 +31,11 @@ export type PullRequestView = (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUE
 
 export type PushedPullRequestView = Exclude<PullRequestView, typeof PULL_REQUEST_VIEW.CONVERSATION>;
 
+export interface PullRequestPlace {
+  readonly view: PullRequestView;
+  readonly file?: string | undefined;
+}
+
 export const PULL_REQUEST_VIEW_WORDS = {
   [PULL_REQUEST_VIEW.CONVERSATION]: "Conversation",
   [PULL_REQUEST_VIEW.CHECKS]: "Checks",

@@ -18,12 +18,23 @@ tags: [settings, account, workspace]
     id: "settings-agents"
 - waitForAnimationToEnd
 - scrollUntilVisible:
+    element:
+      id: "settings-plans-and-keys"
+    centerElement: true
+- tapOn:
+    id: "settings-plans-and-keys"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-cursor"
+- scrollUntilVisible:
     element: "Shared with everyone in Stage\\. Fallback for coding agents.*"
 - assertVisible: "(?i)Workspace API keys"
 - assertVisible: "gateway.example.com"
-- assertVisible: "Add API key"
+- assertVisible: "Grok Build rejected this key\\."
 - takeScreenshot: settings-workspace-api-keys
-- tapOn: "Add API key"
+- tapOn:
+    id: "add-workspace-api-key"
 - waitForAnimationToEnd
 - takeScreenshot: settings-workspace-api-keys-add-menu
 - tapOn:
@@ -38,15 +49,10 @@ tags: [settings, account, workspace]
 - inputText: "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
 - tapOn: "Save"
 - waitForAnimationToEnd
-- assertVisible: "API key · …6789"
+- assertVisible:
+    text: "Codex"
+    below: "gateway.example.com"
 - takeScreenshot: settings-workspace-api-keys-added
-- tapOn:
-    text: "Grok Build"
-    index: -1
-- waitForAnimationToEnd
-- assertVisible: "(?i)Workspace API keys"
-- assertVisible: "Replace key"
-- takeScreenshot: settings-workspace-api-keys-rejected
 - longPressOn: "Grok Build rejected this key\\."
 - waitForAnimationToEnd
 - tapOn: "Delete key"
@@ -56,21 +62,10 @@ tags: [settings, account, workspace]
 - tapOn: "Delete key"
 - waitForAnimationToEnd
 - assertNotVisible: "Grok Build rejected this key\\."
-- assertVisible: "Add API key"
-- takeScreenshot: settings-workspace-api-keys-deleted
-- tapOn:
-    id: "BackButton"
-- waitForAnimationToEnd
-- assertNotVisible: "Grok Build rejected this key\\."
-- tapOn:
-    text: "Claude"
-    index: -1
-- waitForAnimationToEnd
-- assertVisible: "Connected"
-- takeScreenshot: settings-workspace-api-keys-provider
 - longPressOn: "gateway.example.com"
 - waitForAnimationToEnd
 - assertVisible: "Delete key"
+- assertNotVisible: "Rename"
 - takeScreenshot: settings-workspace-api-keys-menu
 - tapOn: "Replace key"
 - waitForAnimationToEnd
@@ -78,11 +73,10 @@ tags: [settings, account, workspace]
 - takeScreenshot: settings-workspace-api-keys-replace
 - tapOn:
     id: "agent-key-field"
-- inputText: "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
+- inputText: "gateway-token-0123456789"
 - tapOn: "Save"
 - waitForAnimationToEnd
 - assertVisible: "gateway.example.com"
-- assertVisible: "Connected"
 - launchApp:
     clearState: true
     arguments:
@@ -104,8 +98,19 @@ tags: [settings, account, workspace]
     id: "settings-agents"
 - waitForAnimationToEnd
 - scrollUntilVisible:
+    element:
+      id: "settings-plans-and-keys"
+    centerElement: true
+- tapOn:
+    id: "settings-plans-and-keys"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-cursor"
+- scrollUntilVisible:
     element: "Shared with everyone in Relay\\. Managed by workspace admins\\."
 - assertVisible: "gateway.example.com"
-- assertNotVisible: "Add API key"
+- assertNotVisible:
+    id: "add-workspace-api-key"
 - assertNotVisible: "Replace key"
 - takeScreenshot: settings-workspace-api-keys-member

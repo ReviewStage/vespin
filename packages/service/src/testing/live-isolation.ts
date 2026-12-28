@@ -26,6 +26,7 @@ import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { Clock, Context, Duration, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
 import { liveProcedures } from "../live/live-procedures.js";
 import type { BoundLiveRead } from "../live/live-read-binding.js";
@@ -225,6 +226,7 @@ export const ask = (read: BoundLiveRead, userId: string, asked: Asked) =>
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       Layer.succeed(SlackBot, slackBotOver(undefined)),
       Layer.succeed(LinearApp, linearAppService(undefined, ["LINEAR_APP_CLIENT_ID"])),
+      Layer.succeed(DiscordServer, discordServerOver(undefined)),
       Layer.succeed(SentryApp, sentryAppService(undefined, ["SENTRY_APP_SLUG"])),
       githubReaching(installations).layer,
       modelCatalogOf([]),

@@ -2,7 +2,6 @@
 
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, type PoolRowsKey } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
@@ -49,7 +48,6 @@ async function drawn(
 
   writeAppState({
     ...document,
-    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MESSAGE]: { [POOL_INDEX.PINNED]: { [THREADS_MANAGER]: held } },
       [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { "user-dana": { rows: listed } } },
@@ -68,7 +66,7 @@ async function drawn(
   return draws;
 }
 
-test("under device messages the Pinned tab draws the threads the device's messages pin, newest pinned first, with their read marks and reminders, keeping a pinned reply older than the latest replies and one that settles an ask", async () => {
+test("the Pinned tab draws the threads the device's messages pin, newest pinned first, with their read marks and reminders, keeping a pinned reply older than the latest replies and one that settles an ask", async () => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
 
   const pinnedEarly = { ...messageRow("r2", 2, "chat-one"), pinnedAt: 40, pinnedByName: "Dana" };
@@ -101,7 +99,6 @@ test("under device messages the Pinned tab draws the threads the device's messag
 
   const held = draws.at(-1);
 
-  assert.equal(held?.fromDevice, true);
   assert.deepEqual(
     held?.threads?.map((shown) => ({
       root: shown.root.id,

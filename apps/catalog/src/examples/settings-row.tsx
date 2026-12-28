@@ -22,7 +22,11 @@ import {
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_DENSITY,
   SETTINGS_ROW_INDENT,
+  SETTINGS_ROW_REACH,
   SETTINGS_ROW_STATE,
+  SETTINGS_ROWS_LOOK,
+  Select,
+  SettingsActionRow,
   SettingsAttentionMark,
   SettingsConnectedMark,
   SettingsFacts,
@@ -35,6 +39,7 @@ import {
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsRowsFold,
+  SettingsRowsLookProvider,
   SettingsRowValue,
   SettingsSection,
   Shortcut,
@@ -607,6 +612,47 @@ function LinkRows(): React.JSX.Element {
   );
 }
 
+function PhoneRows(): React.JSX.Element {
+  const [effort, setEffort] = useState("high");
+
+  return (
+    <SettingsRowsLookProvider value={SETTINGS_ROWS_LOOK.PHONE}>
+      <SettingsSection title="Preferences">
+        <SettingsRow label="Effort" reach={SETTINGS_ROW_REACH.VALUE}>
+          {() => (
+            <Select
+              aria-label="Effort"
+              className="w-auto max-w-full"
+              value={effort}
+              options={[
+                { value: "medium", label: "Medium" },
+                { value: "high", label: "High" },
+              ]}
+              onChange={setEffort}
+            />
+          )}
+        </SettingsRow>
+        <SettingsRow
+          label="Ada Lovelace"
+          description="ada@example.com"
+          reach={SETTINGS_ROW_REACH.MENU}
+          end={() => <MoreButton thing="Ada Lovelace" />}
+        >
+          {() => <SettingsRowValue>Owner</SettingsRowValue>}
+        </SettingsRow>
+        <SettingsActionRow label="URL" value="example.com/acme" />
+        <SettingsActionRow label="What's new" external />
+        <SettingsActionRow label="Leave workspace" tone={TEXT_TONE.DANGER} />
+        <SettingsActionRow
+          label="Leave workspace"
+          description="Transfer ownership before leaving."
+          disabled
+        />
+      </SettingsSection>
+    </SettingsRowsLookProvider>
+  );
+}
+
 function SettingsRows(): React.JSX.Element {
   return (
     <>
@@ -658,6 +704,11 @@ function SettingsRows(): React.JSX.Element {
       <CatalogSection id="settings-row-link-narrow" title="Opening a page narrower than 380px">
         <div className="catalog-settings catalog-settings-narrow">
           <LinkRows />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="settings-row-phone" title="On a phone, pressed anywhere">
+        <div className="catalog-settings catalog-settings-narrow">
+          <PhoneRows />
         </div>
       </CatalogSection>
       <CatalogSection id="settings-row-state" title="State, mark, and value">

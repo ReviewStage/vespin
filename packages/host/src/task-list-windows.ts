@@ -59,7 +59,7 @@ export function workspaceOfTask(task: TaskSummary): string {
   return task.workspaceId;
 }
 
-function byCodeUnit(one: string, other: string): number {
+export function byCodeUnit(one: string, other: string): number {
   if (one === other) return 0;
 
   return one < other ? -1 : 1;

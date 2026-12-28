@@ -11,7 +11,8 @@ import {
   type ThreadPanelState,
   threadPanelStart,
 } from "@repo/ui-native/thread-panel-model";
-import { useFocusEffect, usePathname, useRouter, useSegments } from "expo-router";
+import { usePathname, useRouter, useSegments } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   type ReactNode,
@@ -161,7 +162,7 @@ export function ThreadPanel() {
     <SafeAreaProvider>
       <OwnTabContext value={open.tab}>
         <PlaceholderScope surfaces={THREAD_SURFACES}>
-          <ManagerThread key={open.root} id={open.agentId} root={open.root} />
+          <ManagerThread key={open.root} id={open.agentId} root={open.root} chatBeside />
         </PlaceholderScope>
       </OwnTabContext>
     </SafeAreaProvider>

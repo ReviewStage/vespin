@@ -12,7 +12,7 @@ import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
 import {
   BUZZ,
   ListSection,
@@ -25,13 +25,13 @@ import {
   ValueRow,
 } from "@repo/ui-native";
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useHeld } from "../../../host/use-held.js";
 import { useSandboxSetup } from "../../../sandbox-setup.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -53,8 +53,8 @@ const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
 }));
 
 export default function CloudEnvironmentScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const workspaces = useWorkspaces();
+  const account = useAppState(selectAccount);
   const { chosen } = useChosenWorkspace(workspaces);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 

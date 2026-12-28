@@ -38,6 +38,7 @@ import {
   settingFromOption,
   settingRowsForPage,
 } from "@repo/settings";
+import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
 import {
   ActionRow,
   CHOICE_MARK,
@@ -58,12 +59,11 @@ import {
   WORKING_STYLE_GLYPH,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { Fragment, useMemo, useState } from "react";
-import { ProvidersSection, WorkspaceKeysSection } from "../../../agent-keys/agent-keys.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useSettingsRowsInput } from "../../../settings-rows-input.js";
 import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
@@ -152,10 +152,7 @@ export default function AgentsScreen() {
 
   const preferencesWorkspace = useTasksWorkspace()?.id;
 
-  const { data: current } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(preferencesWorkspace),
-  });
+  const current = useAppState(selectAgentDefault(preferencesWorkspace));
 
   const view = useSettingsRowsInput();
   const write = useLatestWrites<string, ModelChoice | undefined>(rejectionWords);
@@ -256,7 +253,7 @@ export default function AgentsScreen() {
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm privateContent>
+      <SettingsForm>
         {current === undefined && preferenceRows.length === 0 ? null : (
           <ListSection
             title={DEFAULT_WORDS.PREFERENCES}
@@ -344,8 +341,14 @@ export default function AgentsScreen() {
             {pickRow(row)}
           </ListSection>
         ))}
-        <ProvidersSection />
-        <WorkspaceKeysSection />
+        <ListSection>
+          <PushRow
+            label={PLANS_AND_KEYS_TITLE}
+            goes={PUSH_ROW_GOES.PAGE}
+            onPress={() => router.push(SETTINGS_ROUTE.PLANS_AND_KEYS)}
+            testId="settings-plans-and-keys"
+          />
+        </ListSection>
         {voiceRows.map((row) => (
           <ListSection key={row.entry.id} title={DEFAULT_WORDS.VOICE}>
             <PushRow

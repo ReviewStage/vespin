@@ -69,7 +69,6 @@ import {
   ConnectAppMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
-  PRIVATE_WORD,
   PrivateMark,
   TaskStatusMark,
 } from "./marks.js";
@@ -297,7 +296,7 @@ export type StackTitleFace = {
   readonly harness?: ModelProvider | undefined;
   readonly app?: ConnectAgent | undefined;
   readonly working: boolean;
-  readonly isPrivate?: boolean | undefined;
+  readonly lock?: string | undefined;
 };
 
 function useTitleMenuHostStyle() {
@@ -333,9 +332,8 @@ export function StackTitleMenu({
       <AgentTile face={face.face} harness={face.harness} working={face.working} size={tile} />
     ) : null;
 
-  const isPrivate = face?.isPrivate === true;
-  const lock = isPrivate ? <PrivateMark /> : null;
-  const heard = isPrivate ? [accessibilityValue(PRIVATE_WORD)] : [];
+  const lock = face?.lock === undefined ? null : <PrivateMark />;
+  const heard = face?.lock === undefined ? [] : [accessibilityValue(face.lock)];
 
   const words = (
     <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1), ...heard]}>

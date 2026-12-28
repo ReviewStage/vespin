@@ -71,6 +71,7 @@ export const RESERVED_WORKSPACE_SLUGS: ReadonlySet<string> = new Set([
   "dashboard",
   "demo",
   "desktop-session",
+  "discord",
   "docs",
   "download",
   "downloads",

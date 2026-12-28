@@ -12,7 +12,7 @@ import {
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   type SettingsRowsInput,
 } from "@repo/settings";
-import { SettingsSection } from "@repo/ui";
+import { SettingsSection, usePhoneSettingsRows } from "@repo/ui";
 import { ACTOR_KIND, type Actor, accountActor } from "../actor-model.js";
 import { ActorStack } from "../actor-ref.js";
 import { GitHubTokenRow } from "./github-token-row.js";
@@ -36,6 +36,7 @@ export function GitPage({
   account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
 }): React.JSX.Element {
   const member = accountActor(account);
+  const phone = usePhoneSettingsRows();
 
   const faces = (field: AppSettingField, token: string) =>
     field === APP_SETTING_SCHEMA.commitAuthor.field ? (
@@ -45,7 +46,11 @@ export function GitPage({
   return (
     <SettingsSection>
       <GitHubTokenRow key={account.id} accountId={signedInAccountId(account)} />
-      <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.GIT} view={view} faces={faces} />
+      <SchemaSettingRows
+        page={SCHEMA_SETTINGS_PAGE.GIT}
+        view={view}
+        faces={phone ? undefined : faces}
+      />
       <GitHubWakesRow view={view} />
     </SettingsSection>
   );

@@ -31,7 +31,7 @@ import {
   type TasksPage,
   tasksPage,
 } from "@repo/features/tasks-model";
-import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
+import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type HeldStanding, taskListStanding } from "@repo/host/held-read";
@@ -39,6 +39,7 @@ import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import {
+  agentOfTab,
   agentTab,
   changesTab,
   draftTab,
@@ -101,6 +102,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
+import { selectUnseenAmong, type TasksStanding, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -278,7 +280,6 @@ export interface TasksControl {
   signedIn: boolean;
   me: string | undefined;
   typedNames: TaskNames;
-  pendingTasks?: ReadonlySet<string>;
   taskWorkspaces?: readonly string[];
   workspaces: readonly Workspace[];
   workspace: Workspace | undefined;
@@ -299,7 +300,6 @@ export interface TasksControl {
   copy: { onPress: () => void };
   mainTabs: MainTabsControl;
   sidePanel: SidePanelControl;
-  unreadTabs: readonly StripTab[];
   pages: readonly PageLine[] | undefined;
   agents: TaskAgentsControl;
   history: VersionHistoryControl;
@@ -389,8 +389,6 @@ const POINT_RESTS = "120 millis";
 
 const NOTHING = (): void => undefined;
 
-const NO_PENDING_TASKS: readonly string[] = [];
-
 const NO_PAGES: readonly PageLine[] = [];
 
 const NO_HOLDS: TaskHolds = {};
@@ -419,7 +417,7 @@ export function taskMoveMutation(run: (asked: TaskMoveAsk) => Promise<boolean>) 
 
 type TaskMoveMutation = ReturnType<typeof taskMoveMutation>;
 
-function drawnTasksView(hosted: TasksView, drawn: string | undefined): TasksView {
+function drawnTasksView(hosted: TasksStanding, drawn: string | undefined): TasksStanding {
   if (hosted.activeTaskId === drawn) return hosted;
   const { activeTaskId: _hosted, ...rest } = hosted;
 
@@ -458,13 +456,12 @@ export interface TasksTab {
 }
 
 export function useTasksTab(input: {
-  tasks: TasksView;
+  tasks: TasksStanding;
   run: { readonly fixtureMode: boolean; readonly profile: string };
   signedIn: boolean;
   account: string | undefined;
   accountId?: string | undefined;
   shown: boolean;
-  unseenAgents: readonly string[];
   onOpenIntegrations: () => void;
   onOpenApiKeys: TaskAgentsControl["onOpenApiKeys"];
   onOpenSettings: (link: SettingsLink) => void;
@@ -637,11 +634,6 @@ export function useTasksTab(input: {
     if (!accountSignedIn) setClosedTabs(NO_CLOSED_TABS);
   }, [accountSignedIn, setClosedTabs]);
 
-  const pendingTasks = useMemo(
-    () => new Set(viewed.pendingTasks ?? NO_PENDING_TASKS),
-    [viewed.pendingTasks],
-  );
-
   const listedRows = useTaskListRows(drafts);
   const listCollections = useTaskListCollections();
   const workspace = useChosenWorkspace(viewed.workspaces, fixture !== undefined);
@@ -739,6 +731,13 @@ export function useTasksTab(input: {
   );
 
   mainRef.current = mainTabs;
+
+  const selectUnseenTabs = useMemo(
+    () => selectUnseenAmong(new Set(mainTabs.tabs.flatMap((tab) => agentOfTab(tab) ?? []))),
+    [mainTabs.tabs],
+  );
+
+  const unseenTabs = useAppStateSlice(selectUnseenTabs) ?? NO_IDS;
 
   const columnEmpty =
     viewed.activeTaskId !== undefined &&
@@ -1550,8 +1549,6 @@ export function useTasksTab(input: {
     if (region.kind !== TASK_REGION.READY) return;
     copyWithToast(descriptionMarkdown(region.task), TASK_COPIED_NOTE);
   };
-
-  const unreadTabs: readonly StripTab[] = input.unseenAgents.map((agent) => agentTab(agent));
 
   const runTaskMove = useSteadyDoor(({ taskId, workspaceId, quiet }: TaskMoveAsk) => {
     if (fixture !== undefined) return Promise.resolve(false);
@@ -2606,7 +2603,7 @@ export function useTasksTab(input: {
               pinnedHere(tab) ||
               (!isOverviewTab(tab) &&
                 tab.kind === STRIP_TAB_KIND.AGENT &&
-                (awakeAgents.includes(tab.agent) || input.unseenAgents.includes(tab.agent))),
+                (awakeAgents.includes(tab.agent) || unseenTabs.includes(tab.agent))),
           },
     panel:
       inboxView !== undefined
@@ -2726,11 +2723,10 @@ export function useTasksTab(input: {
   const paneOver = { routed: routedInbox.open, taskId: boundFor };
   const paneBack = () => backs.pane(paneOver, () => sidePanel.onSetOpen(false));
 
-  const pushedOver = pushedPullRequest(sidePanel)?.tab;
+  const pushed = pushedPullRequest(sidePanel);
 
   const pullRequestUp = () => {
-    if (pushedOver !== undefined)
-      backs.pushed(paneOver, pushedOver, () => sidePanel.onPullRequestUp());
+    if (pushed !== undefined) backs.pushed(paneOver, pushed, () => sidePanel.onPullRequestUp());
   };
 
   const closePane = (tab: SidePanelTab) => {
@@ -2755,7 +2751,6 @@ export function useTasksTab(input: {
     signedIn,
     me: fixture === undefined ? input.accountId : tasksFixture?.fixtureReader(input.run),
     typedNames: drafts,
-    pendingTasks,
     ...(viewed.taskWorkspaces === undefined
       ? undefined
       : { taskWorkspaces: viewed.taskWorkspaces }),
@@ -2787,7 +2782,6 @@ export function useTasksTab(input: {
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },
     sidePanel: { ...sidePanel, ...panelWays },
-    unreadTabs,
     pages: taskPages,
     agents,
     history: {

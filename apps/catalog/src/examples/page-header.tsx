@@ -1,4 +1,12 @@
-import { BUTTON_VARIANT, Button, MoreButton, PAGE_HEADER_END, PageHeader } from "@repo/ui";
+import {
+  BUTTON_VARIANT,
+  Button,
+  MoreButton,
+  PAGE_HEADER_END,
+  PageHeader,
+  PROVIDER_MARK_SIZE,
+  ProviderMark,
+} from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -34,6 +42,14 @@ function PageHeaders(): React.JSX.Element {
             </Button>
           }
           end={PAGE_HEADER_END.WORDS}
+        />
+      </CatalogSection>
+      <CatalogSection id="page-header-mark" title="An app's logo stands before its name">
+        <PageHeader
+          title="Gmail"
+          mark={<ProviderMark provider="gmail" size={PROVIDER_MARK_SIZE.TILE} />}
+          description="Agents can read your mail and write drafts."
+          actions={<Button onClick={stay}>Connect</Button>}
         />
       </CatalogSection>
       <CatalogSection id="page-header-narrow" title="A long title wraps its acts under it">

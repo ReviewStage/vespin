@@ -14,6 +14,15 @@ export const RepliesSchema = Schema.Struct({
       user: Schema.optional(Schema.String),
       bot_id: Schema.optional(Schema.String),
       text: Schema.optional(Schema.String),
+      reactions: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            count: Schema.Number,
+            users: Schema.Array(Schema.String),
+          }),
+        ),
+      ),
     }),
   ),
   response_metadata: Schema.optional(
@@ -39,6 +48,7 @@ export function threadMessagesOf(answer: typeof RepliesSchema.Type): readonly Sl
       ...(message.user === undefined ? undefined : { user: message.user }),
       bot: message.bot_id !== undefined,
       text: message.text ?? "",
+      ...(message.reactions === undefined ? undefined : { reactions: message.reactions }),
     }),
   );
 }

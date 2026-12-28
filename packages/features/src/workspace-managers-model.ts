@@ -91,6 +91,36 @@ export function managerChoicesOf<Agent extends ListedManager>(
   return [...chiefs, ...workspaceManagersOf(listed, workspaceId)];
 }
 
+type ManagerPrivacy = Pick<ListedAgent, "id" | "isPrivate" | "managerRole">;
+
+function closesItsTasks(manager: ManagerPrivacy | null | undefined): boolean {
+  return manager?.isPrivate === true && !isChiefOfStaff(manager);
+}
+
+export function taskMayMoveBetween(
+  from: ManagerPrivacy | undefined,
+  to: ManagerPrivacy | null | undefined,
+): boolean {
+  return !closesItsTasks(from) && !closesItsTasks(to);
+}
+
+export interface TaskManagerChoices<Agent> {
+  readonly managers: readonly Agent[];
+  readonly clearable: boolean;
+}
+
+export function taskManagerChoicesOf<Agent extends ManagerPrivacy>(
+  choices: readonly Agent[],
+  current: ManagerPrivacy | undefined,
+): TaskManagerChoices<Agent> {
+  return {
+    managers: choices.filter(
+      (agent) => agent.id === current?.id || taskMayMoveBetween(current, agent),
+    ),
+    clearable: taskMayMoveBetween(current, null),
+  };
+}
+
 export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
 export function isChiefOfStaff(agent: {

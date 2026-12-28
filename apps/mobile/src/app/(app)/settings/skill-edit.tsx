@@ -36,7 +36,7 @@ import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldRead } from "@repo/host/held-read";
 import {
   ActionRow,
@@ -61,8 +61,8 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import {
   skillAsked,
   skillLeftIn,
@@ -113,7 +113,7 @@ function heldSkill(workspaceId: string, skillId: string) {
 
 export default function SkillEditScreen() {
   const { skill } = useLocalSearchParams<{ skill?: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -134,19 +134,17 @@ function EditSkill({
 }) {
   const acts = useHostActs();
 
-  const { data: summary } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
-  });
+  const summary = useAppState(
+    useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
+  );
 
-  const { data: skillsStanding } = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const skillsStanding = useAppState(
+    useCallback(
       (state: AppStateSnapshot) =>
         heldRead(state[LIVE_READ.INSTALLED_SKILLS][workspace.id]).standing,
       [workspace.id],
     ),
-  });
+  );
 
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
@@ -234,7 +232,7 @@ function SkillForms({
   const acts = useHostActs();
   const write = useWrite();
 
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
 
   const [leftOver] = useState(() =>

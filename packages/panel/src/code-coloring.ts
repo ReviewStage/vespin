@@ -1,4 +1,4 @@
-import type { CodeLines } from "@repo/features/tasks-view";
+import type { CodeLines } from "@repo/features/code-lines";
 import { ACT_KIND, COLORED_CODE_MAX_CHARS, FENCE_LANGUAGE_MAX_CHARS } from "@repo/host/acts";
 import { keepPreviousData, type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { askAct } from "./act.js";

@@ -2,6 +2,7 @@ import { type CheckoutSnapshot, type Harness, RUNNER_FAILURE } from "@repo/agent
 import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
+import { type AgentPayer, agentPayerSchema } from "@repo/features/agent-wire";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
 import { failureKind } from "@repo/runtime/effect";
 import {
@@ -77,6 +78,12 @@ const UsageSchema = Schema.Struct({
   cacheWriteTokens: Schema.optionalKey(Schema.Number),
 });
 
+const SpentUsageSchema = Schema.Struct({
+  model: Schema.String,
+  payer: Schema.optionalKey(agentPayerSchema),
+  ...UsageSchema.fields,
+});
+
 const SubagentSchema = Schema.Struct({
   callId: Schema.String,
   input: Schema.optionalKey(WireValueSchema),
@@ -96,6 +103,7 @@ const TurnSchema = Schema.Struct({
   subagents: Schema.optionalKey(Schema.Record(Schema.String, SubagentSchema)),
   outOfMemory: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   usage: Schema.optionalKey(UsageSchema),
+  spent: Schema.optionalKey(Schema.Array(SpentUsageSchema)),
   failure: Schema.optionalKey(Schema.String),
   refusal: Schema.optionalKey(Schema.Boolean),
   refusing: Schema.optionalKey(Schema.String),
@@ -322,6 +330,7 @@ export interface NativeProjectionContext {
   readonly queuedTurnId: string | undefined;
   readonly model: string | undefined;
   readonly harness: Harness;
+  readonly payer: AgentPayer | undefined;
   readonly ownKey: boolean;
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
@@ -766,14 +775,19 @@ class Fold {
       .join("; ");
 
     const model = this.#context.model;
+    const spent = turn.spent ?? [];
+    const runs = turn.usage === undefined ? spent : [...spent, turn.usage];
+    const usage = runs.reduce<RunUsage | undefined>(addModelUsage, undefined);
     this.#tell(turn, {
       kind: RUN_EVENT.TURN_ENDED,
       status,
       ...(failed ? { failure } : undefined),
       ...(failed && detail.length > 0 ? { failureDetail: detail } : undefined),
-      ...(turn.usage !== undefined ? { usage: turn.usage } : undefined),
-      ...(turn.usage !== undefined && model !== undefined
-        ? { usageByModel: [{ model, ...turn.usage }] }
+      ...(usage !== undefined ? { usage } : undefined),
+      ...(usage !== undefined && model !== undefined
+        ? {
+            usageByModel: turn.usage === undefined ? spent : [...spent, { model, ...turn.usage }],
+          }
         : undefined),
       responseIds: [],
       ...(moment.files === undefined ? undefined : { files: moment.files }),
@@ -831,7 +845,7 @@ class Fold {
     if (moved === undefined && until === undefined) return false;
     turn = this.#limitNotice(turn, until ?? null, moved);
 
-    this.#setTurn(reopened(turn));
+    this.#setTurn(this.#spent(reopened(turn)));
     this.writes.push(
       until === undefined
         ? { kind: NATIVE_WRITE.RETRY, turnId: turn.id }
@@ -846,11 +860,26 @@ class Fold {
 
     if (ending === NATIVE_ENDING.STOPPED) return false;
 
-    const { sessionLost: _lost, ...kept } = reopened(turn);
+    const { sessionLost: _lost, ...kept } = this.#spent(reopened(turn));
     this.#setTurn({ ...kept, replayed: true });
     this.writes.push({ kind: NATIVE_WRITE.RETRY, turnId: turn.id, replay: true });
 
     return true;
+  }
+
+  #spent(turn: Turn): Turn {
+    const { model, payer } = this.#context;
+    const { usage, ...kept } = turn;
+
+    if (usage === undefined || model === undefined) return turn;
+
+    return {
+      ...kept,
+      spent: [
+        ...(turn.spent ?? []),
+        { model, ...(payer === undefined ? undefined : { payer }), ...usage },
+      ],
+    };
   }
 
   #usage(usage: RunUsage): void {
@@ -1220,8 +1249,8 @@ function statusOf(ending: NativeEnding, failure: string | undefined): RunStatus 
   }
 }
 
-export function turnProgressed(applied: number, state: NativeProjection): boolean {
-  if (applied > 0) return true;
+export function turnProgressed(worked: boolean, state: NativeProjection): boolean {
+  if (worked) return true;
   const turn = state.turn;
 
   if (turn === undefined) return false;

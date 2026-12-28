@@ -28,11 +28,11 @@ import type {
 } from "@repo/host/app-state";
 import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useWrite } from "../use-write.js";
@@ -287,10 +287,9 @@ export function usePullRequestsRead(
     }, [acts, follow, held]),
   );
 
-  const slice = useQuery({
-    ...appStateQuery,
-    select: useCallback((state: AppStateSnapshot) => state[LIVE_READ.REPOSITORY_PULL_REQUEST], []),
-  }).data;
+  const slice = useAppState(
+    useCallback((state: AppStateSnapshot) => state[LIVE_READ.REPOSITORY_PULL_REQUEST], []),
+  );
 
   return useCallback(
     (key: PullRequestKey) => {
