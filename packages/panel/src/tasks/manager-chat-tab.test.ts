@@ -3288,19 +3288,20 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
     mentionsUnread: true,
   };
 
-  handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
-    {
-      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
-      [LIVE_READ.POOL_ROWS]: {
-        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
-        [POOL_KIND.MANAGER_THREAD]: {
-          [POOL_INDEX.WHOLE]: { "user-dana": { rows: [mentioned] } },
-        },
+  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+
+  const holding = (thread: readonly Message[]) => ({
+    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+      [POOL_KIND.MANAGER_THREAD]: {
+        [POOL_INDEX.WHOLE]: { "user-dana": { rows: [mentioned] } },
       },
-      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [reply, root] } } },
     },
-  );
+    [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: thread } } },
+  });
+
+  handState(experiments, holding([reply, root]));
 
   const waiting: InboxItem = {
     id: ASKED_ITEM_ID,
@@ -3376,6 +3377,26 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
   assert.equal(offered(), true);
 
   await draw(new Map([[askedId, waiting]]));
+  assert.equal(offered(), false);
+
+  await draw(new Map());
+  assert.equal(offered(), true);
+
+  const asking = askedRow("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", 3, waiting.title, "Cut it", {
+    id: ASKED_ITEM_ID,
+    key: askedId,
+    title: waiting.title,
+    revision: 1,
+    status: INBOX_STATUS.OPEN,
+    waitsOn: { userId: "user-dana", name: "Dana" },
+    closedReason: null,
+    closedBy: null,
+    settledAt: null,
+    updatedAt: 2_000,
+  });
+
+  await act(async () => writeExperiments(experiments, holding([asking, reply, root])));
+  await settle();
   assert.equal(offered(), false);
 });
 
