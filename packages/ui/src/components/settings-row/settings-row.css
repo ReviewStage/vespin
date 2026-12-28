@@ -271,7 +271,7 @@
 
   .ui-settings-row[data-pressed-whole="true"]
     :is(
-      .ui-settings-row-controls,
+      .ui-settings-row-controls:not(:has(> .ui-settings-row-value:only-child)),
       .ui-settings-row-description :is(a, button),
       .ui-error-line-copy
     ) {
