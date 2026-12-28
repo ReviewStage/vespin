@@ -77,7 +77,7 @@ export function SlackMemberTokenRow({
   teamName: string;
   member: SlackMemberConnect;
 }): React.JSX.Element {
-  const { connected, line, failed, opening, connect, reread } = member;
+  const { connected, throughAgents, line, failed, opening, connect, reread } = member;
   const leaving = useAsyncAction(rejectionWords);
 
   const { mutateAsync: sendDisconnect } = useMutation({
@@ -97,7 +97,7 @@ export function SlackMemberTokenRow({
     <MenuRow
       thing={teamName}
       actions={
-        connected === true
+        connected === true && !throughAgents
           ? [
               {
                 label: SLACK_MEMBER_TOKEN_WORDS.DISCONNECT,

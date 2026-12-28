@@ -8,6 +8,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { SLACK_CONFIG_TOKEN_WORDS } from "@repo/features/slack-config-token-view";
 import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wire";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
@@ -213,6 +214,45 @@ test("the token steps stand in for Managers with no Slack app until the tokens a
   );
   expect(save).toHaveBeenCalledOnce();
   expect(sectionTitled(container, "Add Managers to Slack")).toBeUndefined();
+});
+
+test("a failed read of the tokens says so and can be tried again", async () => {
+  let reached = false;
+
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () =>
+      reached ? Promise.resolve({ saved: true }) : Promise.reject(new Error("Unreached")),
+  });
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain(SLACK_CONFIG_TOKEN_WORDS.READ_FAILED),
+  );
+  reached = true;
+  await act(async () => named(container, "Try again")?.click());
+
+  await vi.waitFor(() =>
+    expect(container.querySelector('[aria-label="Slack tokens actions"]')).not.toBeNull(),
+  );
+  expect(container.textContent).not.toContain(SLACK_CONFIG_TOKEN_WORDS.READ_FAILED);
+});
+
+test("replies sent through the agents' Slack offer no Disconnect when a later read fails", async () => {
+  let reached = true;
+
+  const container = mountSlack(INTEGRATION_STATUS.CONNECTED, {
+    [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () =>
+      reached
+        ? Promise.resolve({ connected: true, throughAgents: true as const })
+        : Promise.reject(new Error("Unreached")),
+  });
+
+  await vi.waitFor(() => expect(sectionTitled(container, "In Slack")).toBeDefined());
+  expect(named(container, "Try again")).toBeUndefined();
+  reached = false;
+  await act(async () => window.dispatchEvent(new Event("visibilitychange")));
+
+  await vi.waitFor(() => expect(named(container, "Try again")).toBeDefined());
+  expect(container.querySelector('[aria-label="Acme Slack actions"]')).toBeNull();
 });
 
 test("saved tokens can be removed when every Manager is in Slack", async () => {

@@ -75,6 +75,7 @@ export function slackConfigTokenQuery(workspaceId: string, accountId: string | u
     queryKey: [ACT_KIND.SLACK_CONFIG_TOKEN_READ, workspaceId, accountId] as const,
     queryFn: (): Promise<SlackConfigTokenRead> =>
       askAct(ACT_KIND.SLACK_CONFIG_TOKEN_READ, { workspaceId }),
+    retryOnMount: false,
   };
 }
 
@@ -220,7 +221,7 @@ function useTokenRemoval(workspaceId: string, onRemoved: () => void) {
 function StepMark({ step }: { step: number }): React.JSX.Element {
   return (
     <SettingsRowMark>
-      <span className="grid size-full place-items-center rounded-full border border-border text-caption text-muted-foreground">
+      <span className="flex size-full items-center justify-center rounded-full border border-border text-caption text-muted-foreground">
         {step}
       </span>
     </SettingsRowMark>

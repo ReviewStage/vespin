@@ -8,6 +8,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
+  SLACK_CONFIG_TOKEN_WORDS,
   slackConfigTokenMissing,
   slackConfigTokenSaved,
 } from "@repo/features/slack-config-token-view";
@@ -305,6 +306,7 @@ function ManagersGroup({
 
   const saved = slackConfigTokenSaved(tokens.data);
   const missing = slackConfigTokenMissing(tokens.data);
+  const unread = readFailed(tokens) && !saved && !missing;
 
   const inSlack = managers.filter(({ state }) => state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED);
 
@@ -320,7 +322,7 @@ function ManagersGroup({
       <ManagerRow key={manager.agentId} workspaceId={workspaceId} manager={manager} />
     ));
 
-  if (managers.length === 0 && !saved) return null;
+  if (managers.length === 0 && !saved && !unread) return null;
 
   return (
     <SettingsGroup title={MANAGERS_HEADING}>
@@ -335,6 +337,16 @@ function ManagersGroup({
         )
       ) : (
         <>
+          {unread ? (
+            <SettingsSection {...settingsSectionHead(SECTION.SLACK_TOKEN_STEPS)}>
+              <ReadFailed
+                line={SLACK_CONFIG_TOKEN_WORDS.READ_FAILED}
+                surface={FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN}
+                error={tokens.error}
+                onRetry={() => void tokens.refetch()}
+              />
+            </SettingsSection>
+          ) : null}
           {missing && unmade.length > 0 ? (
             <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} />
           ) : null}
