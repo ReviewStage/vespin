@@ -6,15 +6,15 @@ import { INBOX_MESSAGE } from "./inbox-messages.js";
 
 export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
-  MESSAGE: { name: "message", version: 3 },
+  MESSAGE: { name: "message", version: 4 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 2 },
   REVISION: { name: "revision", version: 1 },
   PLAN: { name: "plan", version: 1 },
   AGENT: { name: "agent", version: 2 },
   TURN: { name: "turn", version: 1 },
-  MANAGER_THREAD: { name: "managerThread", version: 4 },
-  TRANSCRIPT_HEAD: { name: "transcriptHead", version: 1 },
+  MANAGER_THREAD: { name: "managerThread", version: 5 },
+  TRANSCRIPT_HEAD: { name: "transcriptHead", version: 2 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {

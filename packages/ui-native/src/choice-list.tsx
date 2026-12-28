@@ -7,6 +7,7 @@ import { AskRowList, useAskRowStyle } from "./ask-rows.js";
 import { ChoiceButtons } from "./choice-buttons.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { PictureSetProvider } from "./held-menu.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { markdownPlain } from "./markdown-model.js";
 import { NativeText as Text } from "./native-text.js";
@@ -206,45 +207,47 @@ export function ChoiceList(props: ChoiceListProps) {
           }))}
         />
       ) : (
-        <AskRowList marked={false} carded={onChange === undefined}>
-          {[
-            ...choices.map((choice) => (
-              <View key={choice.label}>
-                <ChoiceRow
-                  choice={choice}
-                  picked={picked.includes(choice.label)}
-                  recommended={recommended.includes(choice.label)}
-                  onPress={pressOf(choice.label)}
-                  repository={repository}
-                  onOpenLink={onOpenLink}
-                />
-                {choice.media === undefined || choice.media.length === 0 ? null : (
-                  <ChoiceMediaTiles media={choice.media} />
-                )}
-              </View>
-            )),
-            ...(none === undefined
-              ? []
-              : [
+        <PictureSetProvider apart>
+          <AskRowList marked={false} carded={onChange === undefined}>
+            {[
+              ...choices.map((choice) => (
+                <View key={choice.label}>
                   <ChoiceRow
-                    key={none.label}
-                    choice={{ label: none.label }}
-                    picked={none.picked}
-                    recommended={false}
-                    onPress={
-                      none.onPress === undefined
-                        ? undefined
-                        : () => {
-                            buzz(BUZZ.SELECTION);
-                            none.onPress?.();
-                          }
-                    }
+                    choice={choice}
+                    picked={picked.includes(choice.label)}
+                    recommended={recommended.includes(choice.label)}
+                    onPress={pressOf(choice.label)}
                     repository={repository}
                     onOpenLink={onOpenLink}
-                  />,
-                ]),
-          ]}
-        </AskRowList>
+                  />
+                  {choice.media === undefined || choice.media.length === 0 ? null : (
+                    <ChoiceMediaTiles option={linkLabels(choice.label)} media={choice.media} />
+                  )}
+                </View>
+              )),
+              ...(none === undefined
+                ? []
+                : [
+                    <ChoiceRow
+                      key={none.label}
+                      choice={{ label: none.label }}
+                      picked={none.picked}
+                      recommended={false}
+                      onPress={
+                        none.onPress === undefined
+                          ? undefined
+                          : () => {
+                              buzz(BUZZ.SELECTION);
+                              none.onPress?.();
+                            }
+                      }
+                      repository={repository}
+                      onOpenLink={onOpenLink}
+                    />,
+                  ]),
+            ]}
+          </AskRowList>
+        </PictureSetProvider>
       )}
     </ReplayPrivate>
   );

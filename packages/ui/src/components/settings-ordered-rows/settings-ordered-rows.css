@@ -36,6 +36,7 @@
 
   .ui-settings-ordered-grip {
     position: absolute;
+    z-index: 1;
     inset-block: 0;
     inset-inline-start: calc(
       var(--ui-settings-row-inline) +

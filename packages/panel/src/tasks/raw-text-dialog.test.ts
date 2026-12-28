@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import type { ChatCreatingCallAnswerView } from "@repo/features/agent-view";
+import { RAW_TEXT_WORDS } from "@repo/features/raw-text";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -9,7 +10,6 @@ import { afterEach, expect, test } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
-import { RAW_TEXT_WORDS } from "./raw-text.js";
 import { useRawText } from "./raw-text-dialog.js";
 
 let root: Root | undefined;

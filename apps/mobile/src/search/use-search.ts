@@ -23,11 +23,11 @@ import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useToday } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
@@ -94,7 +94,7 @@ export function useSearchFound(
   });
 
   const reading = useWholeListRead();
-  const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
+  const listStatus = useAppState(selectListStatus);
   const workspace = listing.workspace;
   const searching = reading && query.trim() !== "";
 

@@ -6,10 +6,9 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useSignedInWorkspaceId } from "./signed-in-workspace.js";
 
 const UNANSWERED: IntegrationToolsView = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED };
@@ -45,7 +44,7 @@ export function useIntegrationTools(connected: readonly string[]): IntegrationTo
     },
     workspaceId,
   );
-  const held = useQuery({ ...appStateQuery, select: selectTools }).data;
+  const held = useAppState(selectTools);
   const inWorkspace = workspaceId === undefined ? undefined : held?.[workspaceId];
 
   return {

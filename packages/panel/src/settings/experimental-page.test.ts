@@ -87,21 +87,20 @@ function drawn(page: HTMLElement): readonly (readonly [string | null, string | n
 }
 
 test("each early access feature is a switch that enrolls the member, with its feedback link", async () => {
-  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.SUGGESTED_REPLIES])));
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.QUIET_TASK_NUDGES])));
   const openFeedback = vi.fn();
   const page = await drawPage(openFeedback);
 
   await vi.waitFor(() =>
     expect(drawn(page)).toEqual([
       ["Inbox views", "false"],
-      ["Nudge quiet tasks", "false"],
-      ["Suggested replies", "true"],
+      ["Nudge quiet tasks", "true"],
     ]),
   );
 
   act(() => switches(page)[0]?.click());
-  act(() => switches(page)[2]?.click());
-  expect(drawn(page).map(([, on]) => on)).toEqual(["true", "false", "false"]);
+  act(() => switches(page)[1]?.click());
+  expect(drawn(page).map(([, on]) => on)).toEqual(["true", "false"]);
 
   act(() => page.querySelector<HTMLElement>("button:not([role])")?.click());
   expect(openFeedback).toHaveBeenCalledWith({
@@ -127,7 +126,7 @@ test("a flag client still starting shows the list loading, then the list", async
   expect(page.textContent).not.toContain("No experiments.");
 
   await act(async () => onTestFinished(installFlagClient(fixtureFlagClient())));
-  await vi.waitFor(() => expect(switches(page)).toHaveLength(3));
+  await vi.waitFor(() => expect(switches(page)).toHaveLength(2));
 });
 
 test("the flag client starts with the app, before the window goes idle", async () => {

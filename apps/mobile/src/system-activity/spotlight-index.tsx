@@ -9,11 +9,11 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import type { Collection } from "@tanstack/react-db";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useRef } from "react";
 import { useAwayFromFront } from "../away-from-front.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { systemActivityModule } from "./system-activity-module.js";
@@ -66,7 +66,7 @@ function spotlightItemsOf(
 function SpotlightBuilder({ workspace }: { readonly workspace: Workspace }) {
   const collections = useTaskListCollections();
   const inbox = useInboxGroupsRead(workspace.id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const read = inbox.read;
   const latest = useRef<SpotlightReads | undefined>(undefined);
   const built = useRef(false);

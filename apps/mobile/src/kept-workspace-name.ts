@@ -3,11 +3,11 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
 import { useEffect } from "react";
 import { Settings } from "react-native";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 
 const KEPT_NAME_KEY = "chosenWorkspaceName";
 
@@ -30,10 +30,10 @@ export function forgetKeptWorkspaceName(): void {
 }
 
 export function useKeptWorkspaceName(name: string | undefined): string | undefined {
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const standing = useHeldValue(kept);
-  const listed = useQuery({ ...appStateQuery, select: selectWorkspacesListed }).data === true;
+  const listed = useAppState(selectWorkspacesListed) === true;
 
   useEffect(() => {
     if (name === undefined || accountId === undefined) return;

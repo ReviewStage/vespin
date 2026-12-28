@@ -82,6 +82,7 @@ import { renameWrite } from "../rename-write.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDrawRead } from "../steady-door.js";
 import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
+import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
 import { AgentViewers } from "../tasks/agent-viewers.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -123,7 +124,7 @@ import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
-import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
+import { openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
 import type { SidePanelControl, SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskInbox } from "../tasks/use-task-inbox.js";
@@ -1411,7 +1412,7 @@ function DescriptionDocument({
           >
             <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
               <TaskMentions value={mentions}>
-                <OpenAddressesHere value={openHere}>
+                <AddressesOpenHere open={openHere}>
                   {taskMenu.dialog}
                   {head}
                   <TaskTopbarRow
@@ -1585,7 +1586,7 @@ function DescriptionDocument({
                     {stranded.dialog}
                     {standingDoor.dialog}
                   </TaskPage>
-                </OpenAddressesHere>
+                </AddressesOpenHere>
               </TaskMentions>
             </AutomationDirectory>
           </CommentFocusScope>

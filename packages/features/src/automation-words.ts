@@ -1,6 +1,7 @@
 import {
   AUTOMATION_NEXT,
   automationNext,
+  automationOwner,
   automationRanLine,
   automationRunLine,
   automationTriggerText,
@@ -145,6 +146,19 @@ export function automationOwnerFor(
   if (owner === AUTOMATION_SCOPE.WORKSPACE) return `for ${workspaceName ?? "the workspace"}`;
 
   return mine ? "just for you" : "just for its creator";
+}
+
+export function automationOwnerLine(
+  automation: AutomationSummary,
+  workspaceName: string | undefined,
+): string {
+  const words = automationOwnerFor(
+    automationOwner(automation),
+    workspaceName,
+    automation.mine === true,
+  );
+
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 function automationNarrowLine(automation: AutomationSummary, trigger: string, now: number): string {

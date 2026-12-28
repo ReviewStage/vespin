@@ -53,16 +53,16 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { automationRoute } from "../automations/automation-routes.js";
 import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
 import { copyWords } from "../copy-words.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollowsOf } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
@@ -240,7 +240,7 @@ function PersonPage({
   const workspaceId = workspace.id;
   const held = useHeldMembers(workspaceId);
 
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   const you = userId === readerId;
   const pictureOf = useMemberPictures();
@@ -289,10 +289,7 @@ function PersonPage({
 
   const groups = useInboxGroupsIn(workspaceId);
 
-  const { data: feed = INBOX_FEED.READING } = useQuery({
-    ...appStateQuery,
-    select: selectInboxFeed,
-  });
+  const feed = useAppState(selectInboxFeed) ?? INBOX_FEED.READING;
 
   const inboxRead = feed !== INBOX_FEED.READING;
 
@@ -335,7 +332,7 @@ function PersonPage({
 
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(read, doors);
-  const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
+  const listStatus = useAppState(selectListStatus);
   const listRead = listStatus === TASKS_READ.READY;
   const { mark, resolve, refresh, refreshTasks } = useInboxActs();
   const later = useLater();

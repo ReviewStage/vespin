@@ -6,9 +6,9 @@ import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { useMinute } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 
@@ -20,7 +20,7 @@ export function useChatThreadReasons(
 ): ReadonlyMap<string, ThreadReason> {
   const reach = useMemo((): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId }), [agentId]);
   const { groups } = useInboxGroupsRead(undefined, reach);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const { page, standing } = useManagerThreads(view !== undefined);
   const now = useMinute();
 

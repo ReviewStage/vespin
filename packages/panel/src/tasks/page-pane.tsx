@@ -1,4 +1,5 @@
 import { inlineAttachmentsOf } from "@repo/features/agent-wire";
+import type { CodeLines } from "@repo/features/code-lines";
 import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
@@ -37,7 +38,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
+import type { TasksPageSourceAnswer } from "@repo/features/tasks-view";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {

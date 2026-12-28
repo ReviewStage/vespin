@@ -25,6 +25,7 @@
     "./admin-format": "./src/admin-format.js",
     "./daily-series": "./src/daily-series.js",
     "./chart": "./src/chart/chart.js",
+    "./chart-tooltip": "./src/chart/chart-tooltip.js",
     "./pdf-pages": "./src/components/pdf-pages/pdf-pages.js",
     "./icons": "./src/icons/icons.js",
     "./landed": "./src/components/landed/landed.js",

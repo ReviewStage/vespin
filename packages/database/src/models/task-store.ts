@@ -70,6 +70,7 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
+import { descriptionEditsSeenBy } from "./description-edit-labels.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
@@ -583,14 +584,20 @@ function storedTaskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<StoredT
 
     yield* editsKept(row, described);
 
+    const seen = yield* descriptionEditsSeenBy(db, descriptionEditsOf(described));
+    const seenLabels = new Map(seen.agentEdits?.map(({ agentId, label }) => [agentId, label]));
+
     return {
-      task: described,
+      task: { ...described, ...seen },
       ownerId: row.userId,
       repository: row.repository,
       githubAccess: row.githubAccess,
       privateManagerId: row.privateManagerId,
       text: row.description,
-      agentEdits,
+      agentEdits: agentEdits.map((edit) => ({
+        ...edit,
+        label: seenLabels.get(edit.agentId) ?? edit.label,
+      })),
       saved: row.updatedAt.getTime() > row.createdAt.getTime(),
       sectionWriters,
       brief: row.brief ?? undefined,

@@ -7,10 +7,10 @@ import { MANAGER_USAGE_WORDS, managerUsage } from "@repo/features/manager-usage-
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import { BUZZ, type PickOption } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { heldNote } from "../refusal-place.js";
 import { useWrite } from "../use-write.js";
 
@@ -28,8 +28,8 @@ export interface ManagerUsagePick {
 export function useManagerUsage(agent: ListedAgent): ManagerUsagePick {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const readerId = useAppState(selectAccountId);
+  const workspaces = useAppState(selectWorkspaces);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [heldOwnNote] = useState(() => heldNote(setNote));
   useEffect(() => {

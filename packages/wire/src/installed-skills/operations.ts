@@ -61,7 +61,7 @@ export const installedSkillOperations = [
       memberTool: {
         name: "list_installed_skills",
         description:
-          "List the skills installed into a workspace the member belongs to that the member's agents load, as Settings › Skills lists them: the workspace's, then the member's own personal ones.",
+          "List the skills installed into a workspace the member belongs to that the member's agents load, as Settings › Skills lists them: the member's own and the workspace's.",
       },
     },
   }),

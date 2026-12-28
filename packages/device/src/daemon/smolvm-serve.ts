@@ -38,6 +38,8 @@ const SMOLVM_STATE = {
   IMAGES: "images",
 } as const;
 
+const CACHE_DISKS_MAX_GIB = 64;
+
 const TEMPLATE_ARCHIVE = ".zst";
 
 const PROCESSES = ["-A", "-o", "command="] as const;
@@ -122,6 +124,8 @@ export function smolvmServeArgs(places: SmolvmPlaces): readonly string[] {
     places.machines,
     "--cache-disk-dir",
     places.cacheDisks,
+    "--cache-disk-max-gb",
+    String(CACHE_DISKS_MAX_GIB),
     "--local-image-dir",
     places.images,
   ];
@@ -139,6 +143,7 @@ export function smolvmServeEnvironment(input: {
     SMOLVM_AGENT_ROOTFS: input.places.rootfs,
     DOCKER_CONFIG: input.places.docker,
     SMOLVM_ALLOW_HOST_LOOPBACK: "0",
+    SMOLVM_IMAGE_SEED_MAX_BYTES: "0",
   };
 }
 

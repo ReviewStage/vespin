@@ -737,7 +737,7 @@ const chatSuggestProcedure = handle(
     }
 
     const started = yield* hostedStoreOrUnavailable(
-      startThreadSuggestion(userId, agent, input.params.message),
+      startThreadSuggestion(agent, input.params.message),
     );
 
     if (Option.isNone(started)) return { started: false };

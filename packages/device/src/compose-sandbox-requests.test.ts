@@ -38,7 +38,6 @@ import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { AGENT_IMAGE, type AgentImage } from "./daemon/agent-image.js";
 import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
-import type { DiskFreeBytes } from "./daemon/smolvm-disk.js";
 import {
   SMOLVM_EGRESS_ACTION,
   SMOLVM_MACHINE_STATE,
@@ -155,6 +154,7 @@ type FakeSmolvmAnswer =
   | { readonly boot_id: string; readonly host_memory_available_mb?: number }
   | { readonly machines: readonly { readonly name: string; readonly state: string }[] }
   | { readonly path: string; readonly size: number }
+  | { readonly base: string; readonly sizeBytes: number; readonly sha256: string }
   | {
       readonly execs: readonly { readonly execId: string; readonly state: string }[];
     };
@@ -380,6 +380,10 @@ const lifecycleMoved = (vm: FakeVm, name: string, action: string) => {
   if (action === "resume" && pauseStands) booted(vm, name);
 };
 
+const SEED_BASE = "ws-acme-g3.qcow2";
+
+const SEED_BYTES = 4096;
+
 const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {}) =>
   Effect.acquireRelease(
     Effect.callback<{ readonly calls: SmolvmCall[]; readonly server: Server }>((resume) => {
@@ -547,6 +551,12 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           });
         }
 
+        if (action === "cache-disk") {
+          return state === SMOLVM_MACHINE_STATE.RUNNING
+            ? answer(409, { error: "stop the machine first", code: "CONFLICT" })
+            : answer(200, { base: SEED_BASE, sizeBytes: SEED_BYTES, sha256: "" });
+        }
+
         if (action === "exec") return answer(200, execAnswer(decodeExecAsk(body).command));
 
         if (action === "execs" && method === "GET" && rest.length === 1 && readsFailing > 0) {
@@ -621,16 +631,12 @@ interface HostCapacity {
   readonly memoryMib: number;
 }
 
-const ROOMY_DISK: DiskFreeBytes = () => Effect.succeed(1024 ** 4);
-
 const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
   readonly image?: () => Effect.Effect<AgentImage>;
   readonly capacity?: HostCapacity;
-  readonly machines?: string;
-  readonly diskFreeBytes?: DiskFreeBytes;
 }
 
 const answeringAll = (
@@ -687,8 +693,6 @@ const answeringAll = (
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
-      machines: options.machines ?? folder,
-      diskFreeBytes: options.diskFreeBytes ?? ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -866,8 +870,6 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
-      machines: folder,
-      diskFreeBytes: ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:
@@ -1218,7 +1220,7 @@ describe("composeSandboxRequests", () => {
 
       const { outcome } = yield* answering(machines, SANDBOX_REQUEST_KIND.CREATE, {
         ...CREATE_ARGS,
-        seed: { base: "ws-acme-g3.qcow2", mountPath: "/seed" },
+        seed: { base: SEED_BASE, mountPath: "/seed" },
       });
 
       expect(outcome).toEqual({ outcome: SANDBOX_OUTCOME.MISSING });
@@ -1247,6 +1249,31 @@ describe("composeSandboxRequests", () => {
         expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.MISSING }]);
         expect(vm.machines.size).toBe(0);
       }),
+  );
+
+  it.effect.each([
+    { standing: SMOLVM_MACHINE_STATE.RUNNING, before: ["stop"] },
+    { standing: SMOLVM_MACHINE_STATE.PAUSED, before: ["resume", "stop"] },
+    { standing: SMOLVM_MACHINE_STATE.STOPPED, before: [] },
+  ])("publishes a $standing VM's seed only once it is stopped", ({ standing, before }) =>
+    Effect.gen(function* () {
+      const { outcome, calls } = yield* answering(
+        new Map(),
+        SANDBOX_REQUEST_KIND.PUBLISH_SEED,
+        { base: SEED_BASE },
+        standing,
+      );
+
+      expect(outcome).toEqual(
+        done({ kind: SANDBOX_REQUEST_KIND.PUBLISH_SEED, sizeBytes: SEED_BYTES }),
+      );
+
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        ...before.map((action) => `POST ${MACHINES}/${SANDBOX}/${action}`),
+        `POST ${MACHINES}/${SANDBOX}/cache-disk/publish`,
+      ]);
+    }),
   );
 
   it.effect("answers a create from a source VM as unsupported", () =>
@@ -2318,41 +2345,5 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
-  );
-
-  it.effect("refuses publishing a seed when free disk space on the seeds folder is too low", () =>
-    Effect.gen(function* () {
-      const machines = yield* temporaryDirectoryScoped();
-      const heard: string[] = [];
-      const checked: string[] = [];
-      const vm = fakeVm();
-
-      const { outcomes, calls } = yield* answeringAll(
-        vm,
-        [{ kind: SANDBOX_REQUEST_KIND.PUBLISH_SEED, args: { base: "seed-v1.qcow2" } }],
-        SMOLVM_MACHINE_STATE.RUNNING,
-        {
-          machines,
-          diskFreeBytes: (folder) => {
-            checked.push(folder);
-
-            return Effect.succeed(folder === machines ? 100 * 1024 ** 3 : 512 * 1024 ** 2);
-          },
-          heard,
-        },
-      );
-
-      expect(outcomes).toEqual([
-        {
-          outcome: SANDBOX_OUTCOME.FAILED,
-          code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
-          reason: expect.stringContaining("free disk space"),
-        },
-      ]);
-      expect(checked.length).toBe(1);
-      expect(checked[0]).not.toBe(machines);
-      expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/cache-disk/publish`);
-      expect(heard.some((line) => line.includes("free disk space is low"))).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

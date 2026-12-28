@@ -1,34 +1,41 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { INPUT_LINE } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { scopedDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentRequest,
+  deviceAgentLinesWaiting,
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
+import { turns } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, deviceDb, getTestDB } from "@repo/database/testing";
 import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
   type DeviceAgentAnswer,
+  HOST_UPDATE,
 } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Viewer } from "@repo/wire";
+import { TURN_ORIGIN, Viewer } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
+import { runnerIdled } from "../coder-host/runner-sessions.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
@@ -140,6 +147,45 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         );
         assert.ok(Option.isNone(second), "a line is claimed once");
         assert.equal(after?.sealed, null, "the claim clears the row's copy");
+      }),
+    );
+
+    it.effect("an idle runner whose host waits to update is handed its retire line", () =>
+      Effect.gen(function* () {
+        const { userId, deviceId, agent, session, handle } = yield* Effect.flatMap(
+          openLocalAgent(),
+          (opened) => Effect.map(launched(opened), ({ handle }) => ({ ...opened, handle })),
+        );
+
+        const db = yield* Database;
+        yield* db.insert(turns).values({
+          id: randomUUID(),
+          userId,
+          conversationId: agent.conversationId,
+          origin: TURN_ORIGIN.TYPED,
+          status: TURN_STATUS.SETTLED,
+        });
+        yield* db
+          .update(device)
+          .set({ updatePhase: HOST_UPDATE.WAITING })
+          .where(eq(device.id, deviceId));
+
+        const retired = yield* runnerIdled({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: session,
+          sequence: 5,
+        });
+
+        const waiting = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
+
+        assert.equal(retired, true);
+        assert.ok(
+          waiting.some(
+            (line) =>
+              line.id !== handle.command &&
+              JSON.stringify(line.payload).includes(INPUT_LINE.RETIRE),
+          ),
+        );
       }),
     );
 

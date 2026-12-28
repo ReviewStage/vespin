@@ -982,6 +982,10 @@ export const RUNNER_UNANSWERED = {
   SILENCE_MS: 5 * 60 * 1_000,
 } as const;
 
+export const RUNNER_BACKGROUND_WAIT = {
+  QUIET_MS: 60 * 60 * 1_000,
+} as const;
+
 export const CURSOR_SILENT_DETAIL = `Grok Build stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 export const GEMINI_UNANSWERED = {

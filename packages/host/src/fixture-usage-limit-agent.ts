@@ -1,5 +1,5 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import type { SubscriptionStopAtParams } from "@repo/features/agent-view";
+import type { ProviderKeysCopyParams, SubscriptionStopAtParams } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -89,6 +89,29 @@ export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
         hint: "…91ab",
       },
     ],
+    availableConnections: [
+      {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.API_KEY,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f06",
+        addedAt: now - 20 * DAY,
+        label: "Research key",
+        hint: "…8c2f",
+        sources: [{ workspaceId: "fixture-workspace-acme", workspaceName: "Acme" }],
+      },
+      {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f07",
+        addedAt: now - 10 * DAY,
+        email: "dean@example.com",
+        hint: "…5e1b",
+        sources: [
+          { workspaceId: "fixture-workspace-acme", workspaceName: "Acme" },
+          { workspaceId: "fixture-workspace-relay", workspaceName: "Relay" },
+        ],
+      },
+    ],
     subscriptions: [
       {
         ...kept,
@@ -135,6 +158,37 @@ export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
         usageHeardAt: now - 4 * MINUTE,
       },
     ],
+  };
+}
+
+export function fixtureConnectionsCopied(
+  accounts: ProviderKeysAnswer,
+  { sourceCredentialId }: ProviderKeysCopyParams,
+  now: number,
+): ProviderKeysAnswer {
+  const available = accounts.availableConnections ?? [];
+  const copied = available.find(({ id }) => id === sourceCredentialId);
+
+  if (copied === undefined) return { ...accounts, connectedFromSource: [] };
+  const { kind, sources: _sources, ...connection } = copied;
+  const subscriptions = accounts.subscriptions ?? [];
+
+  const row = {
+    ...connection,
+    position: [...accounts.keys, ...subscriptions].filter(
+      ({ provider }) => provider === copied.provider,
+    ).length,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: now,
+  };
+
+  return {
+    ...accounts,
+    ...(kind === PROVIDER_KEY_KIND.API_KEY
+      ? { keys: [...accounts.keys, row] }
+      : { subscriptions: [...subscriptions, { ...row, kind, forAgents: true }] }),
+    availableConnections: available.filter((each) => each !== copied),
+    connectedFromSource: [copied.provider],
   };
 }
 

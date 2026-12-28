@@ -23,6 +23,7 @@ import { callLineWords } from "@repo/features/voice-call-words";
 import type { VoiceCallStage } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
 import {
   alertFailure,
@@ -32,7 +33,6 @@ import {
   type ComposerCall,
   type StandingCallCard,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
   createContext,
@@ -44,8 +44,8 @@ import {
   useState,
 } from "react";
 import type { MediaStream } from "react-native-webrtc";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
 import { useAgentRow, useTaskRow } from "./tasks/task-windows.js";
 import { voiceAudioModule } from "./voice-audio-module.js";
@@ -185,8 +185,7 @@ function useStandingFacts(call: VoiceCallState | undefined) {
     [agentId],
   );
 
-  const messages = useQuery({ ...appStateQuery, select: selectRows, enabled: call !== undefined })
-    .data?.rows?.messages;
+  const messages = useAppState(selectRows)?.rows?.messages;
 
   return {
     agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
@@ -197,16 +196,13 @@ function useStandingFacts(call: VoiceCallState | undefined) {
   };
 }
 
+const selectCallable = (state: AppStateSnapshot) =>
+  state.account.status === ACCOUNT_STATUS.SIGNED_IN && state.network.updateNeeded !== true;
+
 export function VoiceCallProvider({ children }: { readonly children: ReactNode }) {
   const acts = useHostActs();
   const follow = useHostFollow();
-  const queryClient = useQueryClient();
-
-  const { data: callable = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      state.account.status === ACCOUNT_STATUS.SIGNED_IN && state.network.updateNeeded !== true,
-  });
+  const callable = useAppState(selectCallable) ?? false;
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
 
@@ -214,7 +210,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     voiceCallSession({
       connect,
       open: async ({ agentId, sdp, starter }) => {
-        const state = queryClient.getQueryData(appStateQuery.queryKey);
+        const state = appState.now();
 
         const voice =
           (state === undefined ? undefined : selectAppSettingsView(state)?.voice) ??

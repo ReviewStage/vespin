@@ -13,11 +13,25 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
-import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
+import {
+  INVITATION_ROLE,
+  type WorkspaceInvitation,
+} from "@repo/features/workspace-invitation-wire";
+import {
+  WORKSPACE_ROLE,
+  type Workspace,
+  type WorkspaceMember,
+} from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { SETTINGS_PAGE_GROUPS, SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
+import {
+  SETTINGS_PAGE_GROUPS,
+  SETTINGS_PAGE_TITLE,
+  SETTINGS_VIEW,
+  type SettingsView,
+} from "@repo/settings/settings-views";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
@@ -67,6 +81,21 @@ const RAJ: WorkspaceMember = {
 const PREFERENCES = {
   ...accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
   agent: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+};
+
+const OPUS: CatalogModel = {
+  id: PREFERENCES.agent.model,
+  name: "Claude Opus 5.6",
+  provider: MODEL_PROVIDER.ANTHROPIC,
+  efforts: ["low", "medium", "high"],
+};
+
+const INVITED: WorkspaceInvitation = {
+  id: "invitation-sam",
+  email: "sam@example.com",
+  role: INVITATION_ROLE.MEMBER,
+  expiresAt: "2027-01-01T00:00:00Z",
+  acceptUrl: "https://vespin.dev/accept-invitation?id=invitation-sam",
 };
 
 const RELEASE: ListedAgent = {
@@ -699,7 +728,7 @@ test("a phone's Settings opens as a sheet with a close, the account's row, and a
   expect(account?.querySelector(".ui-settings-row-leading")?.childElementCount).toBe(1);
   expect(
     cards.flatMap((card) => [...card.querySelectorAll("h2")].map((title) => title.textContent)),
-  ).toEqual([ACME.name, "Personal", "App"]);
+  ).toEqual([ACME.name, "You", "App"]);
 
   const pages = SETTINGS_PAGE_GROUPS.flatMap((each) => each.pages).map(
     (page): string => SETTINGS_PAGE_TITLE[page],
@@ -723,6 +752,141 @@ test("a phone's Settings opens as a sheet with a close, the account's row, and a
   const close = settingsHome()?.querySelector<HTMLElement>('button[aria-label="Close"]');
   await click(close ?? expect.fail("No Close."));
   await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+});
+
+async function drawSettingsPage(
+  page: SettingsView,
+  width: number,
+  workspace: Workspace = ACME,
+): Promise<{ page: HTMLElement; sent: AnyAct[] }> {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, width, 844),
+  );
+  const sent: AnyAct[] = [];
+
+  fakeActs({
+    act: (request) => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+  handState(
+    {},
+    {
+      tasks: { ...LISTED, workspaces: [workspace] },
+      account: READER,
+      [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
+      [LIVE_READ.WORKSPACE_INVITATIONS]: { [ACME.id]: { rows: [INVITED] } },
+      [LIVE_READ.ACCOUNT_PREFERENCES]: { [READER.id]: { [ACME.id]: { rows: PREFERENCES } } },
+      [LIVE_READ.MODELS]: { [READER.id]: { [ACME.id]: { rows: { models: [OPUS] } } } },
+    },
+  );
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/settings/${page}`);
+
+  const drawn = await vi.waitFor(
+    () =>
+      document.querySelector<HTMLElement>("section.settings-page:not([hidden])") ??
+      expect.fail("No Settings page."),
+  );
+
+  return { page: drawn, sent };
+}
+
+function settingsRow(page: HTMLElement, label: string): HTMLElement {
+  const row = [...page.querySelectorAll<HTMLElement>(".ui-settings-row")].find((each) =>
+    each.querySelector(".ui-settings-row-label")?.textContent?.startsWith(label),
+  );
+
+  return row ?? expect.fail(`No ${label} row.`);
+}
+
+test("a phone's Agents settings picks Effort from a list its whole row opens", async () => {
+  const { page, sent } = await drawSettingsPage(SETTINGS_VIEW.AGENTS, 390);
+  const effort = await vi.waitFor(() => settingsRow(page, "Effort"));
+  expect(effort.dataset.reach).toBe("value");
+  expect(effort.querySelector('[role="radiogroup"]')).toBeNull();
+
+  const picker = effort.querySelector<HTMLElement>('button[role="combobox"]');
+  expect(picker?.textContent).toBe("Medium");
+  expect(settingsRow(page, "Model").dataset.reach).toBe("value");
+
+  await click(picker ?? expect.fail("No Effort picker."));
+  const options = [...effort.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options.map((each) => each.textContent)).toEqual(["Low", "Medium", "High"]);
+  await click(options[2] ?? expect.fail("No High."));
+  expect(sent.find((each) => each.kind === ACT_KIND.AGENTS_DEFAULT_WRITE)).toMatchObject({
+    payload: { effort: "high" },
+  });
+});
+
+test("a wide window's Agents settings keeps the Effort bar", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.AGENTS, 1280);
+  const effort = await vi.waitFor(() => settingsRow(page, "Effort"));
+  expect(effort.dataset.reach).toBe("none");
+  expect(effort.querySelector('[role="combobox"]')).toBeNull();
+  expect(effort.textContent).toContain("LowMediumHigh");
+});
+
+test("a phone's Workspace settings opens a member's and an invitation's menu from the row, and the URL and deletion from rows of their own", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.WORKSPACE, 390, {
+    ...ACME,
+    role: WORKSPACE_ROLE.OWNER,
+  });
+
+  const member = await vi.waitFor(() => settingsRow(page, RAJ.name));
+  expect(member.dataset.reach).toBe("menu");
+  expect(member.querySelector(".ui-settings-row-value")?.textContent).toBe("Member");
+
+  const invited = await vi.waitFor(() => settingsRow(page, INVITED.email));
+  expect(invited.dataset.reach).toBe("menu");
+  expect(invited.querySelectorAll("button")).toHaveLength(1);
+  await click(invited.querySelector("button") ?? expect.fail("No invitation menu."));
+  expect(menuItem("Copy link")).toBeDefined();
+
+  const url = settingsRow(page, "URL");
+  expect(url.querySelector(".ui-settings-row-value")?.textContent).toMatch(/\/acme$/);
+  await click(url.querySelector("button") ?? expect.fail("The URL row takes no press."));
+  expect(dialogNames()).toContain("Change URL");
+
+  expect(settingsRow(page, "Leave workspace").querySelector("button")?.disabled).toBe(true);
+  expect(settingsRow(page, "Delete workspace").querySelector("button")?.disabled).toBe(false);
+});
+
+test("a phone's Account settings signs out and deletes from rows of their own", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.ACCOUNT, 390);
+  const account = await vi.waitFor(() => settingsRow(page, READER.email));
+  expect(account.querySelector("button")).toBeNull();
+  expect(settingsRow(page, "Sign out").dataset.pressedWhole).toBe("true");
+
+  const removal = settingsRow(page, "Delete account");
+  await click(removal.querySelector("button") ?? expect.fail("Delete account takes no press."));
+
+  const question = await vi.waitFor(
+    () => document.querySelector('[role="alertdialog"]') ?? expect.fail("No question."),
+  );
+
+  expect(question.textContent).toContain(`Delete the account ${READER.email}?`);
+});
+
+test("a wide window's Account settings keeps its buttons", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.ACCOUNT, 1280);
+  const account = await vi.waitFor(() => settingsRow(page, READER.email));
+  expect(account.querySelector("button")?.textContent).toBe("Sign out");
+  expect(settingsRow(page, "Delete account").querySelector("button")?.textContent).toBe("Delete");
+});
+
+test("a phone's Preferences settings plays and adds a sound from the sound's own list", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.PREFERENCES, 390);
+  const sound = await vi.waitFor(() => settingsRow(page, "Replies and updates"));
+  expect(sound.dataset.reach).toBe("value");
+  expect(sound.querySelectorAll("button")).toHaveLength(1);
+
+  await click(sound.querySelector("button") ?? expect.fail("No sound picker."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Add a sound…"));
+  const rows = [...document.querySelectorAll('button, [role="option"]')];
+  expect(rows.map((each) => each.textContent)).toContain("Play");
 });
 
 const TASK_PLACE = `/${ACME.slug}/tasks`;

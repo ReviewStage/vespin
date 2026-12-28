@@ -71,7 +71,6 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import type { EarlyAccessFeature } from "posthog-js/dist/module.no-external";
 import { useEffect, useRef } from "react";
@@ -596,30 +595,6 @@ export function SettingsSearchField({
   );
 }
 
-function rangesWithin(ranges: readonly MatchRange[], from: number, to: number): MatchRange[] {
-  return ranges.flatMap((range) =>
-    range.end > from && range.start < to
-      ? [{ start: Math.max(range.start, from) - from, end: Math.min(range.end, to) - from }]
-      : [],
-  );
-}
-
-function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Element {
-  const from = entry.replayMaskedFrom;
-
-  if (from === undefined) return <Highlighted text={entry.label} ranges={entry.marks} />;
-  const end = entry.label.length;
-
-  return (
-    <>
-      <Highlighted text={entry.label.slice(0, from)} ranges={rangesWithin(entry.marks, 0, from)} />
-      <ReplayPrivate>
-        <Highlighted text={entry.label.slice(from)} ranges={rangesWithin(entry.marks, from, end)} />
-      </ReplayPrivate>
-    </>
-  );
-}
-
 function resultIcon(entry: SettingsSearchResult): React.JSX.Element | undefined {
   if (entry.page !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) return undefined;
   const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
@@ -682,7 +657,7 @@ export function SettingsSearchResults({
               {group.items.map((entry) => (
                 <li key={entry.id}>
                   <NavItem nested icon={resultIcon(entry)} {...stop(group.page)}>
-                    <ResultLabel entry={entry} />
+                    <Highlighted text={entry.label} ranges={entry.marks} />
                   </NavItem>
                 </li>
               ))}

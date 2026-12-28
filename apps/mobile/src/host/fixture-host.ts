@@ -32,7 +32,12 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { type ProviderKeysAnswer, RESET_CREDIT_OUTCOME } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
+  type ProviderKeysAnswer,
+  RESET_CREDIT_OUTCOME,
+} from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -53,6 +58,7 @@ import {
   type AppInboxRead,
   type AppMessageSends,
   type AppProviderKeyList,
+  type AppSending,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -83,6 +89,7 @@ import {
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
   fixtureCapSet,
+  fixtureConnectionsCopied,
   fixtureManagerPlan,
   fixtureProviderAccounts,
   fixtureResetPlan,
@@ -132,6 +139,7 @@ import {
   STREAMED_AGENT_ID,
   type StagedThreadMark,
   savedMemoriesAppState,
+  savedOver,
   streamedTurnAppState,
   type ThreadMarks,
   type ThreadReminder,
@@ -696,11 +704,38 @@ function stagedKeys(
   };
 }
 
+function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
+  sending,
+  ...row
+}: AppSending<Row>) {
+  return sending === true ? { ...row, status: PROVIDER_KEY_STATUS.VERIFIED } : row;
+}
+
+function providerAccountsSaved(
+  accounts: AppProviderKeyList,
+  save: PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>,
+): AppProviderKeyList {
+  const now = Date.now();
+
+  if ("sourceWorkspaceId" in save) return fixtureConnectionsCopied(accounts, save, now);
+  const saved = savedOver(save, { now: () => now, createId: () => `fixture-key-${now}` })(accounts);
+
+  return {
+    ...saved,
+    keys: saved.keys.map(accountSettled),
+    ...(saved.subscriptions === undefined
+      ? undefined
+      : { subscriptions: saved.subscriptions.map(accountSettled) }),
+  };
+}
+
 function providerAccountsAfter(
   accounts: AppProviderKeyList,
   act: PortActCall,
 ): AppProviderKeyList | undefined {
   switch (act.kind) {
+    case ACT_KIND.PROVIDER_KEYS_SAVE:
+      return providerAccountsSaved(accounts, act.payload);
     case ACT_KIND.SUBSCRIPTION_RENAME:
       return renamedOver(act.payload)(accounts);
     case ACT_KIND.SUBSCRIPTIONS_REORDER:

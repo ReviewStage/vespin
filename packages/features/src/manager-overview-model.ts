@@ -90,6 +90,10 @@ export function managerViewsShown({
   ];
 }
 
+export function shownManagerView(view: ManagerView, developer: boolean): ManagerView {
+  return view === MANAGER_VIEW.TRANSCRIPT && !developer ? MANAGER_VIEW.MESSAGES : view;
+}
+
 export function managerViewOnInbox(
   view: ManagerView,
   inbox: { readonly read: boolean; readonly holds: boolean },

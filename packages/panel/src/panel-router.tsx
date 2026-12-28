@@ -400,6 +400,8 @@ const automationRoute = createRoute({
 
 const automationIndexRoute = createRoute({ getParentRoute: () => automationRoute, path: "/" });
 
+const automationEditRoute = createRoute({ getParentRoute: () => automationRoute, path: "edit" });
+
 const automationRunsRoute = createRoute({ getParentRoute: () => automationRoute, path: "runs" });
 
 const automationRunRoute = createRoute({
@@ -625,6 +627,7 @@ const routeTree = rootRoute.addChildren([
         ]),
         automationRoute.addChildren([
           automationIndexRoute,
+          automationEditRoute,
           automationRunsRoute,
           automationRunRoute,
         ]),

@@ -22,14 +22,14 @@ import {
   useColors,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { useHeld } from "../../../host/use-held.js";
 import { logRefused } from "../../../log-refused.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -50,7 +50,7 @@ export default function MemoryEditScreen() {
     refused?: string;
   }>();
 
-  const { data: read } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const read = useAppState(selectWorkspaces);
   const workspaces = read ?? [];
   const { chosen } = useChosenWorkspace(workspaces);
 

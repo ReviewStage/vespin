@@ -357,7 +357,7 @@ patchedDependencies:
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
     path: patches/@sentry__browser@11.8.0.patch
   '@shopify/flash-list@2.3.2':
-    hash: bbe9e8f9bb3faf639cef86aa99fb444f851027a5a8799644bb29866b1734a253
+    hash: 270e685eecba9d3250f4fcfad7177b79f1978368341d065b663009906ee978f7
     path: patches/@shopify__flash-list@2.3.2.patch
   '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5':
     hash: fcfe0246533d762f140138f7bf54901d772159cce9b0d280f1b271c488d2bfd9
@@ -2168,7 +2168,7 @@ importers:
         version: link:../wire
       '@shopify/flash-list':
         specifier: 2.3.2
-        version: 2.3.2(patch_hash=bbe9e8f9bb3faf639cef86aa99fb444f851027a5a8799644bb29866b1734a253)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)
+        version: 2.3.2(patch_hash=270e685eecba9d3250f4fcfad7177b79f1978368341d065b663009906ee978f7)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -16151,7 +16151,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.1.0': {}
 
-  '@shopify/flash-list@2.3.2(patch_hash=bbe9e8f9bb3faf639cef86aa99fb444f851027a5a8799644bb29866b1734a253)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)':
+  '@shopify/flash-list@2.3.2(patch_hash=270e685eecba9d3250f4fcfad7177b79f1978368341d065b663009906ee978f7)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       '@babel/runtime': 7.29.10
       react: 19.3.0

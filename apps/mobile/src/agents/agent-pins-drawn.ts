@@ -3,10 +3,10 @@ import { agentPinsWith, type PendingAgentPin } from "@repo/features/workspace-ma
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import type { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 
 type HostActs = ReturnType<typeof useHostActs>;
 
@@ -19,7 +19,7 @@ function selectAgentPins(state: AppStateSnapshot): readonly TaskAgentPin[] {
 }
 
 export function useDrawnAgentPins(): readonly TaskAgentPin[] {
-  const { data: pins = NO_PINS } = useQuery({ ...appStateQuery, select: selectAgentPins });
+  const pins = useAppState(selectAgentPins) ?? NO_PINS;
   const pending = useHeldValue(PENDING);
 
   return useMemo(() => agentPinsWith(pins, pending), [pins, pending]);

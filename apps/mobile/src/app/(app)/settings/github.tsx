@@ -9,7 +9,6 @@ import {
 import { countWords, noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ConnectionRow,
   EmptyState,
@@ -24,7 +23,7 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import {
@@ -38,13 +37,13 @@ import {
   useHoldsGitHubToken,
   useTokenRepositories,
 } from "../../../github/github-repositories.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 export default function GitHubScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;

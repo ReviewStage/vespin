@@ -1,7 +1,6 @@
 export const FEATURE_FLAG = {
   DESKTOP_RENDERER_CLIENT: "desktop-renderer-client",
   INBOX_VIEWS: "inbox-views",
-  SUGGESTED_REPLIES: "suggested-replies",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   MESSAGE_FORWARDING: "message-forwarding",

@@ -18,6 +18,7 @@ import {
   type ManagerView,
   managerViewOnInbox,
   managerViewsShown,
+  shownManagerView,
 } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -25,7 +26,6 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
-  Badge,
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -45,6 +45,7 @@ import {
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
+  ToolbarBadge,
   type ToolbarTitleEdit,
   Tooltip,
   useKeptShown,
@@ -93,6 +94,7 @@ import {
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { ListedAgentCallButton } from "../tasks/agent-talk.js";
@@ -127,7 +129,7 @@ import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
-import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
+import { openPullRequestsHere } from "../tasks/use-open-link.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
@@ -151,7 +153,6 @@ import {
   type ManagerPageHeld,
   type ManagerPagesHeld,
   managerViewOf,
-  shownManagerView,
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
@@ -432,7 +433,7 @@ function OwnAgentHead({
 
   const tag =
     agent.isPrivate === true ? (
-      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+      <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</ToolbarBadge>
     ) : undefined;
 
   return (
@@ -980,7 +981,7 @@ function OwnAgentPage({
     <OwnAgentPlaceProvider place={place} readerId={tasks.me}>
       <OpenSkillFileProvider value={openSkillFile}>
         <ManagerAsksProvider value={manager ? asks : undefined}>
-          <OpenAddressesHere value={openHere}>
+          <AddressesOpenHere open={openHere} ownAgentId={agent.id}>
             <div
               ref={holdArea}
               className="desktop-task relative flex min-h-0 flex-1"
@@ -1147,7 +1148,7 @@ function OwnAgentPage({
                 </ChosenPageAsk>
               )}
             </div>
-          </OpenAddressesHere>
+          </AddressesOpenHere>
         </ManagerAsksProvider>
       </OpenSkillFileProvider>
     </OwnAgentPlaceProvider>
