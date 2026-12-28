@@ -226,6 +226,31 @@ test.each(KINDS)("a reader who scrolls up a %s log mid-stream stays there", asyn
   expect(drawn.gap()).toBeLessThanOrEqual(AT_END_PX);
 });
 
+test("a reader scrolling on up a log they have left is never scrolled by it", async () => {
+  const drawn = await opened("plain");
+  await wheel(drawn, -300);
+  await settle();
+  const box = drawn.box();
+  const at = box.scrollTop;
+  const native = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+  let writes = 0;
+
+  Object.defineProperty(box, "scrollTop", {
+    configurable: true,
+    get: () => native?.get?.call(box),
+    set: (top: number) => {
+      writes++;
+      native?.set?.call(box, top);
+    },
+  });
+
+  for (let turn = 0; turn < 5; turn++) await wheel(drawn, -100);
+  await settle();
+
+  expect(box.scrollTop).toBeLessThan(at);
+  expect(writes).toBe(0);
+});
+
 test.each(KINDS)("scrolling down at the end of a %s log keeps it following", async (kind) => {
   const drawn = await opened(kind);
   await wheel(drawn, 300);

@@ -302,6 +302,8 @@ function ConversationFrame({
     const box = list.current;
 
     if (box === null || (box.clientHeight > 0 && box.scrollHeight <= box.clientHeight)) return;
+
+    if (released.current && canScrollToEnd(box)) return;
     released.current = true;
     scrollToMessage(THREAD, { scrollMargin: -box.scrollTop });
   }, [list, scrollToMessage]);
