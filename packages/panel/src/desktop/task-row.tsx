@@ -163,6 +163,8 @@ const CELL_PRESS = {
   [TASK_ROW_CELL.END]: OVER_ITS_CONTROLS,
 } as const satisfies Record<TaskRowCell, string>;
 
+const FOLDING_STATUS_PRESS = `ui-task-row-fold-status pointer-events-auto z-1 ${STATUS_NEST}`;
+
 const COLUMN_ORDER = {
   [TASK_ROW_CELL.RELATION]: "order-0",
   [TASK_ROW_CELL.PRIORITY]: "order-1",
@@ -224,9 +226,9 @@ const FOLDS = "ui-task-row-folds flex min-w-0 items-center";
 const FOLD =
   "ui-task-row-fold relative me-icon-gap min-h-control-icon min-w-control-icon flex-none";
 
-const FOLD_OVER_STATUS = "ui-task-row-fold ui-task-row-fold-over absolute inset-0";
+const FOLD_OVER_STATUS = "ui-task-row-fold ui-task-row-fold-over absolute";
 
-const STATUS_MARK = "ui-task-row-status inline-flex items-center";
+const STATUS_MARK = `ui-task-row-status inline-flex items-center ${STATUS_NEST}`;
 
 const ROWS =
   "ui-task-rows m-0 grid list-none grid-cols-tasks-list content-start gap-x-block-gap gap-y-0 p-0";
@@ -314,7 +316,11 @@ function RowCells({
         <RowCell
           key={cell}
           column={cell}
-          press={CELL_PRESS[cell]}
+          press={
+            cell === TASK_ROW_CELL.STATUS && statusFold !== undefined
+              ? FOLDING_STATUS_PRESS
+              : CELL_PRESS[cell]
+          }
           underMore={underMore}
           placed={placed}
         >
@@ -578,6 +584,7 @@ export function TaskRow({
       data-depth={depth === 0 ? undefined : depth}
       style={rowStyle(depth, place)}
       {...nestedItem(depth, nest)}
+      data-fold-over={overStatus ? "true" : undefined}
       data-fold-held={folds.held ? "true" : undefined}
       data-settled={settled ? "true" : undefined}
       data-unread={unread ? "true" : undefined}

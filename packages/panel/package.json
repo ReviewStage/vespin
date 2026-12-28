@@ -29,6 +29,7 @@
     "./settings/permission-guide-card": "./src/settings/permission-guide-card.js",
     "./demo-invite": "./src/demo-invite.js",
     "./demo-run": "./src/demo-run.js",
+    "./desktop/task-row": "./src/desktop/task-row.js",
     "./desktop/tasks-page-options": "./src/desktop/tasks-page-options.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",
     "./feature-flags": "./src/feature-flags.js",
