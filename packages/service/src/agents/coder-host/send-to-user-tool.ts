@@ -193,7 +193,6 @@ const SEND_TO_USER_WORDS =
   `for an acknowledgment with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +
   "Write like a coworker on Slack: one short point a message, no greeting, filler, or recap, and no headers or long lists unless needed. " +
   pictureWords({ pdf: false }) +
-  "Embed any picture you refer to. " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
