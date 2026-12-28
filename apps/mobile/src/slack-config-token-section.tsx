@@ -22,9 +22,9 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openBrowserAsync } from "expo-web-browser";
 import { useState } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useWrite } from "../use-write.js";
+import { useHostActs } from "./host/host-provider.js";
+import { useAppState } from "./host/use-app-state.js";
+import { useWrite } from "./use-write.js";
 
 const ACCESS_FIELD_ID = "slack-access-token-field";
 

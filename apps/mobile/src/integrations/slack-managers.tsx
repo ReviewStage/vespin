@@ -39,14 +39,14 @@ import { useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useHostActs } from "../host/host-provider.js";
 import { openInSafari } from "../open-link.js";
-import { refusalOf, useWrite } from "../use-write.js";
-import { SlackTokenSteps, useSlackConfigTokens } from "./slack-tokens.js";
 import {
   RENAME_SLACK_APP,
   useRereadSlackManagerApps,
   useSlackManagerAppRename,
   useSlackManagerApps,
-} from "./use-slack-manager-app.js";
+} from "../screens/manager-slack-app-section.js";
+import { SlackTokenSteps, useSlackConfigTokens } from "../slack-config-token-section.js";
+import { refusalOf, useWrite } from "../use-write.js";
 
 const HEADING = {
   ALL: "Managers",

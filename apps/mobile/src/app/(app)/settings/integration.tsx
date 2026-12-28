@@ -20,10 +20,10 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { GitHubWorkspaceSections } from "../../../github/github-workspace-sections.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
 import { SlackManagersSections } from "../../../integrations/slack-managers.js";
-import { SlackRepliesRow, useSlackReplies } from "../../../integrations/slack-replies.js";
-import { SlackConfigTokenRemoveAsk } from "../../../integrations/slack-tokens.js";
 import { disconnectAsked, useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { AccountsHead, AccountsSection } from "../../../integrations/your-accounts.js";
+import { SlackRepliesRow, useSlackReplies } from "../../../integrations/your-slack-section.js";
+import { SlackConfigTokenRemoveAsk } from "../../../slack-config-token-section.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 import {
   useServiceDisconnect,

@@ -13,8 +13,8 @@ import { ConnectionRow, ListSection, LoadingRow, ReadFailedSection } from "@repo
 import type { ReactNode } from "react";
 import { AppHeadSection } from "./app-head-section.js";
 import { heldRows, rowLines } from "./integration-lines.js";
-import type { useSlackReplies } from "./slack-replies.js";
 import type { useIntegrations } from "./use-integrations-page.js";
+import type { useSlackReplies } from "./your-slack-section.js";
 
 const READING = loadingWords("the integrations");
 
