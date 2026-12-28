@@ -96,6 +96,18 @@ function typingElsewhere(): boolean {
   );
 }
 
+const OPEN_DIALOG = '[aria-modal="true"]:not([data-leaving="true"])';
+
+function behindDialog(room: HTMLElement): boolean {
+  const top = [...document.querySelectorAll(OPEN_DIALOG)].at(-1);
+
+  return top !== undefined && !top.contains(room);
+}
+
+function mayTakeFocus(room: HTMLElement): boolean {
+  return !typingElsewhere() && !behindDialog(room);
+}
+
 function nothingFocused(): boolean {
   const active = document.activeElement;
 
@@ -542,8 +554,8 @@ export function ComposerField({
     const claimed = carry?.carried === true;
 
     if (carry !== undefined) carry.carried = false;
-    const focus = now.focus ?? ((now.takesFocus || claimed) && !typingElsewhere());
     const room = host.current;
+    const focus = now.focus ?? ((now.takesFocus || claimed) && mayTakeFocus(room));
 
     const fit = {
       module,
@@ -610,9 +622,9 @@ export function ComposerField({
       shown.listen(() => {
         const now = latest.current;
 
-        if (!shown.now()) return;
+        if (!shown.now() || host.current === null) return;
 
-        if (now.focus ?? (now.takesFocus && !typingElsewhere())) {
+        if (now.focus ?? (now.takesFocus && mayTakeFocus(host.current))) {
           afterPaint(() => {
             if (shown.now()) editor.current?.focus();
           });
