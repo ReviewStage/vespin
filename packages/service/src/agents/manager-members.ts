@@ -32,7 +32,6 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
-import { managerMemberRemovable } from "@repo/features/manager-members-view";
 import type {
   ManagerMembersAnswer,
   ManagerServersAnswer,
@@ -62,18 +61,16 @@ const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
 const LAST_MEMBER_LEFT = "Its last member left.";
 
-const memberWire = ({ userId, role }: ManagerMember) => ({
-  userId,
-  owner: role === MANAGER_MEMBER_ROLE.OWNER,
-});
-
 function answerOf(
   agentId: string,
   members: readonly ManagerMember[],
 ): Effect.Effect<ManagerMembersAnswer, HostedRefusal, DatabaseServices> {
   return Effect.map(hostedStoreOrUnavailable(countManagerTasks(agentId)), (taskCount) => ({
     agentId,
-    members: members.map(memberWire),
+    members: members.map(({ userId, role }) => ({
+      userId,
+      owner: role === MANAGER_MEMBER_ROLE.OWNER,
+    })),
     taskCount,
   }));
 }
@@ -265,7 +262,7 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
 
   if (removed === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (!managerMemberRemovable({ isPrivate, members }, memberWire(removed), db.userId)) {
+  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
@@ -280,14 +277,9 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
     );
   }
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
-    yield* ownerLeaving(manager);
-  }
-
   const departure = yield* hostedStoreOrUnavailable(removeManagerMember(db, managerId, removedId));
 
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  yield* heirTold(removedId, departure.value);
 
   return yield* answerOf(
     managerId,

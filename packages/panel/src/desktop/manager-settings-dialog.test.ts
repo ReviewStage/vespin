@@ -434,7 +434,7 @@ function rowMenu(): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[aria-label="${READER.name} actions"]`);
 }
 
-test("an owner leaving a private Manager is told who takes it over before anything is sent", async () => {
+test("a member leaving a private Manager is asked before anything is sent", async () => {
   const removed: string[] = [];
   const shared = answersFor(true, () => ({ variables: [] }));
 
@@ -445,8 +445,8 @@ test("an owner leaving a private Manager is told who takes it over before anythi
         value: {
           agentId: MANAGER.id,
           members: [
-            { userId: READER.userId, owner: true },
-            { userId: HEIR.userId, owner: false },
+            { userId: HEIR.userId, owner: true },
+            { userId: READER.userId, owner: false },
           ],
           taskCount: 0,
         },
@@ -474,13 +474,11 @@ test("an owner leaving a private Manager is told who takes it over before anythi
   await act(async () => rowMenu()?.click());
   await act(async () => menuItem("Remove access")?.click());
 
-  await vi.waitFor(() =>
-    expect(document.body.textContent).toContain(`${HEIR.name} becomes the owner, and`),
-  );
+  await vi.waitFor(() => expect(document.body.textContent).toContain(`Leave ${MANAGER.title}?`));
   expect(removed).toEqual([]);
 });
 
-test("the only member of a private Manager has no actions beside their name", async () => {
+test("a Manager's owner has no actions beside their own name", async () => {
   const shared = answersFor(true, () => ({ variables: [] }));
 
   await openSettings(
@@ -490,7 +488,10 @@ test("the only member of a private Manager has no actions beside their name", as
             status: FAKE_ANSWER.DONE,
             value: {
               agentId: MANAGER.id,
-              members: [{ userId: READER.userId, owner: true }],
+              members: [
+                { userId: READER.userId, owner: true },
+                { userId: HEIR.userId, owner: false },
+              ],
               taskCount: 0,
             },
           })
@@ -503,7 +504,8 @@ test("the only member of a private Manager has no actions beside their name", as
   );
   await press("Sharing");
 
-  await vi.waitFor(() => expect(document.body.textContent).toContain(READER.email));
+  await vi.waitFor(() => expect(document.body.textContent).toContain(HEIR.email));
+  expect(document.querySelector(`[aria-label="${HEIR.name} actions"]`)).not.toBeNull();
   expect(rowMenu()).toBeNull();
 });
 

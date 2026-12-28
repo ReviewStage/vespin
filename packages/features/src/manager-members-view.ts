@@ -153,28 +153,3 @@ export function managerNotMadePrivateNote(failure: ManagerMemberFailure): string
       return "Couldn't make it private.";
   }
 }
-
-export function managerHeir(
-  members: readonly ManagerMemberWire[],
-  leaverId: string,
-): ManagerMemberWire | undefined {
-  const leaver = members.find((member) => member.userId === leaverId);
-
-  return leaver?.owner === true ? members.find((member) => member.userId !== leaverId) : undefined;
-}
-
-export function managerMemberRemovable(
-  { isPrivate, members }: { isPrivate: boolean; members: readonly { readonly userId: string }[] },
-  removed: ManagerMemberWire,
-  readerId: string | undefined,
-): boolean {
-  if (isPrivate && members.length === 1) return false;
-
-  return !removed.owner || (isPrivate && removed.userId === readerId);
-}
-
-export function managerLeaveLine(heirName: string | undefined): string | undefined {
-  return heirName === undefined
-    ? undefined
-    : `${heirName} becomes the owner, and it runs on their subscriptions and API keys.`;
-}

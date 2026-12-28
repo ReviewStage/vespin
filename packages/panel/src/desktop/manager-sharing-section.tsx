@@ -8,10 +8,7 @@ import {
   managerEveryoneCount,
   managerEveryoneWords,
   managerHandedOverLines,
-  managerHeir,
-  managerLeaveLine,
   managerMemberRefusedNote,
-  managerMemberRemovable,
   managerNotHandedOverNote,
 } from "@repo/features/manager-members-view";
 import { ROW_SEARCH } from "@repo/features/search-score";
@@ -33,8 +30,6 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
-  TEXT_TONE,
-  Text,
   useConfirmDialog,
   wholeWordsHint,
 } from "@repo/ui";
@@ -99,11 +94,7 @@ function useSharingAsk({
     <ConfirmDialog open confirm={confirm} question={{ ...question, titleReplayMasked: true }}>
       {lines.length === 0 ? undefined : (
         <ReplayPrivate>
-          {lines.length === 1 ? (
-            <Text tone={TEXT_TONE.MUTED}>{lines[0]}</Text>
-          ) : (
-            <ConfirmConsequences lines={lines} />
-          )}
+          <ConfirmConsequences lines={lines} />
         </ReplayPrivate>
       )}
     </ConfirmDialog>
@@ -157,13 +148,10 @@ function PersonRow({
   member: ManagerMemberWire;
   ownsManager: boolean;
 }): React.JSX.Element {
-  const { agent, title, isPrivate, workspace, members, readerId, onChanged, onLeft } = sharing;
+  const { agent, title, isPrivate, workspace, readerId, onChanged, onLeft } = sharing;
   const { actor, name, email, you } = useWorkspacePerson(member.userId, workspace.id, readerId);
-  const heir = managerHeir(members, member.userId);
-  const heirPerson = useWorkspacePerson(heir?.userId ?? member.userId, workspace.id, readerId);
   const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_MEMBER));
   const { mutateAsync: sendHandOver } = useMutation(actMutation(ACT_KIND.AGENTS_HAND_OVER));
-  const leaveLine = managerLeaveLine(heir === undefined ? undefined : heirPerson.name);
 
   const leaving = useSharingAsk({
     question: {
@@ -172,7 +160,7 @@ function PersonRow({
       running: MANAGER_MEMBERS_WORDS.LEAVING,
       loss: CONFIRM_LOSS.IRREVERSIBLE,
     },
-    lines: leaveLine === undefined ? [] : [leaveLine],
+    lines: [],
     send: () => sendRemove({ agentId: agent.id, userId: member.userId }),
     refused: managerMemberRefusedNote,
     onDone: onLeft,
@@ -191,8 +179,6 @@ function PersonRow({
     onDone: onChanged,
   });
 
-  const removable = managerMemberRemovable(sharing, member, readerId);
-
   return (
     <>
       <MenuRow
@@ -201,7 +187,7 @@ function PersonRow({
           ...(ownsManager && !member.owner
             ? [{ label: WORDS.HAND_OVER, onSelect: handing.ask }]
             : []),
-          ...(removable
+          ...(!member.owner
             ? [
                 {
                   label: WORDS.REMOVE,
