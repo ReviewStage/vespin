@@ -2271,11 +2271,21 @@ it.effect("tells the next launch what a fork did where the prompt that carried i
   }),
 );
 
-it.effect("hands a failed fork's message back with what the fork had already done", () =>
+it.effect("hands a failed fork's message back with what the fork had done and begun", () =>
   Effect.gen(function* () {
+    const [order] = HANDED_TO_AGENT;
+
+    const completed = {
+      sessionUpdate: "tool_call_update",
+      toolCallId: order?.toolCallId ?? "",
+      status: "completed",
+    };
+
     const manager = yield* managerAtWork({
       working: [{ hang: true }, {}],
-      forks: [[{ updates: [FORK_REPLY], error: { code: -32603, message: "no answer" } }]],
+      forks: [
+        [{ updates: [...HANDED_TO_AGENT.slice(0, 1), completed, FORK_REPLY], error: NO_ANSWER }],
+      ],
     });
 
     yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
@@ -2284,7 +2294,11 @@ it.effect("hands a failed fork's message back with what the fork had already don
     const handed = textOfPrompt(promptsTo(manager.agy, FAKE_SESSION).at(-1));
     expect(handed).toMatch(/^What color\?/u);
     expect(handed).toContain("was cut off before it finished");
-    expect(handed).toContain("It is blue.");
+    expect(handed).toContain("What else you did:\n- message_agent ");
+    expect(handed).toContain(
+      `What was still under way, and may have gone through:\n- chat_send {"text":"It is blue."`,
+    );
+    expect(handed).not.toContain("Your reply:");
   }),
 );
 

@@ -11,11 +11,14 @@ const REPLY_TOOL = "chat_send";
 
 const OWN_TOOL_PREFIX = `mcp_${MCP_SERVER}_`;
 
+const CALL_COMPLETED = "completed";
+
 const CALL_FAILED = "failed";
 
 const ForkCallSchema = Schema.Struct({
   name: Schema.String,
   input: Schema.Json,
+  completed: Schema.Boolean,
   failed: Schema.Boolean,
 });
 
@@ -77,6 +80,7 @@ function toolOf(call: ForkCall): ForkCall {
   return {
     name: name.startsWith(OWN_TOOL_PREFIX) ? name.slice(OWN_TOOL_PREFIX.length) : name,
     input: withoutSummary(lazy === undefined ? call.input : (lazy.Arguments ?? {})),
+    completed: call.completed,
     failed: call.failed,
   };
 }
@@ -94,6 +98,7 @@ export function noteForkCall(calls: Map<string, ForkCall>, update: Schema.Json):
   calls.set(call.toolCallId, {
     name: call.name ?? held?.name ?? call.title ?? "tool",
     input: call.rawInput ?? held?.input ?? {},
+    completed: call.status === CALL_COMPLETED || held?.completed === true,
     failed: call.status === CALL_FAILED || held?.failed === true,
   });
 }
@@ -121,8 +126,9 @@ function outcomeWords(finished: boolean, unsent: boolean): string {
 
 export function exchangeWords(exchange: ForkExchange): string {
   const calls = exchange.calls.map(toolOf);
-  const done = calls.filter(({ failed }) => !failed);
   const failed = calls.filter((call) => call.failed);
+  const underWay = calls.filter((call) => !exchange.finished && !call.completed && !call.failed);
+  const done = calls.filter((call) => !call.failed && !underWay.includes(call));
 
   const replies = done.flatMap((call) => replyIn(exchange.thread, call) ?? []);
   const others = done.filter((call) => replyIn(exchange.thread, call) === undefined);
@@ -137,6 +143,7 @@ export function exchangeWords(exchange: ForkExchange): string {
       ...section("The message:", exchange.message),
       ...section("Your reply:", sent ? replies.join("\n\n") : spoken),
       ...section("What else you did:", listed(others)),
+      ...section("What was still under way, and may have gone through:", listed(underWay)),
       ...section("What you tried that failed:", listed(failed)),
     ].join("\n\n"),
     "</parallel_answer>",
