@@ -88,6 +88,24 @@ function typesWords(target: EventTarget | null): boolean {
   );
 }
 
+type SelectionAt = readonly [node: Node | null, offset: number];
+
+const NO_SELECTION: SelectionAt = [null, 0];
+
+function selectionNow(): SelectionAt {
+  const selection = document.getSelection();
+
+  return [selection?.focusNode ?? null, selection?.focusOffset ?? 0];
+}
+
+function broughtIn(box: HTMLElement, [node, offset]: SelectionAt, was: SelectionAt): boolean {
+  if (node === null || !box.contains(node) || (node === was[0] && offset === was[1])) return false;
+  const at = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+  const view = box.getBoundingClientRect();
+
+  return at !== undefined && at.bottom > view.top && at.top < view.bottom;
+}
+
 interface ReaderMoves {
   readonly theirs: () => boolean;
   readonly take: (up: boolean) => boolean;
@@ -373,6 +391,7 @@ function ConversationFrame({
   );
 
   const lastTop = useRef(0);
+  const lastSelection = useRef(NO_SELECTION);
   const nearTop = useRef(onNearTop);
   nearTop.current = onNearTop;
 
@@ -409,9 +428,12 @@ function ConversationFrame({
       const element = event.currentTarget;
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
+      const selection = selectionNow();
+      const found = broughtIn(element, selection, lastSelection.current);
+      lastSelection.current = selection;
 
       if (gapOf(element) < UNMOVED_PX || (!up && standsAtEnd(element))) follow();
-      else if (up && reader.theirs()) release();
+      else if (up && (found || reader.theirs())) release();
 
       if (up && reader.theirs()) askOlder(true);
     },

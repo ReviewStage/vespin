@@ -251,6 +251,22 @@ test("a reader scrolling on up a log they have left is never scrolled by it", as
   expect(writes).toBe(0);
 });
 
+test("a match found mid-stream stays in view", async () => {
+  const drawn = await opened("plain");
+  const streaming = drawn.stream(40);
+  await settle(5);
+  const match = drawn.box().querySelector('[data-line="line-110"]');
+
+  if (match === null) throw new Error("No line to find");
+  await painted();
+  document.getSelection()?.selectAllChildren(match);
+  match.scrollIntoView();
+  await streaming;
+  await settle();
+
+  expect(Math.abs(drawn.top("line-110"))).toBeLessThanOrEqual(1);
+});
+
 test.each(KINDS)("scrolling down at the end of a %s log keeps it following", async (kind) => {
   const drawn = await opened(kind);
   await wheel(drawn, 300);
@@ -275,7 +291,7 @@ test.each(KINDS)("dragging a %s log's scrollbar up mid-stream lets it go", async
   }
 
   await painted();
-  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
+  document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
   await streaming;
   await settle();
 
