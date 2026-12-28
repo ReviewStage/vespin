@@ -15,6 +15,7 @@ import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -1502,6 +1503,48 @@ test("a phone's Catch up sends the recommended option on one tap, with any words
   expect(sent).toHaveLength(2);
   expect(sent[0]).toMatchObject({ choices: ["news@acme.dev"] });
   expect(sent[1]).toEqual({ choices: ["news@acme.dev"], text: "From Monday" });
+});
+
+test("a phone's Catch up sends an ask's typed field", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const asking: InboxItem = {
+    ...SENDER,
+    thread: (SENDER.thread ?? []).map((each) => ({
+      ...each,
+      ask: {
+        type: INBOX_ASK.ANSWER,
+        fields: [{ type: INBOX_FIELD.TEXT, label: "Reply-to address" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    })),
+  };
+
+  handInbox([asking], [], true, TASKS);
+  const sent: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers }) => {
+      sent.push(answers);
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+  assert.ok(stack, "Catch up draws its card");
+  typeInComposer(stack, "news@acme.dev");
+  pressNamed("button", "Send");
+  await settleWindow();
+
+  expect(sent).toMatchObject([{ values: [{ label: "Reply-to address", value: "news@acme.dev" }] }]);
 });
 
 test("the Inbox opens again on the view the reader last chose, once the window is drawn anew", async () => {
