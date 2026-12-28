@@ -313,7 +313,7 @@ it.effect(
     Effect.gen(function* () {
       const reactions = [{ content: REACTION.HEART, count: 1, mine: false }];
       const mine = [{ content: REACTION.HEART, count: 2, mine: true }];
-      const answer = yield* held<typeof REFUSED>();
+      const answer = yield* held<AgentPullRequestWriteAnswerView>();
       let refuses = true;
 
       const harness = yield* subject({
@@ -375,7 +375,7 @@ it.effect(
       yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
       yield* settled;
       const reread = drawn();
-      yield* Deferred.succeed(answer, REFUSED);
+      yield* Deferred.succeed(answer, { failure: AGENT_CALL_FAILURE.UNANSWERED });
       yield* Fiber.join(reacting);
       yield* settled;
       const refused = drawn();
