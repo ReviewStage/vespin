@@ -5221,13 +5221,21 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
-  it.effect(
-    "a sandbox whose save fails is paused again, kept, and logged, and is not tried again for a day",
-    () =>
+  it.effect.each([
+    { failing: "snapshot fails", packs: true },
+    { failing: "/tmp cannot be packed", packs: false },
+  ])(
+    "a sandbox whose $failing is paused again, kept, and logged, and is not saved again for a day",
+    ({ packs }) =>
       Effect.gen(function* () {
         const at = yield* pausedADay;
+        const PACK_REFUSED = 16;
+
+        at.placed.hooks.runExit = (args) =>
+          !packs && args.includes(TEMP_RUN.PACKED) ? PACK_REFUSED : 0;
         yield* at.swept;
-        const failed = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED);
+
+        const failed = packs ? yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED) : undefined;
         yield* TestClock.adjust(Duration.minutes(7));
         const logged: string[] = [];
 
@@ -5249,7 +5257,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
         });
         assert.ok(logged.includes("an idle sandbox's save failed, and the sandbox is kept"));
-        assert.ok(at.placed.goneSnapshots.has(failed));
+        assert.ok(failed === undefined || at.placed.goneSnapshots.has(failed));
         assert.deepEqual(at.tempRuns(), [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.PACKED]);
       }),
   );

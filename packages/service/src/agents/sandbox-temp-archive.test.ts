@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Logger } from "effect";
 import { tempDropped, tempPacked, tempUnpacked } from "./sandbox-temp-archive.js";
 
 const run = promisify(execFile);
@@ -124,22 +124,99 @@ linuxOnly("a packed /tmp is unpacked as it was, and its archive holds no credent
   }),
 );
 
-for (const { what, spoiled } of [
-  { what: "is cut short", spoiled: 'truncate -s 1024 "$archive"' },
-  { what: "holds other bytes", spoiled: 'sed -i s/kept/lost/ "$archive"' },
+const packedLogged = (box: Effect.Success<ReturnType<typeof boxIn>>) =>
+  Effect.gen(function* () {
+    const logged: unknown[] = [];
+    const logger = Logger.make(({ message }) => logged.push(message));
+
+    const packed = yield* tempPacked(box.service, box.place).pipe(
+      Effect.exit,
+      Effect.provide(Logger.layer([logger])),
+    );
+
+    return { refused: Exit.isFailure(packed), logged: logged.flat() };
+  });
+
+const notPacked = (step: string) => ({
+  refused: true,
+  logged: [`the sandbox's /tmp could not be packed: ${step}`],
+});
+
+for (const { what, spoiled, step } of [
+  {
+    what: "is cut short",
+    spoiled: 'truncate -s 1024 "$archive"',
+    step: "exit 17, comparing the lists of files",
+  },
+  {
+    what: "holds other bytes",
+    spoiled: 'sed -i s/kept/lost/ "$archive"',
+    step: "exit 15, reading the archive back",
+  },
 ]) {
-  linuxOnly(`a /tmp whose archive ${what} is not packed`, (t) =>
+  linuxOnly(`a /tmp whose archive ${what} is not packed, and the log names the step`, (t) =>
     Effect.gen(function* () {
       const root = yield* Effect.promise(() => temporaryDirectory(t, "temp-archive-"));
 
-      const { service, place, temp } = yield* boxIn(
+      const box = yield* boxIn(
         root,
         `${CUT_SHORT}archive="${join(root, ARCHIVE)}"\ncase "$1" in --create) ${spoiled} ;; esac\n`,
       );
 
-      yield* written(temp, KEPT_PATHS, "kept");
+      yield* written(box.temp, KEPT_PATHS, "kept");
 
-      assert.ok(Exit.isFailure(yield* Effect.exit(tempPacked(service, place))));
+      assert.deepEqual(yield* packedLogged(box), notPacked(step));
+    }),
+  );
+}
+
+for (const { when, tar, step } of [
+  {
+    when: "as it is packed",
+    tar: `exec /usr/bin/tar "$@" --checkpoint=1 --checkpoint-action=exec='echo more >> "$GROWING"'`,
+    step: "exit 14, a file changed while it was packed",
+  },
+  {
+    when: "once it is packed",
+    tar: '/usr/bin/tar "$@" && echo more >> "$GROWING"; exit "$?"',
+    step: "exit 16, a file no longer matched its packed copy",
+  },
+]) {
+  linuxOnly(`a /tmp that an unfrozen process writes to ${when} is not packed`, (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "temp-archive-"));
+
+      const box = yield* boxIn(
+        root,
+        `#!/bin/sh\nexport GROWING="${join(root, "tmp/growing")}"\ncase "$1" in --create) ${tar} ;; esac\nexec /usr/bin/tar "$@"\n`,
+      );
+
+      yield* written(box.temp, ["growing"], "kept".repeat(100_000));
+
+      assert.deepEqual(yield* packedLogged(box), notPacked(step));
+    }),
+  );
+}
+
+for (const { command, exits, step } of [
+  { command: "mkdir", exits: 1, step: "exit 10, making the archive's folder" },
+  { command: "pkill", exits: 2, step: "exit 12, freezing the agent's processes" },
+  { command: "tar", exits: 2, step: "exit 13, packing" },
+  { command: "cmp", exits: 1, step: "exit 17, comparing the lists of files" },
+  { command: "shred", exits: 1, step: "exit 18, wiping the lists of files" },
+  { command: "sync", exits: 1, step: "exit 19, syncing the disk" },
+  { command: "bash", exits: 1, step: "exit 1, sudo refused to run it" },
+]) {
+  linuxOnly(`a /tmp is not packed when ${command} fails, and the log names the step`, (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "temp-archive-"));
+      const box = yield* boxIn(root);
+      yield* written(box.temp, KEPT_PATHS, "kept");
+      yield* Effect.promise(() =>
+        writeFile(join(root, "bin", command), `#!/bin/sh\nexit ${exits}\n`, { mode: 0o755 }),
+      );
+
+      assert.deepEqual(yield* packedLogged(box), notPacked(step));
     }),
   );
 }
