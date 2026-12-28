@@ -1826,10 +1826,10 @@ const wokenManager = (script: Pick<FakeAgyScript, "forks" | "prompts">) =>
     return { ...ran, service, idles, agy: ran.agy.spawned[0] };
   });
 
-it.effect("a Manager woken in a new runner forks on its first turn", () =>
+it.effect("a Manager woken in a new runner forks on its first turn, and is told on its next", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
-    const manager = yield* wokenManager({ prompts: [{ gate }], forks: [[FORK_TURN]] });
+    const manager = yield* wokenManager({ prompts: [{ gate }, {}], forks: [[FORK_TURN]] });
     yield* manager.write(message("What color?", LINE.SECOND, THREAD.B));
     yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length === 1);
 
@@ -1839,7 +1839,13 @@ it.effect("a Manager woken in a new runner forks on its first turn", () =>
     expect(manager.idles()).toBe(0);
     yield* Deferred.succeed(gate, undefined);
     yield* until(() => manager.idles() === 1);
-    expect(promptsTo(manager.agy, FAKE_SESSION)).toHaveLength(1);
+    yield* manager.write(message("Thanks.", LINE.THIRD, THREAD.A));
+    yield* until(() => manager.idles() === 2);
+
+    const prompts = promptsTo(manager.agy, FAKE_SESSION).map(textOfPrompt);
+    expect(prompts[0]).toBe("Plan the release.");
+    expect(prompts[1]).toMatch(/^Thanks\.\n\n<parallel_answer thread="bbbb2222">/u);
+    expect(prompts[1]).toContain("Your reply:\nIt is blue.");
   }),
 );
 
