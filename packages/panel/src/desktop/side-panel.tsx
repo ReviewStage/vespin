@@ -176,8 +176,8 @@ import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import {
   type PhonePullRequestHead,
-  PULL_REQUEST_BACK,
   phonePullRequestHead,
+  pushedBack,
   pushedPullRequest,
 } from "../tasks/pushed-pull-request.js";
 import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
@@ -2208,9 +2208,11 @@ function TabContent({
                   repository={repository}
                   tree={fileTree}
                   view={
-                    ofPullRequest(pullRequestViews, tab.changes) ?? PULL_REQUEST_VIEW.CONVERSATION
+                    ofPullRequest(pullRequestViews, tab.changes)?.view ??
+                    PULL_REQUEST_VIEW.CONVERSATION
                   }
-                  onView={(view) => onPullRequestView(tab, view)}
+                  file={ofPullRequest(pullRequestViews, tab.changes)?.file}
+                  onView={(view, file) => onPullRequestView(tab, view, file)}
                   onActions={(actions) => onTabActions(tab, actions)}
                 />
               </LazyBoundary>
@@ -2753,6 +2755,8 @@ function SidePanelBody({
     ) : null;
   }
 
+  const pushed = pushedPullRequest(panel);
+
   return (
     <PanelFrame
       panel={panel}
@@ -2782,9 +2786,9 @@ function SidePanelBody({
         switched && ownActivity !== undefined && phone !== undefined ? (
           <PanelPhoneHead
             back={
-              listing || pushedPullRequest(panel) === undefined
+              listing || pushed === undefined
                 ? phone
-                : { back: PULL_REQUEST_BACK, onBack: panel.onPullRequestUp }
+                : { back: pushedBack(pushed), onBack: panel.onPullRequestUp }
             }
             head={listing ? undefined : phonePullRequestHead(panel)}
             title={listing ? TABS : (label ?? PANEL_LABEL)}
@@ -2954,7 +2958,9 @@ function PanelPhoneHead({
       title={
         head === undefined ? title : "path" in head ? <TaskHeadPath path={head.path} /> : head.title
       }
-      titleReplayMasked={titleReplayMasked && head === undefined}
+      titleReplayMasked={
+        head === undefined ? titleReplayMasked : "title" in head && head.titleReplayMasked
+      }
       end={
         <PlaceMore
           thing={PANEL_THING}

@@ -676,7 +676,9 @@ export function useWindowHistory(input: {
   const besideFeed = tasks.sidePanel.besideFeed;
   const panelOpen = tasks.sidePanel.open;
   const panelTab = panelOpen ? tasks.sidePanel.tab : undefined;
-  const pushedView = narrow ? pushedPullRequest(tasks.sidePanel)?.view : undefined;
+  const pushed = narrow ? pushedPullRequest(tasks.sidePanel) : undefined;
+  const pushedView = pushed?.view;
+  const pushedFile = pushed?.file;
   const stripsKnown = boundFor !== undefined && tasks.hostTaskId === boundFor;
   const columnKnown = stripsKnown && tasks.mainTabs.openAgents !== undefined;
   const columnTab = columnKnown ? tasks.mainTabs.tab : undefined;
@@ -787,7 +789,9 @@ export function useWindowHistory(input: {
 
     return taskPlace(taskAddress, {
       taskId: boundFor,
-      panel: narrow ? { open: panelOpen, tab: panelTab, pushed: pushedView } : undefined,
+      panel: narrow
+        ? { open: panelOpen, tab: panelTab, pushed: pushedView, file: pushedFile }
+        : undefined,
       column: columnTab,
       threads:
         threadsOpen && columnAgent !== undefined
@@ -807,6 +811,7 @@ export function useWindowHistory(input: {
     panelOpen,
     panelTab,
     pushedView,
+    pushedFile,
     columnTab,
     columnAgent,
     threadsOpen,
@@ -923,7 +928,11 @@ export function useWindowHistory(input: {
     const { sidePanel } = tasks;
 
     if (panel.open && isChangesTab(panel.tab)) {
-      sidePanel.onPullRequestView(panel.tab, panel.pushed ?? PULL_REQUEST_VIEW.CONVERSATION);
+      sidePanel.onPullRequestView(
+        panel.tab,
+        panel.pushed ?? PULL_REQUEST_VIEW.CONVERSATION,
+        panel.file,
+      );
     }
 
     if (panel.open && panel.tab !== undefined) sidePanel.onShow(taskId, panel.tab);
