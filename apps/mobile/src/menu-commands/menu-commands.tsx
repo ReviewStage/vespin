@@ -60,7 +60,7 @@ import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useStatusAsk, useStatusWrites, useTaskRowWrites } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { menuCommandsModule } from "./menu-commands-module.js";
-import { type NavigatorState, tabStackBacks, tabsInFront } from "./window-back.js";
+import { type NavigatorState, standsOnRoute, tabStackBacks, tabsInFront } from "./window-back.js";
 
 const NO_TASK_IDS: readonly string[] = [];
 
@@ -283,7 +283,6 @@ function MenuCommandsAt({
   readonly signedIn: boolean;
   readonly place: MenuPlace;
 }) {
-  const { pathname } = place;
   const router = useRouter();
   const onTab = useOnTab();
   const inbox = useInboxActs();
@@ -357,7 +356,7 @@ function MenuCommandsAt({
     void signOut();
   };
 
-  const standing = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
+  const standing = (route: string) => standsOnRoute(navigation.getRootState(), route);
 
   const act = (command: MenuCommand, index: number | undefined) => {
     if (!enabled.includes(command)) return;
