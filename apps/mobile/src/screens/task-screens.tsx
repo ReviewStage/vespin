@@ -56,6 +56,7 @@ import {
   LIST_SHOWS,
   type ListShows,
 } from "@repo/features/list-read-model";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
@@ -2612,7 +2613,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: agent.isPrivate,
+        lock: managerLockWords(agent),
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2744,7 +2745,7 @@ function AgentLineRow({
         badged: false,
         harness,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: agent.isPrivate,
+        lock: managerLockWords(agent),
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}

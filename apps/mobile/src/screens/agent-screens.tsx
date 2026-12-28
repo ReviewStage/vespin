@@ -57,6 +57,7 @@ import {
   managerChatView,
 } from "@repo/features/manager-chat-view";
 import { managerAsk, managerGreeting } from "@repo/features/manager-greeting";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   MANAGER_VIEW,
   MANAGER_VIEW_WORDS,
@@ -2175,7 +2176,7 @@ const AgentConversation = memo(function AgentConversation({
       status !== undefined &&
       usageHold === undefined &&
       agentGlyphState(status) === GLYPH_STATE.WORKING,
-    isPrivate: shown?.isPrivate,
+    lock: shown === undefined ? undefined : managerLockWords(shown),
   };
 
   const barOptions = {

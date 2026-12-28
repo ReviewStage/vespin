@@ -419,7 +419,7 @@ test("a new Manager's access starts at everyone, narrows to the reader and who t
   if (row === undefined) throw new Error("No New Manager row.");
   await click(row);
 
-  const everyone = "Everyone at Acme";
+  const everyone = "Everyone in Acme";
   const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
 
   const access = () =>

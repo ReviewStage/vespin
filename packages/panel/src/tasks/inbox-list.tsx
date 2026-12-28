@@ -12,6 +12,7 @@ import {
   READING_INBOX,
 } from "@repo/features/inbox-list-model";
 import { inboxAddressedTo } from "@repo/features/inbox-wire";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import type { CatalogModel } from "@repo/features/models-wire";
 import {
   EmptyState,
@@ -168,7 +169,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         lead={{
           icon: <HolderGlyph holder={holder} />,
           label: (
-            <PrivateName isPrivate={"agent" in holder && holder.agent.isPrivate}>
+            <PrivateName lock={"agent" in holder ? managerLockWords(holder.agent) : undefined}>
               {holderLabel}
             </PrivateName>
           ),

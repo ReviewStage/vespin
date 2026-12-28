@@ -131,8 +131,6 @@ export function ToneGlyph({
   );
 }
 
-export const PRIVATE_WORD = "Private";
-
 export function PrivateMark() {
   const colors = useColors();
   const ink = useImageInk(colors.TEXT_MUTED);

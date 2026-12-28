@@ -13,6 +13,11 @@ import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
+  managerIsOnlyYours,
+  managerLockWords,
+  managerSharedWithCount,
+} from "@repo/features/manager-members-view";
+import {
   MANAGER_VIEW,
   MANAGER_VIEW_WORDS,
   type ManagerView,
@@ -41,7 +46,6 @@ import {
   NOT_FOUND_THING,
   NotFound,
   PaneBar,
-  PRIVATE_WORD,
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
@@ -122,7 +126,7 @@ import {
   skillFilePressed,
 } from "../tasks/open-skill-file.js";
 import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
-import { PrivateLock } from "../tasks/private-name.js";
+import { lockOf, PrivateLock } from "../tasks/private-name.js";
 import { ManagerGlyph } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
@@ -148,6 +152,7 @@ import {
 import { InboxViews, ManagerInboxViews, useInboxView } from "./inbox-views.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
+import { managerMembersQuery, membersOf } from "./manager-members.js";
 import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js";
 import {
   type ManagerPageHeld,
@@ -299,6 +304,20 @@ function useOwnAgentThreads(
   return { inbox: control, threads };
 }
 
+function AccessTag({ agent, lock }: { agent: ListedAgent; lock: string }): React.JSX.Element {
+  const onlyYours = managerIsOnlyYours(agent);
+  const { data } = useQuery({ ...managerMembersQuery(agent.id), enabled: !onlyYours });
+  const people = membersOf(data)?.length;
+
+  if (!onlyYours && people === undefined) return <PrivateLock words={lock} />;
+
+  return (
+    <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>
+      {people === undefined ? lock : managerSharedWithCount(people)}
+    </ToolbarBadge>
+  );
+}
+
 function OwnAgentHead({
   tasks,
   agents,
@@ -431,10 +450,7 @@ function OwnAgentHead({
       </Tooltip>
     );
 
-  const tag =
-    agent.isPrivate === true ? (
-      <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</ToolbarBadge>
-    ) : undefined;
+  const lock = managerLockWords(agent);
 
   return (
     <>
@@ -445,7 +461,7 @@ function OwnAgentHead({
           titleReplayMasked
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
-          tag={tag}
+          tag={lock === undefined ? undefined : <AccessTag agent={agent} lock={lock} />}
           actions={
             <>
               <ListedAgentCallButton agent={agent} control={agents} />
@@ -462,7 +478,7 @@ function OwnAgentHead({
           titleReplayMasked
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
-          titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
+          titleEnd={editing ? undefined : lockOf(agent)}
           titleTrigger={titleMenu.trigger(dropBelowStart)}
           end={phoneEnd}
           corners={TOOLBAR_CORNERS.FIT}
@@ -491,7 +507,7 @@ function OwnAgentHead({
 
 function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
   const name = agentName(agent, agents.models);
-  const { id, model, workspaceId, repository, face, isPrivate } = agent;
+  const { id, model, workspaceId, repository, face, isPrivate, managerRole } = agent;
 
   return useMemo(() => {
     const named: InboxHolderAgent = {
@@ -502,10 +518,11 @@ function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
       repository,
       ...(face === undefined ? undefined : { face }),
       ...(isPrivate === true ? { isPrivate } : undefined),
+      ...(managerRole === undefined ? undefined : { managerRole }),
     };
 
     return agentHolder(named);
-  }, [id, name, model, workspaceId, repository, face, isPrivate]);
+  }, [id, name, model, workspaceId, repository, face, isPrivate, managerRole]);
 }
 
 function KeptShownNow({
