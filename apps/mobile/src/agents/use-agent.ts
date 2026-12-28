@@ -707,7 +707,7 @@ export function useAgentMedia(
       return { agentId, sources };
     });
 
-  const [reads, setReads] = useState<MediaReads | undefined>(undefined);
+  const reads = useRef<MediaReads | undefined>(undefined);
 
   useEffect(() => {
     const standing = mediaReads({
@@ -721,12 +721,12 @@ export function useAgentMedia(
       pause: paused,
     });
 
-    setReads(standing);
+    reads.current = standing;
 
     return () => standing.stop();
   }, [acts, agentId, pictureShown, callId]);
 
-  useEffect(() => reads?.ask(ids), [reads, ids]);
+  useEffect(() => reads.current?.ask(ids), [acts, agentId, pictureShown, callId, ids]);
 
   useEffect(() => {
     const asked = new Set(ids);
@@ -735,7 +735,7 @@ export function useAgentMedia(
 
     if (over <= 0 || loose.length === 0) return;
     const gone = loose.slice(0, over);
-    reads?.forget(gone);
+    reads.current?.forget(gone);
     setShown((held) => {
       const sources = new Map(held.sources);
 
@@ -743,11 +743,11 @@ export function useAgentMedia(
 
       return { agentId: held.agentId, sources };
     });
-  }, [ids, shown, reads]);
+  }, [ids, shown]);
 
   const retry = (pictureId: string) => {
     stand(pictureId, undefined);
-    reads?.ask([pictureId]);
+    reads.current?.ask([pictureId]);
   };
 
   return { sources: shown.agentId === agentId ? shown.sources : NO_SOURCES, retry };
