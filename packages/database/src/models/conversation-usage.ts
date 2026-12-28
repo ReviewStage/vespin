@@ -321,25 +321,24 @@ function totalsOf(whole: UsageWhole, shares: readonly PaidUsageShare[]): UsageTo
   return { whole, shares: summed(shares) };
 }
 
-export function usageSharesOf(row: TurnUsageRow): readonly UsageShare[] {
+export function usageSharesOf(
+  row: TurnUsageRow & { readonly payer?: AgentPayer | null },
+): readonly PaidUsageShare[] {
   const { byModel, ...whole } = row.usage;
 
   const shares =
     byModel !== undefined && byModel.length > 0 ? byModel : [{ ...whole, model: row.model }];
 
-  return shares.map((share) =>
-    cappedShare({
+  return shares.map((share) => ({
+    payer: ("payer" in share ? share.payer : undefined) ?? row.payer ?? null,
+    ...cappedShare({
       model: share.model !== null && row.fastRefused ? standardModelIdOf(share.model) : share.model,
       inputTokens: share.inputTokens,
       outputTokens: share.outputTokens,
       cachedInputTokens: share.cachedInputTokens,
       cacheWriteTokens: share.cacheWriteTokens ?? 0,
     }),
-  );
-}
-
-function paidSharesOf(row: PaidTurnUsageRow): readonly PaidUsageShare[] {
-  return usageSharesOf(row).map((share) => ({ ...share, payer: row.payer }));
+  }));
 }
 
 export function keepTurnUsage(
@@ -362,7 +361,7 @@ export function keepTurnUsage(
             });
 
       yield* addWhole({ ...target, ...wholeOf(rows) });
-      const shares = summed(rows.flatMap(paidSharesOf));
+      const shares = summed(rows.flatMap(usageSharesOf));
 
       if (shares.length > 0) {
         yield* addShares({ conversationId: target.conversationId, shares });
@@ -407,7 +406,7 @@ export function conversationUsageOf(
         outputTokens: wholes.reduce((sum, whole) => sum + whole.outputTokens, 0),
         cachedInputTokens: wholes.reduce((sum, whole) => sum + whole.cachedInputTokens, 0),
       },
-      [...shares, ...rows.flatMap(paidSharesOf)],
+      [...shares, ...rows.flatMap(usageSharesOf)],
     );
   });
 }

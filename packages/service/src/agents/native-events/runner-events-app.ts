@@ -929,6 +929,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         queuedTurnId,
         model: applying.model,
         harness: applying.harness,
+        payer: applying.payer,
         ownKey: applying.payer === AGENT_PAYER.API_KEY,
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,

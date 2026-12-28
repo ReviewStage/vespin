@@ -1,4 +1,5 @@
 import type { ModelUsage } from "@repo/runtime/vocabulary";
+import type { AgentPayer } from "../agent-wire.js";
 
 export const RUN_STATUS = {
   QUEUED: "queued",
@@ -38,6 +39,7 @@ export interface RunUsage {
 
 export interface RunModelUsage extends RunUsage {
   readonly model: string;
+  readonly payer?: AgentPayer;
 }
 
 export function addModelUsage(total: RunUsage | undefined, usage: ModelUsage): RunUsage {
