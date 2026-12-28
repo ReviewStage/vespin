@@ -36,7 +36,6 @@ import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useListRead } from "../tasks/use-list-read.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
-import { useWithPendingManagers } from "./pending-managers.js";
 import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
 
 const NO_GROUPS: readonly (string | null)[] = [];
@@ -144,7 +143,7 @@ export const AgentListContext = createContext<HeldValue<DmsShown> | undefined>(u
 function useAgentListRead(shown: string | undefined): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
-  const managers = useWithPendingManagers(workspaceId, listed.managers);
+  const { managers } = listed;
   const chief = useChiefOfStaff(workspaceId);
   const readerId = useAppState(selectAccountId);
 

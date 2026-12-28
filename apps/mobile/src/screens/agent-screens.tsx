@@ -584,7 +584,6 @@ function AgentComposerBar({
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     onStop: composer.stop,
-    stopping: composer.stopping,
     call: onUnarchive === undefined ? call : undefined,
     head,
     above: dock.above ?? undefined,
@@ -1982,7 +1981,6 @@ const AgentConversation = memo(function AgentConversation({
       agent,
       archived,
       pinned: actions.pinned,
-      stopping: actions.stopping,
       onSettings: () => openSettings(agent),
       onPin: actions.pin,
       usage:

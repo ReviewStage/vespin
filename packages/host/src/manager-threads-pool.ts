@@ -4,6 +4,7 @@ import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
   type HeldRows,
+  type ROW_GONE,
   ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
@@ -249,7 +250,9 @@ export type PooledManagerThread = ThreadRow & { readonly id: string };
 
 export type DrawnManagerThread = DrawnThread<PooledManagerThread>;
 
-export type ManagerThreadChange = (thread: PooledManagerThread) => PooledManagerThread;
+export type ManagerThreadChange = (
+  thread: PooledManagerThread,
+) => PooledManagerThread | typeof ROW_GONE;
 
 export const MANAGER_THREAD: RowKind<PooledManagerThread, ManagerThreadChange> = {
   key: (thread) => thread.id,

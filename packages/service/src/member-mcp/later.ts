@@ -88,7 +88,9 @@ function accepted(fields: WireRecord): WireRecord {
 }
 
 const putAsMember = (db: MemberDatabase, subject: LaterSubject, at: number | null, now: number) =>
-  Effect.map(putLater(db, subject, at), ({ item }) => accepted({ item: laterLineOf(item, now) }));
+  Effect.map(putLater(db, { subject, remindAt: at }), ({ item }) =>
+    accepted({ item: laterLineOf(item, now) }),
+  );
 
 export function remindMessageAsMember(
   userId: string,

@@ -92,7 +92,6 @@ export interface ComposerWords {
 export const BUTTON = {
   SEND: "Send",
   STOP: "Stop",
-  STOPPING: "Stopping",
   SENDING: "Sending",
   QUEUE: "Queue",
   STEER: "Steer",
@@ -270,19 +269,16 @@ export function AgentComposer({
     model?.runtime ?? (provider === undefined ? undefined : harnessOfProvider(provider));
 
   const [contextOpen, setContextOpen] = useState(false);
-  const [stopping, setStopping] = useState(false);
   const [modelAsk, setModelAsk] = useState(0);
-  const [clearing, setClearing] = useState(false);
   const [unpaidAsked, setUnpaidAsked] = useState(false);
 
   if (unpaidAsked && unpaid === undefined) setUnpaidAsked(false);
 
-  if (stopping && !stoppable) setStopping(false);
   const latest = useRef(composer);
   latest.current = composer;
   const closed = composer.closed !== undefined;
-  const held = composer.sending || closed || clearing;
-  const boxHeld = closed || clearing || (composer.sending && !takesWhileSending);
+  const held = composer.sending || closed;
+  const boxHeld = closed || (composer.sending && !takesWhileSending);
   const editingQueued = queueing?.editing === true;
 
   const reach = {
@@ -480,13 +476,7 @@ export function AgentComposer({
     answer === undefined ? (mention) => editor.current?.insertMention(mention) : undefined,
   );
 
-  const stop = () => {
-    setStopping(true);
-    onStop().then(
-      (took) => setStopping(took),
-      () => setStopping(false),
-    );
-  };
+  const stop = () => void onStop();
 
   const sentBy = (go: () => void) => {
     if (suggested !== undefined) setSetAside(suggested.text);
@@ -518,12 +508,8 @@ export function AgentComposer({
 
         if (onClear === undefined) return;
         refocus.current = frame.current?.contains(document.activeElement) === true;
-        setClearing(true);
         setSends((count) => count + 1);
-        onClear().then(
-          () => setClearing(false),
-          () => setClearing(false),
-        );
+        void onClear();
 
         return;
       default:
@@ -704,11 +690,7 @@ export function AgentComposer({
           busy: composer.sending,
           busyLabel: BUTTON.SENDING,
         }}
-        stop={
-          showsStop
-            ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
-            : undefined
-        }
+        stop={showsStop ? { label: BUTTON.STOP, onStop: stop } : undefined}
         idle={idle}
         notes={[answer?.note, unpaidNote, boxNote]}
       />

@@ -81,9 +81,9 @@ import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
-import { heldLater, laterChanged, laterPut, laterRemoved } from "./later-follow.js";
+import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
 import type { HeldSlice } from "./live-collection.js";
-import { heldMachineAsks } from "./machine-asks-follow.js";
+import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
   heldMemories,
@@ -787,6 +787,13 @@ function actsOf(
     LATER_PUT: declaredWrite(
       pool,
       laterPut(pool, (put, key) => asked(client.putLater(put, key))),
+      {
+        read: (put) =>
+          laterSaved(
+            { pool, createId: dependencies.kernel.createId, now: dependencies.kernel.now },
+            put,
+          ),
+      },
     ),
     LATER_CHANGE: declaredWrite(
       pool,
@@ -831,7 +838,10 @@ function actsOf(
       machineRemove((id) => asked(client.removeMachine(id))),
       { read: ({ id }) => Effect.succeed(id) },
     ),
-    MACHINE_ASK_ANSWER: (answer) => asked(client.answerMachineAsk(answer)),
+    MACHINE_ASK_ANSWER: declaredWrite(
+      pool,
+      machineAskAnswered((answer) => asked(client.answerMachineAsk(answer))),
+    ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
       retry: () => retriedFor(dependencies.accountId, machineAsks),

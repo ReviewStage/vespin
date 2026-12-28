@@ -1,3 +1,4 @@
+import type { MachineAskAnsweredView } from "@repo/features/agent-view";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MACHINE_ASKS_READ,
@@ -5,7 +6,15 @@ import {
   type MachineAsksLiveAnswer,
   machineAsksOfLiveRows,
 } from "@repo/features/machine-ask-live";
-import { type EntityPool, ephemeral, fieldKind, NOT_KEPT } from "@repo/sync";
+import type { MachineAskAnswerRequest } from "@repo/features/machine-ask-wire";
+import {
+  type EntityPool,
+  ephemeral,
+  type FieldChange,
+  fieldKind,
+  NOT_KEPT,
+  type WriteDeclaration,
+} from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import { type AppMachineAsks, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
@@ -52,4 +61,31 @@ export function heldMachineAsks(
       ),
     tell: dependencies.tell,
   });
+}
+
+export function machineAskAnswered(
+  send: (answer: MachineAskAnswerRequest) => Effect.Effect<MachineAskAnsweredView>,
+): WriteDeclaration<
+  MachineAskLiveRow,
+  FieldChange<MachineAskLiveRow>,
+  MachineAskAnswerRequest,
+  MachineAskAnsweredView
+> {
+  return {
+    kind: MACHINE_ASK,
+    keys: ({ id }) => [id],
+    change:
+      ({ decision, note }) =>
+      () => ({ decision, note: note ?? null }),
+    send: (request) =>
+      Effect.map(send(request), (answer) =>
+        "failure" in answer
+          ? { refused: answer }
+          : {
+              answer,
+              txid: undefined,
+              taken: () => ({ decision: answer.decision, note: answer.note ?? null }),
+            },
+      ),
+  };
 }

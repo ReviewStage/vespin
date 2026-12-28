@@ -485,13 +485,8 @@ export function agentIdsOf(control: AgentsSource): AgentIdsOf {
     };
   }
 
-  const pending = control.start.pending?.key;
-
   return {
-    standing:
-      pending === undefined
-        ? control.agentIds
-        : control.agentIds?.filter((agentId) => agentId !== pending),
+    standing: control.agentIds,
     archived: control.archivedIds,
   };
 }
@@ -725,7 +720,6 @@ export interface AgentsControl {
     available: boolean;
     busy: boolean;
     onPress: (choice?: ModelChoice) => Promise<StartFailure | undefined>;
-    pending?: StartingAgent | undefined;
   };
   onStop: (agentId: string) => Promise<boolean>;
   onRewind: (agentId: string, messageId: string) => Promise<AgentActAnswer>;
@@ -833,12 +827,6 @@ function runsOnOf(runsOn: AgentRunsOnRequest | undefined): {
 }
 
 const NOTHING_CARRIED: BoxHeld = { text: "", attachments: [] };
-
-/** @public */
-export interface StartingAgent {
-  readonly key: string;
-  readonly model: string | undefined;
-}
 
 const DRAFT_CLOSED = "Draft closed";
 
@@ -1063,10 +1051,6 @@ export function useAgents(input: {
   const pending = useRef<PendingStart | undefined>(undefined);
   const heldBlank = useRef<HeldStart | undefined>(undefined);
 
-  const [pressed, setPressed] = useState<{ taskId: string; starting: StartingAgent } | undefined>(
-    undefined,
-  );
-
   const continues = useRef(new Map<string, PendingContinue>());
   const toast = useToast();
 
@@ -1128,13 +1112,7 @@ export function useAgents(input: {
     [standing],
   );
 
-  const pressedHere = pressed?.taskId === taskId ? pressed?.starting : undefined;
-
-  const agentIds = useMemo(() => {
-    const ids = agents?.map((agent) => agent.id);
-
-    return pressedHere === undefined ? ids : [...(ids ?? []), pressedHere.key];
-  }, [agents, pressedHere]);
+  const agentIds = useMemo(() => agents?.map((agent) => agent.id), [agents]);
 
   const archivedIds = useMemo(
     () => standing?.flatMap((agent) => (agent.archivedAt === undefined ? [] : [agent.id])),
@@ -1236,15 +1214,12 @@ export function useAgents(input: {
         : mintKey();
 
     pending.current = { taskId, key, choice };
-    setPressed({ taskId, starting: { key, model: choice?.model } });
     latest.current.onStarted(key);
 
     const answer = await askStart(taskId, {
       idempotencyKey: key,
       ...(choice === undefined ? undefined : choiceRequest(choice)),
     });
-
-    setPressed((was) => (was?.starting.key === key ? undefined : was));
 
     if ("failure" in answer) {
       if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) pending.current = undefined;
@@ -1990,7 +1965,6 @@ export function useAgents(input: {
       available: taskId !== undefined,
       busy: starting,
       onPress: pressStart,
-      pending: pressedHere,
     },
     onStop,
     onRewind,
