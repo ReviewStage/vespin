@@ -22,7 +22,7 @@ const INTEGRATION_KEYWORDS = {
   [INTEGRATION_PROVIDER.RESEND]:
     "email mail send transactional broadcasts delivery logs domains contacts",
   [INTEGRATION_PROVIDER.SENTRY]: "errors crashes exceptions monitoring traces releases issues",
-  [INTEGRATION_PROVIDER.SLACK]: "chat messages channels threads team",
+  [INTEGRATION_PROVIDER.SLACK]: "chat messages channels threads team bot managers",
   [INTEGRATION_PROVIDER.STRIPE]:
     "payments billing subscriptions invoices customers refunds checkout revenue",
   [INTEGRATION_PROVIDER.SUPABASE]: "postgres database sql auth storage edge functions",

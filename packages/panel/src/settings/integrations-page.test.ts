@@ -8,12 +8,14 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wire";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { SettingsPageColumn } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, holdIntegrations } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -34,8 +36,20 @@ function offeredWithoutSlack(): Record<IntegrationProvider, IntegrationStatus> {
   ) as Record<IntegrationProvider, IntegrationStatus>;
 }
 
-test("a member not offered the Slack integration still links their account to the workspace's Slack", async () => {
-  const connect = vi.fn(() => Promise.resolve(undefined));
+const WORKSPACE: Workspace = {
+  id: WORKSPACE_ID,
+  name: "Acme",
+  memberCount: 2,
+  role: WORKSPACE_ROLE.ADMIN,
+  github: null,
+};
+
+function mountSlack(
+  status: IntegrationStatus,
+  acts: Parameters<typeof fakeActPort>[0],
+  team: { team?: { id: string; name: string } } = { team: { id: "T0ACME", name: "Acme Slack" } },
+) {
+  const slack = INTEGRATION_PROVIDER.SLACK;
 
   handState(
     {},
@@ -44,40 +58,133 @@ test("a member not offered the Slack integration still links their account to th
         [WORKSPACE_ID]: {
           rows: {
             linear: { configured: false, organizations: [] },
-            slack: { configured: true, team: { id: "T0ACME", name: "Acme Slack" } },
+            slack: { configured: true, ...team },
             sentry: { configured: false, installations: [] },
           },
         },
       },
     },
   );
-  holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
+  holdIntegrations(() => ({
+    rows: { integrations: { ...offeredWithoutSlack(), [slack]: status } },
+  }));
   fakeActPort({
     ...fakeActPortCalls(),
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
     [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => Promise.resolve({ connected: false }),
-    [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve({
+        managers: [
+          { agentId: "agent-docs", title: "Docs", state: SLACK_MANAGER_APP_ROW_STATE.NONE },
+          { agentId: "agent-triage", title: "Triage", state: SLACK_MANAGER_APP_ROW_STATE.CREATED },
+          { agentId: "agent-ops", title: "Ops", state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED },
+        ],
+      }),
+    ...acts,
   });
 
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  act(() => root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true }))));
 
-  const button = await vi.waitFor(() => {
-    const section = [...container.querySelectorAll("section")].find((each) =>
-      each.textContent?.includes("Acme Slack"),
-    );
-
-    const found = section?.querySelector("button");
-    expect(found?.textContent).toContain("Connect");
-
-    return found;
+  const page = createElement(IntegrationsSection, {
+    signedIn: true,
+    workspace: WORKSPACE,
+    sub: slack,
   });
 
+  act(() =>
+    root.render(
+      withQueryClient(createElement(SettingsPageColumn, { title: "Slack", children: page })),
+    ),
+  );
+  onTestFinished(() => act(() => root.unmount()));
+
+  return container;
+}
+
+function sectionTitled(container: HTMLElement, title: string): HTMLElement | undefined {
+  return [...container.querySelectorAll("section")].find(
+    (section) => section.querySelector("h2, h3")?.textContent === title,
+  );
+}
+
+test("Slack's page has You, Workspace, and the Managers in and not in Slack, with one Connect account", async () => {
+  const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
+
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {
+    [ACT_KIND.INTEGRATIONS_CONNECT]: connect,
+  });
+
+  await vi.waitFor(() => expect(sectionTitled(container, "Not in Slack")).toBeDefined());
+  expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual([
+    "You",
+    "Workspace",
+    "Managers",
+  ]);
+  expect(sectionTitled(container, "Workspace")?.textContent).toContain("Acme Slack");
+  expect(sectionTitled(container, "In Slack")?.textContent).toContain("Ops");
+
+  const rest = sectionTitled(container, "Not in Slack");
+  expect(rest?.textContent).not.toContain("Ops");
+  expect([...(rest?.querySelectorAll("button") ?? [])].map((each) => each.textContent)).toEqual([
+    "Add to Slack",
+    "Add to Slack",
+  ]);
+
+  expect(named(container, "Connect")).toBeUndefined();
+  const button = named(container, "Connect account");
+  expect(button?.closest("header")).not.toBeNull();
   await act(async () => button?.click());
+  expect(connect).toHaveBeenCalledOnce();
+});
+
+test("a Slack connected for replies alone stays listed and can be disconnected", async () => {
+  const disconnect = vi.fn(() => Promise.resolve({ connected: false }));
+
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {
+    [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => Promise.resolve({ connected: true }),
+    [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: disconnect,
+  });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Accounts")?.textContent).toContain("Acme Slack"),
+  );
+  expect(named(container, "Connect account")).toBeDefined();
+
+  const more = sectionTitled(container, "Accounts")?.querySelector<HTMLElement>(
+    'button[aria-haspopup="menu"]',
+  );
+
+  await act(async () => more?.click());
+
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (each) => each.textContent === "Disconnect",
+  );
+
+  await act(async () => item?.click());
+  expect(disconnect).toHaveBeenCalledOnce();
+});
+
+test("a workspace without the bot offers it to an admin and lists no Manager to add", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {}, {});
+
+  await vi.waitFor(() => expect(sectionTitled(container, "In Slack")).toBeDefined());
+  const bot = sectionTitled(container, "Workspace");
+  expect(bot?.querySelector("button")?.textContent).toBe("Connect");
+  expect(sectionTitled(container, "Not in Slack")).toBeUndefined();
+});
+
+test("a member not offered the Slack integration still links their account to the workspace's Slack", async () => {
+  const connect = vi.fn(() => Promise.resolve(undefined));
+
+  const container = mountSlack(INTEGRATION_STATUS.UNAVAILABLE, {
+    [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
+  });
+
+  await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
+  await act(async () => named(container, "Connect account")?.click());
 
   expect(connect).toHaveBeenCalledOnce();
-  act(() => root.unmount());
 });
 
 test("an account's name beside its sign-in status stays out of session replay", async () => {

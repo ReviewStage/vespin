@@ -3,8 +3,7 @@ import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import {
   SETTINGS_VIEW,
   type SettingsLink,
-  settingsSubNamed,
-  settingsViewNamed,
+  settingsPlaceNamed,
 } from "@repo/settings/settings-views";
 
 export const LINK_ROUTE = {
@@ -28,16 +27,11 @@ export function linkRoute(
   switch (place.kind) {
     case LINK_DESTINATION.SETTINGS: {
       const home = workspaceOfSlug(window.workspaces, workspace);
-      const known = settingsViewNamed(place.page);
 
-      const sub = known === undefined ? undefined : settingsSubNamed(known, place.sub);
-
-      const page =
-        known === undefined
-          ? { page: SETTINGS_VIEW.ACCOUNT, listed: true as const }
-          : sub === undefined
-            ? { page: known }
-            : { page: known, sub };
+      const page = settingsPlaceNamed(place.page, place.sub) ?? {
+        page: SETTINGS_VIEW.ACCOUNT,
+        listed: true as const,
+      };
 
       return {
         kind: LINK_ROUTE.SETTINGS,

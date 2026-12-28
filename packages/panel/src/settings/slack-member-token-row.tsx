@@ -8,21 +8,16 @@ import {
   slackMemberThroughAgents,
 } from "@repo/features/slack-member-token-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
+import { RetryButton } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { replayMaskedError } from "./marks.js";
-import { SLACK_MARK, useSignedInAccountId } from "./slack-config-token.js";
-
-const WORDS = {
-  RETRY: "Retry",
-  OPENING: "Opening Slack",
-  DISCONNECTING: "Disconnecting",
-} as const;
+import { MenuRow } from "./menu-row.js";
+import { useSignedInAccountId } from "./slack-config-token.js";
 
 function slackMemberTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
@@ -60,18 +55,22 @@ export function useSlackMemberConnect(workspaceId: string) {
   };
 }
 
+export type SlackMemberConnect = ReturnType<typeof useSlackMemberConnect>;
+
+export function slackRepliesApart({ connected, throughAgents, failed }: SlackMemberConnect) {
+  return failed || (connected === true && !throughAgents);
+}
+
 export function SlackMemberTokenRow({
   workspaceId,
-  label,
-  place,
+  teamName,
+  member,
 }: {
   workspaceId: string;
-  label: string;
-  place: string;
+  teamName: string;
+  member: SlackMemberConnect;
 }): React.JSX.Element {
-  const { connected, throughAgents, line, failed, opening, connect, reread } =
-    useSlackMemberConnect(workspaceId);
-
+  const { connected, line, failed, reread } = member;
   const leaving = useAsyncAction(rejectionWords);
 
   const { mutateAsync: sendDisconnect } = useMutation({
@@ -88,57 +87,27 @@ export function SlackMemberTokenRow({
     });
 
   return (
-    <SettingsRow
-      leading={SLACK_MARK}
-      label={<ReplayPrivate>{label}</ReplayPrivate>}
-      description={
-        <>
-          <ReplayPrivate>{place}</ReplayPrivate>
-          {` · ${line ?? ""}`}
-        </>
+    <MenuRow
+      thing={teamName}
+      actions={
+        connected === true
+          ? [
+              {
+                label: SLACK_MEMBER_TOKEN_WORDS.DISCONNECT,
+                icon: <GLYPH.DISCONNECT />,
+                danger: true,
+                disabled: leaving.running,
+                onSelect: disconnect,
+              },
+            ]
+          : []
       }
-      error={replayMaskedError(
-        refusedShown(
-          opening.refusal ?? leaving.refusal,
-          FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN,
-        ),
-      )}
-    >
-      {() => {
-        if (connected === undefined) {
-          return failed ? (
-            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => void reread()}>
-              {WORDS.RETRY}
-            </Button>
-          ) : null;
-        }
-
-        if (!connected) {
-          return (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={opening.running}
-              busyLabel={WORDS.OPENING}
-              onClick={connect}
-            >
-              {SLACK_MEMBER_TOKEN_WORDS.CONNECT}
-            </Button>
-          );
-        }
-
-        if (throughAgents) return null;
-
-        return (
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            busy={leaving.running}
-            busyLabel={WORDS.DISCONNECTING}
-            onClick={disconnect}
-          >
-            {SLACK_MEMBER_TOKEN_WORDS.DISCONNECT}
-          </Button>
-        );
+      row={{
+        label: <ReplayPrivate>{teamName}</ReplayPrivate>,
+        description: line,
+        error: refusedShown(leaving.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN),
+        control: failed ? <RetryButton onRetry={() => void reread()} /> : undefined,
       }}
-    </SettingsRow>
+    />
   );
 }

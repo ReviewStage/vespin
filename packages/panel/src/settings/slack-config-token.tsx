@@ -28,6 +28,7 @@ import {
   Stack,
   useConfirmDialog,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -39,6 +40,7 @@ import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
+import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export const SLACK_MARK = (
@@ -222,21 +224,20 @@ function WorkspaceTokenRow({
   return (
     <>
       {saved ? (
-        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} adornment={NEEDED_MARK}>
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.DANGER_OUTLINE}
-              busy={removal.busy}
-              busyLabel={WORDS.REMOVING}
-              onClick={removal.ask}
-            >
-              {WORDS.REMOVE}
-            </Button>
-          )}
-        </SettingsRow>
+        <MenuRow
+          thing={WORDS.LABEL}
+          actions={[
+            {
+              label: WORDS.REMOVE,
+              icon: <GLYPH.DELETE />,
+              danger: true,
+              onSelect: removal.ask,
+            },
+          ]}
+          row={{ label: WORDS.LABEL, adornment: NEEDED_MARK }}
+        />
       ) : (
         <SettingsRow
-          leading={SLACK_MARK}
           label={WORDS.LABEL}
           adornment={NEEDED_MARK}
           description={form.description}
