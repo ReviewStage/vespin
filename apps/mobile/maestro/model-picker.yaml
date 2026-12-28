@@ -17,6 +17,7 @@ tags: [agents, managers, account]
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
+- waitForAnimationToEnd
 - tapOn: "New agent"
 - assertVisible: "Ask to make changes"
 - waitForAnimationToEnd
@@ -33,25 +34,55 @@ tags: [agents, managers, account]
 - assertVisible: "Updated \\d+m ago"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-claude
-- scrollUntilVisible:
-    element: "At its limit, back at .*"
-    direction: DOWN
+- repeat:
+    times: 20
+    while:
+      notVisible: "At its limit, back at .*"
+    commands:
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 48%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: "At its limit, back at .*"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex-limit
-- scrollUntilVisible:
-    element: "Connect Grok Build"
-    direction: DOWN
+- repeat:
+    times: 20
+    while:
+      notVisible: "Connect Grok Build"
+    commands:
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 48%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: "Connect Grok Build"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-unconnected
-- scrollUntilVisible:
-    element: ".*GPT-6.1 Sol"
-    direction: UP
+- repeat:
+    times: 20
+    while:
+      notVisible: ".*GPT-6.1 Sol"
+    commands:
+      - swipe:
+          start: "85%, 48%"
+          end: "85%, 64%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: ".*GPT-6.1 Sol"
 - tapOn: ".*GPT-6.1 Sol"
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Effort"
-      DIRECTION: UP
+- repeat:
+    times: 20
+    while:
+      notVisible: "Effort"
+    commands:
+      - swipe:
+          start: "85%, 48%"
+          end: "85%, 64%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: "Effort"
 - assertVisible: "Context"
 - assertVisible: "Your Codex plan \\(ChatGPT Pro\\)"
 - assertVisible: "At its limit, back at .* · Updated 2h ago"
@@ -59,9 +90,17 @@ tags: [agents, managers, account]
     id: "model-manage-usage"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
-- scrollUntilVisible:
-    element: "Connect Grok Build"
-    direction: DOWN
+- repeat:
+    times: 20
+    while:
+      notVisible: "Connect Grok Build"
+    commands:
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 48%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: "Connect Grok Build"
 - tapOn: "Connect Grok Build"
 - extendedWaitUntil:
     visible: "Add API key"

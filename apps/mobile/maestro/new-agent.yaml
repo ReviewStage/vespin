@@ -17,6 +17,7 @@ tags: [agents]
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
+- waitForAnimationToEnd
 - tapOn: "New agent"
 - assertVisible: "Teammate invitations › New agent"
 - assertNotVisible: "Start"
@@ -46,29 +47,61 @@ tags: [agents]
       - scrollUntilVisible:
           element: ".*GPT-6.1 Sol"
           direction: DOWN
-- tapOn: ".*GPT-6.1 Sol"
-- runFlow:
-    when:
-      notVisible: "Speed"
+- repeat:
+    times: 20
+    while:
+      notVisible: ".*GPT-6.1 Sol"
     commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Speed"
-            DIRECTION: UP
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 48%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: ".*GPT-6.1 Sol"
+- tapOn: ".*GPT-6.1 Sol"
+- waitForAnimationToEnd
+- repeat:
+    times: 20
+    while:
+      notVisible:
+        text: "Speed"
+        below: "Search models"
+    commands:
+      - swipe:
+          start: "85%, 56%"
+          end: "85%, 66%"
+          duration: 1200
+      - waitForAnimationToEnd
 - assertVisible: "Speed"
 - assertVisible: "Context"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-speed
-- scrollUntilVisible:
-    element: ".*Sonnet 5.5"
-    direction: DOWN
+- repeat:
+    times: 20
+    while:
+      notVisible: ".*Sonnet 5.5"
+    commands:
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 48%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: ".*Sonnet 5.5"
 - tapOn: ".*Sonnet 5.5"
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Effort"
-      DIRECTION: UP
+- waitForAnimationToEnd
+- repeat:
+    times: 20
+    while:
+      notVisible:
+        text: "Effort"
+        below: "Search models"
+    commands:
+      - swipe:
+          start: "85%, 56%"
+          end: "85%, 66%"
+          duration: 1200
+      - waitForAnimationToEnd
+- assertVisible: "Effort"
 - assertNotVisible: "Speed"
 - assertNotVisible: "Fast"
 - waitForAnimationToEnd
