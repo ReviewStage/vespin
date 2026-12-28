@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import type { ChatCreatingCallAnswerView } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type ChatCreatingCallAnswerView } from "@repo/features/agent-view";
 import { RAW_TEXT_WORDS } from "@repo/features/raw-text";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement, type ReactNode } from "react";
@@ -19,10 +19,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function Opened(): ReactNode {
+function Opened({ editedAt }: { editedAt: number | null }): ReactNode {
   const raw = useRawText({
     text: "Ship it?",
     ask: { ask: { type: "decide", options: [{ label: "Ship" }], status: "open" } },
+    versions:
+      editedAt === null ? undefined : { agentId: "agent-1", message: { id: "a3c9e1f4", editedAt } },
     createdBy: { agentId: "agent-1", messageId: "a3c9e1f4" },
   });
 
@@ -40,13 +42,21 @@ function blockTitles(): readonly (string | null)[] {
   );
 }
 
-async function openedOver(answer: Promise<ChatCreatingCallAnswerView>): Promise<void> {
+async function openedOver(
+  answer: Promise<ChatCreatingCallAnswerView>,
+  editedAt: number | null = null,
+): Promise<void> {
   const settings = stateWith({}, {}).settings ?? assert.fail("the idle document has settings");
   handState({}, { settings: { ...settings, stored: { ...settings.stored, developerMode: true } } });
-  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_CHAT_SENT]: () => answer });
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_CHAT_SENT]: () => answer,
+    [ACT_KIND.AGENTS_CHAT_VERSIONS]: () =>
+      Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+  });
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root?.render(withQueryClient(createElement(Opened))));
+  await act(async () => root?.render(withQueryClient(createElement(Opened, { editedAt }))));
   await settle();
   await act(async () => container.querySelector("button")?.click());
   await settle();
@@ -67,4 +77,13 @@ test("an agent's message with no tool call found shows its text and ask, and say
   await openedOver(Promise.resolve({ uncalled: true }));
   expect(blockTitles()).toEqual([RAW_TEXT_WORDS.TEXT, RAW_TEXT_WORDS.ASK]);
   assert.ok(document.body.textContent?.includes(RAW_TEXT_WORDS.UNCALLED));
+});
+
+test("an edited message whose earlier versions can't be read still shows its current text beside the call, and says so", async () => {
+  await openedOver(
+    Promise.resolve({ call: { tool: "chat_send", input: { text: "Ship?" } } }),
+    3_000,
+  );
+  expect(blockTitles()).toEqual([RAW_TEXT_WORDS.TEXT, "Tool call · chat_send"]);
+  assert.ok(document.body.textContent?.includes(RAW_TEXT_WORDS.VERSIONS_UNREAD));
 });

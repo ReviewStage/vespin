@@ -173,12 +173,15 @@ function AgentMessage({
   const call = read.data !== undefined && "call" in read.data ? read.data.call : undefined;
 
   const edited =
-    earlier.data !== undefined && "versions" in earlier.data && earlier.data.versions.length > 0;
+    (versions !== undefined && versions.message.editedAt !== null) ||
+    (earlier.data !== undefined && "versions" in earlier.data && earlier.data.versions.length > 0);
 
   return (
     <>
       <RawBlocks blocks={calledBlocks(source, call, edited)} />
-      {call !== undefined ? null : (
+      {call !== undefined ? (
+        readFailed(earlier) && muted(RAW_TEXT_WORDS.VERSIONS_UNREAD)
+      ) : (
         <>
           {muted(readFailed(read) ? RAW_TEXT_WORDS.UNREAD_CALL : RAW_TEXT_WORDS.UNCALLED)}
           {versions === undefined ? null : <EarlierVersions edited={versions} />}
