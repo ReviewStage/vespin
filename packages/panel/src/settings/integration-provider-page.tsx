@@ -38,7 +38,7 @@ const ADD_ACCOUNT = {
   RUNNING: "Opening the sign-in",
 } as const;
 
-const NO_ACCOUNT = "No account connected";
+export const NO_ACCOUNT = "No account connected";
 
 const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
   INTEGRATION_PROVIDER.GITHUB,
@@ -47,7 +47,7 @@ const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
   INTEGRATION_PROVIDER.SLACK,
 ]);
 
-function connectWords(provider: IntegrationProvider): string {
+export function connectWords(provider: IntegrationProvider): string {
   return WORKSPACE_APPS.has(provider) ? "Connect account" : "Connect";
 }
 
@@ -66,8 +66,12 @@ function heldBy(statuses: IntegrationStatuses, server: string): boolean {
 
 export function IntegrationProviderPage({
   provider,
+  apart,
+  unoffered,
 }: {
   provider: IntegrationProvider;
+  apart?: React.JSX.Element | undefined;
+  unoffered?: React.JSX.Element | undefined;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const name = INTEGRATION_NAME[provider];
@@ -109,7 +113,7 @@ export function IntegrationProviderPage({
   }
 
   if (status === INTEGRATION_STATUS.UNAVAILABLE) {
-    return <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)} />;
+    return unoffered ?? <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)} />;
   }
 
   const rows = serverRows({
@@ -162,7 +166,7 @@ export function IntegrationProviderPage({
         <Stack gap={GAP.CONTROL}>
           <SettingsSection
             {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" })}
-            empty={shown.length === 0 ? NO_ACCOUNT : undefined}
+            empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT : undefined}
           >
             {shown.map((row) => (
               <IntegrationRow
@@ -173,6 +177,7 @@ export function IntegrationProviderPage({
                 onRetryTools={() => retry(row.connection)}
               />
             ))}
+            {apart}
           </SettingsSection>
           <ErrorLine
             level={ANNOUNCE.ALERT}
