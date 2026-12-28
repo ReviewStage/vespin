@@ -324,8 +324,8 @@ function liveFollows(
     });
 
     const hosts = yield* heldHosts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(HOSTS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(HOSTS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -334,8 +334,8 @@ function liveFollows(
     });
 
     const machines = yield* heldMachines({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -344,8 +344,8 @@ function liveFollows(
     });
 
     const machineAsks = yield* heldMachineAsks({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINE_ASKS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINE_ASKS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -353,8 +353,8 @@ function liveFollows(
     });
 
     const viewChoices = yield* heldViewChoices({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(VIEW_CHOICES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(VIEW_CHOICES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -363,8 +363,8 @@ function liveFollows(
     });
 
     const later = yield* heldLater({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(LATER_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(LATER_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
