@@ -189,7 +189,7 @@ export function rowDoors(doors: AgentDoors): RowDoors {
 }
 
 export function agentRowMenuGroups(
-  doors: RowDoors,
+  doors: RowDoors & Pick<AgentDoors, "onCopy">,
   row: {
     readonly subject: ShortcutSubject;
     readonly pin: readonly MenuEntry[];
@@ -197,14 +197,17 @@ export function agentRowMenuGroups(
   },
 ): MenuEntry[][] {
   const { subject, pin, section } = row;
-  const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
+  const { links, onCopy, onRename, changeFace, onSettings, onOpenInSlack } = doors;
   const { archive, deletion } = doors;
 
   const sections =
     section === undefined ? [] : "items" in section ? [{ ...section, label: MOVE_TO }] : [section];
 
   return rowMenuGroups({
-    links: links ?? [],
+    links: [
+      ...(links ?? []),
+      ...(onCopy === undefined ? [] : [copyTranscriptEntry(onCopy, subject)]),
+    ],
     naming: [
       ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
       ...(changeFace === undefined ? [] : [changeFace]),

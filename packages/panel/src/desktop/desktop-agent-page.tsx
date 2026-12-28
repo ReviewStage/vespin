@@ -140,7 +140,7 @@ import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js"
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
-import { agentMenuGroups, copyTranscriptEntry, FACE_IN, useAgentActions } from "./agent-actions.js";
+import { copyTranscriptEntry, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
   AGENT_THING,
   AgentPageLoading,
@@ -149,6 +149,7 @@ import {
   PHONE_PLACE,
   SETTINGS,
 } from "./agent-page-frame.js";
+import { useAgentRowMenu } from "./agent-row-menu.js";
 import { InboxViews, ManagerInboxViews, useInboxView } from "./inbox-views.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
@@ -378,11 +379,7 @@ function OwnAgentHead({
     instructions.current = onSettings ?? (demo ? inviteFromDemo : undefined);
   }, [instructions, onSettings, demo]);
 
-  const barGroups = agentMenuGroups({
-    ...actions.doors,
-    onSettings: undefined,
-    subject: actions.subject,
-  });
+  const agentMenu = useAgentRowMenu(agent, actions, { name: label, shown });
 
   const { rename, face } = actions;
   const editing = rename.editing;
@@ -419,7 +416,13 @@ function OwnAgentHead({
       />
     );
 
-  const more = <PlaceMore thing={AGENT_THING} shown={shown} groups={() => barGroups} />;
+  const more = (
+    <PlaceMore
+      thing={AGENT_THING}
+      shown={shown}
+      groups={() => agentMenu.groups(actions.subject, { onCopy, onSettings: undefined })}
+    />
+  );
 
   const phoneEnd =
     managerDetails === undefined ? (
@@ -496,11 +499,12 @@ function OwnAgentHead({
         <ActionMenu
           label={moreLabel(AGENT_THING)}
           menu={titleMenu.drawn}
-          groups={barGroups}
+          groups={agentMenu.groups(actions.subject)}
           onClose={titleMenu.close}
         />
       )}
       {actions.dialog}
+      {agentMenu.dialog}
     </>
   );
 }

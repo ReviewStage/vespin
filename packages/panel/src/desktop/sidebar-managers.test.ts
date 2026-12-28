@@ -369,6 +369,55 @@ test("the Chief of Staff holds only its own agents, and the other Managers stand
   expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
 });
 
+async function rightClickMenu(target: Element | null | undefined): Promise<readonly string[]> {
+  if (target == null) throw new Error("Nothing to right-click.");
+  act(() => {
+    target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const words = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.querySelector(".ui-menu-item-label")?.textContent ?? item.textContent ?? "",
+  );
+
+  act(() => {
+    document
+      .querySelector('[role="menu"]')
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  await settleWindow();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+
+  return words;
+}
+
+test.each([
+  { agent: CHIEF, group: "Chief of Staff", offered: ["Settings…"], refused: ["Archive", "Pin"] },
+  { agent: RELEASE, group: "Managers", offered: ["Settings…", "Pin", "Move to"], refused: [] },
+])("a right-click on $agent.title in the top bar opens its sidebar row's menu", async (row) => {
+  const { agent, group, offered, refused } = row;
+  const rows = await drawSidebar(WITH_CHIEF, `/${ACME.slug}/agent/${agent.id}`, group);
+
+  const pressed = [...rows.querySelectorAll("li button")].find((each) =>
+    each.textContent?.includes(agent.title ?? ""),
+  );
+
+  const fromRow = await rightClickMenu(pressed);
+
+  const title = [...document.querySelectorAll(".ui-toolbar h1")].find(
+    (each) => each.textContent === agent.title,
+  );
+
+  const fromTitle = await rightClickMenu(title);
+
+  expect(fromTitle).toEqual(fromRow);
+  expect(fromTitle).toEqual(expect.arrayContaining(offered));
+
+  for (const label of refused) expect(fromTitle).not.toContain(label);
+});
+
 test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {
   await drawSidebar(
     {

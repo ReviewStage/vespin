@@ -517,6 +517,8 @@ test("off a phone, a Manager's title is no button, and its bar keeps the actions
     "Rename",
     "Change face",
     "Archive",
+    "Pin",
+    "Move to",
     "Permanently delete",
   ]);
 });
