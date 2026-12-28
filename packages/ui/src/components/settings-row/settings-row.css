@@ -271,12 +271,22 @@
 
   .ui-settings-row[data-pressed-whole="true"]
     :is(
-      .ui-settings-row-controls:not(:has(> .ui-settings-row-value:only-child)),
+      .ui-settings-row-controls,
       .ui-settings-row-description :is(a, button),
       .ui-error-line-copy
     ) {
     position: relative;
     z-index: 2;
+  }
+
+  .ui-settings-row[data-pressed-whole="true"] .ui-settings-row-controls {
+    pointer-events: none;
+  }
+
+  .ui-settings-row[data-pressed-whole="true"]
+    .ui-settings-row-controls
+    > :not(.ui-settings-row-value) {
+    pointer-events: auto;
   }
 
   @media (hover: hover) {
