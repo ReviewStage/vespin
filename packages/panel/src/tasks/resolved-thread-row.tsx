@@ -23,9 +23,11 @@ import { actorName } from "../actor-model.js";
 import { chatSlackAuthor, usePerson } from "../member-directory.js";
 import { chatMessageBodyText } from "./chat-message-summary.js";
 
-const ROW_CLASS = "ui-resolved-thread group/resolved -mx-ui-8 flex min-w-0 items-center gap-ui-4";
+const ROW_CLASS =
+  "ui-resolved-thread group/resolved -mx-ui-4 flex min-w-0 items-center gap-ui-4 rounded-ui-6 data-[open]:bg-message-open";
 
-const MARK_CLASS = "inline-flex w-channel-avatar flex-none justify-center";
+const MARK_CLASS =
+  "inline-flex w-channel-avatar flex-none justify-center [&_svg]:size-caption-glyph";
 
 const REOPEN_CLASS =
   "flex-none opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/resolved:opacity-100 focus-within:opacity-100 no-hover:opacity-100";
@@ -59,7 +61,7 @@ export function ResolvedThreadRow({
   const name = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? managerName : actorName(sender);
 
   return (
-    <div className={ROW_CLASS} data-message-id={message.id}>
+    <div className={ROW_CLASS} data-message-id={message.id} data-open={open ? "" : undefined}>
       <LineButton aria-expanded={open} onClick={onOpen}>
         <span className={MARK_CLASS}>
           <GLYPH.RESOLVED aria-label={CHAT_THREAD_RESOLVE_WORDS.RESOLVED} />
