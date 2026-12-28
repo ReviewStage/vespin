@@ -189,7 +189,7 @@ export function rowDoors(doors: AgentDoors): RowDoors {
 }
 
 export function agentRowMenuGroups(
-  doors: RowDoors & Pick<AgentDoors, "onCopy">,
+  doors: RowDoors & Pick<AgentDoors, "onCopy" | "onOpenTerminal">,
   row: {
     readonly subject: ShortcutSubject;
     readonly pin: readonly MenuEntry[];
@@ -216,10 +216,12 @@ export function agentRowMenuGroups(
         : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
     ],
     standing: archive === undefined ? [] : [archive],
-    relations:
-      onOpenInSlack === undefined
+    relations: [
+      ...agentSurfaceEntries({ onOpenTerminal: doors.onOpenTerminal }, subject),
+      ...(onOpenInSlack === undefined
         ? []
-        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)]),
+    ],
     keeping: [...pin, ...sections],
     work: [],
     removal: deletion === undefined ? [] : [{ ...deletion, subject }],

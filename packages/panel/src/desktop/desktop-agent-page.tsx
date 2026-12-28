@@ -353,7 +353,7 @@ function OwnAgentHead({
 
   const editor = useRef<InlineEditHandle | null>(null);
 
-  const { onCopy, deletion } = actions.doors;
+  const { onCopy, onOpenTerminal, deletion } = actions.doors;
   const copies = shown ? onCopy : undefined;
   useShortcutTarget(shown ? actions.subject : undefined, OWN_AGENT_KEYS);
   useAppCommand(
@@ -420,7 +420,9 @@ function OwnAgentHead({
     <PlaceMore
       thing={AGENT_THING}
       shown={shown}
-      groups={() => agentMenu.groups(actions.subject, { onCopy, onSettings: undefined })}
+      groups={() =>
+        agentMenu.groups(actions.subject, { onCopy, onOpenTerminal, onSettings: undefined })
+      }
     />
   );
 

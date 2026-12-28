@@ -20,7 +20,7 @@ type PlacedAgent = AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>;
 export interface AgentRowMenu {
   readonly groups: (
     subject: ShortcutSubject,
-    over?: Pick<AgentDoors, "onCopy" | "onSettings">,
+    over?: Pick<AgentDoors, "onCopy" | "onOpenTerminal" | "onSettings">,
   ) => MenuEntry[][];
   readonly onTogglePin: (() => void) | undefined;
   readonly dialog: React.JSX.Element;

@@ -8,6 +8,7 @@ import {
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_STATUS,
   type ListedAgent,
   MANAGER_ROLE,
@@ -369,6 +370,18 @@ test("the Chief of Staff holds only its own agents, and the other Managers stand
   expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
 });
 
+function menuWords(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.querySelector(".ui-menu-item-label")?.textContent ?? item.textContent ?? "",
+  );
+}
+
+function topBarTitle(agent: ListedAgent): Element | undefined {
+  return [...document.querySelectorAll(".ui-toolbar h1")].find(
+    (each) => each.textContent === agent.title,
+  );
+}
+
 async function rightClickMenu(target: Element | null | undefined): Promise<readonly string[]> {
   if (target == null) throw new Error("Nothing to right-click.");
   act(() => {
@@ -376,9 +389,7 @@ async function rightClickMenu(target: Element | null | undefined): Promise<reado
   });
   await settleWindow();
 
-  const words = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
-    (item) => item.querySelector(".ui-menu-item-label")?.textContent ?? item.textContent ?? "",
-  );
+  const words = menuWords();
 
   act(() => {
     document
@@ -405,17 +416,38 @@ test.each([
   );
 
   const fromRow = await rightClickMenu(pressed);
-
-  const title = [...document.querySelectorAll(".ui-toolbar h1")].find(
-    (each) => each.textContent === agent.title,
-  );
-
-  const fromTitle = await rightClickMenu(title);
+  const fromTitle = await rightClickMenu(topBarTitle(agent));
 
   expect(fromTitle).toEqual(fromRow);
   expect(fromTitle).toEqual(expect.arrayContaining(offered));
 
   for (const label of refused) expect(fromTitle).not.toContain(label);
+});
+
+test("the top bar's actions menu offers Show terminal for an agent on this Mac", async () => {
+  const mac = { deviceId: "mac-studio", name: "Studio" };
+  const [coder] = CODERS;
+
+  if (coder === undefined) throw new Error("No coding agent.");
+  const local: ListedAgent = { ...coder, machine: AGENT_MACHINE.DEVICE, mac };
+
+  await drawSidebar(
+    { ...WITH_CHIEF, taskAgents: [RELEASE, local] },
+    `/${ACME.slug}/agent/${local.id}`,
+    "Managers",
+    {
+      [LIVE_READ.THIS_MAC_HOST]: { [READER.id]: { rows: { deviceId: mac.deviceId }, kept: true } },
+    },
+  );
+
+  const more = topBarTitle(local)
+    ?.closest(".ui-toolbar")
+    ?.querySelector<HTMLElement>('[aria-label="Agent actions"]');
+
+  if (more == null) throw new Error("No actions button in the top bar.");
+  await click(more);
+
+  expect(menuWords()).toEqual(expect.arrayContaining(["Copy transcript", "Show terminal"]));
 });
 
 test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {
