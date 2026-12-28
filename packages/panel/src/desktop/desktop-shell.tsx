@@ -28,6 +28,7 @@ import {
   SettingsPageSkeleton,
   type SettingsSectionSkeletonLayout,
   SidebarIcon,
+  SpinnerRegion,
   TOOLBAR_LOOK,
   Toolbar,
   Tooltip,
@@ -66,8 +67,7 @@ import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { useInboxView } from "../inbox-route.js";
 import { KeptPoolProvider } from "../kept-pool.js";
-import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
-import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { useSetupGate } from "../onboarding/setup-gate.js";
 import { leaveWindowSpan, notePlacePage, PANEL_SPAN, PRESS_PAGE } from "../panel-spans.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import {
@@ -117,7 +117,14 @@ import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
-import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
+import {
+  AGENT_ROUTE_PAGE,
+  agentPageLoaded,
+  NEW_WORKSPACE_STEPS,
+  newWorkspaceStepsLoaded,
+  SETUP_STEPS,
+  setupStepsLoaded,
+} from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneBack, PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
@@ -1073,14 +1080,20 @@ export function DesktopShell({
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
           {setup === SETUP_GATE.OWED ? (
-            <SetupSteps
-              tasks={tasks}
-              accountId={signedInId}
-              onFinish={() => {
-                setFinishedHere(signedInId);
-                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
-              }}
-            />
+            <LazyBoundary
+              fallback={<SpinnerRegion delay label={loadingWords("setup")} />}
+              loaded={setupStepsLoaded}
+              landedFailure={LANDED_FAILURE.PASSED_UP}
+            >
+              <SETUP_STEPS
+                tasks={tasks}
+                accountId={signedInId}
+                onFinish={() => {
+                  setFinishedHere(signedInId);
+                  tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
+                }}
+              />
+            </LazyBoundary>
           ) : null}
         </div>
       </ScrollArea>
@@ -1121,7 +1134,13 @@ export function DesktopShell({
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
-          <NewWorkspaceSteps tasks={tasks} onClose={newWorkspace.onClose} />
+          <LazyBoundary
+            fallback={<SpinnerRegion delay label={loadingWords("setup")} />}
+            loaded={newWorkspaceStepsLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <NEW_WORKSPACE_STEPS tasks={tasks} onClose={newWorkspace.onClose} />
+          </LazyBoundary>
         </div>
       </ScrollArea>
     );

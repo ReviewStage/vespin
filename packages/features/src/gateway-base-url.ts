@@ -1,4 +1,5 @@
 import { Option } from "effect";
+import { GATEWAY_BASE_URL_MAX_CHARS } from "./provider-key-wire.js";
 
 export const GATEWAY_REACH = {
   CLOUD: "cloud",
@@ -93,4 +94,40 @@ export function gatewayThroughHost(baseUrl: string): boolean {
     url?.protocol === "http:" &&
     (THROUGH_HOST_NAME.test(hostname) || inV4Blocks(hostname, THROUGH_HOST_V4))
   );
+}
+
+export const GATEWAY_BASE_URL_STATE = {
+  UNCHANGED: "unchanged",
+  CLEARED: "cleared",
+  SET: "set",
+  INVALID: "invalid",
+} as const;
+
+export type GatewayBaseUrlWritten =
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.UNCHANGED }
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.CLEARED }
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.SET; readonly baseUrl: string }
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.INVALID };
+
+export function gatewayBaseUrlWritten(written: string, touched: boolean): GatewayBaseUrlWritten {
+  if (!touched) return { state: GATEWAY_BASE_URL_STATE.UNCHANGED };
+
+  if (written.trim() === "") return { state: GATEWAY_BASE_URL_STATE.CLEARED };
+  const baseUrl = gatewayBaseUrlOf(written);
+
+  return Option.isSome(baseUrl) && baseUrl.value.length <= GATEWAY_BASE_URL_MAX_CHARS
+    ? { state: GATEWAY_BASE_URL_STATE.SET, baseUrl: baseUrl.value }
+    : { state: GATEWAY_BASE_URL_STATE.INVALID };
+}
+
+export function sentBaseUrl(written: GatewayBaseUrlWritten): string | null | undefined {
+  switch (written.state) {
+    case GATEWAY_BASE_URL_STATE.UNCHANGED:
+    case GATEWAY_BASE_URL_STATE.INVALID:
+      return undefined;
+    case GATEWAY_BASE_URL_STATE.CLEARED:
+      return null;
+    case GATEWAY_BASE_URL_STATE.SET:
+      return written.baseUrl;
+  }
 }

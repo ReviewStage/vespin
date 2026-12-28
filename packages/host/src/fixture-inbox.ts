@@ -431,13 +431,14 @@ export {
 
 export {
   fixtureCapSet,
+  fixtureConnectionsCopied,
   fixtureProviderAccounts,
   fixtureResetPlan,
   fixtureResetSpent,
   fixtureUsageHeard,
 } from "./fixture-usage-limit-agent.js";
 
-export { renamedOver, reorderedOver } from "./settings-writes.js";
+export { renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;
@@ -1385,6 +1386,51 @@ const AGENT_INBOXES = {
 
 const DIGEST_SENDER = { ROOT: "5f1c8a3d", ASK: "5f1c8a44" } as const;
 
+const DIGEST_REVIEWS = { ROOT: "6a2d9b10", REPLACED: "6a2d9b11", ASK: "6a2d9b12" } as const;
+
+const DIGEST_REVIEWS_WORDS = {
+  REPLACED: "The digest's layout is ready. Merge it?",
+  ASK: "The digest's schedule is ready too, so here are both. Which go out?",
+} as const;
+
+const DIGEST_REVIEWS_AGO = { ROOT: 12 * HOUR, REPLACED: 11.5 * HOUR, ASK: 11 * HOUR } as const;
+
+const SETTLED_AFTER_REPLACING = 400;
+
+const DIGEST_REVIEWS_REPLACING = item(
+  77,
+  AGENT.MANAGER,
+  DIGEST_REVIEWS.ASK,
+  "Merge the digest's layout and schedule?",
+  [
+    agentSaid(770, DIGEST_REVIEWS_AGO.ASK, DIGEST_REVIEWS_WORDS.ASK, {
+      type: INBOX_ASK.ANSWER,
+      fields: [
+        {
+          type: INBOX_FIELD.SELECT,
+          label: "Digest layout",
+          required: true,
+          options: [
+            "Merge it and start on the schedule",
+            "Merge the layout only, and hold the schedule",
+            "Request changes",
+          ],
+          recommended: "Merge it and start on the schedule",
+        },
+        {
+          type: INBOX_FIELD.SELECT,
+          label: "Digest schedule",
+          required: true,
+          options: ["Merge it", "Request changes"],
+          recommended: "Merge it",
+        },
+      ],
+      ...OPEN,
+    }),
+  ],
+  { chatThread: DIGEST_REVIEWS.ROOT },
+);
+
 const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
   item(
     70,
@@ -1478,6 +1524,31 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     ],
     { chatThread: DIGEST_SENDER.ROOT },
   ),
+  item(
+    76,
+    AGENT.MANAGER,
+    DIGEST_REVIEWS.REPLACED,
+    "Merge the digest's layout?",
+    [
+      agentSaid(760, DIGEST_REVIEWS_AGO.REPLACED, DIGEST_REVIEWS_WORDS.REPLACED, {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge it" }, { label: "Request changes" }],
+        status: INBOX_ASK_STATUS.REPLACED,
+      }),
+    ],
+    {
+      status: INBOX_STATUS.CLOSED,
+      closedReason: "Asked again later in this thread.",
+      settledAt: LANDED - DIGEST_REVIEWS_AGO.ASK + SETTLED_AFTER_REPLACING,
+      chatThread: DIGEST_REVIEWS.ROOT,
+      replacedBy: {
+        id: DIGEST_REVIEWS_REPLACING.id,
+        key: DIGEST_REVIEWS_REPLACING.key,
+        title: DIGEST_REVIEWS_REPLACING.title,
+      },
+    },
+  ),
+  DIGEST_REVIEWS_REPLACING,
   item(74, AGENT.MANAGER, "digest-send-day", "Which day does the digest go out?", [
     agentSaid(
       740,
@@ -4157,6 +4228,54 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
   ],
 };
 
+interface DigestSaid {
+  readonly id: string;
+  readonly by?: typeof DEAN;
+  readonly ago: number;
+  readonly text: string;
+  readonly settlesAsk?: boolean;
+}
+
+function digestMessage(
+  { id, by, ago, text, settlesAsk }: DigestSaid,
+  root: string,
+  seq: number,
+): ManagerThreadMessage {
+  return {
+    agentId: AGENT.MANAGER,
+    id,
+    clientKey: `fixture-manager-chat-${id}`,
+    seq,
+    authorKind: by === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: by?.userId ?? null,
+    authorName: by?.name ?? "Release manager",
+    text,
+    attachments: [],
+    threadRoot: id === root ? null : root,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    ...(settlesAsk === undefined ? undefined : { settlesAsk }),
+    createdAt: LANDED - ago,
+    editedAt: null,
+  };
+}
+
+const DIGEST_REVIEWS_MESSAGES: readonly ManagerThreadMessage[] = [
+  {
+    id: DIGEST_REVIEWS.ROOT,
+    by: DEAN,
+    ago: DIGEST_REVIEWS_AGO.ROOT,
+    text: "Send me the digest's pull requests as they come ready.",
+  },
+  {
+    id: DIGEST_REVIEWS.REPLACED,
+    ago: DIGEST_REVIEWS_AGO.REPLACED,
+    text: DIGEST_REVIEWS_WORDS.REPLACED,
+  },
+  { id: DIGEST_REVIEWS.ASK, ago: DIGEST_REVIEWS_AGO.ASK, text: DIGEST_REVIEWS_WORDS.ASK },
+].map((said, index) => digestMessage(said, DIGEST_REVIEWS.ROOT, 190 + index));
+
 const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
   { by: DEAN, ago: 10 * HOUR, text: "Before the digest goes out, sort out who it comes from." },
   { ago: 9.5 * HOUR, text: "Looking at what the provider allows for a new sender." },
@@ -4174,36 +4293,21 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
     ago: 4 * HOUR,
     text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
   },
-].map(({ by, ago, text, settlesAsk }, index, { length }) => {
+].map((said, index, { length }) => {
   const id =
     index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
 
-  return {
-    agentId: AGENT.MANAGER,
-    id,
-    clientKey: `fixture-manager-chat-${id}`,
-    seq: 200 + index,
-    authorKind: by === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: by?.userId ?? null,
-    authorName: by?.name ?? "Release manager",
-    text,
-    attachments: [],
-    threadRoot: index === 0 ? null : DIGEST_SENDER.ROOT,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    ...(settlesAsk === undefined ? undefined : { settlesAsk }),
-    createdAt: LANDED - ago,
-    editedAt: null,
-  };
+  return digestMessage({ ...said, id }, DIGEST_SENDER.ROOT, 200 + index);
 });
 
-function digestSenderRead(): StagedThreads {
-  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
-
-  return root === undefined
-    ? {}
-    : { [root.id]: { rows: { root, messages: replies.toReversed() } } };
+function digestThreadsRead(): StagedThreads {
+  return Object.fromEntries(
+    [DIGEST_SENDER_MESSAGES, DIGEST_REVIEWS_MESSAGES].flatMap(([root, ...replies]) =>
+      root === undefined
+        ? []
+        : [[root.id, { rows: { root, messages: replies.toReversed() } }] as const],
+    ),
+  );
 }
 
 function digestSenderThread(): ManagerThreadView {
@@ -4690,7 +4794,7 @@ export function managerChatThreadsAppState(
   const more =
     state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
       ? state.run.profile === RUN_PROFILE.INBOX_ASKS
-        ? digestSenderRead()
+        ? digestThreadsRead()
         : undefined
       : landed.has(TOP_LANDING.LONG_THREAD_WHOLE)
         ? { ...kept, [landing.root]: landing.whole }

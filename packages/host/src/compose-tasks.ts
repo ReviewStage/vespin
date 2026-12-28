@@ -25,6 +25,7 @@ import {
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
+import type { CodeLines } from "@repo/features/code-lines";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
@@ -99,7 +100,6 @@ import {
 } from "@repo/features/task-wire";
 import { taskAsListed } from "@repo/features/tasks-model";
 import {
-  type CodeLines,
   FOLLOWER_CALL_FAILURE,
   type FollowerCallFailure,
   HOST_LIVE,

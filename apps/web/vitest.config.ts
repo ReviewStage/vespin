@@ -35,10 +35,28 @@ export default defineConfig({
         test: {
           name: "web-browser",
           include: ["tests/**/*.browser.test.ts"],
+          exclude: ["tests/**/*.touch.browser.test.ts"],
           browser: {
             enabled: true,
             headless: true,
             provider: playwright({ launchOptions: { executablePath: process.env.CHROME_BIN } }),
+            instances: [{ browser: "chromium" }],
+          },
+        },
+      },
+      {
+        extends: true,
+        optimizeDeps: { include: ["@tanstack/react-router"] },
+        test: {
+          name: "web-touch-browser",
+          include: ["tests/**/*.touch.browser.test.ts"],
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright({
+              launchOptions: { executablePath: process.env.CHROME_BIN },
+              contextOptions: { hasTouch: true },
+            }),
             instances: [{ browser: "chromium" }],
           },
         },

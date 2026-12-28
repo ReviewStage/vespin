@@ -39,15 +39,16 @@ import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import { randomUUID } from "expo-crypto";
+import { useNavigation } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useManagersRead } from "../tasks/task-windows.js";
 import { runsOnOf } from "../tasks/use-start.js";
-import { useOnScreen } from "../use-on-screen.js";
+import { appActive, hearAppState } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
@@ -155,7 +156,8 @@ export function useManagerChatLooks(
     [acts],
   );
 
-  const onScreen = useOnScreen();
+  const active = useSyncExternalStore(hearAppState, appActive);
+  const navigation = useNavigation();
   const latest = useRef(agent);
   const left = useRef<{ agentId: string; at: number } | undefined>(undefined);
   const visit = useRef(0);
@@ -164,25 +166,27 @@ export function useManagerChatLooks(
     latest.current = agent;
   });
 
-  useEffect(() => {
-    if (agentId === undefined || !onScreen) return undefined;
-    visit.current += 1;
-    const was = left.current;
-
-    if (was?.agentId === agentId) setStay(returnedChatStay(agentId, latest.current, was.at));
-    looks.open(agentId);
-    looks.moved(agentId, latest.current?.saidAt);
-
-    return () => {
+  useFocusEffect(
+    useCallback(() => {
+      if (agentId === undefined || !active) return undefined;
       visit.current += 1;
-      left.current = { agentId, at: Date.now() };
-      looks.left();
-    };
-  }, [looks, agentId, onScreen]);
+      const was = left.current;
+
+      if (was?.agentId === agentId) setStay(returnedChatStay(agentId, latest.current, was.at));
+      looks.open(agentId);
+      looks.moved(agentId, latest.current?.saidAt);
+
+      return () => {
+        visit.current += 1;
+        left.current = { agentId, at: Date.now() };
+        looks.left();
+      };
+    }, [looks, agentId, active]),
+  );
 
   useEffect(() => {
-    if (agentId !== undefined) looks.moved(agentId, saidAt);
-  }, [looks, agentId, saidAt]);
+    if (agentId !== undefined && navigation.isFocused()) looks.moved(agentId, saidAt);
+  }, [looks, agentId, saidAt, navigation]);
 
   const markUnread = useCallback(
     (messageId: string, sentAt: number) => {
@@ -306,7 +310,8 @@ export function useManagerThreadLooks(
 ): ((messageId: string, sentAt: number, refused: () => void) => void) | undefined {
   const acts = useHostActs();
   const write = useWrite();
-  const onScreen = useOnScreen();
+  const active = useSyncExternalStore(hearAppState, appActive);
+  const navigation = useNavigation();
 
   const looks = useMemo(
     () =>
@@ -324,17 +329,19 @@ export function useManagerThreadLooks(
     latest.current = newestAt;
   });
 
-  useEffect(() => {
-    if (looks === undefined || !onScreen) return undefined;
-    looks.open(root);
-    looks.moved(root, latest.current);
+  useFocusEffect(
+    useCallback(() => {
+      if (looks === undefined || !active) return undefined;
+      looks.open(root);
+      looks.moved(root, latest.current);
 
-    return () => looks.left();
-  }, [looks, root, onScreen]);
+      return () => looks.left();
+    }, [looks, root, active]),
+  );
 
   useEffect(() => {
-    looks?.moved(root, newestAt);
-  }, [looks, root, newestAt]);
+    if (navigation.isFocused()) looks?.moved(root, newestAt);
+  }, [looks, root, newestAt, navigation]);
 
   const markUnread = useCallback(
     (messageId: string, sentAt: number, refused: () => void) => {

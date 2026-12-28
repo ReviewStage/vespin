@@ -13,8 +13,6 @@ export {
   terminalsActAnswerSchema,
 } from "./terminal-view.js";
 
-export const TERMINAL_PORT_CHANNEL = "terminal:port";
-
 /** @public */
 export const TERMINAL_PORT_MESSAGE = {
   OUTPUT: "output",

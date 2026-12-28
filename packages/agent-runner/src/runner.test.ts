@@ -60,6 +60,7 @@ import {
   STOPPED_TURN,
   STREAMED_TURN,
   type Step,
+  type StopReport,
 } from "./testing/recorded-stream.js";
 import { RUNNER_SPAN } from "./trace.js";
 
@@ -698,6 +699,51 @@ it.effect(
         service.applied.map(({ sequence }) => sequence),
         service.applied.map((_, index) => FIRST_SEQUENCE + index),
       );
+    }),
+);
+
+const SERVER_RUNNING: StopReport = {
+  background_tasks: [
+    { id: "b1", type: "shell", status: "running", description: "Dev server", command: "serve" },
+  ],
+  session_crons: [],
+};
+
+const PARKED_ANSWER = SHORT_TURN.map(
+  (step): Step => ("stopHook" in step ? { stopHook: SERVER_RUNNING } : step),
+);
+
+it.effect(
+  "ends a turn as done once the background work it waits on has been quiet for an hour, counted anew from each answer",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { cli, write, run } = yield* launch(
+        [...PARKED_ANSWER, { awaitPrompt: true }, ...PARKED_ANSWER],
+        service,
+      );
+
+      const waits = () =>
+        kinds(service.applied).filter((kind) => kind === RUNNER_EVENT.WAITING).length;
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(FIRST_MESSAGE);
+
+      while (waits() < 1) yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("40 minutes");
+      yield* write(FIRST_MESSAGE);
+
+      while (waits() < 2) yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(run.pollUnsafe(), undefined, "the turn still waits on its background work");
+
+      for (let second = 0; second < 90; second += 1) yield* TestClock.adjust("1 second");
+      const exit = run.pollUnsafe();
+      assert.ok(exit !== undefined && Exit.isSuccess(exit), "the quiet hour ends the turn");
+      assert.equal(exit.value, RUNNER_END.TURN_ENDED);
+      assert.equal(kinds(service.applied).at(-1), RUNNER_EVENT.END);
+      assert.equal(cli.closed, true);
     }),
 );
 

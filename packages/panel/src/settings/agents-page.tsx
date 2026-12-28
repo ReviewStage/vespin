@@ -48,18 +48,14 @@ import {
   WORKING_STYLE,
   type WorkingStyle,
 } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   AutonomousStyleIcon,
   BalancedStyleIcon,
-  CHOICE_BAR_LOOK,
   CheckWithMeIcon,
-  ChoiceBar,
-  SavedTick,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsLine,
-  SettingsRow,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
@@ -91,6 +87,7 @@ import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection, WorkspaceApiKeysSection } from "./agent-auth-section.js";
+import { ChoiceRow } from "./choice-row.js";
 import { ReadFailed } from "./marks.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
@@ -214,27 +211,20 @@ function DefaultRows({
         }}
       />
       {base?.ultrafast !== undefined ? (
-        <SettingsRow
+        <ChoiceRow
           label={SPEED_LABEL}
-          adornment={<SavedTick saves={speedWrite.savedAt} />}
+          saves={speedWrite.savedAt}
           error={refusalShown(speedWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
-        >
-          {() => (
-            <ChoiceBar
-              label={SPEED_LABEL}
-              items={speedsOf(base).map((speed) => ({ value: speed, label: SPEED_WORD[speed] }))}
-              value={read.speed}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              {...searchAnchorProps(SETTINGS_SEARCH_ROW.AGENT_FAST)}
-              onChange={(speed) => {
-                const missing = modelConnectFailure(base.model);
+          items={speedsOf(base).map((speed) => ({ value: speed, label: SPEED_WORD[speed] }))}
+          value={read.speed}
+          anchor={SETTINGS_SEARCH_ROW.AGENT_FAST}
+          onChange={(speed) => {
+            const missing = modelConnectFailure(base.model);
 
-                if (missing !== undefined) return remedy(missing)?.();
-                speedWrite.run(choiceAt(choiceModelId(base, speed)));
-              }}
-            />
-          )}
-        </SettingsRow>
+            if (missing !== undefined) return remedy(missing)?.();
+            speedWrite.run(choiceAt(choiceModelId(base, speed)));
+          }}
+        />
       ) : base?.fast === undefined && fastNote === undefined ? null : (
         <SwitchRow
           label={FAST_WORD}
@@ -275,42 +265,28 @@ function DefaultRows({
           }}
         />
       )}
-      <SettingsRow
+      <ChoiceRow
         label="Effort"
-        adornment={<SavedTick saves={effortWrite.savedAt} />}
+        saves={effortWrite.savedAt}
         error={refusalShown(effortWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
-      >
-        {() => (
-          <ChoiceBar
-            label="Effort"
-            items={efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))}
-            value={choice.effort}
-            look={CHOICE_BAR_LOOK.SEGMENTED}
-            {...searchAnchorProps(SETTINGS_SEARCH_ROW.AGENT_EFFORT)}
-            onChange={(effort) => effortWrite.run({ ...choice, effort })}
-          />
-        )}
-      </SettingsRow>
+        items={efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))}
+        value={choice.effort}
+        anchor={SETTINGS_SEARCH_ROW.AGENT_EFFORT}
+        onChange={(effort) => effortWrite.run({ ...choice, effort })}
+      />
       {windows === undefined ? null : (
-        <SettingsRow
+        <ChoiceRow
           label={CONTEXT_WORD}
-          adornment={<SavedTick saves={contextWrite.savedAt} />}
-          description={longWindowNote(windows)}
+          detail={longWindowNote(windows)}
+          saves={contextWrite.savedAt}
           error={refusalShown(contextWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
-        >
-          {() => (
-            <ChoiceBar
-              label={CONTEXT_WORD}
-              items={[
-                { value: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
-                { value: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
-              ]}
-              value={window}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              onChange={(each) => contextWrite.run(choiceOn(models ?? [], choice, each))}
-            />
-          )}
-        </SettingsRow>
+          items={[
+            { value: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
+            { value: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
+          ]}
+          value={window}
+          onChange={(each) => contextWrite.run(choiceOn(models ?? [], choice, each))}
+        />
       )}
     </>
   );

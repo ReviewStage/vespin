@@ -4,6 +4,7 @@ import {
   adminReadAnswerSchema,
   adminReadParamsSchema,
 } from "@repo/features/admin-wire";
+import { codeLinesSchema } from "@repo/features/code-lines";
 import {
   LINK_PREVIEW_UNANSWERED,
   linkPreviewParamsSchema,
@@ -11,7 +12,6 @@ import {
 } from "@repo/features/link-preview-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
-  codeLinesSchema,
   heldTaskFollowSchema,
   repositoryFileFollowSchema,
   repositoryFolderFollowSchema,

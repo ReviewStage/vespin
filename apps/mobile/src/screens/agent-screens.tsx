@@ -175,11 +175,11 @@ import {
   type NativeStackHeaderItem,
   type NativeStackNavigationOptions,
   Stack,
-  useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   memo,
   type ReactNode,
@@ -821,7 +821,6 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const heldRoute = useHeldRoute();
   const navigation = useNavigation();
-  const focused = useIsFocused();
   const colors = useColors();
   const barRoom = useBarRoom();
   const agent = useAgentRow(id);
@@ -1554,6 +1553,27 @@ const AgentConversation = memo(function AgentConversation({
 
   const landedOn = useRef<string | undefined>(undefined);
 
+  const landing =
+    chatView === undefined || !seeking ? undefined : chatMessageLanding(chatView, message, rootOf);
+
+  const landingKind = landing?.kind;
+  const landingThread = landing?.kind === CHAT_LANDING.THREAD ? landing.root : undefined;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (message === undefined || landedOn.current === message || landingThread === undefined) {
+        return;
+      }
+
+      landedOn.current = message;
+      setLanded(message);
+      router.replace({
+        pathname: onOwnTab("/agents/[id]/thread/[root]"),
+        params: { id, root: landingThread, message },
+      });
+    }, [message, landingThread, router, onOwnTab, id]),
+  );
+
   useEffect(() => {
     if (message === undefined || landedOn.current === message || shown === undefined) return;
 
@@ -1563,26 +1583,13 @@ const AgentConversation = memo(function AgentConversation({
       setReveal((was) => ({ messageId: message, serial: (was?.serial ?? 0) + 1 }));
     };
 
-    const landing =
-      chatView === undefined ? undefined : chatMessageLanding(chatView, message, rootOf);
-
-    if (landing?.kind === CHAT_LANDING.CHAT) {
+    if (landingKind === CHAT_LANDING.CHAT) {
       land();
 
       return;
     }
 
-    if (landing?.kind === CHAT_LANDING.THREAD) {
-      if (!focused) return;
-      landedOn.current = message;
-      setLanded(message);
-      router.replace({
-        pathname: onOwnTab("/agents/[id]/thread/[root]"),
-        params: { id, root: landing.root, message },
-      });
-
-      return;
-    }
+    if (landingKind === CHAT_LANDING.THREAD) return;
 
     const held = items.some((item) => item.place.message === message || item.place.row === message);
 
@@ -1600,21 +1607,7 @@ const AgentConversation = memo(function AgentConversation({
     }
 
     if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [
-    message,
-    shown,
-    chat,
-    chatView,
-    items,
-    older,
-    router,
-    onOwnTab,
-    id,
-    rootOf,
-    focused,
-    soughtGone,
-    seeksInChat,
-  ]);
+  }, [message, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
     openPullRequestOf({ url, workspaceId, agentId: id, from });

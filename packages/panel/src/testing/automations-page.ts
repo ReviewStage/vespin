@@ -33,7 +33,7 @@ import type { PortActPayload } from "@repo/host/contract";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
-import { act, createElement, Fragment } from "react";
+import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeAll, beforeEach, vi } from "vitest";
 import { useAutomationsRoute } from "../automations-route.js";
@@ -211,6 +211,7 @@ class AutomationsWorld {
   copied: string[] = [];
   windowPath: () => string = () => "";
   back: () => void = () => undefined;
+  resize: (room: ShellRoom) => void = () => undefined;
 }
 
 export const world = new AutomationsWorld();
@@ -456,6 +457,8 @@ function automationsAddress(place: AutomationsPlace): string {
         ? `${under}/automations/new`
         : `${under}/automations/new?target=${place.target}`;
     case AUTOMATIONS_PAGE.EDIT:
+      if (place.editor === true) return `${under}/automation/${place.automationId}/edit`;
+
       return place.runId === undefined
         ? `${under}/automation/${place.automationId}`
         : `${under}/automation/${place.automationId}/run/${place.runId}`;
@@ -471,14 +474,16 @@ function ProposalDoor(): null {
 export function mountPages(
   start: AutomationsPlace,
   workspace: Workspace = WORKSPACE,
-  room: ShellRoom = SHELL_ROOM.WIDE,
+  startRoom: ShellRoom = SHELL_ROOM.WIDE,
 ): HTMLElement {
   holdChoices();
   const pagesRouter = routerAt(start);
   world.back = () => pagesRouter.history.back();
 
   function Pages() {
-    useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
+    const [room, setRoom] = useState(startRoom);
+    world.resize = setRoom;
+    const { onRuns } = useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
     const placeLeave = usePlaceLeave(() => undefined);
     const router = useRouter();
 
@@ -487,6 +492,7 @@ export function mountPages(
 
     const tasks = tasksControl({
       placeLeave,
+      onAutomationRuns: onRuns,
       agentView: {
         agentId: undefined,
         onOpen: (agentId: string) =>

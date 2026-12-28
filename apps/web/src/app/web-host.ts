@@ -2,8 +2,8 @@ import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { feedbackDelivery } from "@repo/features/feedback";
 import type { LinkPlatform } from "@repo/features/link-open";
+import { TERMINAL_PORT_CHANNEL } from "@repo/features/live-port-channels";
 import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
-import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
 import { BUILD_TOO_OLD_WORDS } from "@repo/features/words";
 import { FirstDrawn, runModeFor } from "@repo/host";
 import {
