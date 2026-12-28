@@ -6,7 +6,6 @@ import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
 import { type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
-import { type GridTile, MoreVeil } from "./more-veil.js";
 import {
   LoaderImage,
   PICTURE_FIT,
@@ -37,7 +36,7 @@ type PictureProps = {
   readonly fill?: boolean | undefined;
   readonly size?: MediaSize | undefined;
   readonly bounds?: MediaBounds | undefined;
-  readonly tile?: GridTile | undefined;
+  readonly heardAs?: string | undefined;
 };
 
 export function Picture({
@@ -49,7 +48,7 @@ export function Picture({
   fill = false,
   size,
   bounds,
-  tile,
+  heardAs,
 }: PictureProps) {
   const colors = useColors();
   const source = usePictureRef(ref);
@@ -78,9 +77,8 @@ export function Picture({
   if (source === undefined) {
     return (
       <MediaBox frame={frame}>
-        <View style={[well, styles.pending]} accessible accessibilityLabel={tile?.heard ?? heard}>
+        <View style={[well, styles.pending]} accessible accessibilityLabel={heardAs ?? heard}>
           <ActivityIndicator color={colors.TEXT_MUTED} />
-          <MoreVeil more={tile?.more} />
         </View>
       </MediaBox>
     );
@@ -108,7 +106,7 @@ export function Picture({
           onPress={show}
           disabled={source == null}
           accessibilityRole="imagebutton"
-          accessibilityLabel={tile?.heard ?? heard}
+          accessibilityLabel={heardAs ?? heard}
           accessibilityHint="Opens full screen"
           testID="markdown-picture"
         >
@@ -121,7 +119,6 @@ export function Picture({
             }}
             style={well}
           />
-          <MoreVeil more={tile?.more} />
         </Press>
       </HeldMenu>
     </MediaBox>

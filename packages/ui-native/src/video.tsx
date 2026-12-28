@@ -27,7 +27,6 @@ import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
 import { mediaFrame } from "./media-frame.js";
 import { MEDIA_PLAYERS, useMediaPlayers } from "./media-players.js";
-import { type GridTile, MoreVeil } from "./more-veil.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
@@ -134,7 +133,7 @@ export function standsAlone(
   return marks !== undefined && marks.length > 0;
 }
 
-export function useViewedVideo(source: PictureSource | null | undefined): ViewedSource | undefined {
+function useViewedVideo(source: PictureSource | null | undefined): ViewedSource | undefined {
   const uri = source == null ? undefined : Predicate.isString(source) ? source : source.uri;
   const headers = source == null || Predicate.isString(source) ? undefined : source.headers;
 
@@ -163,7 +162,7 @@ type VideoProps = {
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly tileAspect?: number | undefined;
-  readonly tile?: GridTile | undefined;
+  readonly heardAs?: string | undefined;
   readonly onRetry?: (() => void) | undefined;
 };
 
@@ -347,7 +346,7 @@ function PlayingVideo({
   marks,
   onOpenElsewhere,
   tileAspect,
-  tile,
+  heardAs,
   onRetry,
 }: VideoProps) {
   const colors = useColors();
@@ -423,11 +422,10 @@ function PlayingVideo({
             ]}
             accessible={!offers}
             accessibilityLabel={
-              offers ? undefined : failed ? `${label}. ${CANNOT_PLAY}` : (tile?.heard ?? label)
+              offers ? undefined : failed ? `${label}. ${CANNOT_PLAY}` : (heardAs ?? label)
             }
           >
             {failed ? null : <ActivityIndicator color={colors.TEXT_MUTED} />}
-            {failed ? null : <MoreVeil more={tile?.more} />}
             {failed ? (
               <Text
                 style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
@@ -489,7 +487,7 @@ function PlayingVideo({
     void view.current?.enterFullscreen();
   };
 
-  const heard = tile?.heard ?? label;
+  const heard = heardAs ?? label;
 
   const playerBlock = (
     <HeldMenu acts={acts}>
@@ -513,7 +511,7 @@ function PlayingVideo({
             onPictureInPictureStop={() => {
               floating.current = false;
             }}
-            contentFit={tile === undefined ? "contain" : "cover"}
+            contentFit={heardAs === undefined ? "contain" : "cover"}
             fullscreenOptions={{ enable: true }}
             allowsPictureInPicture
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.WELL }]}
@@ -525,7 +523,6 @@ function PlayingVideo({
               tintColor={BRAND_COLOR.LIGHT.ON_ACCENT}
             />
           </View>
-          <MoreVeil more={tile?.more} />
         </View>
       </Press>
     </HeldMenu>

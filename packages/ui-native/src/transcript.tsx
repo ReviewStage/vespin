@@ -114,7 +114,7 @@ import {
 } from "./markdown.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
-import { mediaRuns } from "./media-grid-model.js";
+import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
   AgentFace,
@@ -555,7 +555,7 @@ function InboxReplyBody({
   );
 }
 
-function joinsGrid(shown: ShownMedia): boolean {
+function joinsStrip(shown: ShownMedia): boolean {
   return (
     shown.kind === SHOWN_MEDIA.PICTURE ||
     (shown.kind === SHOWN_MEDIA.VIDEO && !standsAlone(shown.marks))
@@ -569,7 +569,7 @@ function ShownRun({
   readonly media: readonly ShownMedia[];
   readonly drawing: RowDrawing;
 }) {
-  return mediaRuns(media, joinsGrid).map((run, index) => {
+  return mediaRuns(media, joinsStrip).map((run, index) => {
     const [first] = run;
 
     if (first === undefined) return null;

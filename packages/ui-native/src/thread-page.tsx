@@ -111,7 +111,7 @@ import {
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
-import { mediaRuns } from "./media-grid-model.js";
+import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
@@ -530,7 +530,7 @@ function ThreadHead({
   );
 }
 
-function joinsGrid(media: ThreadMedia): boolean {
+function joinsStrip(media: ThreadMedia): boolean {
   return (
     media.kind === THREAD_MEDIA.PICTURE ||
     (media.kind === THREAD_MEDIA.VIDEO && !standsAlone(media.marks))
@@ -1078,7 +1078,7 @@ export function MessageBody({
       {pieces.map((piece, index) =>
         piece.kind === CHAT_PIECE.WORDS
           ? drawWords(piece.text, index)
-          : mediaRuns(piece.pictures, joinsGrid).map(drawRun),
+          : mediaRuns(piece.pictures, joinsStrip).map(drawRun),
       )}
     </View>,
   );

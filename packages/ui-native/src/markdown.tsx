@@ -87,7 +87,7 @@ import {
 } from "./markdown-model.js";
 import { MediaCaption } from "./media-caption.js";
 import { COLUMN_BOUNDS, type MediaSize } from "./media-frame.js";
-import { mediaRuns } from "./media-grid-model.js";
+import { mediaRuns } from "./media-run-model.js";
 import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Picture, unreadWords } from "./picture.js";
@@ -1445,7 +1445,7 @@ function PictureBlock({
   );
 }
 
-function gridMedia(block: MarkdownBlock, drawing: Drawing): Omit<SetPicture, "key"> | undefined {
+function stripMedia(block: MarkdownBlock, drawing: Drawing): Omit<SetPicture, "key"> | undefined {
   if (block.kind !== MARKDOWN_BLOCK.PICTURE) return undefined;
   const { source, alt, caption } = block;
 
@@ -1699,7 +1699,7 @@ function Blocks({
 }): ReactNode {
   const runs = mediaRuns(
     [...blocks.entries()],
-    ([, block]) => gridMedia(block, drawing) !== undefined,
+    ([, block]) => stripMedia(block, drawing) !== undefined,
   );
 
   return runs.map((run) => {
@@ -1716,7 +1716,7 @@ function Blocks({
         {run.length > 1 ? (
           <PictureSet
             pictures={run.flatMap(([place, each]) => {
-              const media = gridMedia(each, drawing);
+              const media = stripMedia(each, drawing);
 
               return media === undefined ? [] : [{ ...media, key: String(place) }];
             })}
