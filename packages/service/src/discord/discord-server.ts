@@ -34,6 +34,7 @@ export const DISCORD_FAILURE = {
   RATE_LIMITED: "rate-limited",
   NOT_VISIBLE: "not-visible",
   UNANSWERED: "unanswered",
+  UNREADABLE: "unreadable",
 } as const;
 
 type DiscordFailureReason = (typeof DISCORD_FAILURE)[keyof typeof DISCORD_FAILURE];
@@ -125,7 +126,10 @@ function guildOver(settings: DiscordSettings, sdk: DiscordConnectSdk): DiscordGu
           });
         }
 
-        return yield* HttpClientResponse.schemaBodyJson(schema)(response);
+        return yield* Effect.mapError(
+          HttpClientResponse.schemaBodyJson(schema)(response),
+          () => new DiscordFailure({ reason: DISCORD_FAILURE.UNREADABLE }),
+        );
       },
       Effect.scoped,
       Effect.timeout(DISCORD_CALL_DEADLINE),

@@ -43,6 +43,7 @@ export const DISCORD_TOOL_REFUSAL = {
   FORUM: `Refused: a forum holds posts, not messages; pass its id to ${AGENT_TOOL.LIST_DISCORD_CHANNELS} for its posts, then read one.`,
   RATE_LIMITED: "Discord limits reads; try again in a minute.",
   NOT_CONNECTED: "Refused: the Discord bot's connection answered no token.",
+  UNREADABLE_ANSWER: "Refused: Discord answered in a shape this tool does not read.",
   NOT_READ: "Refused: Discord did not answer the read; try again in a minute.",
 } as const;
 
@@ -200,6 +201,8 @@ function refusalOf({ reason }: DiscordFailure): string {
       return DISCORD_TOOL_REFUSAL.NOT_IN_SERVER;
     case DISCORD_FAILURE.NO_TOKEN:
       return DISCORD_TOOL_REFUSAL.NOT_CONNECTED;
+    case DISCORD_FAILURE.UNREADABLE:
+      return DISCORD_TOOL_REFUSAL.UNREADABLE_ANSWER;
     case DISCORD_FAILURE.UNANSWERED:
       return DISCORD_TOOL_REFUSAL.NOT_READ;
   }

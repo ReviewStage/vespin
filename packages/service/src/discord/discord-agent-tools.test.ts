@@ -334,22 +334,26 @@ it.layer(getTestDB())("the Discord tools", (it) => {
       }),
   );
 
-  it.effect("drops the cached token Discord refuses, and says so on a rate limit", () =>
-    Effect.gen(function* () {
-      const own = yield* flaggedManager;
-      const stale = discord({ status: 401 });
-      const limited = discord({ status: 429 });
+  it.effect(
+    "drops the cached token Discord refuses, and tells a rate limit from an unreadable answer",
+    () =>
+      Effect.gen(function* () {
+        const own = yield* flaggedManager;
+        const stale = discord({ status: 401 });
+        const limited = discord({ status: 429 });
+        const unreadable = discord({ everyone: "all" });
 
-      const reason = ({ layer }: typeof stale) =>
-        Effect.map(
-          runListDiscordChannels(callOf(own), { channel: HELP }).pipe(Effect.provide(layer)),
-          (answer) => answer.reason,
-        );
+        const reason = ({ layer }: typeof stale) =>
+          Effect.map(
+            runListDiscordChannels(callOf(own), { channel: HELP }).pipe(Effect.provide(layer)),
+            (answer) => answer.reason,
+          );
 
-      assert.equal(yield* reason(stale), DISCORD_TOOL_REFUSAL.NOT_READ);
-      assert.deepEqual(stale.dropped, [CONNECTOR]);
-      assert.equal(yield* reason(limited), DISCORD_TOOL_REFUSAL.RATE_LIMITED);
-      assert.deepEqual(limited.dropped, []);
-    }),
+        assert.equal(yield* reason(stale), DISCORD_TOOL_REFUSAL.NOT_READ);
+        assert.deepEqual(stale.dropped, [CONNECTOR]);
+        assert.equal(yield* reason(limited), DISCORD_TOOL_REFUSAL.RATE_LIMITED);
+        assert.deepEqual(limited.dropped, []);
+        assert.equal(yield* reason(unreadable), DISCORD_TOOL_REFUSAL.UNREADABLE_ANSWER);
+      }),
   );
 });
