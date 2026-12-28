@@ -544,6 +544,17 @@ test("a phone searches its automations by name or trigger and starts a new one f
   expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automations/new`);
 });
 
+test("a phone with no automations says a search matched none, without its suggestions", async () => {
+  world.standing = [];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST }, WORKSPACE, SHELL_ROOM.NARROW);
+  await settle();
+  expect(page.textContent).toContain("Suggested");
+
+  type(page.querySelector("input[aria-label='Search automations']"), "digest");
+  expect(page.textContent).toContain("No automations match.");
+  expect(page.textContent).not.toContain("Suggested");
+});
+
 test("a wide window draws no search over its automations", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();

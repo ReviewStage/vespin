@@ -665,15 +665,15 @@ function ListPage({
         )
       }
     >
-      {listed.length === 0 ? (
+      {searching && found.length === 0 ? (
+        <EmptyState icon={<SearchIcon />}>{AUTOMATION_PHONE_WORDS.NO_MATCH}</EmptyState>
+      ) : listed.length === 0 ? (
         <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
             {AUTOMATION_PHONE_WORDS.EMPTY}
           </EmptyState>
           <SuggestedAutomations tasks={tasks} listed={listed} />
         </div>
-      ) : found.length === 0 ? (
-        <EmptyState icon={<SearchIcon />}>{AUTOMATION_PHONE_WORDS.NO_MATCH}</EmptyState>
       ) : null}
       <AutomationRows
         listed={found}
