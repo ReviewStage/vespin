@@ -107,8 +107,10 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
         instructions,
         history,
       }).pipe(
-        Effect.tapError((failed) =>
-          Effect.logWarning(`The voice session failed with status ${failed.status ?? "none"}`),
+        Effect.tapError(({ status, code, param }) =>
+          Effect.logWarning(
+            `The voice session failed with status ${status ?? "none"}: ${code ?? "no code"} ${param ?? "no param"}`,
+          ),
         ),
         Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
       );

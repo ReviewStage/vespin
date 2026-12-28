@@ -114,6 +114,10 @@ export function voiceInstructions(names: VoiceNames): string {
   ].join("\n\n");
 }
 
+export function inputTokensOf({ role, text }: LiveInputMessage): number {
+  return LIVE_INPUT.FRAME_TOKENS[role] + tokensOf(text);
+}
+
 export function voiceHistory(
   messages: readonly StoredUIMessage[],
   callerName: string,
@@ -122,16 +126,16 @@ export function voiceHistory(
   const newestFirst = messages.flatMap((message) => historyMessage(message) ?? []).reverse();
   const kept: LiveInputMessage[] = [];
 
-  let tokensLeft =
-    LIVE_INPUT.MAX_TOKENS - LIVE_INPUT.MESSAGE_FRAME_TOKENS - tokensOf(greeting.text);
+  let tokensLeft = LIVE_INPUT.MAX_TOKENS - inputTokensOf(greeting);
 
   for (const message of newestFirst) {
     if (kept.length === LIVE_INPUT.MAX_MESSAGES - 1) break;
-    const text = fittedTo(message.text, tokensLeft - LIVE_INPUT.MESSAGE_FRAME_TOKENS);
+    const text = fittedTo(message.text, tokensLeft - LIVE_INPUT.FRAME_TOKENS[message.role]);
 
     if (text.length === 0) break;
-    kept.push({ role: message.role, text });
-    tokensLeft -= LIVE_INPUT.MESSAGE_FRAME_TOKENS + tokensOf(text);
+    const fitted = { role: message.role, text };
+    kept.push(fitted);
+    tokensLeft -= inputTokensOf(fitted);
 
     if (text !== message.text) break;
   }
