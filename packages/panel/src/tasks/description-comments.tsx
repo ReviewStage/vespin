@@ -1499,6 +1499,7 @@ function ThreadCard({
   doors,
   onOpen,
   onClose,
+  closeHeld,
   quote = false,
   mediaSrc,
   pointed = false,
@@ -1511,6 +1512,7 @@ function ThreadCard({
   doors: ThreadDoors;
   onOpen?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
+  closeHeld?: boolean | undefined;
   quote?: boolean;
   mediaSrc?: string | undefined;
   pointed?: boolean;
@@ -1647,6 +1649,7 @@ function ThreadCard({
       data-thread={thread.id}
       actions={<SettleThread thread={thread} control={doors.control} />}
       onClose={onClose}
+      held={closeHeld}
       composer={
         thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
           <ReplyField
@@ -3670,7 +3673,7 @@ export function HeldComments({
   onClose,
 }: {
   held: readonly PendingComment[];
-  review: Pick<ReviewControl, "edit" | "remove" | "markEditing" | "sending">;
+  review: Pick<ReviewControl, "edit" | "remove" | "markEditing" | "sending" | "editing">;
   onClose: () => void;
 }): React.JSX.Element {
   return (
@@ -3681,6 +3684,7 @@ export function HeldComments({
             count={countWords(held.length, TERM.MESSAGE)}
             messages={held.length}
             onClose={onClose}
+            held={review.editing}
             className="comment-card"
             data-open="true"
           >
@@ -4053,6 +4057,7 @@ export function PageCommentLayer({
                   place={THREAD_PLACE.FLOAT}
                   doors={full}
                   onClose={closeOpened}
+                  closeHeld={review?.editing}
                   quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
                 />
               ))}

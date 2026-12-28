@@ -52,7 +52,7 @@
   "packages/panel/src/tasks/block-picker.tsx": 1,
   "packages/panel/src/tasks/changes-list.tsx": 1,
   "packages/panel/src/tasks/cloud-browser-pane.tsx": 3,
-  "packages/panel/src/tasks/description-comments.tsx": 3,
+  "packages/panel/src/tasks/description-comments.tsx": 2,
   "packages/panel/src/tasks/description-document-editor.tsx": 1,
   "packages/panel/src/tasks/file-tree-pane.tsx": 1,
   "packages/panel/src/tasks/file-view.tsx": 1,

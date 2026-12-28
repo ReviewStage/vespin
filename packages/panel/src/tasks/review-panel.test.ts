@@ -10,6 +10,7 @@ import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { ReviewTo } from "./comment-recipients.js";
+import { HeldComments } from "./description-comments.js";
 import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { LineComment } from "./line-comment.js";
 import { CommentReviewPress, type PendingComment, type ReviewControl } from "./page-review.js";
@@ -136,5 +137,21 @@ test("a pull request's line comment names its lines and no one it goes to, and c
   expect(container.querySelector("header")?.textContent).toBe("Commentline 4");
 
   act(() => container.querySelector<HTMLElement>('header [aria-label="Close"]')?.click());
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("held comments close from their header, except while one is being edited", () => {
+  const onClose = vi.fn();
+
+  const closeOf = (editing: boolean) =>
+    draw(
+      createElement(HeldComments, { held: [], review: { ...REVIEW, editing }, onClose }),
+    ).querySelector<HTMLButtonElement>('header [aria-label="Close"]');
+
+  expect(closeOf(true)?.disabled).toBe(true);
+  act(() => root?.unmount());
+
+  const close = closeOf(false);
+  act(() => close?.click());
   expect(onClose).toHaveBeenCalledOnce();
 });
