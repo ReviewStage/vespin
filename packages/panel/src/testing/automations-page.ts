@@ -43,7 +43,7 @@ import { OpenFeedbackProvider } from "../open-feedback.js";
 import { usePlaceLeave } from "../places/place-leave.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
-import { SHELL_ROOM } from "../shell-room.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { ToastHost } from "../toast-host.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./app-bridge.js";
@@ -468,13 +468,17 @@ function ProposalDoor(): null {
   return null;
 }
 
-export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
+export function mountPages(
+  start: AutomationsPlace,
+  workspace: Workspace = WORKSPACE,
+  room: ShellRoom = SHELL_ROOM.WIDE,
+): HTMLElement {
   holdChoices();
   const pagesRouter = routerAt(start);
   world.back = () => pagesRouter.history.back();
 
   function Pages() {
-    useAutomationsRoute({ narrow: false });
+    useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
     const placeLeave = usePlaceLeave(() => undefined);
     const router = useRouter();
 
@@ -510,7 +514,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
           }),
         },
       },
-      room: SHELL_ROOM.WIDE,
+      room,
     });
 
     return createElement(ProposalEditProvider, {

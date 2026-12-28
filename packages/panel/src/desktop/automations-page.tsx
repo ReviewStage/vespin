@@ -10,6 +10,7 @@ import {
   type AutomationsOrder,
   automationFoldsWith,
   automationGroups,
+  automationsFound,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
   RUNS_SHOWN,
@@ -38,6 +39,7 @@ import {
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
+import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
@@ -62,10 +64,13 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  IconButton,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
   ProviderMark,
+  SearchField,
+  SearchIcon,
   STATUS_TONE,
   SuggestionCard,
   SuggestionCards,
@@ -373,39 +378,43 @@ function AutomationsHead({
         start={phoneStart}
         title={AUTOMATIONS}
         end={
-          <PlaceMore
-            thing="Automation list"
-            shown={tasks.shown}
-            groups={(opener) => [
-              [
-                {
-                  label: NEW_AUTOMATION,
-                  icon: <PlusIcon />,
-                  disabled: workspace === undefined,
-                  onSelect: openNew,
-                },
-                {
-                  label: CREATE_WITH_AGENT,
-                  icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-                  disabled: askChief === undefined,
-                  onSelect: () => askChief?.(),
-                },
-              ],
-              ...(ordering === undefined
-                ? []
-                : [
-                    [
-                      {
-                        label: VIEW_OPTIONS,
-                        icon: <SlidersHorizontalIcon />,
-                        opens: true,
-                        onSelect: () => optionsAsk.onAsk(opener),
-                      },
-                    ],
-                  ]),
-              ...phoneFindGroups(),
-            ]}
-          />
+          <>
+            <Tooltip label={NEW_AUTOMATION} fixedCopy>
+              <IconButton
+                icon={<PlusIcon />}
+                label={NEW_AUTOMATION}
+                disabled={workspace === undefined}
+                onClick={openNew}
+              />
+            </Tooltip>
+            <PlaceMore
+              thing="Automation list"
+              shown={tasks.shown}
+              groups={(opener) => [
+                [
+                  {
+                    label: CREATE_WITH_AGENT,
+                    icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
+                    disabled: askChief === undefined,
+                    onSelect: () => askChief?.(),
+                  },
+                ],
+                ...(ordering === undefined
+                  ? []
+                  : [
+                      [
+                        {
+                          label: VIEW_OPTIONS,
+                          icon: <SlidersHorizontalIcon />,
+                          opens: true,
+                          onSelect: () => optionsAsk.onAsk(opener),
+                        },
+                      ],
+                    ]),
+                ...phoneFindGroups(),
+              ]}
+            />
+          </>
         }
       />
       {options}
@@ -584,6 +593,12 @@ function ListPage({
   const workspacesRead = useWorkspacesRead();
   const { read, reload } = automations;
   const listed = read !== undefined && "automations" in read ? read.automations : [];
+  const narrow = room === SHELL_ROOM.NARROW;
+  const now = useMinute();
+  const [typed, setTyped] = useState("");
+  const search = narrow ? typed : "";
+  const searching = searchTokens(search).length > 0;
+  const found = automationsFound(listed, search, now);
 
   const { value: order, choose: onOrder } = useAccountChoice(
     VIEW_CHOICE_KEY.AUTOMATIONS_ORDER,
@@ -610,11 +625,26 @@ function ListPage({
           ordering={{ order, onOrder }}
         />
       }
-      filters={<AutomationsTabs tasks={tasks} />}
+      filters={
+        <AutomationsTabs tasks={tasks}>
+          {narrow ? (
+            <div className="automations-search basis-full">
+              <SearchField
+                label={AUTOMATION_PHONE_WORDS.SEARCH}
+                placeholder={AUTOMATION_PHONE_WORDS.SEARCH}
+                value={typed}
+                onChange={setTyped}
+                onClear={() => setTyped("")}
+                onEscape={() => setTyped("")}
+              />
+            </div>
+          ) : null}
+        </AutomationsTabs>
+      }
       intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
       state={listState(workspacesUnread, read)}
       loadingLabel={READING_AUTOMATIONS}
-      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+      skeleton={<AutomationListSkeleton narrow={narrow} />}
       error={
         workspacesUnread ? (
           <ErrorState
@@ -642,13 +672,15 @@ function ListPage({
           </EmptyState>
           <SuggestedAutomations tasks={tasks} listed={listed} />
         </div>
+      ) : found.length === 0 ? (
+        <EmptyState icon={<SearchIcon />}>{AUTOMATION_PHONE_WORDS.NO_MATCH}</EmptyState>
       ) : null}
       <AutomationRows
-        listed={listed}
+        listed={found}
         order={order}
         workspace={workspace}
         managers={managers}
-        narrow={room === SHELL_ROOM.NARROW}
+        narrow={narrow}
         onOpen={(automation) =>
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
         }
@@ -656,7 +688,9 @@ function ListPage({
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
       />
-      {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
+      {listed.length === 0 || searching ? null : (
+        <SuggestedAutomations tasks={tasks} listed={listed} />
+      )}
     </CollectionPage>
   );
 }
