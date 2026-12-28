@@ -226,7 +226,7 @@ import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 import { PhoneDock } from "./phone-dock.js";
-import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
+import { threadIn, useReaderThreads, useReaderThreadsPage } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -2117,19 +2117,18 @@ function useThreadNewLine({
   replies,
   opened,
 }: ThreadNewLooking): ThreadNewLine {
-  const page = useReaderThreadsPage(readerId);
+  const read = useReaderThreads(readerId);
+  const thread = threadIn(heldValue(read), agentId, root);
+  const whole = read.standing === HELD_STANDING.LIVE;
 
   const held = useMemo(() => {
-    if (page === undefined) return undefined;
-    const thread = threadIn(page, agentId, root);
+    if (thread === undefined) return whole ? NOT_IN_THREADS : undefined;
 
-    return thread === undefined
-      ? NOT_IN_THREADS
-      : {
-          mark: { unread: thread.unread, readThrough: thread.readThrough },
-          replies: [...thread.askedEarlier, ...thread.replies],
-        };
-  }, [page, agentId, root]);
+    return {
+      mark: { unread: thread.unread, readThrough: thread.readThrough },
+      replies: [...thread.askedEarlier, ...thread.replies],
+    };
+  }, [thread, whole]);
 
   const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 

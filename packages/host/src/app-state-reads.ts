@@ -257,18 +257,24 @@ type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
 
 function threadsReadOf(
   read: RowsRead<typeof POOL_KIND.MANAGER_THREAD> | undefined,
+  served: ManagerThreadsPageView | undefined,
 ): ThreadsRead | undefined {
-  if (read === undefined) return undefined;
-  const { rows, ...standing } = read;
+  const { rows, ...standing } = read ?? {};
 
-  return rows === undefined
-    ? standing
-    : { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
+  if (rows !== undefined)
+    return { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
+
+  if (standing.failed !== true && served !== undefined) return { rows: served, kept: true };
+
+  return read === undefined ? undefined : standing;
 }
 
 export const selectReaderThreads = keyedSelect((accountId: string) => {
   const device = memoizedSelect(
-    (state: AppState) => [selectListedThreads(accountId)(state)],
+    (state: AppState) => [
+      selectListedThreads(accountId)(state),
+      state[LIVE_READ.MANAGER_THREADS][accountId]?.rows,
+    ],
     threadsReadOf,
   );
 

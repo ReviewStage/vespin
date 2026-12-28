@@ -26,11 +26,13 @@ import {
   selectItemMarks,
   selectMessageSlice,
   selectPullRequestsOnGitHub,
+  selectReaderThreads,
   selectSoughtThread,
   selectThreadOnDevice,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
+import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "./pool-rows.js";
 import { ITEM } from "./testing/agents-subject.js";
@@ -441,6 +443,26 @@ it("a message that is no thread's root reads its thread from the service once th
 
   assert.deepEqual([onDevice(reading), select(reading)], [true, undefined]);
   assert.deepEqual([onDevice(answered), select(answered)?.rows], [false, SERVED_THREAD]);
+});
+
+it("a reader's threads stay the service's kept ones once the store is applied until the device's own rows land", () => {
+  const served = { threads: [], before: 5 };
+
+  const reading = (device: AppHostRead<readonly DrawnManagerThread[]> | undefined) =>
+    selectReaderThreads("user-dana")({
+      ...pooledState({}),
+      [LIVE_READ.MANAGER_THREADS]: { "user-dana": { rows: served } },
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MANAGER_THREAD]: {
+          [POOL_INDEX.WHOLE]: device === undefined ? {} : { "user-dana": device },
+        },
+      },
+    });
+
+  assert.deepEqual(
+    [reading(undefined), reading({ rows: [] }), reading({ failed: true })],
+    [{ rows: served, kept: true }, { rows: { threads: [] } }, { failed: true }],
+  );
 });
 
 it("a message sought in a chat names its thread's root from the device's row alone, and a deleted one names none", () => {

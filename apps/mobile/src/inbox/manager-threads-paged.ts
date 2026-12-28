@@ -29,6 +29,11 @@ export interface ManagerThreadsPaged {
 
 type PageEnd = number | ManagerThreadsPageView;
 
+interface ThreadsEnd {
+  readonly accountId: string;
+  readonly held: number;
+}
+
 type OlderThreadActs = Pick<
   ActPortClient,
   typeof ACT_KIND.POOL_ROWS_OLDER | typeof ACT_KIND.AGENTS_MANAGER_THREADS_OLDER
@@ -44,10 +49,15 @@ export function useManagerThreadsPagedOver(
   const before = page?.before;
   const asked = useRef<PageEnd | undefined>(undefined);
   const [failedAt, setFailedAt] = useState<PageEnd | undefined>(undefined);
-  const [endedFor, setEndedFor] = useState<string | undefined>(undefined);
+  const [reached, setReached] = useState<ThreadsEnd | undefined>(undefined);
+  const count = page?.threads.length ?? 0;
+  const ended = reached?.accountId === accountId ? reached : undefined;
+
+  if (ended !== undefined && count !== ended.held)
+    setReached(count < ended.held ? undefined : { ...ended, held: count });
 
   const deviceEnd =
-    held?.standing === HELD_STANDING.LIVE && accountId !== undefined && endedFor !== accountId
+    held?.standing === HELD_STANDING.LIVE && accountId !== undefined && ended === undefined
       ? page
       : undefined;
 
@@ -64,10 +74,10 @@ export function useManagerThreadsPagedOver(
     if (accountId === undefined) return false;
     const { more } = await acts[ACT_KIND.POOL_ROWS_OLDER](threadRowsKey(accountId));
 
-    if (!more) setEndedFor(accountId);
+    if (!more) setReached({ accountId, held: count });
 
     return false;
-  }, [acts, accountId, fromDevice, before]);
+  }, [acts, accountId, fromDevice, before, count]);
 
   const ask = useCallback(
     (at: PageEnd) => {

@@ -62,6 +62,7 @@ import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
 import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { threadRow } from "../testing/manager-threads.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ThreadReplies } from "./channel-message.js";
@@ -410,6 +411,8 @@ test.each<{ read: string; thread: DeviceThreads }>([
     expect(gone).not.toHaveBeenCalled();
   },
 );
+
+const NEW_LINE = ".ui-new-messages-rule";
 
 const EARLIER_MESSAGES = "Earlier messages";
 
@@ -2313,6 +2316,62 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
     expect(container.textContent).toContain("Message 10");
   },
 );
+
+test("a thread opened while the device's list of threads is still partly read draws its New line once the whole list says it is unread", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+  const reply = kept("reply-103", "r-103", 103, THREAD_REPLY);
+  const root = { ...LONG_THREAD_ROOT, topLevel: true };
+
+  const unread = {
+    ...threadRow("root", []),
+    agentId: MANAGER,
+    rootId: "a1b2c3d4",
+    root,
+    replies: [reply],
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const write = (threads: { rows: (typeof unread)[]; kept?: true }) => {
+    const patch = {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+        [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { "user-dana": threads } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [reply, root] } } },
+    };
+
+    handState(experiments, patch);
+    writeExperiments(experiments, patch);
+  };
+
+  write({ rows: [], kept: true });
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: async () => ({}) });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, { agent: manager, control, shown: true, root: "a1b2c3d4" }),
+      ),
+    ),
+  );
+  await settle();
+  expect(container.querySelector(NEW_LINE)).toBeNull();
+
+  await act(async () => write({ rows: [unread] }));
+  await settle();
+  expect(container.querySelector(NEW_LINE)).not.toBeNull();
+});
 
 test("a link to a Thread's reply that is deleted while the Thread is open says it is gone", async () => {
   installScrollIntoView();
