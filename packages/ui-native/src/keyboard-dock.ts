@@ -1,6 +1,12 @@
 import { requireNativeView } from "expo";
 import type { ComponentType, ReactNode } from "react";
-import type { LayoutChangeEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
+import type {
+  LayoutChangeEvent,
+  NativeSyntheticEvent,
+  StyleProp,
+  ViewProps,
+  ViewStyle,
+} from "react-native";
 
 interface KeyboardOverlap {
   readonly overlap: number;
@@ -14,6 +20,7 @@ interface KeyboardDeckOverlap extends KeyboardOverlap {
 interface KeyboardDockAreaProps {
   readonly bottomEdge?: boolean | undefined;
   readonly dismissPadding?: number | undefined;
+  readonly pointerEvents?: ViewProps["pointerEvents"];
   readonly style?: StyleProp<ViewStyle>;
   readonly onOverlap: (event: NativeSyntheticEvent<KeyboardOverlap>) => void;
   readonly children: ReactNode;

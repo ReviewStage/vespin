@@ -64,6 +64,7 @@ import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -294,6 +295,7 @@ export function SettingsForm({
       ]}
     >
       {children}
+      <DockEndRoom />
     </Form>
   );
 }

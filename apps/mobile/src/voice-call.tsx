@@ -26,7 +26,7 @@ import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
-import { alertFailure, BUZZ, buzz, CallBar, useAnnounced, useColors } from "@repo/ui-native";
+import { alertFailure, BUZZ, buzz, CallDock, DockGuestHost, useAnnounced } from "@repo/ui-native";
 import { usePathname, useRouter } from "expo-router";
 import {
   createContext,
@@ -37,14 +37,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { MediaStream } from "react-native-webrtc";
 import { reportShownFailure } from "./crash-reports.js";
 import { fixtureCall } from "./host/fixture-call.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
+import { lowerKeyboard } from "./native-interactions-module.js";
 import { useOnTab } from "./tab-route.js";
 import { useAgentRow } from "./tasks/task-windows.js";
 import { voiceAudioModule } from "./voice-audio-module.js";
@@ -72,6 +71,8 @@ interface StandingVoiceCall extends VoiceCallState {
 interface PhoneVoiceCall {
   readonly offered: boolean;
   readonly call: StandingVoiceCall | undefined;
+  readonly typing: boolean;
+  readonly setTyping: (typing: boolean) => void;
   readonly start: (into: VoiceCallInto) => void;
   readonly startWhenStarted: () => (into: VoiceCallInto | undefined) => void;
   readonly end: () => void;
@@ -82,6 +83,8 @@ interface PhoneVoiceCall {
 const NO_CALL: PhoneVoiceCall = {
   offered: false,
   call: undefined,
+  typing: false,
+  setTyping: () => undefined,
   start: () => undefined,
   startWhenStarted: () => () => undefined,
   end: () => undefined,
@@ -201,6 +204,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const callable = useAppState(selectCallable) ?? false;
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
+  const [typing, setTyping] = useState(false);
 
   const [session] = useState<VoiceCallSession>(() =>
     voiceCallSession({
@@ -220,7 +224,11 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
       },
       ...fixtureCall,
       now: () => Date.now(),
-      onChange: setCall,
+      onChange: (next) => {
+        setCall(next);
+
+        if (next === undefined) setTyping(false);
+      },
       onLive: () => buzz(BUZZ.SUCCESS),
       onFailure: (failure, cause, words) => {
         reportShownFailure(voiceCallFailureReport(failure, cause, appState.now()));
@@ -254,6 +262,8 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const value: PhoneVoiceCall = {
     offered: callable,
     call: standing,
+    typing,
+    setTyping,
     start: (into) => {
       if (!callable) return;
       buzz(BUZZ.LIGHT);
@@ -311,50 +321,73 @@ function useOpenCall(agentId: string): () => void {
   };
 }
 
-function StandingCallBar({
+function StandingCallDock({
   call,
-  voice,
+  seated,
+  leaving,
 }: {
   readonly call: StandingVoiceCall;
-  readonly voice: PhoneVoiceCall;
+  readonly seated: boolean;
+  readonly leaving: boolean;
 }) {
+  const voice = useVoiceCall();
   const open = useOpenCall(call.agentId);
   useAnnounced(callLine(call, undefined).words, true);
 
   return (
-    <CallBar
+    <CallDock
+      seated={seated}
+      leaving={leaving}
       call={{
         agentName: call.agentName,
         harness: call.provider,
         face: call.face,
         line: callLine(call, call.agent),
-        presses: {
-          microphoneMuted: call.microphoneMuted,
-          speakerMuted: call.speakerMuted,
-          onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
-          onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
-          onEnd: voice.end,
+        startedAt: call.startedAt,
+        microphoneMuted: call.microphoneMuted,
+        speakerMuted: call.speakerMuted,
+        onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
+        onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
+        onType: () => voice.setTyping(true),
+        onOpen: () => {
+          lowerKeyboard();
+          voice.setTyping(false);
+          open();
         },
+        onEnd: voice.end,
       }}
-      onOpen={open}
     />
   );
 }
 
-const styles = StyleSheet.create({
-  frame: { flex: 1 },
-});
-
-export function UnderCallBar({ children }: { readonly children: ReactNode }) {
-  const colors = useColors();
-  const voice = useVoiceCall();
-
+export function CallDockOver({ children }: { readonly children: ReactNode }) {
   return (
-    <View style={[styles.frame, { backgroundColor: colors.GROUND }]}>
-      {voice.call === undefined ? null : <StandingCallBar call={voice.call} voice={voice} />}
-      <SafeAreaProvider>{children}</SafeAreaProvider>
-    </View>
+    <DockGuestHost
+      guest={useVoiceCall().call}
+      drawGuest={(call, at) => <StandingCallDock call={call} {...at} />}
+    >
+      {children}
+    </DockGuestHost>
   );
+}
+
+export interface CallSeat {
+  readonly given: boolean;
+  readonly typing: boolean;
+  readonly onFocusChange: (focused: boolean) => void;
+}
+
+export function useCallSeat(agentId: string, bare: boolean): CallSeat {
+  const { call, typing, setTyping } = useVoiceCall();
+  const here = call?.agentId === agentId;
+
+  return {
+    given: here && bare && !typing,
+    typing: here && typing,
+    onFocusChange: (focused) => {
+      if (here && bare && !focused) setTyping(false);
+    },
+  };
 }
 
 const SWITCH_QUESTION = {

@@ -14,6 +14,7 @@ export const CALL_CONTROL_LABEL = {
   MUTE_SPEAKER: "Mute speaker",
   UNMUTE_SPEAKER: "Unmute speaker",
   END_CALL: "End call",
+  TYPE: "Type a message",
 } as const;
 
 const CALL_LIVE_WORD = {

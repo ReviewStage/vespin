@@ -3,6 +3,7 @@ import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   BAR_TITLE,
   type BarAction,
+  DockGuestPage,
   glyphSymbol,
   MarksInFront,
   StackSideInset,
@@ -86,9 +87,13 @@ type ScreenLayoutProps = {
 };
 
 function TabScreen({ children }: { readonly children: ReactNode }): ReactElement {
+  const inFront = useIsFocused();
+
   return (
-    <MarksInFront inFront={useIsFocused()}>
-      <StackSideInset>{children}</StackSideInset>
+    <MarksInFront inFront={inFront}>
+      <StackSideInset>
+        <DockGuestPage inFront={inFront}>{children}</DockGuestPage>
+      </StackSideInset>
     </MarksInFront>
   );
 }

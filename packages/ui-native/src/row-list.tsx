@@ -75,10 +75,10 @@ import {
   useScaledSize,
 } from "./accessibility.js";
 import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
-import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -274,23 +274,6 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
         <InsidePageScroll>{children}</InsidePageScroll>
       </HStack>
     </ZStack>
-  );
-}
-
-function DockEndRoom() {
-  const room = useDockRoom();
-
-  if (room === 0) return null;
-
-  return (
-    <Spacer
-      modifiers={[
-        frame({ height: room }),
-        listRowBackground("clear"),
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowSeparator("hidden"),
-      ]}
-    />
   );
 }
 

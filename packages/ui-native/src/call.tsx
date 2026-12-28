@@ -9,24 +9,36 @@ import {
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHint,
+  accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
+  animation,
   buttonStyle,
+  contentTransition,
   controlSize,
+  fixedSize,
   foregroundStyle,
   frame,
   lineLimit,
+  type ModifierConfig,
+  monospacedDigit,
+  opacity,
   padding,
+  symbolEffect,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { CALL_CONTROL_LABEL, CALL_LINE, type CallLine } from "@repo/features/voice-call-words";
-import { StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useState } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useReduceMotion, useScaledSize } from "./accessibility.js";
+import { CALL_DOCK_GAP, callDockHeight } from "./call-dock-model.js";
+import { roundFrame, roundMark, SubtleRoundButton } from "./composer.js";
+import { DOCK_SPRING } from "./dock-spring.js";
 import { font } from "./font.js";
-import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { BAR_EDGE, BAR_GLASS, BAR_MARGIN } from "./glass-bar.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { replayPrivate } from "./interactions.js";
 import { AgentTile } from "./marks.js";
@@ -35,97 +47,32 @@ import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-interface CallPresses {
+export interface DockedCall {
+  readonly agentName: string;
+  readonly harness: ModelProvider | undefined;
+  readonly face: ManagerFace | undefined;
+  readonly line: CallLine;
+  readonly startedAt: number | undefined;
   readonly microphoneMuted: boolean;
   readonly speakerMuted: boolean;
   readonly onMicrophone: () => void;
   readonly onSpeaker: () => void;
+  readonly onType: () => void;
+  readonly onOpen: () => void;
   readonly onEnd: () => void;
-}
-
-export interface StandingCallCard {
-  readonly agentName: string;
-  readonly harness: ModelProvider | undefined;
-  readonly face?: ManagerFace | undefined;
-  readonly line: CallLine;
-  readonly presses: CallPresses;
 }
 
 const OPEN_HINT = "Opens the agent on the call";
 
+const COMPOSER_HEIGHT = PRESS_SIZE + BAR_EDGE * 2;
+
+const FILL_WIDTH = frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" });
+
 const styles = StyleSheet.create({
-  bar: { borderBottomWidth: StyleSheet.hairlineWidth },
   host: { width: "100%" },
 });
 
-const PRESS_FRAME = [
-  frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
-  SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-];
-
-function CallGlyphPress({
-  glyph,
-  label,
-  testId,
-  danger = false,
-  onPress,
-}: {
-  readonly glyph: Glyph;
-  readonly label: string;
-  readonly testId: string;
-  readonly danger?: boolean | undefined;
-  readonly onPress: () => void;
-}) {
-  const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.ACTION_GLYPH);
-
-  return (
-    <SwiftUIButton
-      testID={testId}
-      onPress={onPress}
-      modifiers={[buttonStyle("borderless"), accessibilityLabel(label)]}
-    >
-      <Image
-        {...glyphImage(glyph)}
-        size={size}
-        color={danger ? colors.DANGER_TEXT : colors.TEXT_MUTED}
-        modifiers={PRESS_FRAME}
-      />
-    </SwiftUIButton>
-  );
-}
-
-function CallControls({ presses }: { readonly presses: CallPresses }) {
-  return (
-    <>
-      <CallGlyphPress
-        testId="call-speaker"
-        glyph={presses.speakerMuted ? GLYPH.SPEAKER_MUTED : GLYPH.SPEAKER}
-        label={
-          presses.speakerMuted ? CALL_CONTROL_LABEL.UNMUTE_SPEAKER : CALL_CONTROL_LABEL.MUTE_SPEAKER
-        }
-        onPress={presses.onSpeaker}
-      />
-      <CallGlyphPress
-        testId="call-microphone"
-        glyph={presses.microphoneMuted ? GLYPH.MICROPHONE_MUTED : GLYPH.MICROPHONE}
-        label={
-          presses.microphoneMuted
-            ? CALL_CONTROL_LABEL.UNMUTE_MICROPHONE
-            : CALL_CONTROL_LABEL.MUTE_MICROPHONE
-        }
-        onPress={presses.onMicrophone}
-      />
-      <CallGlyphPress
-        testId="call-end"
-        glyph={GLYPH.END_CALL}
-        label={CALL_CONTROL_LABEL.END_CALL}
-        danger
-        onPress={presses.onEnd}
-      />
-    </>
-  );
-}
+const LINE_ORDER = Object.values(CALL_LINE);
 
 const LINE_GLYPH = {
   [CALL_LINE.LIVE]: GLYPH.TALK,
@@ -134,124 +81,211 @@ const LINE_GLYPH = {
 
 function CallLineMark({ kind }: Pick<CallLine, "kind">) {
   const colors = useColors();
+  const still = useReduceMotion();
   const size = useScaledSize(MARK_SIZE.INLINE_GLYPH);
 
   if (kind === CALL_LINE.CONNECTING || kind === CALL_LINE.ENDING)
     return <ProgressView modifiers={[controlSize("mini"), tint(colors.TEXT_MUTED)]} />;
 
+  const live = kind === CALL_LINE.LIVE;
+
   return (
     <Image
+      key={kind}
       {...glyphImage(LINE_GLYPH[kind])}
       size={size}
-      color={kind === CALL_LINE.LIVE ? colors.WORKING : colors.TEXT_MUTED}
+      color={live ? colors.WORKING : colors.TEXT_MUTED}
+      modifiers={live && !still ? [symbolEffect({ effect: "pulse" })] : []}
     />
   );
 }
 
-function CallOpen({
-  call,
-  onOpen,
-}: {
-  readonly call: StandingCallCard;
-  readonly onOpen: () => void;
-}) {
+function CallStatus({ line }: { readonly line: CallLine }) {
   const colors = useColors();
-  const large = useAccessibilitySize();
-  const lines = large ? [] : [lineLimit(1)];
+
+  return (
+    <HStack spacing={GLYPH_GAP.REGULAR}>
+      <CallLineMark kind={line.kind} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE }),
+          foregroundStyle(line.kind === CALL_LINE.LIVE ? colors.WORKING : colors.TEXT_MUTED),
+          lineLimit(1),
+          contentTransition("opacity"),
+        ]}
+      >
+        {line.words}
+      </Text>
+    </HStack>
+  );
+}
+
+function CallLength({ startedAt }: { readonly startedAt: number }) {
+  const colors = useColors();
+
+  return (
+    <Text
+      date={new Date(startedAt)}
+      dateStyle="timer"
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE }),
+        monospacedDigit(),
+        foregroundStyle(colors.TEXT_MUTED),
+        fixedSize(),
+      ]}
+    />
+  );
+}
+
+function EndCall({ onPress }: { readonly onPress: () => void }) {
+  const colors = useColors();
+  const round = useScaledSize(MARK_SIZE.ROUND_BUTTON);
+  const size = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
     <SwiftUIButton
-      onPress={onOpen}
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("borderedProminent"),
+        SwiftModifiers.buttonBorderShape("circle"),
+        tint(colors.DANGER_FILL),
+        ...roundFrame(round),
+        accessibilityLabel(CALL_CONTROL_LABEL.END_CALL),
+        accessibilityIdentifier("call-end"),
+      ]}
+    >
+      <Image {...glyphImage(GLYPH.END_CALL)} size={size} modifiers={roundMark(round)} />
+    </SwiftUIButton>
+  );
+}
+
+function CallWho({ call, seated }: { readonly call: DockedCall; readonly seated: boolean }) {
+  const colors = useColors();
+  const seat = useScaledSize(MARK_SIZE.ROUND_BUTTON);
+
+  return (
+    <SwiftUIButton
+      onPress={call.onOpen}
       modifiers={[
         buttonStyle("plain"),
         accessibilityLabel(call.agentName),
         accessibilityValue(call.line.words),
         accessibilityHint(OPEN_HINT),
+        accessibilityIdentifier("call-open"),
       ]}
     >
       <HStack
         spacing={GLYPH_GAP.ROW}
-        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+        modifiers={[
+          frame({ minHeight: PRESS_SIZE }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
       >
-        <AgentTile harness={call.harness} face={call.face} size={MARK_SIZE.AVATAR} />
-        <VStack alignment="leading" spacing={0} modifiers={[replayPrivate()]}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
-              foregroundStyle(colors.TEXT),
-              ...lines,
-            ]}
-          >
-            {call.agentName}
-          </Text>
-          <HStack spacing={GLYPH_GAP.REGULAR}>
-            <CallLineMark kind={call.line.kind} />
+        <AgentTile harness={call.harness} face={call.face} size={seat} />
+        {seated ? null : (
+          <VStack alignment="leading" spacing={0} modifiers={[FILL_WIDTH, replayPrivate()]}>
             <Text
               modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(
-                  call.line.kind === CALL_LINE.LIVE ? colors.WORKING : colors.TEXT_MUTED,
-                ),
-                ...lines,
+                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
+                foregroundStyle(colors.TEXT),
+                lineLimit(1),
               ]}
             >
-              {call.line.words}
+              {call.agentName}
             </Text>
-          </HStack>
-        </VStack>
-        <Spacer />
+            <CallStatus line={call.line} />
+          </VStack>
+        )}
       </HStack>
     </SwiftUIButton>
   );
 }
 
-export function CallBar({
+export function CallDock({
   call,
-  onOpen,
+  seated,
+  leaving,
 }: {
-  readonly call: StandingCallCard;
-  readonly onOpen: () => void;
+  readonly call: DockedCall;
+  readonly seated: boolean;
+  readonly leaving: boolean;
 }) {
-  const colors = useColors();
-  const large = useAccessibilitySize();
-  const { top, left, right } = useSafeAreaInsets();
-  const open = <CallOpen call={call} onOpen={onOpen} />;
-  const controls = <CallControls presses={call.presses} />;
+  const { fontScale } = useWindowDimensions();
+  const still = useReduceMotion();
+  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+  const [entered, setEntered] = useState(false);
+  const drawn = entered && !leaving;
+
+  const motion = (value: number | boolean): ModifierConfig[] =>
+    still ? [] : [animation(DOCK_SPRING, value)];
 
   return (
-    <View
-      testID="call-bar"
-      style={[
-        styles.bar,
-        {
-          paddingTop: top,
-          paddingLeft: left,
-          paddingRight: right,
-          backgroundColor: colors.GROUND,
-          borderBottomColor: colors.CHIP_EDGE,
-        },
-      ]}
-    >
-      <InlineHost matchContents={{ vertical: true }} style={styles.host}>
+    <View testID="call-dock" onLayout={() => setEntered(true)}>
+      <InlineHost matchContents={{ vertical: true }} alignment="bottomLeading" style={styles.host}>
         <VStack
           alignment="leading"
-          spacing={0}
+          spacing={CALL_DOCK_GAP}
           modifiers={[
-            padding({ leading: SPACE.S4, trailing: SPACE.S2, vertical: SPACE.S1 }),
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            opacity(drawn ? 1 : 0),
+            padding({ horizontal: SPACE.S3 }),
+            FILL_WIDTH,
+            frame({ height: drawn ? callDockHeight(seated, fontScale) : COMPOSER_HEIGHT }),
+            ...BAR_GLASS,
+            opacity(leaving ? 0 : 1),
+            padding({ horizontal: BAR_MARGIN }),
+            ...motion(drawn),
+            ...motion(seated),
+            ...motion(LINE_ORDER.indexOf(call.line.kind)),
           ]}
         >
-          {large ? (
-            <>
-              {open}
-              <HStack spacing={SPACE.S1}>{controls}</HStack>
-            </>
-          ) : (
-            <HStack spacing={SPACE.S1}>
-              {open}
-              {controls}
+          {seated ? (
+            <HStack key="status" modifiers={[replayPrivate()]}>
+              <CallStatus line={call.line} />
+              <Spacer />
+              {call.startedAt === undefined ? null : <CallLength startedAt={call.startedAt} />}
             </HStack>
-          )}
+          ) : null}
+          <HStack key="controls" spacing={0}>
+            <CallWho call={call} seated={seated} />
+            {seated ? (
+              <SubtleRoundButton
+                key="type"
+                glyph={GLYPH.KEYBOARD}
+                glyphSize={glyph}
+                label={CALL_CONTROL_LABEL.TYPE}
+                testId="call-type"
+                onPress={call.onType}
+              />
+            ) : null}
+            <Spacer key="space" />
+            {seated ? (
+              <SubtleRoundButton
+                key="speaker"
+                glyph={call.speakerMuted ? GLYPH.SPEAKER_MUTED : GLYPH.SPEAKER}
+                glyphSize={glyph}
+                label={
+                  call.speakerMuted
+                    ? CALL_CONTROL_LABEL.UNMUTE_SPEAKER
+                    : CALL_CONTROL_LABEL.MUTE_SPEAKER
+                }
+                testId="call-speaker"
+                onPress={call.onSpeaker}
+              />
+            ) : null}
+            <SubtleRoundButton
+              key="microphone"
+              glyph={call.microphoneMuted ? GLYPH.MICROPHONE_MUTED : GLYPH.MICROPHONE}
+              glyphSize={glyph}
+              label={
+                call.microphoneMuted
+                  ? CALL_CONTROL_LABEL.UNMUTE_MICROPHONE
+                  : CALL_CONTROL_LABEL.MUTE_MICROPHONE
+              }
+              testId="call-microphone"
+              onPress={call.onMicrophone}
+            />
+            <EndCall key="end" onPress={call.onEnd} />
+          </HStack>
         </VStack>
       </InlineHost>
     </View>

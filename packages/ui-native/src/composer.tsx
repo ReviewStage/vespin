@@ -47,6 +47,7 @@ import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
+import { DockSeat } from "./dock-guest.js";
 import { useSaySent } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
 import {
@@ -87,13 +88,13 @@ const PRESS_FRAME = [
   SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
 ];
 
-function roundMark(round: number) {
+export function roundMark(round: number) {
   return [frame({ width: round - ROUND_EDGE, height: round - ROUND_EDGE })];
 }
 
 const ROUND_MARGIN = COMPOSER_SIZE.ROUND_MARGIN;
 
-function roundFrame(round: number) {
+export function roundFrame(round: number) {
   const side = round + ROUND_MARGIN + ROUND_MARGIN;
 
   return [
@@ -231,6 +232,7 @@ type ComposerProps = {
   readonly sendLabel?: string | undefined;
   readonly addMenu?: ComposerMenu | undefined;
   readonly onTalk?: (() => void) | undefined;
+  readonly givesSeat?: boolean | undefined;
   readonly onStop?: (() => void) | undefined;
   readonly stopping?: boolean | undefined;
   readonly head?: ReactNode;
@@ -324,7 +326,7 @@ function DictationPress({
   );
 }
 
-function SubtleRoundButton({
+export function SubtleRoundButton({
   glyph,
   glyphSize,
   label,
@@ -747,7 +749,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     if (door.current === null) return;
     focusedAsk.current = focusAsk;
     door.current.focus();
-  }, [focusAsk, door, dictating]);
+  }, [focusAsk, door, dictating, props.givesSeat]);
 
   const type = (next: string) => {
     const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);
@@ -1142,6 +1144,8 @@ export function Composer(props: ComposerProps) {
 
   const swap = useMotion(DICTATION_SWAP, dictating);
   const row = oneLine || dictating ? null : <ComposerRow props={props} parts={parts} />;
+
+  if (props.givesSeat === true) return <DockSeat>{above}</DockSeat>;
 
   return (
     <GlassBar

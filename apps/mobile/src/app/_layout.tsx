@@ -51,7 +51,7 @@ import { useAppLinkStandings } from "../tasks/link-standings.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { UnderOfflineStrip } from "../under-offline-strip.js";
-import { UnderCallBar, VoiceCallProvider } from "../voice-call.js";
+import { VoiceCallProvider } from "../voice-call.js";
 
 export { RootBoundary as ErrorBoundary } from "../screen-boundary.js";
 
@@ -223,9 +223,7 @@ function RootLayout() {
             <ServiceReachedByPhone>
               <VoiceCallProvider>
                 <UnderOfflineStrip>
-                  <UnderCallBar>
-                    <KeptScreens />
-                  </UnderCallBar>
+                  <KeptScreens />
                 </UnderOfflineStrip>
               </VoiceCallProvider>
             </ServiceReachedByPhone>

@@ -30,6 +30,29 @@ tags: [voice-call, manager-chat]
 - tapOn:
     id: "call-microphone"
 - assertNotVisible: "Muted"
+- assertNotVisible:
+    id: "composer-field"
+- tapOn:
+    id: "call-type"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible:
+    id: "call-type"
+- takeScreenshot: voice-call-typing
+- tapOn:
+    id: "call-open"
+- extendedWaitUntil:
+    visible:
+      id: "call-type"
+    timeout: 10000
+- assertNotVisible:
+    id: "composer-field"
+- waitForAnimationToEnd:
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -51,12 +74,12 @@ tags: [voice-call, manager-chat]
     id: "call-end"
 - takeScreenshot: voice-call-thread-keyboard
 - runFlow: subflows/lower-keyboard.yaml
-- tapOn: "Listening|Thinking|Working.*"
+- tapOn:
+    id: "call-open"
 - extendedWaitUntil:
-    notVisible: "Thread"
+    visible:
+      id: "call-type"
     timeout: 10000
-- assertVisible:
-    id: "call-end"
 - runFlow:
     file: subflows/back.yaml
 - extendedWaitUntil:
@@ -81,17 +104,6 @@ tags: [voice-call, manager-chat]
     visible:
       id: "home-tile-catch-up"
     timeout: 10000
-- repeat:
-    times: 3
-    while:
-      notVisible:
-        id: "home-tile-tasks"
-    commands:
-      - swipe:
-          start: "70%, 27%"
-          end: "10%, 27%"
-          duration: 400
-      - waitForAnimationToEnd
 - runFlow:
     file: subflows/tab.yaml
     env:

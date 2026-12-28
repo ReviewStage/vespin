@@ -293,7 +293,7 @@ import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../th
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
-import { useAgentTalk } from "../voice-call.js";
+import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
 import { AgentFeedBar, AgentInboxList } from "./inbox-screens.js";
 import { ManagerPinsList } from "./manager-pins-screens.js";
@@ -495,6 +495,7 @@ function CardMergeAsk({
 }
 
 function AgentComposerBar({
+  id,
   composer,
   approvals,
   onShowWaiting,
@@ -511,6 +512,7 @@ function AgentComposerBar({
   onUnarchive,
   firstAsk,
 }: {
+  readonly id: string;
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
@@ -558,6 +560,11 @@ function AgentComposerBar({
     note,
   });
 
+  const seat = useCallSeat(
+    id,
+    head === undefined && composer.words.trim() === "" && !composer.sendable,
+  );
+
   const props = {
     placeholder: firstAsk ?? composer.placeholder,
     placeholderInReplay: firstAsk === undefined,
@@ -582,7 +589,9 @@ function AgentComposerBar({
     above: dock.above ?? undefined,
     saving: composer.saving,
     focusAsk: composer.focusAsk,
-    pills: composer.pills,
+    givesSeat: seat.given,
+    autoFocus: seat.typing,
+    pills: { ...composer.pills, onFocusChange: seat.onFocusChange },
   };
 
   return <Composer {...props} />;
@@ -665,6 +674,7 @@ function AgentComposerArea({
   return (
     <>
       <AgentComposerBar
+        id={id}
         composer={composer}
         approvals={approvals}
         onShowWaiting={onShowWaiting}
