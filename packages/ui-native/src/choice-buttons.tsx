@@ -7,6 +7,7 @@ import { NativeRecommendedTag, RECOMMENDED_TAG_LOOK } from "./ask-recommended-ta
 import { NativeText as Text } from "./native-text.js";
 import type { ChipOption } from "./option-chips.js";
 import { Press } from "./press.js";
+import { useSteppedBack } from "./stepped-back.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, LAYOUT_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -44,7 +45,10 @@ function ChoiceButton({
   readonly stacked: boolean;
 }) {
   const colors = useColors();
+  const stepped = useSteppedBack();
   const picked = option.picked === true;
+  const ink = stepped ? colors.TEXT_MUTED : colors.TEXT;
+  const edge = stepped ? colors.CHIP_EDGE : colors.CHIP_EDGE_STRONG;
 
   const face = (
     <View
@@ -53,11 +57,11 @@ function ChoiceButton({
         stacked ? styles.rowFace : undefined,
         {
           backgroundColor: picked ? colors.ACCENT_WASH : colors.SURFACE,
-          borderColor: picked ? colors.ACCENT : colors.CHIP_EDGE_STRONG,
+          borderColor: picked ? colors.ACCENT : edge,
         },
       ]}
     >
-      <Text style={[styles.label, { color: picked ? colors.ACCENT_TEXT : colors.TEXT }]}>
+      <Text style={[styles.label, { color: picked ? colors.ACCENT_TEXT : ink }]}>
         {option.label}
       </Text>
       {option.recommended ? <NativeRecommendedTag look={RECOMMENDED_TAG_LOOK.BUTTON} /> : null}
