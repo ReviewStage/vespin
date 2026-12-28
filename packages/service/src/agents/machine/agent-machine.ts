@@ -108,7 +108,7 @@ export interface FoundPlace {
   readonly kept: MachineKept;
   readonly sandboxProvider?: SandboxProviderKey | undefined;
   readonly pauseKeepsRunner?: boolean | undefined;
-  readonly frozen?: boolean | undefined;
+  readonly frozen?: RecordedRunner | undefined;
 }
 
 export type RunnerDigests = ReadonlyMap<string, string>;
