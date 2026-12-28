@@ -38,6 +38,7 @@ import {
 import {
   type Agent,
   createAgent,
+  discardAgent,
   latestTurnOfReached,
   latestTurnsOfReached,
   readAgent,
@@ -2289,6 +2290,37 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(
           (yield* newestFailureDetail(agent))?.startsWith(REPOSITORY_REFUSAL.SANDBOX_REFUSED),
         );
+        assert.deepEqual(reported, []);
+      }),
+  );
+
+  it.effect(
+    "a launch whose agent is deleted before its runner starts is dropped and files no start failure",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const database = yield* Effect.context<DatabaseServices>();
+        const reported: unknown[] = [];
+        const recorder = ErrorReporter.make(({ cause }) => reported.push(cause));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        api.hooks.onRun = async () => {
+          api.hooks.onRun = undefined;
+          await Effect.runPromiseWith(database)(discardAgent(userId, agent.id));
+        };
+
+        const handed = yield* sessions
+          .deliverTurn(opened.sessionId, agent.conversationId)
+          .pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])));
+
+        assert.equal(handed, TURN_HANDOVER.UNREACHED);
         assert.deepEqual(reported, []);
       }),
   );
