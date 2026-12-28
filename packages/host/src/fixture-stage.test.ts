@@ -54,6 +54,7 @@ test("the Inbox fixture offers its new agent default in the model picker", () =>
 
 test("a reply linked below the apart thread's first page names that thread's root", () => {
   const linked = "fixture-apart-reply-5";
+
   const state = managerThreadGapAppState(
     inboxSnapshot(undefined, RUN_PROFILE.INBOX_MANAGER_APART),
     0,
