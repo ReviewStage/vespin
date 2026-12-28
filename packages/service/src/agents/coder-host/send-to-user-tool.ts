@@ -26,10 +26,9 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
-  INBOX_PICTURE_IN_WORDS,
-  inboxPictureDestination,
   inboxSandboxPicturePaths,
   type PicturesCut,
+  pictureCaptions,
   trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
 import {
@@ -46,7 +45,6 @@ import {
   managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
-import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { isLowercaseUuid, type WireRecord } from "@repo/wire";
@@ -285,19 +283,6 @@ function placedAttachment(picture: ChatPicture, places: PicturesCut["places"]) {
     : { ...picture.attachment, at };
 }
 
-function altsOf(text: string): ReadonlyMap<string, string> {
-  const alts = new Map<string, string>();
-
-  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
-    const destination = inboxPictureDestination(match[2] ?? "");
-
-    if (insideCode(text, match.index) || alts.has(destination)) continue;
-    alts.set(destination, (match[1] ?? "").replace(/\\(.)/gu, "$1").trim());
-  }
-
-  return alts;
-}
-
 function phoneBytesOf(file: {
   readonly mp4Bytes?: Uint8Array | undefined;
   readonly stored?: StoredAttachment | undefined;
@@ -391,7 +376,7 @@ function chatAttachmentsOf(
     }
 
     if (drawn.length === 0) return Option.some([]);
-    const alts = altsOf(text);
+    const captions = pictureCaptions(text);
     const befores = drawn.flatMap((each) => (each.pair === undefined ? [] : [each.pair.before]));
 
     const kept = yield* keepConversationPictures(target, [
@@ -406,7 +391,7 @@ function chatAttachmentsOf(
       return pictures.slice(0, drawn.length).map((each, index): ChatPicture => {
         const one = drawn[index];
         const path = one?.path ?? "";
-        const caption = alts.get(path) ?? "";
+        const caption = captions.get(path) ?? "";
         const before = one?.pair === undefined ? undefined : keptBefores[beforeAt++];
         const marks = one?.picture.marks;
 
