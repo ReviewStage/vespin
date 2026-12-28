@@ -3,15 +3,15 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
 import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
 import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
 } from "@repo/host/kept-sqlite";
-import { KEEPS_EVERY_KIND, KEPT_KINDS } from "@repo/host/local-database";
+import { KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
-import { INBOX_SWITCHED } from "@repo/host/sync-switches";
 import {
   type AccountMemory,
   type CollectionsDisk,
@@ -100,9 +100,7 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
 
-    const store = yield* webLocalStore(on)
-      .open(account, KEEPS_EVERY_KIND)
-      .pipe(Scope.provide(scope));
+    const store = yield* webLocalStore(on).open(account).pipe(Scope.provide(scope));
 
     if (store.held === undefined) return yield* Effect.die("the tab keeps no held reads");
 
@@ -201,7 +199,7 @@ it.effect("restores a key answered ahead of the held rows before them after a re
   }),
 );
 
-const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...INBOX_SWITCHED.keys()]);
+const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...DEVICE_KEPT_KINDS]);
 
 const folderIn = (folder: string) => ({
   keys: async function* () {
@@ -296,7 +294,7 @@ const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
 const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const opened = yield* store.open(account);
       const collections = yield* opened.collections;
 
       if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
@@ -312,7 +310,7 @@ const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean
 const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonly Turn[] = []) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const opened = yield* store.open(account);
 
       return yield* keptTurnIds(yield* opened.collections, taken);
     }),
@@ -405,7 +403,7 @@ it.effect("keeps another account's kept rows on disk while a tab of it still hol
     yield* keptTurns(webLocalStore(tab), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
 
     const held = yield* Scope.make();
-    yield* webLocalStore(tab).open(ACCOUNT, KEEPS_EVERY_KIND).pipe(Scope.provide(held));
+    yield* webLocalStore(tab).open(ACCOUNT).pipe(Scope.provide(held));
     yield* keptTurns(webLocalStore(tab), "user-lee");
     yield* webLocalStore(tab).forget("user-lee");
     yield* Scope.close(held, Exit.void);
@@ -679,7 +677,7 @@ it.effect(
       const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
 
       const collections = yield* Effect.scoped(
-        Effect.flatMap(store.open(ACCOUNT, KEEPS_EVERY_KIND), (opened) => opened.collections),
+        Effect.flatMap(store.open(ACCOUNT), (opened) => opened.collections),
       ).pipe(
         Effect.provide(
           ErrorReporter.layer([
@@ -795,44 +793,6 @@ it.effect(
       assert.deepEqual(
         { rows, opened: opened.toSorted() },
         { rows: ["turn-1"], opened: DANA_PATHS },
-      );
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
-);
-
-const KEEPS_NO_INBOX = (name: string) => !INBOX_SWITCHED.has(name);
-
-it.effect(
-  "deletes the words store once the Inbox kinds are no longer kept, and opens it no more early",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("web-kept-");
-      const { memory } = memoryOf();
-
-      const store = (watch?: RawWatch) =>
-        webLocalStore({
-          ...browser(),
-          kept: KEPT_WITH_INBOX,
-          disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
-        });
-
-      yield* keptSaying(store(), ACCOUNT, true);
-      yield* Effect.scoped(
-        Effect.flatMap(store().open(ACCOUNT, KEEPS_NO_INBOX), (opened) => opened.collections),
-      );
-
-      const afterSwitchOff = yield* Effect.promise(() => readdir(join(directory, "vc", ACCOUNT)));
-
-      const opened: string[] = [];
-      yield* Effect.scoped(
-        Effect.flatMap(
-          store({ opened: (path) => void opened.push(path) }).open(ACCOUNT, KEEPS_NO_INBOX),
-          (each) => each.collections,
-        ),
-      );
-
-      assert.deepEqual(
-        { afterSwitchOff: afterSwitchOff.filter((file) => file.startsWith("w.")), opened },
-        { afterSwitchOff: [], opened: [DANA_PATHS[0]] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

@@ -1,4 +1,3 @@
-import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
@@ -7,7 +6,7 @@ export const EXPERIMENT = {
   INBOX_VIEWS: "inbox-views",
 } as const;
 
-export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
+export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
 
 export const GRADUATED_WORKSPACE_EXPERIMENT = {
   DESCRIPTIONS: "descriptions",
@@ -57,10 +56,7 @@ export type ExperimentChoices = Readonly<Partial<Record<Experiment, boolean>>>;
 
 export const NO_EXPERIMENTS: ExperimentChoices = {};
 
-export const EXPERIMENT_LIST: readonly Experiment[] = [
-  ...Object.values(EXPERIMENT),
-  ...SYNC_SWITCHES,
-];
+export const EXPERIMENT_LIST: readonly Experiment[] = Object.values(EXPERIMENT);
 
 export const isExperiment = Schema.is(Schema.Literals(EXPERIMENT_LIST));
 
@@ -80,8 +76,6 @@ export function experimentChoicesFrom(value: UnparsedWireValue): ExperimentChoic
   return choices;
 }
 
-const isSyncSwitch = Schema.is(Schema.Literals(SYNC_SWITCHES));
-
 export function flagOn(choices: ExperimentChoices, flag: Experiment): boolean {
-  return isSyncSwitch(flag) ? choices[flag] !== false : choices[flag] === true;
+  return choices[flag] === true;
 }

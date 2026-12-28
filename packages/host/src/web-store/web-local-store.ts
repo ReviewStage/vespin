@@ -1039,7 +1039,7 @@ export function webLocalStore({
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
     keepsInbox: disk === undefined ? KEEPS_INBOX.NEVER : keepsInboxOf(kept),
-    open: (accountId, keeps) =>
+    open: (accountId) =>
       Effect.gen(function* () {
         const name = storeName(accountId);
         const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
@@ -1126,9 +1126,7 @@ export function webLocalStore({
           rows: tabRows(standing, keyRange, hash),
           held,
           queues,
-          collections: lock.granted
-            ? webKeptCollections(disk, kept, keeps, accountId)
-            : Effect.undefined,
+          collections: lock.granted ? webKeptCollections(disk, kept, accountId) : Effect.undefined,
         };
       }),
     forget: (accountId) =>

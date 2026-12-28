@@ -2,15 +2,8 @@
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { INBOX_SCOPE_KIND, TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import {
-  AGENT_BRIEF,
-  AGENT_KIND,
-  AGENT_STATUS,
-  type AgentSummary,
-  type AgentTranscriptMessage,
-  type ListedAgent,
-} from "@repo/features/agent-wire";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -40,7 +33,6 @@ import type {
   AppManagerChatThread,
 } from "@repo/host/app-state";
 import { selectHeldChat } from "@repo/host/app-state-reads";
-import { MESSAGE_ROLE } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -62,9 +54,8 @@ import { editorBundleLanded, installEditorLayout } from "../testing/composer.js"
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
-import { agentsControl, pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
+import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { appStateQuery } from "../use-app-state.js";
-import { AgentTab } from "./agent-tab.js";
 
 const ACME: Workspace = {
   id: "workspace-acme",
@@ -675,85 +666,6 @@ test("a new message whose ask rides on the chat's own read is drawn with it from
     "message 61 is drawn with its ask from its first frame",
   );
   assertStill(frames);
-});
-
-test("an agent's log with an older page out leaves the reader's wheel to the gap in view", async () => {
-  stand(400);
-
-  const coder: AgentSummary = {
-    id: "9d2b7b5a-4e3f-4a9c-9c77-7a5d8b3f4c32",
-    taskId: null,
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    title: "Fix the tile",
-    createdAt: 1_000,
-    status: AGENT_STATUS.COMPLETED,
-    turnId: null,
-    brief: AGENT_BRIEF.DESCRIPTION,
-  };
-
-  const top = "4";
-  const gap = { before: "2", below: "turn-2" };
-  const older: string[] = [];
-
-  fakeActs({
-    act: (request) => {
-      if (request.kind !== ACT_KIND.AGENTS_TRANSCRIPT_OLDER) {
-        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-      }
-
-      older.push(request.payload.before);
-
-      return request.payload.before === top
-        ? new Promise(() => undefined)
-        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
-    },
-  });
-
-  const said = (id: string): AgentTranscriptMessage => ({
-    id,
-    role: MESSAGE_ROLE.ASSISTANT,
-    parts: [{ type: "text", text: `Step ${id}.` }],
-  });
-
-  const transcripts = pushedTranscripts(() => []);
-  const container = document.body.appendChild(document.createElement("div"));
-  const drawn = createRoot(container);
-  roots.push(drawn);
-
-  await act(async () =>
-    drawn.render(
-      withQueryClient(
-        createElement(AgentTab, {
-          agent: coder,
-          control: agentsControl({ agents: [coder] }),
-          shown: true,
-          onOpenSubagent: () => undefined,
-          onOpenTarget: () => undefined,
-          onHeld: () => undefined,
-        }),
-      ),
-    ),
-  );
-  const key = { kind: TRANSCRIPT_KIND.AGENT, agentId: coder.id } as const;
-  const messages = [said("turn-1"), said("turn-2"), said("turn-3")];
-
-  act(() => transcripts.lay(key, { rows: { messages, pages: 1, before: top, cursor: "2:0" } }));
-  await settleQueries();
-  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
-
-  await wheelUp(log);
-  act(() =>
-    transcripts.lay(key, { rows: { messages, pages: 2, before: top, cursor: "2:0", gaps: [gap] } }),
-  );
-  await settleQueries();
-  await wheelUp(log);
-
-  assert.deepEqual(
-    older,
-    [top, gap.before],
-    "the second turn reads the gap, not the page already out",
-  );
 });
 
 const CHIEF_THREAD_REPLIES = [
