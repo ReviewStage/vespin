@@ -90,7 +90,7 @@ export function Picture({
         <HeldMenu acts={lead}>
           <MediaFailed
             line={MEDIA_READ_WORDS.PICTURE_FAILED}
-            heard={unreadWords(alt)}
+            heard={unreadWords(heardAs ?? alt)}
             onRetry={onRetry}
             style={well}
           />

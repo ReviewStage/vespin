@@ -330,7 +330,7 @@ export function Video(props: VideoProps) {
       <MediaFailed
         glyph={GLYPH.VIDEO_PLAY}
         line={MEDIA_READ_WORDS.VIDEO_IN_APP}
-        heard={`${props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
+        heard={`${props.heardAs ?? props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
         style={styles.frame}
       />
     );
@@ -353,6 +353,7 @@ function PlayingVideo({
   const large = useAccessibilitySize();
   const source = usePictureRef(ref);
   const hasMarks = standsAlone(marks);
+  const heard = heardAs ?? label;
 
   const player = useVideoPlayer(playerSource(source), (made) => {
     if (hasMarks) made.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_S;
@@ -393,7 +394,7 @@ function PlayingVideo({
       <MediaBox frame={frame}>
         <MediaFailed
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
-          heard={MEDIA_READ_WORDS.UNLOADED(label)}
+          heard={MEDIA_READ_WORDS.UNLOADED(heard)}
           onRetry={onRetry}
           elsewhere={
             onOpenElsewhere === undefined
@@ -421,15 +422,13 @@ function PlayingVideo({
               { backgroundColor: colors.WELL },
             ]}
             accessible={!offers}
-            accessibilityLabel={
-              offers ? undefined : failed ? `${label}. ${CANNOT_PLAY}` : (heardAs ?? label)
-            }
+            accessibilityLabel={offers ? undefined : failed ? `${heard}. ${CANNOT_PLAY}` : heard}
           >
             {failed ? null : <ActivityIndicator color={colors.TEXT_MUTED} />}
             {failed ? (
               <Text
                 style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
-                accessibilityLabel={`${label}. ${CANNOT_PLAY}`}
+                accessibilityLabel={`${heard}. ${CANNOT_PLAY}`}
               >
                 {CANNOT_PLAY}
               </Text>
@@ -486,8 +485,6 @@ function PlayingVideo({
     player.play();
     void view.current?.enterFullscreen();
   };
-
-  const heard = heardAs ?? label;
 
   const playerBlock = (
     <HeldMenu acts={acts}>
