@@ -61,6 +61,12 @@ test.each([
   expect((await drawn(text)).citations).toEqual([]);
 });
 
+test("a raw citation tag cannot carry an address the app will not open", async () => {
+  expect(
+    await drawn('It streams <app-citation to="file:///etc/hosts">here</app-citation>.'),
+  ).toEqual({ words: "It streams here.", citations: [] });
+});
+
 test("words no agent wrote keep their links as written", async () => {
   expect(await drawn(`It streams ([Suspense](${DOCS})).`, false)).toEqual({
     words: "It streams (Suspense).",

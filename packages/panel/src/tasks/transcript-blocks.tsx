@@ -874,6 +874,14 @@ function CitationElement({
   const openLink = useOpenLink();
   const href = String(node?.properties[CITATION_ELEMENT.TARGET] ?? "");
 
+  if (!opensAsLink(href)) {
+    return (
+      <TranscriptLink href={href} words={node === undefined ? "" : wordsOf(node)}>
+        {children}
+      </TranscriptLink>
+    );
+  }
+
   return (
     <InlineCitation
       href={href}
