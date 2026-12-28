@@ -292,6 +292,7 @@ import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { agentContextOf, STAGE_ORGANIZATION_ID } from "./context.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
+import { holdingRunner } from "./runner-lease.js";
 import {
   RUNNER_ENDED,
   type RunnerSessionsOptions,
@@ -5697,6 +5698,76 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.deepEqual(others, []);
         assert.notEqual(taking, frozen);
         assert.equal(launched.texts.filter((text) => text.includes("Now the emails.")).length, 1);
+      }),
+  );
+
+  it.effect.each([
+    { name: "a send that finds the runner lease free", busy: false },
+    { name: "a send that finds the runner lease held", busy: true },
+  ])("a frozen runner whose plan changed is replaced before it reads $name", ({ busy }) =>
+    Effect.gen(function* () {
+      const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+      const sessions = yield* sessionsOver((api) => api);
+      yield* savePlanSealedWith(userId, RING, "renewed-plan-token");
+      const sending = sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+      const sent = yield* busy ? holdingRunner(agent.id, sending) : sending;
+      yield* sessions.deliverTurn(sessionId, agent.conversationId);
+
+      const living = placed.commands.filter((command) => command.exitCode === null);
+      assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      assert.equal(living.length, 1);
+      assert.notEqual(living[0], frozen);
+      assert.equal(living[0]?.env[RUNNER_ENV.CLAUDE_TOKEN], "renewed-plan-token");
+    }),
+  );
+
+  it.effect(
+    "a woken runner whose waiting files are not written is ended by the launch that takes its message",
+    () =>
+      Effect.gen(function* () {
+        const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+        let refused = 0;
+
+        const sessions = yield* sessionsOver((api) => ({
+          ...api,
+          writeFiles: (place, files) =>
+            Effect.suspend(() => {
+              if (refused > 0 || !files.some((file) => file.path.endsWith("report.pdf"))) {
+                return api.writeFiles(place, files);
+              }
+
+              refused += 1;
+
+              return Effect.fail(new SandboxUnavailable({ retryable: true, detail: "no answer" }));
+            }),
+        }));
+
+        yield* sessions.send(sessionId, {
+          ...(yield* writtenLine(agent, "Read the report.")),
+          message: [
+            { type: "text", text: "Read the report." },
+            {
+              type: "file",
+              mediaType: "application/pdf",
+              filename: "report.pdf",
+              data: Buffer.from("%PDF-1.7").toString("base64"),
+            },
+          ],
+        });
+
+        const failed = yield* Effect.exit(sessions.deliverTurn(sessionId, agent.conversationId));
+        const readByWoken = (yield* sandboxLaunch(userId, frozen)).texts;
+        yield* sessions.deliverTurn(sessionId, agent.conversationId);
+        const living = placed.commands.filter((command) => command.exitCode === null);
+        const [taking] = living;
+        assert.ok(taking !== undefined);
+
+        assert.ok(Exit.isFailure(failed));
+        assert.equal(refused, 1);
+        assert.deepEqual(readByWoken, []);
+        assert.equal(living.length, 1);
+        assert.notEqual(taking, frozen);
+        assert.match((yield* sandboxLaunch(userId, taking)).texts.join("\n"), /Read the report\./);
       }),
   );
 

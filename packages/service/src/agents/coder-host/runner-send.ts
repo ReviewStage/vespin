@@ -208,9 +208,7 @@ const sendHolding = (
     });
 
     if (standing !== undefined && frozen !== undefined) {
-      if (restart || (yield* staleWarm(ctx, agent, layout, standing.machine, frozen.mark, false))) {
-        yield* recordAgentRunnerToken(ctx.userId, agent.id, null);
-      }
+      if (restart) yield* recordAgentRunnerToken(ctx.userId, agent.id, null);
 
       return yield* queuedForDelivery(frozen.mark.firstSequence, aheadOfFrozen);
     }

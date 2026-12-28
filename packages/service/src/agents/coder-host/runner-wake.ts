@@ -1,4 +1,9 @@
-import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
+import { turnRunningIn } from "@repo/database/models/abandoned-turns";
+import {
+  type Agent,
+  readAgentRouting,
+  recordAgentRunnerToken,
+} from "@repo/database/models/agent-store";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { Effect, Option } from "effect";
 import { type FoundPlace, RUNNER_RECORD } from "../machine/agent-machine.js";
@@ -7,6 +12,7 @@ import type { RunnerContext } from "./runner-context.js";
 import { signInRenewed } from "./runner-credentials.js";
 import { failureWords } from "./runner-failure.js";
 import { waitingFilesWritten } from "./runner-files.js";
+import { staleWarm } from "./runner-launch.js";
 import { recordOf, wokenInTime } from "./runner-place.js";
 
 export const frozenWoken = (
@@ -22,6 +28,15 @@ export const frozenWoken = (
     const routing = yield* readAgentRouting(ctx.userId, agent.id);
 
     if (Option.isNone(routing) || routing.value.runnerTokenHash === null) {
+      return Option.some(found);
+    }
+
+    const layout = yield* ctx.machine.layout(agent);
+    const turnRunning = yield* turnRunningIn(agent.conversationId);
+
+    if (yield* staleWarm(ctx, agent, layout, found.machine, frozen.mark, turnRunning)) {
+      yield* recordAgentRunnerToken(ctx.userId, agent.id, null);
+
       return Option.some(found);
     }
 
@@ -45,8 +60,6 @@ export const frozenWoken = (
     ) {
       return woken;
     }
-
-    const layout = yield* ctx.machine.layout(agent);
 
     yield* Effect.all(
       [
