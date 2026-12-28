@@ -504,6 +504,138 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       }),
   );
 
+  const alreadyExists = () =>
+    Response.json(
+      {
+        message: "Validation Failed",
+        errors: [{ message: `A pull request already exists for ${RELAY.owner}:${INPUT.head}.` }],
+      },
+      { status: 422 },
+    );
+
+  const connectionLost = (): Response => {
+    throw new Error("the connection was lost");
+  };
+
+  const heldByGitHub = (failed: () => Response, bodyOf: (sent: string) => string) => {
+    let body = "";
+    const lookups: URL[] = [];
+
+    const script = (sent: SentToGitHub): Response | undefined => {
+      const url = new URL(sent.url);
+
+      const pull = () => ({
+        number: 12,
+        title: INPUT.title,
+        html_url: `https://github.com/${RELAY_FULL_NAME}/pull/12`,
+        state: "open",
+        draft: false,
+        merged: false,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+        body,
+        head: { ref: INPUT.head, sha: "re1ay", repo: { full_name: RELAY_FULL_NAME } },
+      });
+
+      if (url.pathname === PULLS && sent.method === "POST") {
+        body = bodyOf(JSON.parse(sent.body).body);
+
+        return failed();
+      }
+
+      if (url.pathname === PULLS) {
+        if (url.searchParams.get("state") === "open") lookups.push(url);
+
+        return Response.json([pull()]);
+      }
+
+      if (url.pathname === `${PULLS}/12`) return Response.json(pull());
+
+      if (url.pathname.endsWith("/commits/re1ay/check-runs")) {
+        return Response.json({ check_runs: [] });
+      }
+
+      return url.pathname.endsWith("/commits/re1ay/status")
+        ? Response.json({ state: "success", statuses: [] })
+        : undefined;
+    };
+
+    return { lookups, script };
+  };
+
+  it.effect.each([
+    {
+      name: "the connection is lost",
+      installationId: 62,
+      failed: connectionLost,
+      reason: "Not opened: GitHub could not be reached. The call may be made again.",
+      noted: false,
+    },
+    {
+      name: "GitHub says it already exists",
+      installationId: 63,
+      failed: alreadyExists,
+      reason: expect.stringContaining("A pull request already exists"),
+      noted: true,
+    },
+  ])(
+    "a pull request GitHub holds although $name is the agent's where its footer names it, and is refused otherwise",
+    ({ installationId, failed, reason, noted }) =>
+      Effect.gen(function* () {
+        const { agent, target, installation } = yield* openManagersAgent(installationId);
+
+        const reaching = (github: ReturnType<typeof heldByGitHub>) =>
+          Layer.merge(
+            githubReaching([installation], undefined, {}, github.script).layer,
+            Layer.succeed(SlackBot, slackBotOver(undefined)),
+          );
+
+        const others = yield* openPullRequest(target, agent, unparsedWire(INPUT)).pipe(
+          Effect.provide(
+            reaching(heldByGitHub(failed, (body) => body.replaceAll(agent.id, "another-agent"))),
+          ),
+        );
+
+        expect(others).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+        expect(Option.getOrThrow(yield* readAgent(target.userId, agent.id)).branch).not.toBe(
+          INPUT.head,
+        );
+
+        const github = heldByGitHub(failed, (body) => body);
+        const layer = reaching(github);
+
+        const result = yield* openPullRequest(target, agent, unparsedWire(INPUT)).pipe(
+          Effect.provide(layer),
+        );
+
+        expect(result).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          number: 12,
+          url: `https://github.com/${RELAY_FULL_NAME}/pull/12`,
+          openedAs: "developer",
+        });
+        expect("note" in result).toBe(noted);
+        expect(github.lookups.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+          { head: `${RELAY.owner}:${INPUT.head}`, base: INPUT.base, state: "open" },
+        ]);
+
+        const recorded = Option.getOrThrow(yield* readAgent(target.userId, agent.id));
+        expect(recorded.branch).toBe(INPUT.head);
+
+        const linked = yield* readAgentPullRequests(yield* memberDb(target.userId), agent.id);
+        expect(linked.map((each) => each.pullRequest.number)).toEqual([12]);
+
+        const evidence = yield* postPullRequestEvidence(
+          target,
+          recorded,
+          unparsedWire({ repository: RELAY_FULL_NAME, number: 12, lines: ["Ran the tests."] }),
+        ).pipe(Effect.provide(Layer.merge(layer, memoryBlobStore().layer)));
+
+        expect(evidence.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+      }),
+  );
+
   const CORE = { owner: "Beta", name: "Core", defaultBranch: "main" } as const;
   const CORE_FULL_NAME = `${CORE.owner}/${CORE.name}`;
   const CORE_PULLS = `/repos/${CORE_FULL_NAME}/pulls`;
