@@ -16,6 +16,27 @@ env:
       SHOT: developer-mode-on
       ON: "true"
 - runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "And the whole flow, sent to accepted:"
+- longPressOn: "And the whole flow, sent to accepted:"
+- extendedWaitUntil:
+    visible: "View raw text"
+    timeout: 5000
+- tapOn: "View raw text"
+- extendedWaitUntil:
+    visible: "Raw text"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: developer-mode-raw-text-thread
+- runFlow:
+    file: subflows/close-sheet.yaml
+- extendedWaitUntil:
+    notVisible: "Raw text"
+    timeout: 5000
+- runFlow:
     file: subflows/tab.yaml
     env:
       TAB: Agents
@@ -53,41 +74,17 @@ env:
 - extendedWaitUntil:
     notVisible: "Raw text"
     timeout: 5000
-- runFlow:
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "3 replies.*"
-- tapOn: "3 replies.*"
-- extendedWaitUntil:
-    visible: "Which pull request is it?"
-    timeout: 10000
-- waitForAnimationToEnd
-- longPressOn: "Which pull request is it?"
-- extendedWaitUntil:
-    visible: "View raw text"
-    timeout: 5000
-- tapOn: "View raw text"
-- extendedWaitUntil:
-    visible: "Raw text"
-    timeout: 10000
-- waitForAnimationToEnd
-- takeScreenshot: developer-mode-raw-text-thread
-- runFlow:
-    file: subflows/close-sheet.yaml
-- extendedWaitUntil:
-    notVisible: "Raw text"
-    timeout: 5000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    file: subflows/leave-thread.yaml
 - tapOn: "Details"
 - extendedWaitUntil:
-    visible: "Transcript"
+    visible:
+      text: "Transcript"
+      below: "Overview"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: developer-mode-details-menu
-- tapOn: "Transcript"
+- tapOn:
+    text: "Transcript"
+    below: "Overview"
 - extendedWaitUntil:
     visible: "Reading the invitations task before I answer."
     timeout: 15000
@@ -131,7 +128,9 @@ env:
 - extendedWaitUntil:
     visible: "Overview"
     timeout: 10000
-- assertNotVisible: "Transcript"
+- assertNotVisible:
+    text: "Transcript"
+    below: "Overview"
 - waitForAnimationToEnd
 - takeScreenshot: developer-mode-off-details-menu
 - runFlow:
