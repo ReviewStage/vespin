@@ -39,6 +39,7 @@ import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import { randomUUID } from "expo-crypto";
+import { useNavigation } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -156,6 +157,7 @@ export function useManagerChatLooks(
   );
 
   const active = useSyncExternalStore(hearAppState, appActive);
+  const navigation = useNavigation();
   const latest = useRef(agent);
   const left = useRef<{ agentId: string; at: number } | undefined>(undefined);
   const visit = useRef(0);
@@ -183,8 +185,8 @@ export function useManagerChatLooks(
   );
 
   useEffect(() => {
-    if (agentId !== undefined) looks.moved(agentId, saidAt);
-  }, [looks, agentId, saidAt]);
+    if (agentId !== undefined && navigation.isFocused()) looks.moved(agentId, saidAt);
+  }, [looks, agentId, saidAt, navigation]);
 
   const markUnread = useCallback(
     (messageId: string, sentAt: number) => {
@@ -309,6 +311,7 @@ export function useManagerThreadLooks(
   const acts = useHostActs();
   const write = useWrite();
   const active = useSyncExternalStore(hearAppState, appActive);
+  const navigation = useNavigation();
 
   const looks = useMemo(
     () =>
@@ -337,8 +340,8 @@ export function useManagerThreadLooks(
   );
 
   useEffect(() => {
-    looks?.moved(root, newestAt);
-  }, [looks, root, newestAt]);
+    if (navigation.isFocused()) looks?.moved(root, newestAt);
+  }, [looks, root, newestAt, navigation]);
 
   const markUnread = useCallback(
     (messageId: string, sentAt: number, refused: () => void) => {
