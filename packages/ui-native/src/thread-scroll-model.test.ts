@@ -8,6 +8,7 @@ import {
   SCROLL_PHASE,
   sizeChangeAnchor,
   THREAD_ANCHOR,
+  threadOpening,
 } from "./thread-scroll-model.js";
 
 describe("a thread's hold on its newest message", () => {
@@ -88,5 +89,30 @@ describe("a thread's hold on its newest message", () => {
 
     expect(sizeChangeAnchor(tapped(false), false)).toBe(THREAD_ANCHOR.TOP);
     expect(sizeChangeAnchor(tapped(true), false)).toBe(THREAD_ANCHOR.BOTTOM);
+  });
+});
+
+describe("where a thread opens", () => {
+  const messages = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("opens with the message it was opened for at the top, let go of the end", () => {
+    const opening = threadOpening(messages, "b");
+
+    expect(opening).toMatchObject({ at: "b", anchor: THREAD_ANCHOR.TOP });
+    expect(sizeChangeAnchor(opening.pin, false)).toBe(THREAD_ANCHOR.TOP);
+  });
+
+  it("opens held to its newest message where it was opened for none", () => {
+    const opening = threadOpening(messages, undefined);
+
+    expect(opening).toMatchObject({ at: undefined, anchor: THREAD_ANCHOR.BOTTOM });
+    expect(sizeChangeAnchor(opening.pin, false)).toBe(THREAD_ANCHOR.BOTTOM);
+  });
+
+  it("opens at its end, let go of it, while the message it was opened for is still to load", () => {
+    const opening = threadOpening(messages, "older");
+
+    expect(opening).toMatchObject({ at: undefined, anchor: THREAD_ANCHOR.BOTTOM });
+    expect(sizeChangeAnchor(opening.pin, false)).toBe(THREAD_ANCHOR.TOP);
   });
 });

@@ -36,12 +36,12 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useShownAgentRead } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsIn, useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
@@ -124,7 +124,7 @@ function useManagerWaiting(managerId: string) {
   );
 
   const groups = useInboxGroupsIn(undefined, reach);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const now = useMinute();
 
   const waiting = useMemo(

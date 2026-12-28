@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 
 export function PrivateLock({ words }: { words: string }): React.JSX.Element {
   return (
-    <ReplayPrivate>
-      <PrivateMark label={words} />
-    </ReplayPrivate>
+    <span className="flex-none">
+      <ReplayPrivate>
+        <PrivateMark label={words} />
+      </ReplayPrivate>
+    </span>
   );
 }
 

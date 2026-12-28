@@ -16,7 +16,7 @@ const KIND_CLASS = {
   [ROW_MARK.DRAFT]: "draft-mark text-muted-foreground",
   [ROW_MARK.BLOCKED]: "blocked-mark text-muted-foreground",
   [ROW_MARK.DEVELOPER]: "developer-mark text-muted-foreground",
-  [ROW_MARK.PRIVATE]: "private-mark text-muted-foreground",
+  [ROW_MARK.PRIVATE]: "private-mark text-muted-foreground [--ui-row-mark:var(--ui-icon-12)]",
 } as const satisfies Record<RowMarkKind, string>;
 
 export const BLOCKED_WORDS = "Blocked";
@@ -47,7 +47,7 @@ export function RowMark({
   return (
     <span
       {...anchor}
-      className={`${KIND_CLASS[kind]} inline-flex size-row-mark flex-none items-center justify-center align-[calc(var(--ui-mark-cap,1cap)/2-var(--spacing-row-mark)/2)] [&>svg]:size-full`}
+      className={`${KIND_CLASS[kind]} inline-flex size-(--ui-row-mark,var(--spacing-row-mark)) flex-none items-center justify-center align-[calc(var(--ui-mark-cap,1cap)/2-var(--ui-row-mark,var(--spacing-row-mark))/2)] [&>svg]:size-full`}
       role="img"
       aria-label={label}
     >

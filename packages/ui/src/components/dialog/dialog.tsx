@@ -605,6 +605,7 @@ export function Dialog({
         className={CARD_LOOK}
         data-size={size}
         data-dropping={dropping}
+        data-leaving={!open}
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy ?? titleId}

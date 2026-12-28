@@ -38,10 +38,12 @@ export interface IdleRestartReading {
   readonly screenLocked: boolean;
   readonly idleMs: number;
   readonly atStake: boolean;
+  readonly vmsRunning: boolean;
 }
 
 function idleRestartDue(reading: IdleRestartReading, idleAfterMs: number): boolean {
-  if (!reading.enabled || reading.windowFocused || reading.atStake) return false;
+  if (!reading.enabled || reading.windowFocused || reading.atStake || reading.vmsRunning)
+    return false;
 
   return reading.screenLocked || reading.idleMs >= idleAfterMs;
 }

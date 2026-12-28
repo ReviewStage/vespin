@@ -19,7 +19,7 @@ import {
 } from "@repo/features/drafts-sent-model";
 import type { SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "@repo/features/unsent-sends";
-import { inboxItemAt, selectWorkspaces } from "@repo/host/app-state-reads";
+import { inboxItemAt } from "@repo/host/app-state-reads";
 import {
   ConfirmAsk,
   DraftRow,
@@ -34,7 +34,7 @@ import {
   SentMessageRow,
   UnsentMessageRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack } from "expo-router";
 import { useMemo, useState } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
@@ -49,7 +49,7 @@ import {
   useWorkspaceDrafts,
   useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { inboxDraftIdsOf } from "../inbox/inbox-answers.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 
@@ -96,7 +96,7 @@ function draftsTabs(
 }
 
 export function DraftsScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
   const workspaceId = chosen?.id;
   const drafts = useWorkspaceDrafts(workspaceId);

@@ -6,7 +6,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { AGENT_POINTER_KIND, AppStackPill, AppWindowStack } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { useMutation } from "@tanstack/react-query";
-import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { useThisMac } from "../machine-name.js";
 import {
@@ -18,6 +18,7 @@ import {
 import { useOnThatMac } from "./computer-permission-note.js";
 import { useShared } from "./kept-draws.js";
 import { MacAppChipCard } from "./mac-app-card.js";
+import { useRoomTaken } from "./use-room-taken.js";
 import { MachineOwnerFace } from "./workspace-machines.js";
 
 const LABEL = "Apps in use";
@@ -73,34 +74,6 @@ export const ComputerDock = memo(function ComputerDock({
   );
 });
 
-function useRoomTaken(onRoom: (room: number) => void) {
-  const float = useRef<HTMLDivElement>(null);
-  const said = useRef(onRoom);
-  said.current = onRoom;
-
-  useLayoutEffect(() => {
-    const element = float.current;
-
-    if (element === null) return;
-
-    const measure = () => {
-      const margin = Number.parseFloat(getComputedStyle(element).marginBlockEnd);
-      said.current(element.getBoundingClientRect().height + (Number.isFinite(margin) ? margin : 0));
-    };
-
-    measure();
-    const heard = new ResizeObserver(measure);
-    heard.observe(element);
-
-    return () => {
-      heard.disconnect();
-      said.current(0);
-    };
-  }, []);
-
-  return float;
-}
-
 function AppsFloat({
   agentId,
   inUse,
@@ -114,7 +87,7 @@ function AppsFloat({
   onOpen: PictureViewer["open"];
   onRoom: (room: number) => void;
 }): ReactNode {
-  const float = useRoomTaken(onRoom);
+  const float = useRoomTaken<HTMLDivElement>(onRoom);
   const onThatMac = useOnThatMac(agentId);
   const thisMac = useThisMac();
   const { mutate: showApp } = useMutation(pressMutation(ACT_KIND.MAC_APP_SHOW));

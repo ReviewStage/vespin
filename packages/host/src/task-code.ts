@@ -1,4 +1,4 @@
-import type { CodeToken } from "@repo/features/tasks-view";
+import type { CodeToken } from "@repo/features/code-lines";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import { type Cause, Clock, Duration, Effect } from "effect";
 import type { TaskCodeHighlighter } from "./task-code-highlighter.js";
@@ -78,30 +78,21 @@ function compactLine(
 }
 
 function coloredLines(
-  sharedHighlighter: SharedHighlighter,
-  language: string | undefined,
-  lines: readonly string[],
-): Effect.Effect<CodeToken[][]> {
-  const plain = () => plainCodeLines(lines.join("\n"));
+  { core }: TaskCodeHighlighter,
+  language: string,
+  code: string,
+): CodeToken[][] {
+  const foreground = {
+    dark: core.getTheme(THEME.DARK).fg.toLowerCase(),
+    light: core.getTheme(THEME.LIGHT).fg.toLowerCase(),
+  };
 
-  if (language === undefined) return Effect.succeed(plain());
-
-  return Effect.map(sharedHighlighter, (highlighter) => {
-    if (highlighter === undefined) return plain();
-    const { core } = highlighter;
-
-    const foreground = {
-      dark: core.getTheme(THEME.DARK).fg.toLowerCase(),
-      light: core.getTheme(THEME.LIGHT).fg.toLowerCase(),
-    };
-
-    const tokens = core.codeToTokensWithThemes(lines.join("\n"), {
+  return core
+    .codeToTokensWithThemes(code, {
       lang: language,
       themes: { [THEME.DARK]: THEME.DARK, [THEME.LIGHT]: THEME.LIGHT },
-    });
-
-    return tokens.slice(0, lines.length).map((line) => compactLine(line, foreground));
-  });
+    })
+    .map((line) => compactLine(line, foreground));
 }
 
 const sharedHighlighter = sharedHighlighterOf(
@@ -111,11 +102,27 @@ const sharedHighlighter = sharedHighlighterOf(
   ),
 );
 
-export function highlightSnippet(language: string, code: string): Effect.Effect<CodeToken[][]> {
-  const lower = language.toLowerCase();
-
-  return Effect.flatMap(
-    Effect.map(sharedHighlighter, (highlighter) => highlighter?.languageNamed(lower)),
-    (fenced) => coloredLines(sharedHighlighter, fenced, code.split("\n")),
+function languageNamed(
+  highlighter: TaskCodeHighlighter,
+  name: string,
+): Effect.Effect<string | undefined> {
+  return catchAllButInterrupt(
+    Effect.tryPromise(() => highlighter.languageNamed(name)),
+    (cause) =>
+      Effect.as(
+        Effect.logWarning("Code is drawn plain: its grammar could not be loaded", cause),
+        undefined,
+      ),
   );
+}
+
+export function highlightSnippet(language: string, code: string): Effect.Effect<CodeToken[][]> {
+  return Effect.gen(function* () {
+    const highlighter = yield* sharedHighlighter;
+
+    if (highlighter === undefined) return plainCodeLines(code);
+    const named = yield* languageNamed(highlighter, language.toLowerCase());
+
+    return named === undefined ? plainCodeLines(code) : coloredLines(highlighter, named, code);
+  });
 }

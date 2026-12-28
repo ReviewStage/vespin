@@ -40,6 +40,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread, slackHeardMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import {
@@ -2867,6 +2868,51 @@ it.layer(SUITE)("our Slack route", (it) => {
     });
   });
 
+  it.effect("a member's reaction on a coding agent's Slack message starts no turn", () => {
+    const threadTs = "1700000040.000100";
+    const fake = fakeSlack([]);
+
+    const slack: SlackWebApi = (method, args) =>
+      method === "conversations.replies"
+        ? Effect.succeed({
+            ok: true,
+            messages: [
+              { ts: threadTs, thread_ts: threadTs, user: "UBOT", bot_id: "B1", text: "Fixed it." },
+            ],
+          })
+        : fake(method, args);
+
+    const bot = Layer.succeed(SlackBot, slackBotOver(slack));
+
+    return Effect.gen(function* () {
+      const { agent, slackUserId } = yield* openThreadAgent(threadTs);
+      const before = yield* conversationWords(agent.conversationId);
+
+      for (const reaction of ["+1", "-1", "tada"]) {
+        const answered = yield* answer(
+          bot,
+          slackEvent({
+            type: "event_callback",
+            team_id: "T0001",
+            event_id: `Ev${randomUUID()}`,
+            authorizations: [{ user_id: "UBOT" }],
+            event: {
+              type: "reaction_added",
+              user: slackUserId,
+              reaction,
+              item_user: "UBOT",
+              item: { type: "message", channel: "C0001", ts: threadTs },
+            },
+          }),
+        );
+
+        expect(answered.status).toBe(HOSTED_HTTP_STATUS.OK);
+      }
+
+      expect(yield* conversationWords(agent.conversationId)).toEqual(before);
+    });
+  });
+
   it.effect(
     "syncs reactions both ways between Slack and a Manager's chat without echo loops, cross-workspace leaks, or waking the Manager",
     () => {
@@ -2972,8 +3018,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         ]);
 
         expect(afterAdded.get(rootChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
-          ["thumbsup", owner],
+          ["thumbsup::skin-tone-3", owner],
         ]);
+        expect(
+          yield* (yield* Database)
+            .select({ emoji: managerChatReaction.emoji })
+            .from(managerChatReaction)
+            .where(eq(managerChatReaction.messageId, rootChatId!)),
+        ).toEqual([{ emoji: "👍🏼" }]);
         expect(afterAdded.get(replyChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
           ["rocket", owner],
         ]);
@@ -2981,7 +3033,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* answerOwn(
           bot,
-          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1", rootTs)),
+          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1::skin-tone-3", rootTs)),
         );
 
         const afterRemoved = yield* readManagerChatReactions(owner, manager.id, [rootChatId!]);
@@ -3037,6 +3089,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           reactCall("react-tool-2"),
           unparsedWire({ message_id: replyChatId!, name: "tada", remove: true }),
         ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-3"),
+          unparsedWire({ message_id: replyChatId!, name: ":+1::skin-tone-4:" }),
+        ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-4"),
+          unparsedWire({ message_id: replyChatId!, name: "thumbsup::skin-tone-4", remove: true }),
+        ).pipe(Effect.provide(bot));
         yield* mirrorChatReactionToSlack(manager, rootChatId!, "heart", true).pipe(
           Effect.provide(bot),
         );
@@ -3055,6 +3115,8 @@ it.layer(SUITE)("our Slack route", (it) => {
         expect(reactionCalls).toEqual([
           ["reactions.add", "C0001", replyTs, "tada"],
           ["reactions.remove", "C0001", replyTs, "tada"],
+          ["reactions.add", "C0001", replyTs, "thumbsup::skin-tone-4"],
+          ["reactions.remove", "C0001", replyTs, "thumbsup::skin-tone-4"],
           ["reactions.add", "C0001", rootTs, "heart"],
           ["reactions.remove", "C0001", rootTs, "heart"],
         ]);

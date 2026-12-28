@@ -12,6 +12,7 @@ export type ManagerViews = {
   readonly waiting: number;
   readonly inbox: boolean;
   readonly pinned: number;
+  readonly developer: boolean;
   readonly choose: (view: ManagerView) => void;
 };
 
@@ -37,6 +38,7 @@ export function ManagerViewsSwitch({ views }: { readonly views: ManagerViews }) 
         inbox: views.inbox,
         pinned: views.pinned > 0,
         overview: true,
+        developer: views.developer,
       }).map((each) => ({
         label: MANAGER_VIEW_WORDS[each],
         count: viewCount(each, views),

@@ -136,7 +136,7 @@ import {
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -147,8 +147,8 @@ import {
   useShownAgent,
   useThreadPaged,
 } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
 import { useThreadMessages, useThreadsMessages } from "../inbox/inbox-rows.js";
 import {
@@ -449,7 +449,7 @@ function TaskThreadCard({
   const { readerId, pictureOf, onOpenItem, onOpenLink, opened } = doors;
   const links = useRowLinkNames(item);
   const elsewhere = useThreadBoxClaimed(item.agentId, item.id);
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const stored = told?.stored === true;
   const storedMessages = useThreadMessages(stored ? item.id : undefined);
   const wholeMessages = useChosenInboxItemThread(stored ? undefined : item.id);
@@ -1085,12 +1085,12 @@ function ManagerThreadCard({
   const manager = useAgentRow(agentId);
   const memberOf = useMemberFaces(manager?.workspaceId);
   const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
-  const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
+  const chat = useAppState(chatSelect)?.rows;
   const [earlierOpen, setEarlierOpen] = useState(() => doors.earlierOpened.has(entry.key));
   const threadHeld = useManagerChatThread(agentId, earlierOpen ? rootId : undefined);
   const retryThread = useManagerChatThreadRetry(agentId, rootId);
   const threadSelect = useMemo(() => selectHeldChatThread(agentId, rootId), [agentId, rootId]);
-  const cachedThreadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
+  const cachedThreadRead = useAppState(threadSelect)?.rows;
 
   const { read: threadRead, ask: askOlder } = useThreadPaged(
     agentId,

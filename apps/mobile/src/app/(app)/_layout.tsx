@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { USAGE_WORDS } from "@repo/features/agent-usage-model";
 import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
@@ -11,7 +12,7 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useIsFocused } from "expo-router";
 import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -23,13 +24,13 @@ import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
-import { appStateQuery } from "../../host/app-state-query.js";
 import {
   launchPillField,
   launchSharePage,
   launchStubsAuthServer,
   launchSwipeCard,
 } from "../../host/launch-arguments.js";
+import { useAppState } from "../../host/use-app-state.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
 import {
   useInboxDraftsSignOut,
@@ -171,18 +172,17 @@ function RootKept({
   return null;
 }
 
+const selectSignedInNow = (state: AppStateSnapshot) =>
+  state.account.status === ACCOUNT_STATUS.SIGNED_IN;
+
+const selectUpdateNeeded = (state: AppStateSnapshot) => state.network.updateNeeded === true;
+
 export default function GuardedScreens() {
-  const { data: signedIn = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
-  });
+  const signedIn = useAppState(selectSignedInNow) ?? false;
 
   useKeptDrafts(signedIn);
 
-  const { data: updateNeeded = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.network.updateNeeded === true,
-  });
+  const updateNeeded = useAppState(selectUpdateNeeded) ?? false;
 
   const app = signedIn && !updateNeeded;
   const [asking, setAsking] = useState(false);

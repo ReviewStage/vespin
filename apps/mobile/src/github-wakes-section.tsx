@@ -11,17 +11,17 @@ import {
 } from "@repo/settings";
 import { footerToneOf, ListSection, rejectionWords, ToggleRow } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useLatestWrites } from "./use-write.js";
 
 const { field } = APP_SETTING_SCHEMA.githubWakesOff;
 
 export function GitHubWakesSection(): React.JSX.Element | null {
   const acts = useHostActs();
-  const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
+  const settings = useAppState(selectAppSettingsView);
   const list = useLatestWrites<string, string | undefined>(rejectionWords);
   const [round, setRound] = useState(0);
 

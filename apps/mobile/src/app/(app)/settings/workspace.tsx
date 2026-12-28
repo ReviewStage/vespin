@@ -26,7 +26,7 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { WORKSPACE_CONNECTIONS_HEADING } from "@repo/settings/settings-views";
 import {
@@ -50,14 +50,14 @@ import {
   useAsyncAction,
   WorkspaceRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { GitHubPageRow } from "../../../github/github-connection.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useHeld } from "../../../host/use-held.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
@@ -133,7 +133,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
 }
 
 export default function WorkspaceScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -148,8 +148,8 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const manages = managesWorkspace(workspace);
   const personal = workspace.personal === true;
   const owner = workspace.role === WORKSPACE_ROLE.OWNER;
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const account = useAppState(selectAccount);
+  const photos = useAppState(selectPhotos);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
   useLiveFollow(manages ? workspaceId : undefined, (id) =>

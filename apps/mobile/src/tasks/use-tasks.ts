@@ -102,12 +102,12 @@ import {
   SHAKE_UNDO_ACTION,
   useHeldValue,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { logRefused } from "../log-refused.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -267,14 +267,14 @@ export interface TaskPlacing {
     | undefined;
 }
 
+const selectReadSections = (snapshot: AppStateSnapshot) =>
+  snapshot.tasks.taskSections ?? NO_TASK_SECTIONS;
+
 export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const acts = useHostActs();
   const write = useWrite();
 
-  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
-    ...appStateQuery,
-    select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
-  });
+  const readSections = useAppState(selectReadSections) ?? NO_TASK_SECTIONS;
 
   const state = useDrawnSections(readSections);
 
@@ -665,9 +665,9 @@ export function useTasksListing(
   const acts = useHostActs();
   const write = useWrite();
   const workspace = useTasksWorkspace();
-  const { data: view } = useQuery({ ...appStateQuery, select: selectListingParts });
+  const view = useAppState(selectListingParts);
   const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const waiting = useInboxWaiting(workspace?.id);
   const reading = useWholeListRead();
   const listed = useTreeRows(reading && drawsTree, workspace?.id);
@@ -989,10 +989,7 @@ export function useTaskOverview(
   const workspace = useTasksWorkspace();
   const listedId = useHeldTasksNamed(named)[0]?.id;
 
-  const { data: agentsListed = false } = useQuery({
-    ...appStateQuery,
-    select: selectTaskListListed,
-  });
+  const agentsListed = useAppState(selectTaskListListed) ?? false;
 
   const waiting = useInboxWaiting(workspace?.id);
   const { rename, setPriority, setAssignee } = useTaskWrites();
@@ -1002,16 +999,18 @@ export function useTaskOverview(
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      taskId === undefined
-        ? undefined
-        : {
-            document: heldRead(state[LIVE_READ.HELD_TASK][taskId]),
-            pages: heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]),
-          },
-  });
+  const held = useAppState(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        taskId === undefined
+          ? undefined
+          : {
+              document: heldRead(state[LIVE_READ.HELD_TASK][taskId]),
+              pages: heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]),
+            },
+      [taskId],
+    ),
+  );
 
   const heldRow = useTaskRow(listedId);
   const read = held === undefined ? undefined : valueHeld(held.document);
@@ -1046,7 +1045,7 @@ export function useTaskOverview(
       : undefined;
 
   const task = listedTask ?? unlistedTask;
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
 
   const taskWorkspace = workspaces?.find((each) => each.id === task?.workspaceId) ?? workspace;
 
@@ -1169,13 +1168,13 @@ type UseStatusAskResult = {
   readonly question: StatusQuestion;
 };
 
+const selectListNotLive = (state: AppStateSnapshot) =>
+  taskListStanding(state.tasks) !== HELD_STANDING.LIVE;
+
 export function useStatusAsk(doors: StatusWriter): UseStatusAskResult {
   const [held, setHeld] = useState<HeldStatus>();
 
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
-  });
+  const kept = useAppState(selectListNotLive) ?? false;
 
   const setStatusBy =
     (asker: RowAsker | undefined): AskStatus =>

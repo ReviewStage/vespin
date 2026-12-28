@@ -4,6 +4,7 @@ import { ChevronDownIcon, NotFoundIcon } from "../../icons/lucide-glyphs.js";
 import { said } from "../../said.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { type TitleSeat, useWrapWhenCut } from "../../use-wrap-when-cut.js";
+import { Badge, type BadgeProps } from "../badge/badge.js";
 import { BREADCRUMBS_VARIANT, Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
 import type { Crumb } from "../breadcrumbs/crumb.js";
 import { EmptyState, type EmptyStateAction } from "../empty-state/empty-state.js";
@@ -344,6 +345,14 @@ function ToolbarPickedUp({ pickUp }: { pickUp: ToolbarPickUp }): React.JSX.Eleme
       <OneLine hint={pickUp.shown ? wholeWordsHint(pickUp.name) : undefined} className={TITLE}>
         <ReplayPrivate>{pickUp.name}</ReplayPrivate>
       </OneLine>
+    </span>
+  );
+}
+
+export function ToolbarBadge(props: BadgeProps): React.JSX.Element {
+  return (
+    <span className="ui-toolbar-badge">
+      <Badge {...props} />
     </span>
   );
 }

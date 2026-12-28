@@ -14,10 +14,13 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
+      ELEMENT: "37 replies.*"
+      DIRECTION: UP
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
       ELEMENT: "Left before it ships.*"
       DIRECTION: UP
-- assertVisible: "Left before it ships.*"
-- assertVisible: "37 replies.*"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

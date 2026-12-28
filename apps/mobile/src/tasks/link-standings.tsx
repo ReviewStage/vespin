@@ -16,12 +16,12 @@ import {
   machineChipMark,
   useChipMarkOf,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useCallback, useContext, useMemo } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldMachineStandings } from "../member-machines.js";
 import { LinkWorkspaceContext } from "./link-workspace.js";
 
@@ -75,10 +75,7 @@ function selectNoWorkspaces(): readonly Workspace[] {
 function useConnectedWorkspaceId(asks: boolean): string | undefined {
   const around = useContext(LinkWorkspaceContext);
 
-  const { data: workspaces = NO_WORKSPACES } = useQuery({
-    ...appStateQuery,
-    select: asks ? selectWorkspaces : selectNoWorkspaces,
-  });
+  const workspaces = useAppState(asks ? selectWorkspaces : selectNoWorkspaces) ?? NO_WORKSPACES;
 
   const { chosen } = useChosenWorkspace(workspaces);
 
@@ -96,9 +93,8 @@ export function useAppLinkStandings(pages: readonly string[]): LinkStandingOf {
     workspaceId,
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const held = useAppState(
+    useCallback(
       (state: AppStateSnapshot) => {
         const rows =
           workspaceId === undefined ? undefined : state[LIVE_READ.LINK_STANDINGS][workspaceId];
@@ -107,7 +103,7 @@ export function useAppLinkStandings(pages: readonly string[]): LinkStandingOf {
       },
       [workspaceId, pages],
     ),
-  });
+  );
 
   return useCallback(
     (page: string) => {

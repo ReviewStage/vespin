@@ -503,6 +503,46 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   );
 
   it.effect(
+    "deletes the box and fails for good when its agent is deleted while the provider makes it",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId } = yield* openRecordedSandbox;
+        const database = yield* Effect.context<DatabaseServices>();
+
+        const sandboxes = memorySandbox({ idOf: () => PROVIDER_ID }, { ids: SANDBOX_IDS.OPAQUE });
+
+        const deletedMeanwhile: SandboxService = {
+          ...sandboxes.service,
+          getOrCreate: (ask) =>
+            Effect.tap(sandboxes.service.getOrCreate(ask), () =>
+              Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId))).pipe(
+                Effect.provideContext(database),
+                Effect.orDie,
+              ),
+            ),
+        };
+
+        const refused = yield* Effect.flip(
+          openAgentSandbox({
+            sessionId,
+            agentId,
+            tags: {},
+            vcpus: undefined,
+            provider: undefined,
+          }).pipe(
+            Effect.provideService(SandboxRegistry, sandboxRegistryOver(deletedMeanwhile)),
+            Effect.provideService(AgentImage, fixtureAgentImage()),
+          ),
+        );
+
+        assert.ok(refused instanceof SandboxUnavailable);
+        expect(refused.retryable).toBe(false);
+        expect(sandboxes.state.made.map(({ name }) => name)).toEqual([PROVIDER_ID]);
+        expect(sandboxes.state.sandboxes.has(PROVIDER_ID)).toBe(false);
+      }),
+  );
+
+  it.effect(
     "created for a caller that does not resolve its host name itself, adds that name to the box's hosts before handing it back",
     () =>
       Effect.gen(function* () {

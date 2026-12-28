@@ -11,10 +11,10 @@ import {
   surveyKept,
 } from "@repo/settings";
 import { actionRefused } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useWrite } from "../use-write.js";
 
 export interface Survey {
@@ -28,9 +28,7 @@ export function useSurvey(): Survey {
   const acts = useHostActs();
   const write = useWrite();
 
-  const stored = onboardingSurveyFrom(
-    useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.onboardingSurvey,
-  );
+  const stored = onboardingSurveyFrom(useAppState(selectAppSettingsView)?.onboardingSurvey);
 
   const [draft, setDraft] = useState<SurveyDraft>();
   const saving = useRef<OnboardingSurvey | undefined>(undefined);

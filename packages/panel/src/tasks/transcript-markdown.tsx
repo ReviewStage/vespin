@@ -1,8 +1,8 @@
 import { addedText, fenceRows, suggests } from "@repo/features/code-fence";
+import type { CodeLines } from "@repo/features/code-lines";
 import { draftKindOf } from "@repo/features/draft-text";
 import { fenceCloses, fenceOpened } from "@repo/features/markdown-fence";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
-import type { CodeLines } from "@repo/features/tasks-view";
 import {
   CodeBlock,
   CodeBlockActions,

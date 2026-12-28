@@ -216,6 +216,10 @@ export const RUNS_SHOWN_WORDS = {
   [RUNS_SHOWN.FAILED]: "Failed",
 } as const satisfies Record<RunsShown, string>;
 
+export const RECENT_RUNS = 10;
+
+export const NEXT_RUNS_SHOWN = 3;
+
 export const NO_RUNS_WORDS = noneYetWords(TERM.RUN);
 
 export const RUNS_SHOWN_NONE = {

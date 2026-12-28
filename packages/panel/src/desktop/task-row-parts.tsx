@@ -12,6 +12,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { priorityOf, statusOf } from "@repo/features/tasks-page-model";
+import { taskMayMoveBetween } from "@repo/features/workspace-managers-model";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
@@ -99,6 +100,14 @@ export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): Sta
     const { managerAgentId } = standing;
     const managed = managerAgentId ? collections.agents.get(managerAgentId) : undefined;
     const manager = managed === undefined ? undefined : managerRefOf(managed);
+
+    const current = task.manager && collections.agents.get(task.manager.agentId);
+
+    if (managerAgentId !== undefined && !taskMayMoveBetween(current, managed)) {
+      onRefused?.();
+
+      return Promise.resolve();
+    }
 
     return onSetTaskStanding(task.id, standing, { assigneeName, manager }).then((kept) => {
       if (kept.kept) return;

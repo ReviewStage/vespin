@@ -389,7 +389,7 @@ Adds someone in the workspace to a Manager you can open. They can open a private
 
 ### remove_manager_member
 
-Removes someone added to a Manager you can open, or leaves it when you name yourself. On a private one, the turns of the agents they started under it stop. Only a private one's owner can remove the owner, by leaving. Another member then owns it, and it runs on their subscriptions and API keys. If nobody is left, it's archived and can't be opened again.
+Removes someone added to a Manager you can open, or leaves it when you name yourself. On a private one, the turns of the agents they started under it stop. Nobody can remove the owner. To leave, the owner first hands the Manager over in its Sharing settings.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -967,7 +967,7 @@ The environment variables of a Manager you can open, by name. Never their values
 
 ### list_installed_skills
 
-The skills installed in the workspace that your agents load, as **Settings › Skills** lists them: the workspace's, then your personal ones.
+The skills installed in the workspace that your agents load, as **Settings › Skills** lists them: your own and the workspace's.
 
 | Input | Type | Description |
 | --- | --- | --- |

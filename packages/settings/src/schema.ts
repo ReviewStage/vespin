@@ -628,7 +628,7 @@ export const APP_SETTING_SCHEMA = {
     visible: inFileViewOnly,
     order: 230,
   }),
-  developerMode: toggleSetting({
+  developerMode: accountToggleSetting({
     field: "developerMode",
     id: APP_SETTING_ID.DEVELOPER_MODE,
     label: "Developer mode",

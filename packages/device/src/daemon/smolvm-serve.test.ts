@@ -136,23 +136,27 @@ describe("smolvmServeInstalled", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
-  it.effect("hands serve a DOCKER_CONFIG that is an empty folder only its owner opens", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const stateRoot = yield* temporaryDirectoryScoped();
-      yield* engineShipped(stateRoot);
-      yield* installedWith(stateRoot, SMOLVM_SERVE_ROUTE.SYSTEMD, false);
-      const docker = smolvmPlaces(stateRoot).docker;
+  it.effect(
+    "hands serve its disk limits and a DOCKER_CONFIG that is an empty folder only its owner opens",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* engineShipped(stateRoot);
+        yield* installedWith(stateRoot, SMOLVM_SERVE_ROUTE.SYSTEMD, false);
+        const docker = smolvmPlaces(stateRoot).docker;
 
-      const unit = yield* fileSystem.readFileString(
-        path.join(stateRoot, "home", ".config", "systemd", "user", SMOLVM_SERVE_SERVICE.UNIT),
-      );
+        const unit = yield* fileSystem.readFileString(
+          path.join(stateRoot, "home", ".config", "systemd", "user", SMOLVM_SERVE_SERVICE.UNIT),
+        );
 
-      expect(unit).toContain(`Environment="DOCKER_CONFIG=${docker}"`);
-      expect(unit).toContain(`Environment="SMOLVM_ALLOW_HOST_LOOPBACK=0"`);
-      expect((yield* fileSystem.stat(docker)).mode & 0o777).toBe(0o700);
-      expect(yield* fileSystem.readDirectory(docker)).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+        expect(unit).toContain(`Environment="DOCKER_CONFIG=${docker}"`);
+        expect(unit).toContain(`Environment="SMOLVM_ALLOW_HOST_LOOPBACK=0"`);
+        expect(unit).toContain(`Environment="SMOLVM_IMAGE_SEED_MAX_BYTES=0"`);
+        expect(unit).toContain(`"--cache-disk-max-gb" "64"`);
+        expect((yield* fileSystem.stat(docker)).mode & 0o777).toBe(0o700);
+        expect(yield* fileSystem.readDirectory(docker)).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
 

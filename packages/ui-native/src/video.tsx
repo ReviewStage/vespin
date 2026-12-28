@@ -127,6 +127,12 @@ function playerSource(source: PictureSource | null | undefined): VideoSource {
   return { uri: source.uri, headers: { ...source.headers }, useCaching: true };
 }
 
+export function standsAlone(
+  marks: readonly RecordingMark[] | undefined,
+): marks is readonly RecordingMark[] {
+  return marks !== undefined && marks.length > 0;
+}
+
 function useViewedVideo(source: PictureSource | null | undefined): ViewedSource | undefined {
   const uri = source == null ? undefined : Predicate.isString(source) ? source : source.uri;
   const headers = source == null || Predicate.isString(source) ? undefined : source.headers;
@@ -156,6 +162,7 @@ type VideoProps = {
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly tileAspect?: number | undefined;
+  readonly heardAs?: string | undefined;
   readonly onRetry?: (() => void) | undefined;
 };
 
@@ -323,7 +330,7 @@ export function Video(props: VideoProps) {
       <MediaFailed
         glyph={GLYPH.VIDEO_PLAY}
         line={MEDIA_READ_WORDS.VIDEO_IN_APP}
-        heard={`${props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
+        heard={`${props.heardAs ?? props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
         style={styles.frame}
       />
     );
@@ -339,12 +346,14 @@ function PlayingVideo({
   marks,
   onOpenElsewhere,
   tileAspect,
+  heardAs,
   onRetry,
 }: VideoProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const source = usePictureRef(ref);
-  const hasMarks = marks !== undefined && marks.length > 0;
+  const hasMarks = standsAlone(marks);
+  const heard = heardAs ?? label;
 
   const player = useVideoPlayer(playerSource(source), (made) => {
     if (hasMarks) made.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_S;
@@ -385,7 +394,7 @@ function PlayingVideo({
       <MediaBox frame={frame}>
         <MediaFailed
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
-          heard={MEDIA_READ_WORDS.UNLOADED(label)}
+          heard={MEDIA_READ_WORDS.UNLOADED(heard)}
           onRetry={onRetry}
           elsewhere={
             onOpenElsewhere === undefined
@@ -413,13 +422,13 @@ function PlayingVideo({
               { backgroundColor: colors.WELL },
             ]}
             accessible={!offers}
-            accessibilityLabel={offers ? undefined : failed ? `${label}. ${CANNOT_PLAY}` : label}
+            accessibilityLabel={offers ? undefined : failed ? `${heard}. ${CANNOT_PLAY}` : heard}
           >
             {failed ? null : <ActivityIndicator color={colors.TEXT_MUTED} />}
             {failed ? (
               <Text
                 style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
-                accessibilityLabel={`${label}. ${CANNOT_PLAY}`}
+                accessibilityLabel={`${heard}. ${CANNOT_PLAY}`}
               >
                 {CANNOT_PLAY}
               </Text>
@@ -484,7 +493,7 @@ function PlayingVideo({
           ref={drawn}
           style={[styles.frame, tiled]}
           accessible
-          accessibilityLabel={runs === undefined ? label : `${label}, ${runs}`}
+          accessibilityLabel={runs === undefined ? heard : `${heard}, ${runs}`}
           accessibilityHint={OPENS_FULL_SCREEN}
           onAccessibilityTap={open}
           testID={status === "readyToPlay" ? VIDEO_PLAYER_ID : undefined}
@@ -499,7 +508,7 @@ function PlayingVideo({
             onPictureInPictureStop={() => {
               floating.current = false;
             }}
-            contentFit="contain"
+            contentFit={heardAs === undefined ? "contain" : "cover"}
             fullscreenOptions={{ enable: true }}
             allowsPictureInPicture
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.WELL }]}
@@ -520,7 +529,7 @@ function PlayingVideo({
     <MediaBox frame={frame}>
       <ReplayPrivate style={styles.stack}>
         {playerBlock}
-        {hasMarks ? (
+        {standsAlone(marks) ? (
           <VideoStepList
             marks={marks}
             currentTimeMs={currentTime * MS_PER_SECOND}

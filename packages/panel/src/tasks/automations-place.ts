@@ -25,4 +25,5 @@ export type AutomationsPlace =
       readonly automationId: string;
       readonly runId?: string;
       readonly created?: true;
+      readonly editor?: true;
     };

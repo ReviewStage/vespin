@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { createContext, type ReactNode, use, useId } from "react";
 import { said } from "../../said.js";
 import { CARD_CORNER, CARD_PADDING, Card } from "../card/card.js";
 import { SettingsRow, SettingsRowValue } from "../settings-row/settings-row.js";
@@ -284,6 +284,40 @@ function SectionFrame({
   );
 }
 
+const GroupedContext = createContext(false);
+
+export function SettingsGroup({
+  title,
+  anchor,
+  children,
+}: {
+  title: ReactNode;
+  anchor?: Readonly<Record<string, string>> | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  const headingId = useId();
+
+  return (
+    <section
+      className="ui-settings-group flex min-w-0 flex-col gap-ui-16"
+      aria-labelledby={headingId}
+      {...anchor}
+    >
+      <Text
+        variant={TEXT_VARIANT.DIALOG}
+        as={TEXT_ELEMENT.H2}
+        id={headingId}
+        className="ui-settings-group-head px-ui-2"
+      >
+        {title}
+      </Text>
+      <div className="flex min-w-0 flex-col gap-page-section-gap">
+        <GroupedContext value={true}>{children}</GroupedContext>
+      </div>
+    </section>
+  );
+}
+
 function SectionHead({
   action,
   children,
@@ -319,6 +353,7 @@ export function SettingsSection({
   children?: ReactNode;
 }): React.JSX.Element {
   const headingId = useId();
+  const grouped = use(GroupedContext);
   const captionId = useId();
   const headed = said(title);
   const captioned = headed && caption !== undefined && caption !== null && caption !== false;
@@ -328,7 +363,7 @@ export function SettingsSection({
       <Text
         variant={frame === SETTINGS_SECTION_FRAME.ROWS ? TEXT_VARIANT.GROUP : TEXT_VARIANT.SECTION}
         tone={TEXT_TONE.MUTED}
-        as={TEXT_ELEMENT.H2}
+        as={grouped ? TEXT_ELEMENT.H3 : TEXT_ELEMENT.H2}
         id={headingId}
       >
         {title}

@@ -4,7 +4,7 @@ import { formatTooltipDay } from "@repo/features/time-format";
 import { countWords } from "@repo/features/words";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { calendarWeeks, DAYS_PER_WEEK, lastWeeks, monthLabels } from "@repo/ui/activity-calendar";
-import { ChartTooltipFrame } from "@repo/ui/chart";
+import { ChartTooltipFrame } from "@repo/ui/chart-tooltip";
 import { partialDayKey } from "@repo/ui/daily-series";
 import { Fragment, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChartFrame, ChartFrameSkeleton } from "./chart-frame.js";
