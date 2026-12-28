@@ -116,12 +116,15 @@ function lowestOf(threads: readonly ThreadRow[]): number | undefined {
 function confirmed(
   threads: readonly PooledManagerThread[],
   marks: ThreadMarks,
+  claimed: Set<string>,
 ): readonly PooledManagerThread[] {
   const { floor } = marks;
 
+  for (const thread of threads) if (threadClaimsReader(thread)) claimed.add(thread.id);
+
   return marks.done === true || floor === undefined
     ? threads
-    : threads.filter((thread) => thread.latestSeq >= floor || threadClaimsReader(thread));
+    : threads.filter((thread) => thread.latestSeq >= floor || claimed.has(thread.id));
 }
 
 function fullPage(answered: readonly ThreadRow[]): boolean {
@@ -514,6 +517,7 @@ export function managerThreadsPool(
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
+          const claimed = new Set<string>();
 
           if (holds === 0) yield* Effect.forkScoped(trimmed);
 
@@ -547,7 +551,7 @@ export function managerThreadsPool(
               ),
               (made) => Effect.promise(() => made.cleanup()),
             ),
-            confirmed: (threads) => confirmed(threads, held.marks),
+            confirmed: (threads) => confirmed(threads, held.marks, claimed),
             answer,
           });
         }),

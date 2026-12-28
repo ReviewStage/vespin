@@ -13,6 +13,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { CommentHolder } from "@repo/features/link-grammar";
 import { diagramAlt } from "@repo/features/mermaid-diagram";
+import { pageZoomWords } from "@repo/features/page-zoom";
 import { groupRecordingMarks } from "@repo/features/recording-marks";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { recordingHasSound } from "@repo/features/video-signature";
@@ -20,10 +21,9 @@ import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/s
 import {
   AUDIO_PLAYER_PLACE,
   AudioPlayer,
+  BUTTON_VARIANT,
   Button,
-  ButtonLink,
   CloseIcon,
-  CopyButton,
   CornerCount,
   cssCustomProperties,
   DIALOG_SIZE,
@@ -46,6 +46,7 @@ import {
   TEXT_VARIANT,
   Text,
   ThumbStrip,
+  TOOLBAR_CORNERS,
   Tooltip,
   useImageZoom,
   usePageSwipe,
@@ -68,18 +69,12 @@ import {
   ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
-  SquareDashedIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
+  MinusIcon,
+  PlusIcon,
 } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
-import {
-  copyImageThroughShell,
-  copyThroughShell,
-  useCopyToast,
-  useImageCopyToast,
-} from "../copy-feedback.js";
+import { useCopyToast, useImageCopyToast } from "../copy-feedback.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import {
   MEDIA_COMMENT_LAYER,
@@ -93,10 +88,10 @@ import { useMemberDirectory } from "../member-directory.js";
 import { RecordingComparisonPlayer } from "../recording-comparison-player.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
+  holdsFiles,
   unreadComments,
   unreadLabel,
 } from "./comment-focus.js";
@@ -118,7 +113,6 @@ import {
 } from "./media-comments-context.js";
 import { settlePictureComment, useAnsweredAsk, usePictureCommentAsk } from "./page-section-ask.js";
 import { useDescriptionComments } from "./use-description-comments.js";
-import { linkPressOf } from "./use-open-link.js";
 import { WholeFile, type WholeFileNote } from "./whole-file.js";
 
 const TITLE_CLASS = "attachment-viewer-title m-0 overflow-hidden whitespace-nowrap";
@@ -135,10 +129,10 @@ const VIEWER_LABEL = {
   NEXT: "Next file",
   ZOOM_OUT: "Zoom out",
   ZOOM_IN: "Zoom in",
+  FIT: "Fit image",
   COMMENT: "Comment",
   SHOW_COMMENTS: "Show comments",
   HIDE_COMMENTS: "Hide comments",
-  ALL_REGIONS: "Show all regions",
   SHOW_CHAPTERS: "Show chapters",
   HIDE_CHAPTERS: "Hide chapters",
   DOWNLOAD: "Download file",
@@ -153,6 +147,7 @@ const COPY_WHAT = {
 const ZOOM_CHORD = {
   IN: { key: SHORTCUT_KEY.EQUALS, plain: true },
   OUT: { key: SHORTCUT_KEY.MINUS, plain: true },
+  FIT: { key: SHORTCUT_KEY.ZERO, plain: true },
 } as const satisfies Record<string, ShortcutChord>;
 
 const VIEWER_CHORD = {
@@ -160,6 +155,12 @@ const VIEWER_CHORD = {
   NEXT: { key: SHORTCUT_KEY.RIGHT, plain: true },
   CLOSE: { key: SHORTCUT_KEY.ESCAPE, bare: true },
 } as const satisfies Record<string, ShortcutChord>;
+
+const EMPTY_COMMENT_FIELD = '.comment-field[data-words="false"][data-held="false"]';
+
+function inEmptyComment(event: React.KeyboardEvent): boolean {
+  return event.target instanceof Element && event.target.closest(EMPTY_COMMENT_FIELD) !== null;
+}
 
 const NO_NOTES: readonly WholeFileNote[] = [];
 
@@ -175,22 +176,6 @@ export type ViewerAction = {
     }
 );
 
-function ViewerLink({
-  action,
-  address,
-}: {
-  action: Extract<ViewerAction, { onOpen: unknown }>;
-  address: string | undefined;
-}): React.JSX.Element | null {
-  if (address === undefined) return null;
-
-  return (
-    <ButtonLink icon={action.icon} href={address} onClick={linkPressOf(action.onOpen, address)}>
-      {action.label}
-    </ButtonLink>
-  );
-}
-
 function heldBytes(file: FileChip): boolean {
   return file.url.startsWith("data:");
 }
@@ -200,14 +185,6 @@ function download(file: FileChip): void {
   link.href = file.url;
   link.download = file.name;
   link.click();
-}
-
-function CopyTextButton({ text }: { text: string }): React.JSX.Element {
-  return <CopyButton text={text} what={COPY_WHAT.TEXT} copy={copyThroughShell} />;
-}
-
-function CopyImageButton({ url }: { url: string }): React.JSX.Element {
-  return <CopyButton key={url} text={url} what={COPY_WHAT.IMAGE} copy={copyImageThroughShell} />;
 }
 
 function HeaderButton({
@@ -262,126 +239,58 @@ const COPIED = { TEXT: "Text copied", IMAGE: "Image copied" } as const;
 
 const VIEWER_THING = "Attachment";
 
-const KEPT_ALL_REGIONS = keptKey("app.mediaCommentAllRegions", keptFlag);
+const ZOOM_ROW = "Zoom";
 
-function viewerGroups(input: {
-  readonly file: FileChip;
-  readonly at: number;
-  readonly count: number;
-  readonly walk: (step: number) => void;
-  readonly text: string | undefined;
-  readonly picture: string | undefined;
-  readonly held: boolean;
-  readonly media: boolean;
-  readonly zoom: ImageZoom;
-  readonly action: ViewerAction | undefined;
-  readonly copyText: (words: string, label: string) => void;
-  readonly copyImage: (url: string, label: string) => void;
-  readonly commenting?: {
-    readonly active: boolean;
-    readonly columnOpen: boolean;
-    readonly allRegions: boolean;
-    readonly onToggle: () => void;
-    readonly onToggleColumn: () => void;
-    readonly onToggleAllRegions: () => void;
-  };
-}): MenuAction[][] {
-  const { file, at, count, walk, text, picture, held, media, zoom, action, commenting } = input;
-  const place = `${String(at + 1)} of ${String(count)}`;
+function walkItems(at: number, count: number, walk: (step: number) => void): MenuAction[] {
+  if (count <= 1) return [];
+  const detail = `${String(at + 1)} of ${String(count)}`;
 
-  const walking: MenuAction[] =
-    count > 1
-      ? [
-          {
-            label: VIEWER_LABEL.PREVIOUS,
-            icon: <ChevronLeftIcon aria-hidden="true" />,
-            detail: place,
-            onSelect: () => walk(-1),
-          },
-          {
-            label: VIEWER_LABEL.NEXT,
-            icon: <ChevronRightIcon aria-hidden="true" />,
-            detail: place,
-            onSelect: () => walk(1),
-          },
-        ]
-      : [];
-
-  const comments: MenuAction[] =
-    commenting === undefined
-      ? []
-      : [
-          {
-            label: VIEWER_LABEL.COMMENT,
-            icon: <MessageSquarePlusIcon aria-hidden="true" />,
-            onSelect: commenting.onToggle,
-          },
-          {
-            label: commenting.columnOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
-            icon: <MessageSquareTextIcon aria-hidden="true" />,
-            onSelect: commenting.onToggleColumn,
-          },
-          allRegionsItem(commenting.allRegions, commenting.onToggleAllRegions),
-        ];
-
-  const looking: MenuAction[] = [
-    ...(text === undefined
-      ? []
-      : [
-          {
-            label: `Copy ${COPY_WHAT.TEXT}`,
-            icon: <CopyIcon aria-hidden="true" />,
-            onSelect: () => input.copyText(text, COPIED.TEXT),
-          },
-        ]),
-    ...(picture !== undefined && held
-      ? [
-          {
-            label: `Copy ${COPY_WHAT.IMAGE}`,
-            icon: <CopyIcon aria-hidden="true" />,
-            onSelect: () => input.copyImage(picture, COPIED.IMAGE),
-          },
-        ]
-      : []),
-    ...(picture !== undefined
-      ? [
-          {
-            label: VIEWER_LABEL.ZOOM_OUT,
-            icon: <ZoomOutIcon aria-hidden="true" />,
-            onSelect: () => zoom.step(-1),
-          },
-          {
-            label: VIEWER_LABEL.ZOOM_IN,
-            icon: <ZoomInIcon aria-hidden="true" />,
-            onSelect: () => zoom.step(1),
-          },
-        ]
-      : []),
+  return [
+    {
+      label: VIEWER_LABEL.PREVIOUS,
+      icon: <ChevronLeftIcon aria-hidden="true" />,
+      detail,
+      onSelect: () => walk(-1),
+    },
+    {
+      label: VIEWER_LABEL.NEXT,
+      icon: <ChevronRightIcon aria-hidden="true" />,
+      detail,
+      onSelect: () => walk(1),
+    },
   ];
-
-  const keeping: MenuAction[] = [
-    ...(action === undefined || !media ? [] : actionItems(action, file)),
-    ...(held
-      ? [
-          {
-            label: VIEWER_LABEL.DOWNLOAD,
-            icon: <DownloadIcon aria-hidden="true" />,
-            onSelect: () => download(file),
-          },
-        ]
-      : []),
-  ];
-
-  return [walking, comments, looking, keeping].filter((group) => group.length > 0);
 }
 
-function allRegionsItem(shown: boolean, onToggle: () => void): MenuAction {
-  return {
-    label: VIEWER_LABEL.ALL_REGIONS,
-    icon: <SquareDashedIcon aria-hidden="true" />,
-    checked: shown,
-    onSelect: onToggle,
-  };
+function zoomItems(zoom: ImageZoom): MenuAction[] {
+  return [
+    {
+      label: VIEWER_LABEL.ZOOM_OUT,
+      row: ZOOM_ROW,
+      icon: <MinusIcon aria-hidden="true" />,
+      chord: ZOOM_CHORD.OUT,
+      disabled: !zoom.zoomed,
+      stays: true,
+      onSelect: () => zoom.step(-1),
+    },
+    {
+      label: VIEWER_LABEL.FIT,
+      row: ZOOM_ROW,
+      detail: pageZoomWords(zoom.scale),
+      chord: ZOOM_CHORD.FIT,
+      disabled: !zoom.zoomed,
+      stays: true,
+      onSelect: zoom.reset,
+    },
+    {
+      label: VIEWER_LABEL.ZOOM_IN,
+      row: ZOOM_ROW,
+      icon: <PlusIcon aria-hidden="true" />,
+      chord: ZOOM_CHORD.IN,
+      disabled: zoom.most,
+      stays: true,
+      onSelect: () => zoom.step(1),
+    },
+  ];
 }
 
 function actionItems(action: ViewerAction, file: FileChip): MenuAction[] {
@@ -413,7 +322,6 @@ interface ViewerMediaComments {
   readonly pending: PendingMediaComment | undefined;
   readonly open: string | undefined;
   readonly pointed: string | undefined;
-  readonly allRegions: boolean;
   readonly columnOpen: boolean;
   readonly onPointed: (threadId: string | undefined) => void;
   readonly onPick: (region: MediaRegionBox, timestampMs?: number) => void;
@@ -500,7 +408,6 @@ function ViewerVideo({
             pending={mediaComments.pending}
             open={mediaComments.open}
             pointed={mediaComments.pointed}
-            allRegions={mediaComments.allRegions}
             onPointed={mediaComments.onPointed}
             floats={!mediaComments.columnOpen}
             onBeforePick={() => player.current?.pause()}
@@ -641,7 +548,6 @@ function AttachmentBody({
             pending={mediaComments.pending}
             open={mediaComments.open}
             pointed={mediaComments.pointed}
-            allRegions={mediaComments.allRegions}
             onPointed={mediaComments.onPointed}
             floats={!mediaComments.columnOpen}
             onPick={(region) => mediaComments.onPick(region)}
@@ -817,7 +723,6 @@ export function AttachmentViewer({
   };
 
   const picture = view === ATTACHMENT_VIEW.IMAGE ? file?.url : diagram.picture;
-  const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", opening);
   const words = picture === undefined ? text : undefined;
   const [opened] = useState({ at, url: file?.url });
   const [railOpen, setRailOpen] = useState(true);
@@ -829,7 +734,6 @@ export function AttachmentViewer({
   const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
   const [pointedThreadId, setPointedThreadId] = useState<string | undefined>(undefined);
-  const [allRegions, keepAllRegions] = useKept(KEPT_ALL_REGIONS, false);
   const mediaId = file?.mediaId;
 
   const commentable =
@@ -868,16 +772,15 @@ export function AttachmentViewer({
   }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
-  const resetFor = useRef({ at, mediaId });
+  const [commentsFor, setCommentsFor] = useState({ at, mediaId });
 
-  useEffect(() => {
-    if (resetFor.current.at === at && resetFor.current.mediaId === mediaId) return;
-    resetFor.current = { at, mediaId };
+  if (commentsFor.at !== at || commentsFor.mediaId !== mediaId) {
+    setCommentsFor({ at, mediaId });
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
     setPointedThreadId(undefined);
-  }, [at, mediaId]);
+  }
 
   const pressedAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
 
@@ -957,6 +860,17 @@ export function AttachmentViewer({
     return false;
   };
 
+  const cardOverPicture = pending !== undefined || (openThreadId !== undefined && !commentsOpen);
+
+  const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", {
+    opening,
+    onPress: cardOverPicture
+      ? () => {
+          if (!holdsFiles(viewer)) dismissComment();
+        }
+      : undefined,
+  });
+
   const toggleCommenting = () => {
     if (commenting) {
       setCommenting(false);
@@ -1005,7 +919,6 @@ export function AttachmentViewer({
           pending,
           open: openThreadId,
           pointed: pointedThreadId,
-          allRegions,
           columnOpen: commentsOpen,
           onPointed: setPointedThreadId,
           onPick: (region, timestampMs) => {
@@ -1035,9 +948,13 @@ export function AttachmentViewer({
   const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || isTypingKey(event)) return;
+    if (event.defaultPrevented) return;
 
-    if (image && !commenting && zoom.keyDown(event)) {
+    const typing = isTypingKey(event);
+
+    if (typing && !inEmptyComment(event)) return;
+
+    if (image && !typing && zoom.keyDown(event)) {
       event.preventDefault();
 
       return;
@@ -1045,7 +962,10 @@ export function AttachmentViewer({
 
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 
+    if (typing && (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) return;
+
     if (
+      (event.target instanceof Node && !event.currentTarget.contains(event.target)) ||
       event.target instanceof HTMLVideoElement ||
       (event.target instanceof Element &&
         event.target.closest(".attachment-viewer-step-rail") !== null)
@@ -1057,12 +977,14 @@ export function AttachmentViewer({
 
   const commentButtons = (
     <>
-      <HeaderButton
-        label={VIEWER_LABEL.COMMENT}
-        pressed={commenting}
-        onClick={toggleCommenting}
-        icon={<MessageSquarePlusIcon aria-hidden="true" />}
-      />
+      {phone ? null : (
+        <HeaderButton
+          label={VIEWER_LABEL.COMMENT}
+          pressed={commenting}
+          onClick={toggleCommenting}
+          icon={<MessageSquarePlusIcon aria-hidden="true" />}
+        />
+      )}
       <HeaderButton
         label={unreadLabel(
           commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
@@ -1076,6 +998,86 @@ export function AttachmentViewer({
           </CornerCount>
         }
       />
+    </>
+  );
+
+  const commentItem: MenuAction = {
+    label: VIEWER_LABEL.COMMENT,
+    icon: <MessageSquarePlusIcon aria-hidden="true" />,
+    checked: commenting,
+    onSelect: toggleCommenting,
+  };
+
+  const chaptersItem: MenuAction = {
+    label: railOpen ? VIEWER_LABEL.HIDE_CHAPTERS : VIEWER_LABEL.SHOW_CHAPTERS,
+    icon: <SidePanelIcon />,
+    onSelect: () => setRailOpen((was) => !was),
+  };
+
+  const copyItems: MenuAction[] = [
+    ...(words === undefined
+      ? []
+      : [
+          {
+            label: `Copy ${COPY_WHAT.TEXT}`,
+            icon: <CopyIcon aria-hidden="true" />,
+            onSelect: () => copyText(words, COPIED.TEXT),
+          },
+        ]),
+    ...(picture === undefined || !held
+      ? []
+      : [
+          {
+            label: `Copy ${COPY_WHAT.IMAGE}`,
+            icon: <CopyIcon aria-hidden="true" />,
+            onSelect: () => copyImage(picture, COPIED.IMAGE),
+          },
+        ]),
+  ];
+
+  const downloadItem: MenuAction = {
+    label: VIEWER_LABEL.DOWNLOAD,
+    icon: <DownloadIcon aria-hidden="true" />,
+    onSelect: () => download(file),
+  };
+
+  const menuGroups = [
+    phone ? walkItems(at, files.length, walk) : [],
+    [
+      ...(phone && mediaComments !== undefined ? [commentItem] : []),
+      ...(!phone && video && hasMarks ? [chaptersItem] : []),
+    ],
+    image ? zoomItems(zoom) : [],
+    [
+      ...copyItems,
+      ...(action === undefined || !media ? [] : actionItems(action, file)),
+      ...(held ? [downloadItem] : []),
+    ],
+  ].filter((group) => group.length > 0);
+
+  const zoomPill =
+    image && zoom.zoomed ? (
+      <Tooltip label={VIEWER_LABEL.FIT} keys={shortcutKeys(ZOOM_CHORD.FIT)}>
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={zoom.reset}>
+          {pageZoomWords(zoom.scale)}
+        </Button>
+      </Tooltip>
+    ) : null;
+
+  const tools = (
+    <>
+      {phone ? null : zoomPill}
+      {mediaComments?.reviewing === true ? (
+        <MEDIA_REVIEW_PRESS
+          control={mediaComments.control}
+          mediaId={mediaComments.mediaId}
+          fileName={file.name}
+        />
+      ) : null}
+      {mediaComments === undefined ? null : commentButtons}
+      {menuGroups.length === 0 ? null : (
+        <PlaceMore thing={VIEWER_THING} shown groups={() => menuGroups} />
+      )}
     </>
   );
 
@@ -1119,13 +1121,17 @@ export function AttachmentViewer({
               {phone ? (
                 <PhoneHead
                   place="attachment-viewer"
+                  corners={TOOLBAR_CORNERS.FIT}
                   start={
-                    <HeaderButton
-                      label={VIEWER_LABEL.CLOSE}
-                      chord={VIEWER_CHORD.CLOSE}
-                      onClick={close}
-                      icon={<CloseIcon />}
-                    />
+                    <>
+                      <HeaderButton
+                        label={VIEWER_LABEL.CLOSE}
+                        chord={VIEWER_CHORD.CLOSE}
+                        onClick={close}
+                        icon={<CloseIcon />}
+                      />
+                      {zoomPill}
+                    </>
                   }
                   title={
                     <span className="flex min-w-0 flex-col items-center">
@@ -1138,7 +1144,6 @@ export function AttachmentViewer({
                         <OneLine>{file.name}</OneLine>
                       </Text>
                       <span className="flex min-w-0 max-w-full">
-                        {mediaComments === undefined ? null : commentButtons}
                         {held ? (
                           <span className={`m-0 ${SIZE_CLASS}`}>{sizeLabel(base64)}</span>
                         ) : null}
@@ -1148,40 +1153,7 @@ export function AttachmentViewer({
                       </span>
                     </span>
                   }
-                  end={
-                    <PlaceMore
-                      thing={VIEWER_THING}
-                      shown
-                      groups={() =>
-                        viewerGroups({
-                          file,
-                          at,
-                          count: files.length,
-                          walk,
-                          text: words,
-                          picture,
-                          held,
-                          media,
-                          zoom,
-                          action,
-                          copyText,
-                          copyImage,
-                          ...(mediaComments === undefined
-                            ? undefined
-                            : {
-                                commenting: {
-                                  active: commenting,
-                                  columnOpen: commentsOpen,
-                                  allRegions,
-                                  onToggle: toggleCommenting,
-                                  onToggleColumn: toggleComments,
-                                  onToggleAllRegions: () => keepAllRegions(!allRegions),
-                                },
-                              }),
-                        })
-                      }
-                    />
-                  }
+                  end={tools}
                 />
               ) : (
                 <header className="flex flex-none items-center gap-tight-gap border-b border-border py-ui-4 pr-item-gap pl-list-inset">
@@ -1203,64 +1175,7 @@ export function AttachmentViewer({
                   {note === undefined || note === null ? null : (
                     <span className={`my-0 mr-auto ml-block-gap ${NOTE_CLASS}`}>{note}</span>
                   )}
-                  {words === undefined ? null : <CopyTextButton text={words} />}
-                  {picture === undefined ? null : (
-                    <>
-                      {held ? <CopyImageButton url={picture} /> : null}
-                      <HeaderButton
-                        label={VIEWER_LABEL.ZOOM_OUT}
-                        chord={ZOOM_CHORD.OUT}
-                        onClick={() => zoom.step(-1)}
-                        icon={<ZoomOutIcon aria-hidden="true" />}
-                      />
-                      <HeaderButton
-                        label={VIEWER_LABEL.ZOOM_IN}
-                        chord={ZOOM_CHORD.IN}
-                        onClick={() => zoom.step(1)}
-                        icon={<ZoomInIcon aria-hidden="true" />}
-                      />
-                    </>
-                  )}
-                  {action === undefined || !media ? null : action.address === undefined ? (
-                    <Button icon={action.icon} onClick={() => action.onPress(file)}>
-                      {action.label}
-                    </Button>
-                  ) : (
-                    <ViewerLink action={action} address={action.address(file)} />
-                  )}
-                  {mediaComments === undefined ? null : (
-                    <>
-                      {mediaComments.reviewing ? (
-                        <MEDIA_REVIEW_PRESS
-                          control={mediaComments.control}
-                          mediaId={mediaComments.mediaId}
-                          fileName={file.name}
-                        />
-                      ) : null}
-                      {commentButtons}
-                      <PlaceMore
-                        thing={VIEWER_THING}
-                        shown
-                        groups={() => [
-                          [allRegionsItem(allRegions, () => keepAllRegions(!allRegions))],
-                        ]}
-                      />
-                    </>
-                  )}
-                  {held ? (
-                    <HeaderButton
-                      label={VIEWER_LABEL.DOWNLOAD}
-                      onClick={() => download(file)}
-                      icon={<DownloadIcon aria-hidden="true" />}
-                    />
-                  ) : null}
-                  {video && hasMarks ? (
-                    <HeaderButton
-                      label={railOpen ? VIEWER_LABEL.HIDE_CHAPTERS : VIEWER_LABEL.SHOW_CHAPTERS}
-                      onClick={() => setRailOpen((was) => !was)}
-                      icon={<SidePanelIcon />}
-                    />
-                  ) : null}
+                  {tools}
                   <HeaderButton
                     label={VIEWER_LABEL.CLOSE}
                     chord={VIEWER_CHORD.CLOSE}

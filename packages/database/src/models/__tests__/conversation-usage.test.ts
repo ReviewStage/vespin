@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
+import { conversationUsage, conversationUsageModels } from "../../schemas/conversation-usage.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
@@ -106,6 +109,18 @@ const keptOf = (userId: string, conversationId: string) =>
     shares: [...shares].sort((a, b) => String(a.model).localeCompare(String(b.model))),
   }));
 
+const paidFrom = (conversationId: string, payer: AgentPayer) =>
+  Effect.flatMap(Database, (db) =>
+    db.update(agentTable).set({ payer }).where(eq(agentTable.conversationId, conversationId)),
+  );
+
+const paidShares = (userId: string, conversationId: string) =>
+  Effect.map(conversationUsageOf(userId, conversationId), ({ shares }) =>
+    shares
+      .map((share) => [share.model, share.payer, share.inputTokens] as const)
+      .sort((a, b) => a[2] - b[2]),
+  );
+
 const spending = Effect.gen(function* () {
   const db = yield* Database;
   const [ada, grace] = [yield* openAccount, yield* openAccount];
@@ -153,6 +168,7 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
         shares: [
           {
             model: OPUS,
+            payer: null,
             inputTokens: 1_650,
             outputTokens: 265.5,
             cachedInputTokens: 320,
@@ -160,6 +176,7 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
           },
           {
             model: SONNET,
+            payer: null,
             inputTokens: 410,
             outputTokens: 41,
             cachedInputTokens: 400,
@@ -211,6 +228,88 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
         outputTokens: 107.5,
         cachedInputTokens: 520,
       });
+    }),
+  );
+
+  it.effect("keeps one model's tokens apart by who paid, its workers' too, across switches", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const [ada, grace] = [yield* openAccount, yield* openAccount];
+      const adas = yield* openAgentConversation(ada, yield* openWorkspace(ada));
+      const worker = randomUUID();
+
+      yield* db.insert(conversations).values({
+        id: worker,
+        userId: ada,
+        kind: CONVERSATION_KIND.AGENT,
+        parentConversationId: adas,
+      });
+
+      yield* paidFrom(adas, AGENT_PAYER.CLAUDE_SUBSCRIPTION);
+      yield* endedTurn(ada, adas, OPUS, counts(100, 10, 0));
+      yield* paidFrom(adas, AGENT_PAYER.API_KEY);
+      yield* endedTurn(ada, adas, OPUS, counts(1_000, 10, 0));
+      yield* endedTurn(ada, worker, OPUS, counts(2_000, 10, 0));
+      yield* paidFrom(adas, AGENT_PAYER.CLAUDE_SUBSCRIPTION);
+      yield* endedTurn(ada, adas, OPUS, counts(200, 10, 0));
+
+      const split = [
+        [OPUS, AGENT_PAYER.CLAUDE_SUBSCRIPTION, 300],
+        [OPUS, AGENT_PAYER.API_KEY, 3_000],
+      ];
+
+      assert.deepStrictEqual(yield* paidShares(ada, adas), split);
+      assert.deepStrictEqual(yield* paidShares(grace, adas), []);
+
+      yield* forgetConversationUsage(adas);
+      assert.deepStrictEqual(yield* paidShares(ada, adas), split);
+    }),
+  );
+
+  it.effect("reads and refills from the turns where a deployment kept a total without payers", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const ada = yield* openAccount;
+      const adas = yield* openAgentConversation(ada, yield* openWorkspace(ada));
+
+      yield* paidFrom(adas, AGENT_PAYER.CLAUDE_SUBSCRIPTION);
+      yield* endedTurn(ada, adas, OPUS, counts(100, 10, 0));
+
+      yield* db
+        .update(conversationUsage)
+        .set({ attributedTurns: 0 })
+        .where(eq(conversationUsage.conversationId, adas));
+
+      assert.deepStrictEqual(yield* paidShares(ada, adas), [
+        [OPUS, AGENT_PAYER.CLAUDE_SUBSCRIPTION, 100],
+      ]);
+
+      yield* paidFrom(adas, AGENT_PAYER.API_KEY);
+      yield* endedTurn(ada, adas, OPUS, counts(1_000, 10, 0));
+
+      assert.deepStrictEqual(yield* paidShares(ada, adas), [
+        [OPUS, AGENT_PAYER.CLAUDE_SUBSCRIPTION, 100],
+        [OPUS, AGENT_PAYER.API_KEY, 1_000],
+      ]);
+
+      const [kept] = yield* db
+        .select({ turns: conversationUsage.turns, attributed: conversationUsage.attributedTurns })
+        .from(conversationUsage)
+        .where(eq(conversationUsage.conversationId, adas));
+
+      assert.deepStrictEqual(kept, { turns: 2, attributed: 2 });
+
+      yield* endedTurn(ada, adas, OPUS, counts(10, 1, 0));
+
+      const previousDeploymentReads = yield* db
+        .select({
+          model: conversationUsageModels.model,
+          inputTokens: conversationUsageModels.inputTokens,
+        })
+        .from(conversationUsageModels)
+        .where(eq(conversationUsageModels.conversationId, adas));
+
+      assert.deepStrictEqual(previousDeploymentReads, [{ model: OPUS, inputTokens: 1_110 }]);
     }),
   );
 });

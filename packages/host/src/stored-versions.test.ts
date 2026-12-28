@@ -43,7 +43,7 @@ const RECORDED = {
   "plan@1": "18486cbb0cb1",
   "revision@1": "1a8215b39bc9",
   "taskRecord@1": "e2d7eb67753f",
-  "transcriptHead@1": "bf673f56d048",
+  "transcriptHead@2": "839a176db828",
   "turn@1": "6ed9294ff288",
 };
 

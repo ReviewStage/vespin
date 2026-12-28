@@ -53,7 +53,7 @@ export function copyPictureWithWordsThroughShell(
   return appPlatform().copyRich({ ...words, png: url.then(pngBase64Of) });
 }
 
-export function copyImageThroughShell(url: string): Promise<void> {
+function copyImageThroughShell(url: string): Promise<void> {
   return appPlatform().copyImage(pngBase64Of(url));
 }
 

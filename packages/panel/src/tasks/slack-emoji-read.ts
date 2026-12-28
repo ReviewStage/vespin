@@ -5,9 +5,10 @@ import { QUERY_ROOT } from "../query-keys.js";
 export const slackEmojiQuery = queryOptions({
   queryKey: [QUERY_ROOT.SLACK_EMOJI],
   queryFn: () =>
-    import("@repo/features/slack-emoji-names").then((module) =>
-      slackEmojiIndex(module.SLACK_EMOJI_NAMES),
-    ),
+    Promise.all([
+      import("@repo/features/slack-emoji-names"),
+      import("@repo/features/emoji-data"),
+    ]).then(([names, data]) => slackEmojiIndex(names.SLACK_EMOJI_NAMES, data.EMOJI_DATA)),
   staleTime: Number.POSITIVE_INFINITY,
   gcTime: Number.POSITIVE_INFINITY,
   retry: false,

@@ -51,24 +51,17 @@ describe("regionBoxShown", () => {
   });
 
   it("draws a closed thread's box only while its pin or row is pointed", () => {
-    expect(regionBoxShown(thread(false, false), false)).toBe(false);
-    expect(regionBoxShown(thread(false, true), false)).toBe(true);
+    expect(regionBoxShown(thread(false, false))).toBe(false);
+    expect(regionBoxShown(thread(false, true))).toBe(true);
   });
 
   it("keeps an open thread's box drawn", () => {
-    expect(regionBoxShown(thread(true, false), false)).toBe(true);
-  });
-
-  it("draws every box when all regions are shown", () => {
-    expect(regionBoxShown(thread(false, false), true)).toBe(true);
+    expect(regionBoxShown(thread(true, false))).toBe(true);
   });
 
   it("never draws a box for a point comment", () => {
     expect(
-      regionBoxShown(
-        { ...thread(true, true), region: { x: 0.5, y: 0.5, width: 0, height: 0 } },
-        true,
-      ),
+      regionBoxShown({ ...thread(true, true), region: { x: 0.5, y: 0.5, width: 0, height: 0 } }),
     ).toBe(false);
   });
 });
