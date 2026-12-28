@@ -1023,7 +1023,13 @@ function askedLanding(
       });
 
       const landed =
-        how === ASKED_HOW.PAGE ? asked.filter((message) => !heldById.has(message.id)) : asked;
+        how === ASKED_HOW.PAGE
+          ? asked.filter((message) => {
+              const standing = heldById.get(message.id);
+
+              return standing === undefined || (standing.item == null && message.item != null);
+            })
+          : asked;
 
       return {
         ...landing,
@@ -2494,16 +2500,21 @@ export function messagesPool(
         committed(
           held,
           Effect.gen(function* () {
-            const rows = yield* laidRows(held, laid);
+            const { rows, gone } = yield* askedLanding(
+              held,
+              { rows: yield* laidRows(held, laid), gone: laid.goneMessages },
+              [],
+              ASKED_HOW.DELTA,
+            );
 
             yield* whileLanding(
               held,
               held.rows.answer(rows, {
-                gone: laid.goneMessages,
+                gone,
                 ...(laid.at === undefined ? undefined : { at: laid.at }),
                 cursor: held.marks,
               }),
-              rows.length > 0 || laid.goneMessages.length > 0,
+              rows.length > 0 || gone.length > 0,
             );
           }),
         ),
