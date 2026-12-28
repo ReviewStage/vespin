@@ -716,6 +716,7 @@ const unheldDeleted = (api: SandboxService, sandboxName: string) =>
       ),
     ),
     Effect.catch(logStoreFailure),
+    Effect.annotateLogs({ sandboxName, provider: api.provider }),
   );
 
 const createdRecorded = (api: SandboxService, agentId: string, sandboxName: string) =>
@@ -1058,8 +1059,8 @@ const createdFrom = (
       concurrency: "unbounded",
     });
 
-    yield* boxed;
     yield* booked;
+    yield* boxed;
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };
   });
