@@ -16,8 +16,12 @@ import type { ReactionPill } from "./button.js";
 import { emojiIndex } from "./emoji-index.js";
 import { GLYPH } from "./glyph.js";
 import { IconPickerEmojiSheet } from "./icon-picker-emoji.js";
-import { ROW_ACTION_TONE } from "./list-row.js";
-import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
+import {
+  CHOICE_MARK,
+  type LongPressGroup,
+  ROW_ACTION_TONE,
+  SUBMENU_LOOK,
+} from "./row-menu-model.js";
 
 const MORE_EMOJI = "More emoji…";
 

@@ -1,31 +1,27 @@
-import { HStack, VStack } from "@expo/ui/swift-ui";
 import {
-  foregroundStyle,
-  frame,
-  lineLimit,
-  monospacedDigit,
-  truncationMode,
-} from "@expo/ui/swift-ui/modifiers";
-import type { AgentChangedFile, ChangedFileStatus } from "@repo/features/agent-wire";
-import { CHANGED_FILE_STATUS } from "@repo/features/agent-wire";
+  type AgentChangedFile,
+  CHANGED_FILE_STATUS,
+  type ChangedFileStatus,
+} from "@repo/features/agent-wire";
 import {
   CHANGES_COUNT,
   folderAndName,
   STATUS_LETTER,
   STATUS_WORDS,
 } from "@repo/features/changed-files";
-import type { ReactElement } from "react";
+import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { fileTypeAsset } from "./file-type-look.js";
-import { font } from "./font.js";
 import { GLYPH } from "./glyph.js";
-import { lineCount, lineCountInk } from "./line-counts.js";
-import { RowFrame, RowHead } from "./list-row.js";
-import { FileTypeMark, ToneGlyph, UnreadDot } from "./marks.js";
-import { Text } from "./text.js";
-import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
+import { NativeRowFrame } from "./native-row-frame.js";
+import { NativeRowHead } from "./native-row-head.js";
+import { NativeAssetMark, NativeToneGlyph, RowWords } from "./native-row-parts.js";
+import { NativeText } from "./native-text.js";
+import { toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
+import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 
 const STATUS_TONE_OF = {
   [CHANGED_FILE_STATUS.ADDED]: STATUS_TONE.COMPLETE,
@@ -38,6 +34,11 @@ function countsHeard(file: AgentChangedFile): string {
   return `${file.additions} added, ${file.deletions} removed`;
 }
 
+const styles = StyleSheet.create({
+  line: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
+  letter: { fontFamily: MONOSPACE_FONT },
+});
+
 export function ChangedFileRow({
   file,
   viewed = false,
@@ -47,84 +48,74 @@ export function ChangedFileRow({
 }) {
   const colors = useColors();
   const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+  const dot = useScaledSize(MARK_SIZE.UNREAD);
   const typeSize = useScaledSize(MARK_SIZE.GLYPH);
   const { folder, name } = folderAndName(file.path);
 
   const count = (amount: number, sign: string, ink: string) =>
     amount === 0 ? null : (
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME }),
-          monospacedDigit(),
-          foregroundStyle(ink),
-          lineLimit(1),
-        ]}
-      >
+      <RowWords size={ROLE_SIZE.TIME} ink={ink} lines={1} figures>
         {lineCount(sign, amount)}
-      </Text>
-    );
-
-  const head = (
-    <RowHead
-      unread={false}
-      faded={viewed}
-      lead={
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold", design: "monospaced" }),
-            foregroundStyle(toneColor(colors, STATUS_TONE_OF[file.status])),
-          ]}
-        >
-          {STATUS_LETTER[file.status]}
-        </Text>
-      }
-      beside={<FileTypeMark asset={fileTypeAsset(file.path)} size={typeSize} />}
-      title={name}
-      ink={viewed ? colors.TEXT_MUTED : colors.TEXT_BODY}
-      end={
-        <HStack spacing={SPACE.S1}>
-          {viewed ? <ToneGlyph glyph={GLYPH.CHECK} tone={STATUS_TONE.NEUTRAL} hidden /> : null}
-          {count(file.additions, "+", lineCountInk(colors, CHANGES_COUNT.ADDED))}
-          {count(file.deletions, "−", lineCountInk(colors, CHANGES_COUNT.REMOVED))}
-        </HStack>
-      }
-    />
-  );
-
-  const row: ReactElement =
-    folder === "" ? (
-      head
-    ) : (
-      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-        {head}
-        <HStack spacing={ROW_INSET.GUTTER}>
-          <UnreadDot unread={false} />
-          <HStack spacing={SPACE_OFF_GRID.S2_5}>
-            <HStack modifiers={[frame({ width: leadWidth })]}>{null}</HStack>
-            <HStack modifiers={[frame({ width: typeSize })]}>{null}</HStack>
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.TIME }),
-                foregroundStyle(colors.TEXT_MUTED),
-                lineLimit(1),
-                truncationMode("head"),
-              ]}
-            >
-              {folder}
-            </Text>
-          </HStack>
-        </HStack>
-      </VStack>
+      </RowWords>
     );
 
   return (
-    <RowFrame
+    <NativeRowFrame
       id={file.path}
-      row={row}
       heard={{
         label: name,
         value: [folder, STATUS_WORDS[file.status], countsHeard(file), viewed && "Viewed"],
       }}
+      row={
+        <View style={{ gap: SPACE_OFF_GRID.S0_5 }}>
+          <NativeRowHead
+            unread={false}
+            faded={viewed}
+            lead={
+              <RowWords
+                weight="600"
+                ink={toneColor(colors, STATUS_TONE_OF[file.status])}
+                style={styles.letter}
+              >
+                {STATUS_LETTER[file.status]}
+              </RowWords>
+            }
+            beside={<NativeAssetMark asset={fileTypeAsset(file.path)} size={typeSize} />}
+            title={name}
+            ink={viewed ? colors.TEXT_MUTED : colors.TEXT_BODY}
+            end={
+              <View style={styles.line}>
+                {viewed ? <NativeToneGlyph glyph={GLYPH.CHECK} tone={STATUS_TONE.NEUTRAL} /> : null}
+                {count(file.additions, LINE_SIGN.ADDED, lineCountInk(colors, CHANGES_COUNT.ADDED))}
+                {count(
+                  file.deletions,
+                  LINE_SIGN.REMOVED,
+                  lineCountInk(colors, CHANGES_COUNT.REMOVED),
+                )}
+              </View>
+            }
+          />
+          {folder === "" ? null : (
+            <NativeText
+              numberOfLines={1}
+              ellipsizeMode="head"
+              style={{
+                paddingLeft:
+                  dot +
+                  ROW_INSET.GUTTER +
+                  leadWidth +
+                  typeSize +
+                  SPACE_OFF_GRID.S2_5 +
+                  SPACE_OFF_GRID.S2_5,
+                fontSize: ROLE_SIZE.TIME,
+                color: colors.TEXT_MUTED,
+              }}
+            >
+              {folder}
+            </NativeText>
+          )}
+        </View>
+      }
     />
   );
 }

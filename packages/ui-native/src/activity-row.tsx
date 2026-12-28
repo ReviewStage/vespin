@@ -1,34 +1,32 @@
-import { Circle, HStack, Image, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  foregroundStyle,
-  frame,
-  lineLimit,
-} from "@expo/ui/swift-ui/modifiers";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
-import { useContext } from "react";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
-import { AskNote } from "./ask-note.js";
-import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { ChoiceButtons } from "./choice-buttons.js";
+import { FacedRow } from "./faced-row.js";
+import { GLYPH } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
-import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./list-row.js";
-import { AgentTile, Avatar, type Face, TaskStatusMark, UnreadDot } from "./marks.js";
+import type { Face } from "./marks.js";
+import { NativeAvatar } from "./message-row.js";
 import { useAgeWhile, useMinuteWhile } from "./minute.js";
-import { type ChipOption, OptionChips } from "./option-chips.js";
-import { ReminderDue } from "./reminder-mark.js";
-import { RowChoosingContext } from "./row-open.js";
-import { Text } from "./text.js";
-import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { NativeAskNote } from "./native-ask-note.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { NativeRowFrame } from "./native-row-frame.js";
+import { NativeRowDue, NativeRowTime, NativeTaskStatusMark } from "./native-row-marks.js";
+import { NativeAgentTile, RowWords } from "./native-row-parts.js";
+import { NativeText } from "./native-text.js";
+import type { ChipOption } from "./option-chips.js";
+import { ROW_TEST_ID, type RowActs, type RowHeard } from "./row-look.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET } from "./tokens/space.js";
+import { STATUS_TONE } from "./tokens/status-tone.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 const TITLE_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
 
@@ -44,7 +42,7 @@ export type ActivityFace =
   | {
       readonly agent: true;
       readonly harness?: ModelProvider | undefined;
-      readonly manager?: ManagerFaceValue | undefined;
+      readonly manager?: ManagerFace | undefined;
     }
   | { readonly agent: false; readonly person: Face };
 
@@ -76,142 +74,142 @@ function wordsInk(colors: BrandColors, unread: boolean, done: boolean): string {
   return unread ? colors.TEXT : colors.TEXT_BODY;
 }
 
+const styles = StyleSheet.create({
+  line: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
+  writer: { fontSize: ROLE_SIZE.WRITER, fontWeight: "700" },
+  badge: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
+
+export function ActivityFaceMark({
+  face,
+  size,
+}: {
+  readonly face: ActivityFace;
+  readonly size: number;
+}) {
+  return face.agent ? (
+    <NativeAgentTile harness={face.harness} face={face.manager} size={size} />
+  ) : (
+    <NativeAvatar
+      name={face.person.name}
+      id={face.person.id}
+      picture={face.person.picture}
+      size={size}
+    />
+  );
+}
+
 function KindFace({ face, kind, needsYou }: Pick<ActivityRowProps, "face" | "kind" | "needsYou">) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.MESSAGE_FACE);
   const badge = useScaledSize(MARK_SIZE.KIND_BADGE);
-  const glyph = INBOX_LINE_LOOK[kind]?.symbol ?? GLYPH.COMMENT;
 
   return (
-    <ZStack
-      alignment="bottomTrailing"
-      modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
-    >
-      {face.agent ? (
-        <AgentTile harness={face.harness} face={face.manager} size={size} />
-      ) : (
-        <Avatar
-          name={face.person.name}
-          id={face.person.id}
-          picture={face.person.picture}
-          size={size}
-        />
-      )}
-      <ZStack modifiers={[frame({ width: badge, height: badge })]}>
-        <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-        <Image
-          {...glyphImage(glyph)}
+    <View style={{ width: size, height: size }}>
+      <ActivityFaceMark face={face} size={size} />
+      <View
+        style={[
+          styles.badge,
+          {
+            width: badge,
+            height: badge,
+            borderRadius: badge / 2,
+            backgroundColor: colors.GROUND,
+          },
+        ]}
+      >
+        <NativeGlyph
+          glyph={INBOX_LINE_LOOK[kind]?.symbol ?? GLYPH.COMMENT}
           size={badge * BADGE_GLYPH_SCALE}
           color={toneColor(colors, needsYou ? STATUS_TONE.ATTENTION : STATUS_TONE.NEUTRAL)}
         />
-      </ZStack>
-    </ZStack>
+      </View>
+    </View>
   );
 }
 
 export function ActivityRow(props: ActivityRowProps) {
-  const { id, who, via, did, face, kind, needsYou, task, title, aside, unread, done } = props;
-  const { waitsOn, at, due, note } = props;
-  const choosing = useContext(RowChoosingContext);
-  const options = choosing ? [] : (props.options ?? []);
+  const { who, via, did, face, kind, needsYou, task, title, aside, unread, done } = props;
+  const { waitsOn, at, due, note, options = [] } = props;
   const colors = useColors();
   const large = useAccessibilitySize();
   const ink = wordsInk(colors, unread, done);
   const voiceOver = useVoiceOver();
   const minute = useMinuteWhile(voiceOver && due !== undefined);
   const aged = useAgeWhile(at, voiceOver && due === undefined);
-  const now = due === undefined ? aged : minute;
   const lines = large ? LINE_LINES.ACCESSIBILITY : LINE_LINES.STANDARD;
-  const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
-
-  const end = (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
-      {waitsOn === undefined ? null : (
-        <Avatar
-          name={waitsOn.name}
-          id={waitsOn.id}
-          picture={waitsOn.picture}
-          size={MARK_SIZE.FACE}
-        />
-      )}
-      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
-    </HStack>
-  );
-
-  const whoDid = (
-    <Text
-      modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(ink), lineLimit(lines)]}
-    >
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>{who}</Text>
-      {via === undefined ? null : (
-        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{writeViaWords(via)}</Text>
-      )}
-      <Text>{` ${did}`}</Text>
-    </Text>
-  );
-
-  const row = (
-    <HStack alignment="top" spacing={ROW_INSET.GUTTER}>
-      <HStack modifiers={[frame({ height: faceSize })]}>
-        <UnreadDot unread={unread} faded={done} />
-      </HStack>
-      <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
-        <KindFace face={face} kind={kind} needsYou={needsYou} />
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
-          <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-            {large ? (
-              <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-                {whoDid}
-                {end}
-              </VStack>
-            ) : (
-              <HStack alignment="firstTextBaseline" spacing={SPACE_OFF_GRID.S2_5}>
-                {whoDid}
-                <Spacer />
-                {end}
-              </HStack>
-            )}
-            {task === undefined ? null : (
-              <HStack spacing={GLYPH_GAP.COMPACT}>
-                <TaskStatusMark status={task.status} />
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                    lineLimit(lines),
-                  ]}
-                >
-                  {task.name}
-                </Text>
-              </HStack>
-            )}
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-                foregroundStyle(ink),
-                lineLimit(large ? TITLE_LINES.ACCESSIBILITY : TITLE_LINES.STANDARD),
-                frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-              ]}
-            >
-              {aside === undefined ? title : `${title}${ASIDE_PART}${aside}`}
-            </Text>
-          </VStack>
-          {options.length === 0 ? null : <OptionChips options={options} />}
-          {note === undefined ? null : <AskNote words={note} />}
-        </VStack>
-      </HStack>
-    </HStack>
-  );
 
   return (
-    <RowFrame
+    <NativeRowFrame
       {...props}
-      id={id}
       testId={ROW_TEST_ID.THREAD}
-      row={row}
-      heard={options.length > 0 ? undefined : (props.heard ?? activityHeard(props, now))}
+      heard={
+        options.length > 0
+          ? undefined
+          : (props.heard ?? activityHeard(props, due === undefined ? aged : minute))
+      }
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
+      row={
+        <FacedRow
+          dot={{ unread, faded: done }}
+          face={<KindFace face={face} kind={kind} needsYou={needsYou} />}
+          title={
+            <RowWords size={ROLE_SIZE.ROW_TITLE} ink={ink} lines={lines}>
+              <NativeText style={styles.writer}>{who}</NativeText>
+              {via === undefined ? null : (
+                <NativeText style={{ color: colors.TEXT_MUTED }}>{writeViaWords(via)}</NativeText>
+              )}
+              {` ${did}`}
+            </RowWords>
+          }
+          end={
+            <View style={styles.line}>
+              {waitsOn === undefined ? null : (
+                <NativeAvatar
+                  name={waitsOn.name}
+                  id={waitsOn.id}
+                  picture={waitsOn.picture}
+                  size={MARK_SIZE.FACE}
+                />
+              )}
+              {due !== undefined ? (
+                <NativeRowDue at={due} />
+              ) : at === undefined ? null : (
+                <NativeRowTime at={at} />
+              )}
+            </View>
+          }
+          under={
+            <>
+              {options.length === 0 ? null : <ChoiceButtons options={options} />}
+              {note === undefined ? null : <NativeAskNote words={note} />}
+            </>
+          }
+        >
+          {task === undefined ? null : (
+            <View style={styles.line}>
+              <NativeTaskStatusMark status={task.status} />
+              <RowWords ink={colors.TEXT_MUTED} lines={lines}>
+                {task.name}
+              </RowWords>
+            </View>
+          )}
+          <RowWords
+            size={ROLE_SIZE.ROW_TITLE}
+            ink={ink}
+            lines={large ? TITLE_LINES.ACCESSIBILITY : TITLE_LINES.STANDARD}
+          >
+            {aside === undefined ? title : `${title}${ASIDE_PART}${aside}`}
+          </RowWords>
+        </FacedRow>
+      }
     />
   );
 }

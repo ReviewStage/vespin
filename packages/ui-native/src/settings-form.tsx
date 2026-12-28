@@ -72,18 +72,7 @@ import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import {
-  actionButton,
-  choiceContent,
-  LongPressMenu,
-  RailWell,
-  ROW_ACTION_TONE,
-  ROW_HEAD_LOOK,
-  type RowAction,
-  rowPlacement,
-  useKeptInsetSelection,
-  useOnHomeColumn,
-} from "./list-row.js";
+import { ListSection } from "./list-section.js";
 import {
   Avatar,
   ConnectAppMark,
@@ -98,11 +87,28 @@ import {
 import { useServiceReached } from "./offline-read-model.js";
 import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
+import { PUSH_ROW_GOES, type PushRowGoes } from "./push-row-goes.js";
 import { useReadingColumn } from "./reading-width.js";
-import { FOOTER_TONE, ListSection } from "./row-list.js";
-import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
+import { ROW_HEAD_LOOK, useOnHomeColumn } from "./row-look.js";
+import {
+  CHOICE_MARK,
+  type ChoiceMark,
+  type MenuPhotoFile,
+  markLook,
+  ROW_ACTION_TONE,
+  type RowAction,
+} from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
+import { FOOTER_TONE } from "./section-look.js";
 import { useSheetFit } from "./sheet-fit.js";
+import {
+  actionButton,
+  choiceContent,
+  LongPressMenu,
+  RailWell,
+  rowPlacement,
+  useKeptInsetSelection,
+} from "./swift-row.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -131,13 +137,6 @@ const ACCOUNT_FACE_SIZE = MARK_SIZE.ACCOUNT_FACE;
 const ROW_FACE_SIZE = MARK_SIZE.ROW_FACE;
 
 const ACCOUNT_HEAD_FACE_SIZE = MARK_SIZE.HEAD_FACE;
-
-export const PUSH_ROW_GOES = {
-  PAGE: GLYPH.DISCLOSURE,
-  OUT: GLYPH.GOES_OUT,
-} as const satisfies Record<string, Glyph>;
-
-export type PushRowGoes = (typeof PUSH_ROW_GOES)[keyof typeof PUSH_ROW_GOES];
 
 const ROW_MORE_LABEL = "More";
 

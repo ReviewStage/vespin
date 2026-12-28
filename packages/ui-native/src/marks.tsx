@@ -40,6 +40,7 @@ import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { FACE_KIND, type FaceKind } from "./face-kind.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
@@ -251,13 +252,6 @@ export function UnassignedMark({ size }: { readonly size: number }) {
     </ZStack>
   );
 }
-
-export const FACE_KIND = {
-  PERSON: "person",
-  APP: "app",
-} as const;
-
-export type FaceKind = (typeof FACE_KIND)[keyof typeof FACE_KIND];
 
 export type Face = {
   readonly name: string;

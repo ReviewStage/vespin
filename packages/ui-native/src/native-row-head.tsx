@@ -1,11 +1,11 @@
-import { matchRanges } from "@repo/features/search-tokens";
+import { type MatchRange, matchRanges } from "@repo/features/search-tokens";
 import type { ReactNode } from "react";
 import { useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { ROW_HEAD_LOOK, type RowHeadLook, useRowLines } from "./list-row.js";
 import { NativeSparedMarks, type SparedPiece } from "./native-spared-marks.js";
 import { NativeText } from "./native-text.js";
+import { ROW_HEAD_LOOK, type RowHeadLook, useRowLines } from "./row-look.js";
 import { RowGroupedContext, RowSearchedContext, RowSystemLookContext } from "./row-open.js";
 import { markedParts } from "./searched-title-model.js";
 import { useColors } from "./tokens/colors.js";
@@ -21,11 +21,32 @@ const styles = StyleSheet.create({
   top: { alignItems: "flex-start" },
   lead: { alignItems: "center", justifyContent: "center" },
   words: { flexShrink: 1 },
+  marked: { fontWeight: "700" },
   title: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_TITLE },
   grows: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   stacked: { flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: SPACE_OFF_GRID.S0_5 },
   pip: { position: "absolute", left: -ROW_INSET.CARD_PIP_OFFSET },
 });
+
+export function NativeMarkedWords({
+  words,
+  marks,
+  ink,
+}: {
+  readonly words: string;
+  readonly marks: readonly MatchRange[];
+  readonly ink?: string | undefined;
+}) {
+  return markedParts(words, marks).map(({ text, marked }, at) =>
+    marked ? (
+      <NativeText key={at} style={[styles.marked, ink === undefined ? undefined : { color: ink }]}>
+        {text}
+      </NativeText>
+    ) : (
+      text
+    ),
+  );
+}
 
 export function NativeTitleWords({
   title,
@@ -42,17 +63,11 @@ export function NativeTitleWords({
 
   return (
     <NativeText numberOfLines={lines} style={[styles.title, { color: ink, fontSize: size }]}>
-      {searched.length === 0
-        ? title
-        : markedParts(title, matchRanges(title, searched)).map(({ text, marked }, at) =>
-            marked ? (
-              <NativeText key={at} style={{ fontWeight: "700" }}>
-                {text}
-              </NativeText>
-            ) : (
-              text
-            ),
-          )}
+      {searched.length === 0 ? (
+        title
+      ) : (
+        <NativeMarkedWords words={title} marks={matchRanges(title, searched)} />
+      )}
     </NativeText>
   );
 }
@@ -99,6 +114,7 @@ export function NativeRowHead({
   field,
   after,
   ink,
+  beside,
   end,
   trail,
   spared,
@@ -113,6 +129,7 @@ export function NativeRowHead({
   readonly field?: ReactNode;
   readonly after?: ReactNode;
   readonly ink: string;
+  readonly beside?: ReactNode;
   readonly end?: ReactNode;
   readonly trail?: ReactNode;
   readonly spared?: RowSpared | undefined;
@@ -183,6 +200,7 @@ export function NativeRowHead({
                 </View>
               ) : null}
             </View>
+            {beside}
           </View>
           {named}
         </View>

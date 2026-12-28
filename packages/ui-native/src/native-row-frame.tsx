@@ -5,11 +5,11 @@ import { useSizeScale } from "./accessibility.js";
 import { ConfirmAsk, type RowQuestion } from "./asks.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH } from "./glyph.js";
-import type { RowDrop } from "./interactions.js";
+import { type RowDrop, rowDropCarries } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import { heardValue, type RowActs } from "./list-row.js";
 import { RowPress } from "./press.js";
 import { RowDragDrop } from "./row-drag-drop.js";
+import { heardValue, type RowActs } from "./row-look.js";
 import { heardActs, type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import {
   RowApartContext,
@@ -127,6 +127,7 @@ function RowAsk({ question }: { readonly question: RowQuestion | undefined }) {
 
 export function NativeRowFrame({
   id,
+  onPress,
   row,
   heard,
   trailingActions = [],
@@ -142,7 +143,8 @@ export function NativeRowFrame({
   ...place
 }: RowActs &
   RowPlace & {
-    readonly id: string;
+    readonly id?: string | undefined;
+    readonly onPress?: (() => void) | undefined;
     readonly row: ReactElement;
     readonly testId?: string | undefined;
     readonly menuOpens?: boolean | undefined;
@@ -155,18 +157,19 @@ export function NativeRowFrame({
   const open = useContext(RowOpenContext);
   const picked = useContext(RowPickContext);
   const system = useContext(RowSystemLookContext);
-  const here = useContext(RowSelectedContext) === id;
-  const sidebarHere = useContext(RowSidebarPickedContext) === id;
-  const selected = here || (system && sidebarHere);
+  const chosen = useContext(RowSelectedContext);
+  const sidebarChosen = useContext(RowSidebarPickedContext);
+  const selected = id !== undefined && (chosen === id || (system && sidebarChosen === id));
   const groups = given ?? [[...trailingActions, ...leadingActions]];
 
   const opens =
-    open === undefined
+    onPress ??
+    (open === undefined || id === undefined
       ? undefined
       : () => {
           picked?.();
           open(id);
-        };
+        });
 
   const opening: LongPressGroup =
     !menuOpens || preview === undefined || opens === undefined
@@ -191,16 +194,10 @@ export function NativeRowFrame({
       : (drop: RowDrop) => {
           const others = { ...drop, texts: drop.texts.filter((each) => each !== link) };
 
-          if (
-            others.pictures.length +
-              others.files.length +
-              others.texts.length +
-              others.unreadable ===
-            0
-          )
-            return;
+          if (!rowDropCarries(others)) return;
           onDrop(others);
-          open?.(id);
+
+          if (id !== undefined) open?.(id);
         };
 
   const peek =

@@ -22,6 +22,21 @@
     },
     "packages/ui-native/src/transcript-warmup.tsx": {
       "warmAsk": "The open ask warmed off screen before a transcript opens. It draws in the host the real one draws in, or it warms nothing."
+    },
+    "packages/ui-native/src/merge-act-row.tsx": {
+      "MergeActRow": "The merge button and its method menu, which use the system's glass. A pull request page holds one, over its rows."
+    },
+    "packages/ui-native/src/pull-request-page.tsx": {
+      "PullRequestHead": "The pull request's title, people, and chips, which are SwiftUI menus. A pull request page holds one, over its rows."
+    },
+    "packages/ui-native/src/row-list.tsx": {
+      "EmptyRow": "The empty state, which stands under a list's own rows. A list holds one."
+    },
+    "packages/ui-native/src/list-scopes.tsx": {
+      "ListScopeRows": "The segmented control and the filter menus over a list, which are the system's. A list holds one set, in its header."
+    },
+    "packages/ui-native/src/workspace-switcher.tsx": {
+      "WorkspaceSwitcherRow": "The sidebar's workspace menu, which is the system's. The sidebar holds one, at its top."
     }
   },
   "notListRows": {

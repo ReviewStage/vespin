@@ -1,6 +1,6 @@
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { ConversationEntryRow } from "./conversation-rows.js";
-import { FACE_KIND } from "./marks.js";
+import { FACE_KIND } from "./face-kind.js";
 import { PullRequestHead } from "./pull-request-page.js";
 import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
 

@@ -1,10 +1,3 @@
-import { VStack } from "@expo/ui/swift-ui";
-import {
-  listRowBackground,
-  listRowInsets,
-  listRowSeparator,
-  onGeometryChange,
-} from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -23,14 +16,13 @@ import { SlackThreadMark } from "./channel-row.js";
 import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
-import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
+import { ListSection } from "./list-section.js";
 import { MessageQuoteCard } from "./message-quote-card.js";
 import { AgentFace, NativeAvatar } from "./message-row.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
@@ -491,38 +483,22 @@ export function OriginSection({
   readonly onOpenLink: (href: string) => void;
 }) {
   const inset = useRowInset();
-  const [room, setRoom] = useState<number | undefined>(undefined);
 
   if (workspace === undefined) return null;
 
   return (
     <ListSection title={ORIGIN_WORDS.TITLE}>
-      <VStack
-        alignment="leading"
-        modifiers={[
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-          listRowInsets({ leading: inset.lead, trailing: 0, top: 0, bottom: 0 }),
-        ]}
-      >
-        <VStack alignment="leading" modifiers={[onGeometryChange(({ width }) => setRoom(width))]}>
-          <HostedRoom width={room}>
-            <HostedViews matchContents={{ vertical: true }}>
-              <View style={[styles.sectionStrip, { paddingEnd: inset.margin }]}>
-                <OriginTrailStrip
-                  trail={trail}
-                  workspace={workspace}
-                  endedAt={endedAt}
-                  endedWords={endedWords}
-                  message={message}
-                  onOpenLink={onOpenLink}
-                  padded={false}
-                />
-              </View>
-            </HostedViews>
-          </HostedRoom>
-        </VStack>
-      </VStack>
+      <View style={[styles.sectionStrip, { paddingStart: inset.lead, paddingEnd: inset.margin }]}>
+        <OriginTrailStrip
+          trail={trail}
+          workspace={workspace}
+          endedAt={endedAt}
+          endedWords={endedWords}
+          message={message}
+          onOpenLink={onOpenLink}
+          padded={false}
+        />
+      </View>
     </ListSection>
   );
 }
@@ -671,59 +647,53 @@ export function TaskOriginSection({
 
   return (
     <ListSection>
-      <VStack
-        alignment="leading"
-        modifiers={[
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-          listRowInsets({
-            leading: inset.lead,
-            trailing: inset.margin,
-            top: SPACE.S1,
-            bottom: SPACE.S2,
-          }),
+      <View
+        style={[
+          styles.unpaddedContainer,
+          {
+            paddingStart: inset.lead,
+            paddingEnd: inset.margin,
+            paddingTop: SPACE.S1,
+            paddingBottom: SPACE.S2,
+          },
         ]}
       >
-        <HostedViews matchContents={{ vertical: true }}>
-          <View style={styles.unpaddedContainer}>
-            <View style={styles.facts}>
-              <OriginFact label={ORIGIN_WORDS.CREATED}>
-                {trail === undefined || workspace === undefined ? (
-                  requester === undefined ? null : (
-                    <Text style={[styles.caption, { color: colors.TEXT }]}>{requester}</Text>
-                  )
-                ) : (
-                  <PlaceLinkChip
-                    place={{ kind: LINK_DESTINATION.AGENT, agentId: trail.opener }}
-                    workspace={workspace}
-                    onOpenLink={onOpenLink}
-                  />
-                )}
-                <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
-              </OriginFact>
-              {root === undefined || workspace === undefined || quoted !== undefined ? null : (
-                <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
-                  <OriginFrom
-                    root={root}
-                    message={message}
-                    workspace={workspace}
-                    onOpenLink={onOpenLink}
-                  />
-                </OriginFact>
-              )}
-            </View>
-            {quoted === undefined || message === undefined || workspace === undefined ? null : (
-              <OriginMessageQuote
-                from={quoted}
-                message={message}
+        <View style={styles.facts}>
+          <OriginFact label={ORIGIN_WORDS.CREATED}>
+            {trail === undefined || workspace === undefined ? (
+              requester === undefined ? null : (
+                <Text style={[styles.caption, { color: colors.TEXT }]}>{requester}</Text>
+              )
+            ) : (
+              <PlaceLinkChip
+                place={{ kind: LINK_DESTINATION.AGENT, agentId: trail.opener }}
                 workspace={workspace}
-                picture={picture}
                 onOpenLink={onOpenLink}
               />
             )}
-          </View>
-        </HostedViews>
-      </VStack>
+            <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
+          </OriginFact>
+          {root === undefined || workspace === undefined || quoted !== undefined ? null : (
+            <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
+              <OriginFrom
+                root={root}
+                message={message}
+                workspace={workspace}
+                onOpenLink={onOpenLink}
+              />
+            </OriginFact>
+          )}
+        </View>
+        {quoted === undefined || message === undefined || workspace === undefined ? null : (
+          <OriginMessageQuote
+            from={quoted}
+            message={message}
+            workspace={workspace}
+            picture={picture}
+            onOpenLink={onOpenLink}
+          />
+        )}
+      </View>
     </ListSection>
   );
 }

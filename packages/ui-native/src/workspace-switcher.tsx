@@ -18,24 +18,24 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
-  listRowSeparator,
   menuIndicator,
   menuStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter } from "@repo/brand/identity";
 import { WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
-import { useColorScheme } from "react-native";
+import { useColorScheme, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
 import { cornerDot } from "./interactions.js";
+import { Island } from "./island.js";
+import { useRowInset } from "./layout-margin.js";
 import { TILE_DOT_SCALE } from "./mark-look.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -243,10 +243,14 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher(props: Workspac
 export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow(
   props: WorkspaceSwitcherProps,
 ) {
+  const inset = useRowInset();
+
   return (
-    <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
-      <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
-    </HStack>
+    <View style={{ paddingHorizontal: inset.margin, paddingVertical: ROW_INSET.VERTICAL }}>
+      <Island>
+        <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
+      </Island>
+    </View>
   );
 });
 

@@ -352,6 +352,10 @@ export type RowSwipe = RowAction | RowSubmenu;
 
 export type LongPressGroup = readonly RowSwipe[];
 
+export type MenuItem = RowSwipe | MenuChoice;
+
+export type MenuGroup = readonly MenuItem[];
+
 export const MENU_NODE = {
   ACT: "act",
   CHOICE: "choice",
@@ -432,12 +436,20 @@ const ASKS_FIRST: ReadonlySet<RowActionTone> = new Set([
   ROW_ACTION_TONE.ARCHIVE,
 ]);
 
-export function isSubmenu(swipe: RowSwipe): swipe is RowSubmenu {
-  return "choices" in swipe;
+export function isSubmenu(item: MenuItem): item is RowSubmenu {
+  return "choices" in item;
 }
 
-function submenuItems(submenu: RowSubmenu): readonly (MenuChoice | RowSwipe)[] {
+function isChoice(item: MenuItem): item is MenuChoice {
+  return "on" in item;
+}
+
+function submenuItems(submenu: RowSubmenu): MenuGroup {
   return [...submenu.choices, ...(submenu.submenus ?? []), ...(submenu.actions ?? [])];
+}
+
+export function submenuGroups(submenu: RowSubmenu): readonly MenuGroup[] {
+  return [submenu.choices, submenu.submenus ?? [], submenu.actions ?? []];
 }
 
 function glyphIcon(glyph: Glyph, color?: string, under?: MarkLayer): MenuIcon {
@@ -565,25 +577,27 @@ function submenuNode(
   };
 }
 
-function isQuickRow(piece: RowSwipe): boolean {
+function isQuickRow(piece: MenuItem): boolean {
   return isSubmenu(piece) && piece.look === SUBMENU_LOOK.QUICK_ROW;
 }
 
-export function filledGroups(groups: readonly LongPressGroup[]): readonly LongPressGroup[] {
+export function filledGroups(groups: readonly MenuGroup[]): readonly MenuGroup[] {
   const filled = groups.filter((group) => group.length > 0);
-  const leads = (group: LongPressGroup) => group.every(isQuickRow);
+  const leads = (group: MenuGroup) => group.every(isQuickRow);
 
   return [...filled.filter(leads), ...filled.filter((group) => !leads(group))];
 }
 
 export function menuTree(
-  groups: readonly LongPressGroup[],
+  groups: readonly MenuGroup[],
   inks: MenuInks,
 ): readonly (readonly MenuNode[])[] {
   return filledGroups(groups).map((group) =>
-    group.map((item) =>
-      isSubmenu(item) ? submenuNode(item, inks, inks.act, [], true) : actNode(item, inks.act, true),
-    ),
+    group.map((item) => {
+      if (isSubmenu(item)) return submenuNode(item, inks, inks.act, [], true);
+
+      return isChoice(item) ? choiceNode(item, inks, []) : actNode(item, inks.act, true);
+    }),
   );
 }
 
@@ -608,10 +622,7 @@ export function swipeTree(
   };
 }
 
-function itemPressAt(
-  items: readonly (MenuChoice | RowSwipe)[],
-  path: readonly number[],
-): (() => void) | undefined {
+function itemPressAt(items: MenuGroup, path: readonly number[]): (() => void) | undefined {
   const [at, ...rest] = path;
   const item = at === undefined ? undefined : items[at];
 
@@ -624,7 +635,7 @@ function itemPressAt(
 }
 
 export function pressAt(
-  lists: readonly (readonly RowSwipe[])[],
+  lists: readonly MenuGroup[],
   path: readonly number[],
 ): (() => void) | undefined {
   const [list, ...rest] = path;
@@ -634,7 +645,7 @@ export function pressAt(
 }
 
 export function menuPressAt(
-  groups: readonly LongPressGroup[],
+  groups: readonly MenuGroup[],
   path: readonly number[],
 ): (() => void) | undefined {
   return pressAt(filledGroups(groups), path);
@@ -648,7 +659,7 @@ export interface HeardAct {
 export function heardActs(groups: readonly LongPressGroup[]): readonly HeardAct[] {
   const named = new Map<string, HeardAct>();
 
-  const hear = (items: readonly (MenuChoice | RowSwipe)[], path: readonly string[]) => {
+  const hear = (items: MenuGroup, path: readonly string[]) => {
     for (const item of items) {
       if ("choices" in item) {
         hear(submenuItems(item), [...path, item.label]);

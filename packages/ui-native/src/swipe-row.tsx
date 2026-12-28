@@ -18,21 +18,20 @@ import {
   View,
 } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { SWIPE_FILL } from "./list-row.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
+import { SWIPE_FILL } from "./row-look.js";
 import {
   type HeardAct,
   heardActs,
   isSubmenu,
-  type LongPressGroup,
   ROW_ACTION_TONE,
   type RowAction,
-  type RowSubmenu,
   type RowSwipe,
+  submenuGroups,
 } from "./row-menu-model.js";
 import {
   SWIPE_ACTION_WIDTH,
@@ -90,25 +89,6 @@ const styles = StyleSheet.create({
   words: { fontSize: ROLE_SIZE.TIME, fontWeight: "500", textAlign: "center" },
 });
 
-function swipeMenu({
-  choices,
-  submenus = [],
-  actions = [],
-}: RowSubmenu): readonly LongPressGroup[] {
-  return [
-    choices.map(({ label, detail, symbol, heard, onPress }) => ({
-      label,
-      detail,
-      symbol,
-      heard,
-      tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress,
-    })),
-    submenus,
-    actions,
-  ];
-}
-
 function SwipePaneView({
   edge,
   actions,
@@ -158,7 +138,7 @@ function SwipePaneView({
           <MenuButton
             key={action.label}
             label={action.label}
-            groups={swipeMenu(action)}
+            groups={submenuGroups(action)}
             style={[styles.act, ground]}
           >
             <View style={styles.face}>{face}</View>

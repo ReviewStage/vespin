@@ -1,10 +1,4 @@
-import {
-  HStack,
-  Image,
-  type ScrollGeometry,
-  type ScrollPhase,
-  Button as SwiftUIButton,
-} from "@expo/ui/swift-ui";
+import { HStack, Image, type ScrollPhase, Button as SwiftUIButton } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
@@ -14,9 +8,7 @@ import {
   foregroundStyle,
   imageScale,
   lineLimit,
-  type ModifierConfig,
   monospacedDigit,
-  onScrollPhaseChange,
   padding,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -27,7 +19,7 @@ import {
   NO_NEW_ABOVE,
   newAboveCounted,
 } from "@repo/features/new-above-model";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -204,23 +196,6 @@ export interface ListNewAbove {
   readonly drawn: number;
   readonly rest: ListRest;
   readonly motion: ListMotion;
-}
-
-export function useListNewAbove(
-  ...listed: Parameters<typeof useNewAbove>
-): ListNewAbove & { readonly scroll: ModifierConfig } {
-  const landed = useNewAbove(...listed);
-  const { heard } = landed;
-
-  const scroll = useMemo(
-    () =>
-      onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) =>
-        heard(phase, at.contentOffsetY + at.contentInsets.top),
-      ),
-    [heard],
-  );
-
-  return { ...landed, scroll };
 }
 
 export function useNewAbove(

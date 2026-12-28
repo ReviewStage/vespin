@@ -104,7 +104,6 @@ import { InlineHost } from "./inline-host.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
-import { ROW_ACTION_TONE } from "./list-row.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -141,6 +140,7 @@ import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row
 import type { MessageReminded } from "./reminder-mark.js";
 import { ListOpeningProvider, RowHost } from "./row-host.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-message.js";

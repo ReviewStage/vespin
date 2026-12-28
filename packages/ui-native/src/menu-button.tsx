@@ -7,8 +7,8 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { longPressTree } from "./list-row.js";
-import { type LongPressGroup, menuPressAt } from "./row-menu-model.js";
+import { type MenuGroup, menuPressAt } from "./row-menu-model.js";
+import { longPressTree } from "./swift-row.js";
 import { useColors } from "./tokens/colors.js";
 
 interface NativeMenuButtonProps {
@@ -38,7 +38,7 @@ export function MenuButton({
 }: {
   readonly label: string;
   readonly title?: string | undefined;
-  readonly groups: readonly LongPressGroup[];
+  readonly groups: readonly MenuGroup[];
   readonly testId?: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly children: ReactNode;

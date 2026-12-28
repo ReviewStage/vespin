@@ -37,10 +37,12 @@ import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features
 import { type ReactNode, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
+import { SectionFooter } from "./form-section.js";
 import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
-import { FOOTER_TONE, SectionFooter } from "./row-list.js";
-import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
+import { FOOTER_TONE } from "./section-look.js";
+import type { PickOption } from "./settings-form.js";
+import { PickRows, ToggleRow } from "./settings-form.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE } from "./tokens/space.js";
