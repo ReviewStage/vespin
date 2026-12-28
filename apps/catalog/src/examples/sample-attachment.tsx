@@ -78,7 +78,7 @@ export function SampleAttachment({
       )}
       <PictureCommentMark
         count={openComments}
-        place={PICTURE_COMMENT_MARK_PLACE.EDGE}
+        place={PICTURE_COMMENT_MARK_PLACE.OVERHANG}
         onPress={onOpenComments}
       />
       {onRetry === undefined && onRemove === undefined ? null : (

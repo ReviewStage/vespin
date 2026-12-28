@@ -147,7 +147,7 @@ function FileChipOf({
             <PictureCommentMark
               count={comments?.open ?? 0}
               unread={comments?.unread}
-              place={PICTURE_COMMENT_MARK_PLACE.EDGE}
+              place={PICTURE_COMMENT_MARK_PLACE.OVERHANG}
               onPress={onOpenComments}
             />
           </>
