@@ -7,6 +7,8 @@ const SHARED_UMASK = "umask 0022";
 
 const SET_TARGET_HOME = "-H";
 
+const SUDO_SET_NAMES: ReadonlySet<string> = new Set(["HOME", "USER", "LOGNAME"]);
+
 export type CommandEnv = Readonly<Record<string, string>>;
 
 function shellWord(word: string): string {
@@ -17,11 +19,17 @@ function inFolder(cwd: string | undefined): readonly string[] {
   return cwd === undefined ? [] : ["bash", "-c", IN_FOLDER, "bash", cwd];
 }
 
+export function outerEnv(ask: DetachedCommandAsk): CommandEnv | undefined {
+  if (ask.env === undefined || !("user" in ask)) return ask.env;
+
+  return Object.fromEntries(Object.entries(ask.env).filter(([name]) => !SUDO_SET_NAMES.has(name)));
+}
+
 export function commandWords(ask: DetachedCommandAsk): readonly string[] {
   const target = [ask.command, ...ask.args];
 
   if ("user" in ask) {
-    return sudoCommand([SET_TARGET_HOME, "-u", ask.user], Object.keys(ask.env ?? {}), [
+    return sudoCommand([SET_TARGET_HOME, "-u", ask.user], Object.keys(outerEnv(ask) ?? {}), [
       ...inFolder(ask.cwd ?? `/home/${ask.user}`),
       ...target,
     ]);
