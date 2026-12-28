@@ -75,24 +75,30 @@ const previousStoreLaid = (accountId: string) =>
     }),
   );
 
-replicaStorageContract(
-  "the web tab's IndexedDB, its collections in OPFS SQLite",
-  Effect.gen(function* () {
-    const disk = yield* Effect.promise(() =>
-      usableOpfsDisk(navigator.storage, localStorage, (account) =>
-        storeFreeFor(navigator.locks, account),
-      ),
-    );
+const tabContract = (name: string, accountDatabase: boolean) =>
+  replicaStorageContract(
+    name,
+    Effect.gen(function* () {
+      const disk = yield* Effect.promise(() =>
+        usableOpfsDisk(navigator.storage, localStorage, (account) =>
+          storeFreeFor(navigator.locks, account),
+        ),
+      );
 
-    return {
-      storage: webLocalStore({
-        databases: indexedDB,
-        keyRange: IDBKeyRange,
-        locks: navigator.locks,
-        kept: DEVICE_KEPT_KINDS,
-        disk,
-      }),
-      leftByPreviousBuild: previousStoreLaid,
-    };
-  }),
-);
+      return {
+        storage: webLocalStore({
+          databases: indexedDB,
+          keyRange: IDBKeyRange,
+          locks: navigator.locks,
+          kept: DEVICE_KEPT_KINDS,
+          disk,
+          accountDatabase,
+        }),
+        leftByPreviousBuild: previousStoreLaid,
+      };
+    }),
+  );
+
+tabContract("the web tab's IndexedDB, its collections in OPFS SQLite", false);
+
+tabContract("the web tab's one account database in OPFS SQLite", true);

@@ -395,10 +395,12 @@ for (const [label, root] of roots) {
   const template = path.join(values.work, `filled-${label}-${values.tasks}-${values.agents}`);
   rmSync(template, { recursive: true, force: true });
 
+  const query = pageQueries.get(label) ?? "";
+
   const filled = await launchedIn(
     playwright,
     template,
-    `${origin}/?phase=fill&${sizes}`,
+    `${origin}/?phase=fill&${sizes}&${query}`,
     undefined,
   );
 
@@ -408,7 +410,7 @@ for (const [label, root] of roots) {
     label,
     root: path.resolve(repositoryRoot, root),
     housekeeping: housekeeping.get(label) ?? HOUSEKEEPING.AFTER_LIST,
-    query: pageQueries.get(label) ?? "",
+    query,
     origin,
     template,
   });

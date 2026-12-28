@@ -26,10 +26,12 @@ import {
 } from "./local-database.js";
 import type {
   LocalDrafts,
-  LocalOutbox,
   LocalQueueReadFailed,
+  LocalQueues,
   LocalRefused,
 } from "./local-queues.js";
+
+export type { LocalQueues } from "./local-queues.js";
 
 const LOCAL_DATABASE_REPORT = {
   OPEN_FAILED: "host.localDatabase.openFailed",
@@ -47,12 +49,6 @@ export interface RefusedMessages {
   readonly kept: () => readonly unknown[];
   readonly moves: Stream.Stream<void>;
   readonly restored: (account: string, kept: readonly unknown[]) => Effect.Effect<void>;
-}
-
-export interface LocalQueues {
-  readonly outbox: LocalOutbox;
-  readonly refused: LocalRefused;
-  readonly drafts: LocalDrafts;
 }
 
 type LocalStoreFailure = LocalDatabaseFailed | LocalQueueReadFailed;

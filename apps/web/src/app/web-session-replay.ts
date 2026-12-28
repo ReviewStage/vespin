@@ -1,6 +1,8 @@
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { PANEL_PATH } from "@repo/features/link-home";
 import { POSTHOG_PROXY, POSTHOG_PUBLIC_PROJECT_TOKEN } from "@repo/features/posthog-proxy";
+import { chooseAccountDatabase } from "@repo/host/web-store";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
 import {
@@ -62,6 +64,8 @@ const recording = sessionReplay({
   namesOwnAddress: namesAddress,
   importRecorder: importSessionRecorder,
   consentName: APP_CONSENT,
+  flagsLoaded: (flags) =>
+    chooseAccountDatabase(localStorage, flags.includes(FEATURE_FLAG.ACCOUNT_DATABASE)),
   loaded: scrubStoredFirstVisit,
 });
 
