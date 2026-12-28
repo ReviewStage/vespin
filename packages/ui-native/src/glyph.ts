@@ -131,6 +131,7 @@ export const GLYPH = {
   ABOUT: system("info.circle"),
   WHATS_NEW: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   HELP: system("questionmark.circle"),
+  DEVELOPER: catalogLucide("Hammer"),
   FEEDBACK: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),
   EMAIL: system("envelope"),
   GLOBE: system("globe"),

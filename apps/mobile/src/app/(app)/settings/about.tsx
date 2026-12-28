@@ -31,6 +31,7 @@ const ABOUT_SECTIONS: readonly SchemaScreenSection[] = [
     title: undefined,
     fields: TOUCH_ABOUT_FIELDS,
     look: SCHEMA_SECTION_LOOK.GROUPED,
+    symbol: GLYPH.DEVELOPER,
   },
 ];
 
