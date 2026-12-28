@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolRowsOlder, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
@@ -74,7 +73,6 @@ async function drawn(rows: readonly Thread[], painted = false): Promise<FeedThre
 
   writeAppState({
     ...document,
-    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MANAGER_THREAD]: {
         [POOL_INDEX.WHOLE]: { [READER]: painted ? { rows, kept: true } : { rows } },
@@ -94,7 +92,7 @@ async function drawn(rows: readonly Thread[], painted = false): Promise<FeedThre
   return draws;
 }
 
-test("under device messages the threads list draws the device's thread rows with their latest replies, a pending reply lifts its thread's activity while a refused one does not, and older pages stop once the device says it holds the end", async () => {
+test("the threads list draws the device's thread rows with their latest replies, a pending reply lifts its thread's activity while a refused one does not, and older pages stop once the device says it holds the end", async () => {
   const asked: PoolRowsOlder[] = [];
 
   fakeActPort({
@@ -141,7 +139,7 @@ test("under device messages the threads list draws the device's thread rows with
   assert.equal(draws.at(-1)?.older, undefined);
 });
 
-test("under device messages a threads list the device has only painted its first screen of draws those threads, reads as pending, and asks no older page", async () => {
+test("a threads list the device has only painted its first screen of draws those threads, reads as pending, and asks no older page", async () => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
 
   const last = (await drawn([thread("one", replies)], true)).at(-1);
@@ -156,7 +154,7 @@ test("under device messages a threads list the device has only painted its first
   );
 });
 
-test("under device messages the reader's threads come from the device's rows alone, and only those rows are followed", async () => {
+test("the reader's threads come from the device's rows alone, and only those rows are followed", async () => {
   const followed = new Set<string>();
 
   fakeActPort({
@@ -165,16 +163,9 @@ test("under device messages the reader's threads come from the device's rows alo
 
       return heldUntilClosed(() => undefined);
     },
-    [ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: () => {
-      followed.add("service");
-
-      return heldUntilClosed(() => undefined);
-    },
   });
   writeAppState({
     ...document,
-    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
-    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MANAGER_THREAD]: {
         [POOL_INDEX.WHOLE]: { [READER]: { rows: [thread("one", replies)] } },

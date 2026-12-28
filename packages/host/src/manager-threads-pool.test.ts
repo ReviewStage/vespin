@@ -112,7 +112,6 @@ function opened(file: string) {
     const messages = yield* Scope.provide(scope)(
       messagesPool({
         pool,
-        on: () => true,
         seal: () => Effect.never,
       }),
     );
@@ -120,7 +119,6 @@ function opened(file: string) {
     const threads = yield* Scope.provide(scope)(
       managerThreadsPool({
         pool,
-        on: () => true,
         lay: messages.lay,
         messagesStood: messages.stood,
         seal: (seal) =>

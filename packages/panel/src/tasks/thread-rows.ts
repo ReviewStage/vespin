@@ -165,14 +165,14 @@ export interface MessagesOpen {
   readonly shown: boolean;
   readonly subject: string;
   readonly kind: SurfaceKind;
-  readonly switched: boolean;
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
   readonly rows: number;
 }
 
 export function useMessagesOpenSpan(open: MessagesOpen): void {
-  const { shown, subject, kind, switched, heldSome, heldNewest, rows } = open;
+  const { shown, subject, kind, heldSome, heldNewest, rows } = open;
+  const switched = useMessagesFromDevice();
   const page = useKeptShown();
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const heldNow = useRef({ heldSome, heldNewest, rows });

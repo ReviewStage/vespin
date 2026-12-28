@@ -2,7 +2,6 @@
 
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
@@ -34,7 +33,7 @@ afterEach(() => {
   testQueryClientNow().clear();
 });
 
-test("under device messages the message an agent was started from is found in the device's chat and thread rows, and the service is not followed", async () => {
+test("the message an agent was started from is found in the device's chat and thread rows", async () => {
   const followed = new Set<string>();
 
   const following = (name: string) => () => {
@@ -46,12 +45,9 @@ test("under device messages the message an agent was started from is found in th
   fakeActPort({
     [ACT_KIND.POOL_ROWS_FOLLOW]: following("chat rows"),
     [ACT_KIND.POOL_THREAD_FOLLOW]: following("thread rows"),
-    [ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]: following("service chat"),
-    [ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: following("service thread"),
   });
   writeAppState({
     ...signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" }),
-    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [AGENT]: { rows: [top] } } },
     },

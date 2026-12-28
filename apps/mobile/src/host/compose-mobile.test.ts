@@ -8,6 +8,8 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { GATE_STEP, type GateStep } from "@repo/host";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
+import { selectReaderThreads } from "@repo/host/app-state-reads";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Context, Effect, Layer } from "effect";
@@ -189,9 +191,9 @@ it.effect(
 
         const threadsNow = Effect.promise(() => bridge.requestAppState()).pipe(
           Effect.map((state) =>
-            Object.values(state[LIVE_READ.MANAGER_THREADS]).flatMap(
-              (held) => held.rows?.threads ?? [],
-            ),
+            Object.keys(
+              state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE] ?? {},
+            ).flatMap((readerId) => selectReaderThreads(readerId)(state)?.rows?.threads ?? []),
           ),
         );
 
@@ -261,7 +263,7 @@ it.effect(
         const versionNow = Effect.map(stateNow, (state) => state.version);
 
         const chatsNow = Effect.map(stateNow, (state) =>
-          Object.keys(state[LIVE_READ.MANAGER_CHAT]),
+          Object.keys(state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT] ?? {}),
         );
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);

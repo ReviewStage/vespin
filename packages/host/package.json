@@ -22,6 +22,7 @@
     "./sending-line": "./src/sending-line.js",
     "./read-window": "./src/read-window.js",
     "./held-read": "./src/held-read.js",
+    "./fixture-chats": "./src/fixture-chats.js",
     "./fixture-stage": "./src/fixture-stage.js",
     "./fixture-inbox": "./src/fixture-inbox.js",
     "./fixture-custom-mcp": "./src/fixture-custom-mcp.js",

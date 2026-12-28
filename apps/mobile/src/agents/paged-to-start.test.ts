@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
-import { type OlderAsk, type PagedToStart, usePagedToStart } from "./paged-to-start.js";
+import { type PagedToStart, usePagedToStart } from "./paged-to-start.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -9,14 +9,14 @@ afterEach(() => {
 
 const HELD = { messages: ["newest", "oldest"], before: 7 };
 
-type Device = () => Promise<{ readonly more: boolean }>;
+type ReadOlder = () => Promise<{ readonly more: boolean }>;
 
-async function mounted(device: Device | undefined, service: OlderAsk) {
+async function mounted(readOlder: ReadOlder) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const draws: PagedToStart<typeof HELD>[] = [];
 
   function Chat({ subject, held }: { readonly subject: string; readonly held: typeof HELD }) {
-    draws.push(usePagedToStart(subject, held, device, service));
+    draws.push(usePagedToStart(subject, held, readOlder));
 
     return null;
   }
@@ -32,10 +32,9 @@ async function mounted(device: Device | undefined, service: OlderAsk) {
   };
 }
 
-it("a chat off the device offers older messages until an older read finds none, and another chat still offers its own", async () => {
+it("a chat offers older messages until an older read finds none, and another chat still offers its own", async () => {
   const answers = [{ more: true }, { more: false }];
-  const service = vi.fn<OlderAsk>();
-  const chat = await mounted(async () => answers.shift() ?? { more: false }, service);
+  const chat = await mounted(async () => answers.shift() ?? { more: false });
 
   await chat.ask();
   expect(chat.now()?.read).toBe(HELD);
@@ -45,20 +44,10 @@ it("a chat off the device offers older messages until an older read finds none, 
 
   await chat.show("manager-b");
   expect(chat.now()?.read).toBe(HELD);
-  expect(service).not.toHaveBeenCalled();
-});
-
-it("a chat the service serves asks it for what is older than the chat's own cursor", async () => {
-  const service = vi.fn<OlderAsk>(async () => ({ landed: false }));
-  const chat = await mounted(undefined, service);
-
-  await chat.ask();
-  expect(service.mock.calls).toEqual([[HELD.before]]);
-  expect(chat.now()?.read).toBe(HELD);
 });
 
 it("a chat paged to its start offers older messages again once the device lets its oldest go", async () => {
-  const chat = await mounted(async () => ({ more: false }), vi.fn<OlderAsk>());
+  const chat = await mounted(async () => ({ more: false }));
   await chat.ask();
 
   const landed = { messages: [...HELD.messages, "first"], before: 3 };

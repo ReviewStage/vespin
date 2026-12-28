@@ -25,6 +25,7 @@ import { handState } from "../testing/app-state.js";
 import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 declare global {
@@ -596,7 +597,7 @@ test("a phone's Catch up tile holds its count back until the task list is read",
 
   const INBOX_READ = {
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
-    [LIVE_READ.MANAGER_THREADS]: { [READER.id]: { rows: { threads: [] } } },
+    ...stagedChatReads({ readerThreads: { [READER.id]: { rows: { threads: [] } } } }),
   };
 
   const catchUp = () =>

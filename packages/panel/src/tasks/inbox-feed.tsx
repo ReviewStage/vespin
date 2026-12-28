@@ -119,7 +119,6 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -1929,15 +1928,11 @@ function ManagerThreadCard({
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
 
-  const {
-    chat,
-    threadPage,
-    threadOnDevice,
-    pooledThread,
-    threadRead,
-    threadOlder,
-    threadOlderAsk,
-  } = useManagerChatReads(entry.thread.agentId, near, near ? entry.thread.rootId : undefined);
+  const { chat, threadPage, pooledThread, threadOlder, threadOlderAsk } = useManagerChatReads(
+    entry.thread.agentId,
+    near,
+    near ? entry.thread.rootId : undefined,
+  );
 
   const [earlierOpen, openEarlier] = useEarlierOpen(entry.key, false);
 
@@ -2076,9 +2071,7 @@ function ManagerThreadCard({
 
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
-  const earlierFailed = threadOnDevice
-    ? pooledThread.failed
-    : threadRead.standing === HELD_STANDING.NEVER_FAILED;
+  const earlierFailed = pooledThread.failed;
 
   const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
   const earlierOlderFailed = olderStanding(threadOlder, threadOlderAsk) === OLDER_READ.FAILED;
@@ -3421,7 +3414,6 @@ function OpenedFeed({
     pending: threadsPending,
     older: olderThreads,
     olderFailed,
-    fromDevice: threadsFromDevice,
     heldSome: threadsHeldSome,
     heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
@@ -3430,7 +3422,6 @@ function OpenedFeed({
     shown,
     subject: readerId ?? "",
     kind: SURFACE_KIND.THREADS,
-    switched: threadsFromDevice,
     heldSome: threadsHeldSome,
     heldNewest: threadsHeldNewest,
     rows: threads.length,

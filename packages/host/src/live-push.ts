@@ -20,18 +20,12 @@ function pushedFailure({ failure, cause }: LiveReadUnanswered): LiveFailure {
   return cause === undefined ? { failure, gone } : { failure, cause, gone };
 }
 
-export function sealedOrGone<Part extends string>(
-  sealed: SealedRead<Part> | LiveReadUnanswered,
-): SealedRead<Part> | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed) : sealed;
-}
-
 interface LiveAccount {
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
 }
 
-export const signedOutGone = (): Effect.Effect<LiveFailure> =>
+const signedOutGone = (): Effect.Effect<LiveFailure> =>
   Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 
 function unanswered<Answer extends object>(
@@ -52,15 +46,6 @@ export function accountSeal<Answer extends object>(
           unanswered(sealed) ? pushedFailure(sealed) : sealed,
         )
       : signedOutGone();
-}
-
-export function olderRefused(failure: string) {
-  return {
-    failure:
-      failure === AGENT_CALL_FAILURE.NOT_FOUND
-        ? AGENT_CALL_FAILURE.NOT_FOUND
-        : AGENT_CALL_FAILURE.UNANSWERED,
-  };
 }
 
 export interface LivePushDependencies<Part extends string, Value> {

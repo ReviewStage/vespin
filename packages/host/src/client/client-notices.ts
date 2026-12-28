@@ -5,7 +5,6 @@ import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import { APP_SETTING_DEFAULTS } from "@repo/settings";
@@ -26,7 +25,6 @@ import {
   selectInboxHoldings,
   selectInboxReader,
   selectReaderThreads,
-  selectSyncApplied,
 } from "../app-state-reads.js";
 import { defectReported } from "../defect-reported.js";
 import type { HostActTable } from "../host-acts.js";
@@ -53,7 +51,7 @@ type NoticeHost = Pick<HostOperator, "on" | "workspacesRefresh">;
 export interface ClientNoticesDependencies {
   state: AppStateStore;
   host: NoticeHost;
-  acts: Pick<HostActTable, "AGENTS_MANAGER_THREADS_FOLLOW" | "LATER_FOLLOW" | "POOL_ROWS_FOLLOW">;
+  acts: Pick<HostActTable, "LATER_FOLLOW" | "POOL_ROWS_FOLLOW">;
   accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   taskList: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   presenter: NoticePresenter;
@@ -110,16 +108,6 @@ function heldWhile(
 }
 
 const NONE: readonly never[] = [];
-
-const selectMessagesApplied = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
-
-function selectDeviceThreadsReader(state: AppState): string | undefined {
-  return selectMessagesApplied(state) ? selectInboxReader(state) : undefined;
-}
-
-function selectServiceThreadsRead(state: AppState): boolean {
-  return selectInboxReader(state) !== undefined && !selectMessagesApplied(state);
-}
 
 function selectFeedThreads(state: AppState): readonly ManagerThreadView[] {
   const readerId = selectInboxReader(state);
@@ -289,13 +277,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   const failedAgents = Stream.changesWith(SubscriptionRef.changes(failedListed), sameAgents);
 
   yield* Effect.forkScoped(
-    heldWhile(
-      Stream.map(state.changes, selectServiceThreadsRead),
-      acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined),
-    ),
-  );
-  yield* Effect.forkScoped(
-    heldFor(Stream.map(state.changes, selectDeviceThreadsReader), (value) =>
+    heldFor(Stream.map(state.changes, selectInboxReader), (value) =>
       acts.POOL_ROWS_FOLLOW.hold({
         kind: POOL_KIND.MANAGER_THREAD,
         index: POOL_INDEX.WHOLE,

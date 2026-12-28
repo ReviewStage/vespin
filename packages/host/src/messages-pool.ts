@@ -180,7 +180,6 @@ export interface MessagesSeal {
 export interface MessagesPoolDependencies {
   readonly pool: EntityPool;
   readonly seal: (asked: MessagesSeal) => Effect.Effect<MessagesAnswer | LiveFailure>;
-  readonly on: () => boolean;
   readonly spared?: (agentId: string) => Effect.Effect<ReadonlySet<string>>;
 }
 
@@ -2069,18 +2068,16 @@ export function messagesPool(
     const follow = (key: ThreadKey) => restarting(attempt(key));
 
     const olderOf = (key: ThreadKey): Effect.Effect<OlderPage> =>
-      !dependencies.on()
-        ? Effect.succeed(PAGE.DONE)
-        : Effect.gen(function* () {
-            const held = yield* standing;
-            let page: Page = PAGE.STALE;
+      Effect.gen(function* () {
+        const held = yield* standing;
+        let page: Page = PAGE.STALE;
 
-            while (page === PAGE.STALE) page = yield* olderPage(dependencies.seal, held, key);
+        while (page === PAGE.STALE) page = yield* olderPage(dependencies.seal, held, key);
 
-            yield* cappedUnheld(held, key);
+        yield* cappedUnheld(held, key);
 
-            return page;
-          });
+        return page;
+      });
 
     const revealedOf = (key: ThreadKey) =>
       Effect.flatMap(standing, (held) => {
@@ -2129,8 +2126,6 @@ export function messagesPool(
       Effect.gen(function* () {
         const held = yield* standing;
         yield* holding(key);
-
-        const on = dependencies.on();
         const first = firstDrawn(shows);
 
         const { window, queries: drawnRows } = yield* Effect.acquireRelease(
@@ -2157,7 +2152,7 @@ export function messagesPool(
         let missed = false;
         let laid: LaidWindow | undefined;
         let queried = true;
-        let painted = on && key.kind === THREAD_KEY.CHAT;
+        let painted = key.kind === THREAD_KEY.CHAT;
         let answeredLive = false;
         let ahead: ReadonlyMap<string, PooledMessage> = new Map();
         let drewAhead = false;
@@ -2258,7 +2253,7 @@ export function messagesPool(
           layAhead();
         };
 
-        if (on) yield* Effect.forkScoped(restarting(attempt(key, confirmed, heardAhead)));
+        yield* Effect.forkScoped(restarting(attempt(key, confirmed, heardAhead)));
 
         yield* Effect.forkScoped(
           Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
@@ -2345,9 +2340,8 @@ export function messagesPool(
         const held = yield* standing;
         yield* holding(key);
         const first = yield* Deferred.make<void, PinnedUnanswered>();
-        const on = dependencies.on();
         const moved = yield* Deferred.make<void>();
-        let whole = !on || cursorOf(held.marks, key) !== undefined;
+        let whole = cursorOf(held.marks, key) !== undefined;
         let drew = false;
         let read = false;
 
@@ -2378,16 +2372,14 @@ export function messagesPool(
         read = true;
         lay();
 
-        if (on) {
-          yield* Effect.forkScoped(pinnedFollowed(key, first));
+        yield* Effect.forkScoped(pinnedFollowed(key, first));
 
-          if (!whole) {
-            yield* Effect.catch(Deferred.await(first), (unanswered) =>
-              drew ? Effect.void : Effect.die(unanswered),
-            );
-            whole = true;
-            lay();
-          }
+        if (!whole) {
+          yield* Effect.catch(Deferred.await(first), (unanswered) =>
+            drew ? Effect.void : Effect.die(unanswered),
+          );
+          whole = true;
+          lay();
         }
 
         yield* Deferred.await(moved);

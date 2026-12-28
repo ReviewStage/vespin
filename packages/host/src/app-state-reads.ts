@@ -236,9 +236,6 @@ export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
-export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
-
 type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
 
 export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
@@ -257,32 +254,18 @@ type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
 
 function threadsReadOf(
   read: RowsRead<typeof POOL_KIND.MANAGER_THREAD> | undefined,
-  served: ManagerThreadsPageView | undefined,
 ): ThreadsRead | undefined {
   const { rows, ...standing } = read ?? {};
 
   if (rows !== undefined)
     return { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
 
-  if (standing.failed !== true && served !== undefined) return { rows: served, kept: true };
-
   return read === undefined ? undefined : standing;
 }
 
-export const selectReaderThreads = keyedSelect((accountId: string) => {
-  const device = memoizedSelect(
-    (state: AppState) => [
-      selectListedThreads(accountId)(state),
-      state[LIVE_READ.MANAGER_THREADS][accountId]?.rows,
-    ],
-    threadsReadOf,
-  );
-
-  return (state: AppState): ThreadsRead | undefined =>
-    state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch)
-      ? device(state)
-      : state[LIVE_READ.MANAGER_THREADS][accountId];
-});
+export const selectReaderThreads = keyedSelect((accountId: string) =>
+  memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
+);
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
@@ -1027,19 +1010,6 @@ export function selectTaskHistory(
   return (state) => state[LIVE_READ.HISTORY][taskId];
 }
 
-export function selectManagerChat(
-  agentId: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
-}
-
-export function selectManagerChatThread(
-  agentId: string,
-  root: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
-}
-
 export function selectPoolThread(
   agentId: string,
   root: string,
@@ -1126,8 +1096,6 @@ export function selectMessageSlice(
 
 const EVERY_MESSAGE = Number.POSITIVE_INFINITY;
 
-const selectMessagesApplied = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
-
 function messagesRead<Rows>(slice: MessageSlice, rows: Rows): AppHostRead<Rows> | undefined {
   if (slice.synced) return { rows };
 
@@ -1162,7 +1130,7 @@ function withRepliesSending(
     : { ...chat, sending: [...own, ...more].toSorted((one, other) => one.sentAt - other.sentAt) };
 }
 
-function selectDeviceChat(
+export function selectHeldChat(
   agentId: string,
 ): (state: AppState) => AppHostRead<AppManagerChat> | undefined {
   const slice = selectMessageSlice({ agentId }, EVERY_MESSAGE);
@@ -1186,7 +1154,7 @@ function selectDeviceChat(
   return memoizedSelect((state: AppState) => [slice(state), chat(state)], messagesRead);
 }
 
-function selectDeviceThread(
+export function selectHeldChatThread(
   agentId: string,
   root: string,
 ): (state: AppState) => AppHostRead<AppManagerChatThread> | undefined {
@@ -1204,45 +1172,22 @@ function selectDeviceThread(
   return memoizedSelect((state: AppState) => [slice(state), thread(state)], messagesRead);
 }
 
-export function selectHeldChat(
-  agentId: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
-  const device = selectDeviceChat(agentId);
-  const service = selectManagerChat(agentId);
-
-  return (state) => (selectMessagesApplied(state) ? device(state) : service(state));
-}
-
 export function selectThreadRoot(
   agentId: string,
   message: string,
 ): (state: AppStateSnapshot) => string {
-  const device = selectDeviceThread(agentId, message);
+  const thread = selectHeldChatThread(agentId, message);
 
-  return (state) =>
-    (selectMessagesApplied(state) ? device(state)?.rows?.root?.threadRoot : undefined) ?? message;
-}
-
-export function selectHeldChatThread(
-  agentId: string,
-  message: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
-  const device = selectDeviceThread(agentId, message);
-  const service = selectManagerChatThread(agentId, message);
-
-  return (state) => (selectMessagesApplied(state) ? device(state) : service(state));
+  return (state) => thread(state)?.rows?.root?.threadRoot ?? message;
 }
 
 export function heldChatThreads(
   state: AppStateSnapshot,
   agentId: string,
 ): readonly AppHostRead<AppManagerChatThread>[] {
-  const pooled = selectMessagesApplied(state) ? state[LIVE_READ.POOL_THREAD][agentId] : undefined;
-
-  return [
-    ...Object.keys(pooled ?? {}).flatMap((root) => selectDeviceThread(agentId, root)(state) ?? []),
-    ...Object.values(state[LIVE_READ.MANAGER_CHAT_THREAD][agentId] ?? {}),
-  ];
+  return Object.keys(state[LIVE_READ.POOL_THREAD][agentId] ?? {}).flatMap(
+    (root) => selectHeldChatThread(agentId, root)(state) ?? [],
+  );
 }
 
 export function selectModels(
@@ -1310,9 +1255,11 @@ const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 export function selectManagerChatAsks(
   managerId: string,
 ): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {
+  const chat = selectHeldChat(managerId);
+
   return memoizedSelect(
     (state: AppStateSnapshot) => [
-      state[LIVE_READ.MANAGER_CHAT][managerId]?.rows?.asks,
+      chat(state)?.rows?.asks,
       state[LIVE_READ.INBOX_ITEMS].rows?.agents?.[managerId],
     ],
     (carried, fed) => {

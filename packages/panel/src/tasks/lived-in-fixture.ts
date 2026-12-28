@@ -24,7 +24,6 @@ import {
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
@@ -33,12 +32,12 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppHostRead,
-  type AppManagerChatThread,
   type AppStateSnapshot,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import { withStagedChats, withStagedReaderThreads } from "@repo/host/fixture-chats";
 import {
   agentActAnswer,
   agentAppState,
@@ -292,22 +291,6 @@ const LAID_STATES = new WeakMap<
   { readonly revision: number; readonly played: number; readonly laid: AppStateSnapshot }
 >();
 
-function threadReads(
-  messages: readonly ManagerChatLiveMessage[],
-): Readonly<Record<string, { readonly rows: AppManagerChatThread }>> {
-  return Object.fromEntries(
-    messages.flatMap((root) => {
-      if (root.threadRoot !== null) return [];
-      const replies = messages.filter((message) => message.threadRoot === root.id);
-
-      if (replies.length === 0) return [];
-      const read = { rows: { messages: replies, root } };
-
-      return [root.id, ...replies.map((reply) => reply.id)].map((id) => [id, read] as const);
-    }),
-  );
-}
-
 export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
   if (!drawsCast(state.run.profile)) return state;
   const kept = LAID_STATES.get(state);
@@ -345,8 +328,18 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     ]),
   );
 
+  const chatted = withStagedReaderThreads(
+    withStagedChats(
+      state,
+      Object.fromEntries(chats.map(([agentId, rows]) => [agentId, { rows }])),
+      Object.values(agentInboxes).flat(),
+    ),
+    LIVED_IN_ME.userId,
+    { rows: { threads: [] } },
+  );
+
   const laid = agentAppState({
-    ...state,
+    ...chatted,
     account: {
       status: ACCOUNT_STATUS.SIGNED_IN,
       provider: ACCOUNT_PROVIDER.GITHUB,
@@ -371,20 +364,8 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
         agents: agentInboxes,
       },
     },
-    [LIVE_READ.MANAGER_CHAT]: {
-      ...state[LIVE_READ.MANAGER_CHAT],
-      ...Object.fromEntries(chats.map(([agentId, rows]) => [agentId, { rows }])),
-    },
-    [LIVE_READ.MANAGER_THREADS]: {
-      ...state[LIVE_READ.MANAGER_THREADS],
-      [LIVED_IN_ME.userId]: { rows: { threads: [] } },
-    },
     [LIVE_READ.HOSTS]: ownHosts(state[LIVE_READ.HOSTS]),
     [LIVE_READ.MODELS]: ownModels(state[LIVE_READ.MODELS]),
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
-      ...Object.fromEntries(chats.map(([agentId, rows]) => [agentId, threadReads(rows.messages)])),
-    },
     [LIVE_READ.HELD_TASK]: { ...state[LIVE_READ.HELD_TASK], ...documents },
     [LIVE_READ.TRANSCRIPT]: { ...state[LIVE_READ.TRANSCRIPT], ...transcripts },
     [LIVE_READ.AUTOMATIONS]: {
