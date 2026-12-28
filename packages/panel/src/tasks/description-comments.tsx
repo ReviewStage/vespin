@@ -64,7 +64,6 @@ import {
   type CommentPinStands,
   CommentQuote,
   CommentsIcon,
-  CommentThread,
   CommentThreadFold,
   CommentThreadMessage,
   CommentThreadReplies,
@@ -177,6 +176,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
+import { CommentCard } from "./comment-card.js";
 import { useCommentEditHistory } from "./comment-edit-history.js";
 import {
   COMMENT_CARD_LEAST,
@@ -1457,19 +1457,6 @@ function SettleThread({
   );
 }
 
-function CloseThread({ onClose }: { onClose: () => void }): React.JSX.Element {
-  return (
-    <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
-      <IconButton
-        size={BUTTON_SIZE.COMPACT}
-        icon={<GLYPH.CLOSE />}
-        label={COMMENT_WORDS.CLOSE_THREAD}
-        onClick={onClose}
-      />
-    </Tooltip>
-  );
-}
-
 function CommentsRow({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="comments-row [.comments-row+&]:mt-control-gap">{children}</div>;
 }
@@ -1650,8 +1637,7 @@ function ThreadCard({
   }
 
   return (
-    <CommentThread
-      title={COMMENT_WORDS.COMMENT}
+    <CommentCard
       count={countWords(comments.length + heldReplies.length, TERM.MESSAGE)}
       messages={drawnEntries.length + heldReplies.length}
       context={head}
@@ -1659,12 +1645,8 @@ function ThreadCard({
       className="comment-card"
       data-open="true"
       data-thread={thread.id}
-      actions={
-        <>
-          <SettleThread thread={thread} control={doors.control} />
-          {onClose === undefined ? null : <CloseThread onClose={onClose} />}
-        </>
-      }
+      actions={<SettleThread thread={thread} control={doors.control} />}
+      onClose={onClose}
       composer={
         thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
           <ReplyField
@@ -1725,7 +1707,7 @@ function ThreadCard({
               busy={review.sending}
             />
           ))}
-    </CommentThread>
+    </CommentCard>
   );
 }
 
@@ -1758,12 +1740,11 @@ export function NewCommentCard({
   toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
   return (
-    <CommentThread
-      title={COMMENT_WORDS.COMMENT}
+    <CommentCard
       className="comment-card"
       data-open="true"
       data-thread={PENDING_THREAD}
-      actions={<CloseThread onClose={onCancel} />}
+      onClose={onCancel}
       composer={
         <ReplyField
           label={COMMENT_WORDS.ADD}
@@ -1791,7 +1772,7 @@ export function NewCommentCard({
       }
     >
       {head}
-    </CommentThread>
+    </CommentCard>
   );
 }
 
@@ -3686,18 +3667,20 @@ export function PendingPageComment({
 export function HeldComments({
   held,
   review,
+  onClose,
 }: {
   held: readonly PendingComment[];
   review: Pick<ReviewControl, "edit" | "remove" | "markEditing" | "sending">;
+  onClose: () => void;
 }): React.JSX.Element {
   return (
     <div className="page-comment-float page-comment-threads">
       <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
         <div className="comment-float-cards">
-          <CommentThread
-            title={COMMENT_WORDS.COMMENT}
+          <CommentCard
             count={countWords(held.length, TERM.MESSAGE)}
             messages={held.length}
+            onClose={onClose}
             className="comment-card"
             data-open="true"
           >
@@ -3709,7 +3692,7 @@ export function HeldComments({
                 busy={review.sending}
               />
             ))}
-          </CommentThread>
+          </CommentCard>
         </div>
       </ScrollArea>
     </div>
@@ -3919,6 +3902,10 @@ export function PageCommentLayer({
     if (review?.editing !== true) onOpen(undefined);
   };
 
+  const closeHeld = () => {
+    if (review?.editing !== true) setHeldOpen(undefined);
+  };
+
   const postedPins = useRef(new Map<string, HTMLElement>());
   const heldPins = useRef(new Map<string, HTMLElement>());
   const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
@@ -4065,6 +4052,7 @@ export function PageCommentLayer({
                   open
                   place={THREAD_PLACE.FLOAT}
                   doors={full}
+                  onClose={closeOpened}
                   quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
                 />
               ))}
@@ -4096,12 +4084,12 @@ export function PageCommentLayer({
         }
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
-        onPressAway={() => {
-          if (review?.editing !== true) setHeldOpen(undefined);
-        }}
+        onPressAway={closeHeld}
         holds={keepsPageCardOpen}
       >
-        {review === undefined ? null : <HeldComments held={heldThere} review={review} />}
+        {review === undefined ? null : (
+          <HeldComments held={heldThere} review={review} onClose={closeHeld} />
+        )}
       </RectFloat>
       <RectFloat
         open={pending !== undefined}

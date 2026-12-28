@@ -734,6 +734,11 @@ export function CloudBrowserPane({
 
   const review = useBrowserReview(tab.agentId, tab.id, send);
   const heldNote = review.held.find((note) => note.clientKey === heldOpen);
+
+  const closeHeld = () => {
+    if (!review.editing) setHeldOpen(undefined);
+  };
+
   const phone = usePhoneRoom();
 
   picked.current = (element) => {
@@ -913,11 +918,11 @@ export function CloudBrowserPane({
             anchor={() => (heldNote === undefined ? undefined : boxInWindow(heldNote.picked.box))}
             side={POPOVER_SIDE.BELOW}
             least={COMMENT_CARD_LEAST}
-            onPressAway={() => {
-              if (!review.editing) setHeldOpen(undefined);
-            }}
+            onPressAway={closeHeld}
           >
-            {heldNote === undefined ? null : <HELD_COMMENTS held={[heldNote]} review={review} />}
+            {heldNote === undefined ? null : (
+              <HELD_COMMENTS held={[heldNote]} review={review} onClose={closeHeld} />
+            )}
           </RectFloat>
           <RectFloat
             open={writing !== undefined}
