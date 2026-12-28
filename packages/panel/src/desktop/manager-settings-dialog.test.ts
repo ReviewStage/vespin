@@ -543,7 +543,7 @@ test("removing Everyone makes a Manager private at once, and says why where it i
     [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
   });
   await press("Sharing");
-  const everyone = `[aria-label="Everyone at ${TEAM.name} actions"]`;
+  const everyone = `[aria-label="Everyone in ${TEAM.name} actions"]`;
   await vi.waitFor(() => expect(document.querySelector(everyone)).not.toBeNull());
   await act(async () => document.querySelector<HTMLElement>(everyone)?.click());
   await act(async () => menuItem("Remove access")?.click());

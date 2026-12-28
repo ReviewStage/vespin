@@ -184,13 +184,23 @@ async function mountManagerPage(
   agent: ListedAgent = MANAGER,
   room: ShellRoom = SHELL_ROOM.WIDE,
   away?: TaskHeadBack,
+  people: readonly string[] = [],
 ) {
   fakeActs({
     act: ({ kind }) =>
       Promise.resolve(
-        kind === ACT_KIND.POOL_ROWS_OLDER
-          ? { status: FAKE_ANSWER.DONE, value: { more: false } }
-          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+        kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: {
+                agentId: agent.id,
+                members: people.map((userId, at) => ({ userId, owner: at === 0 })),
+                taskCount: 0,
+              },
+            }
+          : kind === ACT_KIND.POOL_ROWS_OLDER
+            ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+            : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
       ),
   });
 
@@ -402,18 +412,48 @@ test.each([
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, isPrivate: true },
-    tagged: true,
+    people: [],
+    tag: "Only you",
   },
-  { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },
-  { whose: "a public Manager's", agent: {}, tagged: false },
-])("$whose page header says Private: $tagged", async ({ agent, tagged }) => {
-  const { container } = await mountManagerPage(true, undefined, false, undefined, {
-    ...MANAGER,
-    ...agent,
-  });
+  {
+    whose: "a private Manager's with one member",
+    agent: { isPrivate: true },
+    people: ["a"],
+    tag: "Only you",
+  },
+  {
+    whose: "a private Manager's with two members",
+    agent: { isPrivate: true },
+    people: ["a", "b"],
+    tag: "2 people",
+  },
+  {
+    whose: "a private Manager's whose members can't be read",
+    agent: { isPrivate: true },
+    people: [],
+    tag: undefined,
+    lock: "Limited access",
+  },
+  { whose: "a public Manager's", agent: {}, people: ["a", "b"], tag: undefined },
+])("$whose page header says who has access: $tag $lock", async ({ agent, people, tag, lock }) => {
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    { ...MANAGER, ...agent },
+    SHELL_ROOM.WIDE,
+    undefined,
+    people,
+  );
+
+  await settleQueries();
 
   expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
-  expect(container.textContent?.includes("Private")).toBe(tagged);
+  expect(container.querySelector(".ui-badge-label")?.textContent).toBe(tag);
+  expect(container.querySelector('[role="img"].private-mark')?.getAttribute("aria-label")).toBe(
+    lock,
+  );
 });
 
 const HOME: TaskHeadBack = { label: "Home", onPress: () => undefined };

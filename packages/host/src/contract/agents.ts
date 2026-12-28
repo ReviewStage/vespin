@@ -483,7 +483,7 @@ export const AGENT_ACTS = declaredActs({
   AGENTS_MAKE_PRIVATE: hostAct({
     input: managerMembersParamsSchema,
     output: managerMembersAnswerViewSchema,
-    refusal: "Could not make that Manager private on this system.",
+    refusal: "Could not remove everyone's access to that manager on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
@@ -491,7 +491,7 @@ export const AGENT_ACTS = declaredActs({
   AGENTS_MAKE_PUBLIC: hostAct({
     input: managerMembersParamsSchema,
     output: managerMembersAnswerViewSchema,
-    refusal: "Could not make that Manager public on this system.",
+    refusal: "Could not share that manager with everyone on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,

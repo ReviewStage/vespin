@@ -3047,7 +3047,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const both = [owner, other].sort();
         const pressed = yield* proposed("Fundraise");
         const names = yield* readAccountNames([other]);
-        assert.equal(pressed.asked.detail, `Private to you and ${names.get(other)}`);
+        assert.equal(pressed.asked.detail, `Only you and ${names.get(other)}`);
 
         const approved = yield* message(pressed.itemId, {
           text: "",

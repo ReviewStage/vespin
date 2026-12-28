@@ -25,8 +25,6 @@ export const DRAFT_WORD = "Draft";
 
 export const DEVELOPER_WORD = "Developer";
 
-export const PRIVATE_WORD = "Private";
-
 const FAILED_WORD = "Failed";
 
 const NOT_DELIVERED_WORDS = "Not delivered";
@@ -113,12 +111,15 @@ export function DeveloperMark(anchor: MarkAnchor): React.JSX.Element {
   );
 }
 
-export function PrivateMark(anchor: MarkAnchor): React.JSX.Element {
+export function PrivateMark({
+  label,
+  ...anchor
+}: { label: string } & MarkAnchor): React.JSX.Element {
   return (
     <RowMark
       {...anchor}
       kind={ROW_MARK.PRIVATE}
-      label={PRIVATE_WORD}
+      label={label}
       glyph={<GLYPH.PRIVATE_CHANNEL aria-hidden="true" />}
     />
   );

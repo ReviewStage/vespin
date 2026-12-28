@@ -8,6 +8,7 @@ import {
 } from "@repo/features/agent-wire";
 import { openerOf } from "@repo/features/link-standing-model";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -359,7 +360,7 @@ export function AgentListRow({
           leadingControl={editing && face !== undefined}
           title={
             editor ?? (
-              <PrivateName isPrivate={agent.isPrivate}>
+              <PrivateName lock={managerLockWords(agent)}>
                 <OneLine words={name}>
                   <ReplayPrivate>{name}</ReplayPrivate>
                 </OneLine>

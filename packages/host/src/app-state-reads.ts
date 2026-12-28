@@ -886,6 +886,7 @@ export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
     ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
     ...(agent.isPrivate === true ? { isPrivate: true } : undefined),
+    ...(agent.managerRole === undefined ? undefined : { managerRole: agent.managerRole }),
   };
 
   namedAgents.set(agent, named);
