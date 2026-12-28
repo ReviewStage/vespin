@@ -16,7 +16,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
-import { handState, holdIntegrations } from "../testing/app-state.js";
+import { handHostReads, handState, holdIntegrations } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { IntegrationsSection } from "./integrations-page.js";
@@ -169,6 +169,53 @@ test("a workspace told of Discord draws a read-only row for it, and no other wor
   draw(unflagged);
   await vi.waitFor(() => expect(container.textContent).toContain("Notion"));
   expect(container.textContent).not.toContain("Discord");
+  act(() => root.unmount());
+});
+
+test("Discord arriving on an open page leaves the rows beside it standing", async () => {
+  const provider = INTEGRATION_PROVIDER.NOTION;
+  const workspace = workspaceNamed(WORKSPACE_ID, "Acme");
+  handState({});
+  holdIntegrations(() => ({
+    rows: {
+      integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.CONNECTED },
+    },
+  }));
+  const { deliverIntegrations } = handHostReads({});
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  act(() =>
+    root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true, workspace }))),
+  );
+
+  const notionMark = () =>
+    [...container.querySelectorAll("section")]
+      .find((each) => each.textContent?.startsWith("Connected"))
+      ?.querySelector("svg");
+
+  await vi.waitFor(() => expect(notionMark()).toBeTruthy());
+  const before = notionMark();
+
+  act(() =>
+    deliverIntegrations({
+      [WORKSPACE_ID]: {
+        rows: {
+          linear: { configured: false, organizations: [] },
+          slack: { configured: false },
+          sentry: { configured: false, installations: [] },
+          discordConnected: true,
+        },
+      },
+    }),
+  );
+  await vi.waitFor(() => expect(container.textContent).toContain("Discord"));
+
+  expect(before?.isConnected).toBe(true);
   act(() => root.unmount());
 });
 

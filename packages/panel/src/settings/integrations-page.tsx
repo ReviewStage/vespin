@@ -277,15 +277,11 @@ function IntegrationRows({
             key={group.heading ?? "unread"}
             {...settingsSectionHead(SECTION.INTEGRATIONS_GROUP, { group: group.heading })}
           >
-            {holdsDiscord ? (
-              <>
-                {group.providers.filter(beforeDiscord).map(rowsOf)}
-                <DiscordRow tokens={tokens} />
-                {group.providers.filter((own) => !beforeDiscord(own)).map(rowsOf)}
-              </>
-            ) : (
-              group.providers.map(rowsOf)
-            )}
+            {[
+              ...group.providers.filter(beforeDiscord).map(rowsOf),
+              ...(holdsDiscord ? [<DiscordRow key="discord" tokens={tokens} />] : []),
+              ...group.providers.filter((own) => !beforeDiscord(own)).map(rowsOf),
+            ]}
           </SettingsSection>
         );
       })}
