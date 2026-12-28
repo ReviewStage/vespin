@@ -1006,6 +1006,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             answers: { ask: askId, ...reply },
           });
 
+        yield* TestClock.adjust("1 second");
         const done = yield* send({ reply: INBOX_REPLY.DONE, steps: [0, 1] });
         assert.equal(done.status, HOSTED_HTTP_STATUS.OK);
 
@@ -1020,6 +1021,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           askId,
           "a client yet to hear of the answer names the ask",
         );
+        yield* TestClock.adjust("1 second");
         const late = { ...words, clientKey: randomUUID() };
         const sent = [yield* message(stale.id, late), yield* message(stale.id, late)];
         const again = yield* send({ reply: INBOX_REPLY.NOT_DONE, steps: [0] }, "Only the first.");

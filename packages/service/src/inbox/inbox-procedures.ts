@@ -259,10 +259,10 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, db, itemId, sent);
 
   if (outcome === INBOX_ASK_ANSWER.NOT_OPEN || outcome === INBOX_ASK_ANSWER.REFUSED) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    return Option.none();
   }
 
-  return { item, ...writtenIn };
+  return Option.some({ item, ...writtenIn });
 });
 
 const idHeldByNoOther = (userId: string, itemId: string, id: string) =>
@@ -595,24 +595,19 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* idHeldByNoOther(db.userId, itemId, id);
   }
 
-  const pastAsk =
-    answers !== undefined &&
-    asked.inSlack !== true &&
-    (yield* wordsPastTheirAsk(db, itemId, { answers, text, clientKey, attachments }));
+  if (answers !== undefined) {
+    const sent = { text, clientKey, attachments, answers, heardFrom, inSlack: asked.inSlack };
+    const answered = yield* answeredByReply(writer, db, itemId, sent);
 
-  if (answers !== undefined && !pastAsk) {
-    return yield* answeredByReply(writer, db, itemId, {
-      text,
-      clientKey,
-      attachments,
-      answers,
-      heardFrom,
-      inSlack: asked.inSlack,
-    });
+    if (Option.isSome(answered)) return answered.value;
+
+    if (asked.inSlack === true || !(yield* wordsPastTheirAsk(db, itemId, sent))) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
   }
 
   const inWords =
-    pastAsk || asked.answersNothing === true || revision !== undefined
+    answers !== undefined || asked.answersNothing === true || revision !== undefined
       ? Option.none()
       : yield* answeredInWords(writer, db, itemId, { text, clientKey, attachments, id });
 
