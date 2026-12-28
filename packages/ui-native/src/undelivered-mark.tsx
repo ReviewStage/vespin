@@ -29,6 +29,8 @@ const UNDELIVERED_ID = "undelivered-mark";
 const styles = StyleSheet.create({
   label: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
   words: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
+  reply: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
+  replyWords: { flexGrow: 1, flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE },
 });
 
 function undeliveredWords(
@@ -164,5 +166,24 @@ export function UndeliveredReply({
       <Spacer />
       <UndeliveredMark line={line} />
     </HStack>
+  );
+}
+
+export function NativeUndeliveredReply({
+  words,
+  line,
+}: {
+  readonly words: string;
+  readonly line: UndeliveredLine;
+}) {
+  const colors = useColors();
+
+  return (
+    <View style={styles.reply}>
+      <NativeText numberOfLines={1} style={[styles.replyWords, { color: colors.TEXT_MUTED }]}>
+        {words}
+      </NativeText>
+      <NativeUndeliveredMark line={line} />
+    </View>
   );
 }

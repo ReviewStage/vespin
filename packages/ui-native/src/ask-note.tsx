@@ -1,7 +1,7 @@
 import { useAnnounced } from "./accessibility.js";
 import { ProblemLine } from "./problem-line.js";
 
-const ASK_NOTE_ID = "ask-note";
+export const ASK_NOTE_ID = "ask-note";
 
 export function AskNote({ words }: { readonly words: string }) {
   useAnnounced(words, true);

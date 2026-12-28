@@ -11,20 +11,10 @@ const at = (file: string) => path.join(REPOSITORY_ROOT, file);
 const SCREEN_FILE = at("apps/mobile/src/screens/example-screen.tsx");
 const NATIVE_FILE = at("packages/ui-native/src/example.tsx");
 const TRANSCRIPT_FILE = at("packages/ui-native/src/transcript.tsx");
-const WARMUP_FILE = at("packages/ui-native/src/transcript-warmup.tsx");
-const CHAT_ASK_FILE = at("apps/mobile/src/agents/use-chat-ask-drawing.tsx");
 const GLASS_BAR_FILE = at("packages/ui-native/src/glass-bar.tsx");
 
 const HOST = 'import { Host } from "@expo/ui/swift-ui";\n';
 const INLINE_HOST = 'import { InlineHost } from "@repo/ui-native";\n';
-const ROW_HOST = 'import { RowHost } from "./row-host.js";\n';
-
-const CHAT_ASK =
-  "function useChatAskDrawing() {\n  const chatAsk = useCallback(() => <RowHost>{card}</RowHost>, []);\n}";
-
-const ASK_IN_CALL_PLACE =
-  "function AskInCallPlace({ children }) { return <View><RowHost>{children}</RowHost></View>; }";
-
 const EMPTY_LIST =
   "function AgentTranscript() { return <FlashList renderItem={renderItem} ListEmptyComponent={rows ? undefined : <InlineHost><EmptyState /></InlineHost>} />; }";
 
@@ -65,24 +55,9 @@ tester.run("no-inline-host-in-list", noInlineHostInListRule, {
       filename: GLASS_BAR_FILE,
     },
     {
-      name: "the open ask in a chat",
-      code: `${INLINE_HOST.replace("InlineHost", "RowHost")}${CHAT_ASK}`,
-      filename: CHAT_ASK_FILE,
-    },
-    {
-      name: "the open ask in its call's place",
-      code: `${ROW_HOST}${ASK_IN_CALL_PLACE}`,
-      filename: TRANSCRIPT_FILE,
-    },
-    {
       name: "the transcript's empty state",
       code: `${INLINE_HOST}${EMPTY_LIST}`,
       filename: TRANSCRIPT_FILE,
-    },
-    {
-      name: "the warmed open ask",
-      code: `${ROW_HOST}function warmAsk() { return <RowHost><OpenAskCard /></RowHost>; }`,
-      filename: WARMUP_FILE,
     },
   ],
   invalid: [
@@ -117,22 +92,10 @@ tester.run("no-inline-host-in-list", noInlineHostInListRule, {
       errors: [...hostInList("Host"), ...hostInList("Host")],
     },
     {
-      name: "a row host anywhere else",
-      code: `${ROW_HOST}function Reply() { return <RowHost><Words /></RowHost>; }`,
-      filename: NATIVE_FILE,
-      errors: hostInList("RowHost"),
-    },
-    {
-      name: "another row of the transcript's file",
-      code: `${ROW_HOST}${ASK_IN_CALL_PLACE}\nfunction ChannelSaid() { return <RowHost>{card}</RowHost>; }`,
-      filename: TRANSCRIPT_FILE,
-      errors: hostInList("RowHost"),
-    },
-    {
       name: "a kept place's name in another file",
-      code: `${ROW_HOST}${CHAT_ASK}`,
+      code: `${INLINE_HOST}${EMPTY_LIST}`,
       filename: SCREEN_FILE,
-      errors: hostInList("RowHost"),
+      errors: hostInList("InlineHost"),
     },
   ],
 });

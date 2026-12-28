@@ -82,7 +82,7 @@ export {
 
 export { CallDock, type DockedCall } from "./call.js";
 
-export { Card } from "./card.js";
+export { Card, NativeCard } from "./card.js";
 
 export type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 
@@ -585,8 +585,6 @@ export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
 
-export { RowHost } from "./row-host.js";
-
 export {
   FOOTER_TONE,
   type FooterTone,
@@ -933,7 +931,7 @@ export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { TranscriptWarmup } from "./transcript-warmup.js";
 
-export { UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { NativeUndeliveredReply, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
 export type { UndeliveredLine } from "./undelivered-menu-model.js";
 

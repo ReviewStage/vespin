@@ -21,13 +21,7 @@ import {
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { holderAgentOf } from "@repo/host/app-state-reads";
-import {
-  type ChatAskMedia,
-  type ChatInboxReply,
-  type MessageParts,
-  type OptionMediaDoors,
-  RowHost,
-} from "@repo/ui-native";
+import type { ChatAskMedia, ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
@@ -388,6 +382,7 @@ export function useChatAskDrawing({
       composed?: boolean,
     ) => (
       <InPlaceThreadAsk
+        key={itemId}
         itemId={itemId}
         carried={carriedOf(itemId)}
         holder={holder}
@@ -415,7 +410,7 @@ export function useChatAskDrawing({
         row !== undefined &&
         chatAskOf(rowItem(row), readerId)?.kind === CHAT_ASK.READER
       )
-        return <RowHost>{inPlace(row.id, null, AS_IT_STANDS, composed)}</RowHost>;
+        return inPlace(row.id, null, AS_IT_STANDS, composed);
 
       return heldChatAsk(
         row,
