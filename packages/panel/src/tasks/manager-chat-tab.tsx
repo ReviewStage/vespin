@@ -92,7 +92,7 @@ import {
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type ReactNode,
@@ -111,7 +111,7 @@ import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-reads.js";
+import { managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
@@ -226,6 +226,7 @@ import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 import { PhoneDock } from "./phone-dock.js";
+import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -1714,7 +1715,7 @@ function ManagerChatTabBody({
   const phone = usePhoneRoom();
 
   const headed = useRef(new Set<string>());
-  const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
+  const readerThreads = useReaderThreadsPage(control.me)?.threads;
 
   const written =
     (chat?.gaps ?? NO_GAPS).length > 0 ||
@@ -2116,19 +2117,19 @@ function useThreadNewLine({
   replies,
   opened,
 }: ThreadNewLooking): ThreadNewLine {
-  const { data: held } = useQuery({
-    ...managerThreadsQuery(readerId),
-    select: (page) => {
-      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const page = useReaderThreadsPage(readerId);
 
-      return thread === undefined
-        ? NOT_IN_THREADS
-        : {
-            mark: { unread: thread.unread, readThrough: thread.readThrough },
-            replies: [...thread.askedEarlier, ...thread.replies],
-          };
-    },
-  });
+  const held = useMemo(() => {
+    if (page === undefined) return undefined;
+    const thread = threadIn(page, agentId, root);
+
+    return thread === undefined
+      ? NOT_IN_THREADS
+      : {
+          mark: { unread: thread.unread, readThrough: thread.readThrough },
+          replies: [...thread.askedEarlier, ...thread.replies],
+        };
+  }, [page, agentId, root]);
 
   const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 

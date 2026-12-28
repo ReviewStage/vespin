@@ -24,6 +24,7 @@ import {
   messageRow as message,
   threadRow as thread,
 } from "../testing/manager-threads.js";
+import { useReaderThreadsPage } from "./reader-threads.js";
 import { type FeedThreads, useFeedThreads } from "./use-feed-threads.js";
 
 type Thread = DrawnThreadRow;
@@ -152,5 +153,55 @@ test("under device messages a threads list the device has only painted its first
       older: last?.older,
     },
     { threads: ["chat-one"], pending: true, older: undefined },
+  );
+});
+
+test("under device messages the reader's threads come from the device's rows alone, and only those rows are followed", async () => {
+  const followed = new Set<string>();
+
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: ({ kind }) => {
+      followed.add(kind);
+
+      return heldUntilClosed(() => undefined);
+    },
+    [ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: () => {
+      followed.add("service");
+
+      return heldUntilClosed(() => undefined);
+    },
+  });
+  writeAppState({
+    ...document,
+    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MANAGER_THREAD]: {
+        [POOL_INDEX.WHOLE]: { [READER]: { rows: [thread("one", replies)] } },
+      },
+    },
+  });
+
+  let roots: readonly string[] | undefined;
+
+  function Drawing(): null {
+    roots = useReaderThreadsPage(READER)?.threads.map((shown) => shown.root.id);
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
+      ),
+    );
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    { roots, followed: [...followed] },
+    { roots: ["chat-one"], followed: [POOL_KIND.MANAGER_THREAD] },
   );
 });

@@ -4,6 +4,8 @@ import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import { APP_SETTING_DEFAULTS } from "@repo/settings";
@@ -23,11 +25,14 @@ import {
   memoizedSelect,
   selectInboxHoldings,
   selectInboxReader,
+  selectReaderThreads,
+  selectSyncApplied,
 } from "../app-state-reads.js";
 import { defectReported } from "../defect-reported.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostOperator } from "../host-operator.js";
 import type { ListMove } from "../list-moves.js";
+import { POOL_INDEX, POOL_KIND } from "../pool-rows.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import type { AppStateStore } from "./app-state-store.js";
 
@@ -48,7 +53,7 @@ type NoticeHost = Pick<HostOperator, "on" | "workspacesRefresh">;
 export interface ClientNoticesDependencies {
   state: AppStateStore;
   host: NoticeHost;
-  acts: Pick<HostActTable, "AGENTS_MANAGER_THREADS_FOLLOW" | "LATER_FOLLOW">;
+  acts: Pick<HostActTable, "AGENTS_MANAGER_THREADS_FOLLOW" | "LATER_FOLLOW" | "POOL_ROWS_FOLLOW">;
   accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   taskList: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   presenter: NoticePresenter;
@@ -83,21 +88,45 @@ function accountInboxOf({
   );
 }
 
+function heldFor<Wanted>(
+  wanted: Stream.Stream<Wanted | undefined>,
+  hold: (wanted: Wanted) => Effect.Effect<void, never, Scope.Scope>,
+): Effect.Effect<void> {
+  return Stream.runDrain(
+    Stream.switchMap(Stream.changes(wanted), (each) =>
+      each === undefined ? Stream.empty : Stream.unwrap(Effect.as(hold(each), Stream.never)),
+    ),
+  );
+}
+
 function heldWhile(
   wanted: Stream.Stream<boolean>,
   hold: Effect.Effect<void, never, Scope.Scope>,
 ): Effect.Effect<void> {
-  return Stream.runDrain(
-    Stream.switchMap(Stream.changes(wanted), (on) =>
-      on ? Stream.unwrap(Effect.as(hold, Stream.never)) : Stream.empty,
-    ),
+  return heldFor(
+    Stream.map(wanted, (on) => (on ? true : undefined)),
+    () => hold,
   );
 }
 
 const NONE: readonly never[] = [];
 
-function selectFeedBadged(state: AppState): boolean {
-  return selectInboxReader(state) !== undefined;
+const selectMessagesApplied = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
+
+function selectDeviceThreadsReader(state: AppState): string | undefined {
+  return selectMessagesApplied(state) ? selectInboxReader(state) : undefined;
+}
+
+function selectServiceThreadsRead(state: AppState): boolean {
+  return selectInboxReader(state) !== undefined && !selectMessagesApplied(state);
+}
+
+function selectFeedThreads(state: AppState): readonly ManagerThreadView[] {
+  const readerId = selectInboxReader(state);
+
+  return readerId === undefined
+    ? NONE
+    : (selectReaderThreads(readerId)(state)?.rows?.threads ?? NONE);
 }
 
 function feedCountedSelect() {
@@ -106,18 +135,17 @@ function feedCountedSelect() {
   return memoizedSelect(
     (state: AppState) => [
       selectInboxReader(state),
-      selectFeedBadged(state),
       selectInboxHoldings(state),
       selectAttention(state),
-      state[LIVE_READ.MANAGER_THREADS],
+      selectFeedThreads(state),
     ],
-    (readerId, on, holdings, attention, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
-      if (readerId === undefined || !on) return undefined;
+    (readerId, holdings, attention, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
+      if (readerId === undefined) return undefined;
 
       if (attention !== undefined) {
         return {
           groups: [...attention].map(([holder, items]) => ({ holder, items })),
-          threads: threads[readerId]?.rows?.threads ?? NONE,
+          threads,
           readerId,
         };
       }
@@ -134,7 +162,7 @@ function feedCountedSelect() {
 
       return {
         groups: [...onTasks, ...onAgents],
-        threads: threads[readerId]?.rows?.threads ?? NONE,
+        threads,
         readerId,
       };
     },
@@ -262,8 +290,17 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
 
   yield* Effect.forkScoped(
     heldWhile(
-      Stream.map(state.changes, selectFeedBadged),
+      Stream.map(state.changes, selectServiceThreadsRead),
       acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined),
+    ),
+  );
+  yield* Effect.forkScoped(
+    heldFor(Stream.map(state.changes, selectDeviceThreadsReader), (value) =>
+      acts.POOL_ROWS_FOLLOW.hold({
+        kind: POOL_KIND.MANAGER_THREAD,
+        index: POOL_INDEX.WHOLE,
+        value,
+      }),
     ),
   );
 

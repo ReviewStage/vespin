@@ -357,13 +357,22 @@ export function threadsDrawn<Row extends DrawnRow>(
     const lay = () => {
       if (!read) return;
 
-      if (pool.standing(kind)?.collection !== collection) {
+      const standing = pool.standing(kind);
+
+      if (standing?.collection !== collection) {
         Deferred.doneUnsafe(moved, Effect.void);
 
         return;
       }
 
-      const threads = confirmed(query.toArray.map((row) => rowOf<Row, object>(row)));
+      const threads = confirmed(
+        query.toArray.flatMap((held) => {
+          const row = rowOf<Row, object>(held);
+          const drawn = standing.pending.get(row.id) ?? row;
+
+          return drawn === ROW_GONE ? [] : [drawn];
+        }),
+      );
 
       roots = new Set(threads.map((thread) => thread.rootId));
       const pending = pendingAmong(pool, roots, drawnIds);

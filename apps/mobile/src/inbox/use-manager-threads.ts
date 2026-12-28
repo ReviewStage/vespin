@@ -2,15 +2,29 @@ import type {
   ManagerThreadsPageView,
   ManagerThreadView,
 } from "@repo/features/manager-threads-live";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectManagerThreads } from "@repo/host/app-state-reads";
-import { type HeldStanding, heldValue } from "@repo/host/held-read";
+import {
+  selectAccountId,
+  selectReaderThreads,
+  selectSyncApplied,
+} from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldStanding, heldValue } from "@repo/host/held-read";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+
+const selectMessagesApplied = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
+
+const notHeld = (): undefined => undefined;
+
+function threadRowsKey(accountId: string) {
+  return { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: accountId } as const;
+}
 
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;
@@ -21,20 +35,29 @@ export interface ManagerThreadsHeld {
 export function useManagerThreads(on = true): ManagerThreadsHeld {
   const acts = useHostActs();
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  useLiveFollow(on ? accountId : undefined, () => acts[ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]());
+  const fromDevice = useQuery({ ...appStateQuery, select: selectMessagesApplied }).data === true;
+  const followed = on ? accountId : undefined;
 
-  const select = useMemo(
-    () => (accountId === undefined ? () => undefined : selectManagerThreads(accountId)),
-    [accountId],
+  useLiveFollow(fromDevice ? followed : undefined, (value) =>
+    acts[ACT_KIND.POOL_ROWS_FOLLOW](threadRowsKey(value)),
+  );
+  useLiveFollow(fromDevice ? undefined : followed, () =>
+    acts[ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW](),
   );
 
-  const held = useHeld(select);
+  const held = useHeld(accountId === undefined ? notHeld : selectReaderThreads(accountId));
 
   const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]().catch((cause: unknown) =>
+    if (accountId === undefined) return;
+
+    const read = fromDevice
+      ? acts[ACT_KIND.POOL_ROWS_RETRY](threadRowsKey(accountId))
+      : acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]();
+
+    read.catch((cause: unknown) =>
       console.error("The Manager threads were not read again.", cause),
     );
-  }, [acts]);
+  }, [acts, accountId, fromDevice]);
 
   return { page: heldValue(held), standing: held.standing, retry };
 }
@@ -47,23 +70,48 @@ export interface ManagerThreadsPaged {
   readonly retryOlder: (() => void) | undefined;
 }
 
-export function useManagerThreadsPaged(
-  page: ManagerThreadsPageView | undefined,
-): ManagerThreadsPaged {
-  const acts = useHostActs();
-  const before = page?.before;
-  const asked = useRef<number | undefined>(undefined);
-  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
+type PageEnd = number | ManagerThreadsPageView;
 
-  const threads = page?.threads ?? NO_THREADS;
+export function useManagerThreadsPaged(held: ManagerThreadsHeld | undefined): ManagerThreadsPaged {
+  const acts = useHostActs();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const fromDevice = useQuery({ ...appStateQuery, select: selectMessagesApplied }).data === true;
+  const page = held?.page;
+  const before = page?.before;
+  const asked = useRef<PageEnd | undefined>(undefined);
+  const [failedAt, setFailedAt] = useState<PageEnd | undefined>(undefined);
+  const [endedAt, setEndedAt] = useState<ManagerThreadsPageView | undefined>(undefined);
+
+  const deviceEnd =
+    held?.standing === HELD_STANDING.LIVE && accountId !== undefined && endedAt !== page
+      ? page
+      : undefined;
+
+  const end = fromDevice ? deviceEnd : before;
+
+  const readOlder = useCallback(async () => {
+    if (!fromDevice) {
+      return (
+        before !== undefined &&
+        "failure" in (await acts[ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]({ before }))
+      );
+    }
+
+    if (accountId === undefined) return false;
+    const { more } = await acts[ACT_KIND.POOL_ROWS_OLDER](threadRowsKey(accountId));
+
+    if (!more) setEndedAt(page);
+
+    return false;
+  }, [acts, accountId, fromDevice, before, page]);
 
   const ask = useCallback(
-    (at: number) => {
+    (at: PageEnd) => {
       asked.current = at;
       setFailedAt(undefined);
-      acts[ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]({ before: at }).then(
-        (answer) => {
-          if ("failure" in answer && asked.current === at) setFailedAt(at);
+      readOlder().then(
+        (failed) => {
+          if (failed && asked.current === at) setFailedAt(at);
         },
         (cause: unknown) => {
           console.error("An older page of the Manager threads was not read.", cause);
@@ -72,7 +120,7 @@ export function useManagerThreadsPaged(
         },
       );
     },
-    [acts],
+    [readOlder],
   );
 
   const onAtEnd = useCallback(
@@ -83,19 +131,19 @@ export function useManagerThreadsPaged(
         return;
       }
 
-      if (before === undefined || asked.current === before) return;
-      ask(before);
+      if (end === undefined || asked.current === end) return;
+      ask(end);
     },
-    [ask, before],
+    [ask, end],
   );
 
   const retryOlder = useCallback(() => {
-    if (before !== undefined) ask(before);
-  }, [ask, before]);
+    if (end !== undefined) ask(end);
+  }, [ask, end]);
 
   return {
-    threads,
-    onAtEnd: before === undefined ? undefined : onAtEnd,
-    retryOlder: before !== undefined && failedAt === before ? retryOlder : undefined,
+    threads: page?.threads ?? NO_THREADS,
+    onAtEnd: end === undefined ? undefined : onAtEnd,
+    retryOlder: end !== undefined && failedAt === end ? retryOlder : undefined,
   };
 }
