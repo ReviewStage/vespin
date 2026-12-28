@@ -13,12 +13,17 @@ function bound(params: readonly unknown[]): SQLInputValue[] {
   return params as SQLInputValue[];
 }
 
-function nodeDriver(database: DatabaseSync): SQLiteDriver {
+function nodeDriver(database: DatabaseSync, stepMs: number | undefined): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
 
   const inTurn = <T>(step: () => Promise<T> | T): Promise<T> => {
-    const next = queue.then(step, step);
+    const turn =
+      stepMs === undefined
+        ? step
+        : () => new Promise((resolve) => setTimeout(resolve, stepMs)).then(step);
+
+    const next = queue.then(turn, turn);
     queue = next.catch(() => undefined);
 
     return next;
@@ -80,7 +85,7 @@ export interface NodeKeptCollections {
   readonly generations: ReturnType<typeof createSQLiteCorePersistenceAdapter>;
 }
 
-export function nodeKeptCollections(file: string): NodeKeptCollections {
+export function nodeKeptCollections(file: string, stepMs?: number): NodeKeptCollections {
   const database = new DatabaseSync(file);
   database.exec("PRAGMA journal_mode = WAL");
   database.exec("PRAGMA synchronous = NORMAL");
@@ -88,7 +93,7 @@ export function nodeKeptCollections(file: string): NodeKeptCollections {
   const reader = new DatabaseSync(file);
   reader.exec("PRAGMA query_only = ON");
 
-  const driver = nodeDriver(database);
+  const driver = nodeDriver(database, stepMs);
   const coordinator = new SingleProcessCoordinator();
 
   return {

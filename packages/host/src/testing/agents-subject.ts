@@ -1402,6 +1402,7 @@ export function subject(
     inboxKeeping?: () => InboxKeeping;
     inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
+    messagesApplied?: () => boolean;
     turns?: AgentsDependencies["turns"];
     keptWords?: KeptWords;
     held?: HeldKeptStore;
@@ -1443,6 +1444,7 @@ export function subject(
       inboxKeeping: options.inboxKeeping ?? (() => INBOX_KEEPING.WHOLE),
       inboxKeepingKnown: options.inboxKeepingKnown ?? Effect.void,
       messagesOn: options.messagesOn ?? (() => false),
+      messagesApplied: options.messagesApplied ?? options.messagesOn ?? (() => false),
       messagesStood: Effect.void,
       turns: options.turns ?? NO_TURNS,
       keptWords: options.keptWords ?? keptWordsInMemory(),

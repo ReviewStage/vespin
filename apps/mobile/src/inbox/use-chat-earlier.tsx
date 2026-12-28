@@ -8,12 +8,14 @@ import { threadOlderBefore } from "@repo/features/manager-chat-thread-read";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { countWords } from "@repo/features/words";
 import { writeViaOf } from "@repo/features/write-via";
-import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type CatchUpCard, chatCardPictures, type ThreadMessage } from "@repo/ui-native";
 import { type ComponentProps, type ReactNode, useCallback, useMemo, useState } from "react";
-import { useManagerChatThread, useManagerChatThreadRetry } from "../agents/use-agent.js";
-import { useHostActs } from "../host/host-provider.js";
+import {
+  useManagerChatThread,
+  useManagerChatThreadRetry,
+  useThreadPaged,
+} from "../agents/use-agent.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { chatPictures } from "../screens/inbox-feed.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
@@ -40,7 +42,6 @@ export function useChatEarlier(
   agent: Pick<ThreadMessage["writer"], "name" | "harness" | "manager">,
 ): ChatEarlier | undefined {
   const { agentId, chatThread } = item;
-  const hostActs = useHostActs();
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
   const { page } = useManagerThreads(chatThread !== undefined);
@@ -48,7 +49,7 @@ export function useChatEarlier(
   const retryRead = useManagerChatThreadRetry(agentId, chatThread ?? "");
   const [olderBusy, setOlderBusy] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
-  const read = heldValue(held);
+  const { read, ask } = useThreadPaged(agentId, chatThread ?? "", heldValue(held));
 
   const thread = useMemo(
     () =>
@@ -84,17 +85,13 @@ export function useChatEarlier(
     if (chatThread === undefined || before === undefined || olderBusy) return;
     setOlderBusy(true);
     setOlderFailed(false);
-    hostActs[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({
-      agentId,
-      root: chatThread,
-      before,
-    })
+    ask(before)
       .then(
         (answer) => setOlderFailed("failure" in answer),
         () => setOlderFailed(true),
       )
       .finally(() => setOlderBusy(false));
-  }, [hostActs, agentId, chatThread, before, olderBusy]);
+  }, [ask, chatThread, before, olderBusy]);
 
   if (thread === undefined) return undefined;
   const readFailed = held.standing === HELD_STANDING.NEVER_FAILED;
