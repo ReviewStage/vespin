@@ -9,7 +9,6 @@ import { heldValue } from "@repo/host/held-read";
 import { CAPTION_CHIPS_PLACE, CaptionChips } from "@repo/ui";
 import { CornerUpLeftIcon } from "@repo/ui/icons";
 import type { ReactNode } from "react";
-import { managerChatQuery, managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import {
@@ -17,6 +16,7 @@ import {
   chatMessageAttachmentMarkers,
   chatMessageAttachmentNames,
 } from "./chat-message-summary.js";
+import { useChatRead, useSoughtThread } from "./chat-reads.js";
 import { drawnLinkChip } from "./mention-chip.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -33,8 +33,8 @@ interface ResolvedChatMessage {
 
 export function useChatMessage(from: FromMessage): ResolvedChatMessage | undefined {
   const inThread = from.threadRoot !== undefined;
-  const chat = heldValue(useHeld(managerChatQuery(inThread ? undefined : from.agentId)));
-  const thread = heldValue(useHeld(managerChatThreadQuery(from.agentId, from.threadRoot)));
+  const chat = heldValue(useChatRead(inThread ? undefined : from.agentId));
+  const thread = heldValue(useSoughtThread(from.agentId, from.threadRoot));
   const page = inThread ? thread : chat;
 
   const message =

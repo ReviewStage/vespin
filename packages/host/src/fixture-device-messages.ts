@@ -255,12 +255,10 @@ function chatRow(
 }
 
 function chatThreadsOf(rows: readonly PooledMessage[]) {
-  const roots = rows.filter((row) => rows.some((reply) => reply.threadRoot === row.chatId));
-
   return Object.fromEntries(
-    roots.map((root) => [
-      root.chatId,
-      { rows: [root, ...rows.filter((row) => row.threadRoot === root.chatId)] },
+    rows.map((named) => [
+      named.chatId,
+      { rows: [named, ...rows.filter((row) => row.threadRoot === named.chatId)] },
     ]),
   );
 }
