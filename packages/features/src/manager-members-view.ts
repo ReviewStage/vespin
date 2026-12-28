@@ -57,7 +57,6 @@ export const MANAGER_MEMBERS_WORDS = {
   MEMBER: "Member",
   LEAVE: "Leave",
   LEAVING: "Leaving",
-  LAST_MEMBER: "You're the last member. It will be archived, and nobody can open it again.",
   READING: "Loading members",
   UNREAD: "Couldn't load members.",
 } as const;
@@ -153,24 +152,4 @@ export function managerNotMadePrivateNote(failure: ManagerMemberFailure): string
     default:
       return "Couldn't make it private.";
   }
-}
-
-export function managerHeir(
-  members: readonly ManagerMemberWire[],
-  leaverId: string,
-): ManagerMemberWire | undefined {
-  const leaver = members.find((member) => member.userId === leaverId);
-
-  return leaver?.owner === true ? members.find((member) => member.userId !== leaverId) : undefined;
-}
-
-export function managerLeaveLine(
-  members: readonly ManagerMemberWire[],
-  heirName: string | undefined,
-): string | undefined {
-  if (members.length === 1) return MANAGER_MEMBERS_WORDS.LAST_MEMBER;
-
-  return heirName === undefined
-    ? undefined
-    : `${heirName} becomes the owner, and it runs on their subscriptions and API keys.`;
 }
