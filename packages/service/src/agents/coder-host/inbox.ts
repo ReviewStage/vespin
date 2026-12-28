@@ -150,11 +150,11 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media you refer to: ![alt](<path> "caption"). Labels go in captions, never between embeds; consecutive lines show side by side. ` +
+    `Embed media you refer to: ![alt](<path> "caption"). Picture labels go in captions, never between embeds; adjacent lines sit side by side. ` +
     `<path> is a sandbox path, ${AGENT_TOOL.SHOW_MEDIA} id (all 36 characters), conversation picture id, or ${AGENT_TOOL.READ_TASK} picture address (never an Inbox thread's): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4/WAV/MP3/M4A/AAC/Ogg ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
-    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. An unresolved embed refuses the call. `
+    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. Unresolved embeds refuse the call. `
   );
 }
 
