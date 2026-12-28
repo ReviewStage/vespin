@@ -31,6 +31,11 @@
     margin-top: calc((var(--ui-type-title-leading) - var(--ui-control-height)) / 2);
   }
 
+  .ui-page-header-mark ~ .ui-page-header-actions {
+    align-self: center;
+    margin-top: 0;
+  }
+
   .ui-page-header-actions:empty {
     display: none;
   }
