@@ -11,6 +11,7 @@ import {
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
+  ToolbarBadge,
 } from "@repo/ui";
 import { ClockIcon, GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
@@ -100,7 +101,7 @@ function Toolbars(): React.JSX.Element {
             />
           }
           title="New thread"
-          tag={<Badge>Experiment</Badge>}
+          tag={<ToolbarBadge>Experiment</ToolbarBadge>}
           actions={
             <Button variant={BUTTON_VARIANT.QUIET} onClick={stay}>
               Discard

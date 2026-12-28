@@ -1730,7 +1730,7 @@ body,
   .places-shell
   > .desktop-main
   :is(.agent-page > .ui-toolbar, .task-topbar > .ui-toolbar)
-  :is(h1.ui-toolbar-title, .ui-toolbar-tag:has(> .ui-badge)) {
+  :is(h1.ui-toolbar-title, .ui-toolbar-badge) {
   font-size: calc(var(--ui-type-toolbar-title-size) + var(--ui-tight-gap));
   line-height: var(--ui-space-24);
 }

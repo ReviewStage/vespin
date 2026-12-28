@@ -25,7 +25,6 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
-  Badge,
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -45,6 +44,7 @@ import {
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
+  ToolbarBadge,
   type ToolbarTitleEdit,
   Tooltip,
   useKeptShown,
@@ -432,7 +432,7 @@ function OwnAgentHead({
 
   const tag =
     agent.isPrivate === true ? (
-      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+      <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</ToolbarBadge>
     ) : undefined;
 
   return (

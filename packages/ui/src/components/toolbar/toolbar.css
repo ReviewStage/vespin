@@ -53,7 +53,7 @@
     align-self: center;
   }
 
-  .ui-toolbar:not([data-look="phone"]) > .ui-toolbar-heading > .ui-toolbar-tag:has(> .ui-badge) {
+  .ui-toolbar:not([data-look="phone"]) .ui-toolbar-badge {
     display: flex;
     contain: layout;
     font-size: var(--ui-type-toolbar-title-size);
