@@ -21,6 +21,7 @@ import {
   usageQueuesFromEnvironment,
 } from "./billing/usage-queues.js";
 import { webSqlClient } from "./db/sql-client.js";
+import { discordServerFromEnvironment } from "./discord/discord-server.js";
 import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
 import { productAnalyticsFromEnvironment } from "./events/server-events.js";
@@ -105,6 +106,7 @@ export const webServices = Layer.mergeAll(
   integrationConnectFromEnvironment,
   slackBot,
   slackAppFromEnvironment,
+  discordServerFromEnvironment,
   syncFromEnvironment,
   syncTail.pipe(Layer.provide(webSqlClient)),
   lookLane,
