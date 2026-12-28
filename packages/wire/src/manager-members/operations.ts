@@ -123,8 +123,8 @@ export const managerMemberOperations = [
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
       cli: {
-        command: ["manager", "make-private"],
-        description: "Make a Manager private to its owner, the people added to it, and you",
+        command: ["manager", "limit-access"],
+        description: "Limit a Manager's access to its owner, the people added to it, and you",
         flagByInput: {
           id: CLI_INPUT.MANAGER,
         },

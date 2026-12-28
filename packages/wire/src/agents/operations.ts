@@ -361,7 +361,7 @@ export const agentOperations = [
           privateTo: {
             name: "member",
             description:
-              "Someone else who can open it, by email, name, or account id, which makes it private; again for each",
+              "Someone else who can open it, by email, name, or account id, which limits access; again for each",
           },
         },
       },
