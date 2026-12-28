@@ -81,7 +81,9 @@ function startingSaid(
 ): StartingSaid {
   const words = bootStartingWords(machine, host?.name, step);
 
-  if (machine === AGENT_MACHINE.VERCEL || host?.deviceId === undefined) return { words };
+  if (machine === AGENT_MACHINE.VERCEL || host === undefined) return { words };
+
+  if (host.deviceId === undefined) return { words, masked: true };
 
   return {
     words: bootOnHostWords(step),

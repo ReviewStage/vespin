@@ -1,11 +1,11 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { callRefusalWords } from "@repo/features/agent-refusal-words";
-import { AGENT_CALL_FAILURE, TRANSCRIPT_KIND } from "@repo/features/agent-view";
+import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { type CallAgentLine, callAgentLine } from "@repo/features/call-agent-line";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { voiceCallFailureReport, voiceCallRefused } from "@repo/features/voice-call-failure";
 import {
   liveEventType,
   VOICE_CALL_FAILURE,
@@ -44,6 +44,7 @@ import {
   useState,
 } from "react";
 import type { MediaStream } from "react-native-webrtc";
+import { reportShownFailure } from "./crash-reports.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
@@ -220,18 +221,12 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
         if (!("failure" in answer)) return answer;
 
-        return {
-          failure:
-            answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
-              ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
-              : VOICE_CALL_FAILURE.NOT_STARTED,
-          words: callRefusalWords(answer, starter),
-        };
+        return voiceCallRefused(answer, starter);
       },
       now: () => Date.now(),
       onChange: setCall,
       onFailure: (failure, cause, words) => {
-        console.warn(`The voice call stopped short: ${failure}`, cause);
+        reportShownFailure(voiceCallFailureReport(failure, cause, appState.now()));
         buzz(BUZZ.ERROR);
         alertFailure({ message: words ?? VOICE_CALL_NOTE[failure] });
       },

@@ -53,7 +53,10 @@ type LiveAnswer =
 
 function liveResponse(answer: LiveAnswer): Response {
   if ("status" in answer) {
-    return jsonResponse({ error: { message: VOICE_CALLER_KEY } }, answer.status);
+    return jsonResponse(
+      { error: { message: VOICE_CALLER_KEY, code: "invalid_value", param: "session.input" } },
+      answer.status,
+    );
   }
 
   if ("reply" in answer) return jsonResponse(answer.reply, CREATED);
@@ -302,13 +305,13 @@ it.layer(getTestDB())("the voice routes", (it) => {
   );
 
   it.effect(
-    "a session asks OpenAI for gpt-live-1.2, one OpenAI refused is answered unavailable, and neither the key nor the offer is logged",
+    "a session asks OpenAI for gpt-live-1.2, one OpenAI refused is answered unavailable and logged by its status, code, and param, and neither the key nor the offer is logged",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
         const workspaceId = yield* openWorkspace(ownerId);
         const agentId = yield* openAgent(ownerId, workspaceId);
-        const router = openRouter({ status: HTTP_STATUS.UNAUTHORIZED });
+        const router = openRouter({ status: HTTP_STATUS.BAD_REQUEST });
 
         const answered = yield* router.open(ownerId, agentId);
 
@@ -320,7 +323,9 @@ it.layer(getTestDB())("the voice routes", (it) => {
         expect(answered).toEqual(
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
-        expect(router.logged).not.toHaveLength(0);
+        expect(router.logged).toEqual([
+          expect.stringContaining("failed with status 400: invalid_value session.input"),
+        ]);
 
         for (const secret of [VESPIN_VOICE_KEY, VOICE_CALLER_KEY, OFFER]) {
           expect(router.logged.filter((line) => line.includes(secret))).toEqual([]);

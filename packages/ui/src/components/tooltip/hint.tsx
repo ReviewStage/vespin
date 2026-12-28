@@ -751,7 +751,8 @@ export function Tooltip({
       if (!fingerPress.current || shownAtPress.current || label === undefined) return;
       const pressed = event.target instanceof Element ? event.target : control;
 
-      if (!tapWorksControl(pressed) || pressed.closest(LONG_PRESS_MENU) !== null) return;
+      if (pressed.closest(OWN_CONTROL) === null || pressed.closest(LONG_PRESS_MENU) !== null)
+        return;
 
       hold.start(event, () => show(control, true));
     },

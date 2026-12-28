@@ -282,7 +282,7 @@
       "operation": "agents.createManager",
       "output": "json",
       "unsuppliedInputs": ["runsOn"],
-      "handWrittenOnly": ["<name>", "--template", "--private", "--cloud", "--on"],
+      "handWrittenOnly": ["<name>", "--template", "--limited", "--cloud", "--on"],
       "generatedOnly": ["--name"],
       "changedForm": {
         "--instructions": ["-F string", "string"],
@@ -291,7 +291,7 @@
       },
       "changedHelp": ["--model", "--member"]
     },
-    "manager make-private": {
+    "manager limit-access": {
       "operation": "managerMembers.makePrivate",
       "output": "rows",
       "handWrittenOnly": ["--yes"]
@@ -880,7 +880,7 @@
     "agent share": ["agentPorts.shared", "agentPorts.unshare"],
     "agent run": ["agents.stopRunAction"],
     "manager create": ["account.preferences"],
-    "manager make-private": ["agents.read"],
+    "manager limit-access": ["agents.read"],
     "manager members": ["agents.read", "workspaces.members"],
     "manager members remove": ["agents.read", "managerMembers.list"],
     "pr view": [

@@ -74,6 +74,36 @@ test("a malformed or duplicated key ring is logged by its fault, never its value
   }
 });
 
+test("titles and dictation read their own OpenAI key, else the suggestions and the voice key, and a blank one falls back too", async () => {
+  const shared = { SUGGESTIONS_OPENAI_API_KEY: "suggestions", VOICE_OPENAI_API_KEY: "voice" };
+  const own = { TITLE_OPENAI_API_KEY: "title", DICTATION_OPENAI_API_KEY: "dictation" };
+  const blank = { TITLE_OPENAI_API_KEY: " ", DICTATION_OPENAI_API_KEY: "" };
+  const unset = { SUGGESTIONS_OPENAI_API_KEY: undefined, VOICE_OPENAI_API_KEY: undefined };
+
+  for (const [variables, title, dictation] of [
+    [{ ...shared, ...own }, "title", "dictation"],
+    [{ ...shared, ...blank }, "suggestions", "voice"],
+    [{ ...unset, ...own }, "title", "dictation"],
+    [{ ...unset, ...blank }, undefined, undefined],
+  ] as const) {
+    const environment = await environmentOver(variables);
+
+    const read = [
+      environment.titleOpenAiApiKey,
+      environment.dictationOpenAiApiKey,
+      environment.suggestionsOpenAiApiKey,
+      environment.voiceOpenAiApiKey,
+    ].map((key) => (key === undefined ? undefined : Redacted.value(key)));
+
+    assert.deepEqual(read, [
+      title,
+      dictation,
+      variables.SUGGESTIONS_OPENAI_API_KEY,
+      variables.VOICE_OPENAI_API_KEY,
+    ]);
+  }
+});
+
 test("a Preview's stand-in API keys are read on a Preview alone, and production and a local run read none and stand off Preview, set or not", async () => {
   const standIns = {
     PREVIEW_ANTHROPIC_API_KEY: "sk-ant-preview-stand-in-1111",

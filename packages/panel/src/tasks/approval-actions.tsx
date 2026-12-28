@@ -8,9 +8,9 @@ import { APPROVAL_ANSWER, type ApprovalAnswer } from "@repo/features/agent-appro
 import {
   BUTTON_VARIANT,
   Button,
+  ConfirmationActions,
   ErrorLine,
   GAP,
-  Inline,
   Stack,
   TEXT_FONT,
   TEXT_VARIANT,
@@ -81,16 +81,7 @@ export function ApprovalActions({
       {denying ? (
         note(doors)
       ) : (
-        <Inline gap={GAP.CONTROL}>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            disabled={out && answering !== APPROVAL_ANSWER.ALLOW}
-            busy={answering === APPROVAL_ANSWER.ALLOW}
-            busyLabel={WORDS.ALLOWING}
-            onClick={() => onAnswer(APPROVAL_ANSWER.ALLOW)}
-          >
-            {WORDS.ALLOW}
-          </Button>
+        <ConfirmationActions>
           {offer === ALWAYS_ALLOW.NONE ? null : (
             <Button
               variant={BUTTON_VARIANT.OUTLINE}
@@ -114,7 +105,16 @@ export function ApprovalActions({
           <Button variant={BUTTON_VARIANT.OUTLINE} disabled={out} onClick={() => setDenying(true)}>
             {WORDS.DENY}
           </Button>
-        </Inline>
+          <Button
+            variant={BUTTON_VARIANT.PRIMARY}
+            disabled={out && answering !== APPROVAL_ANSWER.ALLOW}
+            busy={answering === APPROVAL_ANSWER.ALLOW}
+            busyLabel={WORDS.ALLOWING}
+            onClick={() => onAnswer(APPROVAL_ANSWER.ALLOW)}
+          >
+            {WORDS.ALLOW}
+          </Button>
+        </ConfirmationActions>
       )}
       <ErrorLine error={error} />
     </Stack>

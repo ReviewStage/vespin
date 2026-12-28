@@ -381,7 +381,7 @@ export const INBOX_REFUSAL = {
     `name them in to. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
   CHAT_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_MANAGER_MEMBER:
-    "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
+    "Not posted: only the people who can open your Manager can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;

@@ -11,8 +11,10 @@ const reply = (id: string, text: string): StoredUIMessage => ({
   metadata: { author: MESSAGE_AUTHOR.MODEL },
 });
 
+const OPENAI_FRAME_TOKENS = { user: 4, assistant: 4, developer: 7 } as const;
+
 const spent = (history: ReturnType<typeof voiceHistory>) =>
-  history.reduce((sum, { text }) => sum + tokensOf(text) + LIVE_INPUT.MESSAGE_FRAME_TOKENS, 0);
+  history.reduce((sum, { role, text }) => sum + tokensOf(text) + OPENAI_FRAME_TOKENS[role], 0);
 
 test("a call's history keeps whole messages up to OpenAI's token limit, not its byte size", () => {
   const texts = ["First", "Second", "Third"].map((word) =>

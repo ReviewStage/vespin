@@ -259,10 +259,10 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, db, itemId, sent);
 
   if (outcome === INBOX_ASK_ANSWER.NOT_OPEN || outcome === INBOX_ASK_ANSWER.REFUSED) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    return Option.none();
   }
 
-  return { item, ...writtenIn };
+  return Option.some({ item, ...writtenIn });
 });
 
 const idHeldByNoOther = (userId: string, itemId: string, id: string) =>
@@ -511,6 +511,40 @@ const answeredInWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Option.some(txid === undefined ? { item } : { item, txid });
 });
 
+function holdsWordsAlone(sent: {
+  readonly answers: InboxAnswers;
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+}): boolean {
+  const { reply, choices = [], steps = [], values = [] } = sent.answers;
+
+  return (
+    (reply === INBOX_REPLY.ANSWERED || reply === INBOX_REPLY.NOT_DONE) &&
+    choices.length + steps.length + values.length === 0 &&
+    (sent.text.trim() !== "" || sent.attachments.length > 0)
+  );
+}
+
+const wordsPastTheirAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  itemId: string,
+  sent: {
+    readonly answers: InboxAnswers;
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+  },
+) {
+  if (!holdsWordsAlone(sent)) return false;
+  const replayed = yield* hostedStoreOrUnavailable(readKeyedAnswers(itemId, sent.clientKey));
+
+  if (Option.isSome(replayed)) return false;
+  const open = yield* hostedStoreOrUnavailable(readOpenAsk(db, itemId));
+  const named = yield* hostedStoreOrUnavailable(askOfAlias(sent.answers.ask));
+
+  return Option.isNone(open) || open.value.id !== named;
+});
+
 const quotesOfThreadMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
@@ -562,18 +596,18 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (answers !== undefined) {
-    return yield* answeredByReply(writer, db, itemId, {
-      text,
-      clientKey,
-      attachments,
-      answers,
-      heardFrom,
-      inSlack: asked.inSlack,
-    });
+    const sent = { text, clientKey, attachments, answers, heardFrom, inSlack: asked.inSlack };
+    const answered = yield* answeredByReply(writer, db, itemId, sent);
+
+    if (Option.isSome(answered)) return answered.value;
+
+    if (asked.inSlack === true || !(yield* wordsPastTheirAsk(db, itemId, sent))) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
   }
 
   const inWords =
-    asked.answersNothing === true || revision !== undefined
+    answers !== undefined || asked.answersNothing === true || revision !== undefined
       ? Option.none()
       : yield* answeredInWords(writer, db, itemId, { text, clientKey, attachments, id });
 

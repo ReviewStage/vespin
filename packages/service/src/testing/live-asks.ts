@@ -13,6 +13,11 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import {
+  DiscordServer,
+  type DiscordSettings,
+  discordServerOver,
+} from "../discord/discord-server.js";
 import type { HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
@@ -26,6 +31,7 @@ import { AGENT_KEY_RING } from "./agent-credentials.js";
 import { noHostedEnvironment } from "./hosted-environment.js";
 import { hostedAnswer } from "./hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "./integration-connect.js";
+import { posthogConfigured } from "./posthog-flags.js";
 
 export const ORIGIN = "https://app.test";
 
@@ -66,9 +72,12 @@ export const ask = (options: {
   readonly method?: string;
   readonly path?: string;
   readonly forUser?: string;
+  readonly discord?: DiscordSettings;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
+      posthogConfigured,
+      Layer.succeed(DiscordServer, discordServerOver(options.discord)),
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       INTEGRATION_CONNECT,
