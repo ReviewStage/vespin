@@ -7,6 +7,7 @@ import type {
   ManagerMembersAnswer,
   ManagerServersAnswer,
 } from "@repo/features/manager-members-wire";
+import { everyoneIn } from "@repo/features/skills-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
 import { Argument, Command } from "effect/cli";
@@ -18,8 +19,6 @@ import { askService, session } from "../session.js";
 const OWNER_WORD = "owner";
 
 const MEMBER_WORD = "member";
-
-const EVERYONE_ROW = ["everyone", MEMBER_WORD, "Everyone in the workspace"] as const;
 
 export const OWN_SETTINGS_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "No Manager you can open has that id, or it has none of its own.",
@@ -42,10 +41,10 @@ const REMOVE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: OWNER_STAYS_WORDS,
 } as const;
 
-const MAKE_PRIVATE_REFUSAL_WORDS = {
+const LIMIT_REFUSAL_WORDS = {
   ...MANAGER_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]:
-    "A Manager whose owner left the workspace can't be made private.",
+    "A Manager whose owner left the workspace can't have its access limited.",
 } as const;
 
 const ALLOW_REFUSAL_WORDS = {
@@ -75,7 +74,15 @@ const managerAccess = Effect.fnUntraced(function* (id: string) {
     workspaceId: agent.workspaceId,
   });
 
-  return { people: members, everyone: !closedToSome(agent) };
+  if (closedToSome(agent)) return { people: members, everyone: undefined };
+  const { workspaces } = yield* askService(hosted.workspaces.list, undefined);
+  const workspace = workspaces.find((each) => each.id === agent.workspaceId);
+
+  if (workspace === undefined) {
+    return yield* Effect.die(new Error(`Workspace ${agent.workspaceId} is not listed`));
+  }
+
+  return { people: members, everyone: everyoneIn(workspace) };
 });
 
 function shownAs(people: readonly WorkspaceMember[], userId: string): string {
@@ -86,13 +93,19 @@ function shownAs(people: readonly WorkspaceMember[], userId: string): string {
 
 function membersAnswer(
   { agentId, members }: ManagerMembersAnswer,
-  { people, everyone }: { readonly people: readonly WorkspaceMember[]; readonly everyone: boolean },
+  {
+    people,
+    everyone,
+  }: {
+    readonly people: readonly WorkspaceMember[];
+    readonly everyone: string | undefined;
+  },
   said: readonly string[],
 ) {
   return answer({
     json: {
       agentId,
-      everyone,
+      everyone: everyone !== undefined,
       members: members.map(({ userId, owner }) => {
         const person = people.find((each) => each.userId === userId);
 
@@ -102,7 +115,7 @@ function membersAnswer(
     lines: [
       ...said,
       ...columns([
-        ...(everyone ? [EVERYONE_ROW] : []),
+        ...(everyone === undefined ? [] : [["everyone", MEMBER_WORD, everyone]]),
         ...members.map(({ userId, owner }) => [
           userId,
           owner ? OWNER_WORD : MEMBER_WORD,
@@ -114,40 +127,47 @@ function membersAnswer(
   });
 }
 
-export const privateCommand = Command.make(
-  "make-private",
-  {
-    manager: managerArgument,
-    yes: yesFlag("Make it private"),
-  },
-  ({ manager: id, yes }) =>
-    Effect.gen(function* () {
-      const access = yield* managerAccess(id);
-      yield* confirmOrYes(
-        "Make this Manager private? Only its owner, the people added to it (vespin manager members), and you can open it and its tasks.",
-        yes,
-        "Nothing was changed.",
-      );
-      const { hosted } = yield* session;
+const limitAccess = <const Name extends string>(name: Name) =>
+  Command.make(
+    name,
+    {
+      manager: managerArgument,
+      yes: yesFlag("Limit access"),
+    },
+    ({ manager: id, yes }) =>
+      Effect.gen(function* () {
+        const access = yield* managerAccess(id);
+        yield* confirmOrYes(
+          "Limit access to this Manager? Only its owner, the people added to it (vespin manager members), and you can open it and its tasks.",
+          yes,
+          "Nothing was changed.",
+        );
+        const { hosted } = yield* session;
 
-      const made = yield* askService(
-        hosted.managerMembers.makePrivate,
-        { id },
-        HOSTED_DEADLINE.USUAL,
-        MAKE_PRIVATE_REFUSAL_WORDS,
-      );
+        const made = yield* askService(
+          hosted.managerMembers.makePrivate,
+          { id },
+          HOSTED_DEADLINE.USUAL,
+          LIMIT_REFUSAL_WORDS,
+        );
 
-      yield* membersAnswer(made, { ...access, everyone: false }, [
-        `Manager ${made.agentId} is private to:`,
-      ]);
-    }),
-).pipe(
-  Command.withDescription("Make a Manager private to its owner, the people added to it, and you"),
-  Command.withExamples([
-    { command: "vespin manager make-private <id>", description: "After you confirm" },
-    { command: "vespin manager make-private <id> --yes", description: "From a script" },
-  ]),
-);
+        yield* membersAnswer(made, { ...access, everyone: undefined }, [
+          `Manager ${made.agentId} has limited access:`,
+        ]);
+      }),
+  ).pipe(
+    Command.withDescription(
+      "Limit a Manager's access to its owner, the people added to it, and you",
+    ),
+    Command.withExamples([
+      { command: `vespin manager ${name} <id>`, description: "After you confirm" },
+      { command: `vespin manager ${name} <id> --yes`, description: "From a script" },
+    ]),
+  );
+
+export const limitAccessCommand = limitAccess("limit-access");
+
+export const privateAliasCommand = limitAccess("make-private").pipe(Command.unlisted);
 
 const addCommand = Command.make(
   "add",
