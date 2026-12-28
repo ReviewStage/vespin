@@ -57,3 +57,24 @@ describe("the transcript's list while its screen is hidden", () => {
     expect(drawn.every((index) => index < shrunk.length)).toBe(true);
   });
 });
+
+describe("the transcript's list as older rows land above the reader", () => {
+  it("draws the row it jumps to while it still ignores the scrolls their landing makes", () => {
+    const manager = laidOutAtEnd(rows(60));
+    const drawn = () => [...manager.getRenderStack().values()].map(({ index }) => index);
+    expect(drawn()).not.toContain(0);
+
+    manager.onScrollEventsResumed = (event) => {
+      manager.updateScrollOffset(event.nativeEvent.contentOffset.y);
+    };
+
+    manager.ignoreScrollEvents = true;
+    // SAFETY: the list reads only the offset of a scroll it holds.
+    manager.ignoredScrollEvent = {
+      nativeEvent: { contentOffset: { x: 0, y: 0 } },
+    } as NonNullable<typeof manager.ignoredScrollEvent>;
+    manager.resumeScrollEvents();
+
+    expect(drawn()).toContain(0);
+  });
+});
