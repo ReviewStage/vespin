@@ -315,7 +315,7 @@ function ShownSkills({
         </Button>
       </SettingsPageAction>
       {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
-        <SettingsSection>
+        <SettingsSection anchor={settingsSectionHead(SECTION.SKILLS_FIRST).anchor}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
