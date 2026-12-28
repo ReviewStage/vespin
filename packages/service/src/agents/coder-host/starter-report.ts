@@ -3,8 +3,10 @@ import {
   type Agent,
   readAgentOfConversation,
   readStandingStarter,
+  readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
+import { chiefOfStaffOf } from "@repo/database/models/chief-of-staff";
 import {
   readMessageByClientId,
   readRecords,
@@ -19,10 +21,11 @@ import {
 } from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_KIND, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName, modelLabel } from "@repo/features/model-label";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
@@ -155,14 +158,14 @@ const mentionOf = (agent: Agent) =>
     writtenMention({ kind: MENTION_KIND.AGENT, agentId: agent.id }, agentName(agent), step),
   );
 
-const toldStarter = (
+const reported = (
   sessionsFor: SessionsForAccount,
-  starter: Agent,
+  hearer: Agent,
   agent: Agent,
   line: Pick<SteerLine, "text" | "mentionWords" | "clientKey">,
 ) =>
-  Effect.flatMap(sessionsFor(starter.userId), (agentSessions) =>
-    steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), starter.userId, starter, {
+  Effect.flatMap(sessionsFor(hearer.userId), (agentSessions) =>
+    steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), hearer.userId, hearer, {
       ...line,
       sender: agentLineSender(agent),
       metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
@@ -221,7 +224,7 @@ export function reportToStarter(
 
     const mention = yield* mentionOf(agent.value);
 
-    yield* toldStarter(sessionsFor, starter.value, agent.value, {
+    yield* reported(sessionsFor, starter.value, agent.value, {
       text: reportLine(mention, turn, why, words),
       mentionWords: withoutMemberLinks(reportLine(mention, turn, undefined, words)),
       clientKey: turn.turnId,
@@ -240,15 +243,71 @@ const LIMIT_WORDS = {
   [TURN_PAUSE.USAGE_CAP]: "every plan it can use is at the usage cap its member set",
 } as const;
 
-function pauseLine(mention: string, model: string, limit: string, resumesAt: string): string {
+const HEARER_PLACE = {
+  STARTER: "an agent you started",
+  CHIEF_OF_STAFF: "a Manager of the member you serve",
+} as const;
+
+interface PauseHearer {
+  readonly agent: Agent;
+  readonly place: (typeof HEARER_PLACE)[keyof typeof HEARER_PLACE];
+}
+
+const chiefOfStaffHearing = (agent: Agent) =>
+  Effect.gen(function* () {
+    if (
+      agent.kind !== AGENT_KIND.MANAGER ||
+      isChiefOfStaff(agent) ||
+      agent.organizationId === null
+    ) {
+      return Option.none<Agent>();
+    }
+
+    const chiefId = yield* chiefOfStaffOf({
+      userId: agent.userId,
+      workspaceId: agent.organizationId,
+    });
+
+    return Option.isNone(chiefId)
+      ? Option.none<Agent>()
+      : yield* readVisibleAgent(agent.userId, chiefId.value);
+  });
+
+const pauseHearersOf = (agent: Agent) =>
+  Effect.gen(function* () {
+    const starter = yield* readStandingStarter(agent);
+    const chief = yield* chiefOfStaffHearing(agent);
+    const hearers: PauseHearer[] = [];
+
+    if (
+      Option.isSome(starter) &&
+      Option.isNone(yield* settledTaskRefusal(starter.value.userId, starter.value.taskId))
+    ) {
+      hearers.push({ agent: starter.value, place: HEARER_PLACE.STARTER });
+    }
+
+    if (Option.isSome(chief) && hearers.every((hearer) => hearer.agent.id !== chief.value.id)) {
+      hearers.push({ agent: chief.value, place: HEARER_PLACE.CHIEF_OF_STAFF });
+    }
+
+    return hearers;
+  });
+
+function pauseLine(
+  mention: string,
+  place: PauseHearer["place"],
+  model: string,
+  limit: string,
+  resumesAt: string,
+): string {
   return [
-    `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, is paused: ${limit}.`,
+    `${AGENT_MESSAGE_LEAD} · ${mention}, ${place}, is paused: ${limit}.`,
     `It runs on ${modelLabel(model)} (${model}) and resumes on its own at ${resumesAt}. ` +
       `To have it go on sooner, move it to another provider's model with ${AGENT_TOOL.UPDATE_AGENT}.`,
   ].join("\n\n");
 }
 
-export function reportPauseToStarter(
+export function reportPause(
   sessionsFor: SessionsForAccount,
   turn: PausedAgentTurn,
 ): Effect.Effect<
@@ -261,29 +320,28 @@ export function reportPauseToStarter(
     const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return;
-    const starter = yield* readStandingStarter(agent.value);
+    const hearers = yield* pauseHearersOf(agent.value);
 
-    if (Option.isNone(starter)) return;
-
-    if (Option.isSome(yield* settledTaskRefusal(starter.value.userId, starter.value.taskId))) {
-      return;
-    }
-
+    if (hearers.length === 0) return;
     const waited = yield* waitedTurnOf(turn.turnId);
 
     if (Option.isNone(waited)) return;
     const resumesAt = waited.value.waitsUntil.toISOString();
     const mention = yield* mentionOf(agent.value);
-    const text = pauseLine(mention, agent.value.model, LIMIT_WORDS[turn.reason], resumesAt);
+    const limit = LIMIT_WORDS[turn.reason];
 
-    yield* toldStarter(sessionsFor, starter.value, agent.value, {
-      text,
-      mentionWords: withoutMemberLinks(text),
-      clientKey: `${turn.turnId}:paused:${resumesAt}`,
-    });
+    for (const hearer of hearers) {
+      const text = pauseLine(mention, hearer.place, agent.value.model, limit, resumesAt);
+
+      yield* reported(sessionsFor, hearer.agent, agent.value, {
+        text,
+        mentionWords: withoutMemberLinks(text),
+        clientKey: `${turn.turnId}:paused:${resumesAt}`,
+      });
+    }
   }).pipe(
     Effect.catchCause((cause) =>
-      Effect.logWarning("a started agent's pause was not handed to its starter", {
+      Effect.logWarning("an agent's pause was not handed to those it answers to", {
         failure: causeKind(cause),
       }),
     ),

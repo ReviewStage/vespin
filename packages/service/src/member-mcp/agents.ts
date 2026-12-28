@@ -6,8 +6,8 @@ import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-w
 import {
   AGENT_BOUNDS,
   AGENT_KIND,
-  AGENT_STATUS,
   agentRewindRequestSchema,
+  LISTED_AGENT_STATUS,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import {
@@ -83,7 +83,11 @@ import { changedAgentQueue } from "../agents/coder-host/queue-change.js";
 import { STEER_OUTCOME, steerMemberWords } from "../agents/coder-host/steer.js";
 import { runListPortsShared, runMemberSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
 import { TASK_REF_INPUT } from "../agents/task-ref.js";
-import { COMPLETED_STATUS_WORDS, WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
+import {
+  COMPLETED_STATUS_WORDS,
+  PAUSED_STATUS_WORDS,
+  WORKSPACE_AGENTS_LIST_LIMIT,
+} from "../agents/workspace-agents.js";
 import {
   ACTION_RESULT_STATUS,
   HOSTED_API_ERROR,
@@ -168,7 +172,7 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     `List the ${PRODUCT_NAME} agents (coding agents and Managers) of a workspace the member belongs to, on any task and ` +
     "started by any member: each with its id, its title (how the member sees it named), the " +
     "model and effort it runs on with the model's name to say it by, its status " +
-    `(${Object.values(AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}) and why where it ` +
+    `(${Object.values(LISTED_AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}, and ${PAUSED_STATUS_WORDS}) and why where it ` +
     "failed, its repository and the " +
     "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
     "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
@@ -177,7 +181,7 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
-    "Managers alone, status for the agents at work now or idle, archived, startedBy, taskStatus, " +
+    "Managers alone, status for the agents at work now, paused, or idle, archived, startedBy, taskStatus, " +
     "or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ` +
     `${acrossWorkspacesWords("agents")} A taskId alone names its workspace. Failed covers a session that ` +
@@ -238,7 +242,7 @@ export const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
     `did, ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat as the member sees it, and ` +
     `${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} a coding agent's branch and pull request. ` +
-    `A status of ${COMPLETED_STATUS_WORDS}. ` +
+    `A status of ${COMPLETED_STATUS_WORDS}, and ${PAUSED_STATUS_WORDS}. ` +
     shownPicturesWords("in its whole transcript") +
     "Pass includePictures: false to leave them out when you only need where it stands. " +
     "It only reads: the agent is not told.",

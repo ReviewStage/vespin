@@ -37,6 +37,8 @@ import {
   type AgentTurn,
   agentOwnerOf,
   CONTEXT_WINDOW,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
   type NativeAgentRuntime,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
@@ -115,6 +117,15 @@ export function statusOfStanding(
     blank: "blank" in agent ? agent.blank : startedBlank(agent),
     boot: standing.boot,
   });
+}
+
+export function listedStatusOf(
+  status: AgentStatus,
+  turn: AgentLatestTurn | undefined,
+): ListedAgentStatus {
+  const held = turn !== undefined && (turn.waitsOnDevice === true || turn.waitsUntil != null);
+
+  return status === AGENT_STATUS.RUNNING && held ? LISTED_AGENT_STATUS.PAUSED : status;
 }
 
 export function statusClockEdge(

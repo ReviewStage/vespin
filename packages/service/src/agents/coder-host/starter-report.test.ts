@@ -29,7 +29,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { BOOT_FAILURE, BOOT_PHASE, BOOT_STEP } from "@repo/features/agent-boot";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
@@ -435,6 +435,78 @@ it.layer(SUITE)("a started agent's pause at its usage limit handed to its starte
       expect(said(agentSessions)).toContain(second.id);
       expect(woken).toHaveLength(1);
     }),
+  );
+
+  it.effect(
+    "a Manager's pause reaches its owner's Chief of Staff once, whoever started it, and no teammate's",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(T0);
+        const agentSessions = recordingSessions();
+        const hearing = Effect.provide(pauseReporting(agentSessions));
+        const { member, agent, sessionId } = yield* openStarted();
+        const workspaceId = agent.organizationId ?? "";
+        const teammate = `user-${randomUUID()}`;
+        yield* (yield* Database)
+          .insert(user)
+          .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` });
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* connectAgentApiKeys(teammate);
+        const chief = yield* openChiefOfStaff(member, workspaceId);
+        const teammatesChief = yield* openChiefOfStaff(teammate, workspaceId);
+        const chiefSession = `wrun_${randomUUID()}`;
+        const before = new Date(T0 - 60_000);
+        yield* claimRuntimeSession(targetOf(chief), chiefSession, before);
+        yield* claimRuntimeSession(targetOf(teammatesChief), `wrun_${randomUUID()}`, before);
+
+        const managerStartedBy = (startedByAgentId: string | undefined) =>
+          Effect.map(
+            createAgent(member, {
+              taskId: null,
+              workspaceId,
+              descriptionSnapshot: null,
+              repository: null,
+              prompt: null,
+              title: "Growth",
+              kind: AGENT_KIND.MANAGER,
+              idempotencyKey: randomUUID(),
+              ...(startedByAgentId === undefined ? undefined : { startedByAgentId }),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.API_KEY,
+            }),
+            (made) => Option.getOrThrow(made).agent,
+          );
+
+        const linesSent = () =>
+          new Map(agentSessions.sent.map((sent) => [sent.message.lineId, sent.sessionId]));
+
+        const toldOfPause = (paused: Agent) =>
+          Effect.gen(function* () {
+            const sentBefore = linesSent();
+            const turnId = yield* turnRunningOn(paused);
+            yield* heldUntil(paused, turnId, RESETS_AT).pipe(hearing);
+            yield* releaseWaitedTurn(turnId, RESETS_AT, true);
+            yield* heldUntil(paused, turnId, RESETS_AT).pipe(hearing);
+
+            return [...linesSent()].flatMap(([line, session]) =>
+              sentBefore.has(line) ? [] : [session],
+            );
+          });
+
+        const manager = yield* managerStartedBy(undefined);
+        expect(yield* toldOfPause(manager)).toEqual([chiefSession]);
+        const notice = said(agentSessions);
+        expect(notice).toContain(manager.id);
+        expect(notice).toContain("a Manager of the member you serve");
+        expect(notice).toContain("anthropic/claude-opus-5.5");
+        expect(notice).toContain(RESETS_AT.toISOString());
+
+        expect(yield* toldOfPause(yield* managerStartedBy(chief.id))).toEqual([chiefSession]);
+        expect(yield* toldOfPause(agent)).toEqual([sessionId]);
+        expect(yield* toldOfPause(chief)).toEqual([]);
+      }),
   );
 
   it.effect("says nothing for a device that is offline, or to a starter whose task is done", () =>
