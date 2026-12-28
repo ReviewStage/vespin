@@ -49,6 +49,7 @@ export function ThreadPane({
   findable,
   doneKey,
   detail,
+  resolve,
   back,
   expand,
   onClose,
@@ -60,6 +61,7 @@ export function ThreadPane({
   findable: boolean;
   doneKey: ReactNode;
   detail?: ReactNode;
+  resolve?: ReactNode;
   back: { readonly label: string; readonly place: string };
   expand: ThreadPaneExpand | undefined;
   onClose: () => void;
@@ -90,6 +92,7 @@ export function ThreadPane({
           detail={detail}
           end={
             <>
+              {resolve}
               {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
               <Tooltip
                 label={THREAD_PANE_WORDS.CLOSE}

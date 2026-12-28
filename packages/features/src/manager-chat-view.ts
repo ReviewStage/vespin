@@ -262,6 +262,17 @@ export const CHAT_PIN_WORDS = {
   UNPIN_REFUSED: "Couldn't unpin the message.",
 } as const;
 
+export const CHAT_THREAD_RESOLVE_WORDS = {
+  RESOLVE: "Resolve thread",
+  REOPEN: "Reopen thread",
+  REOPEN_SHORT: "Reopen",
+  RESOLVED: "Resolved",
+} as const;
+
+export function resolvedThreadsWords(count: number): string {
+  return countWords(count, { one: "resolved thread", many: "resolved threads" });
+}
+
 export const CHAT_THREAD_DELETE_WORDS = {
   THREAD: "Delete thread",
   MESSAGE: "Delete message",

@@ -45,9 +45,12 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import {
   CHAT_EDIT_WORDS,
   CHAT_RUN_ALONE,
+  CHAT_THREAD_RESOLVE_WORDS,
   CHAT_THREAD_WORDS,
+  resolvedThreadsWords,
 } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE, sendShownFailure } from "@repo/features/shown-failure";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
@@ -3167,4 +3170,93 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
   const text = container.textContent ?? "";
   assert.ok(text.includes("Reading the merged pull requests."), text);
   assert.ok(!text.includes("hit its limit"), text);
+});
+
+test("resolving a thread folds it to one line, neighbours fold together, and a newer reply reopens it", async () => {
+  installScrollIntoView();
+  window.localStorage.clear();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager] });
+  const doors = { open: undefined, onOpen: vi.fn() };
+  const marked = vi.fn(() => Promise.resolve({}));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const asked = (id: string, seq: number, text: string, lastAt: number) => ({
+    ...SAID,
+    id,
+    seq,
+    clientKey: `key-${id}`,
+    text,
+    createdAt: seq * 1_000,
+    thread: { count: 2, lastAt, repliers: [], asked: [] },
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  const renderWith = async (messages: readonly ManagerChatLiveMessage[]) => {
+    const patch = stagedChatReads({ chats: { [MANAGER]: { rows: { messages } } } });
+    handState({}, patch);
+    writeExperiments({}, patch);
+    await act(async () =>
+      rendered.render(
+        withQueryClient(
+          createElement(
+            ThreadDoorsProvider,
+            { value: doors },
+            createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+          ),
+        ),
+      ),
+    );
+    await settle();
+  };
+
+  const buttons = (name: string) =>
+    [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === name || button.getAttribute("aria-label") === name,
+    );
+
+  const press = async (button: HTMLButtonElement | undefined) => {
+    assert.ok(button !== undefined, container.innerHTML);
+    await act(async () => button.click());
+    await settle();
+  };
+
+  const later = asked("00000004", 4, "Second thread.", 40_000);
+  const plain = { ...SAID, id: "00000005", seq: 5, clientKey: "key-5", text: "No replies." };
+  await renderWith([plain, later, asked("00000003", 3, "First thread.", 30_000)]);
+
+  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2);
+  await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
+
+  expect(marked).toHaveBeenLastCalledWith(
+    { agentId: MANAGER, thread: "00000003", readMark: READ_MARK.READ },
+    undefined,
+  );
+  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
+  assert.ok(container.textContent?.includes("First thread."));
+
+  await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
+  const fold = buttons(resolvedThreadsWords(2))[0];
+  assert.ok(!container.textContent?.includes("First thread."), container.textContent ?? "");
+
+  await press(fold);
+  assert.ok(container.textContent?.includes("First thread."));
+  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2);
+
+  await renderWith([
+    plain,
+    { ...later, thread: { ...later.thread, count: 3, lastAt: 50_000 } },
+    asked("00000003", 3, "First thread.", 30_000),
+  ]);
+  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
+  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1);
+
+  await press(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT)[0]);
+  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0);
 });

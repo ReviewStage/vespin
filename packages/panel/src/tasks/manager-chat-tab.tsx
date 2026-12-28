@@ -50,6 +50,7 @@ import {
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
+  CHAT_THREAD_RESOLVE_WORDS,
   type ChatRunMark,
   type ChatRunPlace,
   chatMessageLanding,
@@ -89,6 +90,7 @@ import {
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
+import { GLYPH } from "@repo/ui/icons";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -109,6 +111,7 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
+import type { MenuAction } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
@@ -195,6 +198,7 @@ import {
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
+  useThreadMark,
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
@@ -228,6 +232,8 @@ import { MessageMadeChips } from "./message-made-chips.js";
 import { PhoneDock } from "./phone-dock.js";
 import { threadIn, useReaderThreads } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
+import { ResolvedThreadRow, ResolvedThreadsFold } from "./resolved-thread-row.js";
+import { type ResolvedThreads, threadStandingOf, useResolvedThreads } from "./resolved-threads.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
@@ -280,6 +286,7 @@ interface ChatDoors {
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
   readonly deleteThread: ChatThreadDelete;
+  readonly resolved: ResolvedThreads;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
   readonly made: ChatMade;
@@ -333,6 +340,31 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
+}
+
+function useThreadResolveItem(
+  message: ManagerChatLiveMessage,
+  doors: ChatDoors,
+): MenuAction | undefined {
+  const replies = doors.thread?.replies.get(message.id);
+
+  const waiting =
+    useThreadMark(doors.agentId, [
+      message.id,
+      ...(message.thread?.asked ?? []),
+      ...(replies ?? []).map((reply) => reply.message.id),
+    ])?.tone === STATUS_TONE.ATTENTION;
+
+  if (doors.thread === undefined || message.threadRoot !== null || waiting) return undefined;
+  const standing = threadStandingOf(message, replies);
+
+  return standing.count === 0
+    ? undefined
+    : {
+        label: CHAT_THREAD_RESOLVE_WORDS.RESOLVE,
+        icon: <GLYPH.RESOLVED aria-hidden="true" />,
+        onSelect: () => doors.resolved.resolve(message.id, standing),
+      };
 }
 
 function madeUnder(
@@ -417,6 +449,7 @@ function ManagerMessage({
     onMarkUnread,
     work: workToggle,
     resolve,
+    resolveThread: useThreadResolveItem(message, doors),
     later,
   });
 
@@ -559,6 +592,7 @@ function PersonMessageRow({
     onThread: thread.onOpen,
     link: chatMessagePlace(doors, message.id),
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
+    resolveThread: useThreadResolveItem(message, doors),
     later,
     deleteThread: own
       ? threadDeleteOffer(
@@ -718,9 +752,15 @@ const CHAT_ROW = {
   SENDING: "sending",
   HELD: "held",
   GAP: "gap",
+  FOLD: "fold",
 } as const;
 
 type ChatRow =
+  | {
+      readonly kind: typeof CHAT_ROW.FOLD;
+      readonly key: string;
+      readonly lines: readonly ManagerChatLine[];
+    }
   | { readonly kind: typeof CHAT_ROW.INTRO; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.DAY; readonly key: string; readonly at: number }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
@@ -849,6 +889,31 @@ function chatRowsOf(
   return [...intro, ...withDayRows([...laid, ...sent])];
 }
 
+function withResolvedFolds(
+  rows: readonly ChatRow[],
+  resolved: (line: ManagerChatLine) => boolean,
+): readonly ChatRow[] {
+  const laid: ChatRow[] = [];
+
+  for (const row of rows) {
+    const last = laid.at(-1);
+
+    if (row.kind === CHAT_ROW.MESSAGE && resolved(row.line)) {
+      if (last?.kind === CHAT_ROW.FOLD) {
+        laid[laid.length - 1] = { ...last, lines: [...last.lines, row.line] };
+      } else {
+        laid.push({ kind: CHAT_ROW.FOLD, key: row.key, lines: [row.line] });
+      }
+
+      continue;
+    }
+
+    laid.push(last?.kind === CHAT_ROW.FOLD ? opened(row) : row);
+  }
+
+  return laid;
+}
+
 function ThreadGap({
   older,
   ask,
@@ -873,9 +938,11 @@ function ThreadGap({
 function rowKeysById(rows: readonly ChatRow[], but?: string): ReadonlyMap<string, string> {
   return new Map(
     rows.flatMap((row) =>
-      row.kind === CHAT_ROW.MESSAGE && row.line.message.id !== but
-        ? [[row.line.message.id, row.key] as const]
-        : [],
+      row.kind === CHAT_ROW.FOLD
+        ? row.lines.map((line) => [line.message.id, row.key] as const)
+        : row.kind === CHAT_ROW.MESSAGE && row.line.message.id !== but
+          ? [[row.line.message.id, row.key] as const]
+          : [],
     ),
   );
 }
@@ -1034,6 +1101,7 @@ function findRowOf(row: ChatRow): FindRow {
     row.kind === CHAT_ROW.INTRO ||
     row.kind === CHAT_ROW.DAY ||
     row.kind === CHAT_ROW.GAP ||
+    row.kind === CHAT_ROW.FOLD ||
     row.kind === CHAT_ROW.QUIET
   )
     return { key: row.key, words: "" };
@@ -1098,6 +1166,8 @@ const NO_FIND_ROWS: readonly FindRow[] = [];
 const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
+
+const NONE_UNFOLDED: ReadonlySet<string> = new Set();
 
 const NO_LINES: readonly ManagerChatLine[] = [];
 
@@ -1329,6 +1399,7 @@ function useManagerChatBox({
 
   const edit = useChatEdit(editBox);
   const deleteThread = useChatThreadDelete(agent.id);
+  const resolved = useResolvedThreads(agent.id);
   const later = useMessageLaters();
   const made = useMessagesMade(agent.id);
 
@@ -1342,6 +1413,7 @@ function useManagerChatBox({
       pin,
       edit,
       deleteThread,
+      resolved,
       later,
       made,
       rollsUp: thread === undefined,
@@ -1355,6 +1427,7 @@ function useManagerChatBox({
       pin,
       edit,
       deleteThread,
+      resolved,
       later,
       made,
       thread,
@@ -1734,7 +1807,7 @@ function ManagerChatTabBody({
     if (seeksStart) onNearTop?.();
   }, [seeksStart, onNearTop]);
 
-  const rows = useMemo(
+  const laidRows = useMemo(
     () =>
       chatRowsOf(
         before === undefined,
@@ -1745,10 +1818,25 @@ function ManagerChatTabBody({
     [before, view.top, composer.sent, view.sending],
   );
 
-  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
-  const ownLast = ownLastOf(rows, control.me);
-  const newKey = newKeyOf(rows, newAfter, newOverOwn ? undefined : control.me);
   const finding = useFindOpen();
+  const { resolved } = chatBox.doors;
+
+  const standingOf = useCallback(
+    ({ message }: ManagerChatLine) => threadStandingOf(message, view.threads.get(message.id)),
+    [view.threads],
+  );
+
+  const rows = useMemo(
+    () =>
+      finding || opener === undefined
+        ? laidRows
+        : withResolvedFolds(laidRows, (line) => resolved.holds(line.message.id, standingOf(line))),
+    [laidRows, finding, opener, resolved, standingOf],
+  );
+
+  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const ownLast = ownLastOf(laidRows, control.me);
+  const newKey = newKeyOf(rows, newAfter, newOverOwn ? undefined : control.me);
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
@@ -1758,6 +1846,13 @@ function ManagerChatTabBody({
 
   const sought = asked?.messageId;
   useRevealedAskRead(sought, shown);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(NONE_UNFOLDED);
+  const [unfoldedFor, setUnfoldedFor] = useState<number | undefined>(undefined);
+
+  if (asked !== undefined && asked.ask !== unfoldedFor) {
+    setUnfoldedFor(asked.ask);
+    setUnfolded((was) => new Set([...was, asked.messageId]));
+  }
 
   const unplaced =
     sought !== undefined &&
@@ -1876,6 +1971,43 @@ function ManagerChatTabBody({
       </>
     );
 
+  const drawFold = (lines: readonly ManagerChatLine[]): ReactNode => {
+    const ids = lines.map((line) => line.message.id);
+    const unfoldedNow = ids.some((id) => unfolded.has(id));
+
+    return (
+      <>
+        {lines.length === 1 ? null : (
+          <ResolvedThreadsFold
+            count={lines.length}
+            open={unfoldedNow}
+            onToggle={() =>
+              setUnfolded((was) => {
+                const others = [...was].filter((id) => !ids.includes(id));
+
+                return new Set(unfoldedNow ? others : [...others, ...ids]);
+              })
+            }
+          />
+        )}
+        {lines.length > 1 && !unfoldedNow
+          ? null
+          : lines.map((line) => (
+              <ResolvedThreadRow
+                key={line.message.id}
+                line={line}
+                count={standingOf(line).count}
+                managerName={name}
+                asks={chat?.asks}
+                open={opener?.open === line.message.id}
+                onOpen={() => openRoot?.(line.message.id)}
+                onReopen={() => resolved.reopen(line.message.id)}
+              />
+            ))}
+      </>
+    );
+  };
+
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === CHAT_ROW.INTRO) {
       return (
@@ -1897,6 +2029,8 @@ function ManagerChatTabBody({
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
     }
+
+    if (row.kind === CHAT_ROW.FOLD) return drawFold(row.lines);
 
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
@@ -2322,7 +2456,8 @@ function ManagerThreadTabBody({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY) return null;
+    if (row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY || row.kind === CHAT_ROW.FOLD)
+      return null;
 
     if (row.kind === CHAT_ROW.GAP)
       return (

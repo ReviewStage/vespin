@@ -111,6 +111,7 @@ import {
   ChatPlaceProvider,
   type OpenedThread,
   ThreadDoorsProvider,
+  ThreadResolveButton,
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
 import { useManagerInboxStanding } from "../tasks/manager-inbox-count.js";
@@ -899,6 +900,9 @@ function OwnAgentPage({
           />
         }
         detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
+        resolve={
+          <ThreadResolveButton agentId={agent.id} root={besideThread} onResolved={closeThread} />
+        }
         back={THREAD_PANE_BACK}
         expand={
           split.crowded
