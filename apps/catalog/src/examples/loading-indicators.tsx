@@ -27,6 +27,11 @@ function LoadingIndicators(): React.JSX.Element {
           </Inline>
         </Stack>
       </CatalogSection>
+      <CatalogSection id="shimmer" title="Shimmer">
+        <Text tone={TEXT_TONE.MUTED}>
+          <span className="shimmer">Working…</span>
+        </Text>
+      </CatalogSection>
       <CatalogSection id="delayed-busy" title="A busy control that waits a moment to show its ring">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
           <Button variant={BUTTON_VARIANT.OUTLINE}>

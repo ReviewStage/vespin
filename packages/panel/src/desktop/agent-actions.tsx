@@ -118,9 +118,9 @@ export function copyTranscriptEntry(
 }
 
 export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
-  const { links, onCopy, onRename, changeFace, onSettings, onOpenTerminal, onOpenLocal } = doors;
+  const { links, onCopy, onRename, changeFace, onSettings } = doors;
   const { onOpenInTask } = doors;
-  const { onOpenBrowser, onOpenInSlack, run } = doors;
+  const { onOpenInSlack, run } = doors;
   const { archive, deletion, subject } = doors;
 
   const copies: MenuEntry[] = [
@@ -137,15 +137,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
   ];
 
   const opened: MenuEntry[] = [
-    ...(onOpenTerminal === undefined
-      ? []
-      : [commandAction(PANEL_COMMAND.SHOW_TERMINAL, onOpenTerminal, subject)]),
-    ...(onOpenLocal === undefined
-      ? []
-      : [commandAction(PANEL_COMMAND.SHOW_LOCAL, onOpenLocal, subject)]),
-    ...(onOpenBrowser === undefined
-      ? []
-      : [commandAction(PANEL_COMMAND.SHOW_BROWSER, onOpenBrowser, subject)]),
+    ...agentSurfaceEntries(doors, subject),
     ...(run === undefined ? [] : [run]),
     ...(onOpenInTask === undefined
       ? []
@@ -270,6 +262,60 @@ export function managerTitleMenuGroups(
     archive === undefined ? [] : [archive],
     deletion === undefined ? [] : [{ ...deletion, subject }],
   ].filter((group) => group.length > 0);
+}
+
+export function agentTitleMenuGroups(
+  doors: Pick<
+    AgentDoors,
+    "onRename" | "links" | "onCopy" | "run" | "onOpenInSlack" | "archive" | "deletion"
+  >,
+  title: {
+    readonly subject: ShortcutSubject;
+    readonly pin: readonly MenuEntry[];
+    readonly usage: MenuEntry | undefined;
+  },
+): MenuEntry[][] {
+  const { onRename, links, onCopy, run, onOpenInSlack, archive, deletion } = doors;
+  const { subject, pin, usage } = title;
+
+  return [
+    [
+      ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
+      ...pin,
+    ],
+    usage === undefined ? [] : [usage],
+    [
+      ...(links ?? []).filter((link) => link.command === APP_COMMAND.COPY_LINK),
+      ...(onCopy === undefined ? [] : [copyTranscriptEntry(onCopy, subject)]),
+    ],
+    [
+      ...(run === undefined ? [] : [run]),
+      ...(onOpenInSlack === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)]),
+    ],
+    archive === undefined ? [] : [archive],
+    deletion === undefined ? [] : [{ ...deletion, subject }],
+  ].filter((group) => group.length > 0);
+}
+
+export function agentSurfaceEntries(
+  doors: Pick<AgentDoors, "onOpenTerminal" | "onOpenLocal" | "onOpenBrowser">,
+  subject: ShortcutSubject | undefined,
+): MenuEntry[] {
+  const { onOpenTerminal, onOpenLocal, onOpenBrowser } = doors;
+
+  return [
+    ...(onOpenTerminal === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.SHOW_TERMINAL, onOpenTerminal, subject)]),
+    ...(onOpenLocal === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.SHOW_LOCAL, onOpenLocal, subject)]),
+    ...(onOpenBrowser === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.SHOW_BROWSER, onOpenBrowser, subject)]),
+  ];
 }
 
 export interface AgentTerminalDoors {

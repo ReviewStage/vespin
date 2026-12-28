@@ -58,7 +58,7 @@ export const SHARED_MANAGER = and(
 
 const PUBLIC_MANAGER = and(SHARED_MANAGER, everyoneOpens(agentTable.id));
 
-const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
+export const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
 
 const lockReachedManager = SqlSchema.findOneOption({
   Request: MemberKeySchema,

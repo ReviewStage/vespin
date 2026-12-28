@@ -9,6 +9,7 @@ import {
   chatAskPlaceOf,
   chatAskRoute,
   chatMessageThreadRoute,
+  heldCatchUpRoute,
   heldRouteOnTab,
   inboxItemOfRoute,
   listedChatRoot,
@@ -20,8 +21,9 @@ import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
+  heldChatThreads,
   selectAccountId,
-  selectManagerChat,
+  selectHeldChat,
   selectManagerChatThread,
   selectManagerThreads,
 } from "@repo/host/app-state-reads";
@@ -64,7 +66,7 @@ function heldChatAskPlace(state: AppStateSnapshot, agentId: string, message: str
       ? undefined
       : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
 
-  const chat = selectManagerChat(agentId)(state)?.rows?.messages;
+  const chat = selectHeldChat(agentId)(state)?.rows?.messages;
   const listed = listedChatRoot(threads, chat, agentId, message);
   const sought = heldRead(selectManagerChatThread(agentId, message)(state));
 
@@ -116,13 +118,8 @@ function heldMessageThreadRoute(
       ? undefined
       : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
 
-  const chat = selectManagerChat(agentId)(state)?.rows?.messages;
-  const heldThreads = state[LIVE_READ.MANAGER_CHAT_THREAD][agentId];
-
-  const threadReads =
-    heldThreads === undefined
-      ? undefined
-      : Object.values(heldThreads).map((each) => heldValue(heldRead(each)));
+  const chat = selectHeldChat(agentId)(state)?.rows?.messages;
+  const threadReads = heldChatThreads(state, agentId).map((each) => heldValue(heldRead(each)));
 
   const soughtRoot = rootOfThreadRead(
     heldValue(heldRead(selectManagerChatThread(agentId, messageId)(state))),
@@ -152,16 +149,27 @@ export function heldMessageRoute(route: string, state: AppStateSnapshot | undefi
 export function useHeldRoute(): (route: string) => string {
   const client = useQueryClient();
   const routeOf = useChatAskRoute();
+  const stored = useInboxRowsSource();
 
   return useCallback(
     (route) => {
+      const state = client.getQueryData(appStateQuery.queryKey);
+
+      const catchUp = heldCatchUpRoute(
+        route,
+        (askId) =>
+          stored.row(askId) !== undefined ||
+          (state !== undefined && heldItem(state, askId) !== undefined),
+      );
+
+      if (catchUp !== undefined) return catchUp;
       const itemId = inboxItemOfRoute(route);
 
       if (itemId !== undefined) return routeOf(itemId, CHAT_ASK_FOCUS.MESSAGE) ?? route;
 
-      return heldMessageRoute(route, client.getQueryData(appStateQuery.queryKey));
+      return heldMessageRoute(route, state);
     },
-    [client, routeOf],
+    [client, routeOf, stored],
   );
 }
 
