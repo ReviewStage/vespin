@@ -19,6 +19,7 @@ export function AgentInboxFeed({
   chosen,
   shown,
   active,
+  phone,
   onFeedKeys,
   onBack,
 }: {
@@ -30,13 +31,14 @@ export function AgentInboxFeed({
   chosen: string | undefined;
   shown: boolean;
   active: boolean;
+  phone: boolean;
   onFeedKeys: () => void;
   onBack: () => void;
 }): React.JSX.Element {
   const agents = useTaskAgents(tasks.agents);
   useAppCommand(APP_COMMAND.EXIT_AGENT_THREADS, active ? onBack : undefined);
 
-  const head = (
+  const head = phone ? undefined : (
     <Toolbar
       title={TAB_WORDS.INBOX}
       end={TOOLBAR_INSET.COLUMN}

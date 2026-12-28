@@ -384,7 +384,7 @@ test("the open task's menu offers every member of its workspace as assignee", as
   expect(item(GRACE.name)).toBeDefined();
 });
 
-test("on a phone, an agent's title opens its menu, and Details lists its task, pull requests and sub-agents", async () => {
+test("on a phone, an agent's title opens its menu, and Details lists its Inbox, task, pull requests and sub-agents", async () => {
   const pullRequest = {
     url: "https://github.com/acme/app/pull/42",
     number: 42,
@@ -404,7 +404,26 @@ test("on a phone, an agent's title opens its menu, and Details lists its task, p
     output: "Done.",
   });
 
-  handState({}, { tasks: { ...IDLE_TASKS_VIEW, workspaces: [PERSONAL], tasks: [ROW] } });
+  const waiting = {
+    id: "1f2e3d4c-5b6a-4978-8675-6a5b4c3d2e1f",
+    agentId: AGENT.id,
+    key: "a1b2",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Expire after 7 days?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, workspaces: [PERSONAL], tasks: [ROW] },
+      [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK.id]: [waiting] } } },
+    },
+  );
 
   tellingTranscripts().tell(
     { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT.id },
@@ -430,23 +449,25 @@ test("on a phone, an agent's title opens its menu, and Details lists its task, p
   const read = opened({ read: true, listed: true });
   const onChoose = vi.fn();
   const onOpen = vi.fn();
+  const onOpenThreads = vi.fn();
+  const onCloseThreads = vi.fn();
 
-  const { container } = mount(
-    {
-      ...read,
-      workspaces: [PERSONAL],
-      mainTabs: { ...read.mainTabs, onChoose },
-      sidePanel: { ...read.sidePanel, onOpen },
-      agents: taskAgentsOf(
-        agentsControl({
-          agents: [AGENT],
-          agentIds: [AGENT.id],
-          pullRequests: new Map([[AGENT.id, pullRequest]]),
-        }),
-      ),
-    },
-    SHELL_ROOM.NARROW,
-  );
+  const drawn = (threads: { itemId: string } | undefined): TasksControl => ({
+    ...read,
+    agentThreads: { shown: () => threads, onOpen: onOpenThreads, onClose: onCloseThreads },
+    workspaces: [PERSONAL],
+    mainTabs: { ...read.mainTabs, onChoose },
+    sidePanel: { ...read.sidePanel, onOpen },
+    agents: taskAgentsOf(
+      agentsControl({
+        agents: [AGENT],
+        agentIds: [AGENT.id],
+        pullRequests: new Map([[AGENT.id, pullRequest]]),
+      }),
+    ),
+  });
+
+  const { container, draw } = mount(drawn(undefined), SHELL_ROOM.NARROW);
 
   await settle();
 
@@ -479,6 +500,27 @@ test("on a phone, an agent's title opens its menu, and Details lists its task, p
   await press(item("Task"));
 
   expect(onChoose).toHaveBeenCalledWith(MAIN_TAB.OVERVIEW);
+
+  await press(details());
+
+  expect(items()[0]?.textContent).toBe("Inbox1 thread");
+
+  await press(items()[0]);
+
+  expect(onOpenThreads).toHaveBeenCalledWith(TASK.id, AGENT.id, waiting.id);
+
+  draw(drawn({ itemId: waiting.id }));
+  await settle();
+
+  expect(container.querySelector("h1")?.textContent).toBe("Inbox");
+  expect(details()).toBeNull();
+
+  await press(container.querySelector<HTMLElement>(`[aria-label="Back to ${AGENT.title}"]`));
+
+  expect(onCloseThreads).toHaveBeenCalledWith(TASK.id, AGENT.id);
+
+  draw(drawn(undefined));
+  await settle();
 
   const title = () => container.querySelector<HTMLElement>("h1 button");
   await press(title());
