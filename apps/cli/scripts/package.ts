@@ -24,7 +24,7 @@ const RELEASE = join(DIST, "release");
 
 const NPM_NAME = "vespin";
 
-const NODE_ENGINE = ">=20";
+const NODE_ENGINE = ">=24.5.0";
 
 const ROOT_FOLDER = "vespin";
 

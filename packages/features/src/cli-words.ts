@@ -4,7 +4,7 @@ import { PRODUCT_NAME } from "./product-name.js";
 export const CLI_WORDS = {
   TITLE: "CLI",
   INSTALL_LABEL: `Install the ${PRODUCT_NAME.toLowerCase()} command`,
-  INSTALL_NPM: "With npm, on Node 20 or later.",
+  INSTALL_NPM: "With npm, on Node 24.5 or later.",
   SIGN_IN_LABEL: "Sign in from your terminal",
   SIGN_IN_WORDS: "It opens your browser to sign in.",
   SIGN_OUT: "Sign out everywhere",

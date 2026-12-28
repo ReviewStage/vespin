@@ -398,7 +398,7 @@ require_cli_target() {
       cli_target_url="$CLI_URL_ARM64"
       cli_target_sha256="$CLI_SHA256_ARM64"
       ;;
-    *) fail "Vespin CLI has no release for $1 on $2. Install it with npm instead, on Node 20 or later: npm i -g vespin" ;;
+    *) fail "Vespin CLI has no release for $1 on $2. Install it with npm instead, on Node 24.5 or later: npm i -g vespin" ;;
   esac
 }
 
@@ -426,7 +426,7 @@ install_cli_release() {
 main_cli() {
   [ "$#" -eq 0 ] || fail "Unknown option: $1"
   PRODUCT="Vespin CLI"
-  [ -n "$CLI_VERSION" ] || fail "Vespin CLI has no release yet. Install it with npm instead, on Node 20 or later: npm i -g vespin"
+  [ -n "$CLI_VERSION" ] || fail "Vespin CLI has no release yet. Install it with npm instead, on Node 24.5 or later: npm i -g vespin"
   kernel="$(uname -s)"
   require_cli_target "$kernel" "$(hardware_machine)"
   if [ "$kernel" = "Darwin" ]; then

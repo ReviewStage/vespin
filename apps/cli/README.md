@@ -5,7 +5,7 @@ and coding agents from a shell, as a person or as a coding agent calling it.
 
 ## Install
 
-Run it once with npx, on Node 20 or later:
+Run it once with npx, on Node 24.5 or later:
 
 ```sh
 npx vespin --help
