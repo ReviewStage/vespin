@@ -15,7 +15,7 @@ import type {
   ManagerChatReactParams,
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { HostedRefused, hostedFailureFacts } from "@repo/features/hosted-link";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -42,6 +42,7 @@ import { expect } from "vitest";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import { INBOX_ITEM, INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
 import { inboxStarts } from "./inbox-starts.js";
+import type { LiveFailure } from "./live-follow.js";
 import type { ThreadKey } from "./message-marks.js";
 import { messageWrites } from "./message-writes.js";
 import {
@@ -112,6 +113,8 @@ function answerOf(said: Said): MessagesAnswer {
   };
 }
 
+const OFFLINE: FailureFacts = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: "network" };
+
 function scripted(file: string, key?: ThreadKey, stepMs?: number) {
   return Effect.gen(function* () {
     const opened = yield* poolOn(file, undefined, stepMs);
@@ -122,7 +125,7 @@ function scripted(file: string, key?: ThreadKey, stepMs?: number) {
     >();
 
     const pageAsked = yield* Queue.unbounded<MessagesSeal>();
-    const pages = yield* Queue.unbounded<MessagesAnswer | { readonly failure: string }>();
+    const pages = yield* Queue.unbounded<MessagesAnswer | LiveFailure>();
     const scope = yield* Scope.make();
 
     const messages = yield* Scope.provide(scope)(
@@ -161,7 +164,7 @@ function scripted(file: string, key?: ThreadKey, stepMs?: number) {
     const pageFailedAfter = <A>(between: Effect.Effect<A>) =>
       Effect.andThen(
         Queue.take(pageAsked),
-        Effect.andThen(between, Queue.offer(pages, { failure: "unavailable" })),
+        Effect.andThen(between, Queue.offer(pages, { failure: "unavailable", cause: OFFLINE })),
       );
 
     const pageFailed = pageFailedAfter(Effect.void);
@@ -841,7 +844,7 @@ it.effect("an earlier page never lays an older copy of an ask over a newer one",
 );
 
 it.effect(
-  "an earlier page the server fails to answer reads as failed rather than the chat's start, and asking again reads it",
+  "an earlier page the server fails to answer says why rather than reading as the chat's start, and asking again reads it",
   () =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
@@ -852,7 +855,7 @@ it.effect(
 
       const failing = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
       yield* follow.pageFailed;
-      assert.equal(yield* Fiber.join(failing), OLDER_PAGE.FAILED);
+      assert.deepEqual(yield* Fiber.join(failing), { unread: OFFLINE });
 
       const retried = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
       const asked = yield* follow.paged({ rows: [messageRow("m-19", 19)], next: "21" });

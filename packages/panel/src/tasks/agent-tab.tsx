@@ -235,6 +235,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { readFailedWith } from "../act.js";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
@@ -2516,23 +2517,29 @@ function gapsOverOf(
 
 function TranscriptGapOver({
   gap,
+  agentId,
   onGap,
 }: {
   gap: AppTranscriptGap | undefined;
+  agentId: string | undefined;
   onGap: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
 }): ReactNode {
-  const { mutate, isPending, isError } = useMutation({
-    mutationFn: (read: AppTranscriptGap) =>
-      (onGap?.(read) ?? Promise.resolve({})).then((answer) => {
-        if ("failure" in answer) throw new Error(String(answer.failure));
-
-        return answer;
-      }),
+  const read = useMutation({
+    mutationFn: (gap: AppTranscriptGap) => onGap?.(gap) ?? Promise.resolve({}),
   });
 
   if (gap === undefined || onGap === undefined) return null;
 
-  return <LogGap at={gap.before} onRead={() => mutate(gap)} reading={isPending} failed={isError} />;
+  return (
+    <LogGap
+      at={gap.before}
+      onRead={() => read.mutate(gap)}
+      reading={read.isPending}
+      failed={read.isError || (read.data !== undefined && "failure" in read.data)}
+      failedWith={readFailedWith(read)}
+      agentId={agentId}
+    />
+  );
 }
 
 function AgentTranscriptView({
@@ -2559,6 +2566,7 @@ function AgentTranscriptView({
   onOlder,
   loadingOlder = false,
   olderFailed = false,
+  olderFailedWith,
   gaps,
   onGap,
   fromStart,
@@ -2607,6 +2615,7 @@ function AgentTranscriptView({
   onOlder?: (() => void) | undefined;
   loadingOlder?: boolean;
   olderFailed?: boolean;
+  olderFailedWith?: unknown;
   gaps?: readonly AppTranscriptGap[] | undefined;
   onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
@@ -2884,7 +2893,9 @@ function AgentTranscriptView({
               older={onOlder !== undefined}
               overEnd={overEnd}
             >
-              {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
+              {olderFailed && onOlder !== undefined ? (
+                <OlderReadFailed failedWith={olderFailedWith} agentId={agentId} onRetry={onOlder} />
+              ) : null}
               <ConversationContent streams>
                 <ConversationRows
                   keys={rowKeys}
@@ -2915,7 +2926,11 @@ function AgentTranscriptView({
                     return (
                       <>
                         {heads ? (
-                          <TranscriptGapOver gap={gapsOver.get(message.id)} onGap={onGap} />
+                          <TranscriptGapOver
+                            gap={gapsOver.get(message.id)}
+                            agentId={agentId}
+                            onGap={onGap}
+                          />
                         ) : null}
                         {heads ? (
                           <CallStarts spans={calls.opens.get(message.id)} callerOf={callerOf} />
@@ -3518,6 +3533,7 @@ function AgentTabView({
                                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
                                 loadingOlder={transcript.loadingOlder}
                                 olderFailed={transcript.olderFailed}
+                                olderFailedWith={transcript.olderFailedWith}
                                 gaps={transcript.gaps}
                                 onGap={transcript.readGap}
                                 fromStart={transcript.pages > 0 && !transcript.hasOlder}
@@ -3966,6 +3982,7 @@ export function AgentSubagentTab({
                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
                 loadingOlder={transcript.loadingOlder}
                 olderFailed={transcript.olderFailed}
+                olderFailedWith={transcript.olderFailedWith}
                 gaps={transcript.gaps}
                 onGap={transcript.readGap}
                 fromStart

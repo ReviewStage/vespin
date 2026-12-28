@@ -1,5 +1,6 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
 import type { UploadedAttachment } from "@repo/features/agent-wire";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
@@ -39,11 +40,14 @@ import {
   Semaphore,
 } from "effect";
 import {
+  brokenBy,
   type FirstRead,
   firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveFailure,
+  liveFailureFacts,
+  ROW_UNDECODED,
   restarting,
   type SealedRead,
   type SyncStanding,
@@ -1479,7 +1483,7 @@ function pageBefore(stood: Stood, key: ThreadKey): Effect.Effect<number | undefi
 
 const PAGE = { ...OLDER_PAGE, STALE: "stale" } as const;
 
-type Page = (typeof PAGE)[keyof typeof PAGE];
+type Page = OlderPage | typeof PAGE.STALE;
 
 function pageLanded(
   stood: Stood,
@@ -1488,21 +1492,26 @@ function pageLanded(
   before: number,
   generation: number,
 ): Effect.Effect<Page> {
-  const failed = committed(
-    stood,
-    Effect.sync(() => (countOf(stood.generations, key) === generation ? PAGE.FAILED : PAGE.STALE)),
-  );
+  const failed = (unread: FailureFacts) =>
+    committed(
+      stood,
+      Effect.sync(
+        (): Page => (countOf(stood.generations, key) === generation ? { unread } : PAGE.STALE),
+      ),
+    );
 
   if ("failure" in answer)
-    return answer.gone === true ? Effect.as(refused(stood, key), PAGE.DONE) : failed;
+    return answer.gone === true
+      ? Effect.as(refused(stood, key), PAGE.DONE)
+      : failed(liveFailureFacts(answer));
   const rows = decodePage(answer);
 
-  if (Option.isNone(rows)) return failed;
+  if (Option.isNone(rows)) return failed(brokenBy(ROW_UNDECODED));
   const answered = pooledOf(rows.value);
 
   return committed(
     stood,
-    Effect.suspend(() => {
+    Effect.suspend((): Effect.Effect<Page> => {
       if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
       owe(stood, key);
 

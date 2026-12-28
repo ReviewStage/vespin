@@ -1,3 +1,4 @@
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { Task } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
@@ -60,9 +61,17 @@ export const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
 
 export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
 
-export const OLDER_PAGE = { DONE: "done", MORE: "more", FAILED: "failed" } as const;
+export const OLDER_PAGE = { DONE: "done", MORE: "more" } as const;
 
-export type OlderPage = (typeof OLDER_PAGE)[keyof typeof OLDER_PAGE];
+export interface OlderUnread {
+  readonly unread: FailureFacts;
+}
+
+export const PAGE_UNKEPT: OlderUnread = {
+  unread: { _tag: FAILURE_FACT.LIVE_BROKEN, reason: "a page could not be kept" },
+};
+
+export type OlderPage = (typeof OLDER_PAGE)[keyof typeof OLDER_PAGE] | OlderUnread;
 
 const inboxThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
