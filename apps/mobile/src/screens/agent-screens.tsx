@@ -1607,16 +1607,7 @@ const AgentConversation = memo(function AgentConversation({
     }
 
     if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [
-    message,
-    shown,
-    chat,
-    landingKind,
-    items,
-    older,
-    soughtGone,
-    seeksInChat,
-  ]);
+  }, [message, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
     openPullRequestOf({ url, workspaceId, agentId: id, from });
