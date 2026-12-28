@@ -201,7 +201,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   const root = createRoot(host);
   roots.push(root);
 
-  const show = async (shown: boolean) => {
+  const show = async (shown: boolean, workspaceId = WORKSPACE_ID) => {
     act(() =>
       root.render(
         withQueryClient(
@@ -210,7 +210,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
             { value: room },
             createElement(PullRequestTab, {
               pullRequest: {
-                workspaceId: WORKSPACE_ID,
+                workspaceId,
                 repository: TASK_REPOSITORY,
                 number: PULL_REQUEST_NUMBER,
               },
@@ -290,6 +290,14 @@ test("a pull request out of view keeps what it last drew", async () => {
   await show(false);
   expect(host.querySelector(".merge-control")).toBe(drawn);
   expect(host.textContent).toBe(words);
+});
+
+test("a pull request of another workspace shows none of the one drawn before it", async () => {
+  const { host, show } = await drawnIn(SHELL_ROOM.WIDE);
+
+  expect(host.querySelector(".merge-control")).not.toBeNull();
+  await show(true, "workspace-other");
+  expect(host.querySelector(".merge-control")).toBeNull();
 });
 
 test("a phone's changed files are a searchable list that opens one file with its neighbors", async () => {

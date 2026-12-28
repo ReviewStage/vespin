@@ -2668,7 +2668,12 @@ export function PullRequestTab({
   return (
     <PullRequestSourceProvider value={source}>
       <WritePlaceProvider value={source.place}>
-        <PullRequestTabBody {...props} source={source} openerId={opened?.[0]} />
+        <PullRequestTabBody
+          key={`${pullRequest.workspaceId}/${pullRequest.repository.toLowerCase()}#${pullRequest.number}`}
+          {...props}
+          source={source}
+          openerId={opened?.[0]}
+        />
       </WritePlaceProvider>
     </PullRequestSourceProvider>
   );
