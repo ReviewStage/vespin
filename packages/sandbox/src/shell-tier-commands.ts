@@ -9,13 +9,7 @@ import {
   startShellProcess,
 } from "computesdk";
 import { Duration, Option } from "effect";
-import {
-  type CommandEnv,
-  commandLine,
-  commandWords,
-  outerEnv,
-  runsInPlace,
-} from "./command-line.js";
+import { type CommandEnv, commandLine, commandWords, runsInPlace } from "./command-line.js";
 import {
   abortedWith,
   COMMAND_SIGNAL,
@@ -191,19 +185,18 @@ function jobOptions(ask: DetachedCommandAsk) {
 }
 
 function directOptions(ask: DetachedCommandAsk, within: Duration.Duration): RunCommandOptions {
-  const env = outerEnv(ask);
   const timeoutMs = Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP));
 
   return {
     ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
-    ...(env !== undefined ? { env: { ...env } } : undefined),
+    ...(ask.env !== undefined ? { env: { ...ask.env } } : undefined),
     ...(Number.isFinite(timeoutMs) ? { timeout: Math.max(1, Math.ceil(timeoutMs)) } : undefined),
   };
 }
 
 function started(instance: ProviderInstance, ask: DetachedCommandAsk): Promise<NativeProcess> {
   return startShellProcess(
-    launchedWith(instance, outerEnv(ask)),
+    launchedWith(instance, ask.env),
     commandLine(commandWords(ask)),
     jobOptions(ask),
   ).then((handle) => processOf(instance, handle));
