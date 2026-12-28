@@ -7,7 +7,7 @@ import {
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { pictureTypeSchema } from "@repo/features/picture-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
@@ -126,7 +126,11 @@ import {
   runSearchChat,
   SEARCH_CHAT_TOOL,
 } from "../coder-host/manager-chat-tools.js";
-import { CREATE_MANAGER_TOOL, runCreateOrProposeManager } from "../coder-host/manager-create.js";
+import {
+  CREATE_MANAGER_TOOL,
+  runCreateOrProposeManager,
+  withSharedWithNamed,
+} from "../coder-host/manager-create.js";
 import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-tool.js";
 import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
@@ -517,7 +521,7 @@ const PUBLIC_ONLY = {
     {
       gate: TOOL_GATE.PRIVATE_MANAGER,
       refusal:
-        "Not run: a private Manager and the agents on its tasks change nothing the workspace shares and send nothing outside it.",
+        "Not run: a Manager with limited access and the agents on its tasks change nothing the workspace shares and send nothing outside it.",
     },
   ],
 } as const satisfies Served;
@@ -726,6 +730,7 @@ const CATALOG = [
   agentTool(CREATE_MANAGER_TOOL, runCreateOrProposeManager, {
     ...PUBLIC_ONLY,
     refusedKeys: ["message"],
+    renamed: (input) => (isRecord(input) ? withSharedWithNamed(input) : input),
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(SETTINGS_TOOL, runSettings, {

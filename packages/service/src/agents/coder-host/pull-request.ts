@@ -93,7 +93,7 @@ const FOOTER_WORDS =
   "ends the description with one line saying where the work started, the agent's page, and who asked for it";
 
 const PRIVATE_FOOTER_WORDS =
-  "ends the description with one line linking the agent's page, which only your private Manager's members can open, and " +
+  "ends the description with one line linking the agent's page, which only the people who can open your Manager can open, and " +
   "naming who asked for it. Name neither your Manager nor its tasks in the branch, title, or body. That line is one";
 
 const openPullRequestWords = (footer: string) =>

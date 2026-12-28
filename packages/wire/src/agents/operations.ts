@@ -232,7 +232,7 @@ export const agentOperations = [
       agentTool: {
         name: "list_agents",
         description:
-          "List your workspace's agents, whoever started them, but you: each with its id, title, model, effort, status and why where it failed, branch, what it last did, its task, and whether it is archived or private (seen only by its private Manager's members). The agent that started you and those you started come first, then those on your task, then the rest, newest first, 50 a page. paused means its turn waits on a usage limit or an offline device, as waiting says. failed covers a session that ended for good, which no message reaches: start a new agent from it, or tell the developer. One still running long after its last activity may have lost its session; a message refused as ended for good settles it as failed.",
+          "List your workspace's agents, whoever started them, but you: each with its id, title, model, effort, status and why where it failed, branch, what it last did, its task, and whether it is archived or has limited access (isPrivate: not everyone in the workspace can open it). The agent that started you and those you started come first, then those on your task, then the rest, newest first, 50 a page. paused means its turn waits on a usage limit or an offline device, as waiting says. failed covers a session that ended for good, which no message reaches: start a new agent from it, or tell the developer. One still running long after its last activity may have lost its session; a message refused as ended for good settles it as failed.",
       },
       cli: {
         command: ["agent", "list"],
@@ -343,7 +343,7 @@ export const agentOperations = [
       agentTool: {
         name: "create_manager",
         description:
-          "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. Pass privateTo for a private Manager, which only a member's Chief of Staff makes. To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. It introduces itself to the member when made; to hand it work, message it with message_agent after. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. It answers the new Manager's id and mention link.",
+          "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. Pass sharedWith for a Manager with limited access, which only a member's Chief of Staff makes. To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. It introduces itself to the member when made; to hand it work, message it with message_agent after. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. It answers the new Manager's id and mention link.",
       },
       cli: {
         command: ["manager", "create"],
@@ -570,7 +570,7 @@ export const agentOperations = [
       memberTool: {
         name: "delete_agent",
         description:
-          "Delete a coding agent or Manager the member can see, by its id, for good, as the member's own Delete agent would: its transcript is deleted and its session ended, and nothing brings it back. It stops nothing: an agent starting or running is refused, and stop_agent stops it first. Its branch and pull request on GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent may delete it, as in the app. Delete only an agent the member asked you to; to put one away and keep it, archive it with update_agent's archived instead.",
+          "Delete a coding agent or Manager the member can see, by its id, for good, as the member's own Delete agent would: its transcript is deleted and its session ended, and nothing brings it back. It stops nothing: an agent starting or running is refused, and stop_agent stops it first. Its branch and pull request on GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, even those of one with limited access. A member's Chief of Staff is never deleted. Any member who can see an agent may delete it, as in the app. Delete only an agent the member asked you to; to put one away and keep it, archive it with update_agent's archived instead.",
       },
     },
   }),

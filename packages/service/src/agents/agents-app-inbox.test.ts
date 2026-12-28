@@ -3018,7 +3018,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             const answered = yield* run(
               runCreateOrProposeManager(
                 { ...managerCall(chief), clientKey: randomUUID() },
-                unparsedWire({ name, ...choice, privateTo: [other], propose: true }),
+                unparsedWire({ name, ...choice, sharedWith: [other], propose: true }),
                 () => assert.fail("the sandbox was opened"),
               ),
             );

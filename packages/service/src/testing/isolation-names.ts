@@ -63,6 +63,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["assigneeId", [PEOPLE]],
   ["startedBy", [PEOPLE]],
   ["privateTo", [PEOPLE]],
+  ["sharedWith", [PEOPLE]],
   ["deviceId", [DEVICES]],
   ["machineId", [DEVICES]],
   ["sectionId", [SECTIONS]],

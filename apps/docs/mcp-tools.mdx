@@ -264,7 +264,7 @@ Reads a page an agent showed on a task: its title, version, and HTML, at most 40
 
 ### list_agents
 
-Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, whether it's private (`isPrivate`), and a Manager's `owns`, the first line of its instructions. A status of `completed` means idle between turns. Pass `status` for the agents at work now or idle. Leave `workspace` out to list every workspace's, 20 a group. Search it before you make a Manager, a task, or an agent; see `create_manager`.
+Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, whether it has limited access, so not everyone in the workspace can open it (`isPrivate`), and a Manager's `owns`, the first line of its instructions. A status of `completed` means idle between turns. Pass `status` for the agents at work now or idle. Leave `workspace` out to list every workspace's, 20 a group. Search it before you make a Manager, a task, or an agent; see `create_manager`.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -368,11 +368,11 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 | `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
 | `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, the member's default model and effort. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
-| `privateTo` | array of string | Makes it private: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. (up to 100 items) |
+| `sharedWith` | array of string | Limits its access: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. (up to 100 items) |
 
 ### list_manager_members
 
-A Manager's owner and the people added to it by name, by account id. Only they can open a private Manager. Everyone in the workspace can open a public one.
+A Manager's owner and the people added to it by name, by account id. Only they can open a Manager with limited access. Everyone in the workspace can open any other.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -380,7 +380,7 @@ A Manager's owner and the people added to it by name, by account id. Only they c
 
 ### add_manager_member
 
-Adds someone in the workspace to a Manager you can open. They can open a private one's whole chat, its tasks, and their agents, including what was said before they joined, and they keep access to a public one if it's made private.
+Adds someone in the workspace to a Manager you can open. They can open the whole chat of one with limited access, its tasks, and their agents, including what was said before they joined. They keep access to one everyone can open if its access is limited later.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -389,16 +389,16 @@ Adds someone in the workspace to a Manager you can open. They can open a private
 
 ### remove_manager_member
 
-Removes someone added to a Manager you can open, or leaves it when you name yourself. On a private one, the turns of the agents they started under it stop. Nobody can remove the owner. To leave, the owner first hands the Manager over in its Sharing settings.
+Removes someone added to a Manager you can open, or leaves it when you name yourself. On one with limited access, the turns of the agents they started under it stop. Nobody can remove the owner. To leave, the owner first hands the Manager over in its Sharing settings.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 | `userId` | string, required | The account id to remove, as list_manager_members answered it; the member's own to leave. (1 to 200 characters) |
 
-### make_manager_private
+### limit_manager_access
 
-Makes a public Manager you can open private. Its Settings in the app make it public again. Only you, its owner, and the people added to it by name can open it and its tasks. A Manager whose owner left the workspace is refused.
+Limits who can open a Manager that everyone in the workspace can open. Its Settings in the app open it to everyone again. Only you, its owner, and the people added to it by name can open it and its tasks. A Manager whose owner left the workspace is refused.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -478,7 +478,7 @@ Takes an agent back to the moment before one of its lines, deleting the workers 
 
 ### delete_agent
 
-Deletes an agent for good. Its branch and pull request stay on GitHub. A Manager's tasks stay, and everyone in the workspace can then open them, a private Manager's included. It stops nothing: an agent starting or running is refused, and `stop_agent` stops it first.
+Deletes an agent for good. Its branch and pull request stay on GitHub. A Manager's tasks stay, and everyone in the workspace can then open them, even those of one with limited access. It stops nothing: an agent starting or running is refused, and `stop_agent` stops it first.
 
 | Input | Type | Description |
 | --- | --- | --- |

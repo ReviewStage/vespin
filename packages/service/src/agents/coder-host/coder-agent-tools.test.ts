@@ -5874,7 +5874,7 @@ test("what an agent on a private task makes stays under its private Manager, and
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
 });
 
-test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none", async () => {
+test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none, and privateTo, the input's old name, limits access just the same", async () => {
   const { workspaceId, agents, alice, manager, caller } = await openSides();
   const bob = agents.teammates.userId;
   const outsider = await database.createUser();
@@ -5903,9 +5903,12 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   const both = { isPrivate: true, members: [alice, bob].sort() };
   const mention = `[@Bob](https://vespin.dev/acme/person/${bob})`;
 
-  expect(await membersOf({ privateTo: [] })).toEqual({ isPrivate: true, members: [alice] });
-  expect(await membersOf({ privateTo: [mention, alice] })).toEqual(both);
-  expect(await membersOf({ privateTo: [bob, mention] })).toEqual(both);
+  for (const input of ["sharedWith", "privateTo"]) {
+    expect(await membersOf({ [input]: [] })).toEqual({ isPrivate: true, members: [alice] });
+    expect(await membersOf({ [input]: [mention, alice] })).toEqual(both);
+    expect(await membersOf({ [input]: [bob, mention] })).toEqual(both);
+  }
+
   expect(await membersOf({})).toEqual({ isPrivate: false, members: [] });
 
   const listed = await chief(AGENT_TOOL.LIST_AGENTS, { manager: true });
@@ -5916,15 +5919,20 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   const refused = async (call: typeof chief, input: Readonly<Record<string, WireBoundaryInput>>) =>
     (await make(call, input)).reason;
 
-  expect(await refused(chief, { privateTo: [outsider] })).toBe(
+  expect(await refused(chief, { sharedWith: [outsider] })).toBe(
     CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE,
+  );
+  expect(await refused(chief, { sharedWith: [bob], privateTo: [] })).toContain(
+    "takes no `privateTo`",
   );
 
   const deputy = await caller(shared);
 
   for (const input of [
+    { sharedWith: [] },
+    { sharedWith: [bob] },
+    { sharedWith: [bob], propose: true },
     { privateTo: [] },
-    { privateTo: [bob] },
     { privateTo: [bob], propose: true },
   ]) {
     expect(await refused(deputy, input)).toBe(CREATE_MANAGER_REFUSAL.SHARED_CALLER);
@@ -5935,7 +5943,7 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
   const insider = await caller({ ...own, sessionId: session });
 
-  for (const input of [{}, { privateTo: [] }]) {
+  for (const input of [{}, { sharedWith: [] }]) {
     expect((await make(insider, input)).status).toBe(ACTION_RESULT_STATUS.REJECTED);
   }
 });

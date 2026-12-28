@@ -46,15 +46,15 @@ import { acceptedAgentChoice } from "./start.js";
 export const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
     "Not made: pass a name or a template, and optionally a face, " +
-    "instructions, a model with its effort, and privateTo; nothing else is read.",
+    "instructions, a model with its effort, and sharedWith; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
   NOT_IN_WORKSPACE:
-    "Not made: privateTo names someone who is not a member of the workspace; " +
+    "Not made: sharedWith names someone who is not a member of the workspace; " +
     `${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} names its members.`,
   SHARED_CALLER:
-    "Not made: the whole workspace reads your chat, so you make no private Manager. The member " +
-    "can make it in New Manager or ask their Chief of Staff.",
+    "Not made: the whole workspace reads your chat, so you make no Manager with limited access. " +
+    "The member can make it in New Manager or ask their Chief of Staff.",
   NO_DEFAULT: `Not made: the member's default model is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
@@ -99,10 +99,10 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
       "The reasoning effort, as the model lists it; given with the model or not at all.",
     ),
   ),
-  privateTo: Schema.optionalKey(
+  sharedWith: Schema.optionalKey(
     describeWire(
       Schema.Array(memberLinkWrittenSchema).check(Schema.isMaxLength(MANAGER_BOUNDS.MAX_MEMBERS)),
-      "Makes it private: the workspace members who can open it beside the member who started you, " +
+      "Limits its access: the workspace members who can open it beside the member who started you, " +
         `each by their mention link or userId as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it; ` +
         "empty for that member alone. Left out, everyone in the workspace can open it.",
     ),
@@ -113,12 +113,19 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
 
 const readCreate = Schema.decodeUnknownResult(CREATE_MANAGER_INPUT);
 
+export function withSharedWithNamed(input: WireRecord): WireRecord {
+  if (!("privateTo" in input) || "sharedWith" in input) return input;
+  const { privateTo: sharedWith, ...rest } = input;
+
+  return { ...rest, sharedWith };
+}
+
 export const CREATE_MANAGER_TOOL = {
   name: AGENT_TOOL.CREATE_MANAGER,
   description:
     "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. " +
     "A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. " +
-    "Pass privateTo for a private Manager, which only a member's Chief of Staff makes. " +
+    "Pass sharedWith for a Manager with limited access, which only a member's Chief of Staff makes. " +
     "To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. " +
     "It introduces itself to the member when made; to hand it work, message it with message_agent after. " +
     `${REUSE_FIRST_WORDS} ` +
@@ -191,16 +198,16 @@ function managerAskedOf(
     return Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.NOT_MANAGER));
   }
 
-  return made.privateTo !== undefined && viewerOf(calling)?.side.seesPrivate === false
+  return made.sharedWith !== undefined && viewerOf(calling)?.side.seesPrivate === false
     ? Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.SHARED_CALLER))
     : Result.succeed(made);
 }
 
-const privateToOf = (userId: string, workspaceId: string, made: ManagerMade) =>
+const sharedWithOf = (userId: string, workspaceId: string, made: ManagerMade) =>
   Effect.gen(function* () {
-    if (made.privateTo === undefined) return Result.succeed(undefined);
+    if (made.sharedWith === undefined) return Result.succeed(undefined);
 
-    const named = new Set(made.privateTo.map((written) => assigneeIdOf(written) ?? written));
+    const named = new Set(made.sharedWith.map((written) => assigneeIdOf(written) ?? written));
 
     const others = [...named].filter((memberId) => memberId !== userId);
 
@@ -246,9 +253,9 @@ export function runCreateManager(
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
 
-      const privateTo = yield* privateToOf(userId, workspace.value, made);
+      const sharedWith = yield* sharedWithOf(userId, workspace.value, made);
 
-      if (Result.isFailure(privateTo)) return agentToolRejected(privateTo.failure);
+      if (Result.isFailure(sharedWith)) return agentToolRejected(sharedWith.failure);
 
       const started = yield* startManager(
         Effect.succeed(call.agentSessions),
@@ -262,7 +269,7 @@ export function runCreateManager(
           effort: choice.success.effort,
           ...(made.face === undefined ? undefined : { face: made.face }),
           ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
-          ...(privateTo.success === undefined ? undefined : { privateTo: privateTo.success }),
+          ...(sharedWith.success === undefined ? undefined : { privateTo: sharedWith.success }),
         },
         cause.success,
       ).pipe(Effect.result);
@@ -308,11 +315,11 @@ export function runCreateOrProposeManager(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const asked = yield* privateToOf(userId, workspace.value, made);
+      const asked = yield* sharedWithOf(userId, workspace.value, made);
 
       if (Result.isFailure(asked)) return agentToolRejected(asked.failure);
-      const privateTo = asked.success;
-      const names = yield* readAccountNames(privateTo ?? []);
+      const sharedWith = asked.success;
+      const names = yield* readAccountNames(sharedWith ?? []);
       const { model, effort } = choice.success;
 
       const request = {
@@ -322,16 +329,16 @@ export function runCreateOrProposeManager(
         effort,
         ...(made.face === undefined ? undefined : { face: made.face }),
         ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
-        ...(privateTo === undefined ? undefined : { privateTo }),
+        ...(sharedWith === undefined ? undefined : { privateTo: sharedWith }),
       };
 
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
         name: made.name,
         detail:
-          privateTo === undefined
+          sharedWith === undefined
             ? undefined
-            : managerPrivateToWords(privateTo.map((memberId) => names.get(memberId) ?? memberId)),
+            : managerPrivateToWords(sharedWith.map((memberId) => names.get(memberId) ?? memberId)),
         proposal: { kind: SETUP_PROPOSAL_KIND.MANAGER, request },
       });
     }),

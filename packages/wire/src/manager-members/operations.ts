@@ -51,7 +51,7 @@ export const managerMemberOperations = [
       memberTool: {
         name: "list_manager_members",
         description:
-          "List a Manager's owner and the people added to it by name, as its Settings show them: each by account id, and whether they own it. It runs on the owner's subscriptions and API keys. They alone can open a private Manager; everyone in the workspace can open a public one. list_workspace_members gives their names.",
+          "List a Manager's owner and the people added to it by name, as its Settings show them: each by account id, and whether they own it. It runs on the owner's subscriptions and API keys. They alone can open a Manager with limited access; everyone in the workspace can open any other. list_workspace_members gives their names.",
       },
     },
   }),
@@ -82,7 +82,7 @@ export const managerMemberOperations = [
       memberTool: {
         name: "add_manager_member",
         description:
-          "Add someone in the workspace to a Manager the member can open. They can then open a private one's whole chat, its tasks, and their agents, what was said before they joined included, and keep access to a public one if it is made private. Anyone who can open it may add another. Add someone only when the member asks for it.",
+          "Add someone in the workspace to a Manager the member can open. They can then open the whole chat of one with limited access, its tasks, and their agents, what was said before they joined included, and keep access to one everyone can open if its access is limited later. Anyone who can open it may add another. Add someone only when the member asks for it.",
       },
     },
   }),
@@ -108,7 +108,7 @@ export const managerMemberOperations = [
       memberTool: {
         name: "remove_manager_member",
         description:
-          "Remove someone added to a Manager the member can open, or leave it by naming the member's own account id. On a public one they no longer keep access if it is made private. On a private one the turns of the agents they started under it stop, and they can open neither it nor its tasks. Nobody removes the owner, the owner included: they hand it over in its Sharing settings, then leave. Remove someone only when the member asks for it.",
+          "Remove someone added to a Manager the member can open, or leave it by naming the member's own account id. On one everyone can open, they no longer keep access if its access is limited later. On one with limited access, the turns of the agents they started under it stop, and they can open neither it nor its tasks. Nobody removes the owner, the owner included: they hand it over in its Sharing settings, then leave. Remove someone only when the member asks for it.",
       },
     },
   }),
@@ -130,9 +130,9 @@ export const managerMemberOperations = [
         },
       },
       memberTool: {
-        name: "make_manager_private",
+        name: "limit_manager_access",
         description:
-          "Make a public Manager the member can open private. Then only its owner, the people added to it by name, whom list_manager_members answers, and the member can open it and its tasks. One whose owner left the workspace is refused. Its Settings in the app make it public again. Do it only when the member asks for it.",
+          "Limit who can open a Manager that everyone in the workspace can open. Then only its owner, the people added to it by name, whom list_manager_members answers, and the member can open it and its tasks. One whose owner left the workspace is refused. Its Settings in the app open it to everyone again. Do it only when the member asks for it.",
       },
     },
   }),

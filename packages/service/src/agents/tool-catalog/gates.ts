@@ -97,7 +97,8 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   },
   [TOOL_GATE.PRIVATE_MANAGER]: {
     opens: (agent) => agent.privateManagerId !== null,
-    refusal: "Not run: only a private Manager and the agents on its tasks have this tool.",
+    refusal:
+      "Not run: only a Manager with limited access and the agents on its tasks have this tool.",
   },
 };
 
