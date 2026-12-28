@@ -194,6 +194,72 @@
     }
   }
 
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"]) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-main {
+    flex-wrap: nowrap;
+    padding-inline-start: 0;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-subject {
+    flex: 1 1 0;
+    margin-inline-start: 0;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-controls {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    max-width: 60%;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-controls .ui-select__trigger {
+    height: auto;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--ui-type-label-size);
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-select__trigger::after,
+  .ui-settings-row[data-reach="menu"] .ui-settings-row-end > .ui-button::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    transform: none;
+    content: "";
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-select__trigger:active:not(:disabled)::after,
+  .ui-settings-row[data-reach="menu"]
+    .ui-settings-row-end
+    > .ui-button:active:not(:disabled)::before {
+    background: var(--ui-color-fill-pressed);
+  }
+
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"])
+    :is(
+      .ui-settings-row-leading button,
+      .ui-settings-row-title :is(button, input),
+      .ui-settings-row-copy > .ui-settings-row-label :is(button, input),
+      .ui-settings-row-description :is(a, button),
+      .ui-settings-row-below,
+      .ui-error-line-copy
+    ),
+  .ui-settings-row[data-reach="value"]
+    .ui-settings-row-controls
+    > :not(.ui-select, .settings-picker),
+  .ui-settings-row[data-reach="menu"] .ui-settings-row-controls :is(a, button) {
+    position: relative;
+    z-index: 1;
+  }
+
   .ui-settings-row[data-pressed-whole="true"] {
     position: relative;
     isolation: isolate;
@@ -211,6 +277,16 @@
     ) {
     position: relative;
     z-index: 2;
+  }
+
+  .ui-settings-row[data-pressed-whole="true"] .ui-settings-row-controls {
+    pointer-events: none;
+  }
+
+  .ui-settings-row[data-pressed-whole="true"]
+    .ui-settings-row-controls
+    > :not(.ui-settings-row-value) {
+    pointer-events: auto;
   }
 
   @media (hover: hover) {
