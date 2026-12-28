@@ -139,11 +139,7 @@ function HeldElsewhereNotice({
   );
 }
 
-export function HeldElsewhereNotices({
-  workspaceId,
-}: {
-  workspaceId: string;
-}): React.JSX.Element | null {
+function HeldElsewhereNotices({ workspaceId }: { workspaceId: string }): React.JSX.Element | null {
   const held = useHeldElsewhere(workspaceId);
 
   if (held.length === 0) return null;

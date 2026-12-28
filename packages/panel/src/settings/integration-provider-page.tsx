@@ -196,9 +196,9 @@ export function IntegrationProviderPage({
       <div {...searchAnchorProps(provider)}>
         <Stack gap={GAP.CONTROL}>
           <SettingsSection
-            {...(underYou
-              ? undefined
-              : settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" }))}
+            {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, {
+              group: underYou ? undefined : "Accounts",
+            })}
             empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT : undefined}
           >
             {shown.map((row) => (
