@@ -3172,7 +3172,7 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
   assert.ok(!text.includes("hit its limit"), text);
 });
 
-test("resolving a thread folds it to one line, neighbors fold together, and a newer reply reopens it", async () => {
+test("resolving a thread folds it to one line, neighbors fold together across days, resolving again folds an open group, and a newer reply reopens it", async () => {
   installScrollIntoView();
   window.localStorage.clear();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
@@ -3184,13 +3184,15 @@ test("resolving a thread folds it to one line, neighbors fold together, and a ne
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
   ]);
 
+  const day = 24 * 60 * 60 * 1_000;
+
   const asked = (id: string, seq: number, text: string, lastAt: number) => ({
     ...SAID,
     id,
     seq,
     clientKey: `key-${id}`,
     text,
-    createdAt: seq * 1_000,
+    createdAt: seq * day,
     thread: { count: 2, lastAt, repliers: [], asked: [] },
   });
 
@@ -3233,9 +3235,18 @@ test("resolving a thread folds it to one line, neighbors fold together, and a ne
     await settle();
   };
 
-  const later = asked("00000004", 4, "Second thread.", 40_000);
-  const plain = { ...SAID, id: "00000005", seq: 5, clientKey: "key-5", text: "No replies." };
-  await renderWith([plain, later, asked("00000003", 3, "First thread.", 30_000)]);
+  const later = asked("00000004", 4, "Second thread.", 4 * day + 1);
+
+  const plain = {
+    ...SAID,
+    id: "00000005",
+    seq: 5,
+    clientKey: "key-5",
+    text: "No replies.",
+    createdAt: 4 * day + 3,
+  };
+
+  await renderWith([plain, later, asked("00000003", 3, "First thread.", 3 * day + 1)]);
 
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2));
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
@@ -3255,10 +3266,18 @@ test("resolving a thread folds it to one line, neighbors fold together, and a ne
   assert.ok(container.textContent?.includes("First thread."));
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
 
+  await press(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT)[1]);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
+  await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
+  await drawn(() => assert.equal(buttons(resolvedThreadsWords(2)).length, 1));
+  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 0);
+  await press(buttons(resolvedThreadsWords(2))[0]);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
+
   await renderWith([
     plain,
-    { ...later, thread: { ...later.thread, count: 3, lastAt: 50_000 } },
-    asked("00000003", 3, "First thread.", 30_000),
+    { ...later, thread: { ...later.thread, count: 3, lastAt: 4 * day + 2 } },
+    asked("00000003", 3, "First thread.", 3 * day + 1),
   ]);
   await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
