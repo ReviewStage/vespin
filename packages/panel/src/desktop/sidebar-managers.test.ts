@@ -17,6 +17,7 @@ import { TASK_STATUS } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_PAGE_GROUPS, SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
@@ -652,13 +653,75 @@ test("a phone's Home bar switches workspaces, searches, and opens Settings, whic
 
   await click(face);
 
-  await vi.waitFor(() => {
-    const rows = [
-      ...document.querySelectorAll('nav[aria-label="Settings pages"]:not([hidden]) button'),
-    ].map((each) => each.textContent?.trim());
+  await vi.waitFor(() =>
+    expect(settingsHomeRows().slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]),
+  );
+});
 
-    expect(rows.slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]);
-  });
+function settingsHome(): HTMLElement | null {
+  return document.querySelector('nav[aria-label="Settings pages"]:not([hidden])');
+}
+
+function settingsHomeRows(): (string | undefined)[] {
+  return [...(settingsHome()?.querySelectorAll("section .ui-settings-row-label") ?? [])].map(
+    (each) => each.textContent?.trim(),
+  );
+}
+
+function settingsHomeRow(label: string): HTMLElement {
+  const row = [...(settingsHome()?.querySelectorAll<HTMLElement>(".ui-settings-row") ?? [])].find(
+    (each) => each.querySelector(".ui-settings-row-label")?.textContent === label,
+  );
+
+  return row?.querySelector("button") ?? expect.fail(`No ${label} row.`);
+}
+
+test("a phone's Settings opens as a sheet with a close, the account's row, and a card per group, and its rows open pages that go back to it", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const managers = await drawSidebar(LISTED, `/${ACME.slug}`);
+  const bar = managers.closest(".desktop-sidebar")?.querySelector("header");
+  const face = bar?.querySelector<HTMLElement>('button[aria-label="Settings"]');
+  await click(face ?? expect.fail("No account face."));
+  await vi.waitFor(() => expect(settingsHomeRows()).toContain("Preferences"));
+
+  const head = settingsHome()?.querySelector("header");
+  expect([...(head?.querySelectorAll("button") ?? [])].map((each) => each.ariaLabel)).toEqual([
+    "Close",
+  ]);
+
+  const cards = [...(settingsHome()?.querySelectorAll("section") ?? [])];
+  const [account] = cards;
+  expect(account?.textContent).toContain(READER.email);
+  expect(account?.querySelector(".ui-settings-row-leading")?.childElementCount).toBe(1);
+  expect(
+    cards.flatMap((card) => [...card.querySelectorAll("h2")].map((title) => title.textContent)),
+  ).toEqual([ACME.name, "Personal", "App"]);
+
+  const pages = SETTINGS_PAGE_GROUPS.flatMap((each) => each.pages).map(
+    (page): string => SETTINGS_PAGE_TITLE[page],
+  );
+
+  const drawn = settingsHomeRows().slice(1, -3);
+  expect(drawn).toEqual(pages.filter((title) => title !== "Account" && drawn.includes(title)));
+  expect(drawn).toContain("Preferences");
+
+  await click(settingsHomeRow("Preferences"));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/settings/preferences`));
+  expect(settingsHome()).toBeNull();
+
+  const back = [
+    ...document.querySelectorAll<HTMLElement>('section[aria-label="Preferences"] header button'),
+  ].find((each) => each.textContent?.trim() === "Settings");
+
+  await click(back ?? expect.fail("No Back."));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/settings`));
+
+  const close = settingsHome()?.querySelector<HTMLElement>('button[aria-label="Close"]');
+  await click(close ?? expect.fail("No Close."));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
 });
 
 const TASK_PLACE = `/${ACME.slug}/tasks`;

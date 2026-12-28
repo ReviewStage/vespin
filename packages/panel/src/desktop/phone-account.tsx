@@ -4,12 +4,12 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   dropBelowStart,
-  GAP,
   IconButton,
-  LAYOUT_ELEMENT,
-  NavItem,
   riseAbove,
-  Stack,
+  SETTINGS_ROW_DENSITY,
+  SettingsLinkRow,
+  SettingsRowMark,
+  SettingsSection,
   useMenu,
 } from "@repo/ui";
 import { LifeBuoyIcon, MessageSquareIcon, UserRoundIcon } from "@repo/ui/icons";
@@ -17,6 +17,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { runAppCommand } from "../app-commands.js";
 import { useAdminDoor } from "../places/routed-doors.js";
 import { ActionMenu } from "./action-menu.js";
+import { usePlacePreload } from "./place-preload.js";
 import { ACCOUNT_WORDS, AccountAvatar, useHelpItems, useOpenProfile } from "./sidebar-foot.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import { useWorkspaceOrder } from "./workspace-order.js";
@@ -78,10 +79,14 @@ export function PhoneWorkspace({
 export function PhoneAccount({
   account,
   onSettings,
+  onPreload,
 }: {
   account: AccountSnapshot;
   onSettings: () => void;
+  onPreload: () => void;
 }): React.JSX.Element {
+  usePlacePreload(onPreload);
+
   return (
     <IconButton icon={<AccountAvatar account={account} />} label="Settings" onClick={onSettings} />
   );
@@ -92,31 +97,32 @@ export function PhoneAccountRows({ account }: { account: AccountSnapshot }): Rea
   const helpItems = useHelpItems();
   const openProfile = useOpenProfile(account);
 
+  const row = (icon: React.JSX.Element, label: string) => ({
+    density: SETTINGS_ROW_DENSITY.LIST,
+    leading: <SettingsRowMark>{icon}</SettingsRowMark>,
+    label,
+  });
+
   return (
-    <section className="settings-nav-group [.settings-nav-group+&]:mt-section-gap">
-      <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
+    <>
+      <SettingsSection>
         {openProfile === undefined ? null : (
-          <li>
-            <NavItem icon={<UserRoundIcon />} roving onClick={openProfile}>
-              {ACCOUNT_WORDS.PROFILE}
-            </NavItem>
-          </li>
+          <SettingsLinkRow
+            {...row(<UserRoundIcon />, ACCOUNT_WORDS.PROFILE)}
+            onOpen={openProfile}
+            press={{ roving: true }}
+          />
         )}
-        <li>
-          <NavItem
-            icon={<MessageSquareIcon />}
-            roving
-            onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
-          >
-            {ACCOUNT_WORDS.FEEDBACK}
-          </NavItem>
-        </li>
-        <li>
-          <NavItem icon={<LifeBuoyIcon />} roving menu={help.trigger(riseAbove)}>
-            {ACCOUNT_WORDS.HELP}
-          </NavItem>
-        </li>
-      </Stack>
+        <SettingsLinkRow
+          {...row(<MessageSquareIcon />, ACCOUNT_WORDS.FEEDBACK)}
+          onOpen={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
+          press={{ roving: true }}
+        />
+        <SettingsLinkRow
+          {...row(<LifeBuoyIcon />, ACCOUNT_WORDS.HELP)}
+          press={{ roving: true, ...help.trigger(riseAbove) }}
+        />
+      </SettingsSection>
       {help.drawn === undefined ? null : (
         <ActionMenu
           label={ACCOUNT_WORDS.HELP}
@@ -125,6 +131,6 @@ export function PhoneAccountRows({ account }: { account: AccountSnapshot }): Rea
           onClose={help.close}
         />
       )}
-    </section>
+    </>
   );
 }
