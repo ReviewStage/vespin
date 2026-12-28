@@ -4632,9 +4632,13 @@ function apartThreads(read: number): StagedThreads {
   const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
 
   if (APART_MANAGER === undefined || page === undefined) return {};
-  const rows = { ...page, root: APART_MANAGER.root };
+  const { root, linked, pages } = APART_MANAGER;
+  const reply = (pages.at(-1)?.messages ?? []).filter((message) => message.id === linked);
 
-  return { [APART_MANAGER.root.id]: { rows }, [APART_MANAGER.linked]: { rows } };
+  return {
+    [root.id]: { rows: { ...page, root } },
+    [linked]: { rows: { messages: reply, root } },
+  };
 }
 
 export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
