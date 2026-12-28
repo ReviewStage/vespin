@@ -21,9 +21,10 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { repositoryListsQuery, useHeld } from "../live-reads.js";
+import { repositoryListsQuery, sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { AGENTS_LISTED, selectAgentsListed, useAppStateSlice } from "../use-app-state.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
@@ -35,7 +36,9 @@ import {
   type ChiefStartShown,
   chiefAsks,
   chiefStartShown,
+  environmentAsk,
   firstTaskAsk,
+  MANAGERS_ASK,
 } from "./chief-welcome-model.js";
 import { useConnectAgent } from "./connect-agent-banner.js";
 import {
@@ -45,10 +48,13 @@ import {
 } from "./no-repositories-banner.js";
 import { useRepositoryChooser } from "./task-repository-menus.js";
 import { agentDraftPlace } from "./use-agent-composer.js";
+import { useWorkspaceManagers } from "./workspace-managers.js";
 
 const NO_REPOSITORIES: readonly string[] = [];
 
 const ASK_GLYPH = {
+  [CHIEF_ASK_KIND.MANAGERS]: <GLYPH.MANAGER />,
+  [CHIEF_ASK_KIND.ENVIRONMENT]: <GLYPH.CLOUD />,
   [CHIEF_ASK_KIND.ISSUES]: <EntityGlyph kind={ENTITY_KIND.ISSUE} />,
   [CHIEF_ASK_KIND.PULL_REQUESTS]: <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
   [CHIEF_ASK_KIND.RED_MAIN]: <GLYPH.CHECKS />,
@@ -58,7 +64,9 @@ const ASK_GLYPH = {
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
   readonly reading: boolean;
-  readonly written: boolean;
+  readonly managersLeft: boolean | undefined;
+  readonly environmentLeft: boolean | undefined;
+  readonly manages: boolean;
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly mend: RepositoryMend | undefined;
@@ -80,6 +88,17 @@ export function useChiefStart(
   const repositoryLists = useHeld(repositoryListsQuery(hears ? chooser.scope : undefined));
   const listed = heldValue(repositoryLists);
 
+  const agentsListed = useAppStateSlice(selectAgentsListed);
+
+  const { managers } = useWorkspaceManagers(
+    chooser.scope,
+    hears,
+    agentsListed === AGENTS_LISTED.CARRIED,
+  );
+
+  const environmentRead = useHeld(sandboxSetupHeldQuery(hears ? chooser.scope : undefined));
+  const environment = heldValue(environmentRead);
+
   const unpaid = agentLeftOf(agent, models);
 
   const repositories = useMemo(
@@ -98,7 +117,16 @@ export function useChiefStart(
 
   const modelsUnread = models === undefined && agent.machine !== AGENT_MACHINE.DEVICE;
 
+  const managersLeft = managers === undefined ? undefined : managers.length === 0;
+
+  const environmentLeft =
+    environment === undefined
+      ? undefined
+      : chooser.manages && environment.install === null && environment.setups.length === 0;
+
   const state = {
+    managersLeft,
+    environmentLeft,
     agentLeft: modelsUnread ? undefined : unpaid !== undefined,
     repositoryLeft,
     written,
@@ -109,8 +137,13 @@ export function useChiefStart(
     reading:
       hears &&
       ((modelsUnread && !modelsFailed) ||
-        (chooser.scope !== undefined && repositoryLists.standing === HELD_STANDING.NEVER)),
-    written,
+        (chooser.scope !== undefined &&
+          ((managers === undefined && agentsListed !== AGENTS_LISTED.FAILED) ||
+            environmentRead.standing === HELD_STANDING.NEVER ||
+            repositoryLists.standing === HELD_STANDING.NEVER))),
+    managersLeft,
+    environmentLeft,
+    manages: chooser.manages,
     unpaid,
     models,
     mend,
@@ -200,6 +233,32 @@ function DoneStep({ title }: { title: string }): React.JSX.Element {
   );
 }
 
+function AskStep({
+  title,
+  ask,
+  left,
+  fill,
+}: {
+  title: string;
+  ask: ChiefAsk;
+  left: boolean | undefined;
+  fill: (words: string) => void;
+}): React.JSX.Element | null {
+  if (left === undefined) return null;
+
+  if (!left) return <DoneStep title={title} />;
+
+  return (
+    <ListRow
+      leading={ASK_GLYPH[ask.kind]}
+      title={title}
+      description={<AskTitle ask={ask} />}
+      chevron
+      onPress={() => fill(ask.words)}
+    />
+  );
+}
+
 function Checklist({
   start,
   fill,
@@ -207,11 +266,25 @@ function Checklist({
   start: ChiefStart;
   fill: (words: string) => void;
 }): React.JSX.Element {
-  const { unpaid, models, mend, repositoryLeft, written } = start;
+  const { unpaid, models, mend, repositoryLeft } = start;
   const first = firstTaskAsk(start.repositories);
 
   return (
     <List label={CHIEF_START.SETUP_TITLE} variant={LIST_VARIANT.CARD}>
+      <AskStep
+        title={CHIEF_START.MANAGERS}
+        ask={MANAGERS_ASK}
+        left={start.managersLeft}
+        fill={fill}
+      />
+      {start.manages ? (
+        <AskStep
+          title={CHIEF_START.ENVIRONMENT}
+          ask={environmentAsk(start.repositories)}
+          left={start.environmentLeft}
+          fill={fill}
+        />
+      ) : null}
       {unpaid === undefined || models === undefined ? (
         <DoneStep title={CHIEF_START.AGENT} />
       ) : (
@@ -229,17 +302,13 @@ function Checklist({
           onPress={mend.open}
         />
       )}
-      {written ? (
-        <DoneStep title={CHIEF_START.FIRST_TASK} />
-      ) : (
-        <ListRow
-          leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
-          title={CHIEF_START.FIRST_TASK}
-          description={<AskTitle ask={first} />}
-          chevron
-          onPress={() => fill(first.words)}
-        />
-      )}
+      <ListRow
+        leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
+        title={CHIEF_START.FIRST_TASK}
+        description={<AskTitle ask={first} />}
+        chevron
+        onPress={() => fill(first.words)}
+      />
     </List>
   );
 }

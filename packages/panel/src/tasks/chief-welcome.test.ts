@@ -6,14 +6,16 @@ import { afterEach, expect, test } from "vitest";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { type ChiefStart, ChiefStartCard } from "./chief-welcome.js";
-import { CHIEF_START_SHOWN, chiefAsks } from "./chief-welcome-model.js";
+import { CHIEF_START, CHIEF_START_SHOWN, chiefAsks } from "./chief-welcome-model.js";
 
 const REPOSITORIES = ["ada/relay", "ada/ledger"];
 
 const START: ChiefStart = {
   shown: CHIEF_START_SHOWN.ASKS,
   reading: false,
-  written: false,
+  managersLeft: false,
+  environmentLeft: false,
+  manages: true,
   unpaid: undefined,
   models: [],
   mend: undefined,
@@ -25,14 +27,14 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function askWords(room: ShellRoom): string {
+function askWords(room: ShellRoom, start: ChiefStart = START): string {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() =>
     root.render(
       createElement(
         ShellRoomContext.Provider,
         { value: room },
-        createElement(ChiefStartCard, { agentId: "chief", taskId: null, start: START }),
+        createElement(ChiefStartCard, { agentId: "chief", taskId: null, start }),
       ),
     ),
   );
@@ -53,4 +55,24 @@ test("on a phone the Chief of Staff's asks show their whole title and drop the d
     expect(wide).toContain(ask.words);
     expect(wide).toContain(ask.what);
   }
+});
+
+test("the setup checklist opens on making Managers and the cloud environment, ahead of the connections and the first task", () => {
+  const words = askWords(SHELL_ROOM.WIDE, {
+    ...START,
+    shown: CHIEF_START_SHOWN.CHECKLIST,
+    managersLeft: true,
+    environmentLeft: true,
+  });
+
+  const places = [
+    CHIEF_START.MANAGERS,
+    CHIEF_START.ENVIRONMENT,
+    CHIEF_START.AGENT,
+    CHIEF_START.GITHUB,
+    CHIEF_START.FIRST_TASK,
+  ].map((title) => words.indexOf(title));
+
+  expect(places).not.toContain(-1);
+  expect(places).toEqual(places.toSorted((one, other) => one - other));
 });
