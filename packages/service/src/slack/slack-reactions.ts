@@ -10,6 +10,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { slackNameParts } from "@repo/features/slack-emoji";
 import {
   EXCESS_KEYS,
   MESSAGE_CHANNEL,
@@ -42,8 +43,6 @@ const FEEDBACK_OF_REACTION: ReadonlyMap<string, Feedback> = new Map([
   ["-1", FEEDBACK.DOWN],
   ["thumbsdown", FEEDBACK.DOWN],
 ]);
-
-const SKIN_TONE_MARK = "::";
 
 const QUOTE_CHARS = 200;
 
@@ -116,8 +115,8 @@ function reactionOf(callback: ReactionEvent, retried: boolean): SlackReaction | 
     return REACTION_DROP.NOT_MESSAGE;
   }
 
-  const base = event.reaction.split(SKIN_TONE_MARK)[0] ?? "";
-  const named = reactionNamed(base);
+  const { base } = slackNameParts(event.reaction);
+  const named = reactionNamed(event.reaction) ?? reactionNamed(base);
 
   if (named === undefined) return REACTION_DROP.UNKNOWN_EMOJI;
   const added = event.type === SLACK_REACTION_EVENT.ADDED;
