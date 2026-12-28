@@ -11,6 +11,7 @@ import {
   managerHeir,
   managerLeaveLine,
   managerMemberRefusedNote,
+  managerMemberRemovable,
   managerNotHandedOverNote,
 } from "@repo/features/manager-members-view";
 import { ROW_SEARCH } from "@repo/features/search-score";
@@ -162,7 +163,7 @@ function PersonRow({
   const heirPerson = useWorkspacePerson(heir?.userId ?? member.userId, workspace.id, readerId);
   const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_MEMBER));
   const { mutateAsync: sendHandOver } = useMutation(actMutation(ACT_KIND.AGENTS_HAND_OVER));
-  const leaveLine = managerLeaveLine(members, heir === undefined ? undefined : heirPerson.name);
+  const leaveLine = managerLeaveLine(heir === undefined ? undefined : heirPerson.name);
 
   const leaving = useSharingAsk({
     question: {
@@ -190,7 +191,7 @@ function PersonRow({
     onDone: onChanged,
   });
 
-  const removable = !member.owner || (isPrivate && you);
+  const removable = managerMemberRemovable(sharing, member, readerId);
 
   return (
     <>

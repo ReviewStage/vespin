@@ -57,7 +57,6 @@ export const MANAGER_MEMBERS_WORDS = {
   MEMBER: "Member",
   LEAVE: "Leave",
   LEAVING: "Leaving",
-  LAST_MEMBER: "You're the last member. It will be archived, and nobody can open it again.",
   READING: "Loading members",
   UNREAD: "Couldn't load members.",
 } as const;
@@ -164,12 +163,17 @@ export function managerHeir(
   return leaver?.owner === true ? members.find((member) => member.userId !== leaverId) : undefined;
 }
 
-export function managerLeaveLine(
-  members: readonly ManagerMemberWire[],
-  heirName: string | undefined,
-): string | undefined {
-  if (members.length === 1) return MANAGER_MEMBERS_WORDS.LAST_MEMBER;
+export function managerMemberRemovable(
+  { isPrivate, members }: { isPrivate: boolean; members: readonly { readonly userId: string }[] },
+  removed: ManagerMemberWire,
+  readerId: string | undefined,
+): boolean {
+  if (isPrivate && members.length === 1) return false;
 
+  return !removed.owner || (isPrivate && removed.userId === readerId);
+}
+
+export function managerLeaveLine(heirName: string | undefined): string | undefined {
   return heirName === undefined
     ? undefined
     : `${heirName} becomes the owner, and it runs on their subscriptions and API keys.`;

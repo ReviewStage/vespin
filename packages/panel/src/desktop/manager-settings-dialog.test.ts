@@ -480,6 +480,33 @@ test("an owner leaving a private Manager is told who takes it over before anythi
   expect(removed).toEqual([]);
 });
 
+test("the only member of a private Manager has no actions beside their name", async () => {
+  const shared = answersFor(true, () => ({ variables: [] }));
+
+  await openSettings(
+    (request) =>
+      request.kind === ACT_KIND.AGENTS_MEMBERS
+        ? Promise.resolve({
+            status: FAKE_ANSWER.DONE,
+            value: {
+              agentId: MANAGER.id,
+              members: [{ userId: READER.userId, owner: true }],
+              taskCount: 0,
+            },
+          })
+        : shared(request),
+    [TEAM],
+    {
+      account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
+      [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+    },
+  );
+  await press("Sharing");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(READER.email));
+  expect(rowMenu()).toBeNull();
+});
+
 test("a Manager's Sharing says so when whether its agents may use the reader's machines can't be read", async () => {
   const shared = answersFor(true, () => ({ variables: [] }));
 

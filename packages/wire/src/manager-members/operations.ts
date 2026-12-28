@@ -99,7 +99,7 @@ export const managerMemberOperations = [
       cli: {
         command: ["manager", "members", "remove"],
         description:
-          "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and the last to leave archives it",
+          "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and its last member can't leave",
         flagByInput: {
           id: CLI_INPUT.MANAGER,
           userId: { name: "member", description: "The member, by email, name, or account id" },
@@ -108,7 +108,7 @@ export const managerMemberOperations = [
       memberTool: {
         name: "remove_manager_member",
         description:
-          "Remove someone added to a Manager the member can open, or leave it by naming the member's own account id. On a public one they no longer keep access if it is made private. On a private one the turns of the agents they started under it stop, and they can open neither it nor its tasks. Only a private one's owner removes the owner, by leaving: another member then owns it, and it runs on their subscriptions and API keys. Where none is left it is archived and nobody can open it again. Remove someone only when the member asks for it.",
+          "Remove someone added to a Manager the member can open, or leave it by naming the member's own account id. On a public one they no longer keep access if it is made private. On a private one the turns of the agents they started under it stop, and they can open neither it nor its tasks. Only a private one's owner removes the owner, by leaving: another member then owns it, and it runs on their subscriptions and API keys. Its last member can't leave it. Remove someone only when the member asks for it.",
       },
     },
   }),

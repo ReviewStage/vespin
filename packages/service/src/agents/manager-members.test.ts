@@ -358,23 +358,21 @@ it.layer(services)("a private Manager's members", (it) => {
   );
 
   it.effect(
-    "the last member to leave it, or the workspace, leaves it archived with its automations off",
+    "its last member can't be removed from it, and their leaving the workspace archives it with its automations off",
     () =>
       Effect.gen(function* () {
         const { owner, starter, workspace } = yield* openTeam;
-        const left = yield* openPrivateManager(starter, workspace);
-        const onLeft = yield* automatedOn(starter, workspace, left.id);
         const stranded = yield* openPrivateManager(starter, workspace);
         const onStranded = yield* automatedOn(starter, workspace, stranded.id);
 
-        expect(yield* removeManagerMemberAsked(yield* memberDb(starter), left.id, starter)).toEqual(
-          {
-            agentId: left.id,
-            members: [],
-            taskCount: 0,
-          },
-        );
-        expect(yield* closed(left.id, onLeft.id)).toEqual({ archived: true, enabled: false });
+        expect(
+          yield* Effect.flip(
+            removeManagerMemberAsked(yield* memberDb(starter), stranded.id, starter),
+          ),
+        ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
+        expect(
+          (yield* listManagerMembersAsked(yield* memberDb(starter), stranded.id)).members,
+        ).toEqual([{ userId: starter, owner: true }]);
         expect(yield* closed(stranded.id, onStranded.id)).toEqual({
           archived: false,
           enabled: true,

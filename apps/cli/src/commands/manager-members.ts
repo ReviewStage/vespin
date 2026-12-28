@@ -3,7 +3,7 @@ import { closedToSome } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { agentServerNamed } from "@repo/features/integration-wire";
-import { managerHeir } from "@repo/features/manager-members-view";
+import { managerHeir, managerMemberRemovable } from "@repo/features/manager-members-view";
 import type {
   ManagerMembersAnswer,
   ManagerServersAnswer,
@@ -37,7 +37,7 @@ const MANAGER_REFUSAL_WORDS = {
 } as const;
 
 const OWNER_STAYS_WORDS =
-  "The Manager's owner can't be removed; they alone can leave, and only a private one.";
+  "The Manager's owner can't be removed; they alone can leave, and only a private one with another member.";
 
 const REMOVE_REFUSAL_WORDS = {
   ...MANAGER_REFUSAL_WORDS,
@@ -185,10 +185,6 @@ function removalQuestion(
 ): string {
   const asked = `Remove ${shownAs(people, userId)}?`;
 
-  if (members.length === 1) {
-    return `${asked} They are the last member: the Manager is archived, and nobody can open it again.`;
-  }
-
   const lost = `${asked} They can no longer open the Manager or its tasks, and their agents under it stop.`;
   const heir = managerHeir(members, userId);
 
@@ -223,7 +219,13 @@ const removeCommand = Command.make(
         return yield* usage(`${shownAs(access.people, userId)} is not a member of that Manager.`);
       }
 
-      if (removed.owner && (yield* signedInMemberId) !== userId) {
+      if (
+        !managerMemberRemovable(
+          { isPrivate: !access.everyone, members },
+          removed,
+          removed.owner ? yield* signedInMemberId : undefined,
+        )
+      ) {
         return yield* new CommandFailed({ exit: CLI_EXIT.REFUSED, message: OWNER_STAYS_WORDS });
       }
 
@@ -244,7 +246,7 @@ const removeCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and the last to leave archives it",
+    "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and its last member can't leave",
   ),
   Command.withExamples([
     {
