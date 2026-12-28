@@ -424,6 +424,17 @@ it.effect.each([
     detail: "[plan_required] Please upgrade to Pro.",
   },
   {
+    said: "names the plan code of a run whose message leaves it out",
+    run: {
+      messages: [],
+      status: "error",
+      error: "Please upgrade to Pro.",
+      errorCode: "plan_required",
+    },
+    failure: RUNNER_FAILURE.REFUSED,
+    detail: "[plan_required] Please upgrade to Pro.",
+  },
+  {
     said: "refuses, unmarked, a run Cursor cannot be configured for",
     run: {
       messages: [],

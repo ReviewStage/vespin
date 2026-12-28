@@ -922,14 +922,20 @@ function cursorKeyRefused(cause: unknown): boolean {
   );
 }
 
-function cursorLaunchRefused(cause: unknown): boolean {
-  if (!Predicate.isObject(cause)) return false;
-
+function cursorPlanRequired(cause: unknown): boolean {
   return (
-    (Predicate.hasProperty(cause, "code") && cause.code === CURSOR_PLAN_REQUIRED) ||
-    (Predicate.hasProperty(cause, "name") &&
-      Predicate.isString(cause.name) &&
-      CURSOR_REFUSED_ERRORS.has(cause.name))
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "code") &&
+    cause.code === CURSOR_PLAN_REQUIRED
+  );
+}
+
+function cursorLaunchRefused(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "name") &&
+    Predicate.isString(cause.name) &&
+    CURSOR_REFUSED_ERRORS.has(cause.name)
   );
 }
 
@@ -943,6 +949,15 @@ export function cursorFailureOf(cause: unknown): LaunchFailure {
 
   if (cursorKeyRefused(cause)) {
     return { failure: RUNNER_FAILURE.REFUSED, detail: `${CURSOR_KEY_REFUSED} ${said}` };
+  }
+
+  if (cursorPlanRequired(cause)) {
+    const lead = `[${CURSOR_PLAN_REQUIRED}] `;
+
+    return {
+      failure: RUNNER_FAILURE.REFUSED,
+      detail: said.startsWith(lead) ? said : `${lead}${said}`,
+    };
   }
 
   return {
