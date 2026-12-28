@@ -693,3 +693,31 @@ test("a wide window's automation row still opens the editor", async () => {
   expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
   expect(nameField(page)?.value).toBe(SWEEP.name);
 });
+
+test("narrowing a wide window keeps its editor and unsaved changes", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
+  await settle();
+  type(nameField(page), "Morning sweep");
+  act(() => world.resize(SHELL_ROOM.NARROW));
+  await settle();
+
+  expect(nameField(page)?.value).toBe("Morning sweep");
+});
+
+test("Back from a phone's editor returns to the read-only page after the window was wide", async () => {
+  const page = mountPages(...NARROW_LIST);
+  await settle();
+  openRow(page, SWEEP.name);
+  await settle();
+  act(() => button("Edit").click());
+  await settle();
+  act(() => world.resize(SHELL_ROOM.WIDE));
+  await settle();
+  act(() => world.resize(SHELL_ROOM.NARROW));
+  await settle();
+  act(() => button(SWEEP.name).click());
+  await settle();
+
+  expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
+  expect(nameField(page)).toBeNull();
+});

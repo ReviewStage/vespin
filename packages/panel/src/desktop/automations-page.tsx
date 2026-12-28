@@ -1015,8 +1015,9 @@ function AutomationsPages({
 
   const [editorHeld, setEditorHeld] = useState<string | undefined>(undefined);
 
-  const editorKept =
-    !narrow || editorHeld === standingId
+  const editorKept = asksEditor
+    ? undefined
+    : !narrow || editorHeld === standingId
       ? standingId
       : place.kind === AUTOMATIONS_PAGE.NEW
         ? editorHeld
