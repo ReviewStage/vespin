@@ -967,6 +967,7 @@ type ActionRowProps = {
   readonly detail?: string | undefined;
   readonly centered?: boolean | undefined;
   readonly onPress: () => void;
+  readonly testId?: string | undefined;
 };
 
 export function ActionRow({
@@ -979,6 +980,7 @@ export function ActionRow({
   centered = false,
   ground = ROW_GROUND.RAISED,
   onPress,
+  testId,
 }: ActionRowProps) {
   const colors = useColors();
   const role = destructive ? "destructive" : "default";
@@ -988,6 +990,7 @@ export function ActionRow({
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
+    ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
   ];
 
   if (centered) {

@@ -282,6 +282,7 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
+import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
@@ -857,6 +858,7 @@ const AgentConversation = memo(function AgentConversation({
   useRigAgentLoad();
   const splashGo = useSplashKept();
   const router = useRouter();
+  const openAppSettings = useOpenSettings();
   const onOwnTab = useOnOwnTab();
   const onTab = useOnTab();
   const heldRoute = useHeldRoute();
@@ -1683,7 +1685,7 @@ const AgentConversation = memo(function AgentConversation({
     offersPress: !archived && !readOnly,
     loaded: (transcript?.pages ?? 0) > 0,
     onContinue: continueAgent,
-    onOpenKeys: () => router.push("/settings/agents"),
+    onOpenKeys: () => openAppSettings(SETTINGS_ROUTE.PLANS_AND_KEYS),
   });
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
