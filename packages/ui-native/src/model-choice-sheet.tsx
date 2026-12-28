@@ -3,9 +3,11 @@ import {
   Form,
   Group,
   Host,
+  HStack,
   NavigationStack,
   Popover,
   Section,
+  Spacer,
   Button as SwiftUIButton,
   Toolbar,
   ToolbarItem,
@@ -13,6 +15,8 @@ import {
 } from "@expo/ui/swift-ui";
 import {
   background,
+  buttonStyle,
+  font,
   foregroundStyle,
   frame,
   navigationBarTitleDisplayMode,
@@ -102,6 +106,13 @@ export type ContextChoice = {
 export type ProviderStanding = {
   readonly line?: string | undefined;
   readonly connect?: { readonly label: string; readonly onPress: () => void } | undefined;
+  readonly head?:
+    | {
+        readonly words: string;
+        readonly attention?: boolean | undefined;
+        readonly onPress?: (() => void) | undefined;
+      }
+    | undefined;
 };
 
 export type ModelChoices = {
@@ -114,6 +125,7 @@ export type ModelChoices = {
   readonly speed?: SpeedRowChoice | undefined;
   readonly context?: ContextChoice | undefined;
   readonly plan?: ReactNode;
+  readonly planBelow?: ReactNode;
   readonly standingOf?: ((provider: ModelProvider) => ProviderStanding) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
@@ -231,6 +243,38 @@ function HarnessModels({
   );
 }
 
+function HarnessHead({
+  title,
+  head,
+}: {
+  readonly title: string;
+  readonly head: NonNullable<ProviderStanding["head"]>;
+}) {
+  const colors = useColors();
+  const type = font({ textStyle: "footnote", weight: "medium" });
+
+  return (
+    <HStack alignment="firstTextBaseline">
+      <Text>{title}</Text>
+      <Spacer />
+      {head.onPress === undefined ? (
+        <Text
+          modifiers={[
+            type,
+            foregroundStyle(head.attention === true ? colors.ATTENTION : colors.TEXT_MUTED),
+          ]}
+        >
+          {head.words}
+        </Text>
+      ) : (
+        <SwiftUIButton onPress={head.onPress} modifiers={[buttonStyle("borderless")]}>
+          <Text modifiers={[type, foregroundStyle(colors.ACCENT_TEXT)]}>{head.words}</Text>
+        </SwiftUIButton>
+      )}
+    </HStack>
+  );
+}
+
 function HarnessSection({
   provider,
   standing,
@@ -241,10 +285,13 @@ function HarnessSection({
   readonly children: ReactNode;
 }) {
   const connect = standing?.connect;
+  const title = HARNESS_SPEC[harnessOfProvider(provider)].shortName;
 
   return (
     <Section
-      title={HARNESS_SPEC[harnessOfProvider(provider)].shortName}
+      {...(standing?.head === undefined
+        ? { title }
+        : { header: <HarnessHead title={title} head={standing.head} /> })}
       footer={
         standing?.line === undefined ? undefined : (
           <SectionFooter words={standing.line} tone={FOOTER_TONE.NOTE} />
@@ -374,6 +421,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               </HarnessSection>
             ))
           )}
+          {props.planBelow}
           {props.mode === undefined ? null : (
             <Section title={props.mode.title} footer={modeFooter(props.mode)}>
               <PickRows

@@ -1,0 +1,39 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+      pickerLayout: "${LAYOUT}"
+- runFlow:
+    file: tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- scrollUntilVisible:
+    element: "New agent"
+    direction: DOWN
+- waitForAnimationToEnd
+- tapOn: "New agent"
+- assertVisible: "Ask to make changes"
+- waitForAnimationToEnd
+- tapOn: "Opus 5\\.6.*"
+- assertVisible: "Effort"
+- waitForAnimationToEnd
+- takeScreenshot: "picker-${LAYOUT}-1-half"
+- runFlow:
+    file: raise-sheet.yaml
+- takeScreenshot: "picker-${LAYOUT}-2-full"
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 40%"
+          duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: "picker-${LAYOUT}-3-bottom"

@@ -3,7 +3,17 @@ import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
-import { outOfRoomWords, providerOutOfRoomWords } from "@repo/features/provider-room-model";
+import type {
+  PlanUsage,
+  ProviderKeysAnswer,
+  SubscriptionKeySummary,
+} from "@repo/features/provider-key-wire";
+import { planRoomResetsAt } from "@repo/features/provider-key-wire";
+import {
+  nextPayer,
+  outOfRoomWords,
+  providerOutOfRoomWords,
+} from "@repo/features/provider-room-model";
 import {
   GLYPH,
   ListSection,
@@ -11,6 +21,7 @@ import {
   type ModelOption,
   NoteRow,
   type PickOption,
+  type ProviderStanding,
   PUSH_ROW_GOES,
   PushRow,
   useMinute,
@@ -18,6 +29,7 @@ import {
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { useAgentKeys, useManageChatGptUsage } from "../agent-keys/agent-keys.js";
+import { launchPickerLayout, PICKER_LAYOUT } from "../host/launch-arguments.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import type { ModelPaying } from "./use-agent-usage.js";
@@ -102,7 +114,64 @@ export function ModelPlanSection({
   );
 }
 
-type SheetPlan = Pick<ModelChoices, "plan" | "standingOf"> & { readonly onDismissed: () => void };
+const HOUR_MINS = 60;
+const DAY_MINS = 24 * HOUR_MINS;
+
+function windowWord({ windowMins }: PlanUsage): string {
+  if (windowMins === undefined) return "used";
+
+  if (windowMins === DAY_MINS) return "daily";
+
+  return windowMins >= 7 * DAY_MINS ? "wk" : `(${windowMins / HOUR_MINS}h)`;
+}
+
+function leftWord(until: number, now: number): string {
+  const mins = Math.max(1, Math.round((until - now) / 60_000));
+
+  if (mins >= DAY_MINS) return `${Math.floor(mins / DAY_MINS)}d`;
+
+  return mins >= HOUR_MINS ? `${Math.floor(mins / HOUR_MINS)}h` : `${mins}m`;
+}
+
+function planHead(plan: SubscriptionKeySummary, now: number): ProviderStanding["head"] {
+  const out = outOfRoomWords(plan, now);
+
+  if (out !== undefined) {
+    const until = planRoomResetsAt(plan, now);
+    const words = out.startsWith(CREDENTIAL_WORDS.AT_LIMIT) ? "At limit" : "At cap";
+
+    return {
+      words: until === undefined ? words : `${words}${FOOTER_JOINED}${leftWord(until, now)}`,
+      attention: true,
+    };
+  }
+
+  const windows = (plan.usageWindows ?? []).filter((window) => window.model === undefined);
+
+  if (windows.length === 0) return undefined;
+
+  return {
+    words: windows
+      .map((window) => `${Math.round(window.usedPercent)}% ${windowWord(window)}`)
+      .join(FOOTER_JOINED),
+  };
+}
+
+function providerHead(
+  keys: ProviderKeysAnswer | undefined,
+  provider: ModelProvider,
+  now: number,
+): ProviderStanding["head"] {
+  const next = keys === undefined ? undefined : nextPayer(keys, provider, now);
+
+  if (next === undefined) return undefined;
+
+  return next.plan === undefined ? { words: "API key" } : planHead(next.plan, now);
+}
+
+type SheetPlan = Pick<ModelChoices, "plan" | "planBelow" | "standingOf"> & {
+  readonly onDismissed: () => void;
+};
 
 export function useSheetPlan({
   paying,
@@ -130,9 +199,22 @@ export function useSheetPlan({
     else connecting.current = provider;
   };
 
+  const layout = launchPickerLayout();
+  const card = <ModelPlanSection paying={paying} models={models} onConnect={onConnect} />;
+  const heads = layout === PICKER_LAYOUT.HEADERS || layout === PICKER_LAYOUT.HEADERS_AND_CARD;
+
   return {
-    plan: <ModelPlanSection paying={paying} models={models} onConnect={onConnect} />,
+    plan: layout === undefined ? card : undefined,
+    planBelow: layout === undefined || layout === PICKER_LAYOUT.HEADERS ? undefined : card,
     standingOf: (provider) => {
+      if (heads) {
+        return {
+          head: unconnected(models, provider)
+            ? { words: "Connect", onPress: () => onConnect(provider) }
+            : providerHead(keys, provider, now),
+        };
+      }
+
       if (provider === chosen) return {};
 
       if (unconnected(models, provider)) {

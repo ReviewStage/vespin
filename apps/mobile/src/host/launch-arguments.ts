@@ -24,6 +24,7 @@ const LAUNCH_ARGUMENT = {
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
   PROVIDER_ACCOUNTS: "providerAccounts",
+  PICKER_LAYOUT: "pickerLayout",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   MACHINE_CHIPS: "machineChips",
@@ -172,6 +173,16 @@ export function launchAgent(): string | undefined {
   const named: unknown = LAUNCH[LAUNCH_ARGUMENT.AGENT];
 
   return Predicate.isString(named) && named !== "" ? named : undefined;
+}
+
+export const PICKER_LAYOUT = { HEADERS: "a", HEADERS_AND_CARD: "b", CARD: "c" } as const;
+
+export type PickerLayout = (typeof PICKER_LAYOUT)[keyof typeof PICKER_LAYOUT];
+
+export function launchPickerLayout(): PickerLayout | undefined {
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.PICKER_LAYOUT];
+
+  return Object.values(PICKER_LAYOUT).find((layout) => layout === named);
 }
 
 export function launchPullRequest(): number | undefined {
