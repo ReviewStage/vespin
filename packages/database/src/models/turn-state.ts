@@ -1,4 +1,4 @@
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, agentPayerSchema } from "@repo/features/agent-wire";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
@@ -265,6 +265,7 @@ const endOpen = SqlSchema.findAll({
   Result: Schema.Struct({
     id: Schema.String,
     model: Schema.NullOr(Schema.String),
+    payer: Schema.NullOr(agentPayerSchema),
     fastRefused: Schema.Boolean,
   }),
   execute: (row) =>
@@ -290,7 +291,12 @@ const endOpen = SqlSchema.findAll({
             row.lapsedAt === null ? undefined : lapsedAt(row.lapsedAt),
           ),
         )
-        .returning({ id: turns.id, model: turns.model, fastRefused: turns.fastRefused }),
+        .returning({
+          id: turns.id,
+          model: turns.model,
+          payer: turns.payer,
+          fastRefused: turns.fastRefused,
+        }),
     ),
 });
 
