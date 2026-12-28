@@ -88,6 +88,7 @@ import {
   GLYPH_INK,
   GlyphSlot,
   INLINE_REF_LOOK,
+  InlineCitation,
   InlineCode,
   InlineRef,
   type InlineRefLook,
@@ -158,6 +159,7 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
+import { linkFace } from "@repo/ui/link-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -236,6 +238,7 @@ import {
   type InlineCodeTarget,
   inlineCodeTarget,
 } from "./inline-code-target.js";
+import { LinkPreviewCard } from "./link-preview-card.js";
 import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
@@ -337,6 +340,11 @@ const MESSAGE_CARD_ELEMENT = {
   TARGET: "to",
 } as const;
 
+const CITATION_ELEMENT = {
+  TAG: "app-citation",
+  TARGET: "to",
+} as const;
+
 const PICTURE_ROW_ELEMENT = {
   TAG: "app-pictures",
   CLASS: "transcript-pictures",
@@ -347,13 +355,14 @@ const MENTION_TAGS = {
   [TASK_KEY_ELEMENT.TAG]: [TASK_KEY_ELEMENT.KEY],
   [PICTURE_ELEMENT.TAG]: [PICTURE_ELEMENT.ADDRESS, PICTURE_ELEMENT.WORDS, PICTURE_ELEMENT.CAPTION],
   [LONE_LINK_ELEMENT.TAG]: [LONE_LINK_ELEMENT.TARGET, LONE_LINK_ELEMENT.WORDS],
+  [CITATION_ELEMENT.TAG]: [CITATION_ELEMENT.TARGET],
   [PICTURE_ROW_ELEMENT.TAG]: [],
   [MESSAGE_CARD_ELEMENT.TAG]: [MESSAGE_CARD_ELEMENT.TARGET],
 };
 
 interface WordsNode {
   readonly type: string;
-  readonly value?: string;
+  value?: string;
   readonly children?: readonly WordsNode[];
 }
 
@@ -378,13 +387,19 @@ function wordsOf(node: WordsNode): string {
   return (node.children ?? []).map((child) => wordsOf(child)).join("");
 }
 
+function linkTargetOf(
+  node: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): string | undefined {
+  if (node.type === "link") return node.url;
+
+  return node.type === "linkReference" && node.identifier !== undefined
+    ? definitions.get(node.identifier)?.url
+    : undefined;
+}
+
 function markMentions(node: MarkdownNode, definitions: ReadonlyMap<string, MarkdownNode>): void {
-  const target =
-    node.type === "link"
-      ? node.url
-      : node.type === "linkReference" && node.identifier !== undefined
-        ? definitions.get(node.identifier)?.url
-        : undefined;
+  const target = linkTargetOf(node, definitions);
 
   if (target !== undefined && (mayNameChip(target) || readReplyButtonLink(target) !== undefined)) {
     node.data = {
@@ -463,12 +478,7 @@ function markLoneLinks(tree: MarkdownNode, definitions: ReadonlyMap<string, Mark
 
     if (paragraph.type !== "paragraph" || said.length !== 1 || link === undefined) continue;
 
-    const target =
-      link.type === "link"
-        ? link.url
-        : link.type === "linkReference" && link.identifier !== undefined
-          ? definitions.get(link.identifier)?.url
-          : undefined;
+    const target = linkTargetOf(link, definitions);
 
     if (target === undefined) continue;
     paragraph.data = {
@@ -563,12 +573,7 @@ function messageLinksIn(
   node: MarkdownNode,
   definitions: ReadonlyMap<string, MarkdownNode>,
 ): readonly MessageLinkNode[] {
-  const target =
-    node.type === "link"
-      ? node.url
-      : node.type === "linkReference" && node.identifier !== undefined
-        ? definitions.get(node.identifier)?.url
-        : undefined;
+  const target = linkTargetOf(node, definitions);
 
   if (target !== undefined) return isMessageLink(target) ? [{ node, target }] : [];
 
@@ -738,6 +743,46 @@ function markDocument(tree: MarkdownNode): void {
   markMessageCards(tree, definitions);
 }
 
+function markCitations(parent: MarkdownNode, definitions: ReadonlyMap<string, MarkdownNode>): void {
+  for (const [at, node] of (parent.children ?? []).entries()) {
+    markCitations(node, definitions);
+    const target = linkTargetOf(node, definitions);
+    const site = target === undefined ? undefined : siteName(target);
+    const words = wordsOf(node);
+
+    if (target === undefined || site === undefined || words === "" || node.data !== undefined) {
+      continue;
+    }
+
+    const before = parent.children?.[at - 1];
+    const after = parent.children?.[at + 1];
+
+    const bracketed =
+      before?.type === "text" &&
+      after?.type === "text" &&
+      before.value?.endsWith("(") === true &&
+      after.value?.startsWith(")") === true;
+
+    const named = !isAutolink(node) && words.toLowerCase().replace(/^www\./u, "") === site;
+
+    if (!named && (!bracketed || linkFace(target, words).bare)) continue;
+
+    node.data = {
+      hName: CITATION_ELEMENT.TAG,
+      hProperties: { [CITATION_ELEMENT.TARGET]: target },
+    };
+
+    if (bracketed) {
+      before.value = before.value?.slice(0, -1) ?? "";
+      after.value = after.value?.slice(1) ?? "";
+    }
+  }
+}
+
+function markCitationsStep(): (tree: MarkdownNode) => void {
+  return (tree) => markCitations(tree, definitionsIn(tree));
+}
+
 const UNNAMED_PICTURE = "Picture";
 
 function PictureElement({ node }: MarkdownNodeProps): ReactNode {
@@ -783,6 +828,7 @@ function remarkPluginsFor(
   asDocument: boolean,
   autolinks: boolean,
   pictureRows: boolean,
+  citations: boolean,
 ): MarkdownSteps {
   return [
     MARKDOWN_STEP.TRANSCRIPT_REMARK,
@@ -791,6 +837,7 @@ function remarkPluginsFor(
     ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
     ...(pictureRows && !asDocument ? [markPictureRowsStep] : []),
+    ...(citations ? [markCitationsStep] : []),
   ];
 }
 
@@ -822,6 +869,36 @@ function MentionElement({
         {children}
       </TranscriptLink>
     )
+  );
+}
+
+function CitationElement({
+  node,
+  children,
+}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
+  const openLink = useOpenLink();
+  const href = String(node?.properties[CITATION_ELEMENT.TARGET] ?? "");
+
+  if (!opensAsLink(href)) {
+    return (
+      <TranscriptLink href={href} words={node === undefined ? "" : wordsOf(node)}>
+        {children}
+      </TranscriptLink>
+    );
+  }
+
+  return (
+    <InlineCitation
+      href={href}
+      card={<LinkPreviewCard href={href} />}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLink(href);
+      }}
+    >
+      {children}
+    </InlineCitation>
   );
 }
 
@@ -1005,6 +1082,7 @@ const TRANSCRIPT_COMPONENTS: MarkdownComponents = {
   [TASK_KEY_ELEMENT.TAG]: TaskKeyElement,
   [PICTURE_ELEMENT.TAG]: PictureElement,
   [LONE_LINK_ELEMENT.TAG]: LoneLinkElement,
+  [CITATION_ELEMENT.TAG]: CitationElement,
   [PICTURE_ROW_ELEMENT.TAG]: PictureRowElement,
   [MESSAGE_CARD_ELEMENT.TAG]: MessageCardElement,
   img: () => null,
@@ -1188,6 +1266,7 @@ export function TranscriptWords({
   line = false,
   autolinks = true,
   pictureRows = false,
+  citations = false,
 }: {
   text: string;
   element?: TranscriptElement | undefined;
@@ -1197,10 +1276,11 @@ export function TranscriptWords({
   line?: boolean | undefined;
   autolinks?: boolean | undefined;
   pictureRows?: boolean | undefined;
+  citations?: boolean | undefined;
 }): ReactNode {
   const remarkPlugins = useMemo(
-    () => remarkPluginsFor(typed, asDocument, autolinks, pictureRows),
-    [typed, asDocument, autolinks, pictureRows],
+    () => remarkPluginsFor(typed, asDocument, autolinks, pictureRows, citations),
+    [typed, asDocument, autolinks, pictureRows, citations],
   );
 
   const { components, allowedTags, literal } = useElementDraw(element);

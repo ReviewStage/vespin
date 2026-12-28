@@ -212,6 +212,8 @@ export * from "./components/icon-picker/icon-picker-colors.js";
 
 export { useIconPickerFrame } from "./components/icon-picker/icon-picker-frame.js";
 
+export * from "./components/inline-citation/inline-citation.js";
+
 export * from "./components/inline-code/inline-code.js";
 
 export * from "./components/inline-edit/inline-edit.js";

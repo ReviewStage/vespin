@@ -23,6 +23,7 @@ import { SpinnerRing } from "../spinner/spinner.js";
 export const BUTTON_VARIANT = {
   QUIET: "quiet",
   SUBTLE: "subtle",
+  SECONDARY: "secondary",
   OUTLINE: "outline",
   PRIMARY: "primary",
   ATTENTION: "attention",

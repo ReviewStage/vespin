@@ -76,6 +76,7 @@ import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
 import { ICONS_EXAMPLE } from "./examples/icons";
+import { INLINE_CITATIONS_EXAMPLE } from "./examples/inline-citations";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
@@ -255,6 +256,7 @@ export const EXAMPLES: readonly Example[] = [
   GROUP_HEADERS_EXAMPLE,
   HOVER_CARDS_EXAMPLE,
   INLINE_EDITS_EXAMPLE,
+  INLINE_CITATIONS_EXAMPLE,
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
