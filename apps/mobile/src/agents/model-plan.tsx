@@ -120,6 +120,7 @@ export function useSheetPlan({
   const connect = useConnectProvider();
   const connecting = useRef<ModelProvider | undefined>(undefined);
   const { keys, provider: chosen } = paying;
+  const now = useMinute();
   useFreshKeys(shown && paying.own);
 
   const onConnect = (provider: ModelProvider) => {
@@ -138,7 +139,7 @@ export function useSheetPlan({
         return { connect: { label: connectWords(provider), onPress: () => onConnect(provider) } };
       }
 
-      return { line: keys === undefined ? undefined : providerOutOfRoomWords(keys, provider) };
+      return { line: keys === undefined ? undefined : providerOutOfRoomWords(keys, provider, now) };
     },
     onDismissed: () => {
       const provider = connecting.current;
@@ -152,6 +153,7 @@ export function useSheetPlan({
 export function menuModelOptions(
   models: readonly ModelOption[],
   { keys }: ModelPaying,
+  now: number,
 ): readonly PickOption[] {
   return models.map((model) => ({
     ...model,
@@ -160,6 +162,6 @@ export function menuModelOptions(
         ? connectWords(model.provider)
         : keys === undefined
           ? undefined
-          : providerOutOfRoomWords(keys, model.provider),
+          : providerOutOfRoomWords(keys, model.provider, now),
   }));
 }

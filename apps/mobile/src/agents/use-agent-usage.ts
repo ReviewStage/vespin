@@ -22,6 +22,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { ProviderKeysAnswer, SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { type NextPayer, nextPayer } from "@repo/features/provider-room-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
+import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -91,18 +92,20 @@ export function useStartPaying(
   kind?: AgentKind | undefined,
 ): ModelPaying {
   const answer = keysPaying(useAgentKeys(true, workspaceId).answer, kind);
+  const now = useMinute();
 
   if (provider !== undefined && device?.providers.includes(provider) === true) {
     return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys: undefined };
   }
 
   const next =
-    answer === undefined || provider === undefined ? undefined : nextPayer(answer, provider);
+    answer === undefined || provider === undefined ? undefined : nextPayer(answer, provider, now);
 
   return { ...nextShown(next, provider, answer), own: true, keys: answer };
 }
 
 export function useAgentPaying(agentId: string, agent: ListedAgent | undefined): AgentPaying {
+  const now = useMinute();
   const word = useHeldTranscript(agentId)?.rows?.word;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const teammate = teammateStarter(agent?.startedBy, readerId);
@@ -132,7 +135,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   }
 
   if (paying.next && keys !== undefined && provider !== undefined) {
-    return { ...standing, ...nextShown(nextPayer(keys, provider), provider, keys) };
+    return { ...standing, ...nextShown(nextPayer(keys, provider, now), provider, keys) };
   }
 
   const subscriptions = answer?.subscriptions;

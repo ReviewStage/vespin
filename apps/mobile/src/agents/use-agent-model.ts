@@ -13,7 +13,13 @@ import type { FollowedAgent } from "@repo/host/app-state-reads";
 import type { ContextChoice, ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { contextRead, effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
+import {
+  contextRead,
+  effortOptions,
+  modelOptions,
+  useCatalogElsewhere,
+  useModelCatalog,
+} from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 import { type AgentPaying, useAgentPaying } from "./use-agent-usage.js";
@@ -87,7 +93,10 @@ export function useAgentModelPick(
 
   const reach = transcript?.word?.switchReach;
   const permissionMode = agent?.permissionMode;
-  const paidElsewhere = !own || (reach === undefined && agent?.machine === AGENT_MACHINE.DEVICE);
+  const elsewhere = useCatalogElsewhere(agent?.workspaceId);
+
+  const paidElsewhere =
+    !own || elsewhere || (reach === undefined && agent?.machine === AGENT_MACHINE.DEVICE);
 
   const catalog = useMemo(() => {
     const paid = MODEL_PROVIDERS.filter(

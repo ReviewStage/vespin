@@ -31,6 +31,7 @@ import {
 import {
   type CatalogModel,
   type MacOffer,
+  MODEL_PROVIDERS,
   type ModelChoice,
   type ModelsAnswer,
   macsIn,
@@ -175,6 +176,12 @@ export function useModelCatalog(): ModelsAnswer | undefined {
   return useModelsRead()?.rows;
 }
 
+export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
+  const shown = useTasksWorkspace()?.id;
+
+  return workspaceId !== undefined && workspaceId !== shown;
+}
+
 function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -207,9 +214,12 @@ export function useModelPick(
 
   const device = devices.find(({ deviceId }) => deviceId === runsOn);
 
+  const elsewhere = useCatalogElsewhere(workspaceId);
+
   const catalog = useMemo(
-    () => modelsRunOn(read?.models, device) ?? NO_MODELS,
-    [read?.models, device],
+    () =>
+      modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+    [read?.models, elsewhere, device],
   );
 
   const shown = picked ?? fallback;
