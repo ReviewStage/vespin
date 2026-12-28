@@ -18,7 +18,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";

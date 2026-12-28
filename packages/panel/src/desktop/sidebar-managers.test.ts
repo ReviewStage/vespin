@@ -17,6 +17,7 @@ import { TASK_STATUS } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_PAGE_GROUPS, SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
@@ -24,6 +25,7 @@ import { handState } from "../testing/app-state.js";
 import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 declare global {
@@ -595,7 +597,7 @@ test("a phone's Catch up tile holds its count back until the task list is read",
 
   const INBOX_READ = {
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
-    [LIVE_READ.MANAGER_THREADS]: { [READER.id]: { rows: { threads: [] } } },
+    ...stagedChatReads({ readerThreads: { [READER.id]: { rows: { threads: [] } } } }),
   };
 
   const catchUp = () =>
@@ -652,11 +654,242 @@ test("a phone's Home bar switches workspaces, searches, and opens Settings, whic
 
   await click(face);
 
-  await vi.waitFor(() => {
-    const rows = [
-      ...document.querySelectorAll('nav[aria-label="Settings pages"]:not([hidden]) button'),
-    ].map((each) => each.textContent?.trim());
+  await vi.waitFor(() =>
+    expect(settingsHomeRows().slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]),
+  );
+});
 
-    expect(rows.slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]);
+function settingsHome(): HTMLElement | null {
+  return document.querySelector('nav[aria-label="Settings pages"]:not([hidden])');
+}
+
+function settingsHomeRows(): (string | undefined)[] {
+  return [...(settingsHome()?.querySelectorAll("section .ui-settings-row-label") ?? [])].map(
+    (each) => each.textContent?.trim(),
+  );
+}
+
+function settingsHomeRow(label: string): HTMLElement {
+  const row = [...(settingsHome()?.querySelectorAll<HTMLElement>(".ui-settings-row") ?? [])].find(
+    (each) => each.querySelector(".ui-settings-row-label")?.textContent === label,
+  );
+
+  return row?.querySelector("button") ?? expect.fail(`No ${label} row.`);
+}
+
+test("a phone's Settings opens as a sheet with a close, the account's row, and a card per group, and its rows open pages that go back to it", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const managers = await drawSidebar(LISTED, `/${ACME.slug}`);
+  const bar = managers.closest(".desktop-sidebar")?.querySelector("header");
+  const face = bar?.querySelector<HTMLElement>('button[aria-label="Settings"]');
+  await click(face ?? expect.fail("No account face."));
+  await vi.waitFor(() => expect(settingsHomeRows()).toContain("Preferences"));
+
+  const head = settingsHome()?.querySelector("header");
+  expect([...(head?.querySelectorAll("button") ?? [])].map((each) => each.ariaLabel)).toEqual([
+    "Close",
+  ]);
+
+  const cards = [...(settingsHome()?.querySelectorAll("section") ?? [])];
+  const [account] = cards;
+  expect(account?.textContent).toContain(READER.email);
+  expect(account?.querySelector(".ui-settings-row-leading")?.childElementCount).toBe(1);
+  expect(
+    cards.flatMap((card) => [...card.querySelectorAll("h2")].map((title) => title.textContent)),
+  ).toEqual([ACME.name, "Personal", "App"]);
+
+  const pages = SETTINGS_PAGE_GROUPS.flatMap((each) => each.pages).map(
+    (page): string => SETTINGS_PAGE_TITLE[page],
+  );
+
+  const drawn = settingsHomeRows().slice(1, -3);
+  expect(drawn).toEqual(pages.filter((title) => title !== "Account" && drawn.includes(title)));
+  expect(drawn).toContain("Preferences");
+
+  await click(settingsHomeRow("Preferences"));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/settings/preferences`));
+  expect(settingsHome()).toBeNull();
+
+  const back = [
+    ...document.querySelectorAll<HTMLElement>('section[aria-label="Preferences"] header button'),
+  ].find((each) => each.textContent?.trim() === "Settings");
+
+  await click(back ?? expect.fail("No Back."));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/settings`));
+
+  const close = settingsHome()?.querySelector<HTMLElement>('button[aria-label="Close"]');
+  await click(close ?? expect.fail("No Close."));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+});
+
+const TASK_PLACE = `/${ACME.slug}/tasks`;
+
+const PLAIN_TASK = {
+  id: "10000000-0000-4000-8000-000000000001",
+  workspaceId: ACME.id,
+  name: "Loose end",
+  repository: null,
+  status: TASK_STATUS.IN_PROGRESS,
+  createdAt: 1,
+  updatedAt: 1,
+  assignee: { userId: READER.id, name: READER.name },
+};
+
+const SECTIONED_TASK = {
+  ...PLAIN_TASK,
+  id: "10000000-0000-4000-8000-000000000002",
+  name: "Try a sketch",
+};
+
+const GROUPED_TASKS: ListedTasksView = {
+  ...LISTED,
+  workspaces: [{ ...ACME, memberCount: 2 }],
+  taskSections: {
+    sections: [IDEAS],
+    entries: [{ taskId: SECTIONED_TASK.id, sectionId: IDEAS.id, addedAt: 1 }],
+    agentEntries: [],
+  },
+  tasks: [
+    PLAIN_TASK,
+    SECTIONED_TASK,
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000003",
+      name: "Fresh reply",
+      markedUnread: true,
+    },
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000004",
+      name: "Kept close",
+      pinnedAt: 1,
+    },
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000005",
+      name: "Raj's fix",
+      assignee: { userId: RAJ.userId, name: RAJ.name },
+      followers: [{ userId: READER.id, assignee: false, machines: false }],
+    },
+  ],
+};
+
+function tasksPage(): HTMLElement {
+  const page = document.querySelector<HTMLElement>("main:not([inert])");
+
+  if (page === null) throw new Error("No Tasks page.");
+
+  return page;
+}
+
+function taskSections(): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    [...tasksPage().querySelectorAll<HTMLElement>("section section[aria-label]")].map((section) => [
+      section.getAttribute("aria-label") ?? "",
+      GROUPED_TASKS.tasks
+        .map(({ name }) => name)
+        .filter((name) => section.textContent?.includes(name)),
+    ]),
+  );
+}
+
+function pageButton(label: string): HTMLElement {
+  const button = tasksPage().querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+
+  if (button === null) throw new Error(`No ${label} button.`);
+
+  return button;
+}
+
+async function drawPhoneTasks(listed: ListedTasksView = GROUPED_TASKS): Promise<void> {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  await drawSidebar(listed, TASK_PLACE);
+  await vi.waitFor(() => pageButton("Search tasks"));
+}
+
+test("a phone's task list stands in Unread, Pinned, Following and My tasks, each task in one of them", async () => {
+  await drawPhoneTasks();
+
+  expect(Object.entries(taskSections())).toEqual([
+    ["Unread", ["Fresh reply"]],
+    ["Pinned", ["Kept close"]],
+    ["Following", ["Raj's fix"]],
+    ["My tasks", ["Loose end", "Try a sketch"]],
+    ["Ideas", ["Try a sketch"]],
+  ]);
+});
+
+test("a phone's task list with no tasks still draws its unread and pinned Managers", async () => {
+  await drawPhoneTasks({
+    ...LISTED,
+    taskAgents: [{ ...RELEASE, markedUnread: true }, SUPPORT],
+    taskAgentPins: [{ agentId: SUPPORT.id, taskId: null, pinnedAt: 1 }],
   });
+
+  const section = (label: string) =>
+    tasksPage().querySelector(`section[aria-label="${label}"]`)?.textContent;
+
+  expect(section("Unread")).toContain(RELEASE.title);
+  expect(section("Pinned")).toContain(SUPPORT.title);
+});
+
+test("a phone's task list searches every task from its bar, and closing the search brings the sections back", async () => {
+  await drawPhoneTasks();
+  await click(pageButton("Search tasks"));
+
+  const type = async (text: string) => {
+    const field = tasksPage().querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+
+    if (field === null) throw new Error("No search field.");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settleWindow();
+  };
+
+  await type("raj");
+  expect(Object.keys(taskSections())).toEqual([]);
+  expect(tasksPage().textContent).toContain("Raj's fix");
+  expect(tasksPage().textContent).not.toContain("Loose end");
+
+  await type("nowhere");
+  expect(tasksPage().querySelector(".ph-mask .ui-empty-state")?.textContent).toContain(
+    "No results for",
+  );
+
+  await click(pageButton("Close search"));
+  expect(Object.keys(taskSections())).toContain("My tasks");
+});
+
+test("a phone's task list keeps its view, Columns and Filter in the bar's menu, and Columns leaves the sections", async () => {
+  await drawPhoneTasks();
+  await click(pageButton("Task list actions"));
+
+  const offered = [...document.querySelectorAll('[role^="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["Show completed sub-tasks", "Assigned to", "List", "Columns", "Filter"]);
+
+  const columns = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+    (each) => each.textContent?.trim() === "Columns",
+  );
+
+  if (columns === undefined) throw new Error("No Columns.");
+  await click(columns);
+  await vi.waitFor(() => expect(Object.keys(taskSections())).not.toContain("My tasks"));
+});
+
+test("a wide window's task list keeps its own toolbar and groups", async () => {
+  await drawSidebar(GROUPED_TASKS, TASK_PLACE);
+  await vi.waitFor(() => pageButton("View options"));
+
+  expect(tasksPage().querySelector('button[aria-label="Search tasks"]')).toBeNull();
+  expect(Object.keys(taskSections())).not.toContain("My tasks");
 });

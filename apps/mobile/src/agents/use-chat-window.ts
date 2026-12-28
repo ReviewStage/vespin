@@ -18,20 +18,24 @@ interface HeldFloor {
   readonly floor: number | undefined;
 }
 
+function openingFloor(messages: AppManagerChat["messages"] | undefined): number | undefined {
+  return messages === undefined || messages.length === 0
+    ? undefined
+    : chatWindowFloor(messages, undefined);
+}
+
 export function useChatWindow(
   agentId: string,
   held: AppManagerChat | undefined,
   older: OlderPages | undefined,
   covering: readonly (string | undefined)[],
 ): ChatWindow {
-  const [kept, setKept] = useState<HeldFloor>({ agentId, floor: undefined });
   const messages = held?.messages;
+
+  const [kept, setKept] = useState<HeldFloor>(() => ({ agentId, floor: openingFloor(messages) }));
   const keptFloor = kept.agentId === agentId ? kept.floor : undefined;
 
-  const opening =
-    keptFloor === undefined && messages !== undefined && messages.length > 0
-      ? chatWindowFloor(messages, undefined)
-      : undefined;
+  const opening = keptFloor === undefined ? openingFloor(messages) : undefined;
 
   const floor = keptFloor ?? opening;
   const setFloor = useCallback((to: number) => setKept({ agentId, floor: to }), [agentId]);

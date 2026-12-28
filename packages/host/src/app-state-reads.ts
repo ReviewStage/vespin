@@ -1,6 +1,10 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
-import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  type AgentTranscriptKey,
+  INBOX_SCOPE_KIND,
+  type ManagerChatSending,
+} from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
@@ -20,6 +24,7 @@ import type { IntegrationStatusesAnswer } from "@repo/features/integration-live"
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
@@ -42,6 +47,7 @@ import {
   type AppManagerChatThread,
   type AppMemories,
   type AppMessageSends,
+  type AppPoolThreads,
   type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
@@ -60,6 +66,7 @@ import {
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
+import { chatOfRows, sendingOfRows, threadReadOf } from "./message-chat.js";
 import type { PooledMessage } from "./messages-pool.js";
 import {
   POOL_INDEX,
@@ -69,7 +76,7 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
-import { threadMissesReplies } from "./thread-view.js";
+import { threadMissesReplies, threadViewOf } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -229,12 +236,6 @@ export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
-export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_THREADS][accountId];
-
-export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
-
 type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
 
 export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
@@ -243,11 +244,28 @@ export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapsho
     | RowsRead<typeof POOL_KIND.MESSAGE>
     | undefined;
 
-export const selectListedThreads = (accountId: string) => (state: AppStateSnapshot) =>
+export const selectListedThreads = (accountId: string) => (state: AppState) =>
   // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
   state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
     | undefined;
+
+type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
+
+function threadsReadOf(
+  read: RowsRead<typeof POOL_KIND.MANAGER_THREAD> | undefined,
+): ThreadsRead | undefined {
+  const { rows, ...standing } = read ?? {};
+
+  if (rows !== undefined)
+    return { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
+
+  return read === undefined ? undefined : standing;
+}
+
+export const selectReaderThreads = keyedSelect((accountId: string) =>
+  memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
+);
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
@@ -340,10 +358,10 @@ export function supportAccessStanding(
   };
 }
 
-function keyedSelect<Key, State>(
-  selectOf: (key: Key) => (state: State) => boolean,
-): (key: Key) => (state: State) => boolean {
-  const selects = new Map<Key, (state: State) => boolean>();
+function keyedSelect<Key, State, Slice>(
+  selectOf: (key: Key) => (state: State) => Slice,
+): (key: Key) => (state: State) => Slice {
+  const selects = new Map<Key, (state: State) => Slice>();
 
   return (key) => {
     const held = selects.get(key) ?? selectOf(key);
@@ -992,19 +1010,6 @@ export function selectTaskHistory(
   return (state) => state[LIVE_READ.HISTORY][taskId];
 }
 
-export function selectManagerChat(
-  agentId: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
-}
-
-export function selectManagerChatThread(
-  agentId: string,
-  root: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
-}
-
 export function selectPoolThread(
   agentId: string,
   root: string,
@@ -1089,6 +1094,102 @@ export function selectMessageSlice(
   );
 }
 
+const EVERY_MESSAGE = Number.POSITIVE_INFINITY;
+
+function messagesRead<Rows>(slice: MessageSlice, rows: Rows): AppHostRead<Rows> | undefined {
+  if (slice.synced) return { rows };
+
+  if (slice.items.length === 0) return slice.failed ? { failed: true } : undefined;
+
+  return slice.failed ? { rows, kept: true, failed: true } : { rows, kept: true };
+}
+
+const NONE_SENDING: readonly ManagerChatSending[] = [];
+
+function repliesSending(threads: AppPoolThreads[string] | undefined) {
+  // SAFETY: the host lays message rows alone at a thread's place in the threads' slice (`heldPoolThreads`).
+  const rows = Object.values(threads ?? {}).flatMap(
+    (read) => (read.rows ?? []) as readonly PooledMessage[],
+  );
+
+  const sending = sendingOfRows(rows);
+
+  return sending.length === 0 ? NONE_SENDING : sending;
+}
+
+function withRepliesSending(
+  chat: AppManagerChat,
+  replies: readonly ManagerChatSending[],
+): AppManagerChat {
+  const own = chat.sending ?? NONE_SENDING;
+  const held = new Set(own.map(({ clientKey }) => clientKey));
+  const more = replies.filter(({ clientKey }) => !held.has(clientKey));
+
+  return more.length === 0
+    ? chat
+    : { ...chat, sending: [...own, ...more].toSorted((one, other) => one.sentAt - other.sentAt) };
+}
+
+export function selectHeldChat(
+  agentId: string,
+): (state: AppState) => AppHostRead<AppManagerChat> | undefined {
+  const slice = selectMessageSlice({ agentId }, EVERY_MESSAGE);
+
+  const sending = memoizedSelect(
+    (state: AppState) => [state[LIVE_READ.POOL_THREAD][agentId]],
+    repliesSending,
+  );
+
+  const chat = memoizedSelect(
+    (state: AppState) => {
+      const { items, asks, hasOlder, backfilling } = slice(state);
+      const paintedPage = backfilling && items.length >= MESSAGES_PAGE;
+
+      return [items, asks, hasOlder || paintedPage, sending(state)];
+    },
+    (items, asks, more, replies) =>
+      withRepliesSending(chatOfRows([...items, ...asks], more), replies),
+  );
+
+  return memoizedSelect((state: AppState) => [slice(state), chat(state)], messagesRead);
+}
+
+export function selectHeldChatThread(
+  agentId: string,
+  root: string,
+): (state: AppState) => AppHostRead<AppManagerChatThread> | undefined {
+  const slice = selectMessageSlice({ agentId, root }, EVERY_MESSAGE);
+
+  const thread = memoizedSelect(
+    (state: AppState) => {
+      const { items, asks, hasOlder } = slice(state);
+
+      return [items, asks, hasOlder];
+    },
+    (items, asks, hasOlder) => threadReadOf(chatOfRows([...items, ...asks], hasOlder), root),
+  );
+
+  return memoizedSelect((state: AppState) => [slice(state), thread(state)], messagesRead);
+}
+
+export function selectThreadRoot(
+  agentId: string,
+  message: string,
+): (state: AppStateSnapshot) => string {
+  const thread = selectHeldChatThread(agentId, message);
+
+  return (state) => thread(state)?.rows?.root?.threadRoot ?? message;
+}
+
+export function heldChatThreads(
+  state: AppStateSnapshot,
+  agentId: string,
+): readonly AppHostRead<AppManagerChatThread>[] {
+  return Object.keys(state[LIVE_READ.POOL_THREAD][agentId] ?? {}).flatMap(
+    (root) => selectHeldChatThread(agentId, root)(state) ?? [],
+  );
+}
+
 export function selectModels(
   workspaceId: string | undefined,
 ): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
@@ -1154,9 +1255,11 @@ const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 export function selectManagerChatAsks(
   managerId: string,
 ): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {
+  const chat = selectHeldChat(managerId);
+
   return memoizedSelect(
     (state: AppStateSnapshot) => [
-      state[LIVE_READ.MANAGER_CHAT][managerId]?.rows?.asks,
+      chat(state)?.rows?.asks,
       state[LIVE_READ.INBOX_ITEMS].rows?.agents?.[managerId],
     ],
     (carried, fed) => {

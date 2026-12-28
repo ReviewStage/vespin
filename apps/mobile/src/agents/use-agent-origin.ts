@@ -3,7 +3,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useEffectEvent, useMemo } from "react";
 import { AppState } from "react-native";
 import { appStateQuery } from "../host/app-state-query.js";

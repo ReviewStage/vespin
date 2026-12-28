@@ -1,3 +1,4 @@
+import { CURSOR_PLAN_REQUIRED } from "@repo/agent-runner/protocol";
 import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -9,7 +10,7 @@ import { Duration, Effect, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { CURSOR_MODELS_URL, CURSOR_PLAN_REQUIRED } from "./cursor-models.js";
+import { CURSOR_MODELS_URL } from "./cursor-models.js";
 import { HOSTED_OPENAI_DEFAULTS } from "./openai.js";
 
 const KEY_CHECK_TIMEOUT = Duration.seconds(8);

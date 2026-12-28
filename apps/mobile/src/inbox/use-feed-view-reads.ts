@@ -3,7 +3,7 @@ import { type FeedDueItem, feedEntryRead } from "@repo/features/inbox-feed-model
 import { isUnread } from "@repo/features/inbox-list-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "../host/host-provider.js";

@@ -148,6 +148,16 @@ export function actFailureFacts(cause: unknown): FailureFacts | undefined {
   return cause instanceof ActRefusal ? cause.facts : undefined;
 }
 
+export function readFailedWith(read: {
+  readonly error: unknown;
+  readonly data?: object | undefined;
+}): object | undefined {
+  return (
+    actFailureFacts(read.error) ??
+    (read.data !== undefined && "failure" in read.data ? read.data : undefined)
+  );
+}
+
 export function isDemoRefusal(cause: unknown): boolean {
   return cause instanceof DemoRefusal;
 }

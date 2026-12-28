@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
+import { putLaterItem } from "@repo/database/models/later-items";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -588,6 +590,120 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
       assert.equal(current.threads.length, 25);
       assert.equal(current.before, current.threads.at(-1)?.latestSeq);
+    }),
+  );
+
+  it.effect(
+    "counts a member as mentioned only by an unread reply after their own last reply or answer",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const mention = `Ready? [@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+
+        const replied = yield* say(owner, manager, "Ship the fix?", 0);
+        yield* say(owner, manager, mention, 1, replied);
+        yield* say(reader, manager, "Ship it", 2, replied);
+
+        const mentionedAgain = yield* say(owner, manager, "Ship the docs?", 3);
+        yield* say(owner, manager, mention, 4, mentionedAgain);
+        yield* say(reader, manager, "Ship it", 5, mentionedAgain);
+        yield* say(owner, manager, mention, 6, mentionedAgain);
+
+        const answeredAt = (key: string, minutes: number, by = reader) =>
+          Effect.gen(function* () {
+            const id = yield* askKeyedBy(owner, workspace, manager, key, by, { by });
+            yield* (yield* Database)
+              .update(inboxItem)
+              .set({ settledAt: at(minutes) })
+              .where(eq(inboxItem.id, id));
+          });
+
+        const answered = yield* say(owner, manager, "Ship the icon?", 7);
+        yield* say(owner, manager, mention, 8, answered);
+        yield* answeredAt(answered, 9);
+
+        const answeredInside = yield* say(owner, manager, "Ship the copy?", 10);
+        const ask = yield* say(owner, manager, "Approve it?", 11, answeredInside);
+        yield* say(owner, manager, mention, 12, answeredInside);
+        yield* answeredAt(ask, 13);
+
+        const answeredBefore = yield* say(owner, manager, "Ship the banner?", 14);
+        yield* answeredAt(answeredBefore, 15);
+        yield* say(owner, manager, mention, 16, answeredBefore);
+
+        const answeredByOutsider = yield* say(owner, manager, "Ship the page?", 17);
+        yield* say(owner, manager, mention, 18, answeredByOutsider);
+        yield* answeredAt(answeredByOutsider, 19, outsider);
+
+        const mentioned = (yield* threadsOf(reader)).map((thread) => [
+          thread.rootId,
+          thread.mentionsUnread,
+          thread.unread,
+        ]);
+
+        assert.deepEqual(yield* threadsOf(outsider), []);
+        assert.deepEqual(mentioned, [
+          [answeredByOutsider, true, true],
+          [answeredBefore, true, true],
+          [answeredInside, false, true],
+          [answered, false, true],
+          [mentionedAgain, true, true],
+          [replied, false, true],
+        ]);
+
+        yield* markThreadRead(
+          reader,
+          { agentId: manager, kind: THREAD_KIND.MANAGER_CHAT, threadId: mentionedAgain },
+          at(6),
+        );
+        assert.deepEqual(
+          (yield* threadsOf(reader))
+            .filter((thread) => thread.mentionsUnread)
+            .map((thread) => thread.rootId),
+          [answeredByOutsider, answeredBefore],
+        );
+      }),
+  );
+
+  it.effect("a member's reply ends their own due reminder on the thread, and no one else's", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const reader = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, reader);
+      const manager = yield* openManager(owner, workspace);
+      const root = yield* say(owner, manager, "Ship the fix?", 0);
+      const reply = yield* say(reader, manager, "Not yet.", 1, root);
+      const other = yield* say(reader, manager, "Ship the docs?", 2);
+      yield* say(owner, manager, "Looking.", 3, other);
+
+      const remindOn = (userId: string, chatId: string) =>
+        Effect.gen(function* () {
+          const messageId = (yield* messageRowOf(manager, chatId)) ?? "";
+          const subject = { kind: LATER_SUBJECT.MESSAGE, messageId };
+          yield* putLaterItem(yield* memberDb(userId), subject, at(10));
+        });
+
+      yield* remindOn(reader, reply);
+      yield* remindOn(reader, other);
+      yield* remindOn(owner, root);
+
+      const remindedRoots = (userId: string) =>
+        Effect.map(threadsOf(userId), (threads) =>
+          threads.filter(({ remindAt }) => remindAt !== null).map(({ rootId }) => rootId),
+        );
+
+      yield* say(reader, manager, "Still not yet.", 9, root);
+      assert.deepEqual(yield* remindedRoots(reader), [root, other]);
+
+      yield* say(reader, manager, "Ship it.", 10, root);
+      assert.deepEqual(yield* remindedRoots(reader), [other]);
+      assert.deepEqual(yield* remindedRoots(owner), [root]);
     }),
   );
 

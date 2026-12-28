@@ -676,6 +676,7 @@ body,
     .agent-todos-dock,
     .agent-published-dock,
     .agent-threads-dock,
+    .phone-dock,
     .agent-follow-offer-dock,
     .agent-computer-dock,
     .agent-queue-dock,
@@ -785,6 +786,25 @@ body,
   .desktop-document .description-document-body {
     padding-left: var(--ui-page-inset-narrow);
   }
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document {
+  --comment-gutter: var(--ui-page-inset-narrow);
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document .description-document-body {
+  padding-inline: var(--comment-gutter);
+}
+
+:where(:root)[data-ui-room="narrow"]
+  .desktop-document
+  [data-commented]
+  :is(.description-unit, .description-document-text) {
+  padding-right: var(--ui-space-24);
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document [data-commented] .description-unit-row {
+  right: calc(var(--ui-space-24) - var(--ui-space-6));
 }
 
 .desktop-document .description-document-body[data-outlined] {

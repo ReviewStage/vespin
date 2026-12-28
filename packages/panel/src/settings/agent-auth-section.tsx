@@ -1,6 +1,7 @@
 import {
   anyHarnessReady,
   apiKeyDetail,
+  CHATGPT_USAGE_URL,
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
@@ -31,6 +32,7 @@ import {
   plansOf,
   planStanding as standing,
   tokenRejectionWords,
+  usageNeverRead,
 } from "@repo/features/agent-credentials-model";
 import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
@@ -161,8 +163,6 @@ import { useStopAt } from "./plan-stop-at.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
-const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
-
 type SettingsProvider = CredentialProvider;
 
 interface Harness extends HarnessInfo {
@@ -239,10 +239,6 @@ const KEY_REMOVE_REFUSED: ActionResult = {
   status: ACTION_RESULT_STATUS.REJECTED,
   reason: WORDS.DELETE_KEY_FAILED,
 };
-
-function usageNeverRead(plan: SubscriptionKeySummary): boolean {
-  return plan.usageHeardAt === undefined && standing(plan);
-}
 
 function State({
   ok,

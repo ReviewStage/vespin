@@ -128,6 +128,7 @@ import type { RevisionSource } from "./description-history-model.js";
 import { dictationKeywords } from "./dictation-keywords.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
 import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
+import { pushedPullRequest } from "./pushed-pull-request.js";
 import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabClosesIdle,
@@ -2725,6 +2726,12 @@ export function useTasksTab(input: {
   const paneOver = { routed: routedInbox.open, taskId: boundFor };
   const paneBack = () => backs.pane(paneOver, () => sidePanel.onSetOpen(false));
 
+  const pushed = pushedPullRequest(sidePanel);
+
+  const pullRequestUp = () => {
+    if (pushed !== undefined) backs.pushed(paneOver, pushed, () => sidePanel.onPullRequestUp());
+  };
+
   const closePane = (tab: SidePanelTab) => {
     const last = sidePanel.strip.length === 1 && sidePanel.strip.some((one) => sameTab(one, tab));
     closeSidePanelTab(tab);
@@ -2733,7 +2740,12 @@ export function useTasksTab(input: {
   };
 
   const panelWays = shutsWhole
-    ? { onToggle: paneBack, onToggleFullScreen: paneBack, onClose: closePane }
+    ? {
+        onToggle: paneBack,
+        onToggleFullScreen: paneBack,
+        onPullRequestUp: pullRequestUp,
+        onClose: closePane,
+      }
     : { onToggle: toggleSidePanel, onClose: closeSidePanelTab };
 
   const steady = useSteadyDoors<TasksControl>({

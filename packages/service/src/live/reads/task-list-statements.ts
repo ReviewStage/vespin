@@ -62,7 +62,8 @@ import {
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
 import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
-import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
+import { NO_OWNER } from "@repo/features/owner-wire";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_STOP_AFTER } from "@repo/sandbox";
 import { Viewer } from "@repo/wire";
@@ -156,7 +157,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         workspaceId: task.organizationId,
         name: task.name,
         repository: TASK_HOME_REPOSITORY,
-        ownerId: sql<string>`coalesce(${task.userId}, ${NO_TASK_OWNER})`,
+        ownerId: sql<string>`coalesce(${task.userId}, ${NO_OWNER})`,
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
         assigneeName: outerJoined(assignee.name),
@@ -303,7 +304,7 @@ export function agentsStatement(
         repositories: REPOSITORIES_OF_AGENT,
         cwd: agentTable.cwd,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
-        starterId: agentTable.userId,
+        starterId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         starterName: outerJoined(starter.name),
         worksFor: agentWorksForSeenBy(userId),
         startedByAgentId: agentTable.startedByAgentId,

@@ -65,7 +65,6 @@ import {
   FileSystem,
   Layer,
   Option,
-  PlatformError,
   Predicate,
   Schema,
   Scope,
@@ -2498,19 +2497,6 @@ const BILLING_OPEN = task(BILLING, "Billing export", "# Billing", 20);
 
 const KEPT_STORES = ["collections.sqlite", "words.sqlite"];
 
-const REMOVE_REFUSED = Layer.effect(
-  FileSystem.FileSystem,
-  Effect.map(FileSystem.FileSystem, (fileSystem) => ({
-    ...fileSystem,
-    remove: (path: string) =>
-      Effect.fail(
-        PlatformError.badArgument({ module: "FileSystem", method: "remove", description: path }),
-      ),
-  })),
-).pipe(Layer.provide(NodeFileSystem.layer));
-
-const REMOVE_REFUSED_PLATFORM = Layer.mergeAll(SYNCED_PLATFORM, REMOVE_REFUSED);
-
 function keptStoresUnder(directory: string) {
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2520,43 +2506,25 @@ function keptStoresUnder(directory: string) {
   }).pipe(Effect.orDie);
 }
 
-it.effect.each([
-  ["with every family off", EVERY_FAMILY_OFF, false, SYNCED_PLATFORM],
-  [
-    "with every family off and its store not removable",
-    EVERY_FAMILY_OFF,
-    true,
-    REMOVE_REFUSED_PLATFORM,
-  ],
-  [
-    "with only the messages family on",
-    { ...EVERY_FAMILY_OFF, [SYNC_FAMILY.MESSAGES.switch]: true },
-    true,
-    SYNCED_PLATFORM,
-  ],
-] as const)(
-  "a task the device kept under sync-tasks and deleted while the switch was off does not draw once it is on again, %s",
-  ([, offChoices, keepsAStore, platform]) =>
+it.effect(
+  "a task the device kept under sync-tasks and deleted while the switch was off does not draw once it is on again",
+  () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-switched-");
       const service = fakeService([OPEN_TASK, BILLING_OPEN]);
 
       yield* (yield* switchedLaunch(directory, service, TASKS_ON)).quit;
 
-      const off = yield* switchedLaunch(directory, service, offChoices);
+      const off = yield* switchedLaunch(directory, service, EVERY_FAMILY_OFF);
       service.tasks = [OPEN_TASK];
       yield* off.listed();
       yield* off.quit;
-      assert.equal(
-        (yield* keptStoresUnder(directory)) > 0,
-        keepsAStore,
-        "a store with nothing to keep is gone",
-      );
+      assert.ok((yield* keptStoresUnder(directory)) > 0, "the messages are still kept");
 
       const again = yield* switchedLaunch(directory, service, TASKS_ON);
       assert.deepEqual(again.drawnFirst, undefined, "nothing kept from before the switch draws");
       yield* again.quit;
-    }).pipe(Effect.provide(platform)),
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
 function setAsks(service: FakeService, read: string, id: string) {

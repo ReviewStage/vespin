@@ -128,7 +128,12 @@ describe("Done", () => {
 
 describe("a reply sent on a card", () => {
   function chatAsk(key: string): InboxRow {
-    return { ...item(key, [asked(`${key}-m`, 10)]), key, agentId: "manager" };
+    return {
+      ...item(key, [asked(`${key}-m`, 10)]),
+      key,
+      agentId: "manager",
+      waitsOn: { userId: READER, name: "Reader" },
+    };
   }
 
   function asking(keys: readonly string[]): ManagerThreadView {

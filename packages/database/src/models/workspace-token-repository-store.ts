@@ -38,6 +38,7 @@ const KeySchema = Schema.Struct({ ...PlaceSchema.fields, repository: Schema.Stri
 
 const findRepositoryRows = findRows({
   Request: PlaceSchema,
+  decode: { addedByUserId: Schema.String },
   execute: (place) =>
     place.db
       .selectTokenRepositories(

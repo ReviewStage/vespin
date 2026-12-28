@@ -1,3 +1,4 @@
+import { POSTHOG_PUBLIC_PROJECT_TOKEN } from "../../../packages/features/src/posthog-proxy.ts";
 import { PACKAGED_ARCHITECTURE } from "./package-layout.mjs";
 
 export const MACOS_DEPLOYMENT_TARGET = "14.0";
@@ -77,12 +78,10 @@ export function signingModeDefine(env) {
   };
 }
 
-export function replayProjectKeyDefine(env) {
-  const releaseBuild = resolveSigningMode(env).mode === SIGNING_MODE.DEVELOPER_ID;
-
+export function projectKeyDefine(env) {
   return {
     PACKAGED_POSTHOG_PROJECT_API_KEY: JSON.stringify(
-      releaseBuild ? (env.POSTHOG_PROJECT_API_KEY ?? "") : "",
+      env.POSTHOG_PROJECT_API_KEY || POSTHOG_PUBLIC_PROJECT_TOKEN,
     ),
   };
 }

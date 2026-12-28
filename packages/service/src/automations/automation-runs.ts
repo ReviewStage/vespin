@@ -12,6 +12,7 @@ import {
   claimAutomationRun,
   creatorLostReason,
   failClaimedRun,
+  type OwnedAutomation,
   readAutomationToRun,
   settleAutomationRun,
   withAutomationLocked,
@@ -292,7 +293,7 @@ function runRepository(automation: Automation, run: ActedRun): string | null | u
 }
 
 const firingRepositoryHeld = Effect.fnUntraced(function* (
-  automation: Automation,
+  automation: OwnedAutomation,
   run: AutomationRun,
 ) {
   const repository = runRepository(automation, run);
@@ -358,7 +359,7 @@ const failedRun = Effect.fnUntraced(function* (run: ActedRun, reason: Automation
 
 const steerClaimed = Effect.fnUntraced(function* (
   sessionsFor: SessionsForAccount,
-  automation: Automation,
+  automation: OwnedAutomation,
   run: ActedRun,
   agentId: string,
 ) {
@@ -446,7 +447,7 @@ type Decision =
       readonly reason: AutomationRunReason;
       readonly automation: Automation;
     }
-  | { readonly kind: typeof DECISION.CLAIMED; readonly automation: Automation }
+  | { readonly kind: typeof DECISION.CLAIMED; readonly automation: OwnedAutomation }
   | { readonly kind: typeof DECISION.TAKEN };
 
 const decide = (automationId: string, run: ActedRun, bypassPause: boolean) =>
@@ -456,20 +457,23 @@ const decide = (automationId: string, run: ActedRun, bypassPause: boolean) =>
       const read = yield* readAutomationToRun(automationId);
 
       if (Option.isNone(read)) return { kind: DECISION.TAKEN } satisfies Decision;
-      const automation = read.value;
-
+      const { userId } = read.value;
       const reason = yield* creatorLostReason(automationId);
 
-      if (reason !== undefined) {
+      if (reason !== undefined || userId === null) {
+        const lost = reason ?? AUTOMATION_RUN_REASON.CREATOR_LEFT;
+
         const settled = yield* settleAutomationRun(run.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
-          reason,
+          reason: lost,
         });
 
         return settled
-          ? ({ kind: DECISION.REFUSED, reason, automation } satisfies Decision)
+          ? ({ kind: DECISION.REFUSED, reason: lost, automation: read.value } satisfies Decision)
           : ({ kind: DECISION.TAKEN } satisfies Decision);
       }
+
+      const automation = { ...read.value, userId };
 
       const asked = run.firing.kind === AUTOMATION_FIRING.MANUAL && run.retryOf == null;
       const paused = !bypassPause && !automation.enabled && !asked;
@@ -548,7 +552,7 @@ const runCause = (runId: string) =>
   );
 
 const runTaskOf = Effect.fnUntraced(function* (
-  automation: Automation,
+  automation: OwnedAutomation,
   run: ActedRun,
   repository: string | null,
   name: string,
@@ -592,7 +596,7 @@ const runTaskOf = Effect.fnUntraced(function* (
 
 const startRunAgent = Effect.fnUntraced(function* (
   sessionsFor: SessionsForAccount,
-  automation: Automation,
+  automation: OwnedAutomation,
   run: ActedRun,
   adopting: Option.Option<string | null>,
 ) {
@@ -663,7 +667,7 @@ const startRunAgent = Effect.fnUntraced(function* (
 
 const startClaimed = Effect.fnUntraced(function* (
   sessionsFor: SessionsForAccount,
-  automation: Automation,
+  automation: OwnedAutomation,
   run: ActedRun,
 ) {
   if (automation.targetKind !== AUTOMATION_TARGET.SAME_AGENT) {

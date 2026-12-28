@@ -38,6 +38,7 @@ import {
   withPullRequest,
 } from "./by-pull-request.js";
 import { keptList, keptOne, keptRecord } from "./kept-schema.js";
+import { overPushed, pushedPullRequest } from "./pushed-pull-request.js";
 import { readSidePanelSession, writeSidePanelSession } from "./side-panel-session.js";
 import { DRAWN_KINDS, drawsSubagent, RETIRED_KINDS } from "./side-panel-tab-kinds.js";
 import {
@@ -49,6 +50,7 @@ import {
 } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,
+  type PullRequestPlace,
   type PullRequestView,
   SIDE_PANEL_TAB,
   SIDE_PANEL_TABS,
@@ -300,7 +302,7 @@ export interface StagedSidePanel extends Omit<SidePanelState, "tab"> {
   readonly pages?: readonly OpenPage[];
   readonly terminals?: readonly TerminalStripTab[];
   readonly openedCloudBrowsers?: readonly string[];
-  readonly pullRequestViews?: ByPullRequest<PullRequestView>;
+  readonly pullRequestViews?: ByPullRequest<PullRequestPlace>;
 }
 
 interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pins"> {
@@ -315,7 +317,7 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
   readonly terminals: readonly TerminalStripTab[];
   readonly locals: readonly LocalStripTab[];
   readonly openedCloudBrowsers: readonly string[];
-  readonly pullRequestViews: ByPullRequest<PullRequestView>;
+  readonly pullRequestViews: ByPullRequest<PullRequestPlace>;
   readonly tasks: Readonly<Record<string, TaskTabs>>;
   readonly pins: readonly PinnedTab[];
 }
@@ -354,8 +356,9 @@ export interface SidePanelControl {
   pages: readonly OpenPage[];
   terminals: readonly TerminalStripTab[];
   locals: readonly LocalStripTab[];
-  pullRequestViews: ByPullRequest<PullRequestView>;
-  onPullRequestView: (tab: ChangesStripTab, view: PullRequestView) => void;
+  pullRequestViews: ByPullRequest<PullRequestPlace>;
+  onPullRequestView: (tab: ChangesStripTab, view: PullRequestView, file?: string) => void;
+  onPullRequestUp: () => void;
   strip: readonly SidePanelTab[];
   tab: SidePanelTab | undefined;
   width: number;
@@ -2129,17 +2132,29 @@ export function useSidePanel(
   );
 
   const onPullRequestView = useCallback(
-    (tab: ChangesStripTab, view: PullRequestView) =>
-      update((held) =>
-        ofPullRequest(held.pullRequestViews, tab.changes) === view
+    (tab: ChangesStripTab, view: PullRequestView, file?: string) =>
+      update((held) => {
+        const was = ofPullRequest(held.pullRequestViews, tab.changes);
+
+        return was?.view === view && was.file === file
           ? held
           : {
               ...held,
-              pullRequestViews: withPullRequest(held.pullRequestViews, tab.changes, view),
-            },
-      ),
+              pullRequestViews: withPullRequest(held.pullRequestViews, tab.changes, { view, file }),
+            };
+      }),
     [update],
   );
+
+  const pushed = pushedPullRequest({
+    open: shown,
+    tab: shownIn(state, drawn),
+    pullRequestViews: state.pullRequestViews,
+  });
+
+  const onPullRequestUp = () => {
+    if (pushed !== undefined) onPullRequestView(pushed.tab, overPushed(pushed).view);
+  };
 
   const onMove = useCallback(
     (tab: SidePanelTab, to: number) => update((held) => withTabAt(held, tab, to, drawn)),
@@ -2216,6 +2231,7 @@ export function useSidePanel(
     locals: heldLocals,
     pullRequestViews: state.pullRequestViews,
     onPullRequestView,
+    onPullRequestUp,
     files: filesHere,
     tab: shownTabNow,
     width: state.width,

@@ -175,11 +175,11 @@ import {
   type NativeStackHeaderItem,
   type NativeStackNavigationOptions,
   Stack,
-  useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   memo,
   type ReactNode,
@@ -211,7 +211,6 @@ import {
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
-  useChatGaps,
   useManagerChat,
   useManagerChatRetry,
   useManagerChatThread,
@@ -822,7 +821,6 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const heldRoute = useHeldRoute();
   const navigation = useNavigation();
-  const focused = useIsFocused();
   const colors = useColors();
   const barRoom = useBarRoom();
   const agent = useAgentRow(id);
@@ -957,8 +955,8 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const heldPage = heldValue(chatHeld);
-  const chatOlder = useOlderChatPages(id, chat ? heldPage?.before : undefined);
-  const chatWindow = useChatWindow(id, heldPage, chatOlder, [message]);
+  const paged = useOlderChatPages(id, heldPage);
+  const chatWindow = useChatWindow(id, paged.chat, paged.older, [message]);
   const chatPage = chatWindow.chat;
 
   const drawsNewest = chat
@@ -1109,7 +1107,6 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
-            chatGaps: chatPage.gaps,
             readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1348,7 +1345,6 @@ const AgentConversation = memo(function AgentConversation({
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
   const older = chat ? chatWindow.older : transcriptOlder;
   const transcriptGaps = useTranscriptGaps(id);
-  const chatGaps = useChatGaps(id);
   const transcriptRetry = useTranscriptRetry(id);
   const chatRetry = useManagerChatRetry(id);
   const retry = chat ? chatRetry : transcriptRetry;
@@ -1548,15 +1544,6 @@ const AgentConversation = memo(function AgentConversation({
   const seeksInChat =
     !unplaced || soughtRoot === message || soughtHeld.standing === HELD_STANDING.NEVER_FAILED;
 
-  const soughtSeq = soughtRoot === message ? sought?.root?.seq : undefined;
-
-  const soughtGapAt =
-    soughtSeq === undefined
-      ? undefined
-      : heldPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
-
-  const readChatGap = chatGaps.onRead;
-
   const rootOf = useCallback(
     (each: string) =>
       threadRootOf(heldThreads, id, each) ??
@@ -1565,6 +1552,27 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const landedOn = useRef<string | undefined>(undefined);
+
+  const landing =
+    chatView === undefined || !seeking ? undefined : chatMessageLanding(chatView, message, rootOf);
+
+  const landingKind = landing?.kind;
+  const landingThread = landing?.kind === CHAT_LANDING.THREAD ? landing.root : undefined;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (message === undefined || landedOn.current === message || landingThread === undefined) {
+        return;
+      }
+
+      landedOn.current = message;
+      setLanded(message);
+      router.replace({
+        pathname: onOwnTab("/agents/[id]/thread/[root]"),
+        params: { id, root: landingThread, message },
+      });
+    }, [message, landingThread, router, onOwnTab, id]),
+  );
 
   useEffect(() => {
     if (message === undefined || landedOn.current === message || shown === undefined) return;
@@ -1575,26 +1583,13 @@ const AgentConversation = memo(function AgentConversation({
       setReveal((was) => ({ messageId: message, serial: (was?.serial ?? 0) + 1 }));
     };
 
-    const landing =
-      chatView === undefined ? undefined : chatMessageLanding(chatView, message, rootOf);
-
-    if (landing?.kind === CHAT_LANDING.CHAT) {
+    if (landingKind === CHAT_LANDING.CHAT) {
       land();
 
       return;
     }
 
-    if (landing?.kind === CHAT_LANDING.THREAD) {
-      if (!focused) return;
-      landedOn.current = message;
-      setLanded(message);
-      router.replace({
-        pathname: onOwnTab("/agents/[id]/thread/[root]"),
-        params: { id, root: landing.root, message },
-      });
-
-      return;
-    }
+    if (landingKind === CHAT_LANDING.THREAD) return;
 
     const held = items.some((item) => item.place.message === message || item.place.row === message);
 
@@ -1611,30 +1606,8 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
-    if (soughtGapAt !== undefined) {
-      readChatGap(soughtGapAt);
-
-      return;
-    }
-
     if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [
-    message,
-    shown,
-    chat,
-    chatView,
-    items,
-    older,
-    router,
-    onOwnTab,
-    id,
-    rootOf,
-    focused,
-    soughtGone,
-    seeksInChat,
-    soughtGapAt,
-    readChatGap,
-  ]);
+  }, [message, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
     openPullRequestOf({ url, workspaceId, agentId: id, from });
@@ -1762,7 +1735,7 @@ const AgentConversation = memo(function AgentConversation({
                   : undefined,
               }}
               older={older}
-              gaps={chat ? chatGaps : transcriptGaps}
+              gaps={transcriptGaps}
               sending={ownSending}
               heldCall={approvals.heldCall}
               repository={agent?.repository}

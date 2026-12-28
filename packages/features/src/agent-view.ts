@@ -297,7 +297,6 @@ const AGENT_MESSAGE_CALLS = {
   },
   agents: {
     remindThread: operationsContract.agents.remindThread,
-    doneThread: operationsContract.agents.doneThread,
   },
 };
 
@@ -981,21 +980,6 @@ export const agentTranscriptOlderAnswerSchema = EffectSchema.Union([
 
 export type AgentTranscriptOlderAnswer = typeof agentTranscriptOlderAnswerSchema.Type;
 
-export const managerChatOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
-  before: countedNumber,
-});
-
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,
@@ -1109,20 +1093,6 @@ export const agentRemindThreadViewSchema = answerView(operationsContract.agents.
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 
-export const agentDoneThreadParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  thread: EffectSchema.NonEmptyString,
-  done: EffectSchema.Boolean,
-});
-
-export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
-
-export const agentDoneThreadViewSchema = answerView(operationsContract.agents.doneThread, {
-  as: AGENT_INBOX_WRITE_RENAMES,
-});
-
-export type AgentDoneThreadView = typeof agentDoneThreadViewSchema.Type;
-
 export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
@@ -1150,11 +1120,6 @@ export type AgentUnsendParams = typeof agentUnsendParamsSchema.Type;
 
 export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-export const managerChatThreadParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
 });
 
 export const agentPageAnswerViewSchema = EffectSchema.toType(

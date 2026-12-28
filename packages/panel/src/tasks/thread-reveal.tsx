@@ -1,5 +1,6 @@
 import type { ReviewThread } from "@repo/features/agent-wire";
 import type { NumberedAddress, PullRequestThreadView } from "@repo/features/link-grammar";
+import { TRACE_TRIGGER } from "@repo/ui";
 import { LANDED_ANIMATION } from "@repo/ui/landed";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import {
@@ -140,7 +141,7 @@ function useLanding(
 }
 
 function summaryOf(card: HTMLElement): HTMLElement | null {
-  return card.querySelector<HTMLElement>("summary");
+  return card.querySelector<HTMLElement>(TRACE_TRIGGER);
 }
 
 function itself(card: HTMLElement): HTMLElement {

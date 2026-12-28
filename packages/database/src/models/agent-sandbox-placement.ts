@@ -86,7 +86,7 @@ const findSessionFolders = SqlSchema.findOneOption({
 
 export interface AgentSandboxSite {
   readonly organizationId: string;
-  readonly userId: string;
+  readonly userId: string | null;
   readonly place: AgentMachinePlace;
   readonly provider: SandboxProviderKey | null;
   readonly forkProvider: SandboxProviderKey | null;

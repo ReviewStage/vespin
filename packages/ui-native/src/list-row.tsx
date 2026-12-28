@@ -76,6 +76,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { heldMenuFrame } from "./held-menu-model.js";
 import { HeldForMenu } from "./hosted-views.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import {
@@ -718,10 +719,12 @@ export function LongPressMenu({
 
   const tree = longPressTree(groups, title, colors, dark);
   const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L });
+  const { across, down } = heldMenuFrame(ground, true);
 
   return (
     <HStack
       modifiers={[
+        padding({ horizontal: across, vertical: down }),
         ...(ground === undefined
           ? []
           : [...ground].reverse().map((color) => background(color, card))),
@@ -731,6 +734,7 @@ export function LongPressMenu({
           (path) => menuPressAt(groups, path)?.(),
           ground === undefined ? 0 : RADIUS.L,
         ),
+        padding({ horizontal: -across, vertical: -down }),
       ]}
     >
       <HeldForMenu>{children}</HeldForMenu>

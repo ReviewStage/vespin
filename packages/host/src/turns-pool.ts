@@ -8,7 +8,7 @@ import {
   type AgentOlderAnswer,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
-import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   keptWindowMessages,
@@ -43,22 +43,23 @@ import {
 } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import {
+  brokenBy,
   cursorOf,
   firstRead,
   followTakingRows,
   LIVE_GONE,
   LIVE_STATE,
   type LiveFailure,
+  liveFailureFacts,
+  ROW_UNDECODED,
   restarting,
   type SealedRead,
 } from "./live-follow.js";
 import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-marks.js";
-import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
+import { OLDER_PAGE, type OlderPage, PAGE_UNKEPT } from "./pool-rows.js";
 import { preloadedRows, rowsNow, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { TranscriptKey, type TranscriptState, transcriptStood } from "./transcript-follow.js";
-
-const brokenBy = (reason: string): FailureFacts => ({ _tag: FAILURE_FACT.LIVE_BROKEN, reason });
 
 const TURNS_KEPT = 200;
 
@@ -275,7 +276,7 @@ interface Following {
 
 const PAGE = { ...OLDER_PAGE, STALE: "stale" } as const;
 
-type Page = (typeof PAGE)[keyof typeof PAGE];
+type Page = OlderPage | typeof PAGE.STALE;
 
 interface Drawn {
   readonly transcript: Transcript;
@@ -394,9 +395,21 @@ function pooledOf(
   );
 }
 
-function landingOf(
+function gapsUnder(
   held: readonly PooledTurn[],
   gaps: readonly MessageGap[],
+  listed: readonly Listed[],
+): readonly MessageGap[] {
+  const lowest = lowestOf(held);
+
+  return lowest !== undefined && listed.some((row) => row.seq < lowest)
+    ? gapAdded(gaps, { below: UNREAD_BELOW, above: lowest })
+    : gaps;
+}
+
+function landingOf(
+  held: readonly PooledTurn[],
+  kept: readonly MessageGap[],
   listed: readonly Listed[],
   past: boolean,
 ): Landing {
@@ -406,6 +419,8 @@ function landingOf(
   if (!past && !full) {
     return { gone: held.flatMap((turn) => (carried.has(turn.id) ? [] : [turn.id])), gaps: [] };
   }
+
+  const gaps = past ? gapsUnder(held, kept, listed) : kept;
 
   if (!full) return { gone: [], gaps };
   const floor = Math.min(...listed.map((row) => row.seq));
@@ -968,7 +983,7 @@ export function turnsPool(
         );
 
         if ("failure" in first) {
-          yield* broke(key, stood, first.cause ?? brokenBy(first.failure), gone);
+          yield* broke(key, stood, liveFailureFacts(first), gone);
 
           if (gone) return yield* Effect.as(forgotten(key), false);
 
@@ -1070,7 +1085,8 @@ export function turnsPool(
             const opened = openedOf(held.marks, transcript);
             const answered = pooledOf(transcript, answer.messages);
 
-            if (answered.length === 0 && answer.before !== undefined) return PAGE.FAILED;
+            if (answered.length === 0 && answer.before !== undefined)
+              return { unread: brokenBy(ROW_UNDECODED) };
             const kept = yield* heldOf(held.collection, transcript);
 
             const landing = pageLandingOf(
@@ -1088,10 +1104,10 @@ export function turnsPool(
               if (sameTranscript(drawn.transcript, transcript)) drawn.paged();
             }
 
-            return answer.before !== undefined || landing.gaps.length > 0 ? PAGE.MORE : PAGE.DONE;
+            return answered.length > 0 || landing.gaps.length > 0 ? PAGE.MORE : PAGE.DONE;
           }),
         ),
-        PAGE.FAILED,
+        PAGE_UNKEPT,
       );
 
     const olderPage = (key: TurnsKey): Effect.Effect<Asked> =>
@@ -1104,7 +1120,7 @@ export function turnsPool(
         const answer = yield* dependencies.before(key, String(before));
 
         if ("failure" in answer) {
-          if (answer.gone !== true) return { page: PAGE.FAILED, before };
+          if (answer.gone !== true) return { page: { unread: liveFailureFacts(answer) }, before };
 
           return yield* Effect.as(forgotten(key), { page: PAGE.DONE, before });
         }

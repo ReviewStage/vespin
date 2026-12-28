@@ -129,7 +129,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Plans", "Default permissions", "Follow-up behavior", ...VOICE_WORDS],
+    words: ["Plans", "Plan usage", "Default permissions", "Follow-up behavior", ...VOICE_WORDS],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },

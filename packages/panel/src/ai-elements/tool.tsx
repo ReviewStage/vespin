@@ -15,17 +15,25 @@ import {
   CARD_LOOK,
   CARD_PADDING,
   Card,
-  CODE_CARD_TITLE,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCode,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
   cn,
-  DISCLOSURE_BODY,
-  DisclosureBody,
   GlyphSlot,
-  LineSummary,
   NOTE_LINE_LOOK,
   NoteLine,
   OneLine,
   Tooltip,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  type TraceCollapsibleProps,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceLine,
+  TraceTitle,
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
@@ -35,7 +43,6 @@ import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
 import { StateGlyph } from "../state-glyph.js";
-import { Fold, type FoldProps } from "./fold.js";
 
 function patchRow(line: string): CodeRow {
   if (line.startsWith("+")) return CODE_ROW.ADDED;
@@ -54,14 +61,14 @@ const TOOL_LABEL_CLASS = "tool-label min-w-0 overflow-hidden whitespace-nowrap t
 
 const TOOL_BODY_CLASS = `tool-body ${REPLAY_PRIVATE} my-tight-gap mr-0 ml-transcript-gutter`;
 
-export type ToolProps = Omit<FoldProps, "className">;
+export type ToolProps = Omit<TraceCollapsibleProps, "className">;
 
 export function Tool({ children, ...props }: ToolProps): ReactNode {
   return (
     <FindDetailFolds>
-      <Fold className="tool text-caption-inline" {...FIND_DETAIL} {...props}>
+      <TraceCollapsible className="tool text-caption-inline" {...FIND_DETAIL} {...props}>
         {children}
-      </Fold>
+      </TraceCollapsible>
     </FindDetailFolds>
   );
 }
@@ -70,12 +77,7 @@ export function ToolStateMark({ state }: { state: ToolPartState }): ReactNode {
   if (state === TOOL_PART_STATE.OUTPUT_AVAILABLE) return null;
 
   if (state === TOOL_PART_STATE.OUTPUT_ERROR) {
-    return (
-      <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
-        {" "}
-        {TOOL_FAILED}
-      </span>
-    );
+    return <TraceDescription className="tool-status"> {TOOL_FAILED}</TraceDescription>;
   }
 
   return <StateGlyph state={GLYPH_STATE.WORKING} />;
@@ -117,7 +119,7 @@ export function ToolLine({
   return (
     <>
       <GlyphSlot label={iconLabel}>{icon}</GlyphSlot>
-      <span className="flex min-w-0 flex-1 items-baseline gap-tight-gap">
+      <TraceTitle className="flex items-baseline gap-tight-gap">
         {label === undefined ? null : (
           <OneLine
             className={chip === undefined ? TOOL_LABEL_CLASS : `${TOOL_LABEL_CLASS} shrink-0`}
@@ -141,7 +143,7 @@ export function ToolLine({
             <ReplayPrivate>{subject}</ReplayPrivate>
           </span>
         )}
-      </span>
+      </TraceTitle>
       {placeChip === undefined ? null : (
         <span className="tool-place flex flex-none items-center">
           {" "}
@@ -149,10 +151,7 @@ export function ToolLine({
         </span>
       )}
       {status === undefined ? null : (
-        <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
-          {" "}
-          {status}
-        </span>
+        <TraceDescription className="tool-status"> {status}</TraceDescription>
       )}
       {paused ? null : <ToolStateMark state={failed ? TOOL_PART_STATE.OUTPUT_ERROR : state} />}
     </>
@@ -170,7 +169,9 @@ export function ToolSummary({
 
   return (
     <Tooltip label={open ? FOLD_HINT.HIDE : FOLD_HINT.SHOW} fixedCopy>
-      <LineSummary {...marks}>{children}</LineSummary>
+      <TraceCollapsibleTrigger {...marks}>
+        <TraceLine>{children}</TraceLine>
+      </TraceCollapsibleTrigger>
     </Tooltip>
   );
 }
@@ -200,16 +201,17 @@ export function ToolContent({
 }): ReactNode {
   if (bare) {
     return (
-      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
-        <div className={cn(TOOL_BODY_CLASS, "flex flex-col gap-tight-gap", name)} data-bare="">
-          {children}
-        </div>
-      </DisclosureBody>
+      <TraceCollapsibleContent
+        className={cn(TOOL_BODY_CLASS, "flex flex-col gap-tight-gap", name)}
+        data-bare=""
+      >
+        {children}
+      </TraceCollapsibleContent>
     );
   }
 
   return (
-    <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
+    <TraceCollapsibleContent>
       <Card
         look={CARD_LOOK.TINT}
         corner={CARD_CORNER.CONTROL}
@@ -218,11 +220,39 @@ export function ToolContent({
       >
         {children}
       </Card>
-    </DisclosureBody>
+    </TraceCollapsibleContent>
   );
 }
 
 export type ToolMarkdown = (text: string) => ReactNode;
+
+function ToolCodeBlock({
+  title,
+  code,
+  copied,
+  rows,
+  ...data
+}: {
+  title: string;
+  code: string;
+  copied: string;
+  rows?: readonly CodeRow[] | undefined;
+  [data: `data-${string}`]: string;
+}): ReactNode {
+  return (
+    <CodeBlock {...data}>
+      <CodeBlockHeader>
+        <CodeBlockTitle>{title}</CodeBlockTitle>
+        {copied === "" ? null : (
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={copied} copy={copyThroughShell} />
+          </CodeBlockActions>
+        )}
+      </CodeBlockHeader>
+      <CodeBlockCode code={code} rows={rows} />
+    </CodeBlock>
+  );
+}
 
 function BlockCard({
   block,
@@ -246,14 +276,12 @@ function BlockCard({
   const isCommand = block.kind === TOOL_BLOCK.COMMAND;
 
   return (
-    <CodeCard
+    <ToolCodeBlock
       title={title}
-      titleIs={CODE_CARD_TITLE.WORDS}
       code={isCommand ? `${COMMAND_PROMPT}${block.text}` : block.text}
-      copied={block.text === "" ? undefined : block.text}
+      copied={block.text}
       rows={block.kind === TOOL_BLOCK.PATCH ? block.text.split("\n").map(patchRow) : undefined}
-      data={{ [data]: "" }}
-      copy={copyThroughShell}
+      {...{ [data]: "" }}
     />
   );
 }
@@ -327,13 +355,11 @@ export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): Re
   );
 
   return (
-    <CodeCard
+    <ToolCodeBlock
       title={BLOCK_TITLE.TERMINAL}
-      titleIs={CODE_CARD_TITLE.WORDS}
       code={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
-      copied={input.text === "" ? undefined : input.text}
-      data={{ "data-tool-terminal": "" }}
-      copy={copyThroughShell}
+      copied={input.text}
+      data-tool-terminal=""
     />
   );
 }

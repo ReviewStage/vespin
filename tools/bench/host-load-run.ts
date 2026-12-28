@@ -39,6 +39,7 @@ import {
   hostCapabilities,
 } from "../../packages/host/src/host-concerns.js";
 import { nodeSqliteDriverLayer } from "../../packages/host/src/node/node-sqlite-driver.js";
+import { POOL_INDEX, POOL_KIND } from "../../packages/host/src/pool-rows.js";
 import { fixedAccountSource } from "../../packages/host/src/testing/fixed-account-source.js";
 import { machineOver } from "../../packages/host/src/testing/host-machine.js";
 import { fakeHttpClientLayer } from "../../packages/wire/src/testing/http-client-fake.js";
@@ -755,7 +756,11 @@ const program = Effect.gen(function* () {
     yield* hold(assembly.acts.AGENTS_TRANSCRIPT, { kind: TRANSCRIPT_KIND.AGENT, agentId });
   }
 
-  yield* hold(assembly.acts.AGENTS_MANAGER_THREADS_FOLLOW, undefined);
+  yield* hold(assembly.acts.POOL_ROWS_FOLLOW, {
+    kind: POOL_KIND.MANAGER_THREAD,
+    index: POOL_INDEX.WHOLE,
+    value: SIGNED_IN.id,
+  });
   yield* hold(assembly.acts.VIEW_CHOICES_FOLLOW, undefined);
 
   const aborts = new AbortController();

@@ -1,4 +1,4 @@
-import type { AgentStatus, ListedAgent } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import type { Entity, KnownNames } from "@repo/features/entity-kind";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -441,8 +441,10 @@ export function useAgentFace(agentId: string | undefined): ManagerFace | undefin
   return useTaskListRow(useTaskListCollections().agents, agentId)?.face;
 }
 
-export function useAgentStatus(agentId: string): AgentStatus | undefined {
-  return useTaskListRow(useTaskListCollections().agents, agentId)?.status;
+export function useAgentStanding(
+  agentId: string,
+): Pick<ListedAgent, "status" | "turn"> | undefined {
+  return useTaskListRow(useTaskListCollections().agents, agentId);
 }
 
 export function useKnownNames(automationId?: string): KnownNames {

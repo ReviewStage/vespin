@@ -288,9 +288,8 @@ const launchFailed =
         writer,
         agent.conversationId,
         yield* Clock.currentTimeMillis,
-        detail,
-        undefined,
         turnFailure,
+        detail,
       );
     }).pipe(
       Effect.catchCause((cause) =>

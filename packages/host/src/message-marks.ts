@@ -27,6 +27,7 @@ function byKeySchema<Value extends Schema.Top>(value: Value) {
 const messageMarksSchema = Schema.Struct({
   cursors: byKeySchema(Schema.String),
   gaps: byKeySchema(Schema.Array(gapSchema)),
+  floors: byKeySchema(Schema.Number),
 });
 
 export type MessageMarks = typeof messageMarksSchema.Type;
@@ -48,6 +49,7 @@ interface ByKey<Value> {
 export const NO_MARKS: MessageMarks = {
   cursors: { item: {}, chat: {} },
   gaps: { item: {}, chat: {} },
+  floors: { item: {}, chat: {} },
 };
 
 export const decodeMarks = Schema.decodeUnknownOption(messageMarksSchema);
@@ -133,13 +135,18 @@ export function cursorMoved(marks: MessageMarks, key: ThreadKey, next: string): 
 }
 
 export function homeForgotten(marks: MessageMarks, key: ThreadKey): MessageMarks {
-  return { cursors: keptWithoutHome(marks.cursors, key), gaps: keptWithoutHome(marks.gaps, key) };
+  return {
+    cursors: keptWithoutHome(marks.cursors, key),
+    gaps: keptWithoutHome(marks.gaps, key),
+    floors: keptWithoutHome(marks.floors, key),
+  };
 }
 
 export function keyForgotten(marks: MessageMarks, key: ThreadKey): MessageMarks {
   return {
     cursors: keptWith<string>(marks.cursors, key, undefined),
     gaps: keptWith<readonly MessageGap[]>(marks.gaps, key, undefined),
+    floors: keptWith<number>(marks.floors, key, undefined),
   };
 }
 
@@ -153,6 +160,18 @@ export function gapsMoved(
   gaps: readonly MessageGap[],
 ): MessageMarks {
   return { ...marks, gaps: keptWith(marks.gaps, key, gaps.length === 0 ? undefined : gaps) };
+}
+
+export function floorIn(marks: MessageMarks, key: ThreadKey): number | undefined {
+  return keptOf(marks.floors, key);
+}
+
+export function floorMoved(marks: MessageMarks, key: ThreadKey, floor: number): MessageMarks {
+  return { ...marks, floors: keptWith(marks.floors, key, floor) };
+}
+
+export function readDownTo(marks: MessageMarks, key: ThreadKey): number | undefined {
+  return newestGap(gapsOf(marks, key))?.above ?? floorIn(marks, key);
 }
 
 export function gapsCovered(

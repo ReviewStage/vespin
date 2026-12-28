@@ -5,7 +5,6 @@ import { LIVE_USER_QUERY } from "./live-wire.js";
 import {
   isChatPinned,
   type ManagerChatLiveMessage,
-  managerChatLiveMessageSchema,
   managerChatMessageOf,
   managerChatMessageRowFields,
   slackMirroredField,
@@ -133,23 +132,6 @@ export interface ManagerThreadsPageView {
   readonly before?: number;
 }
 
-const managerThreadMessageSchema = managerChatLiveMessageSchema.mapFields((fields) => ({
-  ...fields,
-  agentId: EffectSchema.String,
-}));
-
-export const managerThreadsPageViewSchema = EffectSchema.Struct({
-  threads: EffectSchema.Array(
-    threadRowSchema.mapFields((fields) => ({
-      ...fields,
-      root: managerThreadMessageSchema,
-      replies: EffectSchema.Array(managerThreadMessageSchema),
-      askedEarlier: EffectSchema.Array(managerThreadMessageSchema),
-    })),
-  ),
-  before: EffectSchema.optionalKey(countedNumber),
-});
-
 function threadOf(message: ManagerThreadMessage): string {
   return message.threadRoot ?? message.id;
 }
@@ -171,15 +153,6 @@ function messagesByThread(
   }
 
   return index;
-}
-
-export function threadPinned(
-  thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">,
-): boolean {
-  return (
-    thread.pinned === true ||
-    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned)
-  );
 }
 
 export function threadClaimsReader(
@@ -304,14 +277,6 @@ export function threadsWithMessages<Page extends ManagerThreadsPageView>(
   const threads = page.threads.map((thread) => threadWithMessages(thread, agentId, step));
 
   return threads.every((thread, at) => thread === page.threads[at]) ? page : { ...page, threads };
-}
-
-export function pinnedThreadsOnly<Page extends ManagerThreadsPageView>(page: Page): Page {
-  const threads = page.threads.filter((thread) =>
-    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned),
-  );
-
-  return threads.length === page.threads.length ? page : { ...page, threads };
 }
 
 export function threadClientKeys(thread: ManagerThreadView): ReadonlySet<string> {

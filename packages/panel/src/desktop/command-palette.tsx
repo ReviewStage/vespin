@@ -1887,8 +1887,9 @@ const PaletteBody = memo(function PaletteBody({
       setTyped((was) => ({
         ...(was.opening === opening ? was : typedAfresh(opening)),
         query: typed,
+        ...(phone && typed.trim() === "" ? { filter: PALETTE_FILTER.ALL } : undefined),
       })),
-    [opening],
+    [opening, phone],
   );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
@@ -2489,6 +2490,9 @@ const PaletteBody = memo(function PaletteBody({
 
   if (open) stood.current = sought === query ? rank() : stood.current;
 
+  const found = !pageEmpty && stood.current.some((group) => group.items.length > 0);
+  const filtersShown = !phone || filter !== PALETTE_FILTER.ALL || found;
+
   const band = useMemo(
     () => <PaletteFilters filters={filters} filter={filter} onFilter={setFilter} />,
     [filters, filter, setFilter],
@@ -2520,7 +2524,7 @@ const PaletteBody = memo(function PaletteBody({
         query={query}
         onQueryChange={setQuery}
         empty={cut ? `${NOTHING_MATCHES}. ${TRUNCATED_LINE}` : NOTHING_MATCHES}
-        band={band}
+        band={filtersShown ? band : undefined}
         onKeyDown={keyDown}
         inputRef={keystrokes}
       />

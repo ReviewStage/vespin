@@ -1,12 +1,9 @@
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   selectAccountId,
   selectListedThreads,
-  selectManagerChatPins,
   selectPinnedMessages,
-  selectSyncApplied,
 } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
@@ -21,15 +18,13 @@ import { useAgentRow } from "../tasks/task-windows.js";
 
 const notHeld = () => undefined;
 
-const SELECT_MESSAGES_APPLIED = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
-
 export interface ManagerPinsHeld {
   readonly threads: readonly ManagerThreadView[] | undefined;
   readonly standing: HeldStanding;
   readonly retry: () => Promise<void>;
 }
 
-function useDevicePins(managerId: string | undefined): ManagerPinsHeld {
+export function useManagerPins(managerId: string | undefined): ManagerPinsHeld {
   const acts = useHostActs();
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const readerId = managerId === undefined ? undefined : accountId;
@@ -85,38 +80,4 @@ function useDevicePins(managerId: string | undefined): ManagerPinsHeld {
   }, [acts, managerId]);
 
   return { threads, standing: held.standing, retry };
-}
-
-function useServicePins(managerId: string | undefined): ManagerPinsHeld {
-  const acts = useHostActs();
-  useLiveFollow(managerId, (agentId) =>
-    acts[ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]({ agentId }),
-  );
-
-  const select = useMemo(
-    () => (managerId === undefined ? notHeld : selectManagerChatPins(managerId)),
-    [managerId],
-  );
-
-  const held = useHeld(select);
-
-  const retry = useCallback(async () => {
-    if (managerId === undefined) return;
-
-    try {
-      await acts[ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]({ agentId: managerId });
-    } catch (cause) {
-      console.error("The Manager's pinned threads were not read again.", cause);
-    }
-  }, [acts, managerId]);
-
-  return { threads: heldValue(held)?.threads, standing: held.standing, retry };
-}
-
-export function useManagerPins(managerId: string | undefined): ManagerPinsHeld {
-  const { data: fromDevice } = useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED });
-  const device = useDevicePins(fromDevice === true ? managerId : undefined);
-  const service = useServicePins(fromDevice === true ? undefined : managerId);
-
-  return fromDevice === true ? device : service;
 }

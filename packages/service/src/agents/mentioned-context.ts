@@ -15,6 +15,7 @@ import {
   taskNumberOf,
 } from "@repo/features/link-grammar";
 import { LINK_SITE, type LinkSite } from "@repo/features/link-site";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   type ComputerMention,
   type DescriptionMention,
@@ -31,6 +32,7 @@ import {
   type ServerMention,
   type TaskMention,
 } from "@repo/features/mention-link";
+import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { type PageLine, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { sectionAnchors } from "@repo/features/section-anchor";
 import type { Task } from "@repo/features/task-wire";
@@ -58,6 +60,11 @@ export interface MentionedPerson {
   readonly role: WorkspaceRole;
 }
 
+export interface MentionedMessage {
+  readonly messageId: string;
+  readonly read: { readonly preview: MessagePreview; readonly words: string } | undefined;
+}
+
 type MentionedTasks = ReadonlyMap<string, ReadonlyMap<number, string>>;
 
 export interface MentionedReads {
@@ -65,6 +72,7 @@ export interface MentionedReads {
   readonly agents: ReadonlyMap<string, MentionedAgent>;
   readonly people: ReadonlyMap<string, MentionedPerson>;
   readonly tasks: MentionedTasks;
+  readonly messages: readonly MentionedMessage[];
 }
 
 export const NO_MENTIONED_READS: MentionedReads = {
@@ -72,6 +80,7 @@ export const NO_MENTIONED_READS: MentionedReads = {
   agents: new Map(),
   people: new Map(),
   tasks: new Map(),
+  messages: [],
 };
 
 function foundTask(tasks: MentionedTasks): NumberedTaskIdOf {
@@ -279,6 +288,28 @@ function linesNoteOf({ path, lines }: LinesMention): string {
 
 function numberedTaskNoteOf({ taskId, link }: NumberedTask): string {
   return `The link ${link} names the task whose id is \`${taskId}\`, which \`${AGENT_TOOL.READ_TASK}\` and the other task tools take.`;
+}
+
+function messageNoteOf({ messageId, read }: MentionedMessage): string {
+  if (read === undefined) return `The message \`${messageId}\`: not one you can read.`;
+
+  const { preview, words } = read;
+  const { authorKind, authorName, at, sourceKind, sourceName, pictures } = preview;
+  const byAgent = authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+  const author = byAgent ? `the agent ${authorName}`.trimEnd() : authorName;
+  const agent = preview.agentName ?? sourceName;
+
+  const place =
+    sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD
+      ? `${agent}'s Inbox thread "${sourceName}"`
+      : `${agent}'s chat`;
+
+  const held = pictures === undefined ? "" : ` (pictures attached: ${pictures.length})`;
+
+  const head = `The message \`${messageId}\`, from ${author} in ${place}, sent ${new Date(at).toISOString()}`;
+  const quoted = words.replace(/^/gmu, "> ");
+
+  return `${head}${held}:\n\n${quoted}`;
 }
 
 type CustomServerMention = Extract<Mention, { readonly server: string }>;
@@ -519,7 +550,7 @@ export function mentionedContext(
     }
   }
 
-  if (named.length === 0) return undefined;
+  if (named.length === 0 && reads.messages.length === 0) return undefined;
   let part = MENTIONED_HEADING;
   let left = 0;
 
@@ -535,5 +566,5 @@ export function mentionedContext(
     part += `\n\n${left} more mention${left === 1 ? "" : "s"} left out, since this part is full; ask for what you need.`;
   }
 
-  return part;
+  return [part, ...reads.messages.map(messageNoteOf)].join("\n\n");
 }

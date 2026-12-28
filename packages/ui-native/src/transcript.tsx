@@ -57,7 +57,14 @@ import { BUTTON_LOOK } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
-import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import {
+  BUBBLE_CORNER,
+  BUBBLE_PADDING,
+  BUBBLE_SHARE,
+  Bubble,
+  BubbleHead,
+  chatRunOf,
+} from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
 import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
@@ -179,7 +186,7 @@ import {
   type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
-import { REVEAL_POSITION, useTranscriptScroll } from "./transcript-scroll.js";
+import { useTranscriptScroll } from "./transcript-scroll.js";
 import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
@@ -752,7 +759,7 @@ function ChannelSaid({
                 groups={reacting}
                 undelivered={undelivered}
                 foot={lastWords ? undeliveredUnder : undefined}
-                width={width}
+                hugs={width}
               >
                 <View>
                   <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
@@ -761,6 +768,7 @@ function ChannelSaid({
                         words={piece.text}
                         look={MARKDOWN_LOOK.CONVERSATION}
                         typed
+                        hugged
                         linkCards
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
@@ -777,9 +785,7 @@ function ChannelSaid({
           })}
       {chatAsk === undefined || chatAsk === null ? null : (
         <OwnPresses>
-          <RowHost>
-            <HostedRoom width={width}>{chatAsk}</HostedRoom>
-          </RowHost>
+          <HostedRoom width={width}>{chatAsk}</HostedRoom>
         </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
@@ -2241,8 +2247,12 @@ function SaidCarried({
   );
 }
 
+function bubbleWidth(column: number): number {
+  return Math.floor(rowWidth(column) * BUBBLE_SHARE);
+}
+
 function bubbleWordsWidth(column: number): number {
-  return Math.floor(rowWidth(column) * BUBBLE_SHARE) - BUBBLE_PADDING.HORIZONTAL * 2;
+  return bubbleWidth(column) - BUBBLE_PADDING.HORIZONTAL * 2;
 }
 
 function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
@@ -2316,11 +2326,12 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           groups={drawing.messageGroups?.(item)}
           undelivered={undelivered}
           foot={undeliveredUnder}
-          width={rowWidth(drawing.column)}
+          ownCorner={BUBBLE_CORNER}
         >
-          <ChatBubble
+          <Bubble
             side={item.received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
             run={chatRunOf(item.joinsAbove, item.joinsBelow)}
+            maxWidth={bubbleWidth(drawing.column)}
           >
             <WaitingContent waiting={waiting}>
               <MessageWords>
@@ -2339,7 +2350,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                 </PictureOriginProvider>
               </MessageWords>
             </WaitingContent>
-          </ChatBubble>
+          </Bubble>
         </MessageMenu>
       )}
       {item.body === undefined ? null : <OriginBody body={item.body} />}
@@ -2427,7 +2438,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
             groups={drawing.messageGroups?.(item)}
             undelivered={undelivered}
             foot={undeliveredUnder}
-            width={width}
+            hugs={width}
           >
             <View>
               <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
@@ -2436,6 +2447,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
+                    hugged
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
@@ -2590,12 +2602,13 @@ function RowBody({
         <View
           style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}
         >
-          <CopyWordsMenu words={item.words} width={rowWidthOf(item, drawing)}>
+          <CopyWordsMenu words={item.words} hugs={rowWidthOf(item, drawing)}>
             <View>
               <MessageWords>
                 <Markdown
                   words={item.words}
                   quoteLines
+                  hugged
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}
@@ -2760,7 +2773,7 @@ function RowBody({
             { paddingVertical: SPACE_OFF_GRID.S1_5 },
           ]}
         >
-          <RowHost>{card}</RowHost>
+          {card}
         </View>
       );
     }
@@ -3113,8 +3126,6 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
 
 const REVEAL_SETTLE_MS = 600;
 
-const OPEN_AT_REVEAL = { viewOffset: 0 } as const;
-
 export function AgentTranscript({
   items,
   head,
@@ -3186,6 +3197,8 @@ export function AgentTranscript({
   }, [items]);
   const keys = useMemo(() => items.map(itemKey), [items]);
   const endsAt = useRef(Number.POSITIVE_INFINITY);
+  const revealTop = (bar ?? 0) + CONTENT_EDGE;
+  const restingFoot = useRef<number>(CONTENT_EDGE);
 
   const {
     followsEnd,
@@ -3195,9 +3208,18 @@ export function AgentTranscript({
     holdEnd,
     holdRow,
     keepPlace,
+    settleReveal,
+    revealRow,
     rowTop,
     toLatest,
-  } = useTranscriptScroll({ list, keys, opensAtEnd: reveal === undefined, reduceMotion });
+  } = useTranscriptScroll({
+    list,
+    keys,
+    opensAtEnd: reveal === undefined,
+    revealTop,
+    restingFoot,
+    reduceMotion,
+  });
 
   const arrivals = useArrivals(items, followsEnd);
   const [away, setAway] = useState(false);
@@ -3253,13 +3275,17 @@ export function AgentTranscript({
   const roomKnown = useDockRoomKnown();
   const measured = width > 0 && roomKnown;
   const hasRows = items.length > 0;
-  const [opensAtReveal, setOpensAtReveal] = useState<number | undefined>(undefined);
 
-  if (measured && hasRows && opensAtReveal === undefined) {
-    setOpensAtReveal(reveal === undefined ? -1 : revealedIndex(items, reveal));
+  const [opening, setOpening] = useState<
+    { readonly at: number; readonly reveal: TranscriptReveal | undefined } | undefined
+  >(undefined);
+
+  if (measured && hasRows && opening === undefined) {
+    setOpening({ at: reveal === undefined ? -1 : revealedIndex(items, reveal), reveal });
   }
 
-  const revealOpening = opensAtReveal ?? -1;
+  const revealOpening = opening?.at ?? -1;
+  const openedOn = revealOpening >= 0 ? opening?.reveal : undefined;
   const [placed, setPlaced] = useState(false);
 
   if (placed && !hasRows) setPlaced(false);
@@ -3276,7 +3302,14 @@ export function AgentTranscript({
   const footNow = useRef(foot);
   useEffect(() => {
     footNow.current = foot;
-  }, [foot]);
+
+    if (!away) restingFoot.current = foot + CONTENT_EDGE;
+  }, [foot, away]);
+
+  const barNow = useRef(bar ?? 0);
+  useEffect(() => {
+    barNow.current = bar ?? 0;
+  }, [bar]);
 
   const askBounds = useCallback(() => {
     const at = askIndexNow.current;
@@ -3370,9 +3403,10 @@ export function AgentTranscript({
 
   const onLoad = useCallback(() => {
     keepPlace();
+    settleReveal();
     setPlaced(hasRows);
     lookForAsk();
-  }, [keepPlace, hasRows, lookForAsk]);
+  }, [keepPlace, settleReveal, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     intend({ kind: SCROLL_EVENT.READER_DRAGGED });
@@ -3449,7 +3483,7 @@ export function AgentTranscript({
       height !== undefined &&
       from !== undefined &&
       view !== undefined &&
-      top >= from &&
+      top >= from + barNow.current &&
       top + height <= from + view - footNow.current;
 
     intend({
@@ -3464,15 +3498,8 @@ export function AgentTranscript({
       settled.current = false;
     } else setLanded({ key: itemKey(row), serial: reveal.serial });
 
-    const frame = wholeAtEnd
-      ? undefined
-      : requestAnimationFrame(() => {
-          void list.current?.scrollToIndex({
-            index,
-            viewPosition: REVEAL_POSITION,
-            animated: !reduceMotion,
-          });
-        });
+    const frame =
+      wholeAtEnd || reveal === openedOn ? undefined : requestAnimationFrame(() => revealRow(index));
 
     const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
 
@@ -3480,7 +3507,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, intend]);
+  }, [reveal, openedOn, measured, reduceMotion, focusSentTo, rowTop, revealRow, intend]);
 
   return (
     <SafeAreaView
@@ -3537,7 +3564,9 @@ export function AgentTranscript({
                         !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
                       }
                       initialScrollIndexParams={
-                        revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+                        revealOpening >= 0
+                          ? { viewOffset: -revealTop }
+                          : { viewOffset: OPEN_PAST_NEWEST }
                       }
                       maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
                       keyboardDismissMode="interactive"

@@ -547,7 +547,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const messages = yield* messagesPool({
       pool,
-      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
       spared: (agentId) =>
         threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
       seal: ({ key, poll, after, sync, before }) => {
@@ -575,7 +574,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const threadsPool = yield* managerThreadsPool({
       pool,
-      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
       lay: messages.lay,
       messagesStood: messages.stood,
       seal: ({ poll, after, sync, before }) => {
@@ -614,7 +612,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       outbox: outboxLanded({
         pool,
         messages,
-        on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         answeredInto: () => inboxAnswered.answeredInto(accountId()),
         moved: [switches.heard, inboxAnswered.heard],
       }),
@@ -788,7 +785,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           agentListed(row.agentId)?.workspaceId,
         taskListMoves: tasks.taskListMoves,
         pool,
-        messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         messagesStood: messages.stood,
         inboxAnswered,
         turns,
@@ -1278,9 +1274,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const olderAnswered = (page: Effect.Effect<OlderPage>) =>
       Effect.flatMap(page, (answered) =>
-        answered === OLDER_PAGE.FAILED
-          ? Effect.fail(new ActRefused({}))
-          : Effect.succeed({ more: answered === OLDER_PAGE.MORE }),
+        answered === OLDER_PAGE.MORE || answered === OLDER_PAGE.DONE
+          ? Effect.succeed({ more: answered === OLDER_PAGE.MORE })
+          : Effect.fail(new ActRefused({ cause: answered.unread })),
       );
 
     const olderOf = (key: PoolRowsOlder): Effect.Effect<OlderPage> => {

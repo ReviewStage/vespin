@@ -20,6 +20,7 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { RUN_ACTION_PLACE } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { POPOVER_WIDTH } from "@repo/ui";
 import { GLYPH, SmileIcon } from "@repo/ui/icons";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
@@ -88,40 +89,43 @@ export interface AgentMenuDoors {
   deletion?: MenuAction | undefined;
 }
 
+export function copyTranscriptEntry(
+  onCopy: (copy: TranscriptCopy) => void,
+  subject: ShortcutSubject | undefined,
+): MenuEntry {
+  return {
+    label: COPY_TRANSCRIPT,
+    icon: <GLYPH.COPY />,
+    items: [
+      {
+        ...commandAction(
+          PANEL_COMMAND.COPY_CONCISE_TRANSCRIPT,
+          () => onCopy(TRANSCRIPT_COPY.CONCISE),
+          subject,
+        ),
+        label: TRANSCRIPT_WAY.CONCISE,
+      },
+      {
+        ...commandAction(
+          PANEL_COMMAND.COPY_FULL_TRANSCRIPT,
+          () => onCopy(TRANSCRIPT_COPY.FULL),
+          subject,
+        ),
+        label: TRANSCRIPT_WAY.FULL,
+      },
+    ],
+  };
+}
+
 export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
-  const { links, onCopy, onRename, changeFace, onSettings, onOpenTerminal, onOpenLocal } = doors;
+  const { links, onCopy, onRename, changeFace, onSettings } = doors;
   const { onOpenInTask } = doors;
-  const { onOpenBrowser, onOpenInSlack, run } = doors;
+  const { onOpenInSlack, run } = doors;
   const { archive, deletion, subject } = doors;
 
   const copies: MenuEntry[] = [
     ...(links ?? []),
-    ...(onCopy === undefined
-      ? []
-      : [
-          {
-            label: COPY_TRANSCRIPT,
-            icon: <GLYPH.COPY />,
-            items: [
-              {
-                ...commandAction(
-                  PANEL_COMMAND.COPY_CONCISE_TRANSCRIPT,
-                  () => onCopy(TRANSCRIPT_COPY.CONCISE),
-                  subject,
-                ),
-                label: TRANSCRIPT_WAY.CONCISE,
-              },
-              {
-                ...commandAction(
-                  PANEL_COMMAND.COPY_FULL_TRANSCRIPT,
-                  () => onCopy(TRANSCRIPT_COPY.FULL),
-                  subject,
-                ),
-                label: TRANSCRIPT_WAY.FULL,
-              },
-            ],
-          },
-        ]),
+    ...(onCopy === undefined ? [] : [copyTranscriptEntry(onCopy, subject)]),
   ];
 
   const named: MenuEntry[] = [
@@ -133,15 +137,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
   ];
 
   const opened: MenuEntry[] = [
-    ...(onOpenTerminal === undefined
-      ? []
-      : [commandAction(PANEL_COMMAND.SHOW_TERMINAL, onOpenTerminal, subject)]),
-    ...(onOpenLocal === undefined
-      ? []
-      : [commandAction(PANEL_COMMAND.SHOW_LOCAL, onOpenLocal, subject)]),
-    ...(onOpenBrowser === undefined
-      ? []
-      : [commandAction(PANEL_COMMAND.SHOW_BROWSER, onOpenBrowser, subject)]),
+    ...agentSurfaceEntries(doors, subject),
     ...(run === undefined ? [] : [run]),
     ...(onOpenInTask === undefined
       ? []
@@ -225,6 +221,101 @@ export function agentRowMenuGroups(
     work: [],
     removal: deletion === undefined ? [] : [{ ...deletion, subject }],
   });
+}
+
+export function placeable(agent: AgentSummary): boolean {
+  return agent.archivedAt === undefined && !isChiefOfStaff(agent);
+}
+
+export function pinEntries(
+  agent: AgentSummary,
+  pinned: boolean,
+  onPin: (agentId: string, pinned: boolean) => void,
+  subject: ShortcutSubject,
+): MenuEntry[] {
+  if (!placeable(agent)) return [];
+  const command = pinned ? PANEL_COMMAND.UNPIN_AGENT : PANEL_COMMAND.PIN_AGENT;
+
+  return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
+}
+
+export function managerTitleMenuGroups(
+  doors: Pick<AgentDoors, "onSettings" | "links" | "archive" | "deletion">,
+  title: {
+    readonly subject: ShortcutSubject;
+    readonly pin: readonly MenuEntry[];
+    readonly usage: MenuEntry | undefined;
+  },
+): MenuEntry[][] {
+  const { onSettings, links, archive, deletion } = doors;
+  const { subject, pin, usage } = title;
+
+  return [
+    [
+      ...(onSettings === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+      ...pin,
+    ],
+    usage === undefined ? [] : [usage],
+    (links ?? []).filter((link) => link.command === APP_COMMAND.COPY_LINK),
+    archive === undefined ? [] : [archive],
+    deletion === undefined ? [] : [{ ...deletion, subject }],
+  ].filter((group) => group.length > 0);
+}
+
+export function agentTitleMenuGroups(
+  doors: Pick<
+    AgentDoors,
+    "onRename" | "links" | "onCopy" | "run" | "onOpenInSlack" | "archive" | "deletion"
+  >,
+  title: {
+    readonly subject: ShortcutSubject;
+    readonly pin: readonly MenuEntry[];
+    readonly usage: MenuEntry | undefined;
+  },
+): MenuEntry[][] {
+  const { onRename, links, onCopy, run, onOpenInSlack, archive, deletion } = doors;
+  const { subject, pin, usage } = title;
+
+  return [
+    [
+      ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
+      ...pin,
+    ],
+    usage === undefined ? [] : [usage],
+    [
+      ...(links ?? []).filter((link) => link.command === APP_COMMAND.COPY_LINK),
+      ...(onCopy === undefined ? [] : [copyTranscriptEntry(onCopy, subject)]),
+    ],
+    [
+      ...(run === undefined ? [] : [run]),
+      ...(onOpenInSlack === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)]),
+    ],
+    archive === undefined ? [] : [archive],
+    deletion === undefined ? [] : [{ ...deletion, subject }],
+  ].filter((group) => group.length > 0);
+}
+
+export function agentSurfaceEntries(
+  doors: Pick<AgentDoors, "onOpenTerminal" | "onOpenLocal" | "onOpenBrowser">,
+  subject: ShortcutSubject | undefined,
+): MenuEntry[] {
+  const { onOpenTerminal, onOpenLocal, onOpenBrowser } = doors;
+
+  return [
+    ...(onOpenTerminal === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.SHOW_TERMINAL, onOpenTerminal, subject)]),
+    ...(onOpenLocal === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.SHOW_LOCAL, onOpenLocal, subject)]),
+    ...(onOpenBrowser === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.SHOW_BROWSER, onOpenBrowser, subject)]),
+  ];
 }
 
 export interface AgentTerminalDoors {

@@ -1,7 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { cn } from "../../cn.js";
-import { useDisclosureState, useDisclosureSummaryClick } from "../disclosure/disclosure.js";
 import type { HintProps } from "../tooltip/hint.js";
 
 export const LINE_BUTTON_LOOK = {
@@ -16,7 +15,7 @@ export type LineButtonLook = (typeof LINE_BUTTON_LOOK)[keyof typeof LINE_BUTTON_
 
 const LINE_LAYOUT = "flex w-full min-w-0 items-center gap-icon-gap [&>svg]:flex-none";
 
-const LINE = `ui-line-button ${LINE_LAYOUT} m-0 p-0 [border:0] bg-transparent bg-none text-inherit [font:inherit] text-start list-none select-none cursor-press transition-[color,background-color,opacity] duration-(--ui-duration-hover) ease-motion-exit [&::-webkit-details-marker]:hidden`;
+const LINE = `ui-line-button ${LINE_LAYOUT} m-0 p-0 [border:0] bg-transparent bg-none text-inherit [font:inherit] text-start select-none cursor-press transition-[color,background-color,opacity] duration-(--ui-duration-hover) ease-motion-exit`;
 
 const ROW_BOX = "min-h-[28px] py-0.5 px-1 rounded-ui-6 text-muted-foreground";
 
@@ -64,50 +63,5 @@ export function LineButton({
     >
       {children}
     </ButtonPrimitive>
-  );
-}
-
-export function LineRow({
-  children,
-  ...props
-}: DataMarks & {
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div {...props} className={`ui-line-row ${LINE_LAYOUT} ${ROW_BOX} text-caption`}>
-      {children}
-    </div>
-  );
-}
-
-export function LineSummary({
-  brightens,
-  onClick,
-  children,
-  ...props
-}: LineBase & {
-  onClick?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
-}): React.JSX.Element {
-  const { open } = useDisclosureState();
-  const toggle = useDisclosureSummaryClick();
-
-  const click = (event: MouseEvent<HTMLElement>) => {
-    onClick?.(event);
-    toggle(event);
-  };
-
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a summary is the platform's own disclosure control, focusable and opened by Enter and Space; the click it already takes is routed to React's state.
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a summary is exposed as its details' disclosure button, which takes aria-expanded; the rule's table gives the element no role.
-    <summary
-      className={cn(LINE, LINE_LOOK.row)}
-      data-look={LINE_BUTTON_LOOK.ROW}
-      data-brightens={brightens === true ? true : undefined}
-      aria-expanded={open}
-      {...props}
-      onClick={click}
-    >
-      {children}
-    </summary>
   );
 }

@@ -10,8 +10,8 @@ import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
 import { Duration, Effect, Option } from "effect";
 
 const BOX_PROBES = {
-  PER_SWEEP: 10,
-  CONCURRENCY: 5,
+  PER_RUN: 50,
+  CONCURRENCY: 10,
   WITHIN: Duration.seconds(5),
 } as const;
 
@@ -55,7 +55,7 @@ export const pruneSandboxNamespaceRecords = /* @__PURE__ */ Effect.fn(
 
   if (registry.namespace === "") return 0;
   const expired = yield* snapshotsExpired(registry, now);
-  const boxes = yield* unnamedBoxesRecordedInNamespace(registry.namespace, BOX_PROBES.PER_SWEEP);
+  const boxes = yield* unnamedBoxesRecordedInNamespace(registry.namespace, BOX_PROBES.PER_RUN);
 
   const pruned = yield* Effect.forEach(boxes, (box) => boxPruned(registry, box, now), {
     concurrency: BOX_PROBES.CONCURRENCY,

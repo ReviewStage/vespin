@@ -1,6 +1,13 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
-import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
+import {
+  AGENT_PART,
+  agentParts,
+  delegates,
+  endTurnSummary,
+  nativeSubagent,
+  workerStatusOf,
+} from "@repo/features/agent-parts";
 import {
   agentAtWork,
   heldForDevice,
@@ -22,6 +29,7 @@ import {
   type AgentPullRequestAnswer,
   type AgentSender,
   type AgentStatus,
+  type AgentSubagentStanding,
   type AgentSummary,
   type AgentTranscriptMessage,
   type AgentTurn,
@@ -53,12 +61,15 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
-import { plainWords } from "@repo/features/plain-words";
+import type { PlainLinkNames } from "@repo/features/place-chip-model";
+import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
+import { type DelegationView, delegationView } from "@repo/features/tool-call-model";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
+import { CALL_KIND, CALL_WORDS } from "@repo/features/turn-rows";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -627,6 +638,42 @@ export function dockedPullRequests(
   });
 
   return inPullRequestOrder([...own, ...others], (each) => each.pullRequest);
+}
+
+export function delegationJob(view: DelegationView, links?: PlainLinkNames): string {
+  return view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb);
+}
+
+export interface OpenableWorker {
+  readonly callId: string;
+  readonly task: string;
+  readonly job: string;
+  readonly choice: ModelChoice | undefined;
+  readonly status: AgentStatus;
+}
+
+export function openableWorkers(
+  messages: readonly AgentTranscriptMessage[],
+  standings: ReadonlyMap<string, AgentSubagentStanding>,
+  own: ModelChoice,
+  links: PlainLinkNames,
+): readonly OpenableWorker[] {
+  return messages.flatMap(agentParts).flatMap((part): OpenableWorker[] => {
+    if (part.kind !== AGENT_PART.TOOL || !delegates(part) || nativeSubagent(part)) return [];
+    const view = delegationView(part, own);
+    const standing = standings.get(part.callId);
+
+    return [
+      {
+        callId: part.callId,
+        task: view.task,
+        job: delegationJob(view, links),
+        choice:
+          standing === undefined ? view.choice : { model: standing.model, effort: standing.effort },
+        status: standing?.status ?? workerStatusOf(part.state),
+      },
+    ];
+  });
 }
 
 export function pullRequestNumberLabel(pullRequest: Pick<AgentPullRequest, "number">): string {

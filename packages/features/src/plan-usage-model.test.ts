@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_PROVIDER } from "./models-wire.js";
-import { fullestLimitWords, planUsageMeters } from "./plan-usage-model.js";
+import { fullestLimitWords, planUsageMeters, usageHeardSince } from "./plan-usage-model.js";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
@@ -40,6 +40,16 @@ describe("planUsageMeters", () => {
       { label: "Weekly", stopAtPercent: 80, full: true },
       { label: "Weekly (Opus)", stopAtPercent: undefined, full: false },
     ]);
+  });
+});
+
+describe("usageHeardSince", () => {
+  it("takes only a reading newer than the plan's last as a refresh", () => {
+    const heard = { ...PLAN, usageHeardAt: NOW };
+
+    expect(usageHeardSince({ subscriptions: [heard] }, PLAN)).toBe(true);
+    expect(usageHeardSince({ subscriptions: [heard] }, heard)).toBe(false);
+    expect(usageHeardSince({ subscriptions: [{ ...heard, id: "other" }] }, PLAN)).toBe(false);
   });
 });
 

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { ORPCError } from "@orpc/client";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
@@ -19,6 +20,7 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -44,24 +46,30 @@ import {
   CHAT_THREAD_WORDS,
 } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { FAILURE_SURFACE, sendShownFailure } from "@repo/features/shown-failure";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppHostRead } from "@repo/host/app-state";
+import { ACT_ERROR } from "@repo/host/contract";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { TRACE_TRIGGER } from "@repo/ui";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
+import { installShownFailureReporter } from "../failure-report.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
 import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { threadRow } from "../testing/manager-threads.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ThreadReplies } from "./channel-message.js";
 import { CHIEF_START } from "./chief-welcome-model.js";
@@ -73,6 +81,7 @@ import {
 } from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider, ThreadSummary } from "./manager-chat-threads.js";
+import { MessageRevealProvider } from "./message-links.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -124,7 +133,7 @@ async function settle(): Promise<void> {
 
 test("a Manager whose first launch failed says it by its boot alone, never as an agent that never started", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [] } } } }));
 
   pushedTranscripts(() => [
     {
@@ -160,7 +169,7 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
 
 test("a Manager on a host VM whose Mac went to sleep ends its chat on the Mac's name", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [] } } } }));
   const asleep: AgentSummary = { ...FAILED_BOOT, turnId: "turn-1" };
 
   pushedTranscripts(() => [
@@ -409,6 +418,8 @@ test.each<{ read: string; thread: DeviceThreads }>([
   },
 );
 
+const NEW_LINE = ".ui-new-messages-rule";
+
 const EARLIER_MESSAGES = "Earlier messages";
 
 const THREAD_REPLY = {
@@ -493,10 +504,8 @@ test("reaching Earlier messages in a device's thread reads its older replies fro
     Promise.resolve({ more: false }),
   );
 
-  const live = vi.fn(() => Promise.resolve({ landed: true }));
   Object.assign(fakeActPortCalls(), {
     [ACT_KIND.POOL_THREAD_OLDER]: pooled,
-    [ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: live,
   });
 
   await reachEarlier(container);
@@ -504,7 +513,6 @@ test("reaching Earlier messages in a device's thread reads its older replies fro
   expect(pooled.mock.calls.map(([asked]) => asked)).toEqual([
     { agentId: MANAGER, root: "a1b2c3d4" },
   ]);
-  expect(live).not.toHaveBeenCalled();
   expect(container.textContent).not.toContain(EARLIER_MESSAGES);
 });
 
@@ -524,6 +532,61 @@ test("a device's thread whose older replies could not be read says so, and its r
   await settle();
 
   expect(pooled).toHaveBeenCalledTimes(2);
+});
+
+test("a device's thread whose older replies met no network is logged with that cause, never sent as an issue", async () => {
+  const { container } = await threadOnDevice([LONG_THREAD_ROOT], LONG_THREAD);
+
+  const offline = {
+    _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+    fault: "network",
+  } satisfies FailureFacts;
+
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.POOL_THREAD_OLDER]: () =>
+      Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { data: offline })),
+  });
+
+  const issues: unknown[] = [];
+  const logged: unknown[] = [];
+
+  const uninstall = installShownFailureReporter(
+    (report) =>
+      sendShownFailure(
+        {
+          captureException: (error) => {
+            issues.push(error);
+
+            return "";
+          },
+          logger: {
+            warn: (_message, attributes) => logged.push(attributes),
+            error: (_message, attributes) => logged.push(attributes),
+          },
+          getActiveSpan: () => undefined,
+          getCurrentScope: () => ({
+            getPropagationContext: () => ({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+          }),
+        },
+        report,
+      ),
+    testQueryClientNow(),
+  );
+
+  try {
+    await reachEarlier(container);
+  } finally {
+    uninstall();
+  }
+
+  expect(logged).toEqual([
+    expect.objectContaining({
+      "failure.surface": FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ,
+      "failure.code": "network",
+      "agent.id": MANAGER,
+    }),
+  ]);
+  expect(issues).toEqual([]);
 });
 
 test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
@@ -1322,39 +1385,6 @@ test("a thread whose device read failed says so with a retry that asks the devic
   assert.deepEqual(reread.mock.calls.at(-1)?.[0], { agentId: MANAGER, root: "a1b2c3d4" });
 });
 
-test("a Manager's chat switched on after the host opened its storage reads the chat as the host applied it", async () => {
-  installScrollIntoView();
-  handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
-    {
-      syncApplied: [],
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } },
-    },
-  );
-  pushedTranscripts(() => []);
-
-  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.RUNNING };
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-
-  await act(async () =>
-    root.render(
-      withQueryClient(
-        createElement(ManagerChatTab, {
-          agent: manager,
-          control: agentsControl({ agents: [manager] }),
-          shown: true,
-        }),
-      ),
-    ),
-  );
-  await settle();
-
-  const text = container.textContent ?? "";
-  assert.ok(text.includes(SAID.text), text);
-});
-
 test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask does, never as a summary line", async () => {
   const standing = {
     id: ASKED_ITEM_ID,
@@ -1399,11 +1429,11 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
 
   handState(
     {},
-    {
-      [LIVE_READ.MANAGER_CHAT]: {
+    stagedChatReads({
+      chats: {
         [MANAGER]: { rows: { messages: [{ ...SAID, text: "Edit test C", editedAt: 3_000 }] } },
       },
-    },
+    }),
   );
   pushedTranscripts(() => [
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
@@ -1495,7 +1525,7 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
 
 test("a connection's call a member answered stands while its turn works, a follow-up queued behind it included, and folds once the turn ends for good", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [SAID] } } } }));
   pushedTranscripts(() => []);
 
   const ask = {
@@ -2040,11 +2070,11 @@ test("a pending thread reply shows 1 reply on the parent message immediately, do
       readonly refused?: { readonly failure: typeof AGENT_CALL_FAILURE.UNANSWERED };
     }[],
   ) => {
-    const patch = {
-      [LIVE_READ.MANAGER_CHAT]: {
+    const patch = stagedChatReads({
+      chats: {
         [MANAGER]: { rows: { messages, ...(sending === undefined ? undefined : { sending }) } },
       },
-    };
+    });
 
     handState({}, patch);
     writeExperiments({}, patch);
@@ -2197,21 +2227,270 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
   expect(container.querySelector(".ui-thread-rule")).toBeNull();
 });
 
+test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
+  "a link to a message pages back in a Manager's chat brings it in, with $beside open, and never says it is gone while its last page is still landing",
+  async ({ beside }) => {
+    installScrollIntoView();
+    const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+    const control = agentsControl({ agents: [manager], me: "user-dana" });
+    const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+    const top = (seq: number) => kept(`m-${seq}`, `c-${seq}`, seq, { text: `Message ${seq}` });
+    const sought = "c-10";
+    const root = { ...LONG_THREAD_ROOT, seq: 90, topLevel: true };
+
+    const reply = (seq: number) => kept(`reply-${seq}`, `r-${seq}`, seq, THREAD_REPLY);
+
+    pushedTranscripts(() => [
+      { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+    ]);
+
+    let chat = [top(100), root];
+    let replies = [reply(103)];
+
+    const write = () => {
+      const patch = {
+        syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+        [LIVE_READ.POOL_ROWS]: {
+          [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: chat } } },
+        },
+        [LIVE_READ.POOL_THREAD]: {
+          [MANAGER]: {
+            a1b2c3d4: { rows: [...replies, root] },
+            [sought]: { rows: [top(10)] },
+          },
+        },
+      };
+
+      handState(experiments, patch);
+      writeExperiments(experiments, patch);
+    };
+
+    const pages = [{ rows: [top(50)], more: true }];
+    const last = { more: false };
+
+    const older = vi.fn(async () => {
+      const page = pages.shift();
+
+      if (page === undefined) return last;
+      chat = [...chat, ...page.rows];
+      write();
+
+      return { more: page.more };
+    });
+
+    Object.assign(fakeActPortCalls(), {
+      [ACT_KIND.POOL_ROWS_OLDER]: older,
+      [ACT_KIND.POOL_THREAD_OLDER]: async () => {
+        replies = [reply(103), reply(102), reply(101)];
+        write();
+
+        return { more: false };
+      },
+    });
+    write();
+
+    const revealed: number[] = [];
+    const container = document.body.appendChild(document.createElement("div"));
+    const rendered = createRoot(container);
+    roots.push(rendered);
+
+    const tabs = [
+      createElement(ManagerChatTab, { key: "chat", agent: manager, control, shown: true }),
+      ...(beside === "a Thread"
+        ? [
+            createElement(ManagerThreadTab, {
+              key: "thread",
+              agent: manager,
+              control,
+              shown: true,
+              root: "a1b2c3d4",
+            }),
+          ]
+        : []),
+    ];
+
+    const draw = (asked: boolean) =>
+      act(async () =>
+        rendered.render(
+          withQueryClient(
+            createElement(
+              MessageRevealProvider,
+              {
+                value: {
+                  reveal: asked ? { agentId: MANAGER, messageId: sought, ask: 1 } : undefined,
+                  onRevealed: (ask) => revealed.push(ask),
+                },
+              },
+              createElement("div", null, tabs),
+            ),
+          ),
+        ),
+      );
+
+    await draw(false);
+    await settle();
+    await draw(true);
+    await vi.waitFor(() => expect(older).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(revealed).toEqual([]);
+
+    chat = [...chat, top(10)];
+    await act(async () => write());
+    await settle();
+    await vi.waitFor(() => expect(revealed).toEqual([1]));
+    expect(container.textContent).toContain("Message 10");
+  },
+);
+
+test("a thread opened while the device's list of threads is still partly read draws its New line once the whole list says it is unread", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+  const reply = kept("reply-103", "r-103", 103, THREAD_REPLY);
+  const root = { ...LONG_THREAD_ROOT, topLevel: true };
+
+  const unread = {
+    ...threadRow("root", []),
+    agentId: MANAGER,
+    rootId: "a1b2c3d4",
+    root,
+    replies: [reply],
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const write = (threads: { rows: (typeof unread)[]; kept?: true }) => {
+    const patch = {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+        [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { "user-dana": threads } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [reply, root] } } },
+    };
+
+    handState(experiments, patch);
+    writeExperiments(experiments, patch);
+  };
+
+  write({ rows: [], kept: true });
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: async () => ({}) });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, { agent: manager, control, shown: true, root: "a1b2c3d4" }),
+      ),
+    ),
+  );
+  await settle();
+  expect(container.querySelector(NEW_LINE)).toBeNull();
+
+  await act(async () => write({ rows: [unread] }));
+  await settle();
+  expect(container.querySelector(NEW_LINE)).not.toBeNull();
+});
+
+test("a link to a Thread's reply that is deleted while the Thread is open says it is gone", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+  const root = { ...LONG_THREAD_ROOT, topLevel: true };
+  const sought = "r-gone";
+  const doors = { open: root.id, onOpen: () => undefined };
+  const revealed: number[] = [];
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const reply = kept("reply-103", "r-103", 103, THREAD_REPLY);
+
+  const write = (found: readonly (typeof reply)[]) => {
+    const patch = {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: {
+        [MANAGER]: { [root.id]: { rows: [reply, root] }, [sought]: { rows: found } },
+      },
+    };
+
+    handState(experiments, patch);
+    writeExperiments(experiments, patch);
+  };
+
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.POOL_ROWS_OLDER]: async () => ({ more: false }),
+    [ACT_KIND.POOL_THREAD_OLDER]: async () => ({ more: false }),
+  });
+  write([kept("reply-gone", sought, 50, THREAD_REPLY)]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(
+          MessageRevealProvider,
+          {
+            value: {
+              reveal: { agentId: MANAGER, messageId: sought, ask: 1 },
+              onRevealed: (ask) => revealed.push(ask),
+            },
+          },
+          createElement(
+            ThreadDoorsProvider,
+            { value: doors },
+            createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+            createElement(ManagerThreadTab, {
+              agent: manager,
+              control,
+              shown: true,
+              root: root.id,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  await settle();
+  expect(revealed).toEqual([]);
+
+  await act(async () => write([]));
+  await settle();
+  await vi.waitFor(() => expect(revealed).toEqual([1]));
+});
+
 const READER = "f3a0c6d2-0b1e-4c2d-9a8b-7c6d5e4f3a21";
 
-async function chiefOlderReads(
-  gaps: readonly { readonly above: number; readonly below: number }[],
-): Promise<readonly unknown[]> {
+const FULL_PAGE = Array.from({ length: 50 }, (_, at) => ({
+  ...SAID,
+  id: `said-${String(50 - at)}`,
+  clientKey: `said-key-${String(50 - at)}`,
+  seq: 50 - at,
+}));
+
+async function chiefOlderReads(): Promise<readonly unknown[]> {
   installScrollIntoView();
 
   handState(
     {},
-    {
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER]: { rows: { messages: [SAID], before: SAID.seq, gaps } },
-      },
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-    },
+    stagedChatReads({
+      chats: { [MANAGER]: { rows: { messages: FULL_PAGE }, kept: true } },
+      readerThreads: { [READER]: { rows: { threads: [] } } },
+    }),
   );
   pushedTranscripts(() => []);
 
@@ -2222,11 +2501,11 @@ async function chiefOlderReads(
     startedBy: { userId: READER, name: "Ada" },
   };
 
-  const older = vi.fn<FakeActPort[typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]>(
+  const older = vi.fn<FakeActPort[typeof ACT_KIND.POOL_ROWS_OLDER]>(
     () => new Promise(() => undefined),
   );
 
-  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: older });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.POOL_ROWS_OLDER]: older });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -2248,11 +2527,9 @@ async function chiefOlderReads(
 }
 
 test("the member's own Chief of Staff they never wrote to reads its older pages by itself, so its welcome card never waits on a scroll to the top", async () => {
-  expect(await chiefOlderReads([])).toEqual([{ agentId: MANAGER, before: SAID.seq }]);
-});
-
-test("a Chief of Staff chat with a gap in its held messages reads no older page by itself, since the gap may hold the member's own words", async () => {
-  expect(await chiefOlderReads([{ above: 1, below: SAID.seq }])).toEqual([]);
+  expect(await chiefOlderReads()).toEqual([
+    { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: MANAGER },
+  ]);
 });
 
 test("a Chief of Staff's setup checklist marks Connect GitHub done only once a repository list has answered", async () => {
@@ -2260,12 +2537,10 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
 
   handState(
     {},
-    {
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER]: { rows: { messages: [SAID], gaps: [] } },
-      },
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-    },
+    stagedChatReads({
+      chats: { [MANAGER]: { rows: { messages: [SAID] } } },
+      readerThreads: { [READER]: { rows: { threads: [] } } },
+    }),
   );
   pushedTranscripts(() => []);
 
@@ -2276,7 +2551,10 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
     startedBy: { userId: READER, name: "Ada" },
   };
 
-  fakeActPort(fakeActPortCalls());
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.POOL_ROWS_OLDER]: () => Promise.resolve({ more: false }),
+  });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -2619,7 +2897,7 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
 
 test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {
   installScrollIntoView();
-  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  handState({}, stagedChatReads({ chats: { [MANAGER]: { rows: { messages: [] } } } }));
   const turnId = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e04";
 
   pushedTranscripts(() => [
@@ -2673,7 +2951,7 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
   );
   await settle();
 
-  const show = [...container.querySelectorAll("summary")].find(
+  const show = [...container.querySelectorAll<HTMLElement>(TRACE_TRIGGER)].find(
     (summary) => summary.textContent === "Show work",
   );
 

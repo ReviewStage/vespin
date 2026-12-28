@@ -415,26 +415,6 @@ const LIVE_ACTS = {
     ACT_KIND.TASKS_HISTORY_RETRY,
     taskIn,
   ),
-  [LIVE_READ.MANAGER_CHAT]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_CHAT_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.MANAGER_CHAT_THREAD]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY,
-    ([agentId = "", root = ""]) => ({ agentId: String(agentId), root: String(root) }),
-  ),
-  [LIVE_READ.MANAGER_CHAT_PINS]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.MANAGER_THREADS]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_THREADS_RETRY,
-    noInput,
-  ),
   [LIVE_READ.INSTALLED_SKILLS]: followAndRetry(
     ACT_KIND.INSTALLED_SKILLS_FOLLOW,
     ACT_KIND.INSTALLED_SKILLS_RETRY,
@@ -1067,15 +1047,6 @@ export const transcriptQuery = (transcript: AgentTranscriptKey | undefined) =>
 export const historyQuery = (taskId: string | undefined) =>
   liveReadQuery(LIVE_READ.HISTORY, taskId === undefined ? undefined : [taskId]);
 
-export const managerChatQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT, agentId === undefined ? undefined : [agentId]);
-
-export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
-
-export const managerChatPinsQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, oneId(agentId));
-
 export const pagesQuery = (place: PagePlace | undefined) =>
   liveReadQuery(
     LIVE_READ.PAGES,
@@ -1175,9 +1146,6 @@ export const workspaceEnvironmentQuery = (workspaceId: string | undefined) =>
 
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
-
-export const managerThreadsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_THREADS, accountIds(accountId));
 
 export const mcpClientsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MCP_CLIENTS, accountIds(accountId));

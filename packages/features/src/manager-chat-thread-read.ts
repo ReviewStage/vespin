@@ -36,6 +36,7 @@ export function rootOfThreadRead(thread: ThreadRead | undefined): string | undef
   if (thread === undefined) return undefined;
 
   return (
+    thread.root?.threadRoot ??
     thread.root?.id ??
     thread.messages.find((message) => message.threadRoot !== null)?.threadRoot ??
     undefined
@@ -195,6 +196,22 @@ export function anchoredThreadRead(thread: ThreadRead, anchor: string): ThreadRe
     before: HELD_GAP,
     gaps: (thread.gaps ?? NO_GAPS).filter((gap) => gap.below >= at),
   };
+}
+
+export const THREAD_LANDING = { REVEAL: "reveal", SEEK: "seek" } as const;
+
+export type ThreadLanding =
+  | { readonly kind: typeof THREAD_LANDING.REVEAL }
+  | { readonly kind: typeof THREAD_LANDING.SEEK; readonly before: number };
+
+export function threadLandingOf(
+  drawn: boolean,
+  live: Pick<ThreadRead, "before" | "gaps"> | undefined,
+): ThreadLanding | undefined {
+  if (drawn) return { kind: THREAD_LANDING.REVEAL };
+  const before = live?.gaps?.[0]?.above ?? live?.before;
+
+  return before === undefined ? undefined : { kind: THREAD_LANDING.SEEK, before };
 }
 
 export function heldThreadRootOf(

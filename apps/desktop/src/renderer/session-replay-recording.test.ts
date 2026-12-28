@@ -212,6 +212,7 @@ afterEach(() => {
 test("the recorder loads before anything records, a stop while it loads holds, and what it records shows the app's words and none of a person's", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+  vi.stubGlobal("PACKAGED_WITH_DEVELOPER_ID_SIGNING", true);
   drawPage();
 
   const landing = Promise.withResolvers<void>();
@@ -265,6 +266,7 @@ test("the recorder loads before anything records, a stop while it loads holds, a
 test("a product event waits for the signed-in member, carries their workspace and session, and stops with usage data", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+  vi.stubGlobal("PACKAGED_WITH_DEVELOPER_ID_SIGNING", true);
   const importRecorder = () => import("posthog-js/dist/posthog-recorder");
 
   const count = () =>
@@ -301,4 +303,29 @@ test("a product event waits for the signed-in member, carries their workspace an
   desktopReplay.apply(bootstrap(true, "user-7"), importRecorder);
   await vi.advanceTimersByTimeAsync(10_000);
   assert.equal(counted().length, 1);
+});
+
+test("an ad-hoc build reads flags and sends nothing, even for a member who shares usage data", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+  const importRecorder = vi.fn(() => import("posthog-js/dist/posthog-recorder"));
+  const sent: CaptureResult[] = [];
+  posthog.on("eventCaptured", (event) => sent.push(event));
+
+  requests.length = 0;
+  desktopReplay.apply(bootstrap(true, "user-9"), importRecorder);
+  desktopReplay.capture({
+    name: PRODUCT_EVENT.CALL_SHARE_START,
+    at: Date.now(),
+    properties: {},
+  });
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  assert.equal(posthog.get_distinct_id(), "user-9");
+  assert.equal(posthog.sessionRecordingStarted(), false);
+  assert.deepEqual(sent, []);
+  assert.equal(importRecorder.mock.calls.length, 0);
+  assert.ok(requests.length > 0);
+
+  for (const url of requests) assert.ok(url.startsWith("https://vespin.dev/k7x2/flags/"), url);
 });

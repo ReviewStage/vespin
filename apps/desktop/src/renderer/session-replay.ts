@@ -1,8 +1,9 @@
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
-import { sessionReplay } from "@repo/panel/session-replay";
+import { type SessionReplay, sessionReplay } from "@repo/panel/session-replay";
 
 const RENDERER_ADDRESS = "app://desktop/panel";
 
@@ -43,10 +44,19 @@ const POSTHOG_HOST = {
   ui: POSTHOG_PROXY.UI_ORIGIN,
 } as const;
 
-export const desktopReplay = sessionReplay({
+const recording = sessionReplay({
   platform: PRODUCT_PLATFORM.DESKTOP,
   projectApiKey,
   host: POSTHOG_HOST,
   ...ADDRESS,
   importRecorder: importSessionRecorder,
 });
+
+export const desktopReplay: SessionReplay = {
+  apply: (bootstrap, importRecorder) =>
+    recording.apply(
+      { ...bootstrap, permitted: bootstrap.permitted && buildCarriesDeveloperIdSigning() },
+      importRecorder,
+    ),
+  capture: recording.capture,
+};

@@ -26,6 +26,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_GATEWAY,
   RUNNER_PLACE,
   type RunnerConfig,
@@ -717,6 +718,50 @@ it.effect("ends the launch, closing the CLI, when Vespin refuses its bearer", ()
   }),
 );
 
+it.effect("denies Claude Code's workflows to a Manager and keeps them for a coder", () =>
+  Effect.gen(function* () {
+    const optionsOf = (config: RunnerConfig) =>
+      Effect.gen(function* () {
+        const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+        yield* write(config);
+        yield* write(FIRST_MESSAGE);
+        yield* Fiber.join(run);
+
+        return cli.options;
+      });
+
+    const skillOff = { skillOverrides: { "workflow-authoring": "off" } };
+    const coder = yield* optionsOf(CONFIG);
+    expect(coder?.disallowedTools).not.toContain("Workflow");
+    expect(coder?.settings).not.toMatchObject(skillOff);
+
+    const manager = yield* optionsOf({ ...CONFIG, manager: true });
+    expect(manager?.disallowedTools).toContain("Workflow");
+    expect(manager?.settings).toMatchObject(skillOff);
+  }),
+);
+
+it.effect(
+  "hands Claude Code the compact window its launch names, and none where it names none",
+  () =>
+    Effect.gen(function* () {
+      const settingsOf = (config: RunnerConfig) =>
+        Effect.gen(function* () {
+          const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+          yield* write(config);
+          yield* write(FIRST_MESSAGE);
+          yield* Fiber.join(run);
+
+          return cli.options?.settings;
+        });
+
+      expect(yield* settingsOf(CONFIG)).not.toHaveProperty("autoCompactWindow");
+      expect(yield* settingsOf({ ...CONFIG, autoCompactWindow: 200_000 })).toMatchObject({
+        autoCompactWindow: 200_000,
+      });
+    }),
+);
+
 it.effect(
   "starts the CLI with the plan's options, Vespin's MCP server in process with no secret, and the bearer kept from the CLI and its commands",
   () =>
@@ -755,11 +800,18 @@ it.effect(
         "PushNotification",
         "AskUserQuestion",
         "ScheduleWakeup",
+        "ReportFindings",
       ]) {
         assert.ok(options.disallowedTools?.includes(tool), tool);
       }
 
-      expect(options.settings).toMatchObject({ skillOverrides: { loop: "off", schedule: "off" } });
+      expect(options.settings).toMatchObject({
+        skillOverrides: {
+          loop: "off",
+          schedule: "off",
+          "update-config": "user-invocable-only",
+        },
+      });
 
       const { mcpServers, ...rest } = options;
       assert.deepEqual(mcpServers?.team, {
@@ -932,7 +984,14 @@ it.effect("ends its launch on the service's words when its protocol is refused",
     assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
     assert.deepEqual(
       service.applied.map(({ message }) => message),
-      [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
+      [
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          failure: RUNNER_FAILURE.REFUSED,
+          detail: protocolRefused,
+        },
+      ],
     );
   }),
 );

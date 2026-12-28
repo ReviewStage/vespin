@@ -91,7 +91,6 @@ import {
   type InlineRefLook,
   LAYOUT_ELEMENT,
   LineButton,
-  LineRow,
   NOTE_LINE_LOOK,
   NoteLine,
   OneLine,
@@ -106,6 +105,8 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
+  TraceCollapsibleContent,
+  TraceLine,
   TextLink as UiTextLink,
   useDisclosurePreviewShown,
   useDisclosureState,
@@ -188,7 +189,6 @@ import {
   slackPersonActor,
 } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
-import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
   REASONING_BODY_CLASS,
@@ -572,10 +572,10 @@ function messageLinksIn(
   return (node.children ?? []).flatMap((child) => messageLinksIn(child, definitions));
 }
 
-function messageCard(target: string): MarkdownNode {
+function messageCard(target: string, link: readonly MarkdownNode[] = []): MarkdownNode {
   return {
     type: "paragraph",
-    children: [],
+    children: link,
     data: {
       hName: MESSAGE_CARD_ELEMENT.TAG,
       hProperties: { [MESSAGE_CARD_ELEMENT.TARGET]: target },
@@ -600,16 +600,97 @@ function withoutRawMessageElements(node: MarkdownNode): void {
   for (const child of node.children) withoutRawMessageElements(child);
 }
 
+interface ParagraphLine {
+  readonly before: MarkdownNode | undefined;
+  readonly nodes: MarkdownNode[];
+}
+
+function linesOf(paragraph: MarkdownNode): readonly ParagraphLine[] {
+  let line: ParagraphLine = { before: undefined, nodes: [] };
+  const lines = [line];
+
+  const startLine = (before: MarkdownNode) => {
+    line = { before, nodes: [] };
+    lines.push(line);
+  };
+
+  for (const child of paragraph.children ?? []) {
+    if (child.type === "break") {
+      startLine(child);
+    } else if (child.type === "text") {
+      for (const [index, value] of (child.value ?? "").split("\n").entries()) {
+        if (index > 0) startLine({ type: "text", value: "\n" });
+        line.nodes.push({ type: "text", value });
+      }
+    } else {
+      line.nodes.push(child);
+    }
+  }
+
+  return lines;
+}
+
+function loneMessageTarget(
+  { nodes }: ParagraphLine,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): string | undefined {
+  const said = nodes.filter((node) => !blank(node));
+  const [only] = said;
+
+  if (only === undefined || said.length !== 1) return undefined;
+  const [link] = messageLinksIn(only, definitions);
+
+  return link?.node === only ? link.target : undefined;
+}
+
 function paragraphCarded(
   block: MarkdownNode,
   definitions: ReadonlyMap<string, MarkdownNode>,
   budget: CardBudget,
 ): readonly MarkdownNode[] {
   const found = messageLinksIn(block, definitions);
-  const targets = [...new Set(found.map((link) => link.target))].slice(0, budget.left);
-  budget.left -= targets.length;
+  const targets = new Set([...new Set(found.map((link) => link.target))].slice(0, budget.left));
+  budget.left -= targets.size;
 
-  return [block, ...targets.map(messageCard)];
+  const lines = linesOf(block).map((line) => ({
+    ...line,
+    lone: loneMessageTarget(line, definitions),
+  }));
+
+  const lone = new Set(lines.map((line) => line.lone));
+
+  const withCards = (words: MarkdownNode): readonly MarkdownNode[] => [
+    words,
+    ...messageLinksIn(words, definitions).flatMap(({ target }) =>
+      !lone.has(target) && targets.delete(target) ? [messageCard(target)] : [],
+    ),
+  ];
+
+  if (!lines.some((line) => line.lone !== undefined && targets.has(line.lone))) {
+    return withCards(block);
+  }
+
+  const blocks: MarkdownNode[] = [];
+  let prose: MarkdownNode[] = [];
+
+  const endProse = () => {
+    if (!prose.every(blank)) blocks.push(...withCards({ type: "paragraph", children: prose }));
+    prose = [];
+  };
+
+  for (const line of lines) {
+    if (line.lone !== undefined && targets.delete(line.lone)) {
+      endProse();
+      blocks.push(messageCard(line.lone, line.nodes));
+    } else {
+      if (line.before !== undefined && prose.length > 0) prose.push(line.before);
+      prose.push(...line.nodes);
+    }
+  }
+
+  endProse();
+
+  return blocks;
 }
 
 function cardsIn(
@@ -808,16 +889,22 @@ function quotedWords(text: string): ReactNode {
   return insideQuote(<TranscriptWords text={text} />);
 }
 
-function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
+function MessageCardElement({
+  node,
+  children,
+}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   const inside = useContext(InsideMessageCard);
   const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
 
-  if (inside) return null;
+  const chip = node === undefined || node.children.length === 0 ? null : <p>{children}</p>;
+
+  if (inside) return chip;
 
   return (
     <MessageLinkCard
       target={target}
+      fallback={chip}
       drawing={{
         face: authorFace,
         useAuthor: useQuoteAuthor,
@@ -1145,11 +1232,11 @@ export function TranscriptReasoning({
       {cut === undefined ? (
         <ReasoningContent text={thoughtWords(text)} />
       ) : (
-        <FoldBody className={REASONING_BODY_CLASS}>
+        <TraceCollapsibleContent className={REASONING_BODY_CLASS}>
           <CutWords cut={cut} waiting={CUT_PART_WORDS.THOUGHT}>
             <p className={REASONING_WORDS_CLASS}>{cutPartText(cut)}</p>
           </CutWords>
-        </FoldBody>
+        </TraceCollapsibleContent>
       )}
     </Reasoning>
   );
@@ -1951,10 +2038,10 @@ export function TranscriptTodos({
         subject={subject}
         subjectIsCode={words.code}
       />
-      <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
+      <TraceCollapsibleContent className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
         <TodoItems todos={todos} live={live} />
         <ToolOutput block={undefined} errorText={errorText} markdown={toolMarkdown} />
-      </FoldBody>
+      </TraceCollapsibleContent>
     </Tool>
   );
 }
@@ -2064,9 +2151,9 @@ export function TranscriptSubagent({
         </ToolContent>
       </Tool>
     ) : onOpen === undefined ? (
-      <LineRow data-subagent-row="" data-call-id={callId}>
+      <TraceLine data-subagent-row="" data-call-id={callId}>
         {line}
-      </LineRow>
+      </TraceLine>
     ) : (
       <Tooltip label={SUBAGENT_HINT} card={card ?? undefined}>
         <LineButton data-subagent-row="" data-call-id={callId} onClick={onOpen}>

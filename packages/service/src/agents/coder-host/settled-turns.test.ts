@@ -14,26 +14,41 @@ import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { createTask, getTestDB, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import {
+  AGENT_FAILURE,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentFailure,
+} from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
+import { TURN_FAILURE } from "../../core.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
-import { recordingProductAnalytics, SERVER_EVENT } from "../../events/server-events.js";
+import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_TURN_DURATION,
+  SERVER_TURN_OUTCOME,
+} from "../../events/server-events.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
+import { PLAN_REFUSAL } from "../sessions/agent-sessions.js";
+import { CODER_REFUSAL, HANDOVER_REFUSAL } from "./bounds.js";
 import {
   type SettledTurnAgentRead,
   settledTurnListener,
   settledTurnListenerReading,
 } from "./settled-turns.js";
+import { hostAwayDetail } from "./status.js";
 
 const failedTurnOfAwayMember = Effect.gen(function* () {
   const db = yield* Database;
@@ -193,6 +208,82 @@ it.layer(getTestDB())("a settled turn's listeners", (it) => {
         );
 
       expect(yield* heardWith(failing, turn)).toEqual({ pushed: 0, turnEnds: 1 });
+    }),
+  );
+});
+
+const COUNTED_FAILURES: readonly (readonly [
+  string,
+  Pick<SettledAgentTurn, "failure" | "failureDetail">,
+  AgentFailure,
+])[] = [
+  [
+    "a missing plan",
+    {
+      failure: TURN_FAILURE.MODEL,
+      failureDetail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE],
+    },
+    AGENT_FAILURE.PLAN_MISSING,
+  ],
+  [
+    "a signed out plan",
+    {
+      failure: TURN_FAILURE.MODEL,
+      failureDetail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT],
+    },
+    AGENT_FAILURE.PLAN_SIGNED_OUT,
+  ],
+  [
+    "a signed out machine",
+    { failure: TURN_FAILURE.MODEL, failureDetail: CODER_REFUSAL.MACHINE_SIGNED_OUT },
+    AGENT_FAILURE.MACHINE_SIGN_IN,
+  ],
+  [
+    "a refused key, without the provider's words after it",
+    {
+      failure: TURN_FAILURE.MODEL,
+      failureDetail: `${CODER_REFUSAL.ACCOUNT_KEY_REFUSED} 401: invalid key fixture-key`,
+    },
+    AGENT_FAILURE.PROVIDER_KEY,
+  ],
+  [
+    "a host that went away, without its name",
+    { failure: TURN_FAILURE.MACHINE_AWAY, failureDetail: hostAwayDetail("Fixture-MacBook.local") },
+    AGENT_FAILURE.MACHINE_AWAY,
+  ],
+  [
+    "a model failure nothing names, without its detail",
+    { failure: TURN_FAILURE.MODEL, failureDetail: "500: words no refusal holds" },
+    AGENT_FAILURE.MODEL,
+  ],
+  [
+    "a stored failure outside the closed set, without its words",
+    { failure: "words no failure holds", failureDetail: null },
+    AGENT_FAILURE.OTHER,
+  ],
+];
+
+it.layer(getTestDB())("a failed turn's counted end", (it) => {
+  it.effect.each(COUNTED_FAILURES)("names %s", ([, failed, expected]) =>
+    Effect.gen(function* () {
+      const analytics = recordingProductAnalytics();
+      const turn = yield* failedTurnOfAwayMember;
+
+      yield* Effect.flatMap(SettledTurnListener, (listener) =>
+        listener.heard({ ...turn, ...failed }),
+      ).pipe(Effect.provide(analytics.layer));
+
+      expect(analytics.recorded.map(({ name, properties }) => ({ name, properties }))).toEqual([
+        {
+          name: SERVER_EVENT.TURN_END,
+          properties: {
+            outcome: SERVER_TURN_OUTCOME.FAILED,
+            failure: expected,
+            duration: SERVER_TURN_DURATION.UNDER_1M,
+            agent_kind: AGENT_KIND.CODER,
+          },
+        },
+      ]);
     }),
   );
 });

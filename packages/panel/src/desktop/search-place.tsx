@@ -406,9 +406,19 @@ function WhenChip({
   );
 }
 
+function anyChipSet(chips: MessageSearchChips): boolean {
+  return (
+    chips.from.length > 0 ||
+    chips.in.length > 0 ||
+    chips.after !== undefined ||
+    chips.before !== undefined
+  );
+}
+
 function SearchFilters({
   typed,
   sort,
+  room,
   tasks,
   places,
   onTyped,
@@ -416,6 +426,7 @@ function SearchFilters({
 }: {
   typed: string;
   sort: MessageSearchSort;
+  room: ShellRoom;
   tasks: TasksControl;
   places: readonly MessageHitPlace[];
   onTyped: (typed: string) => void;
@@ -423,6 +434,8 @@ function SearchFilters({
 }): React.JSX.Element {
   const fieldId = useId();
   const chips = useMemo(() => messageSearchChips(typed), [typed]);
+  const phone = room === SHELL_ROOM.NARROW;
+  const chipsShown = !phone || places.length > 0 || anyChipSet(chips);
   const fresh = useRef(typed === "");
 
   useEffect(() => {
@@ -434,30 +447,38 @@ function SearchFilters({
   useAppCommand(APP_COMMAND.FIND, () => focusSearchField(fieldId));
   useAppCommand(APP_COMMAND.SEARCH, () => focusSearchField(fieldId), FOCUSED_OFFER);
 
+  const field = (
+    <SearchField
+      id={fieldId}
+      label={WORDS.FIELD}
+      value={typed}
+      placeholder={WORDS.PLACEHOLDER}
+      keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
+      shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
+      onChange={onTyped}
+      onClear={() => onTyped("")}
+    />
+  );
+
   return (
     <>
-      <SearchField
-        id={fieldId}
-        label={WORDS.FIELD}
-        value={typed}
-        placeholder={WORDS.PLACEHOLDER}
-        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
-        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
-        onChange={onTyped}
-        onClear={() => onTyped("")}
-      />
-      <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
-      <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
+      {phone ? <div className="min-w-0 basis-full">{field}</div> : field}
+      {chipsShown ? (
+        <>
+          <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
+          <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
 
-      <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
+          <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
 
-      <ChoiceBar<MessageSearchSort>
-        label={WORDS.SORT}
-        items={SORT_ITEMS}
-        value={sort}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        onChange={onSort}
-      />
+          <ChoiceBar<MessageSearchSort>
+            label={WORDS.SORT}
+            items={SORT_ITEMS}
+            value={sort}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            onChange={onSort}
+          />
+        </>
+      ) : null}
     </>
   );
 }
@@ -676,6 +697,7 @@ function SearchPage({
         <SearchFilters
           typed={typed}
           sort={sort}
+          room={room}
           tasks={tasks}
           places={places}
           onTyped={onTyped}

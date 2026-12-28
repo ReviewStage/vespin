@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { TOPIC } from "@repo/database/sync/notification";
-import { agentAtWork } from "@repo/features/agent-status";
 import { INBOX_ASK, INBOX_STATUS, inboxWaitsOn, openAskOf } from "@repo/features/inbox-wire";
 import { Clock, Duration, Effect, Option } from "effect";
 import {
@@ -55,7 +54,7 @@ const snapshotOf = (call: AgentReadCall, agentId: string) =>
 
     if (Option.isNone(found)) return Option.none();
     const userId = callerUserId(call.caller);
-    const { reading, manager, turnId, newestMessageId, conversationId, edge } = found.value;
+    const { reading, manager, turnId, newestMessageId, conversationId, edge, atWork } = found.value;
     const items = yield* memberAgentInboxItems(yield* memberDb(userId), agentId, INBOX_STATUS.OPEN);
 
     const asks = items.flatMap((item): WaitAsk[] => {
@@ -94,7 +93,7 @@ const snapshotOf = (call: AgentReadCall, agentId: string) =>
       turn,
       marks,
       edge,
-      atWork: agentAtWork(reading.status),
+      atWork,
     });
   });
 

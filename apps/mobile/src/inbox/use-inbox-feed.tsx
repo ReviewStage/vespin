@@ -105,7 +105,7 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   const managerThreads = useManagerThreads(threadsOn);
   const threads = threadsOn ? managerThreads.standing : HELD_STANDING.LIVE;
   const managers = useWorkspaceManagers(workspaceId);
-  const paged = useManagerThreadsPaged(threadsOn ? managerThreads.page : undefined);
+  const paged = useManagerThreadsPaged(threadsOn ? managerThreads : undefined);
   const { onAtEnd, retryOlder } = paged;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();

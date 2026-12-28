@@ -97,6 +97,7 @@
     "./tasks-model": "./src/tasks-model.js",
     "./tasks-page-model": "./src/tasks-page-model.js",
     "./transcript-copy": "./src/transcript-copy.js",
+    "./transcript-line-preview": "./src/transcript-line-preview.js",
     "./transcript-lines": "./src/transcript-lines.js",
     "./voice-call-lines": "./src/voice-call-lines.js",
     "./voice-call-session": "./src/voice-call-session.js",
@@ -556,7 +557,8 @@
     "./agent-servers-model": "./src/agent-servers-model.js",
     "./integration-search": "./src/integration-search.js",
     "./read-failed": "./src/read-failed.js",
-    "./skill-mention": "./src/skill-mention.js"
+    "./skill-mention": "./src/skill-mention.js",
+    "./owner-wire": "./src/owner-wire.js"
   },
   "types": "./src/index.ts",
   "scripts": {

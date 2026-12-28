@@ -1,7 +1,7 @@
 import { isUuid } from "@repo/wire";
 import type { MessagePreview, MessagePreviewPicture } from "@repo/wire/messages";
 import { AGENT_BOUNDS } from "./agent-wire.js";
-import { LINK_DESTINATION, readLink } from "./link-grammar.js";
+import { LINK_DESTINATION, linkOf, mentionMarkdownLink, readLink } from "./link-grammar.js";
 import type { MessageFileChip } from "./message-files.js";
 
 export {
@@ -44,9 +44,20 @@ const TRAILING_PUNCTUATION = /[.,;:!?*_~]+$/u;
 export function linkedMessageOf(target: string): LinkedMessageKey | undefined {
   const place = readLink(target)?.place;
 
-  return place?.kind === LINK_DESTINATION.MESSAGE && place.taskId === undefined
+  return place?.kind === LINK_DESTINATION.MESSAGE
     ? { agentId: place.agentId, messageId: place.messageId }
     : undefined;
+}
+
+const FORWARDED_LABEL = "Forwarded message";
+
+export function forwardedMessageLine(linked: LinkedMessageKey, workspace: string): string {
+  const { agentId, messageId } = linked;
+
+  return mentionMarkdownLink(
+    FORWARDED_LABEL,
+    linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId }, workspace),
+  );
 }
 
 export interface MessageLinkTarget {
@@ -82,6 +93,12 @@ export function messageLinksIn(
   most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
 ): readonly LinkedMessageKey[] {
   return messageLinkTargetsIn(text, most).map(({ linked }) => linked);
+}
+
+export function withoutMessageLinks(text: string): string {
+  return text.replace(LINK_CANDIDATE, (candidate) =>
+    linkedMessageOf(candidate.replace(TRAILING_PUNCTUATION, "")) === undefined ? candidate : " ",
+  );
 }
 
 function isChatLineLink(linked: LinkedMessageKey, agentId: string): boolean {

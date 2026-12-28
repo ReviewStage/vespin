@@ -149,7 +149,7 @@ test("moving the pointer onto a tooltip pill keeps it open and sets dir=auto on 
   expect(pills()).toEqual([]);
 });
 
-test("Escape closes an open tooltip without reaching an outer dialog listener", () => {
+test("Escape closes an open tooltip marked handled for the page, and still reaches the dialog around it", () => {
   mount(
     createElement(Tooltip, {
       label: "New task",
@@ -176,6 +176,6 @@ test("Escape closes an open tooltip without reaching an outer dialog listener", 
   document.removeEventListener("keydown", onOuter);
 
   expect(escapeKey.defaultPrevented).toBe(true);
-  expect(outerEscapes).toEqual([]);
+  expect(outerEscapes).toEqual([escapeKey]);
   expect(pills()).toEqual([]);
 });

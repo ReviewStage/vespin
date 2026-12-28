@@ -289,16 +289,19 @@ it.effect("a read that fails replaces the rows it drew with a failure, then read
 );
 
 it.effect(
-  "a threads list's first paint is told as kept rows, and its whole answer of the same rows as live",
+  "a threads list's first paint is told as kept rows, its whole answer of the same rows as live, and another account's draws none",
   () =>
     Effect.gen(function* () {
       const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
       const told = yield* Queue.unbounded<AppPoolRows>();
 
+      let draws = 0;
+
       const threads: ManagerThreadsPool = {
         drawn: (answered) =>
           Effect.andThen(
             Effect.sync(() => {
+              draws += 1;
               answered([], true);
               answered([], false);
             }),
@@ -334,6 +337,23 @@ it.effect(
       }
 
       assert.deepEqual(kept, [true, undefined]);
+
+      const other = "another-account";
+      yield* reads.hold({
+        kind: POOL_KIND.MANAGER_THREAD,
+        index: POOL_INDEX.WHOLE,
+        value: other,
+      });
+
+      let drawn: readonly unknown[] | undefined;
+
+      while (drawn === undefined) {
+        drawn = (yield* Queue.take(told))[POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[other]
+          ?.rows;
+      }
+
+      assert.deepEqual(drawn, []);
+      assert.equal(draws, 1);
     }),
 );
 

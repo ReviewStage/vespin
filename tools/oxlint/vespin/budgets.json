@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 353,
+    "count": 345,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -17,20 +17,20 @@
   },
   "host-follow-files": {
     "counts": "packages/host/src/*-follow.ts files",
-    "count": 29,
+    "count": 27,
     "direction": "fall",
     "files": ["packages/host/src/*-follow.ts"]
   },
   "app-state-slices": {
     "counts": "server-state slices, the rows of HOST_READ_SLICE",
-    "count": 72,
+    "count": 68,
     "direction": "fall",
     "files": ["packages/host/src/app-state.ts"],
     "pattern": "^ {2}\\[LIVE_READ\\.[A-Z_]+\\]: \\{(?: keys:|$)"
   },
   "after-response": {
     "counts": "afterResponse( sites",
-    "count": 99,
+    "count": 98,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],

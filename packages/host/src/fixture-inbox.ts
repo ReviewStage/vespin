@@ -288,8 +288,6 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
-  type AppManagerChatPins,
-  type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
   OWN_TRANSCRIPT,
@@ -308,6 +306,14 @@ import {
   fixtureStreamedManager,
   MESSAGING_AGENT,
 } from "./fixture-agent-transcript.js";
+import {
+  type StagedThreads,
+  withChatMessages,
+  withReaderThreadsMapped,
+  withStagedChats,
+  withStagedReaderThreads,
+  withStagedThreads,
+} from "./fixture-chats.js";
 import { customMcpActAnswer } from "./fixture-custom-mcp.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -343,16 +349,11 @@ import {
 } from "./fixture-inbox-media.js";
 import {
   fixtureApartManagerThread,
-  fixtureGapManagerChat,
   fixtureHeldManagerChat,
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
-import {
-  fixtureChatThreads,
-  fixtureTopChiefOfStaff,
-  fixtureTopReleaseManager,
-} from "./fixture-manager-top.js";
+import { fixtureTopChiefOfStaff, fixtureTopReleaseManager } from "./fixture-manager-top.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -414,7 +415,7 @@ import {
   fixtureWorkerAgent,
   fixtureWorkerTranscript,
 } from "./fixture-worker-agent.js";
-import { threadMarkChange } from "./manager-threads-follow.js";
+import { threadMarked, threadReminded } from "./thread-marks.js";
 
 export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
 
@@ -428,7 +429,13 @@ export {
   threadResolveOf,
 } from "./fixture-pull-requests.js";
 
-export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
+export {
+  fixtureCapSet,
+  fixtureProviderAccounts,
+  fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
+} from "./fixture-usage-limit-agent.js";
 
 export { renamedOver, reorderedOver } from "./settings-writes.js";
 
@@ -453,7 +460,6 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_HELD,
-  RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_MANAGER_ASKED,
@@ -3689,14 +3695,11 @@ const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, DEAN, "Re
 
 const HELD_MANAGER_CHAT = fixtureHeldManagerChat(LONG_MANAGER_STARTED, DEAN, "Release manager");
 
-const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
-
 const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, DEAN);
 
 const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_HELD,
-  RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
 
@@ -4213,7 +4216,7 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
   };
 });
 
-function digestSenderRead(): AppManagerChatThreads[string] {
+function digestSenderRead(): StagedThreads {
   const [root, ...replies] = DIGEST_SENDER_MESSAGES;
 
   return root === undefined
@@ -4425,50 +4428,6 @@ function reactedManagerThreads(): ManagerThreadsPageView {
   );
 }
 
-function pinnedThreadOf(root: ManagerChatLiveMessage): ManagerThreadView {
-  const [staged] = MANAGER_THREADS.threads;
-  const held = reactedManagerThreads().threads.find((thread) => thread.rootId === root.id);
-
-  if (held !== undefined) return held;
-
-  if (staged === undefined) throw new Error("The release Manager holds no staged thread.");
-
-  return {
-    ...staged,
-    rootId: root.id,
-    rootSeq: root.seq,
-    latestSeq: root.seq,
-    replyCount: 0,
-    lastActivityAt: root.createdAt,
-    unread: false,
-    readThrough: null,
-    root: { ...root, agentId: AGENT.MANAGER },
-    replies: [],
-    askedEarlier: [],
-  };
-}
-
-function pinnedManagerChat(
-  messages: readonly ManagerChatLiveMessage[] = reactedManagerChat().messages,
-): AppManagerChatPins {
-  const newest = new Map<string, number>();
-
-  for (const message of messages.filter(isChatPinned)) {
-    const root = message.threadRoot ?? message.id;
-    newest.set(root, Math.max(newest.get(root) ?? 0, message.pinnedAt ?? 0));
-  }
-
-  const roots = [...newest].toSorted(([, a], [, b]) => b - a);
-
-  return {
-    threads: roots.flatMap(([rootId]) => {
-      const root = messages.find((each) => each.id === rootId);
-
-      return root === undefined ? [] : [pinnedThreadOf(root)];
-    }),
-  };
-}
-
 function reactedManagerChat(): AppManagerChat {
   const edited = managerChatEdits.reduce(withEditPress, MANAGER_CHAT.messages);
 
@@ -4619,9 +4578,8 @@ export function streamedTurnAppState(state: AppStateSnapshot, changes: number): 
   if (changes === 0) return state;
   const transcripts = state[LIVE_READ.TRANSCRIPT];
   const held = transcripts[AGENT.MANAGER]?.[OWN_TRANSCRIPT]?.rows;
-  const chat = state[LIVE_READ.MANAGER_CHAT][AGENT.MANAGER]?.rows;
 
-  if (held === undefined || chat === undefined) return state;
+  if (held === undefined) return state;
 
   const streamed =
     lastStreamed?.changes === changes
@@ -4636,7 +4594,7 @@ export function streamedTurnAppState(state: AppStateSnapshot, changes: number): 
 
   lastStreamed = { changes, streamed };
 
-  return {
+  const laid = {
     ...state,
     [LIVE_READ.TRANSCRIPT]: {
       ...transcripts,
@@ -4645,11 +4603,9 @@ export function streamedTurnAppState(state: AppStateSnapshot, changes: number): 
         [OWN_TRANSCRIPT]: { rows: streamed.transcript },
       },
     },
-    [LIVE_READ.MANAGER_CHAT]: {
-      ...state[LIVE_READ.MANAGER_CHAT],
-      [AGENT.MANAGER]: { rows: { ...chat, messages: [...streamed.chat, ...chat.messages] } },
-    },
   };
+
+  return withChatMessages(laid, AGENT.MANAGER, streamed.chat);
 }
 
 const INVITES_OLDER_CURSOR = "0:0";
@@ -4690,49 +4646,23 @@ export function olderPageAnswer(
   return asks >= OLDER_LANDS_ON ? { landed: true } : { failure: AGENT_CALL_FAILURE.UNANSWERED };
 }
 
-export function managerGapAppState(state: AppStateSnapshot, read: boolean): AppStateSnapshot {
-  if (!read || state.run.profile !== RUN_PROFILE.INBOX_MANAGER_GAP) return state;
-  const held = state[LIVE_READ.MANAGER_CHAT];
-
-  if (held[AGENT.MANAGER]?.rows === LONG_MANAGER_CHAT) return state;
-
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT]: { ...held, [AGENT.MANAGER]: { rows: LONG_MANAGER_CHAT } },
-  };
-}
-
-export function managerGapAnswer(
-  profile: string,
-  params: { readonly agentId: string; readonly before: number },
-): AgentTranscriptOlderAnswer | undefined {
-  const gap = GAP_MANAGER_CHAT.gaps?.[0];
-
-  if (profile !== RUN_PROFILE.INBOX_MANAGER_GAP || params.agentId !== AGENT.MANAGER)
-    return undefined;
-
-  return gap?.above === params.before ? { landed: true } : undefined;
-}
-
-function apartThreads(read: number): AppManagerChatThreads[string] {
+function apartThreads(read: number): StagedThreads {
   const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
 
   if (APART_MANAGER === undefined || page === undefined) return {};
-  const rows = { ...page, root: APART_MANAGER.root };
+  const { root, linked, pages } = APART_MANAGER;
+  const reply = (pages.at(-1)?.messages ?? []).filter((message) => message.id === linked);
 
-  return { [APART_MANAGER.root.id]: { rows }, [APART_MANAGER.linked]: { rows } };
+  return {
+    [root.id]: { rows: { ...page, root } },
+    [linked]: { rows: { messages: reply, root } },
+  };
 }
 
 export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
   if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_APART) return state;
 
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
-      [AGENT.MANAGER]: apartThreads(read),
-    },
-  };
+  return withStagedThreads(state, AGENT.MANAGER, apartThreads(read));
 }
 
 const TOP_LANDING = {
@@ -4773,12 +4703,6 @@ export function managerChatThreadsAppState(
   landed: ReadonlySet<TopLanding>,
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
-  const held = state[LIVE_READ.MANAGER_CHAT_THREAD];
-
-  const derived = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
-    read?.rows === undefined ? [] : [[agentId, fixtureChatThreads(read.rows)] as const],
-  );
-
   const { kept, landing } = TOP_RELEASE_MANAGER;
 
   const more =
@@ -4792,18 +4716,7 @@ export function managerChatThreadsAppState(
           ? { ...kept, [landing.root]: landing.read }
           : kept;
 
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      ...held,
-      ...Object.fromEntries(
-        derived.map(([agentId, reads]) => [
-          agentId,
-          agentId === AGENT.MANAGER && more !== undefined ? { ...reads, ...more } : reads,
-        ]),
-      ),
-    },
-  };
+  return more === undefined ? state : withStagedThreads(state, AGENT.MANAGER, more);
 }
 
 export function topChiefOfStaffAppState(
@@ -4812,29 +4725,24 @@ export function topChiefOfStaffAppState(
 ): AppStateSnapshot {
   if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return state;
 
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT]: {
-      ...state[LIVE_READ.MANAGER_CHAT],
-      [AGENT.CHIEF_OF_STAFF]: landed.has(TOP_LANDING.CHIEF_OF_STAFF)
-        ? { rows: TOP_CHIEF_OF_STAFF_CHAT.live }
-        : { rows: TOP_CHIEF_OF_STAFF_CHAT.kept, kept: true },
-    },
-  };
+  return withStagedChats(state, {
+    [AGENT.CHIEF_OF_STAFF]: landed.has(TOP_LANDING.CHIEF_OF_STAFF)
+      ? { rows: TOP_CHIEF_OF_STAFF_CHAT.live }
+      : { rows: TOP_CHIEF_OF_STAFF_CHAT.kept, kept: true },
+  });
 }
 
 export function managerThreadGapAnswer(
   profile: string,
-  params: { readonly agentId: string; readonly root: string; readonly before: number },
+  params: { readonly agentId: string; readonly root: string },
   read: number,
-): AgentTranscriptOlderAnswer | undefined {
-  const before = APART_MANAGER?.pages[read]?.before;
+): { readonly more: boolean } | undefined {
   const named = params.root === APART_MANAGER?.root.id || params.root === APART_MANAGER?.linked;
 
   if (profile !== RUN_PROFILE.INBOX_MANAGER_APART || params.agentId !== AGENT.MANAGER || !named)
     return undefined;
 
-  return before === params.before ? { landed: true } : undefined;
+  return { more: read + 2 < (APART_MANAGER?.pages.length ?? 0) };
 }
 
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
@@ -5181,11 +5089,75 @@ export function inboxAppState(
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
-  const laid = stagedInboxAppState(state, workspaceIds);
+  const laid = stagedChatsAppState(stagedInboxAppState(state, workspaceIds));
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
-    ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
+    ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS)
     : laid;
+}
+
+function releaseManagerChat(profile: string): AppManagerChat {
+  switch (profile) {
+    case RUN_PROFILE.INBOX_MANAGER_APART:
+      return APART_MANAGER?.chat ?? LONG_MANAGER_CHAT;
+    case RUN_PROFILE.INBOX_MANAGER_LONG:
+      return LONG_MANAGER_CHAT;
+    case RUN_PROFILE.INBOX_MANAGER_HELD:
+      return HELD_MANAGER_CHAT;
+    case RUN_PROFILE.INBOX_MANAGER_TOP:
+      return TOP_RELEASE_MANAGER.chat;
+    case RUN_PROFILE.INBOX_MANAGER_ASKED:
+      return askedLastManagerChat(reactedManagerChat());
+    case RUN_PROFILE.INBOX_DEVICE_MESSAGES:
+      return {
+        messages: reactedManagerChat().messages.filter(({ id }) => !DEVICE_UNTWINNED.has(id)),
+      };
+    default:
+      return reactedManagerChat();
+  }
+}
+
+function releaseManagerThreads(profile: string): ManagerThreadsPageView {
+  switch (profile) {
+    case RUN_PROFILE.INBOX_LARGE:
+      return LARGE_MANAGER_THREADS_PAGE;
+    case RUN_PROFILE.INBOX_ASKS:
+      return { threads: [...reactedManagerThreads().threads, digestSenderThread()] };
+    default:
+      return reactedManagerThreads();
+  }
+}
+
+function stagedChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const { profile } = state.run;
+  const asks = profile === RUN_PROFILE.INBOX_ASKS;
+
+  const items =
+    profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
+      ? DEVICE_ITEMS
+      : Object.values(asks ? ASKS_AGENT_INBOXES : AGENT_INBOXES).flat();
+
+  const chatted = withStagedChats(
+    state,
+    {
+      [AGENT.MANAGER]: { rows: releaseManagerChat(profile) },
+      [AGENT.CHIEF_OF_STAFF]: {
+        rows: asks
+          ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
+          : CHIEF_OF_STAFF_CHAT,
+      },
+      [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
+      [FIXTURE_LIMITED_MANAGER_ID]: { rows: LIMITED_MANAGER_CHAT },
+    },
+    items,
+  );
+
+  return withStagedReaderThreads(
+    chatted,
+    DEAN.userId,
+    { rows: releaseManagerThreads(profile) },
+    items,
+  );
 }
 
 const FIXTURE_COMPOSER_DRAFTS: readonly FixtureComposerDraft[] = [
@@ -5302,48 +5274,7 @@ function stagedInboxAppState(
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: noneHeldIn(workspaceIds),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], state.run.profile),
     [LIVE_READ.AGENT_SUGGESTION]: { ...state[LIVE_READ.AGENT_SUGGESTION], ...FIXTURE_SUGGESTIONS },
-    [LIVE_READ.MANAGER_CHAT]: {
-      ...state[LIVE_READ.MANAGER_CHAT],
-      [AGENT.MANAGER]: {
-        rows:
-          state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
-            ? GAP_MANAGER_CHAT
-            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
-              ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
-              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-                ? LONG_MANAGER_CHAT
-                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_HELD
-                  ? HELD_MANAGER_CHAT
-                  : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
-                    ? TOP_RELEASE_MANAGER.chat
-                    : state.run.profile === RUN_PROFILE.INBOX_MANAGER_ASKED
-                      ? askedLastManagerChat(reactedManagerChat())
-                      : reactedManagerChat(),
-      },
-      [AGENT.CHIEF_OF_STAFF]: {
-        rows:
-          state.run.profile === RUN_PROFILE.INBOX_ASKS
-            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
-            : CHIEF_OF_STAFF_CHAT,
-      },
-      [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
-      [FIXTURE_LIMITED_MANAGER_ID]: { rows: LIMITED_MANAGER_CHAT },
-    },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
-    [LIVE_READ.MANAGER_CHAT_PINS]: {
-      ...state[LIVE_READ.MANAGER_CHAT_PINS],
-      [AGENT.MANAGER]: { rows: pinnedManagerChat() },
-    },
-    [LIVE_READ.MANAGER_THREADS]: {
-      [DEAN.userId]: {
-        rows:
-          state.run.profile === RUN_PROFILE.INBOX_LARGE
-            ? LARGE_MANAGER_THREADS_PAGE
-            : state.run.profile === RUN_PROFILE.INBOX_ASKS
-              ? { threads: [...reactedManagerThreads().threads, digestSenderThread()] }
-              : reactedManagerThreads(),
-      },
-    },
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
         LISTED_WORKSPACE_IDS.map((workspaceId) => [workspaceId, { rows: MODELS }]),
@@ -5578,27 +5509,15 @@ const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
   editedAt: null,
 };
 
-function pullRequestChipsReplied(chats: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT]) {
-  const chat = chats[AGENT.MANAGER]?.rows;
-
-  if (chat === undefined) return chats;
-
-  return {
-    ...chats,
-    [AGENT.MANAGER]: {
-      rows: { ...chat, messages: [PULL_REQUEST_CHIPS_REPLY, ...chat.messages] },
-    },
-  };
-}
-
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 
-  const laid = feedItemsChanged(state, pullRequestChipsLaid);
+  const laid = withChatMessages(feedItemsChanged(state, pullRequestChipsLaid), AGENT.MANAGER, [
+    PULL_REQUEST_CHIPS_REPLY,
+  ]);
 
   return {
     ...laid,
-    [LIVE_READ.MANAGER_CHAT]: pullRequestChipsReplied(laid[LIVE_READ.MANAGER_CHAT]),
     [LIVE_READ.LINK_STANDINGS]: {
       ...laid[LIVE_READ.LINK_STANDINGS],
       [FIXTURE_IDS.WORKSPACE]: {
@@ -5859,32 +5778,21 @@ export function threadRemindersAppState(
 ): AppStateSnapshot {
   if (reminders.size === 0) return state;
 
-  const reminded = (thread: ManagerThreadsPageView["threads"][number]) => {
-    const reminder = reminders.get(thread.rootId);
+  return {
+    ...state,
+    [LIVE_READ.POOL_ROWS]: withReaderThreadsMapped(state, (thread) => {
+      const reminder = reminders.get(thread.rootId);
 
-    if (reminder === undefined) return thread;
-    const { until, messageId } = reminder;
-
-    return {
-      ...thread,
-      remindAt: until,
-      remindThrough: until === null ? null : thread.lastActivityAt,
-      remindMessageId: until === null ? null : (messageId ?? null),
-    };
+      return reminder === undefined
+        ? thread
+        : threadReminded(thread, {
+            agentId: thread.agentId,
+            thread: thread.rootId,
+            until: reminder.until,
+            messageId: reminder.messageId,
+          });
+    }),
   };
-
-  const held = state[LIVE_READ.MANAGER_THREADS];
-
-  const laid = Object.fromEntries(
-    Object.entries(held).map(([account, read]) => [
-      account,
-      read.rows === undefined
-        ? read
-        : { ...read, rows: { ...read.rows, threads: read.rows.threads.map(reminded) } },
-    ]),
-  );
-
-  return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
 export function inboxRemindersAppState(
@@ -5996,34 +5904,24 @@ export interface StagedThreadMark {
 
 export type ThreadMarks = ReadonlyMap<string, ReadonlyMap<string, StagedThreadMark>>;
 
-function stagedThreadMarked(
-  page: ManagerThreadsPageView,
-  { press: { agentId, thread, readMark, unreadFrom }, at }: StagedThreadMark,
-): ManagerThreadsPageView {
-  if (thread === undefined) return page;
-
-  return threadMarkChange(
-    unreadFrom === undefined
-      ? { agentId, thread, readMark }
-      : { agentId, thread, readMark, unreadFrom },
-    at,
-  )(page);
-}
-
 export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks): AppStateSnapshot {
   if (marks.size === 0) return state;
-  const staged = [...marks.values()].flatMap((byRoot) => [...byRoot.values()]);
 
-  const laid = Object.fromEntries(
-    Object.entries(state[LIVE_READ.MANAGER_THREADS]).map(([account, read]) => [
-      account,
-      read.rows === undefined
-        ? read
-        : { ...read, rows: staged.reduce(stagedThreadMarked, read.rows) },
-    ]),
-  );
+  return {
+    ...state,
+    [LIVE_READ.POOL_ROWS]: withReaderThreadsMapped(state, (thread) => {
+      const staged = marks.get(thread.agentId)?.get(thread.rootId);
 
-  return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
+      if (staged === undefined) return thread;
+      const { readMark, unreadFrom } = staged.press;
+
+      return threadMarked(
+        thread,
+        { agentId: thread.agentId, thread: thread.rootId, readMark, unreadFrom },
+        staged.at,
+      );
+    }),
+  };
 }
 
 interface SavedMemoryWrite {
@@ -7287,7 +7185,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

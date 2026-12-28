@@ -639,10 +639,7 @@ export function Tooltip({
     const key = (event: KeyboardEvent) => {
       if (MODIFIER_KEYS.has(event.key)) return;
 
-      if (event.key === "Escape" && !isComposingKey(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      if (event.key === "Escape" && !isComposingKey(event)) event.preventDefault();
 
       if (event.key === "Escape" || !carded || !overCard.current) hide();
     };

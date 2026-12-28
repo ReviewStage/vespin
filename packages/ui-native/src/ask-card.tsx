@@ -49,7 +49,7 @@ import { PickedCheck } from "./picked-check.js";
 import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const ROW_VERTICAL = ROW_INSET.VERTICAL;
@@ -242,37 +242,6 @@ export type AskHead = {
   readonly glyph: Glyph;
   readonly words: string;
 };
-
-export function GlyphPress({
-  glyph,
-  label,
-  testId,
-  onPress,
-}: {
-  readonly glyph: Glyph;
-  readonly label: string;
-  readonly testId: string;
-  readonly onPress: () => void;
-}) {
-  const colors = useColors();
-
-  return (
-    <SwiftUIButton
-      onPress={onPress}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(label), accessibilityIdentifier(testId)]}
-    >
-      <Image
-        {...glyphImage(glyph)}
-        size={MARK_SIZE.GLYPH}
-        color={colors.TEXT_MUTED}
-        modifiers={[
-          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      />
-    </SwiftUIButton>
-  );
-}
 
 export function HeadedAsk({
   head,

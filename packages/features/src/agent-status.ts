@@ -167,6 +167,13 @@ export function turnHeld(turn: AgentTurn | undefined): boolean {
   return heldForDevice(turn) || usageHoldOf(turn) !== undefined;
 }
 
+export function agentWorking(agent: {
+  readonly status: AgentStatus;
+  readonly turn?: AgentTurn | undefined;
+}): boolean {
+  return agentAtWork(agent.status) && !turnHeld(agent.turn);
+}
+
 export function newerTurn(
   a: AgentTurn | undefined,
   b: AgentTurn | undefined,

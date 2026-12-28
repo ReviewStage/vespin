@@ -4,12 +4,7 @@ import { Schema as EffectSchema, Equal, Struct } from "effect";
 import type { UploadedAttachment } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import {
-  type InboxAnswers,
-  type InboxItem,
-  inboxAnswersSchema,
-  inboxItemSchema,
-} from "./inbox-wire.js";
+import { type InboxAnswers, type InboxItem, inboxAnswersSchema } from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -413,20 +408,9 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   slackUnsent: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(SLACK_UNSENT))),
 }));
 
-export const managerChatPageViewSchema = EffectSchema.Struct({
-  messages: EffectSchema.Array(managerChatLiveMessageSchema),
-  before: EffectSchema.optionalKey(countedNumber),
-  asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
-});
-
 export interface ManagerChatThreadView extends ManagerChatPageView {
   readonly root?: ManagerChatLiveMessage;
 }
-
-export const managerChatThreadViewSchema = EffectSchema.Struct({
-  ...managerChatPageViewSchema.fields,
-  root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
-});
 
 function pageViewOf(rows: typeof MANAGER_CHAT_READ.rows.Type, length: number): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
