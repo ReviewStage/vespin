@@ -75,7 +75,7 @@ export function useRereadSlackManagerApps(workspaceId: string): () => Promise<vo
 export function useSlackManagerAppRename(
   workspaceId: string,
   agentId: string,
-  onTokenFailure: (failure: SlackTokenFailure | undefined) => void,
+  onTokenFailure: (failure: SlackTokenFailure) => void,
 ) {
   const acts = useHostActs();
   const write = useWrite();
@@ -97,7 +97,6 @@ export function useSlackManagerAppRename(
     }
 
     setNote(undefined);
-    onTokenFailure(undefined);
     void renaming.run(() =>
       write<SlackManagerAppRenamed>(
         () => acts[ACT_KIND.SLACK_MANAGER_APP_RENAME]({ workspaceId, agentId, handle: picked }),
@@ -106,7 +105,9 @@ export function useSlackManagerAppRename(
           unanswered: SLACK_MANAGER_APP_WORDS.RENAME_FAILED,
           went: BUZZ.SUCCESS,
           inPlace: (words, noticed, failure) => {
-            onTokenFailure(slackTokenFailureOf(failure.answer));
+            const tokenFailure = slackTokenFailureOf(failure.answer);
+
+            if (tokenFailure !== undefined) onTokenFailure(tokenFailure);
 
             return held.inPlace(words, noticed, failure);
           },
@@ -196,7 +197,10 @@ export function ManagerSlackAppSection({
         label={rename.running ? WORDS.RENAMING : RENAME_SLACK_APP}
         symbol={GLYPH.RENAME}
         disabled={rename.running}
-        onPress={() => rename.ask(handle)}
+        onPress={() => {
+          setTokenFailure(undefined);
+          rename.ask(handle);
+        }}
       />
       {tokenFailure !== undefined ? (
         <PushRow label={WORDS.TOKENS} goes={PUSH_ROW_GOES.PAGE} onPress={openSlackSettings} />

@@ -76,7 +76,7 @@ function ManagerRow({
   readonly workspaceId: string;
   readonly manager: SlackManagerAppRow;
   readonly channelNames: readonly string[];
-  readonly onTokenFailure: (failure: SlackTokenFailure | undefined) => void;
+  readonly onTokenFailure: (failure: SlackTokenFailure) => void;
 }) {
   const { agentId, state, handle, slackUrl } = manager;
   const acts = useHostActs();
@@ -101,7 +101,9 @@ function ManagerRow({
               ...(picked === undefined ? undefined : { handle: picked }),
             }),
           (answer) => {
-            onTokenFailure(slackTokenFailureOf(answer));
+            const tokenFailure = slackTokenFailureOf(answer);
+
+            if (tokenFailure !== undefined) onTokenFailure(tokenFailure);
 
             return slackManagerAppRefusalWords(answer);
           },
@@ -207,7 +209,11 @@ export function SlackManagersSections({
   const saved = slackConfigTokenSaved(tokens.data);
   const missing = slackConfigTokenMissing(tokens.data);
   const unread = readFailed(tokens) && !saved && !missing;
-  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(managers, missing);
+
+  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(
+    managers,
+    teamName !== undefined && missing,
+  );
 
   if (managers.length === 0 && !saved && !unread) return null;
 

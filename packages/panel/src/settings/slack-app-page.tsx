@@ -305,7 +305,10 @@ function ManagersGroup({
   const missing = slackConfigTokenMissing(tokens.data);
   const unread = readFailed(tokens) && !saved && !missing;
 
-  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(managers, missing);
+  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(
+    managers,
+    team !== undefined && missing,
+  );
 
   const rowsOf = (rows: readonly SlackManagerAppRow[]) =>
     rows.map((manager) => (
