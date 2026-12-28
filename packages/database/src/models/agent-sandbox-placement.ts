@@ -1,10 +1,10 @@
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { type SandboxProviderKey, StoredSandboxProviderSchema } from "@repo/wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRowOption } from "../core/rows.js";
+import { findRows } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { type AgentMachinePlace, agentPlaceOf } from "./agent-place.js";
@@ -17,13 +17,14 @@ const SITE_ROW_DECODERS = {
   forkProvider: StoredSandboxProviderSchema,
 };
 
-const findSite = findRowOption({
-  Request: Schema.String,
+const findSites = findRows({
+  Request: Schema.Array(Schema.String),
   decode: SITE_ROW_DECODERS,
-  execute: (agentId) =>
+  execute: (agentIds) =>
     Database.use((db) =>
       db
         .select({
+          id: agentTable.id,
           organizationId: agentTable.organizationId,
           userId: agentTable.userId,
           deviceId: agentTable.deviceId,
@@ -32,8 +33,7 @@ const findSite = findRowOption({
           forkProvider: sql<string | null>`${agentTable.startedFrom}->>'snapshotProvider'`,
         })
         .from(agentTable)
-        .where(eq(agentTable.id, agentId))
-        .limit(1),
+        .where(inArray(agentTable.id, [...agentIds])),
     ),
 });
 
@@ -92,18 +92,34 @@ export interface AgentSandboxSite {
   readonly forkProvider: SandboxProviderKey | null;
 }
 
+export function agentSandboxSitesOf(
+  agentIds: readonly string[],
+): PlacementEffect<ReadonlyMap<string, AgentSandboxSite>> {
+  if (agentIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findSites([...new Set(agentIds)]),
+    (rows) =>
+      new Map(
+        rows.map((row) => [
+          row.id,
+          {
+            organizationId: row.organizationId,
+            userId: row.userId,
+            place: agentPlaceOf(row),
+            provider: row.provider,
+            forkProvider: row.forkProvider,
+          },
+        ]),
+      ),
+  );
+}
+
 export function agentSandboxSiteOf(
   agentId: string,
 ): PlacementEffect<Option.Option<AgentSandboxSite>> {
-  return Effect.map(
-    findSite(agentId),
-    Option.map((row) => ({
-      organizationId: row.organizationId,
-      userId: row.userId,
-      place: agentPlaceOf(row),
-      provider: row.provider,
-      forkProvider: row.forkProvider,
-    })),
+  return Effect.map(agentSandboxSitesOf([agentId]), (sites) =>
+    Option.fromUndefinedOr(sites.get(agentId)),
   );
 }
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -8,7 +9,11 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import { AGENT_PLACE } from "../agent-place.js";
-import { agentSandboxSiteOf, placedCloudAgentSandboxProvider } from "../agent-sandbox-placement.js";
+import {
+  agentSandboxSiteOf,
+  agentSandboxSitesOf,
+  placedCloudAgentSandboxProvider,
+} from "../agent-sandbox-placement.js";
 
 const openAgent = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -59,6 +64,27 @@ it.layer(getTestDB())("an agent's sandbox provider", (it) => {
       assert.deepEqual(Option.getOrUndefined(yield* agentSandboxSiteOf(agentId))?.place, {
         kind: AGENT_PLACE.DEVICE_REMOVED,
       });
+    }),
+  );
+
+  it.effect("reads many agents' sites at once, each its own, and leaves out one with no row", () =>
+    Effect.gen(function* () {
+      const [placed, unplaced, removed] = yield* Effect.all([openAgent, openAgent, openAgent]);
+      const missing = randomUUID();
+      yield* placedCloudAgentSandboxProvider(placed, SANDBOX_PROVIDER.VERCEL);
+      yield* onDevice(removed);
+
+      const sites = yield* agentSandboxSitesOf([placed, unplaced, removed, missing, placed]);
+
+      assert.deepEqual(
+        new Map([...sites].map(([id, { place, provider }]) => [id, { place, provider }])),
+        new Map([
+          [placed, { place: { kind: AGENT_PLACE.CLOUD }, provider: SANDBOX_PROVIDER.VERCEL }],
+          [unplaced, { place: { kind: AGENT_PLACE.CLOUD }, provider: null }],
+          [removed, { place: { kind: AGENT_PLACE.DEVICE_REMOVED }, provider: null }],
+        ]),
+      );
+      assert.equal((yield* agentSandboxSitesOf([])).size, 0);
     }),
   );
 });
