@@ -79,7 +79,7 @@ and drag it to Applications.
 
 **Web:** open [vespin.dev/app](https://vespin.dev/app).
 
-**CLI:** with Node.js 20 or newer:
+**CLI:** with Node.js 24.5 or newer:
 
 ```sh
 npm i -g vespin
