@@ -1,15 +1,4 @@
-import {
-  Button,
-  Group,
-  HStack,
-  Image,
-  List,
-  Menu,
-  Overlay,
-  Section,
-  Spacer,
-  VStack,
-} from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Menu, Overlay, Section, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   Animation,
@@ -25,13 +14,11 @@ import {
   frame,
   listRowInsets,
   monospacedDigit,
-  onAppear,
-  onDisappear,
   padding,
   rotationEffect,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import {
   useAccessibilitySize,
   useAnnounced,
@@ -53,7 +40,6 @@ import {
   type FooterLink,
   type FooterTone,
   type ListSectionProps,
-  type RowForEachProps,
   type SectionAdd,
   type SectionOwner,
   type SectionWordsAct,
@@ -64,75 +50,9 @@ import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./token
 import { TYPE_ROLE } from "./tokens/type.js";
 import { WorkspaceTile } from "./workspace-tile.js";
 
-const FNV = { OFFSET: 0x811c9dc5, PRIME: 0x01000193, SEPARATOR: 0x1f } as const;
-
 const HEAD_VERTICAL = SPACE_OFF_GRID.S2_5;
 
 const TITLE = { textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" } as const;
-
-function orderOf<Item>(data: readonly Item[], keyOf: (item: Item) => string): number {
-  let hash: number = FNV.OFFSET;
-
-  for (const item of data) {
-    const key = keyOf(item);
-
-    for (let index = 0; index < key.length; index++) {
-      hash = Math.imul(hash ^ key.charCodeAt(index), FNV.PRIME);
-    }
-
-    hash = Math.imul(hash ^ FNV.SEPARATOR, FNV.PRIME);
-  }
-
-  return hash;
-}
-
-export function FormRows<Item>({ data, keyOf, children, onAtEnd }: RowForEachProps<Item>) {
-  const reduceMotion = useReduceMotion();
-  const last = data.at(-1);
-  const lastKey = last === undefined ? undefined : keyOf(last);
-
-  return (
-    <List.ForEach
-      data={data}
-      keyExtractor={keyOf}
-      modifiers={reduceMotion ? [] : [animation(Animation.default, orderOf(data, keyOf))]}
-    >
-      {({ item }) =>
-        onAtEnd !== undefined && keyOf(item) === lastKey ? (
-          <RunEnd key={lastKey} onAtEnd={onAtEnd}>
-            {children(item)}
-          </RunEnd>
-        ) : (
-          children(item)
-        )
-      }
-    </List.ForEach>
-  );
-}
-
-function RunEnd({
-  onAtEnd,
-  children,
-}: {
-  readonly onAtEnd: (atEnd: boolean) => void;
-  readonly children: ReactElement;
-}) {
-  const [shown, show] = useState(false);
-
-  useEffect(() => {
-    if (!shown) return undefined;
-
-    return () => onAtEnd(false);
-  }, [shown, onAtEnd]);
-
-  useEffect(() => {
-    if (shown) onAtEnd(true);
-  });
-
-  const modifiers = useMemo(() => [onAppear(() => show(true)), onDisappear(() => show(false))], []);
-
-  return <Group modifiers={modifiers}>{children}</Group>;
-}
 
 function OwnerMark({ owner, size }: { readonly owner: SectionOwner; readonly size: number }) {
   return (

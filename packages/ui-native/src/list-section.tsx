@@ -15,7 +15,7 @@ import { useAccessibilitySize, useAnnounced, useScaledSize } from "./accessibili
 import { ContextMenu } from "./context-menu.js";
 import { FACE_KIND } from "./face-kind.js";
 import { useRowSight } from "./feed-rows.js";
-import { FormRows, FormSection } from "./form-section.js";
+import { FormSection } from "./form-section.js";
 import { GLYPH } from "./glyph.js";
 import { useRowInset } from "./layout-margin.js";
 import { MenuButton } from "./menu-button.js";
@@ -632,11 +632,7 @@ export function ListSection(props: ListSectionProps) {
   return useContext(InRowListContext) ? <StandingSection {...props} /> : <FormSection {...props} />;
 }
 
-export function RowForEach<Item>(props: RowForEachProps<Item>) {
-  const { data, keyOf, children, onAtEnd } = props;
-
-  if (!useContext(InRowListContext)) return <FormRows {...props} />;
-
+export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachProps<Item>) {
   const rows = data.map((item) => <Fragment key={keyOf(item)}>{children(item)}</Fragment>);
 
   return onAtEnd === undefined ? rows : <RunEnd onAtEnd={onAtEnd}>{rows}</RunEnd>;

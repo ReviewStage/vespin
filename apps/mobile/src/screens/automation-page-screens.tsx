@@ -484,44 +484,41 @@ export function AutomationRunsScreen({
     [loadOlder],
   );
 
+  const empty =
+    runs === undefined ? (
+      read.failed ? (
+        <EmptyState
+          title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
+          symbol={GLYPH.FAILED}
+          readFailed
+          retry={read.retry}
+        />
+      ) : (
+        <EmptyState title={AUTOMATION_PHONE_WORDS.READING_RUNS} symbol={GLYPH.HISTORY} loading />
+      )
+    ) : runs.length === 0 ? (
+      <EmptyState title={AUTOMATION_PHONE_WORDS.NO_RUNS} symbol={GLYPH.HISTORY} />
+    ) : undefined;
+
   return (
     <>
       <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.ALL_RUNS }} />
-      <Screen ground={SCREEN_GROUND.GROUPED}>
-        {runs === undefined ? (
-          read.failed ? (
-            <EmptyState
-              title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
-              symbol={GLYPH.FAILED}
-              readFailed
-              retry={read.retry}
-            />
-          ) : (
-            <EmptyState
-              title={AUTOMATION_PHONE_WORDS.READING_RUNS}
-              symbol={GLYPH.HISTORY}
-              loading
-            />
-          )
-        ) : runs.length === 0 ? (
-          <EmptyState title={AUTOMATION_PHONE_WORDS.NO_RUNS} symbol={GLYPH.HISTORY} />
-        ) : (
-          <SettingsForm>
-            <ListSection title={name} count={runs.length}>
-              <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
-                {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
-              </RowForEach>
-              {older.failed ? (
-                <FailedReadRow
-                  label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
-                  act={TRY_AGAIN_WORDS}
-                  onPress={older.retry}
-                />
-              ) : null}
-            </ListSection>
-          </SettingsForm>
+      <RowList look={LIST_LOOK.DETAIL} empty={empty}>
+        {runs === undefined || runs.length === 0 ? null : (
+          <ListSection title={name} count={runs.length}>
+            <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
+              {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
+            </RowForEach>
+            {older.failed ? (
+              <FailedReadRow
+                label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+                act={TRY_AGAIN_WORDS}
+                onPress={older.retry}
+              />
+            ) : null}
+          </ListSection>
         )}
-      </Screen>
+      </RowList>
     </>
   );
 }
