@@ -4,7 +4,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { PLACE_LIST, PLACE_SPLIT } from "./place-columns.js";
 
-const SHEET = "mt-ui-12 overflow-clip rounded-t-dialog border-t border-card-edge bg-ground";
+const SHEET = "mt-ui-12 rounded-t-dialog border-t border-card-edge bg-ground *:rounded-t-dialog";
 
 export interface SettingsLook {
   readonly split: string;
