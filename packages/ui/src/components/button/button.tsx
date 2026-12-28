@@ -98,7 +98,13 @@ type LandingProps = BusyProps & {
 
 type HintProps = Pick<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onFocus" | "onBlur" | "aria-keyshortcuts"
+  | "onPointerEnter"
+  | "onPointerLeave"
+  | "onPointerDown"
+  | "onTouchEnd"
+  | "onFocus"
+  | "onBlur"
+  | "aria-keyshortcuts"
 >;
 
 type LinkHintProps = Pick<
@@ -259,6 +265,7 @@ function stateProps(props: ButtonBase, name: string | undefined, done = false) {
     onPointerEnter: props.onPointerEnter,
     onPointerLeave: props.onPointerLeave,
     onPointerDown: props.onPointerDown,
+    onTouchEnd: props.onTouchEnd,
     onMouseDown: props.keepFocus === true ? preventFocusMove : undefined,
     onContextMenu: props.onContextMenu,
     onFocus: props.onFocus,
