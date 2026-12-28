@@ -1076,14 +1076,20 @@ it.layer(SUITE)("our Slack route", (it) => {
     {
       whose: "a Chief of Staff",
       opens: openChiefOfStaffApp,
-      notShared: "Dean's Chief of Staff isn't shared with you.",
+      notShared: "Dean Owner's Chief of Staff isn't shared with you.",
     },
   ])(
     "$whose's own app hears its members' DMs, mentions, thread replies, reactions, edits, and presses, and tells anyone else only in a DM why it hears nothing",
     ({ opens, notShared }) =>
       Effect.gen(function* () {
         const calls: SlackCall[] = [];
-        const shared = slackBotOver(fakeSlack(calls));
+        const fake = fakeSlack(calls);
+
+        const shared = slackBotOver((method, args) =>
+          method === "users.info" && args.user === "UUNREAD"
+            ? Effect.succeed({ ok: false, error: "internal_error" })
+            : fake(method, args),
+        );
 
         const bot = Layer.succeed(SlackBot, shared);
 
@@ -1092,7 +1098,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const colleague = `user-${randomUUID()}`;
         yield* (yield* Database)
           .insert(user)
-          .values({ id: colleague, name: "Charles", email: `${colleague}@app.test` });
+          .values({ id: colleague, name: "Dean Other", email: `${colleague}@app.test` });
         yield* (yield* Database).update(user).set({ name: "Dean Owner" }).where(eq(user.id, owner));
         yield* joinWorkspace(organizationId, colleague);
         yield* recordSlackMemberLookup(organizationId, colleague, "U0CHARLES");
@@ -1190,7 +1196,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const before = yield* conversationWords(conversationId);
         const saidBefore = calls.length;
 
-        for (const [at, stranger] of ["U0CHARLES", OUTSIDE_SLACK_USER.ID].entries()) {
+        for (const [at, stranger] of ["U0CHARLES", OUTSIDE_SLACK_USER.ID, "UUNREAD"].entries()) {
           yield* dm(stranger, "stranger dm", `170000004${at + 1}.000100`);
           yield* tag(stranger, "stranger tag", `170000004${at + 1}.000200`);
           yield* reply(stranger, "stranger reply", `170000004${at + 1}.000300`);
@@ -1216,6 +1222,11 @@ it.layer(SUITE)("our Slack route", (it) => {
             "chat.postMessage",
             "D0001",
             "I couldn't find you in a Vespin workspace connected to this Slack. Connect your Slack account in Vespin's Settings › Integrations, then write to me again.",
+          ],
+          [
+            "chat.postMessage",
+            "D0001",
+            "I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.",
           ],
         ]);
 
