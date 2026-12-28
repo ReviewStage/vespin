@@ -56,6 +56,8 @@
     "./sources.css": "./src/sources.css",
     "./styles/index.css": "./src/styles/index.css",
     "./time": "./src/time.js",
+    "./tasks/agent-tab-frame": "./src/tasks/agent-tab-frame.js",
+    "./tasks/phone-dock": "./src/tasks/phone-dock.js",
     "./tasks/pull-request-mark": "./src/tasks/pull-request-mark.js",
     "./testing/app-bridge": "./src/testing/app-bridge.js",
     "./update-toast": "./src/update-toast.js",

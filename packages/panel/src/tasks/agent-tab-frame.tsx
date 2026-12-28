@@ -1,4 +1,4 @@
-import { FILL_ELEMENT, Fill, joinRefs } from "@repo/ui";
+import { cssCustomProperties, FILL_ELEMENT, Fill, joinRefs } from "@repo/ui";
 import { createContext, type ReactNode, type Ref, useContext, useMemo, useState } from "react";
 import { PaneDropScope, usePaneDrop } from "./drop-pane.js";
 
@@ -12,11 +12,13 @@ export function AgentTabFrame({
   label,
   ref,
   drops = false,
+  chips = false,
   children,
 }: {
   label?: string | undefined;
   ref?: Ref<HTMLElement> | undefined;
   drops?: boolean | undefined;
+  chips?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const [box, setBox] = useState<HTMLElement | null>(null);
@@ -30,6 +32,7 @@ export function AgentTabFrame({
       ref={held}
       className="agent-tab relative"
       aria-label={label}
+      data-chips={chips}
       {...(drops ? pane.target : undefined)}
     >
       {drops ? <PaneDropScope pane={pane}>{drawn}</PaneDropScope> : drawn}
@@ -37,6 +40,19 @@ export function AgentTabFrame({
   );
 }
 
-export function AgentTabFoot({ children }: { children: ReactNode }): React.JSX.Element {
-  return <footer className="agent-tab-foot mt-auto flex-none">{children}</footer>;
+export function AgentTabFoot({
+  chipsRoom = 0,
+  children,
+}: {
+  chipsRoom?: number | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <footer
+      className="agent-tab-foot mt-auto flex-none"
+      style={cssCustomProperties({ "--phone-dock-room": `${String(chipsRoom)}px` })}
+    >
+      {children}
+    </footer>
+  );
 }
