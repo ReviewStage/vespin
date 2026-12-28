@@ -1497,14 +1497,28 @@ function useManagerTurnLine(
     delegation,
     transcript,
     approvals,
+    starter,
   }: Pick<
     ReturnType<typeof useManagerChatBox>,
-    "standing" | "name" | "view" | "delegation" | "transcript" | "approvals"
+    "standing" | "name" | "view" | "delegation" | "transcript" | "approvals" | "starter"
   >,
 ): ReactNode | undefined {
   const toggle = useLiveWorkToggle(
     standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
   );
+
+  const bootLine = bootLineOf(transcript.boot, undefined);
+
+  if (bootLine !== undefined) {
+    return (
+      <AgentBootLine
+        line={bootLine}
+        machine={agent.machine ?? AGENT_MACHINE.VERCEL}
+        host={agent.mac}
+        retry={starter === undefined ? agent.id : undefined}
+      />
+    );
+  }
 
   const phase =
     standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
@@ -1830,14 +1844,8 @@ function ManagerChatTabBody({
       }),
   });
 
-  const bootLine = bootLineOf(transcript.boot, undefined);
-  const workingLine = bootLine === undefined ? turnLine : undefined;
-
   const trailing =
-    workingLine === undefined &&
-    bootLine === undefined &&
-    asks.length === 0 &&
-    ended === undefined ? null : (
+    turnLine === undefined && asks.length === 0 && ended === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -1848,15 +1856,7 @@ function ManagerChatTabBody({
             </div>
           </ApprovalsProvider>
         )}
-        {bootLine === undefined ? null : (
-          <AgentBootLine
-            line={bootLine}
-            machine={agent.machine ?? AGENT_MACHINE.VERCEL}
-            host={agent.mac}
-            retry={starter === undefined ? agent.id : undefined}
-          />
-        )}
-        {workingLine}
+        {turnLine}
         {ended === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (

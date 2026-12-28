@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { ORPCError } from "@orpc/client";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { bootStartingWords } from "@repo/features/agent-boot-words";
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import {
   AGENT_CALL_FAILURE,
@@ -15,6 +16,7 @@ import {
   AGENT_BRIEF,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTurn,
@@ -2966,6 +2968,56 @@ test.each([true, false])(
     expect(lines()).toHaveLength(0);
   },
 );
+
+test("a thread's card read alone says its Manager is starting in place of the working line, as the chat does", async () => {
+  installScrollIntoView();
+
+  const starting: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.STARTING,
+    turnId: "turn-starting",
+    turn: { id: "turn-starting", queuedAt: 1_000, status: TURN_STATUS.QUEUED },
+  };
+
+  handState({});
+  pushedTranscripts(() => [
+    {
+      messages: [],
+      cursor: "0:0",
+      status: AGENT_STATUS.STARTING,
+      title: null,
+      boot: { phase: BOOT_PHASE.STARTING, since: 2_000 },
+    },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadBox, {
+          alone: true,
+          agent: starting,
+          control: agentsControl({ agents: [starting] }),
+          shown: true,
+          root: "a1b2c3d4",
+          messages: ["a1b2c3d4"],
+          replyScope: createRef<HTMLElement>(),
+          landed: new Set<string>(),
+          runBefore: undefined,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  expect(container.querySelector("[data-manager-working]")).toBeNull();
+  expect(container.textContent).toContain(
+    bootStartingWords(AGENT_MACHINE.VERCEL, undefined, undefined),
+  );
+});
 
 test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {
   installScrollIntoView();
