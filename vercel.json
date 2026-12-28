@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/shadcn-questionnaire-preview": true,
       "**": false
     }
   },
