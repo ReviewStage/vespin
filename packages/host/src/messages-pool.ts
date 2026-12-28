@@ -615,14 +615,19 @@ function filesMoved(
   });
 }
 
+function looseFiles(
+  files: readonly MessageFile[],
+  carried: ReadonlySet<string>,
+): ReadonlyMap<string, readonly MessageFile[]> {
+  return filesByMessage(
+    files.filter((file) => file.messageId === null || !carried.has(file.messageId)),
+  );
+}
+
 function laidRows(stood: Stood, laid: LaidMessages): Effect.Effect<readonly PooledMessage[]> {
   const carried = new Set(laid.messages.map((message) => message.id));
-  const filesOf = filesByMessage(laid.files);
-  const answered = laid.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
-
-  const loose = filesByMessage(
-    laid.files.filter((file) => file.messageId === null || !carried.has(file.messageId)),
-  );
+  const answered = pooledOf(laid);
+  const loose = looseFiles(laid.files, carried);
 
   if (loose.size === 0 && laid.goneFiles.length === 0) return Effect.succeed(answered);
 
@@ -870,11 +875,7 @@ function deltaLanding(
   gone: readonly string[],
 ): Effect.Effect<Landing> {
   const carried = new Set(answered.map((message) => message.id));
-
-  const loose = filesByMessage(
-    files.filter((file) => file.messageId === null || !carried.has(file.messageId)),
-  );
-
+  const loose = looseFiles(files, carried);
   const keyed = answered.some((message) => message.clientKey !== null);
 
   if (loose.size === 0 && gone.length === 0 && !keyed) {
@@ -1315,29 +1316,43 @@ function readMoved(marks: MessageMarks, key: ThreadKey, read: ReadRange): Messag
   return read.floor === undefined ? moved : floorMoved(moved, key, read.floor);
 }
 
+function marksRead(
+  marks: MessageMarks,
+  key: ThreadKey,
+  read: ReadRange | undefined,
+  next?: string,
+): MessageMarks {
+  const moved = next === undefined || next === "" ? marks : cursorMoved(marks, key, next);
+
+  return read === undefined ? moved : readMoved(moved, key, read);
+}
+
+interface Laying {
+  readonly asked?: readonly PooledMessage[];
+  readonly how?: AskedHow;
+  readonly at?: LaidMessages["at"];
+  readonly marks?: MessageMarks;
+}
+
 function laid(
   stood: Stood,
-  key: ThreadKey,
   landing: Landing,
-  standing: SyncStanding | undefined,
+  { asked = [], how = ASKED_HOW.DELTA, at, marks = stood.marks }: Laying = {},
 ): Effect.Effect<void> {
-  return whileLanding(
-    stood,
-    Effect.gen(function* () {
-      const next = standing?.next;
+  return Effect.flatMap(askedLanding(stood, landing, asked, how), ({ rows, gone }) =>
+    whileLanding(
+      stood,
+      Effect.suspend(() => {
+        stood.marks = marks;
 
-      if (next !== undefined && next !== "") stood.marks = cursorMoved(stood.marks, key, next);
-
-      if (landing.read !== undefined) stood.marks = readMoved(stood.marks, key, landing.read);
-      const at = syncIdOf(standing);
-
-      yield* stood.rows.answer(landing.rows, {
-        gone: landing.gone,
-        ...(at === undefined ? undefined : { at }),
-        cursor: stood.marks,
-      });
-    }),
-    landing.rows.length > 0 || landing.gone.length > 0,
+        return stood.rows.answer(rows, {
+          gone,
+          ...(at === undefined ? undefined : { at }),
+          cursor: marks,
+        });
+      }),
+      rows.length > 0 || gone.length > 0,
+    ),
   );
 }
 
@@ -1363,21 +1378,20 @@ function landed(
       counted(stood.generations, key, 1);
       owe(stood, key);
       const answered = pooledOf(rows);
-      const asked = askedOf(rows);
       const whole = standing?.past === undefined;
 
-      const landing = yield* askedLanding(
-        stood,
-        whole
-          ? yield* key.kind === THREAD_KEY.PINNED
-              ? pinnedLanding(stood, key, answered)
-              : wholeLanding(stood, key, answered, repliesOf(key, rows))
-          : yield* deltaLanding(stood, key, answered, rows.files, standing.gone),
-        asked,
-        whole ? ASKED_HOW.WHOLE : ASKED_HOW.DELTA,
-      );
+      const landing = yield* whole
+        ? key.kind === THREAD_KEY.PINNED
+          ? pinnedLanding(stood, key, answered)
+          : wholeLanding(stood, key, answered, repliesOf(key, rows))
+        : deltaLanding(stood, key, answered, rows.files, standing.gone);
 
-      yield* laid(stood, key, landing, standing);
+      yield* laid(stood, landing, {
+        asked: askedOf(rows),
+        how: whole ? ASKED_HOW.WHOLE : ASKED_HOW.DELTA,
+        at: syncIdOf(standing),
+        marks: marksRead(stood.marks, key, landing.read, standing?.next),
+      });
     }),
   );
 }
@@ -1439,15 +1453,7 @@ function capped(
         }
       }
 
-      yield* whileLanding(
-        stood,
-        Effect.suspend(() => {
-          stood.marks = marks;
-
-          return stood.rows.answer([], { gone: out.gone, cursor: stood.marks });
-        }),
-        true,
-      );
+      yield* laid(stood, { rows: [], gone: out.gone }, { marks });
       owed.delete(id);
     }),
   );
@@ -1461,15 +1467,7 @@ function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
       const held = yield* readOnce(() => homeQuery(stood.collection, key));
       const gone = held.map((message) => message.id);
 
-      yield* whileLanding(
-        stood,
-        Effect.gen(function* () {
-          stood.marks = homeForgotten(stood.marks, key);
-
-          yield* stood.rows.answer([], { gone, cursor: stood.marks });
-        }),
-        gone.length > 0,
-      );
+      yield* laid(stood, { rows: [], gone }, { marks: homeForgotten(stood.marks, key) });
 
       return false;
     }),
@@ -1522,11 +1520,12 @@ function pageLanded(
       owe(stood, key);
 
       return Effect.map(
-        Effect.flatMap(
-          Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
-            askedLanding(stood, landing, askedOf(rows.value), ASKED_HOW.PAGE),
-          ),
-          (landing) => laid(stood, key, landing, undefined),
+        Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
+          laid(stood, landing, {
+            asked: askedOf(rows.value),
+            how: ASKED_HOW.PAGE,
+            marks: marksRead(stood.marks, key, landing.read),
+          }),
         ),
         () => {
           for (const drawn of stood.drawns) drawn.paged(answered);
@@ -2495,28 +2494,13 @@ export function messagesPool(
     const olderThread: MessagesPool["olderThread"] = ({ agentId, root }) =>
       olderShown({ kind: THREAD_KEY.CHAT, agentId, root });
 
-    const lay: MessagesPool["lay"] = (laid) =>
+    const lay: MessagesPool["lay"] = (answer) =>
       Effect.flatMap(standing, (held) =>
         committed(
           held,
-          Effect.gen(function* () {
-            const { rows, gone } = yield* askedLanding(
-              held,
-              { rows: yield* laidRows(held, laid), gone: laid.goneMessages },
-              [],
-              ASKED_HOW.DELTA,
-            );
-
-            yield* whileLanding(
-              held,
-              held.rows.answer(rows, {
-                gone,
-                ...(laid.at === undefined ? undefined : { at: laid.at }),
-                cursor: held.marks,
-              }),
-              rows.length > 0 || gone.length > 0,
-            );
-          }),
+          Effect.flatMap(laidRows(held, answer), (rows) =>
+            laid(held, { rows, gone: answer.goneMessages }, { at: answer.at }),
+          ),
         ),
       );
 
@@ -2525,9 +2509,8 @@ export function messagesPool(
         held,
         Effect.gen(function* () {
           const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
-          held.marks = NO_MARKS;
 
-          yield* held.rows.answer([], { gone, cursor: held.marks });
+          yield* laid(held, { rows: [], gone }, { marks: NO_MARKS });
         }),
       ),
     );
