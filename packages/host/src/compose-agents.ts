@@ -109,6 +109,7 @@ import {
   type LiveRead,
   pagedSyncParams,
 } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchParams } from "@repo/features/message-search-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
@@ -2245,9 +2246,10 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
-    AGENTS_CHAT_SENT: ({ agentId, messageId }) => asked(client.chatSent(agentId, messageId)),
-    AGENTS_CHAT_CREATING_CALL: ({ agentId, messageId }) =>
-      asked(client.chatCreatingCall(agentId, messageId)),
+    AGENTS_CHAT_SOURCE: ({ agentId, messageId, author }) =>
+      author === MANAGER_CHAT_AUTHOR.PERSON
+        ? asked(client.chatSent(agentId, messageId))
+        : asked(client.chatCreatingCall(agentId, messageId)),
     AGENTS_CHAT_SUGGEST: ({ agentId, messageId }) => asked(client.chatSuggest(agentId, messageId)),
     AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId, holderAgentId, holderMessageId }) =>
       asked(

@@ -7319,9 +7319,10 @@ const ANSWERS: StagedAnswers = {
         ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
         : [],
   }),
-  [ACT_KIND.AGENTS_CHAT_SENT]: ({ messageId }) => fixtureSentTurn(messageId),
-  [ACT_KIND.AGENTS_CHAT_CREATING_CALL]: ({ agentId, messageId }) =>
-    fixtureCreatingCall(agentId, messageId),
+  [ACT_KIND.AGENTS_CHAT_SOURCE]: ({ agentId, messageId, author }) =>
+    author === MANAGER_CHAT_AUTHOR.PERSON
+      ? fixtureSentTurn(messageId)
+      : fixtureCreatingCall(agentId, messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

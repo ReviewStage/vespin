@@ -1,6 +1,7 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -60,18 +61,10 @@ export interface RawOffer extends RawSource {
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-function sentQuery({ agentId, messageId }: MessageKey) {
+function sourceQuery({ agentId, messageId }: MessageKey, author: ManagerChatAuthor) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.CHAT_SENT, agentId, messageId],
-    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SENT, { agentId, messageId }),
-    retry: false,
-  });
-}
-
-function creatingCallQuery({ agentId, messageId }: MessageKey) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.CHAT_CREATING_CALL, agentId, messageId],
-    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_CREATING_CALL, { agentId, messageId }),
+    queryKey: [QUERY_ROOT.CHAT_SOURCE, agentId, messageId, author],
+    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SOURCE, { agentId, messageId, author }),
     retry: false,
   });
 }
@@ -110,7 +103,7 @@ function muted(words: string): ReactNode {
 }
 
 function SentToModel({ sent }: { sent: MessageKey }): ReactNode {
-  const read = useQuery(sentQuery(sent));
+  const read = useQuery(sourceQuery(sent, MANAGER_CHAT_AUTHOR.PERSON));
 
   if (read.isPending) return null;
 
@@ -143,7 +136,7 @@ function SentToModel({ sent }: { sent: MessageKey }): ReactNode {
 }
 
 function CreatedBy({ message }: { message: MessageKey }): ReactNode {
-  const read = useQuery(creatingCallQuery(message));
+  const read = useQuery(sourceQuery(message, MANAGER_CHAT_AUTHOR.AGENT));
 
   if (read.isPending) return null;
 
