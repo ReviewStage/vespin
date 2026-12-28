@@ -1530,6 +1530,7 @@ function ManagerChatTabBody({
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [chipsRoom, setChipsRoom] = useState(0);
   const [modelAsked, setModelAsked] = useState(0);
 
   const dockLines = useMemo(
@@ -1912,7 +1913,7 @@ function ManagerChatTabBody({
         onNearTop={onNearTop}
         older={before !== undefined}
         place={place}
-        overEnd={appsRoom}
+        overEnd={appsRoom + chipsRoom}
       >
         {olderFailed && onOlder !== undefined ? (
           <OlderReadFailed failedWith={older.failedWith} agentId={agent.id} onRetry={onOlder} />
@@ -1947,12 +1948,12 @@ function ManagerChatTabBody({
   })();
 
   return (
-    <AgentTabFrame label={name} drops>
+    <AgentTabFrame label={name} drops chips={chipsRoom > 0}>
       <AgentPicturesProvider value={pictures}>
         <TranscriptAgent value={agent.id}>
           <UndeliveredLines value={marks}>
             {log}
-            <AgentTabFoot>
+            <AgentTabFoot chipsRoom={chipsRoom}>
               {phone ? (
                 <PhoneDock
                   approvals={{
@@ -1965,6 +1966,7 @@ function ManagerChatTabBody({
                       }),
                   }}
                   threads={threads}
+                  onRoom={setChipsRoom}
                 />
               ) : (
                 <ThreadsDock threads={threads} />
