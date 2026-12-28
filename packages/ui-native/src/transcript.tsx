@@ -109,12 +109,12 @@ import {
   MARKDOWN_LOOK,
   Markdown,
   type MarkdownWordPicture,
-  Picture,
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
+import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
   AgentFace,
@@ -128,6 +128,7 @@ import {
 import { NativeButton } from "./native-button.js";
 import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeText as Text, useTextRamp } from "./native-text.js";
+import { Picture } from "./picture.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
@@ -190,7 +191,7 @@ import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model
 import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
-import { Video } from "./video.js";
+import { standsAlone, Video } from "./video.js";
 import { WaitingContent } from "./waiting-content.js";
 
 const SENT_BY_YOU = "You";
@@ -554,6 +555,13 @@ function InboxReplyBody({
   );
 }
 
+function joinsStrip(shown: ShownMedia): boolean {
+  return (
+    shown.kind === SHOWN_MEDIA.PICTURE ||
+    (shown.kind === SHOWN_MEDIA.VIDEO && !standsAlone(shown.marks))
+  );
+}
+
 function ShownRun({
   media,
   drawing,
@@ -561,33 +569,43 @@ function ShownRun({
   readonly media: readonly ShownMedia[];
   readonly drawing: RowDrawing;
 }) {
-  if (
-    media.length > 1 &&
-    media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
-  ) {
-    return (
-      <PictureSet
-        pictures={media.map((shown, index) => ({
-          key: shown.id ?? String(index),
-          source: shownSource(drawing, shown),
-          alt: shown.label,
-          onRetry: shownRetry(drawing, shown),
-        }))}
-      />
-    );
-  }
+  return mediaRuns(media, joinsStrip).map((run, index) => {
+    const [first] = run;
 
-  return media.map((shown, index) => (
-    <View key={shown.id ?? index} style={styles.shown}>
-      <ShownMediaView
-        shown={shown}
-        source={shownSource(drawing, shown)}
-        onOpenElsewhere={drawing.onOpenElsewhere}
-        onRetry={shownRetry(drawing, shown)}
-      />
-      <MediaCaption caption={shown.caption} />
-    </View>
-  ));
+    if (first === undefined) return null;
+    const key = first.id ?? index;
+
+    if (run.length > 1) {
+      return (
+        <PictureSet
+          key={key}
+          pictures={run.map((shown, at) => ({
+            key: shown.id ?? String(at),
+            source: shownSource(drawing, shown),
+            alt: shown.label,
+            caption: shown.caption,
+            video:
+              shown.kind === SHOWN_MEDIA.VIDEO
+                ? { onOpenElsewhere: drawing.onOpenElsewhere }
+                : undefined,
+            onRetry: shownRetry(drawing, shown),
+          }))}
+        />
+      );
+    }
+
+    return (
+      <View key={key} style={styles.shown}>
+        <ShownMediaView
+          shown={first}
+          source={shownSource(drawing, first)}
+          onOpenElsewhere={drawing.onOpenElsewhere}
+          onRetry={shownRetry(drawing, first)}
+        />
+        <MediaCaption caption={first.caption} />
+      </View>
+    );
+  });
 }
 
 function slackMarkOf(slack: SlackMark | undefined, drawing: RowDrawing) {
