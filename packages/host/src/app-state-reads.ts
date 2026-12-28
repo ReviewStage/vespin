@@ -1213,35 +1213,17 @@ export function selectHeldChat(
   return (state) => (selectMessagesApplied(state) ? device(state) : service(state));
 }
 
-function namesNoRoot(read: AppHostRead<AppManagerChatThread> | undefined): boolean {
-  return read?.rows !== undefined && read.kept !== true && read.rows.root?.threadRoot !== null;
-}
-
-export function selectThreadOnDevice(
+export function selectThreadRoot(
   agentId: string,
-  root: string,
-): (state: AppStateSnapshot) => boolean {
-  const device = selectDeviceThread(agentId, root);
+  message: string,
+): (state: AppStateSnapshot) => string {
+  const device = selectDeviceThread(agentId, message);
 
-  return (state) => selectMessagesApplied(state) && !namesNoRoot(device(state));
+  return (state) =>
+    (selectMessagesApplied(state) ? device(state)?.rows?.root?.threadRoot : undefined) ?? message;
 }
 
 export function selectHeldChatThread(
-  agentId: string,
-  root: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
-  const device = selectDeviceThread(agentId, root);
-  const service = selectManagerChatThread(agentId, root);
-
-  return (state) => {
-    if (!selectMessagesApplied(state)) return service(state);
-    const read = device(state);
-
-    return namesNoRoot(read) ? service(state) : read;
-  };
-}
-
-export function selectSoughtThread(
   agentId: string,
   message: string,
 ): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {

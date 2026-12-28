@@ -162,7 +162,7 @@ import {
 } from "react";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
-import { useShownAgent, useSoughtThread } from "../agents/use-agent.js";
+import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -1607,7 +1607,7 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
     message === undefined ? undefined : listedChatRoot(page?.threads, chatHeld, agentId, message);
 
   const seeking = message !== undefined && listed === undefined;
-  const sought = useSoughtThread(agentId, seeking ? message : undefined);
+  const sought = useManagerChatThread(agentId, seeking ? message : undefined);
 
   if (item === undefined || message === undefined) return undefined;
 

@@ -24,8 +24,8 @@ import {
   heldChatThreads,
   selectAccountId,
   selectHeldChat,
+  selectHeldChatThread,
   selectReaderThreads,
-  selectSoughtThread,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldRead, heldValue } from "@repo/host/held-read";
 import { useQueryClient } from "@tanstack/react-query";
@@ -68,7 +68,7 @@ function heldChatAskPlace(state: AppStateSnapshot, agentId: string, message: str
 
   const chat = selectHeldChat(agentId)(state)?.rows?.messages;
   const listed = listedChatRoot(threads, chat, agentId, message);
-  const sought = heldRead(selectSoughtThread(agentId, message)(state));
+  const sought = heldRead(selectHeldChatThread(agentId, message)(state));
 
   return chatAskPlaceOf(agentId, message, listed, {
     root: rootOfThreadRead(heldValue(sought)),
@@ -122,7 +122,7 @@ function heldMessageThreadRoute(
   const threadReads = heldChatThreads(state, agentId).map((each) => heldValue(heldRead(each)));
 
   const soughtRoot = rootOfThreadRead(
-    heldValue(heldRead(selectSoughtThread(agentId, messageId)(state))),
+    heldValue(heldRead(selectHeldChatThread(agentId, messageId)(state))),
   );
 
   const later =

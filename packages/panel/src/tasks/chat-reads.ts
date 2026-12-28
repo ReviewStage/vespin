@@ -1,5 +1,5 @@
 import type { AppManagerChat, AppManagerChatThread } from "@repo/host/app-state";
-import { selectHeldChat, selectSoughtThread } from "@repo/host/app-state-reads";
+import { selectHeldChat, selectHeldChatThread } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { useQuery } from "@tanstack/react-query";
@@ -47,7 +47,7 @@ export function useSoughtThread(
 
   const read = useAppStateSlice(
     useMemo(
-      () => (onDevice === undefined ? notHeld : selectSoughtThread(agentId, onDevice)),
+      () => (onDevice === undefined ? notHeld : selectHeldChatThread(agentId, onDevice)),
       [agentId, onDevice],
     ),
   );
