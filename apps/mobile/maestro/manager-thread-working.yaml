@@ -32,6 +32,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn: "Release manager is working…"
+      - scroll
       - extendedWaitUntil:
           visible: ".*gh pr checks 128.*"
           timeout: 10000
