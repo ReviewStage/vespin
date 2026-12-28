@@ -2881,7 +2881,6 @@ function AgentTranscriptView({
             <Conversation
               list={log}
               onNearTop={loadingOlder ? undefined : onOlder}
-              older={onOlder !== undefined}
               overEnd={overEnd}
             >
               {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}

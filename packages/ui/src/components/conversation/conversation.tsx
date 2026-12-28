@@ -4,6 +4,7 @@ import {
   memo,
   type ReactNode,
   type RefObject,
+  type SyntheticEvent,
   type UIEvent,
   useCallback,
   useContext,
@@ -16,10 +17,20 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
-import { standsAtEnd, useEndAnchor } from "../end-anchor/end-anchor.js";
-import { Fill } from "../layout/layout.js";
+import { ArrowDownIcon } from "../../icons/lucide-glyphs.js";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+  useMessageScroller,
+  useMessageScrollerScrollable,
+} from "../../shadcn/message-scroller.js";
+import { BUTTON_CORNERS, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
-import { ScrollArea } from "../scroll-area/scroll-area.js";
+import { Tooltip } from "../tooltip/hint.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowAt,
@@ -31,6 +42,12 @@ import {
 } from "../virtual-rows/virtual-rows.js";
 
 const LOG_END_PROPERTY = "--conversation-log-end";
+
+const END_PX = 2;
+
+const UNMOVED_PX = 1;
+
+const THREAD = "thread";
 
 const NEAR_TOP_SCREENS = 1;
 
@@ -52,11 +69,41 @@ const KEYS_TOWARD_TOP: ReadonlySet<string> = new Set(["PageUp", "Home", "ArrowUp
 
 const MAIN_BUTTON = 0;
 
+function gapOf(box: HTMLElement): number {
+  return box.scrollHeight - box.clientHeight - box.scrollTop;
+}
+
+function standsAtEnd(box: HTMLElement): boolean {
+  return gapOf(box) <= END_PX;
+}
+
+function canScrollToEnd(box: HTMLElement): boolean {
+  return box.dataset.scrollable?.split(" ").includes("end") === true;
+}
+
 function typesWords(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")
   );
+}
+
+type SelectionAt = readonly [node: Node | null, offset: number];
+
+const NO_SELECTION: SelectionAt = [null, 0];
+
+function selectionNow(): SelectionAt {
+  const selection = document.getSelection();
+
+  return [selection?.focusNode ?? null, selection?.focusOffset ?? 0];
+}
+
+function broughtIn(box: HTMLElement, [node, offset]: SelectionAt, was: SelectionAt): boolean {
+  if (node === null || !box.contains(node) || (node === was[0] && offset === was[1])) return false;
+  const at = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+  const view = box.getBoundingClientRect();
+
+  return at !== undefined && at.bottom > view.top && at.top < view.bottom;
 }
 
 interface ReaderMoves {
@@ -87,8 +134,8 @@ interface ConversationScroll {
   readonly virtualized: boolean;
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
+  readonly onIntent: (event: SyntheticEvent<HTMLDivElement>) => void;
   readonly reader: ReaderMoves;
-  readonly older: boolean;
 }
 
 const ConversationContext = createContext<ConversationScroll | undefined>(undefined);
@@ -169,6 +216,11 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
       pressed.current = false;
     };
 
+    const focused = () => {
+      at.current = performance.now();
+    };
+
+    box.addEventListener("focusin", focused, { passive: true });
     box.addEventListener("wheel", wheeled, { passive: true });
     box.addEventListener("keydown", keyed, { passive: true });
     box.addEventListener("touchstart", touched, { passive: true });
@@ -181,6 +233,7 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
     view?.addEventListener("blur", letGo, { passive: true });
 
     return () => {
+      box.removeEventListener("focusin", focused);
       box.removeEventListener("wheel", wheeled);
       box.removeEventListener("keydown", keyed);
       box.removeEventListener("touchstart", touched);
@@ -209,18 +262,24 @@ function useConversation(): ConversationScroll {
 export interface ConversationProps {
   list?: RefObject<HTMLDivElement | null> | undefined;
   onNearTop?: (() => void) | undefined;
-  older?: boolean | undefined;
   overEnd?: number | undefined;
   keys?: readonly string[] | undefined;
   place?: ConversationPlace | undefined;
   children: ReactNode;
 }
 
-export function Conversation({
+export function Conversation(props: ConversationProps): ReactNode {
+  return (
+    <MessageScrollerProvider autoScroll scrollEdgeThreshold={END_PX}>
+      <ConversationFrame {...props} />
+    </MessageScrollerProvider>
+  );
+}
+
+function ConversationFrame({
   children,
   list: handed,
   onNearTop,
-  older = onNearTop !== undefined,
   overEnd = 0,
   keys,
   place,
@@ -238,23 +297,59 @@ export function Conversation({
   const rows = useRef<RefObject<VirtualRowsHandle | null> | undefined>(undefined);
   const [virtualized, setVirtualized] = useState(false);
 
-  const toEnd = useCallback(() => {
-    const run = rows.current?.current;
+  const { scrollToEnd, scrollToMessage } = useMessageScroller();
+  const stuck = !useMessageScrollerScrollable().end;
+  const opensAway = useRef(place?.at !== undefined);
+  const openedTop = useRef<number | undefined>(undefined);
+  const leftUp = useRef(opensAway.current);
 
-    if (run === null || run === undefined) return false;
-    run.scrollToEnd();
+  const released = useRef(false);
 
-    return true;
-  }, []);
+  const follow = useCallback(() => {
+    released.current = false;
+    scrollToEnd();
+  }, [scrollToEnd]);
 
-  const leftUp = useRef(place?.at !== undefined);
+  const stick = useCallback(() => {
+    if (place !== undefined) place.at = undefined;
+    follow();
+    rows.current?.current?.scrollToEnd();
+  }, [place, follow]);
 
-  const { stuck, stick, release } = useEndAnchor({
-    scroller: list,
-    content: log,
-    toEnd,
-    opensStuck: !leftUp.current,
-  });
+  const release = useCallback(() => {
+    const box = list.current;
+
+    if (box === null || (box.clientHeight > 0 && box.scrollHeight <= box.clientHeight)) return;
+
+    if (released.current && canScrollToEnd(box)) return;
+    released.current = true;
+    scrollToMessage(THREAD, { scrollMargin: -box.scrollTop });
+  }, [list, scrollToMessage]);
+
+  useLayoutEffect(() => {
+    const box = list.current;
+
+    if (!opensAway.current || box === null) return;
+
+    if (openedTop.current !== undefined) box.scrollTop = openedTop.current;
+    release();
+  }, [list, release]);
+
+  useEffect(() => {
+    const box = list.current;
+    const inside = log.current;
+
+    if (box === null || inside === null) return undefined;
+
+    const beforePaint = new ResizeObserver(() => {
+      if (!released.current && !canScrollToEnd(box)) follow();
+    });
+
+    beforePaint.observe(box);
+    beforePaint.observe(inside, { box: "border-box" });
+
+    return () => beforePaint.disconnect();
+  }, [list, follow]);
 
   const lines = useRef<readonly string[]>(NO_KEYS);
   const seen = useRef<readonly string[] | undefined>(undefined);
@@ -280,8 +375,10 @@ export function Conversation({
       rows.current = run;
       setVirtualized(true);
 
-      if (leftUp.current) leftUp.current = false;
-      else stick();
+      if (leftUp.current) {
+        leftUp.current = false;
+        openedTop.current = list.current?.scrollTop;
+      } else stick();
 
       return () => {
         if (rows.current === run) {
@@ -290,10 +387,11 @@ export function Conversation({
         }
       };
     },
-    [stick],
+    [list, stick],
   );
 
   const lastTop = useRef(0);
+  const lastSelection = useRef(NO_SELECTION);
   const nearTop = useRef(onNearTop);
   nearTop.current = onNearTop;
 
@@ -330,10 +428,34 @@ export function Conversation({
       const element = event.currentTarget;
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
+      const selection = selectionNow();
+      const found = broughtIn(element, selection, lastSelection.current);
+      lastSelection.current = selection;
+
+      if (gapOf(element) < UNMOVED_PX || (!up && standsAtEnd(element))) follow();
+      else if (up && (found || reader.theirs())) release();
 
       if (up && reader.theirs()) askOlder(true);
     },
-    [reader, askOlder],
+    [reader, askOlder, follow, release],
+  );
+
+  useEffect(
+    () =>
+      reader.hear((towardTop) => {
+        const box = list.current;
+
+        if (towardTop) release();
+        else if (box !== null && gapOf(box) < UNMOVED_PX) follow();
+      }),
+    [reader, list, follow, release],
+  );
+
+  const onIntent = useCallback(
+    (event: SyntheticEvent<HTMLDivElement>) => {
+      if (!released.current && gapOf(event.currentTarget) < UNMOVED_PX) follow();
+    },
+    [follow],
   );
 
   const scroll = useMemo<ConversationScroll>(
@@ -352,8 +474,8 @@ export function Conversation({
       virtualized,
       hold,
       onScroll,
+      onIntent,
       reader,
-      older,
     }),
     [
       stuck,
@@ -369,19 +491,19 @@ export function Conversation({
       virtualized,
       hold,
       onScroll,
+      onIntent,
       reader,
-      older,
     ],
   );
 
   return (
     <ConversationContext value={scroll}>
-      <Fill
-        className="conversation relative"
+      <MessageScroller
+        className="conversation"
         style={cssCustomProperties({ "--conversation-over-end": `${String(overEnd)}px` })}
       >
         {children}
-      </Fill>
+      </MessageScroller>
     </ConversationContext>
   );
 }
@@ -411,7 +533,7 @@ export function ConversationContent({
   align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
-  const { list, log, onScroll, sayLogEnd, older, virtualized } = useConversation();
+  const { list, log, onScroll, onIntent, sayLogEnd, virtualized } = useConversation();
   useLayoutEffect(() => {
     const element = log.current;
 
@@ -421,15 +543,19 @@ export function ConversationContent({
   }, [className, log, sayLogEnd]);
 
   return (
-    <ScrollArea
+    <MessageScrollerViewport
       ref={list}
       role="log"
       aria-live={streams ? "off" : undefined}
-      tabIndex={older ? 0 : undefined}
+      preserveScrollOnPrepend={false}
       onScroll={onScroll}
+      onWheel={onIntent}
+      onTouchMove={onIntent}
+      onKeyDown={onIntent}
     >
-      <div
+      <MessageScrollerContent
         ref={log}
+        role="presentation"
         data-virtualized={virtualized ? "true" : undefined}
         className={cn(
           "conversation-log px-content-inset pt-section-gap",
@@ -437,9 +563,11 @@ export function ConversationContent({
           className,
         )}
       >
-        {children}
-      </div>
-    </ScrollArea>
+        <MessageScrollerItem messageId={THREAD} className="conversation-thread">
+          {children}
+        </MessageScrollerItem>
+      </MessageScrollerContent>
+    </MessageScrollerViewport>
   );
 }
 
@@ -464,7 +592,7 @@ export function ConversationRows({
   lines?: readonly string[] | undefined;
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
-  const { list, hold, stick, release, overEnd, logEnd, sayKeys, stuck, place } = useConversation();
+  const { list, hold, stick, release, overEnd, logEnd, sayKeys, place } = useConversation();
 
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
@@ -481,9 +609,6 @@ export function ConversationRows({
 
     return () => box.removeEventListener("scroll", keep);
   }, [place, list]);
-  useEffect(() => {
-    if (place !== undefined && stuck) place.at = undefined;
-  }, [place, stuck]);
 
   const keepMeasured = useCallback(
     (measured: VirtualRowMeasurements) => {
@@ -650,10 +775,33 @@ export function ConversationLanding({ children }: { children: ReactNode }): Reac
 export const FLOATING_OVER_LOG_CLASS =
   "absolute left-1/2 -translate-x-1/2 rounded-control shadow-floating-edge";
 
+const NEWEST_LABEL = "Scroll to the newest line";
+
 export const ConversationScrollButton = memo(function ConversationScrollButton(): ReactNode {
   const { stuck, landed, stick } = useConversation();
 
   if (stuck) return null;
 
-  return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={landed} onShow={stick} />;
+  if (landed > 0) {
+    return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={landed} onShow={stick} />;
+  }
+
+  return (
+    <div className="conversation-scroll absolute right-conversation-scroll-end bottom-conversation-scroll flex rounded-disc bg-button-ground shadow-menu [--ui-button-ground:var(--ui-color-well)]">
+      <Tooltip label={NEWEST_LABEL} fixedCopy>
+        <MessageScrollerButton
+          behavior="auto"
+          onClick={stick}
+          render={
+            <IconButton
+              label={NEWEST_LABEL}
+              corners={BUTTON_CORNERS.ROUND}
+              variant={BUTTON_VARIANT.OUTLINE}
+              icon={<ArrowDownIcon aria-hidden="true" />}
+            />
+          }
+        />
+      </Tooltip>
+    </div>
+  );
 });
