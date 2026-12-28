@@ -180,29 +180,37 @@ test("Escape closes an open tooltip marked handled for the page, and still reach
   expect(pills()).toEqual([]);
 });
 
-test("letting go after holding a button for its hint does not press it", () => {
-  vi.useFakeTimers();
-  mount(
-    createElement(Tooltip, {
-      label: "Every Monday",
-      children: createElement(Button, { children: "Memory digest", onClick: () => undefined }),
-    }),
-  );
-  const control = onlyButton();
-
-  act(() => {
-    control.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
+test.each([false, true])(
+  "holding a button shows its hint and letting go does not press it, disabled: %s",
+  (disabled) => {
+    vi.useFakeTimers();
+    mount(
+      createElement(Tooltip, {
+        label: "Every Monday",
+        children: createElement(Button, {
+          children: "Memory digest",
+          disabled,
+          focusableWhenDisabled: true,
+          onClick: () => undefined,
+        }),
+      }),
     );
-  });
-  act(() => vi.advanceTimersByTime(500));
+    const control = onlyButton();
 
-  expect(pills()).toHaveLength(1);
+    act(() => {
+      control.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
+      );
+    });
+    act(() => vi.advanceTimersByTime(500));
 
-  const release = new Event("touchend", { bubbles: true, cancelable: true });
-  act(() => {
-    control.dispatchEvent(release);
-  });
+    expect(pills()).toHaveLength(1);
 
-  expect(release.defaultPrevented).toBe(true);
-});
+    const release = new Event("touchend", { bubbles: true, cancelable: true });
+    act(() => {
+      control.dispatchEvent(release);
+    });
+
+    expect(release.defaultPrevented).toBe(true);
+  },
+);
