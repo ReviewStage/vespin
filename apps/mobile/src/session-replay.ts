@@ -6,7 +6,7 @@ import {
   sessionReplayBootstrap,
   sharesUsageData,
 } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { useSegments } from "expo-router";
@@ -14,8 +14,8 @@ import PostHog from "posthog-react-native";
 import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
+import { useAppState } from "./host/use-app-state.js";
 import {
   type FollowedAccount,
   recordsReplay,
@@ -79,6 +79,8 @@ function followedAccount(state: AppStateSnapshot): FollowedAccount | undefined {
   return flags && accountId !== undefined ? { accountId, sharing: permitted } : undefined;
 }
 
+const selectRead = (_state: AppStateSnapshot) => true;
+
 const UNVERSIONED = "0.0.0";
 
 const follower =
@@ -95,8 +97,9 @@ export function enrollInFeature(flag: string, on: boolean): void {
 }
 
 export function useSessionReplay(): void {
-  const { data: account, isSuccess } = useQuery({ ...appStateQuery, select: followedAccount });
-  const { data: sharing } = useQuery({ ...appStateQuery, select: sharesUsageData });
+  const account = useAppState(followedAccount);
+  const stateRead = useAppState(selectRead);
+  const sharing = useAppState(sharesUsageData);
   const workspaceId = useTasksWorkspace()?.id;
   const screen = screenNameOf(useSegments());
 
@@ -105,8 +108,8 @@ export function useSessionReplay(): void {
   }, [sharing]);
 
   useEffect(() => {
-    if (follower !== undefined && isSuccess) void follower.follow(account);
-  }, [account, isSuccess]);
+    if (follower !== undefined && stateRead === true) void follower.follow(account);
+  }, [account, stateRead]);
 
   useEffect(() => {
     if (follower !== undefined) void follower.showWorkspace(workspaceId);

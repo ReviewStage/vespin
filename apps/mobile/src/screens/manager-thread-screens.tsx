@@ -72,7 +72,7 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ReactNode,
@@ -123,7 +123,7 @@ import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useChatRawText } from "../agents/use-raw-text.js";
 import { attachMenu } from "../attach-menu.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useInboxThread } from "../inbox/use-inbox.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
@@ -222,7 +222,7 @@ export function ChatThreadBox({
   readonly onSent?: (() => void) | undefined;
 }) {
   const agent = useAgentRow(agentId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
@@ -333,7 +333,7 @@ export function ManagerThread({
   const agent = useAgentRow(id);
   const shown = useShownAgent(id);
   const onUnarchive = useUnarchive(id, shown);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const kept = heldValue(useManagerChat(id, true));
   const chatFaces = useChatFaces(shown, readerId);
   const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));

@@ -5,11 +5,11 @@ import {
   selectLiveMark,
 } from "@repo/host/app-state-reads";
 import { GLYPH, type Glyph, OfflineStrip, useAnnounced, useColors } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 
 const LIVE_MARK_GLYPH = {
   [LIVE_MARK.MAC_OFFLINE]: GLYPH.OFFLINE,
@@ -23,7 +23,7 @@ const styles = StyleSheet.create({
 
 export function UnderOfflineStrip({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
-  const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
+  const mark = useAppState(selectLiveMark);
   useAnnounced(mark === undefined ? undefined : LIVE_MARK_WORDS[mark].word, true);
 
   return (

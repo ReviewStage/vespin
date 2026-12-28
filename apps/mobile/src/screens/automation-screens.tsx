@@ -49,7 +49,6 @@ import { sinceText } from "@repo/features/time-format";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   AUTOMATION_ROW_LOOK,
   AutomationRow,
@@ -69,7 +68,7 @@ import {
   Screen,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { type ComponentProps, useState } from "react";
 import { askChief, useWorkspaceChief } from "../agents/chief-ask.js";
@@ -95,7 +94,7 @@ import {
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import {
   SwitcherBarLead,
@@ -199,7 +198,7 @@ export function AutomationsScreen() {
 
 function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   useSurfaceOpen(pushed ? PRODUCT_SURFACE.AUTOMATIONS : undefined);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);

@@ -18,10 +18,10 @@ import {
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Predicate } from "effect";
 import { useCallback } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { openInSafari } from "../open-link.js";
 import type { ThreadFiles } from "./use-inbox.js";
 
@@ -121,7 +121,7 @@ export function messageFiles(
 export function useOpenThreadOnWeb(
   workspaceId: string | undefined,
 ): (thread: { readonly taskId: string | undefined; readonly itemId: string }) => void {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspaces = useAppState(selectWorkspaces);
 
   return useCallback(
     ({ taskId, itemId }) => {
@@ -142,7 +142,7 @@ export function useOpenOptionPage(
   workspaceId: string | undefined,
   openLink: (address: string) => void,
 ): (page: InboxOptionPage) => void {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspaces = useAppState(selectWorkspaces);
 
   return useCallback(
     (page: InboxOptionPage) => {

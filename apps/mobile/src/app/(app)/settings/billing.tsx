@@ -4,7 +4,6 @@ import { formatUsd } from "@repo/features/number-format";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
@@ -19,10 +18,10 @@ import {
   SettingsForm,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { openInSafari } from "../../../open-link.js";
 import { useHeldBilling } from "../../../settings-billing.js";
 
@@ -66,7 +65,7 @@ function cardWords(status: BillingStatusAnswer) {
 }
 
 export default function BillingScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;

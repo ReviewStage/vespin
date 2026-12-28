@@ -2,12 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAccount,
-  selectAppSettingsView,
-  selectModels,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectAccount, selectAppSettingsView, selectModels } from "@repo/host/app-state-reads";
 import {
   SETUP_GATE,
   type SetupGate,
@@ -16,11 +11,11 @@ import {
   setupMayCome,
   setupPlaceFrom,
 } from "@repo/settings";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTaskListHoldsAnyTask } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { forgetStoredSetupPlace, useStoredSetupPlace } from "./setup-place.js";
@@ -40,20 +35,17 @@ type UseSetupGateResult = {
 export function useSetupGate(signedIn: boolean): UseSetupGateResult {
   const acts = useHostActs();
   const [startedHere, setStartedHere] = useState<string>();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = signedIn ? signedInAccountId(account) : undefined;
-  const settings = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data;
-  const { data: listRead = false } = useQuery({ ...appStateQuery, select: selectListRead });
-  const { data: taskWorkspaces } = useQuery({ ...appStateQuery, select: selectTaskWorkspaces });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const settings = useAppState(selectAppSettingsView);
+  const listRead = useAppState(selectListRead) ?? false;
+  const taskWorkspaces = useAppState(selectTaskWorkspaces);
+  const workspaces = useWorkspaces();
 
-  const { data: workspacesFailed = false } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspacesFailed,
-  });
+  const workspacesFailed = useAppState(selectWorkspacesFailed) ?? false;
 
   const modelsWorkspace = useTasksWorkspace()?.id;
-  const { data: models } = useQuery({ ...appStateQuery, select: selectModels(modelsWorkspace) });
+  const models = useAppState(selectModels(modelsWorkspace));
   const listed = useTaskListHoldsAnyTask();
 
   const finished = settings?.setupFinished === true;

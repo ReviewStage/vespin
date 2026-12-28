@@ -1,8 +1,8 @@
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { forgetPictureFiles } from "./picture-files.js";
 import { forgetServiceFiles } from "./service-file.js";
 
@@ -13,7 +13,7 @@ function keptAccount(mark: File): string | undefined {
 }
 
 export function useAccountFiles(): void {
-  const accountId = useQuery({ ...appStateQuery, select: selectAccountId }).data;
+  const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     if (accountId === undefined) return;

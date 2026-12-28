@@ -2,11 +2,11 @@ import { SHARE_PAGE_WORDS, type ShareOpenThread } from "@repo/features/ios-share
 import { shareSendKeys, shareSendOf } from "@repo/features/ios-share-send";
 import { SHARE_DESTINATION_KIND } from "@repo/features/ios-share-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
@@ -39,7 +39,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const navigation = useNavigation();
   const destinations = useShareDestinations();
   const chats = useShareChats(destinations);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const send = useShareSend();
   const barRoom = useBarRoom();
   const react = useShareReact();

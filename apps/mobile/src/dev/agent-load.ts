@@ -1,7 +1,6 @@
-import type { QueryClient } from "@tanstack/react-query";
 import { File, Paths } from "expo-file-system";
-import { appStateQuery } from "../host/app-state-query.js";
 import { hostStateRootIn } from "../host/expo-file-system.js";
+import { appState } from "../host/use-app-state.js";
 
 const WINDOW_MS = 60_000;
 
@@ -25,7 +24,7 @@ export function countAgentDraw(part: AgentPart): void {
   else held.composerDraws += 1;
 }
 
-export function measureAgentLoad(client: QueryClient): void {
+export function measureAgentLoad(): void {
   if (opened) return;
   opened = true;
 
@@ -38,10 +37,9 @@ export function measureAgentLoad(client: QueryClient): void {
   });
 
   watch.observe({ type: "longtask" });
-  const [key] = appStateQuery.queryKey;
 
-  const heard = client.getQueryCache().subscribe((event) => {
-    if (event.type === "updated" && event.query.queryKey[0] === key) held.changes += 1;
+  const heard = appState.hear(() => {
+    held.changes += 1;
   });
 
   setTimeout(() => {

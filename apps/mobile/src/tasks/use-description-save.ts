@@ -18,11 +18,11 @@ import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { alertFailure, askToChoose, BUZZ, type Buzz, buzz } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 export const COPY_MINE_WORDS = "Copy my text";
@@ -107,7 +107,7 @@ export function useDescriptionSave({
     [],
   );
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
 
   const conflict =
     editor.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT

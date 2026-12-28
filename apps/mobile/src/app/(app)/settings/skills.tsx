@@ -14,7 +14,7 @@ import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConfirmAsk,
@@ -28,13 +28,13 @@ import {
   SettingsForm,
   useColors,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useWithPendingSkills } from "../../../pending-skills.js";
 import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
@@ -53,7 +53,7 @@ function heldSkills(workspaceId: string) {
 }
 
 export default function SkillsScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -68,15 +68,12 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
   const router = useRouter();
   const workspaceId = workspace.id;
   const [asked, setAsked] = useState<InstalledSkillSummary | undefined>(undefined);
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.INSTALLED_SKILLS_FOLLOW]({ workspaceId: id }));
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldSkills(workspaceId), [workspaceId]),
-  });
+  const held = useAppState(useCallback(heldSkills(workspaceId), [workspaceId]));
 
   const skills = useWithPendingSkills(readerId, workspaceId, held?.skills?.rows);
 
