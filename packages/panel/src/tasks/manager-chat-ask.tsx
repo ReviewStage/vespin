@@ -234,6 +234,16 @@ function readerAskOf(
   return undefined;
 }
 
+export function useAsksReader(messages: readonly string[]): boolean {
+  const asks = useContext(ManagerAsksContext);
+
+  return messages.some((id) => {
+    const item = asks?.byMessage.get(id);
+
+    return item !== undefined && chatAskOf(item, asks?.readerId)?.kind === CHAT_ASK.READER;
+  });
+}
+
 function picksAnswer(asks: ManagerAsks, item: InboxItem): boolean {
   if (asks.inbox.sending.has(item.id)) return false;
   const draft: InboxDraft = { ...asks.inbox.draftOf(item), note: "", attachments: [] };

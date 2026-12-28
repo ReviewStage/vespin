@@ -195,10 +195,10 @@ import {
   type ManagerAsks,
   ManagerAsksProvider,
   ThreadHeldReplies,
+  useAsksReader,
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
-  useThreadMark,
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
@@ -348,12 +348,11 @@ function useThreadResolveItem(
 ): MenuAction | undefined {
   const replies = doors.thread?.replies.get(message.id);
 
-  const waiting =
-    useThreadMark(doors.agentId, [
-      message.id,
-      ...(message.thread?.asked ?? []),
-      ...(replies ?? []).map((reply) => reply.message.id),
-    ])?.tone === STATUS_TONE.ATTENTION;
+  const waiting = useAsksReader([
+    message.id,
+    ...(message.thread?.asked ?? []),
+    ...(replies ?? []).map((reply) => reply.message.id),
+  ]);
 
   if (doors.thread === undefined || message.threadRoot !== null || waiting) return undefined;
   const standing = threadStandingOf(message, replies);
