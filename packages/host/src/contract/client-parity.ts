@@ -176,9 +176,6 @@ const IOS = {
   GITHUB_DISCONNECT: byDesign(
     "Every client disconnects a GitHub account on GitHub, from Manage on GitHub",
   ),
-  AGENT_KEYS: notYet(
-    "iOS's provider pages add, rename, order, replace, and remove accounts, set a key's base URL, and copy accounts from other workspaces; a plan's usage and its cap are the desktop's and the web's for now",
-  ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SLACK_CHANNELS: notYet(
     "A Slack trigger's channels are picked from a list on the desktop and the web first; iOS takes their names as text",
@@ -254,9 +251,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PROVIDER_KEYS_SAVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: EVERYWHERE,
-  [PORT_ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]: panel(IOS.AGENT_KEYS),
+  [PORT_ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]: EVERYWHERE,
   [PORT_ACT_KIND.SUBSCRIPTION_RENAME]: EVERYWHERE,
-  [PORT_ACT_KIND.SUBSCRIPTION_STOP_AT]: panel(IOS.AGENT_KEYS),
+  [PORT_ACT_KIND.SUBSCRIPTION_STOP_AT]: EVERYWHERE,
   [PORT_ACT_KIND.SUBSCRIPTIONS_REORDER]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_START]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_WAIT]: EVERYWHERE,
@@ -413,7 +410,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_PIN]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MARK_READ]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REMIND_THREAD]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_DONE_THREAD]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_SHOWN]: panel(IOS.AGENT_TAB_DOT),
   [PORT_ACT_KIND.AGENTS_SEEN]: panel(IOS.AGENT_TAB_DOT),

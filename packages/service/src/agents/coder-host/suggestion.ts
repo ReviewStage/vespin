@@ -29,7 +29,7 @@ const NEXT_REPLY = {
 } as const;
 
 const INSTRUCTIONS =
-  "You are ghostwriting as the User, never the Manager. Predict the next short one-sentence message the User would send to the Manager (if the User spoke last, predict a brief follow-up detail they might add — never answer the User's question as the Manager). Plain text only, no quotes.";
+  "You are ghostwriting as the User, never the Manager. Predict the next short one-sentence message the User would send to the Manager. Plain text only, no quotes.";
 
 const SPEAKER = {
   [MANAGER_CHAT_AUTHOR.AGENT]: "Manager",
@@ -97,11 +97,13 @@ function suggestInThread(
 
   return Effect.gen(function* () {
     const thread = yield* readManagerChatThread(yield* memberDb(manager.userId), manager.id, root);
-    const lines = threadLines(thread);
+    const newest = thread.at(-1);
 
-    if (lines.length === 0) return yield* release;
+    if (newest?.authorKind !== MANAGER_CHAT_AUTHOR.AGENT || newest.text.trim().length === 0) {
+      return yield* release;
+    }
 
-    const text = [...lines, `${SPEAKER[MANAGER_CHAT_AUTHOR.PERSON]}:`].join("\n\n");
+    const text = [...threadLines(thread), `${SPEAKER[MANAGER_CHAT_AUTHOR.PERSON]}:`].join("\n\n");
     const suggestion = yield* generateSuggestion(model, text);
 
     if (Option.isNone(suggestion)) return;

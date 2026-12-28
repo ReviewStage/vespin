@@ -718,11 +718,11 @@ function SearchPage({
 }
 
 export function SearchPlace(): React.JSX.Element {
-  const { tasks, room, phoneAccount } = useShellPlaces();
+  const { tasks, room, phoneBack } = useShellPlaces();
 
   return (
     <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-      <SearchPage tasks={tasks} room={room} phoneStart={phoneAccount} />
+      <SearchPage tasks={tasks} room={room} phoneStart={phoneBack} />
     </MemberDirectory>
   );
 }

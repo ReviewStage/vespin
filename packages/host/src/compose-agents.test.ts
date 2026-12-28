@@ -4139,6 +4139,46 @@ it.effect(
 );
 
 it.effect(
+  "a pooled send is drawn going in the service's chat until message sync is applied, and never after",
+  () =>
+    Effect.gen(function* () {
+      let applied = false;
+
+      const harness = yield* subject({
+        agentListed: () => AGENT,
+        messagesOn: () => true,
+        messagesApplied: () => applied,
+      });
+
+      harness.live.managerChat.set(chatRows(3, 1));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      harness.answerChat({ agent: AGENT, messageId: SENT_KEY }, Effect.never);
+
+      const send = (clientKey: string) =>
+        Effect.forkChild(
+          harness.acts.AGENTS_CHAT_SEND({ agentId: AGENT_ID, clientKey, text: "Plan my week" }),
+        );
+
+      const going = () =>
+        harness
+          .managerChats()
+          .at(-1)
+          ?.[AGENT_ID]?.rows?.sending?.map(({ clientKey }) => clientKey);
+
+      yield* send(SENT_KEY);
+      yield* settled;
+      assert.deepEqual(going(), [SENT_KEY]);
+
+      applied = true;
+      yield* send(DELIVERED_KEY);
+      yield* settled;
+      assert.deepEqual(going(), [SENT_KEY]);
+    }),
+);
+
+it.effect(
   "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
   () =>
     Effect.gen(function* () {
@@ -5039,8 +5079,10 @@ for (const messagesOn of [true, false]) {
   );
 }
 
+const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";
+
 it.effect(
-  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent",
+  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent, and one that went is kept nowhere as unsent",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool({
@@ -5124,6 +5166,15 @@ it.effect(
       yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
       yield* settled;
       expect(harness.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+
+      const delivered = yield* harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "Shipped",
+        clientKey: DELIVERED_KEY,
+      });
+
+      expect(delivered).not.toHaveProperty("failure");
+      expect(harness.refused.kept()).toEqual([]);
     }),
 );
 

@@ -9,12 +9,14 @@ import {
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
+  latestTurnOf,
   readAgent,
   readAgentContext,
   readAgentRouting,
@@ -60,6 +62,7 @@ import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  HOSTED_API_ERROR,
   RUNNER_PROTOCOL,
   type RunnerHandshake,
   TURN_STATUS,
@@ -92,6 +95,7 @@ import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { CARRY_ON_OUTCOME, decidedCarryOn } from "../coder-host/carry-on.js";
 import { coderInstructionsWith } from "../coder-host/native-agent-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
 import {
@@ -2083,6 +2087,65 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           [PROVIDER_KEY_STATUS.UNVERIFIED, offered],
         ]);
         expect(reported).toHaveLength(issues);
+      }),
+  );
+
+  const PLAN_SIGN_IN_REFUSED = `account/login/start: The service refused the plan's sign-in: ${HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT}`;
+
+  it.effect.each(
+    Object.values(HARNESS).flatMap((harness) =>
+      [
+        {
+          said: "refused",
+          end: { failure: RUNNER_FAILURE.REFUSED, detail: PLAN_SIGN_IN_REFUSED },
+          stored: TURN_FAILURE.MODEL,
+          word: AGENT_FAILURE.PLAN_SIGNED_OUT,
+          outcome: CARRY_ON_OUTCOME.NONE,
+        },
+        {
+          said: "crashed",
+          end: { failure: RUNNER_FAILURE.CRASHED, detail: PLAN_SIGN_IN_REFUSED },
+          stored: TURN_FAILURE.RUNNER_LOST,
+          word: AGENT_FAILURE.RUNNER_LOST,
+          outcome: CARRY_ON_OUTCOME.REDELIVER,
+        },
+        {
+          said: "failed, by a runner released before it said how,",
+          end: { detail: PLAN_SIGN_IN_REFUSED },
+          stored: TURN_FAILURE.RUNNER_LOST,
+          word: AGENT_FAILURE.RUNNER_LOST,
+          outcome: CARRY_ON_OUTCOME.REDELIVER,
+        },
+        {
+          said: "failed, in a word a later runner adds,",
+          end: { failure: "postponed", detail: PLAN_SIGN_IN_REFUSED },
+          stored: TURN_FAILURE.RUNNER_LOST,
+          word: AGENT_FAILURE.RUNNER_LOST,
+          outcome: CARRY_ON_OUTCOME.REDELIVER,
+        },
+      ].map((scenario) => ({ ...scenario, harness, runtime: harness.runtime })),
+    ),
+  )(
+    "a $runtime launch $said before its turn opens is stored as $stored, and its carry-on is $outcome",
+    ({ harness, end, stored, word, outcome }) =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(harness, ["Find the queue."]);
+        yield* post(agent.bearer, [
+          // SAFETY: the message is a runner's end in its JSON shape, of this release or another.
+          {
+            sequence: 0,
+            message: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, ...end },
+          } as RunnerEvent,
+        ]);
+
+        const stands = Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId));
+        const turn = yield* latestTurnOf(agent.userId, stands.conversationId);
+
+        expect([turn?.status, turn?.failure]).toEqual([TURN_STATUS.FAILED, stored]);
+        expect(agentFailureOf(turn)).toBe(word);
+        expect(turn?.failureDetail).toContain(PLAN_SIGN_IN_REFUSED);
+        expect(yield* decidedCarryOn(stands, turn)).toEqual({ outcome });
       }),
   );
 

@@ -173,15 +173,6 @@ function messagesByThread(
   return index;
 }
 
-export function threadPinned(
-  thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">,
-): boolean {
-  return (
-    thread.pinned === true ||
-    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned)
-  );
-}
-
 export function threadClaimsReader(
   thread: Pick<ManagerThreadView, "mentionsUnread" | "asksReader" | "pinned" | "remindAt">,
 ): boolean {

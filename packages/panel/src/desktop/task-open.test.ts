@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { CLAUDE_CODE_TOOL } from "@repo/features/agent-tools";
+import { INBOX_SCOPE_KIND, TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import {
+  AGENT_DELEGATE_TOOL,
   AGENT_KIND,
   AGENT_STATUS,
   type AgentSummary,
+  CHECK_SUMMARY,
   type ListedAgent,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -22,10 +26,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
+import { loadMarkdown } from "@repo/ui/markdown-load";
+import { agentTab, changesTab, pageTab, STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
+import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
 import { runAppCommand } from "../app-commands.js";
 import { useAutomationsRoute } from "../automations-route.js";
@@ -40,14 +46,11 @@ import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
 import { usePlaceLeave } from "../places/place-leave.js";
 import { useWindowPlace } from "../places/routed-places.js";
-import {
-  type NavigationHistory,
-  useRoutedStanding,
-  useWindowHistory,
-} from "../places/window-history.js";
+import { useRoutedStanding, useWindowHistory } from "../places/window-history.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
-import { MAIN_TAB } from "../tasks/task-tab-model.js";
+import { withPullRequest } from "../tasks/by-pull-request.js";
+import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
 import { type SidePanelControl, useSidePanel } from "../tasks/use-side-panel.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
@@ -234,6 +237,44 @@ test("a task's details in a wide room name the task once, in the document, and a
   expect(page.container.querySelector(".desktop-document")?.closest("[hidden]")).not.toBeNull();
 });
 
+test.each([
+  ["a wide room", SHELL_ROOM.WIDE, true],
+  ["a phone", SHELL_ROOM.NARROW, false],
+])(
+  "a task's details in %s outline its headings only where there is room beside the words",
+  async (_, room, outlined) => {
+    await loadMarkdown();
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
+    const box = new DOMRect();
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue(
+      Object.assign([box], { item: () => box }),
+    );
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] } });
+    const read = opened({ read: true, listed: true });
+    const task = { ...TASK, description: { body: "## Context\n\nWhy.", assumptions: [] } };
+
+    const page = mount(
+      {
+        ...read,
+        region: { kind: TASK_REGION.READY, task },
+        mainTabs: { ...read.mainTabs, tab: MAIN_TAB.OVERVIEW },
+      },
+      room,
+    );
+
+    await settle();
+
+    expect(
+      page.container.querySelector(".description-document-body .ui-markdown-heading"),
+    ).not.toBeNull();
+    expect(page.container.querySelector(".ui-document-outline") !== null).toBe(outlined);
+    expect(page.container.querySelector("[data-outlined]") !== null).toBe(outlined);
+  },
+);
+
 const PERSONAL = {
   id: "workspace-personal",
   name: "Personal",
@@ -265,6 +306,44 @@ const GRACE = {
   role: WORKSPACE_ROLE.MEMBER,
   joinedAt: 2,
 };
+
+test("a phone's head names the pull request, and Back from a pushed Checks goes up to it", async () => {
+  const read = opened({ read: true, listed: true });
+  const address = { repository: "acme/web", number: 7 };
+  let ups = 0;
+
+  const on = (view: (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW]): TasksControl => ({
+    ...read,
+    sidePanel: {
+      ...read.sidePanel,
+      open: true,
+      fullScreen: true,
+      fullScreenOnly: true,
+      tab: changesTab(address),
+      changes: [changesTab(address)],
+      strip: [changesTab(address)],
+      pullRequestViews: withPullRequest(new Map(), address, view),
+      onPullRequestUp: () => {
+        ups += 1;
+      },
+    },
+  });
+
+  const page = mount(on(PULL_REQUEST_VIEW.CONVERSATION), SHELL_ROOM.NARROW);
+  await settle();
+  const title = () => page.container.querySelector(".ui-toolbar-title")?.textContent;
+
+  expect(title()).toBe("acme/web › #7");
+
+  page.draw(on(PULL_REQUEST_VIEW.CHECKS));
+  await settle();
+  expect(title()).toBe("Checks");
+
+  act(() =>
+    page.container.querySelector<HTMLElement>('[aria-label="Back to Pull request"]')?.click(),
+  );
+  expect(ups).toBe(1);
+});
 
 test("the open task's menu offers every member of its workspace as assignee", async () => {
   const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };
@@ -305,6 +384,110 @@ test("the open task's menu offers every member of its workspace as assignee", as
   expect(item(GRACE.name)).toBeDefined();
 });
 
+test("on a phone, an agent's title opens its menu, and Details lists its task, pull requests and sub-agents", async () => {
+  const pullRequest = {
+    url: "https://github.com/acme/app/pull/42",
+    number: 42,
+    title: "Expire invites",
+    state: PULL_REQUEST_STATE.OPEN,
+    checks: CHECK_SUMMARY.PASSING,
+    additions: 1,
+    deletions: 0,
+    changedFiles: 1,
+  };
+
+  const delegated = (toolCallId: string, tool: string, input: WireRecord) => ({
+    type: `tool-${tool}`,
+    toolCallId,
+    state: "output-available",
+    input,
+    output: "Done.",
+  });
+
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, workspaces: [PERSONAL], tasks: [ROW] } });
+
+  tellingTranscripts().tell(
+    { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT.id },
+    {
+      messages: [
+        {
+          id: "reply",
+          seq: 1,
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            delegated("own", AGENT_DELEGATE_TOOL, { task: "List every invite caller" }),
+            delegated("native", CLAUDE_CODE_TOOL.AGENT, { prompt: "Read the schema" }),
+          ],
+        },
+      ],
+      cursor: "1:0",
+      status: AGENT_STATUS.COMPLETED,
+      title: null,
+      caughtUp: true,
+    },
+  );
+
+  const read = opened({ read: true, listed: true });
+  const onChoose = vi.fn();
+  const onOpen = vi.fn();
+
+  const { container } = mount(
+    {
+      ...read,
+      workspaces: [PERSONAL],
+      mainTabs: { ...read.mainTabs, onChoose },
+      sidePanel: { ...read.sidePanel, onOpen },
+      agents: taskAgentsOf(
+        agentsControl({
+          agents: [AGENT],
+          agentIds: [AGENT.id],
+          pullRequests: new Map([[AGENT.id, pullRequest]]),
+        }),
+      ),
+    },
+    SHELL_ROOM.NARROW,
+  );
+
+  await settle();
+
+  const press = async (element: HTMLElement | null | undefined) => {
+    expect(element).toBeTruthy();
+    act(() => element?.click());
+    await settle();
+  };
+
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const item = (words: string) => items().find((each) => each.textContent?.includes(words));
+  const details = () => container.querySelector<HTMLElement>('[aria-label="Details"]');
+
+  expect(container.querySelector('[aria-label="Agent actions"]')).toBeNull();
+
+  await press(details());
+
+  expect(item("#42 Expire invites")).toBeDefined();
+  expect(item("List every invite caller")).toBeDefined();
+  expect(item("Read the schema")).toBeUndefined();
+
+  await press(item("List every invite caller"));
+
+  expect(onOpen).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: STRIP_TAB_KIND.SUBAGENT, subagent: "own" }),
+    undefined,
+  );
+
+  await press(details());
+  await press(item("Task"));
+
+  expect(onChoose).toHaveBeenCalledWith(MAIN_TAB.OVERVIEW);
+
+  const title = () => container.querySelector<HTMLElement>("h1 button");
+  await press(title());
+  await press(item("Rename"));
+
+  expect(title()).toBeNull();
+  expect(container.querySelector('[aria-label="Agent name"]')?.closest("[hidden]")).toBeNull();
+});
+
 const LISTED = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -316,14 +499,18 @@ const BILLING_EXPORT = "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71";
 
 const IDLE_RUN = { fixtureMode: false, profile: "idle" };
 
+type FollowedSteps = ReturnType<typeof useWindowHistory>;
+
 function FollowedHistory({
   tasks: shown,
   inbox: route,
+  room,
   onHistory,
 }: {
   tasks: TasksControl;
   inbox: InboxRoute;
-  onHistory: (history: NavigationHistory) => void;
+  room: ShellRoom;
+  onHistory: (history: FollowedSteps) => void;
 }) {
   onHistory(
     useWindowHistory({
@@ -333,7 +520,7 @@ function FollowedHistory({
       automations: useAutomationsRoute({ narrow: false }),
       versionHistory: useVersionHistoryRoute({ narrow: false }),
       inbox: route,
-      room: SHELL_ROOM.WIDE,
+      room,
       rows: useHistoryRows(),
       tasks: shown,
     }),
@@ -347,11 +534,12 @@ function mountTab(
   run = IDLE_RUN,
   drawsPage = false,
   followsHistory = false,
+  room: ShellRoom = SHELL_ROOM.WIDE,
 ) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
   let mail: InboxMailThread | undefined;
-  let history: NavigationHistory | undefined;
+  let history: FollowedSteps | undefined;
   let tasks = listed;
   const drawn: (string | undefined)[] = [];
 
@@ -370,7 +558,7 @@ function mountTab(
       onOpenApiKeys: () => undefined,
       onOpenSettings: () => undefined,
       placeLeave,
-      room: SHELL_ROOM.WIDE,
+      room,
       agentView: useAgentRoute(),
       unknownWorkspaceView: useUnknownWorkspaceRoute(),
       homeView,
@@ -390,6 +578,7 @@ function mountTab(
       ? createElement(FollowedHistory, {
           tasks: control,
           inbox,
+          room,
           onHistory: (followed) => {
             history = followed;
           },
@@ -491,7 +680,7 @@ test("a Manager's thread opened from Drafts & sent is one step back, even once t
   expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
 });
 
-async function mountReleaseManager() {
+async function mountReleaseManager(room: ShellRoom = SHELL_ROOM.WIDE) {
   const manager: ListedAgent = {
     ...AGENT,
     id: MANAGER_ID,
@@ -507,7 +696,7 @@ async function mountReleaseManager() {
   fakeActPort(fakeActPortCalls());
   const uninstall = fakeAppPlatform(QUIET_PANEL);
   onTestFinished(uninstall);
-  const tab = mountTab(listed, IDLE_RUN, false, true);
+  const tab = mountTab(listed, IDLE_RUN, false, true, room);
   await settle();
   const held = () => tab.control().managerPages.of(manager.id);
 
@@ -580,6 +769,50 @@ test("a Manager's address naming a Mail item is one step back, even once its pag
   await settle();
 
   expect(tab.router.addresses().length).toBe(opened + 1);
+
+  await back();
+
+  expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
+test("on a phone, a Manager's view is a page over its chat: back lands on the chat, then on the place before the Manager", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager(SHELL_ROOM.NARROW);
+  const place = () => tab.router.history.location.pathname;
+  const chat = `/${PERSONAL.slug}/agent/${manager.id}`;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  act(() => tab.router.history.push(chat));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.OVERVIEW));
+  await settle();
+  await back();
+
+  expect([place(), held().view.state]).toEqual([chat, MANAGER_VIEW.MESSAGES]);
+
+  await back();
+
+  expect(place()).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
+test("on a phone, going up from a Manager's view opened with no chat behind it puts the chat in its place", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager(SHELL_ROOM.NARROW);
+  const address = `/${PERSONAL.slug}/agent/${manager.id}`;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.OVERVIEW));
+  act(() => tab.router.history.push(address));
+  await settle();
+
+  act(() =>
+    tab
+      .history()
+      .behind.upTo({ address, manager: { view: MANAGER_VIEW.MESSAGES, threads: undefined } }, () =>
+        held().view.setState(() => MANAGER_VIEW.MESSAGES),
+      ),
+  );
+  await settle();
+
+  expect(held().view.state).toBe(MANAGER_VIEW.MESSAGES);
 
   await back();
 

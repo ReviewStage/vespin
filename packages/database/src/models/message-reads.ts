@@ -32,13 +32,12 @@ import {
   lte,
   max,
   not,
-  notExists,
   or,
   type SQL,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
-import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -67,7 +66,8 @@ import {
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
-import { heldParts, holdsPart, partsOf } from "./message-parts.js";
+import { holdsPart, partsOf } from "./message-parts.js";
+import { ownedBy } from "./owned-by.js";
 import type { ConversationTarget } from "./writer.js";
 
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
@@ -261,7 +261,9 @@ const ownMessages = (
     .select(MESSAGE_FIELDS)
     .from(messages)
     .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-    .where(and(eq(messages.conversationId, conversationId), eq(messages.userId, userId), ...where));
+    .where(
+      and(eq(messages.conversationId, conversationId), ownedBy(messages.userId, userId), ...where),
+    );
 
 const findRecentMessages = findRows({
   Request: Schema.Struct({
@@ -311,7 +313,7 @@ const findTurnOpeners = findRows({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             inArray(messages.turnId, [...options.turnIds]),
             isNotNull(messages.finishedAt),
             eq(messages.role, MESSAGE_ROLE.USER),
@@ -422,7 +424,7 @@ const findMessageSeq = SqlSchema.findOneOption({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             eq(messages.id, options.messageId),
             eq(messages.role, options.role),
           ),
@@ -481,7 +483,7 @@ const findMessagesPast = findRows({
           .where(
             and(
               eq(messages.conversationId, options.conversationId),
-              eq(messages.userId, options.userId),
+              ownedBy(messages.userId, options.userId),
               or(
                 gt(messages.seq, options.seq),
                 and(lte(messages.seq, options.seq), gt(messages.revision, options.revision)),
@@ -515,7 +517,7 @@ const findJournalRevision = SqlSchema.findOneOption({
         .where(
           and(
             eq(conversations.id, options.conversationId),
-            eq(conversations.userId, options.userId),
+            ownedBy(conversations.userId, options.userId),
           ),
         ),
     ),
@@ -608,7 +610,7 @@ const findMessageStanding = SqlSchema.findOneOption({
         .where(
           and(
             eq(conversations.id, options.conversationId),
-            eq(conversations.userId, options.userId),
+            ownedBy(conversations.userId, options.userId),
           ),
         ),
     ),
@@ -699,7 +701,7 @@ const findMessageByClientIdRow = findRows({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             eq(messages.clientId, options.clientId),
           ),
         ),
@@ -734,7 +736,7 @@ const findMessageByIdRow = findRows({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             eq(messages.id, options.messageId),
           ),
         ),
@@ -809,7 +811,7 @@ const findLatestTurns = findRows({
         .from(turns)
         .where(
           and(
-            userId === null ? undefined : eq(turns.userId, userId),
+            userId === null ? undefined : ownedBy(turns.userId, userId),
             inArray(turns.conversationId, [...conversationIds]),
           ),
         )
@@ -851,7 +853,7 @@ const findTurnSenders = SqlSchema.findAll({
         .where(
           and(
             eq(messages.conversationId, conversationId),
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
             eq(messages.role, MESSAGE_ROLE.USER),
             isNotNull(messages.sender),
@@ -876,7 +878,7 @@ const findOpenTurns = SqlSchema.findAll({
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
-      const own = and(eq(turns.userId, userId), eq(turns.conversationId, conversationId));
+      const own = and(ownedBy(turns.userId, userId), eq(turns.conversationId, conversationId));
 
       const newestStarted = db
         .select({ id: turns.id })
@@ -976,7 +978,7 @@ const findSessionClearedMark = SqlSchema.findAll({
         .from(messages)
         .where(
           and(
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             eq(messages.conversationId, conversationId),
             holdsPart(messages, sql`held.part ->> 'type' = ${SESSION_CLEARED_PART}`),
           ),
@@ -996,7 +998,7 @@ const findSwitched = SqlSchema.findAll({
         .where(
           and(
             eq(conversations.id, conversationId),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.BEFORE}::text) is not null`,
           ),
         )
@@ -1030,7 +1032,7 @@ const findMessageBeforeSwitch = SqlSchema.findAll({
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
           and(
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             eq(messages.conversationId, conversationId),
             eq(messages.id, messageId),
             sql`${messages.seq} < (${conversations.nativeHanded} ->> ${HANDED_SWITCH_KEY.BEFORE}::text)::bigint`,
@@ -1100,30 +1102,6 @@ export function lastSettledTurnsOfReached(
   );
 }
 
-export const COALESCED_LINE_SEPARATOR = "\n\n";
-
-const receipt = alias(messages, "receipt");
-
-const fencedWords = (line: { readonly id: AnyPgColumn }) =>
-  sql`${COALESCED_LINE_SEPARATOR} || (select held.part ->> 'text' from ${heldParts(line)} and held.place = 0) || ${COALESCED_LINE_SEPARATOR}`;
-
-export function noReceiptOfLine() {
-  return notExists(
-    queryBuilder
-      .select({ id: receipt.id })
-      .from(receipt)
-      .where(
-        and(
-          eq(receipt.conversationId, messages.conversationId),
-          eq(receipt.role, MESSAGE_ROLE.USER),
-          isNotNull(receipt.turnId),
-          gt(receipt.seq, messages.seq),
-          sql`strpos(${fencedWords(receipt)}, ${fencedWords(messages)}) > 0`,
-        ),
-      ),
-  );
-}
-
 const findSentLine = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1141,7 +1119,7 @@ const findSentLine = SqlSchema.findOneOption({
         .where(
           and(
             eq(messages.conversationId, key.conversationId),
-            eq(messages.userId, key.userId),
+            ownedBy(messages.userId, key.userId),
             eq(messages.clientId, key.clientId),
             standingLine(messages),
             not(recordedSpokenLine(messages)),
@@ -1218,7 +1196,7 @@ const findTurnsNamed = findRows({
         .select(TURN_FIELDS)
         .from(turns)
         .innerJoin(conversations, TURN_CONVERSATION_STANDS)
-        .where(and(eq(turns.userId, userId), inArray(turns.id, [...turnIds])))
+        .where(and(ownedBy(turns.userId, userId), inArray(turns.id, [...turnIds])))
         .orderBy(asc(TURN_CHANGED_AT), asc(turns.id)),
     ),
 });
@@ -1244,7 +1222,7 @@ const findTurnQueuedAt = SqlSchema.findOneOption({
         .from(turns)
         .where(
           and(
-            eq(turns.userId, userId),
+            ownedBy(turns.userId, userId),
             eq(turns.conversationId, conversationId),
             eq(turns.id, turnId),
           ),
@@ -1268,7 +1246,7 @@ const findTurnsBefore = findRows({
         .innerJoin(conversations, TURN_CONVERSATION_STANDS)
         .where(
           and(
-            eq(turns.userId, userId),
+            ownedBy(turns.userId, userId),
             eq(turns.conversationId, conversationId),
             before === undefined
               ? undefined
@@ -1338,7 +1316,7 @@ const findGitHubPullRequestWakes = findRows({
         .from(messages)
         .where(
           and(
-            eq(messages.userId, key.userId),
+            ownedBy(messages.userId, key.userId),
             eq(messages.conversationId, key.conversationId),
             eq(messages.sender, MESSAGE_SENDER.GITHUB),
             standingLine(messages),

@@ -92,7 +92,7 @@ export function slackManagerOAuthPath(agentId: string): string {
 
 interface SlackManagerNamed {
   readonly title: string | null;
-  readonly userId: string;
+  readonly userId: string | null;
   readonly managerRole?: ManagerRole | null | undefined;
 }
 

@@ -332,6 +332,34 @@ it.effect("older turns paged into a draw stay drawn as newer ones land", () =>
   }),
 );
 
+it.effect(
+  "an edit to a turn far above a drawn transcript's oldest is never paged from: older pages read every turn between, and say there is nothing older only once one brings no turn",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 300));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      const drawn = yield* kept.drawing(AGENT);
+      yield* drawn.until(reaches("agent-a-300"));
+
+      read.edit(AGENT, 60);
+      read.serve(AGENT, rowsOf(1, 301));
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* drawn.until(reaches("agent-a-301")), ids(AGENT, 201, 301));
+
+      const answers: OlderPage[] = [];
+
+      while (answers.at(-1) !== OLDER_PAGE.DONE) answers.push(yield* kept.turns.older(OWN));
+
+      assert.equal(read.pages[0], "201");
+      assert.deepEqual(yield* drawn.until((rows) => rows.length === 301), ids(AGENT, 1, 301));
+      assert.equal(read.pages.length, new Set(read.pages).size);
+      assert.equal(read.pages.at(-1), "1");
+      yield* drawn.stop;
+      yield* kept.close;
+    }),
+);
+
 it.effect("an undrawn transcript at its cap answers that no older page would be kept", () =>
   Effect.gen(function* () {
     const read = transcriptRead();

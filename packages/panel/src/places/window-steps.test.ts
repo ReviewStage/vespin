@@ -5,6 +5,7 @@ import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { type TaskListFollowing, taskListFollowing } from "@repo/host/task-list-following";
+import { changesTab } from "@repo/ui/tab-strip-model";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,6 +18,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { type RouteAccess, UNREAD_ROUTE_ACCESS } from "../route-gates.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { type ListingTasksControl, tasksControl } from "../testing/tasks-control.js";
 import { useHistoryRows } from "./history-rows.js";
 import {
@@ -208,4 +210,26 @@ test("a Manager's thread opened on its page is a step, over a step saved before 
 
   assert.equal(fromChat?.kind, STEP_WRITE.PUSH);
   assert.equal(fromSaved?.kind, STEP_WRITE.REPLACE);
+});
+
+test("Checks pushed from a phone's pull request is a step, and going up to the page replaces it", () => {
+  const address = "/acme/task/STAG-1";
+  const tab = changesTab({ repository: "acme/web", number: 7 });
+  const page = taskPlace(address, { taskId: "task-1", panel: { open: true, tab } });
+
+  const checks = taskPlace(address, {
+    taskId: "task-1",
+    panel: { open: true, tab, pushed: PULL_REQUEST_VIEW.CHECKS },
+  });
+
+  const from = (place: Place): KnownSteps => ({
+    entries: [{ number: 0, address, place }],
+    at: 0,
+  });
+
+  const pushed = visitWrite(from(page), checks, address, undefined, false, () => true);
+  const up = visitWrite(from(checks), page, address, page, false, () => true);
+
+  assert.equal(pushed?.kind, STEP_WRITE.PUSH);
+  assert.equal(up?.kind, STEP_WRITE.REPLACE);
 });

@@ -29,15 +29,15 @@ import {
   type LiveReadAnswer,
   type LiveReadAsked,
 } from "./live-read.js";
-import { LIVE_POLL, LIVE_SIGNED_OUT } from "./live-wire.js";
-import { HOSTED_API_ERROR, type HostedApiError } from "./service-wire.js";
+import { LIVE_POLL } from "./live-wire.js";
+import type { HostedApiError } from "./service-wire.js";
 
 export interface HostedPoll {
   readonly after?: string | undefined;
 }
 
-export interface HostedCallOptions<As extends HostedRenames, Live extends boolean, Input = unknown>
-  extends HostedReading<As, Live> {
+export interface HostedCallOptions<As extends HostedRenames, Input = unknown>
+  extends HostedReading<As> {
   readonly deadline?: HostedDeadline;
   readonly idempotencyKey?: string;
   readonly poll?: Input extends LivePollInput ? HostedPoll : never;
@@ -58,12 +58,8 @@ function polledInput<Input>(input: Input, poll: HostedPoll | undefined): Input {
 
 type Failed = { readonly failure: string; readonly cause?: FailureFacts };
 
-function failedOf(failed: HostedFailure, reading: HostedReading<HostedRenames, boolean>): Failed {
+function failedOf(failed: HostedFailure, reading: HostedReading<HostedRenames>): Failed {
   if (Predicate.isTagged(failed, "HostedRefused")) {
-    if (reading.live === true && failed.refusal === HOSTED_API_ERROR.INVALID_TOKEN) {
-      return LIVE_SIGNED_OUT;
-    }
-
     const failure = spelledFailure(failed.refusal, reading);
 
     if (failure !== undefined) return { ...failed.data, failure };
@@ -77,16 +73,11 @@ export function hostedCall<
   Output,
   Failure,
   const As extends HostedRenames = Readonly<Record<never, never>>,
-  Live extends boolean = false,
 >(
   procedure: HostedProcedure<Input, Output, Failure>,
   input: Input,
-  options: HostedCallOptions<As, Live, Input> = {},
-): Effect.Effect<
-  Output | HostedFailed<DeclaredBy<Failure>, As, Live>,
-  never,
-  HttpClient.HttpClient
-> {
+  options: HostedCallOptions<As, Input> = {},
+): Effect.Effect<Output | HostedFailed<DeclaredBy<Failure>, As>, never, HttpClient.HttpClient> {
   const { poll } = options;
   const held = poll?.after === undefined ? undefined : HOSTED_DEADLINE.LIVE;
 
@@ -99,7 +90,7 @@ export function hostedCall<
     ),
     (failed) =>
       // SAFETY: `failedOf` spells the failure as `HostedFailed` types it, from the refusals the link let through, which are the procedure's declared ones.
-      Effect.succeed(failedOf(failed, options) as HostedFailed<DeclaredBy<Failure>, As, Live>),
+      Effect.succeed(failedOf(failed, options) as HostedFailed<DeclaredBy<Failure>, As>),
   );
 }
 
@@ -126,7 +117,7 @@ export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames =
   poll?: HostedPoll,
   as?: As,
 ): Effect.Effect<
-  LiveReadAnswer<Read> | HostedFailed<DeclaredBy<ORPCErrorFromErrorMap<Read["errors"]>>, As, true>,
+  LiveReadAnswer<Read> | HostedFailed<DeclaredBy<ORPCErrorFromErrorMap<Read["errors"]>>, As>,
   never,
   HttpClient.HttpClient
 > {
@@ -147,7 +138,6 @@ export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames =
   const deadline = past ? HOSTED_DEADLINE.LIVE : whole ? HOSTED_DEADLINE.WHOLE : undefined;
 
   return hostedCall(procedure, input, {
-    live: true,
     ...(poll !== undefined && { poll }),
     ...(deadline !== undefined && { deadline }),
     ...(as !== undefined && { as }),

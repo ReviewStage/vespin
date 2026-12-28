@@ -1,8 +1,13 @@
 import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
-import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  readAgent,
+  readVisibleAgent,
+  type ShownAgent,
+} from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
@@ -24,9 +29,10 @@ import {
   reactManagerChat,
   reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
-import { readLinkedAgentLine, readLinkedMessage } from "@repo/database/models/message-previews";
+import { readLinkedMessage } from "@repo/database/models/message-previews";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
@@ -96,6 +102,7 @@ import {
 } from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
+import { shownAgentById } from "./agent-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   chatEditLine,
@@ -133,7 +140,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { readManagerChatAsMember } from "./manager-chat-reading.js";
-import { agentLinePreviewOf, keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
+import { keepQuotesOfSend, messagePreviewOf, readTranscriptLine } from "./message-quotes.js";
 import { reactionNamed } from "./reaction-emoji.js";
 import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
 import { handedFilesOrNone } from "./uploaded-files.js";
@@ -265,7 +272,7 @@ function readsNow(wait: string | undefined): boolean {
 function seenBy<P extends { readonly page: TranscriptPage }>(
   read: P,
   reader: string,
-  agent: Pick<Agent, "userId">,
+  agent: Pick<ShownAgent, "userId">,
 ): P {
   return { ...read, page: pageSeenBy(read.page, reader, agent.userId) };
 }
@@ -440,43 +447,46 @@ const transcriptRead = (now: boolean, ...asked: Parameters<typeof transcriptNow>
         wakeIn: undefined,
       }));
 
-const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ input, userId }) {
-  const after = (yield* cursorNamed(input.after)) ?? AGENT_CURSOR_START;
-  const { agent, target } = yield* reachedAgent(userId, input.id);
-  const titleAwaited = titleAwaitedOf(target, agent.organizationId);
-  const cursor = cursorOfWire(after);
-  const standing = { createdAt: agent.createdAt, blank: startedBlank(agent) };
-  const rewound = yield* hostedStoreOrUnavailable(readRewoundRevision(target));
-  const stale = rewound !== undefined && cursor.revision < rewound;
+const agentProcedure = handle(
+  hostedOperations["messages.agent"],
+  function* ({ input, userId, db }) {
+    const after = (yield* cursorNamed(input.after)) ?? AGENT_CURSOR_START;
+    const { agent, target } = yield* shownAgentById(db, input.id);
+    const titleAwaited = titleAwaitedOf(target, agent.organizationId);
+    const cursor = cursorOfWire(after);
+    const standing = { createdAt: agent.createdAt, blank: startedBlank(agent) };
+    const rewound = yield* hostedStoreOrUnavailable(readRewoundRevision(target));
+    const stale = rewound !== undefined && cursor.revision < rewound;
 
-  const { page, holds, wakeIn } = yield* transcriptRead(
-    readsNow(input.wait) || stale,
-    target,
-    cursor,
-    standing,
-    agent,
-    titleAwaited,
-    titleEdgeOf(target, agent.organizationId),
-  );
+    const { page, holds, wakeIn } = yield* transcriptRead(
+      readsNow(input.wait) || stale,
+      target,
+      cursor,
+      standing,
+      agent,
+      titleAwaited,
+      titleEdgeOf(target, agent.organizationId),
+    );
 
-  const titled = yield* hostedStoreOrUnavailable(readAgent(userId, agent.id));
-  const calls = yield* hostedStoreOrUnavailable(agentBesideOf(userId, agent.id));
+    const titled = yield* hostedStoreOrUnavailable(readAgent(userId, agent.id));
+    const calls = yield* hostedStoreOrUnavailable(agentBesideOf(userId, agent.id));
 
-  return {
-    ...transcriptAnswer(
-      seenBy({ page }, userId, agent).page,
-      Option.match(titled, {
-        onNone: () => agent.title,
-        onSome: (now: Agent) => now.title,
-      }),
-      readsCut(input.parts),
-      holds,
-      wakeIn,
-    ),
-    ...calls,
-    ...(rewound === undefined ? undefined : { rewound }),
-  };
-});
+    return {
+      ...transcriptAnswer(
+        seenBy({ page }, userId, agent).page,
+        Option.match(titled, {
+          onNone: () => agent.title,
+          onSome: (now: Agent) => now.title,
+        }),
+        readsCut(input.parts),
+        holds,
+        wakeIn,
+      ),
+      ...calls,
+      ...(rewound === undefined ? undefined : { rewound }),
+    };
+  },
+);
 
 const sendProcedure = (writer: Effect.Effect<StoreWriter>) =>
   handle(hostedOperations["messages.send"], function* ({ input, db, userId }) {
@@ -805,13 +815,15 @@ const previewProcedure = handle(
 
     if (Option.isSome(linked)) return { preview: messagePreviewOf(agent, linked.value) };
 
-    const line = yield* hostedStoreOrUnavailable(
-      readLinkedAgentLine(userId, { agentId: agent.id, messageId: named }),
-    );
+    const line = yield* hostedStoreOrUnavailable(readTranscriptLine(userId, agent, named));
 
     if (Option.isNone(line)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    return { preview: agentLinePreviewOf(agent, line.value) };
+    const copyable = yield* hostedStoreOrUnavailable(
+      Effect.flatMap(memberDb(userId), (db) => coderOpenToWorkspace(db, agent)),
+    );
+
+    return { preview: line.value.preview, copyable };
   },
 );
 
@@ -974,11 +986,11 @@ const queueProcedure = handle(hostedOperations["messages.queue"], function* ({ i
 
 const agentWorkerProcedure = handle(
   hostedOperations["messages.agentWorker"],
-  function* ({ input, userId }) {
+  function* ({ input, db }) {
     const after = (yield* cursorNamed(input.after)) ?? AGENT_CURSOR_START;
     const callId = yield* callNamed(input.call);
     const now = readsNow(input.wait);
-    const { agent, target } = yield* reachedAgent(userId, input.id);
+    const { agent, target } = yield* shownAgentById(db, input.id);
     const conversationId = childConversationId(agent.conversationId, callId);
 
     const read = yield* hostedStoreOrUnavailable(
@@ -997,7 +1009,7 @@ const agentWorkerProcedure = handle(
     }
 
     const titleAwaited = titleAwaitedOf(target, agent.organizationId, conversationId);
-    const worker = { userId: agent.userId, conversationId };
+    const worker = { userId: target.userId, conversationId };
     const cursor = cursorOfWire(after);
     const started = { createdAt: read.delegation.createdAt };
 
@@ -1025,8 +1037,8 @@ const agentWorkerProcedure = handle(
 
 const agentPartProcedure = handle(
   hostedOperations["messages.agentPart"],
-  function* ({ input, userId }) {
-    const { target } = yield* reachedAgent(userId, input.id);
+  function* ({ input, db }) {
+    const { target } = yield* shownAgentById(db, input.id);
 
     return yield* partAnswer(target, input.message, input.index);
   },
@@ -1034,12 +1046,12 @@ const agentPartProcedure = handle(
 
 const agentWorkerPartProcedure = handle(
   hostedOperations["messages.agentWorkerPart"],
-  function* ({ input, userId }) {
+  function* ({ input, db }) {
     const callId = yield* callNamed(input.call);
-    const { agent } = yield* reachedAgent(userId, input.id);
+    const { agent, target } = yield* shownAgentById(db, input.id);
 
     const worker = {
-      userId: agent.userId,
+      userId: target.userId,
       conversationId: childConversationId(agent.conversationId, callId),
     };
 
@@ -1049,9 +1061,9 @@ const agentWorkerPartProcedure = handle(
 
 const agentNewestProcedure = handle(
   hostedOperations["messages.agentNewest"],
-  function* ({ input, userId }) {
+  function* ({ input, userId, db }) {
     const before = yield* beforeNamed(input.before);
-    const { agent, target } = yield* reachedAgent(userId, input.id);
+    const { agent, target } = yield* shownAgentById(db, input.id);
 
     if (before !== undefined) {
       return olderAnswer(
@@ -1094,10 +1106,10 @@ const agentNewestProcedure = handle(
 
 const agentWorkerNewestProcedure = handle(
   hostedOperations["messages.agentWorkerNewest"],
-  function* ({ input, userId }) {
+  function* ({ input, db }) {
     const before = yield* beforeNamed(input.before);
     const callId = yield* callNamed(input.call);
-    const { agent, target } = yield* reachedAgent(userId, input.id);
+    const { agent, target } = yield* shownAgentById(db, input.id);
     const conversationId = childConversationId(agent.conversationId, callId);
 
     const read = yield* hostedStoreOrUnavailable(
@@ -1122,7 +1134,7 @@ const agentWorkerNewestProcedure = handle(
       );
     }
 
-    const worker = { userId: agent.userId, conversationId };
+    const worker = { userId: target.userId, conversationId };
 
     if (before !== undefined) {
       return olderAnswer(

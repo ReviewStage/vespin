@@ -118,6 +118,8 @@ interface OpenAsk {
 const UNREADABLE_ID = "00000009";
 const UNANSWERED_ID = "00000011";
 const AGENT_LINE_ID = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
+const CODER_OPEN_ID = "coder-open";
+const CODER_CLOSED_ID = "coder-closed";
 const UNREADABLE_URL = `https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNREADABLE_ID}`;
 
 async function openAsk(text: string, chat: Chat = MANAGER_CHAT): Promise<OpenAsk> {
@@ -130,6 +132,8 @@ async function openAsk(text: string, chat: Chat = MANAGER_CHAT): Promise<OpenAsk
           : messageId === UNANSWERED_ID
             ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
             : {
+                ...(messageId === CODER_OPEN_ID ? { copyable: true } : undefined),
+                ...(messageId === CODER_CLOSED_ID ? { copyable: false } : undefined),
                 preview:
                   messageId === AGENT_LINE_ID ? { ...PREVIEW, authorAgentId: SOURCE_ID } : PREVIEW,
               },
@@ -210,6 +214,15 @@ test("a message linking only to an agent's message, which no sent message keeps 
     answer: asked.answer(),
     dialog: document.querySelector('[role="alertdialog"]'),
   }).toEqual({ answer: false, dialog: null });
+});
+
+test.each([
+  { reach: "every member opens", messageId: CODER_OPEN_ID, asks: true },
+  { reach: "some members cannot open", messageId: CODER_CLOSED_ID, asks: false },
+])("a link to a coding agent $reach asks: $asks", async ({ messageId, asks }) => {
+  await openAsk(`See https://vespin.dev/stage/agent/${SOURCE_ID}/message/${messageId}`);
+
+  expect(document.querySelector('[role="alertdialog"]') !== null).toBe(asks);
 });
 
 test("one ask covers the links the sender can open and names the ones going as link only", async () => {

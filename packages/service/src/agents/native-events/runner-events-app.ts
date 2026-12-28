@@ -587,9 +587,9 @@ function landWrite(
               writer,
               target.conversationId,
               now,
+              TURN_FAILURE.RUNNER_LOST,
               write.detail.length > 0 ? write.detail : RUNNER_LOST_DETAIL,
               new Set([write.turnId]),
-              TURN_FAILURE.RUNNER_LOST,
             ),
           )
         : Effect.void;
@@ -741,9 +741,9 @@ function supersededDropped(
       applying.writer,
       conversationId,
       now,
+      TURN_FAILURE.RUNNER_LOST,
       RUNNER_REPLACED_DETAIL,
       new Set(superseded),
-      TURN_FAILURE.RUNNER_LOST,
     );
 
     if (failed.length > 0) {

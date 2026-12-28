@@ -639,10 +639,16 @@ function threadsLaid(
   );
 }
 
-function threadsOver(replied: AppPoolThreads, held: AppPoolThreads): AppPoolThreads {
+function threadsOver(
+  replied: AppPoolThreads,
+  held: AppPoolThreads,
+  followed: (thread: PoolThreadKey) => boolean,
+): AppPoolThreads {
   const over = Object.entries(held).map(([agentId, threads]) => {
     const read = Object.entries(threads).filter(
-      ([root, { rows }]) => rows !== undefined || replied[agentId]?.[root] === undefined,
+      ([root, { rows }]) =>
+        replied[agentId]?.[root] === undefined ||
+        (rows !== undefined && followed({ agentId, root })),
     );
 
     return [agentId, { ...replied[agentId], ...Object.fromEntries(read) }] as const;
@@ -674,7 +680,7 @@ export function heldPoolThreads(
             ),
       tell: (threads) => {
         held = threads;
-        dependencies.tell(threadsOver(replied, held));
+        dependencies.tell(threadsOver(replied, held, slice.held));
       },
       pause: true,
       kept: ephemeral(NOT_KEPT.POOL),
@@ -694,7 +700,7 @@ export function heldPoolThreads(
       replied = Object.fromEntries(
         [...Object.entries(others), [agentId, laid] as const].slice(-CHATS_REPLIED),
       );
-      dependencies.tell(threadsOver(replied, held));
+      dependencies.tell(threadsOver(replied, held, slice.held));
     };
 
     return {

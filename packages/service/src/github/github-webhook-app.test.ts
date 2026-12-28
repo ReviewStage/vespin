@@ -993,6 +993,35 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
   it.effect(
+    "a member's mention hands the agent on its pull request no message it links to read",
+    () =>
+      Effect.gen(function* () {
+        const number = 41_091;
+        const pull = { state: "open", merged: false, conclusion: "success" } as const;
+        const { github, ref, agent, installation } = yield* openAgent({ ...pull }, number);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, number)),
+        );
+        yield* beginAgentBoot(agent.id, new Date(yield* Clock.currentTimeMillis), undefined);
+        const linked = `https://vespin.dev/acme/agent/${agent.id}/message/a1a1a1a1`;
+        const words = `@${GITHUB_FIXTURE.SLUG} please fix this: ${linked}`;
+
+        const comment = commentDelivery(
+          installation.id,
+          { number, pullRequest: true },
+          words,
+          MEMBER_WRITER,
+        );
+
+        yield* answer(github, SECRET, delivery("issue_comment", comment));
+        const [line] = (yield* agentQueueNow(agent.id)).messages;
+        expect(line?.text).toContain(linked);
+        expect(line?.line?.serverWords?.trim()).toBe(`@${GITHUB_FIXTURE.SLUG} please fix this:`);
+      }),
+  );
+  it.effect(
     "an agent's answer to a mention is posted on GitHub with every credential redacted and its links kept",
     () =>
       Effect.gen(function* () {

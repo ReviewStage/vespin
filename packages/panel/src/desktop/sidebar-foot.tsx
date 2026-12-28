@@ -64,7 +64,7 @@ import {
   selectUpdateNeeded,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { ActionMenu, type MenuEntry } from "./action-menu.js";
+import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
 
@@ -199,21 +199,48 @@ function AccountHeading({
   );
 }
 
+export const ACCOUNT_WORDS = {
+  PROFILE: "Your profile",
+  FEEDBACK: "Send feedback",
+  HELP: "Help",
+} as const;
+
+export function useOpenProfile(account: AccountSnapshot): (() => void) | undefined {
+  const openPerson = useOpenPerson();
+  const accountId = signedInAccountId(account);
+
+  return openPerson === undefined || accountId === undefined
+    ? undefined
+    : () => openPerson(accountId);
+}
+
+export function useHelpItems(): MenuAction[] {
+  const { mutate: sendEmail } = useMutation(pressMutation(ACT_KIND.CONTACT_EMAIL));
+
+  return [
+    {
+      label: "GitHub",
+      icon: <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />,
+      onSelect: () => appPlatform().openGitHub(ISSUES_URL),
+    },
+    { label: "Email us", icon: <MailIcon />, onSelect: () => sendEmail() },
+  ];
+}
+
 function accountMenuGroups(
   signedIn: boolean,
   finger: boolean,
+  helpItems: MenuAction[],
   acts: {
     onProfile: (() => void) | undefined;
     onOpenChangelog: () => void;
-    onOpenIssues: () => void;
-    onEmail: () => void;
     onSignOut: () => void;
   },
 ): MenuEntry[][] {
   const profile =
     acts.onProfile === undefined
       ? []
-      : [{ label: "Your profile", icon: <UserRoundIcon />, onSelect: acts.onProfile }];
+      : [{ label: ACCOUNT_WORDS.PROFILE, icon: <UserRoundIcon />, onSelect: acts.onProfile }];
 
   const groups: MenuEntry[][] = [
     ...(profile.length === 0 ? [] : [profile]),
@@ -230,16 +257,9 @@ function accountMenuGroups(
             },
           ]),
       {
-        label: "Help",
+        label: ACCOUNT_WORDS.HELP,
         icon: <LifeBuoyIcon />,
-        items: [
-          {
-            label: "GitHub",
-            icon: <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />,
-            onSelect: acts.onOpenIssues,
-          },
-          { label: "Email us", icon: <MailIcon />, onSelect: acts.onEmail },
-        ],
+        items: helpItems,
       },
     ],
   ];
@@ -250,22 +270,18 @@ function accountMenuGroups(
   return groups;
 }
 
-export function useAccountMenuGroups(
+function useAccountMenuGroups(
   account: AccountSnapshot,
   onSignOut: () => Promise<void>,
 ): MenuEntry[][] {
   const { mutate: openChangelog } = useMutation(pressMutation(ACT_KIND.UPDATE_OPEN_CHANGELOG));
-  const { mutate: sendEmail } = useMutation(pressMutation(ACT_KIND.CONTACT_EMAIL));
-  const openPerson = useOpenPerson();
-  const accountId = account.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
+  const onProfile = useOpenProfile(account);
+  const helpItems = useHelpItems();
   const finger = useCoarsePointer();
 
-  return accountMenuGroups(account.status === ACCOUNT_STATUS.SIGNED_IN, finger, {
-    onProfile:
-      openPerson === undefined || accountId === undefined ? undefined : () => openPerson(accountId),
+  return accountMenuGroups(account.status === ACCOUNT_STATUS.SIGNED_IN, finger, helpItems, {
+    onProfile,
     onOpenChangelog: () => openChangelog(),
-    onOpenIssues: () => appPlatform().openGitHub(ISSUES_URL),
-    onEmail: () => sendEmail(),
     onSignOut: () => void signOutSayingFailure(onSignOut),
   });
 }
@@ -345,10 +361,10 @@ export function SidebarFoot({
         <OfflineMark />
         {pill === undefined ? null : <UpdatePill {...pill} />}
         <span className="sidebar-foot-end flex flex-none">
-          <Tooltip label="Send feedback" fixedCopy>
+          <Tooltip label={ACCOUNT_WORDS.FEEDBACK} fixedCopy>
             <IconButton
               icon={<MessageSquareIcon />}
-              label="Send feedback"
+              label={ACCOUNT_WORDS.FEEDBACK}
               onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
             />
           </Tooltip>

@@ -1,20 +1,50 @@
+import { HOSTED_API_ERROR } from "@repo/wire";
 import { Data, Duration, Effect, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { RUNNER_TOKEN_QUERY, type RunnerTokenAnswer, RunnerTokenAnswerSchema } from "./protocol.js";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
+import {
+  RUNNER_FAILURE,
+  RUNNER_TOKEN_QUERY,
+  type RunnerFailure,
+  type RunnerTokenAnswer,
+  RunnerTokenAnswerSchema,
+} from "./protocol.js";
 import { HTTP_OK, SERVICE_BACKOFF, START_READ_RETRIES, transientStatus } from "./service-retry.js";
 
 const ASK_TIMEOUT = Duration.seconds(20);
 
 const decodeAnswer = Schema.decodeUnknownOption(RunnerTokenAnswerSchema);
 
+const decodeRefusal = Schema.decodeUnknownOption(
+  Schema.Struct({ error: Schema.Literals(Object.values(HOSTED_API_ERROR)) }),
+);
+
 export class CodexTokenFailed extends Data.TaggedError("CodexTokenFailed")<{
+  readonly failure: RunnerFailure;
   readonly detail: string;
   readonly transient: boolean;
 }> {}
 
 const unanswered = () =>
-  new CodexTokenFailed({ transient: true, detail: "The service did not answer" });
+  new CodexTokenFailed({
+    failure: RUNNER_FAILURE.CRASHED,
+    transient: true,
+    detail: "The service did not answer",
+  });
+
+const refusedBy = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+  const { status } = response;
+  const body = yield* Effect.option(response.json);
+  const code = Option.map(Option.flatMap(body, decodeRefusal), ({ error }) => error);
+  const transient = transientStatus(status);
+
+  return yield* new CodexTokenFailed({
+    failure: transient ? RUNNER_FAILURE.CRASHED : RUNNER_FAILURE.REFUSED,
+    transient,
+    detail: `The service refused the plan's sign-in: ${Option.getOrElse(code, () => status)}`,
+  });
+});
 
 export const askPlanTokens = Effect.fn("agent-runner/askPlanTokens")(function* (
   url: string,
@@ -34,13 +64,8 @@ export const askPlanTokens = Effect.fn("agent-runner/askPlanTokens")(function* (
     )
     .pipe(
       Effect.mapError(unanswered),
-      Effect.filterOrFail(
-        ({ status }) => status === HTTP_OK,
-        ({ status }) =>
-          new CodexTokenFailed({
-            transient: transientStatus(status),
-            detail: `The service refused the token: ${status}`,
-          }),
+      Effect.flatMap((answered) =>
+        answered.status === HTTP_OK ? Effect.succeed(answered) : refusedBy(answered),
       ),
       Effect.retry({
         schedule: SERVICE_BACKOFF,
@@ -55,7 +80,12 @@ export const askPlanTokens = Effect.fn("agent-runner/askPlanTokens")(function* (
 
   const body = yield* response.json.pipe(
     Effect.mapError(
-      () => new CodexTokenFailed({ transient: false, detail: "The service's answer is not JSON" }),
+      () =>
+        new CodexTokenFailed({
+          failure: RUNNER_FAILURE.CRASHED,
+          transient: false,
+          detail: "The service's answer is not JSON",
+        }),
     ),
   );
 
@@ -63,6 +93,7 @@ export const askPlanTokens = Effect.fn("agent-runner/askPlanTokens")(function* (
 
   if (Option.isNone(answer) || answer.value.accessToken === "") {
     return yield* new CodexTokenFailed({
+      failure: RUNNER_FAILURE.CRASHED,
       transient: false,
       detail: "The service's answer holds no token",
     });

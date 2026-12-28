@@ -24,8 +24,10 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
+  type LaunchFailure,
   RUNNER_EVENT,
   RUNNER_EVENTS_MAX_BYTES,
+  RUNNER_FAILURE,
   RUNNER_HEARTBEAT,
   RUNNER_KEPT_PICTURE_KEY,
   type RunnerEvent,
@@ -51,6 +53,13 @@ export class EventsUndelivered extends Data.TaggedError("EventsUndelivered")<{
   readonly protocolRefused?: boolean;
   readonly detail: string;
 }> {}
+
+export function undeliveredFailure({ protocolRefused, detail }: EventsUndelivered): LaunchFailure {
+  return {
+    failure: protocolRefused === true ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+    detail,
+  };
+}
 
 interface SinkOptions {
   readonly url: string;
@@ -403,14 +412,14 @@ const postBatch = Effect.fn("agent-runner/postBatch")(function* (
 
 export const attachRunner = Effect.fn("agent-runner/attachRunner")(function* (
   options: SinkOptions,
-  refused: Deferred.Deferred<string>,
+  refused: Deferred.Deferred<LaunchFailure>,
 ) {
   const client = yield* HttpClient.HttpClient;
 
   yield* postBatch(client, options, bodyOf(options.handshake, [])).pipe(
     Effect.catch((undelivered) =>
       undelivered.protocolRefused === true
-        ? Deferred.succeed(refused, undelivered.detail)
+        ? Deferred.succeed(refused, undeliveredFailure(undelivered))
         : Effect.logWarning(`agent-runner: the handshake was not taken: ${undelivered.detail}`),
     ),
   );

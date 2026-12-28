@@ -16,8 +16,10 @@ import {
   missesHeldReplies,
   rootOfThreadRead,
   THREAD_ASK_SEAT,
+  THREAD_LANDING,
   threadAskSeat,
   threadGapsOf,
+  threadLandingOf,
   threadMessagesOf,
   withHeldReplies,
   withThreadReplies,
@@ -61,7 +63,6 @@ import {
   TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptItem,
-  type TranscriptReveal,
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
@@ -96,6 +97,7 @@ import {
   useSentFiles,
   useShownAgent,
   useThreadGaps,
+  useThreadPaged,
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -125,10 +127,12 @@ import { useInboxThread } from "../inbox/use-inbox.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
+import { clientKeyOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -310,12 +314,14 @@ export function ManagerThread({
   root: named,
   message,
   ask: askNamed,
+  landing: landingNamed,
   subtitled = false,
 }: {
   readonly id: string;
   readonly root: string;
   readonly message?: string | undefined;
   readonly ask?: string | undefined;
+  readonly landing?: string | undefined;
   readonly subtitled?: boolean | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -341,7 +347,6 @@ export function ManagerThread({
 
   const threadUnanswered = useManagerChatThreadUnanswered(id, named);
   const retryThread = useManagerChatThreadRetry(id, named);
-  const threadGaps = useThreadGaps(id, named);
 
   const threads = useManagerThreads(false).page?.threads;
 
@@ -351,7 +356,8 @@ export function ManagerThread({
     [threadLive, threadGone, id, named, kept?.messages, threads],
   );
 
-  const landedRead = heldValue(threadHeld);
+  const { read: landedRead, ask: askOlder } = useThreadPaged(id, named, heldValue(threadHeld));
+  const threadGaps = useThreadGaps(id, askOlder);
 
   const threadRead = useMemo(
     () => (landedRead === undefined ? undefined : withHeldReplies(landedRead, heldThread)),
@@ -631,22 +637,29 @@ export function ManagerThread({
   });
 
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
-  const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
-  useEffect(() => {
-    if (message === undefined || reveal !== undefined || !ready) return;
+  const [reveal, setReveal] = useState<
+    | { readonly messageId: string; readonly landing: string | undefined; readonly serial: number }
+    | undefined
+  >(undefined);
 
-    if (rows.some((item) => item.place.row === message))
-      setReveal({ messageId: message, serial: 1 });
-  }, [message, reveal, ready, rows]);
+  const revealed =
+    reveal !== undefined && reveal.messageId === message && reveal.landing === landingNamed;
 
-  const seekAt =
-    ready &&
-    message !== undefined &&
-    reveal === undefined &&
-    !rows.some((item) => item.place.row === message)
-      ? (threadRead?.gaps?.find((gap) => gap.above !== HELD_GAP)?.above ?? threadRead?.before)
-      : undefined;
+  if (message !== undefined && reveal !== undefined && !revealed && !released) setReleased(true);
+
+  const landing =
+    message === undefined || revealed
+      ? undefined
+      : threadLandingOf(
+          rows.some((item) => item.place.row === message),
+          threadLive ? threadRead : undefined,
+        );
+
+  if (message !== undefined && landing?.kind === THREAD_LANDING.REVEAL)
+    setReveal({ messageId: message, landing: landingNamed, serial: (reveal?.serial ?? 0) + 1 });
+
+  const seekAt = landing?.kind === THREAD_LANDING.SEEK ? landing.before : undefined;
 
   const readGap = gapReads.onRead;
   useEffect(() => {
@@ -739,6 +752,8 @@ export function ManagerThread({
     [sending, refusedAgent, readerId],
   );
 
+  const waiting = useWaitingSend(sending, clientKeyOf);
+
   const { threadMessages, drawnMessages } = useMemo(() => {
     const held = (chatPage?.messages ?? [])
       .filter((each) => each.id === root || each.threadRoot === root)
@@ -775,9 +790,10 @@ export function ManagerThread({
           failed: threadFailed,
           seeking:
             chatFaces === undefined ||
-            (seekAt !== undefined &&
-              message === ask.messageId &&
-              threadGaps.standing(seekAt) !== GAP_STANDING.FAILED),
+            (message === ask.messageId &&
+              (seekAt === undefined
+                ? !threadLive && !threadUnanswered
+                : threadGaps.standing(seekAt) !== GAP_STANDING.FAILED)),
         });
 
   const transcriptAsking =
@@ -886,6 +902,7 @@ export function ManagerThread({
                 onReact={onReact}
                 onOpenEditHistory={editHistory.open}
                 undelivered={undelivered}
+                waiting={waiting}
                 inboxReply={askDrawing.inboxReply}
                 chatAsk={chatAsk}
                 chatAskMedia={askDrawing.chatAskMedia}
@@ -915,12 +932,14 @@ export function ManagerThreadScreen() {
     root = "",
     message,
     ask,
+    [LANDING_PARAM]: landing,
     [OPENED_ITEM.PARAM]: opened,
   } = useLocalSearchParams<{
     id: string;
     root: string;
     message?: string;
     ask?: string;
+    [LANDING_PARAM]?: string;
     [OPENED_ITEM.PARAM]?: string;
   }>();
 
@@ -935,7 +954,14 @@ export function ManagerThreadScreen() {
         }}
       />
       <FocusedPlaceholderScope surfaces={THREAD_SURFACES}>
-        <ManagerThread id={id} root={root} message={message} ask={ask} subtitled />
+        <ManagerThread
+          id={id}
+          root={root}
+          message={message}
+          ask={ask}
+          landing={landing}
+          subtitled
+        />
       </FocusedPlaceholderScope>
       {opened === undefined ? null : <OpenedInboxItem itemId={opened} />}
     </>

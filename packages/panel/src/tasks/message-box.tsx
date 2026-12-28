@@ -21,14 +21,17 @@ import {
   PlusIcon,
   riseAboveEnd,
   useMenu,
+  usePressAway,
 } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useQuery } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type HTMLAttributes,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -67,6 +70,8 @@ import { useWordFiles } from "./file-chips.js";
 import { type HandedDrop, useHandedDrops } from "./handed-drops.js";
 import { copiedFiles, linkedFiles } from "./pasted-files.js";
 import type { DictationControl } from "./use-dictation.js";
+
+const FLOATS_OVER_BOX = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]';
 
 const EDITOR_LOAD_FAILED = "The message box could not be loaded.";
 
@@ -139,6 +144,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
   readonly keystrokeSpan?: KeystrokeSpanName | undefined;
   readonly pooledAs?: string | undefined;
   readonly takesDropsFor?: string | undefined;
+  readonly pill?: boolean | undefined;
 }
 
 interface Drawn<Uploaded extends UploadedAttachment> {
@@ -166,6 +172,8 @@ export interface MessageBoxControl<Uploaded extends UploadedAttachment = never> 
   readonly handBack: (set: (open: boolean) => void) => (open: boolean) => void;
   readonly take: (drop: HandedDrop) => boolean;
   readonly takes: boolean;
+  readonly resting: boolean;
+  readonly open: () => void;
   readonly [DRAWN]: Drawn<Uploaded>;
 }
 
@@ -208,6 +216,12 @@ function useFootFold(card: RefObject<HTMLElement | null>): FoldWidth | undefined
   }, [card]);
 
   return under;
+}
+
+function keepsFieldFocused(event: MouseEvent<HTMLElement>): void {
+  if (event.target instanceof Element && event.target.closest("button") !== null) {
+    event.preventDefault();
+  }
 }
 
 function ownNote(
@@ -579,6 +593,23 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
   });
 
   const fold = useFootFold(frame);
+  const pill = options.pill === true;
+  const [opened, setOpened] = useState(false);
+  const wordless = useWordsOf(words, (text) => text === "");
+
+  usePressAway(frame, () => undefined, {
+    onPressAway:
+      pill && opened
+        ? () => {
+            if (room.current?.contains(document.activeElement) !== true) setOpened(false);
+          }
+        : undefined,
+    holds: (target) => target instanceof Element && target.closest(FLOATS_OVER_BOX) !== null,
+    onRelease: true,
+  });
+
+  const resting =
+    pill && !opened && wordless && files.attachments.length === 0 && !pickers.dictating;
 
   const handBack = (set: (open: boolean) => void) => (open: boolean) => {
     const more = frame.current?.querySelector<HTMLElement>(".message-box-more") ?? null;
@@ -607,6 +638,8 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     handBack,
     take,
     takes,
+    resting,
+    open: useCallback(() => setOpened(true), []),
     [DRAWN]: {
       options,
       words,
@@ -632,6 +665,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   more = NO_OFFERS,
   send,
   stop,
+  idle,
   notes,
   ...frame
 }: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
@@ -646,6 +680,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   more?: readonly OverflowOffer[] | undefined;
   send: ComposerSend;
   stop?: ComposerStop | undefined;
+  idle?: ReactNode;
   notes?: readonly (ComposerNote | undefined)[] | undefined;
 }): React.JSX.Element {
   const { options, words, module, inWords } = box[DRAWN];
@@ -696,6 +731,12 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
       {...frame}
       ref={box.frame}
       className={cn("message-box", className)}
+      pill={options.pill}
+      resting={box.resting}
+      onMouseDown={options.pill === true ? keepsFieldFocused : undefined}
+      onFocus={(event) => {
+        if (room.current?.contains(event.target) === true) box.open();
+      }}
       look={look}
       dropping={files.drop.over}
       onSubmit={options.onSubmit}
@@ -734,13 +775,14 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           <ComposerActions>
             {actions}
             <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
-            <BoxMore card={box.frame} offers={offers} />
+            {options.pill === true ? null : <BoxMore card={box.frame} offers={offers} />}
             {beforeSend}
           </ComposerActions>
         }
         strip={box.dictating ? <DictationStrip dictation={dictation} /> : undefined}
         send={steady.send}
         stop={steady.stop}
+        idle={idle}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
     </PromptInput>

@@ -11,9 +11,7 @@ export const workspaceTokenRepository = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     repository: text("repository").notNull(),
-    addedByUserId: text("added_by_user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    addedByUserId: text("added_by_user_id").references(() => user.id, { onDelete: "set null" }),
     addedAt: timestamptz("added_at").notNull(),
   },
   (table) => [

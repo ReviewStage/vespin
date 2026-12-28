@@ -429,9 +429,12 @@ export {
 } from "./fixture-pull-requests.js";
 
 export {
+  fixtureCapSet,
   fixtureConnectionsCopied,
   fixtureProviderAccounts,
   fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
 } from "./fixture-usage-limit-agent.js";
 
 export { renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
@@ -7273,7 +7276,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

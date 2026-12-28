@@ -59,7 +59,7 @@ export interface AdminPlaceFrame {
   readonly title: string;
   readonly sections: React.ReactNode;
   readonly acts: React.ReactNode;
-  readonly phone: boolean;
+  readonly phoneBack: React.JSX.Element | null;
   readonly back: (view: AdminView) => void;
 }
 
@@ -91,13 +91,13 @@ function AdminToolbar({
       </Text>
     );
 
-  if (frame?.phone === true) {
+  if (frame !== undefined && frame.phoneBack !== null) {
     return (
       <PhoneHead
         place="admin"
         start={
           back === undefined || section === undefined ? (
-            frame.acts
+            frame.phoneBack
           ) : (
             <BackButton
               label={section.label}
@@ -110,7 +110,12 @@ function AdminToolbar({
         title={placed?.title ?? title}
         titleReplayMasked={titleReplayMasked}
         tag={tag}
-        end={controls ?? null}
+        end={
+          <>
+            {placed?.acts}
+            {controls}
+          </>
+        }
       />
     );
   }

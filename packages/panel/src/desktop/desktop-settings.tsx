@@ -70,6 +70,7 @@ import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
 import { useNarrowFocus } from "./narrow-focus.js";
 import { OfflineMark, OfflineStrip } from "./offline-mark.js";
+import { PhoneAccountRows } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
 import { PLACE_LIST, PLACE_LIST_TITLE, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
@@ -391,23 +392,28 @@ export function DesktopSettings({
                     onOpen={choose}
                   />
                 ) : (
-                  shownSettingsPageGroups(settings.capabilities, billing).map(
-                    ({ group, pages }) => (
-                      <PageGroup key={group} group={group} listed={listed}>
-                        <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
-                          {pages.map((view) => (
-                            <SettingsPageRow
-                              key={view}
-                              view={view}
-                              current={view === settings.view}
-                              onOpen={() => open(view)}
-                              onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
-                            />
-                          ))}
-                        </Stack>
-                      </PageGroup>
-                    ),
-                  )
+                  <>
+                    {shownSettingsPageGroups(settings.capabilities, billing).map(
+                      ({ group, pages }) => (
+                        <PageGroup key={group} group={group} listed={listed}>
+                          <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
+                            {pages.map((view) => (
+                              <SettingsPageRow
+                                key={view}
+                                view={view}
+                                current={view === settings.view}
+                                onOpen={() => open(view)}
+                                onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
+                              />
+                            ))}
+                          </Stack>
+                        </PageGroup>
+                      ),
+                    )}
+                    {room === SHELL_ROOM.NARROW ? (
+                      <PhoneAccountRows account={settings.account} />
+                    ) : null}
+                  </>
                 )}
               </div>
             </ScrollArea>

@@ -422,13 +422,14 @@ const deviceRunTaken = (
       writer,
       agent.conversationId,
       now,
+      TURN_FAILURE.MACHINE_AWAY,
       runsOnHostVm(agent) ? HOST_VM_AWAY_DETAIL : hostAwayDetail(lapse.deviceName),
       new Set(turnIds),
     );
 
     yield* reportedLostTurns(
       agent,
-      failed.map((id) => ({ id, failure: TURN_FAILURE.MODEL })),
+      failed.map((id) => ({ id, failure: TURN_FAILURE.MACHINE_AWAY })),
       "device",
     );
 

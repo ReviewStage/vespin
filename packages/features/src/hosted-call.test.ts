@@ -10,7 +10,7 @@ import { HOSTS_READ } from "./host-live.js";
 import { admittedCall, askLiveRead, hostedCall } from "./hosted-call.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { INBOX_ITEMS_READ } from "./inbox-live.js";
-import { LIVE_POLL, LIVE_SIGNED_OUT, LIVE_USER_QUERY } from "./live-wire.js";
+import { LIVE_POLL, LIVE_USER_QUERY } from "./live-wire.js";
 import { REPOSITORY_UNREACHED } from "./repository-reach-wire.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -110,11 +110,18 @@ it.effect.each<Row>([
     expected: { failure: "unanswered", cause: { _tag: FAILURE_FACT.INPUT_REFUSED } },
   },
   {
-    behavior: "a live read's refused bearer is signed out",
+    behavior: "a refused bearer is no answer, for only the account knows whether it is signed out",
     status: HTTP_STATUS.UNAUTHORIZED,
     body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-    call: (hosted) => hostedCall(hosted.mcpClients.list, undefined, { live: true }),
-    expected: LIVE_SIGNED_OUT,
+    call: (hosted) => hostedCall(hosted.mcpClients.list, undefined),
+    expected: {
+      failure: "unanswered",
+      cause: {
+        _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+        status: HTTP_STATUS.UNAUTHORIZED,
+        code: HOSTED_API_ERROR.INVALID_TOKEN,
+      },
+    },
   },
   {
     behavior: "a renamed refusal is the spelling that shipped",

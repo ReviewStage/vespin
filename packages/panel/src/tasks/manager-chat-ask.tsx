@@ -56,6 +56,7 @@ import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import type { AgentUsageRead } from "./agent-context.js";
+import { useCatchUpPicks } from "./catch-up-picks.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { useDeckSent } from "./deck-sent.js";
 import { HeldReplies } from "./held-reply.js";
@@ -381,7 +382,7 @@ function ReaderChatAsk({
 }
 
 export function ItemReplyBox({
-  inbox,
+  inbox: held,
   agents,
   readerId,
   item,
@@ -405,6 +406,7 @@ export function ItemReplyBox({
   takesFocus?: boolean | undefined;
   read?: AgentUsageRead | undefined;
 }): React.JSX.Element {
+  const inbox = useCatchUpPicks(held, item, ask);
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);

@@ -18,8 +18,6 @@ export * from "./components/app-window-stack/app-window-stack.js";
 
 export * from "./components/ask-deadline/ask-deadline.js";
 
-export * from "./components/attachment-chip/attachment-chip.js";
-
 export * from "./components/attachment-ref/attachment-ref.js";
 
 export * from "./components/attention-mark/attention-mark.js";
@@ -86,11 +84,11 @@ export * from "./components/choice-bar/choice-bar.js";
 
 export * from "./components/choice-list/choice-list.js";
 
-export * from "./components/code-card/code-card.js";
+export * from "./components/code-block/code-block.js";
 
-export * from "./components/code-card/code-editor.js";
+export * from "./components/code-block/code-editor.js";
 
-export * from "./components/code-card/code-preview.js";
+export * from "./components/code-block/code-preview.js";
 
 export * from "./components/collection-page/collection-page.js";
 
@@ -128,6 +126,8 @@ export * from "./components/copy-field/copy-field.js";
 
 export * from "./components/corner-count/corner-count.js";
 
+export { PictureCommentMark } from "./components/corner-count/picture-comment-mark.js";
+
 export * from "./components/count-figure/count-figure.js";
 
 export * from "./components/count-tiles/count-tiles.js";
@@ -144,6 +144,8 @@ export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
 
+export * from "./components/disclosure/disclosure-state.js";
+
 export * from "./components/disclosure/ground-press.js";
 
 export * from "./components/docked-tray/docked-tray.js";
@@ -151,10 +153,6 @@ export * from "./components/docked-tray/docked-tray.js";
 export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
-
-export * from "./components/drawer-swipe/drawer-scrim.js";
-
-export * from "./components/drawer-swipe/use-drawer-swipe.js";
 
 export * from "./components/drop-line/drop-line.js";
 
@@ -183,6 +181,8 @@ export * from "./components/error-state/error-state.js";
 export * from "./components/event-notes/event-notes.js";
 
 export * from "./components/facts/facts.js";
+
+export { useFailureDetails } from "./components/failure-copy/failure-copy.js";
 
 export * from "./components/file-picker/file-picker.js";
 
@@ -506,6 +506,8 @@ export * from "./components/tooltip/hint.js";
 
 export * from "./components/tooltip/tooltip.js";
 
+export * from "./components/trace/trace.js";
+
 export * from "./components/transcript-rail/transcript-rail.js";
 
 export * from "./components/tray-card/tray-card.js";
@@ -565,6 +567,8 @@ export * from "./near-view.js";
 export * from "./picture-expand.js";
 
 export * from "./scroll-kept.js";
+
+export * from "./shadcn/attachment.js";
 
 export * from "./shortcut-keys.js";
 

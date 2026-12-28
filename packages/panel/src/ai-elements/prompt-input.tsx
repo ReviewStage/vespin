@@ -3,6 +3,10 @@ import type { FormEventHandler, HTMLAttributes, ReactNode, Ref } from "react";
 
 const PROMPT_INPUT_CLASS = "prompt-input flex w-full flex-col";
 
+function pillMarks(pill: boolean, resting: boolean) {
+  return { "data-pill": pill ? "" : undefined, "data-resting": resting ? "" : undefined };
+}
+
 export type PromptInputProps = Omit<
   HTMLAttributes<HTMLFormElement>,
   "onSubmit" | "className" | "children"
@@ -12,6 +16,8 @@ export type PromptInputProps = Omit<
   ref?: Ref<HTMLElement> | undefined;
   look?: ComposerLook | undefined;
   dropping?: boolean | undefined;
+  pill?: boolean | undefined;
+  resting?: boolean | undefined;
   children: ReactNode;
 };
 
@@ -20,6 +26,8 @@ export function PromptInput({
   onSubmit,
   look,
   dropping = false,
+  pill = false,
+  resting = false,
   children,
   ...props
 }: PromptInputProps): ReactNode {
@@ -35,6 +43,7 @@ export function PromptInput({
       look={look}
       dropping={dropping}
       onSubmit={handleSubmit}
+      {...pillMarks(pill, resting)}
       {...props}
     >
       {children}
@@ -42,8 +51,18 @@ export function PromptInput({
   );
 }
 
-export function PromptInputCard({ children }: { children: ReactNode }): ReactNode {
-  return <ComposerFrame className={PROMPT_INPUT_CLASS}>{children}</ComposerFrame>;
+export function PromptInputCard({
+  pill = false,
+  children,
+}: {
+  pill?: boolean | undefined;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <ComposerFrame className={PROMPT_INPUT_CLASS} {...pillMarks(pill, pill)}>
+      {children}
+    </ComposerFrame>
+  );
 }
 
 export function submitPromptInput(field: Element): void {

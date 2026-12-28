@@ -1,13 +1,11 @@
 import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { contextFullLine, contextTotalLine, USAGE_WORDS } from "@repo/features/agent-usage-model";
-import { percentWords, planUsageMeters } from "@repo/features/plan-usage-model";
-import { untilText } from "@repo/features/time-format";
+import { planUsageMeters } from "@repo/features/plan-usage-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   GLYPH,
   ListSection,
   LoadingRow,
-  MeterRow,
   NO_GROUND,
   NoteRow,
   ReadFailedSection,
@@ -20,6 +18,7 @@ import { useHandedAgent } from "../agents/handed-agent.js";
 import { useAgentTranscript, useShownAgent, useTranscriptRetry } from "../agents/use-agent.js";
 import { useAgentUsage } from "../agents/use-agent-usage.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 
@@ -49,20 +48,7 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
                 symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
                 words={payer.whose}
               />
-              {meters?.rows.map((row) => (
-                <MeterRow
-                  key={row.label}
-                  label={row.label}
-                  value={percentWords(row.usedPercent)}
-                  share={row.usedPercent / 100}
-                  full={row.full === true}
-                  line={
-                    row.resetsAt === undefined
-                      ? undefined
-                      : `Resets ${untilText(row.resetsAt, now)}`
-                  }
-                />
-              ))}
+              {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
             </ListSection>
           )}
           {!unread ? null : read?.failed === true ? (

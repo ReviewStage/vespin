@@ -1,5 +1,6 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { and, countDistinct, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -55,7 +56,7 @@ const findTokenTotals = SqlSchema.findAll({
       const shares = db
         .select({
           turnId: sql<string>`${turns.id}`.as("turn_id"),
-          userId: sql<string>`${agentTable.userId}`.as("user_id"),
+          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`.as("user_id"),
           agentId: sql<string>`${agentTable.id}`.as("agent_id"),
           source: TOKEN_SOURCE_SQL.as("source"),
           title: sql<

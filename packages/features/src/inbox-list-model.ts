@@ -893,28 +893,16 @@ function inboxListed<Holder extends InboxAnyHolder>(
 export interface InboxListView<Holder extends InboxAnyHolder = InboxHolder> {
   readonly readerId: string | undefined;
   readonly items: readonly InboxListed<Holder>[];
-  readonly runs?: InboxRunsView | undefined;
 }
 
-export const INBOX_RUN = {
+const INBOX_RUN = {
   PINNED: "pinned",
   REST: "rest",
 } as const;
 
-export type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
+type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
 
 export const INBOX_RUNS: readonly InboxRun[] = [INBOX_RUN.PINNED, INBOX_RUN.REST];
-
-export const INBOX_RUN_LABEL = {
-  [INBOX_RUN.PINNED]: "Pinned",
-  [INBOX_RUN.REST]: "Everything else",
-} as const satisfies Record<InboxRun, string>;
-
-interface InboxRunsView {
-  readonly folded: ReadonlySet<InboxRun>;
-}
-
-const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
 export function readersItem(item: InboxFields, readerId: string | undefined): boolean {
   const waitsOn = inboxWaitsOn(item)?.userId;
@@ -1183,7 +1171,6 @@ export function inboxList<Holder extends InboxAnyHolder>(
     readonly search?: InboxSearch | undefined;
     readonly places?: ReadonlyMap<string, InboxPlace> | undefined;
     readonly pinnedFirst?: boolean | undefined;
-    readonly folded?: ReadonlySet<InboxRun> | undefined;
   },
 ): InboxListView<Holder> {
   const { readerId, whose = EVERYONES, search, places = NO_PLACES } = view;
@@ -1205,34 +1192,11 @@ export function inboxList<Holder extends InboxAnyHolder>(
     )
     .toSorted((a, b) => rank(b) - rank(a) || at(b.item) - at(a.item));
 
-  if (!pinnedFirst || !items.some(({ holder }) => isPinned(holder))) return { items, readerId };
-
-  const folded = (search?.tokens.length ?? 0) > 0 ? NO_FOLDS : (view.folded ?? NO_FOLDS);
-
-  return {
-    items,
-    readerId,
-    runs: { folded },
-  };
+  return { items, readerId };
 }
 
 function isPinned(holder: InboxAnyHolder): boolean {
   return holderTask(holder)?.pinnedAt !== undefined;
-}
-
-function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
-  return isPinned(holder) ? INBOX_RUN.PINNED : INBOX_RUN.REST;
-}
-
-export function inboxShownItems<Holder extends InboxAnyHolder>(
-  view: InboxListView<Holder>,
-  kept?: string,
-): readonly InboxListed<Holder>[] {
-  const folded = view.runs?.folded;
-
-  if (folded === undefined || folded.size === 0) return view.items;
-
-  return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
 function inboxItemQuietlySettled(item: InboxFields): boolean {

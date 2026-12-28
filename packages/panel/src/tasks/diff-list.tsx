@@ -19,12 +19,10 @@ import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquarePlusIcon } from "lucide-react";
 import {
-  createContext,
   Fragment,
   type ReactNode,
   type RefObject,
   useCallback,
-  useContext,
   useEffect,
   useId,
   useRef,
@@ -86,8 +84,6 @@ interface GapHint {
   readonly anchor: HTMLElement;
   readonly label: string;
 }
-
-export const DiffListTopRoomContext = createContext(0);
 
 function gapHintOf(path: readonly EventTarget[]): GapHint | undefined {
   const anchor = path.find(
@@ -315,7 +311,6 @@ export function PierreDiffList({
   );
 
   const files = entries.map(listFileOf);
-  const topRoom = useContext(DiffListTopRoomContext);
 
   const props: DiffListProps = {
     files,
@@ -328,7 +323,6 @@ export function PierreDiffList({
     selected,
     readTexts: readTexts === undefined ? undefined : askTexts,
     onDrawn,
-    topRoom,
   };
 
   const drawn = useRef(props);
@@ -378,8 +372,7 @@ export function PierreDiffList({
       sameLook(was.look, look) &&
       sameListSelection(was.selected, selected) &&
       (was.onComment === undefined) === (onComment === undefined) &&
-      (was.readTexts === undefined) === (readTexts === undefined) &&
-      was.topRoom === topRoom
+      (was.readTexts === undefined) === (readTexts === undefined)
     )
       return;
     drawn.current = latest.current;

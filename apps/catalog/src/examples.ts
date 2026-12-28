@@ -5,7 +5,7 @@ import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
 import { ASK_DEADLINE_EXAMPLE } from "./examples/ask-deadline";
-import { ATTACHMENT_CHIPS_EXAMPLE } from "./examples/attachment-chips";
+import { ATTACHMENTS_EXAMPLE } from "./examples/attachments";
 import { AUDIO_PLAYER_EXAMPLE } from "./examples/audio-player";
 import { AUTH_PAGE_EXAMPLE } from "./examples/auth-page";
 import { AVATARS_EXAMPLE } from "./examples/avatars";
@@ -29,7 +29,7 @@ import { CHIP_POPOVERS_EXAMPLE } from "./examples/chip-popovers";
 import { CHIPS_EXAMPLE } from "./examples/chips";
 import { CHOICE_BAR_EXAMPLE } from "./examples/choice-bar";
 import { CHOICE_LIST_EXAMPLE } from "./examples/choice-list";
-import { CODE_CARDS_EXAMPLE } from "./examples/code-cards";
+import { CODE_BLOCKS_EXAMPLE } from "./examples/code-blocks";
 import { COLLECTION_PAGE_EXAMPLE } from "./examples/collection-page";
 import { COMBOBOX_EXAMPLE } from "./examples/combobox";
 import { COMMAND_DIALOG_EXAMPLE } from "./examples/command-dialog";
@@ -54,7 +54,6 @@ import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
 import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
-import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
 import { DROP_OVERLAYS_EXAMPLE } from "./examples/drop-overlays";
 import { DROP_SLOTS_EXAMPLE } from "./examples/drop-slots";
 import { EDGE_CLIPS_EXAMPLE } from "./examples/edge-clips";
@@ -187,7 +186,7 @@ export const EXAMPLES: readonly Example[] = [
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,
   WRITING_GLYPHS_EXAMPLE,
-  ATTACHMENT_CHIPS_EXAMPLE,
+  ATTACHMENTS_EXAMPLE,
   UPLOAD_COVERS_EXAMPLE,
   AVATARS_EXAMPLE,
   REPOSITORIES_EXAMPLE,
@@ -224,7 +223,7 @@ export const EXAMPLES: readonly Example[] = [
   CONFIRM_DIALOGS_EXAMPLE,
   CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
-  CODE_CARDS_EXAMPLE,
+  CODE_BLOCKS_EXAMPLE,
   ASK_DEADLINE_EXAMPLE,
   MAC_APPS_EXAMPLE,
   COMMAND_DIALOG_EXAMPLE,
@@ -238,7 +237,6 @@ export const EXAMPLES: readonly Example[] = [
   DISCLOSURES_EXAMPLE,
   DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
-  DRAWER_SWIPES_EXAMPLE,
   DROP_OVERLAYS_EXAMPLE,
   DROP_SLOTS_EXAMPLE,
   EDGE_CLIPS_EXAMPLE,

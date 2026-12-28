@@ -1,5 +1,5 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import type { ProviderKeysCopyParams } from "@repo/features/agent-view";
+import type { ProviderKeysCopyParams, SubscriptionStopAtParams } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -17,7 +17,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitNotice } from "@repo/wire/ui-messages";
-import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import type { AppManagerChat, AppProviderKeyList, AppTranscript } from "./app-state.js";
 import { ran, said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
@@ -120,6 +120,12 @@ export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
         id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03",
         hint: "…7f2c",
         forAgents: true,
+        stopAtPercent: 80,
+        usageWindows: [
+          { usedPercent: 38, windowMins: 5 * 60, resetsAt: now + 2 * HOUR + 14 * MINUTE },
+          { usedPercent: 61, windowMins: 7 * 24 * 60, resetsAt: now + 3 * DAY + 5 * HOUR },
+        ],
+        usageHeardAt: now - 4 * MINUTE,
       },
       {
         ...kept,
@@ -132,7 +138,25 @@ export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
         hint: "…3b9e",
         forAgents: true,
       },
-      fixtureResetPlan(now),
+      {
+        ...fixtureResetPlan(now),
+        usageWindows: [
+          { usedPercent: 100, windowMins: 5 * 60, resetsAt: now + HOUR + 20 * MINUTE },
+          { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: now + 4 * DAY + 2 * HOUR },
+        ],
+        usageHeardAt: now - 2 * HOUR,
+      },
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+        kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f05",
+        email: "dean@example.com",
+        hint: "…5e8b",
+        forAgents: true,
+        usageWindows: [{ usedPercent: 12, windowMins: 24 * 60, resetsAt: now + 9 * HOUR }],
+        usageHeardAt: now - 4 * MINUTE,
+      },
     ],
   };
 }
@@ -166,6 +190,48 @@ export function fixtureConnectionsCopied(
     availableConnections: available.filter((each) => each !== copied),
     connectedFromSource: [copied.provider],
   };
+}
+
+function planChanged(
+  rows: AppProviderKeyList,
+  id: string,
+  change: (plan: SubscriptionKeySummary) => SubscriptionKeySummary,
+): AppProviderKeyList {
+  return {
+    ...rows,
+    subscriptions: (rows.subscriptions ?? []).map((plan) => (plan.id === id ? change(plan) : plan)),
+  };
+}
+
+export function fixtureCapSet(
+  rows: AppProviderKeyList,
+  { subscriptionId, stopAtPercent }: SubscriptionStopAtParams,
+): AppProviderKeyList {
+  return planChanged(rows, subscriptionId, ({ stopAtPercent: _was, ...plan }) =>
+    stopAtPercent === null ? plan : { ...plan, stopAtPercent },
+  );
+}
+
+export function fixtureUsageHeard(
+  rows: AppProviderKeyList,
+  subscriptionId: string,
+  now: number,
+): AppProviderKeyList {
+  return planChanged(rows, subscriptionId, (plan) => ({ ...plan, usageHeardAt: now }));
+}
+
+export function fixtureResetSpent(
+  rows: AppProviderKeyList,
+  subscriptionId: string,
+  now: number,
+): AppProviderKeyList {
+  return planChanged(rows, subscriptionId, (plan) => ({
+    ...plan,
+    resetCredits: Math.max(0, (plan.resetCredits ?? 0) - 1),
+    resetCreditExpiries: (plan.resetCreditExpiries ?? []).slice(1),
+    usageWindows: (plan.usageWindows ?? []).map((window) => ({ ...window, usedPercent: 0 })),
+    usageHeardAt: now,
+  }));
 }
 
 function limit(notice: Omit<UsageLimitNotice, "agent">): WireRecord {

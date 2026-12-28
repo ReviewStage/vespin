@@ -2,12 +2,18 @@ import {
   type AgentPullRequest,
   type AgentPullRequestAnswer,
   CHECK_SUMMARY,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { type NumberedAddress, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import {
+  CHIP_LOOK,
+  Chip,
+  ChipName,
+  CountParts,
+  checksCount,
   LIST_VARIANT,
   List,
   ListRow,
@@ -19,13 +25,19 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
+import { appPlatform } from "../app-platform.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useGitHubLinkCopy } from "../copy-feedback.js";
 import { type MenuAction, rowMenu } from "../desktop/action-menu.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
-import { checkoutCommand, type DockedPullRequest, pullRequestStateWord } from "./agent-model.js";
+import {
+  checkoutCommand,
+  type DockedPullRequest,
+  pullRequestNumberLabel,
+  pullRequestStateWord,
+} from "./agent-model.js";
 import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
@@ -85,7 +97,7 @@ type PullRequestPlacesResult = {
 function pullRequestPlaces(
   url: string,
   onGitHub: boolean,
-  doors: PublishedDoors,
+  doors: Pick<PublishedDoors, "openGitHub" | "openPullRequest">,
 ): PullRequestPlacesResult {
   const openGitHub = () => doors.openGitHub(url);
   const { openPullRequest } = doors;
@@ -113,6 +125,15 @@ function pullRequestPlaces(
           shortcutSubject(SHORTCUT_SUBJECT.GITHUB_PAGE, url),
         ),
       };
+}
+
+export function usePullRequestPress(
+  openPullRequest: PublishedDoors["openPullRequest"],
+): (url: string) => void {
+  const onGitHub = usePullRequestsOnGitHub();
+  const openGitHub = (url: string) => appPlatform().openGitHub(url);
+
+  return (url) => pullRequestPlaces(url, onGitHub, { openGitHub, openPullRequest }).press();
 }
 
 function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">): ReactNode {
@@ -221,6 +242,35 @@ function PublishedSegment({
         more={false}
       />
     </RowHintOptions>
+  );
+}
+
+export function PublishedChip({
+  pullRequest,
+  doors,
+}: {
+  pullRequest: DockedPullRequest["pullRequest"];
+  doors: PublishedDoors;
+}): ReactNode {
+  const places = pullRequestPlaces(pullRequest.url, usePullRequestsOnGitHub(), doors);
+  usePullRequestTabAsked(places.inApp);
+  const state = pullRequestStateWord(pullRequest);
+  const number = pullRequestNumberLabel(pullRequest);
+
+  const settled =
+    pullRequest.state === PULL_REQUEST_STATE.MERGED ||
+    pullRequest.state === PULL_REQUEST_STATE.CLOSED;
+
+  const checks = settled
+    ? undefined
+    : checksCount(pullRequest.checks ?? CHECK_SUMMARY.NONE, undefined);
+
+  return (
+    <Chip look={CHIP_LOOK.PILL} onClick={places.press}>
+      <PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />
+      <ChipName>{state === undefined ? number : `${number} · ${state}`}</ChipName>
+      {checks === undefined ? null : <CountParts parts={checks} />}
+    </Chip>
   );
 }
 

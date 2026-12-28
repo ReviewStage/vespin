@@ -199,6 +199,8 @@ const CLAUDE_CODE_DENIED_TOOL = {
   REMOTE_TRIGGER: "RemoteTrigger",
   PUSH_NOTIFICATION: "PushNotification",
   ASK_USER_QUESTION: "AskUserQuestion",
+  REPORT_FINDINGS: "ReportFindings",
+  WORKFLOW: "Workflow",
 } as const;
 
 export const CLAUDE_CODE_TOOLS = {
@@ -218,8 +220,22 @@ export const CLAUDE_CODE_TOOLS = {
     CLAUDE_CODE_DENIED_TOOL.REMOTE_TRIGGER,
     CLAUDE_CODE_DENIED_TOOL.PUSH_NOTIFICATION,
     CLAUDE_CODE_DENIED_TOOL.ASK_USER_QUESTION,
+    CLAUDE_CODE_DENIED_TOOL.REPORT_FINDINGS,
     CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
+  MANAGER_DENIED: [CLAUDE_CODE_DENIED_TOOL.WORKFLOW],
+} as const;
+
+export const CLAUDE_CODE_SKILL_OVERRIDES = {
+  ALL: {
+    loop: "off",
+    schedule: "off",
+    "update-config": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+  },
+  MANAGER: { "workflow-authoring": "off" },
 } as const;
 
 export const PERMISSION_MODE = {
@@ -770,6 +786,18 @@ export const RUNNER_END = {
 
 export type RunnerEnd = (typeof RUNNER_END)[keyof typeof RUNNER_END];
 
+export const RUNNER_FAILURE = {
+  REFUSED: "refused",
+  CRASHED: "crashed",
+} as const;
+
+export type RunnerFailure = (typeof RUNNER_FAILURE)[keyof typeof RUNNER_FAILURE];
+
+export interface LaunchFailure {
+  readonly failure: RunnerFailure;
+  readonly detail: string;
+}
+
 export const RUNNER_EXIT = {
   ENDED: 0,
   FAILED: 1,
@@ -873,6 +901,14 @@ const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
 
 const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
 
+export const CURSOR_PLAN_REQUIRED = "plan_required";
+
+const CURSOR_REFUSED_ERRORS: ReadonlySet<string> = new Set([
+  "ConfigurationError",
+  "IntegrationNotConnectedError",
+  "FeatureUnavailableError",
+]);
+
 function cursorKeyRefused(cause: unknown): boolean {
   if (!Predicate.isObject(cause)) return false;
 
@@ -886,7 +922,24 @@ function cursorKeyRefused(cause: unknown): boolean {
   );
 }
 
-export function cursorFailureDetail(cause: unknown): string {
+function cursorPlanRequired(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "code") &&
+    cause.code === CURSOR_PLAN_REQUIRED
+  );
+}
+
+function cursorLaunchRefused(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "name") &&
+    Predicate.isString(cause.name) &&
+    CURSOR_REFUSED_ERRORS.has(cause.name)
+  );
+}
+
+export function cursorFailureOf(cause: unknown): LaunchFailure {
   const said =
     Predicate.isObject(cause) &&
     Predicate.hasProperty(cause, "message") &&
@@ -894,7 +947,23 @@ export function cursorFailureDetail(cause: unknown): string {
       ? cause.message
       : String(cause);
 
-  return cursorKeyRefused(cause) ? `${CURSOR_KEY_REFUSED} ${said}` : said;
+  if (cursorKeyRefused(cause)) {
+    return { failure: RUNNER_FAILURE.REFUSED, detail: `${CURSOR_KEY_REFUSED} ${said}` };
+  }
+
+  if (cursorPlanRequired(cause)) {
+    const lead = `[${CURSOR_PLAN_REQUIRED}] `;
+
+    return {
+      failure: RUNNER_FAILURE.REFUSED,
+      detail: said.startsWith(lead) ? said : `${lead}${said}`,
+    };
+  }
+
+  return {
+    failure: cursorLaunchRefused(cause) ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+    detail: said,
+  };
 }
 
 export function connectionLostFailure(
@@ -931,6 +1000,7 @@ export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's sessi
 export interface RunnerEndEvent {
   readonly type: typeof RUNNER_EVENT.END;
   readonly reason: RunnerEnd;
+  readonly failure?: RunnerFailure;
   readonly detail?: string;
   readonly files?: TurnFilesSummary | undefined;
 }

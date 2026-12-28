@@ -5,7 +5,6 @@ import { ADMIN_PLACES } from "../admin/chrome/places.js";
 import { type AdminTab, type AdminView, adminSectionOf } from "../admin/routing.js";
 import { appPlatform } from "../app-platform.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
-import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 
 export const ADMIN_TITLE = "Admin";
 
@@ -34,7 +33,7 @@ function OpenInBrowser(): React.JSX.Element {
 }
 
 export function adminFrame(
-  room: ShellRoom,
+  phoneBack: React.JSX.Element | null,
   view: AdminView,
   onOpen: (view: AdminView) => void,
   onBack: (view: AdminView) => void,
@@ -51,7 +50,7 @@ export function adminFrame(
       />
     ),
     acts: <OpenInBrowser />,
-    phone: room === SHELL_ROOM.NARROW,
+    phoneBack,
     back: onBack,
   };
 }

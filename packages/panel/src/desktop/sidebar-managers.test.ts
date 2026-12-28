@@ -486,7 +486,19 @@ test("an empty section draws only its header at rest, and its drop hint while an
   expect(sections.textContent).not.toContain(DROP_HINT);
 });
 
-test("a phone opens on Home, which lists the Chief of Staff, and its Tasks tab opens the task list", async () => {
+const PHONE_BACK = /^(?:Home|Back)$/u;
+
+function phoneBack(): HTMLElement {
+  const back = [...document.querySelectorAll<HTMLElement>("main:not([inert]) header button")].find(
+    (each) => PHONE_BACK.test(each.getAttribute("aria-label") ?? each.textContent.trim()),
+  );
+
+  if (back === undefined) throw new Error("No Back is drawn.");
+
+  return back;
+}
+
+test("a phone opens on Home with no tab bar, its Tasks tile opens the task list, and Back returns to Home", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 390, 844),
   );
@@ -497,27 +509,41 @@ test("a phone opens on Home, which lists the Chief of Staff, and its Tasks tab o
     "Chief of Staff",
   );
 
-  const tab = (label: string) => {
-    const found = [
-      ...document.querySelectorAll<HTMLElement>('nav[aria-label="Places"] button'),
-    ].find((each) => each.textContent?.trim() === label);
+  const tile = document.querySelector<HTMLElement>(
+    'ul[aria-label="Home"] button[aria-label^="Tasks"]',
+  );
 
-    if (found === undefined) throw new Error(`No ${label} tab.`);
-
-    return found;
-  };
-
-  expect(appWindowAt()).toBe(`/${ACME.slug}`);
-  expect(tab("Home").getAttribute("aria-current")).toBe("page");
+  if (tile === null) throw new Error("No Tasks tile.");
   expect(chiefs.closest("[inert]")).toBeNull();
+  expect(document.querySelector('nav[aria-label="Places"]')).toBeNull();
 
-  await click(tab("Tasks"));
+  await click(tile);
 
   await vi.waitFor(() =>
     expect(document.querySelector("main:not([inert]) h1")?.textContent).toBe("Tasks"),
   );
   expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(true);
+
+  await click(phoneBack());
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(false);
 });
+
+test.each(["inbox", "drafts", "automations", "tasks", "search", `agent/${RELEASE.id}`])(
+  "a phone that lands on %s goes Back to Home",
+  async (place) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 844),
+    );
+    await drawSidebar(LISTED, `/${ACME.slug}/${place}`);
+    await vi.waitFor(() => phoneBack());
+
+    await click(phoneBack());
+
+    await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  },
+);
 
 test("a phone's Home draws a tile for each place with its count, and a tile opens its place", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
@@ -592,4 +618,214 @@ test("a wide window draws no Home tiles", async () => {
   await drawSidebar();
 
   expect(document.querySelector('ul[aria-label="Home"]')).toBeNull();
+});
+
+test("a phone's Home bar switches workspaces, searches, and opens Settings, which holds the profile, feedback and help", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const bar = chiefs.closest(".desktop-sidebar")?.querySelector("header");
+  const buttons = [...(bar?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const [workspace, , face] = buttons;
+
+  expect(buttons.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Workspace: Acme",
+    "Search",
+    "Settings",
+  ]);
+
+  if (workspace === undefined || face === undefined) throw new Error("No Home bar.");
+  await click(workspace);
+
+  const offered = [...document.querySelectorAll('[role="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["New workspace"]);
+
+  await click(face);
+
+  await vi.waitFor(() => {
+    const rows = [
+      ...document.querySelectorAll('nav[aria-label="Settings pages"]:not([hidden]) button'),
+    ].map((each) => each.textContent?.trim());
+
+    expect(rows.slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]);
+  });
+});
+
+const TASK_PLACE = `/${ACME.slug}/tasks`;
+
+const PLAIN_TASK = {
+  id: "10000000-0000-4000-8000-000000000001",
+  workspaceId: ACME.id,
+  name: "Loose end",
+  repository: null,
+  status: TASK_STATUS.IN_PROGRESS,
+  createdAt: 1,
+  updatedAt: 1,
+  assignee: { userId: READER.id, name: READER.name },
+};
+
+const SECTIONED_TASK = {
+  ...PLAIN_TASK,
+  id: "10000000-0000-4000-8000-000000000002",
+  name: "Try a sketch",
+};
+
+const GROUPED_TASKS: ListedTasksView = {
+  ...LISTED,
+  workspaces: [{ ...ACME, memberCount: 2 }],
+  taskSections: {
+    sections: [IDEAS],
+    entries: [{ taskId: SECTIONED_TASK.id, sectionId: IDEAS.id, addedAt: 1 }],
+    agentEntries: [],
+  },
+  tasks: [
+    PLAIN_TASK,
+    SECTIONED_TASK,
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000003",
+      name: "Fresh reply",
+      markedUnread: true,
+    },
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000004",
+      name: "Kept close",
+      pinnedAt: 1,
+    },
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000005",
+      name: "Raj's fix",
+      assignee: { userId: RAJ.userId, name: RAJ.name },
+      followers: [{ userId: READER.id, assignee: false, machines: false }],
+    },
+  ],
+};
+
+function tasksPage(): HTMLElement {
+  const page = document.querySelector<HTMLElement>("main:not([inert])");
+
+  if (page === null) throw new Error("No Tasks page.");
+
+  return page;
+}
+
+function taskSections(): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    [...tasksPage().querySelectorAll<HTMLElement>("section section[aria-label]")].map((section) => [
+      section.getAttribute("aria-label") ?? "",
+      GROUPED_TASKS.tasks
+        .map(({ name }) => name)
+        .filter((name) => section.textContent?.includes(name)),
+    ]),
+  );
+}
+
+function pageButton(label: string): HTMLElement {
+  const button = tasksPage().querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+
+  if (button === null) throw new Error(`No ${label} button.`);
+
+  return button;
+}
+
+async function drawPhoneTasks(listed: ListedTasksView = GROUPED_TASKS): Promise<void> {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  await drawSidebar(listed, TASK_PLACE);
+  await vi.waitFor(() => pageButton("Search tasks"));
+}
+
+test("a phone's task list stands in Unread, Pinned, Following and My tasks, each task in one of them", async () => {
+  await drawPhoneTasks();
+
+  expect(Object.entries(taskSections())).toEqual([
+    ["Unread", ["Fresh reply"]],
+    ["Pinned", ["Kept close"]],
+    ["Following", ["Raj's fix"]],
+    ["My tasks", ["Loose end", "Try a sketch"]],
+    ["Ideas", ["Try a sketch"]],
+  ]);
+});
+
+test("a phone's task list with no tasks still draws its unread and pinned Managers", async () => {
+  await drawPhoneTasks({
+    ...LISTED,
+    taskAgents: [{ ...RELEASE, markedUnread: true }, SUPPORT],
+    taskAgentPins: [{ agentId: SUPPORT.id, taskId: null, pinnedAt: 1 }],
+  });
+
+  const section = (label: string) =>
+    tasksPage().querySelector(`section[aria-label="${label}"]`)?.textContent;
+
+  expect(section("Unread")).toContain(RELEASE.title);
+  expect(section("Pinned")).toContain(SUPPORT.title);
+});
+
+test("a phone's task list searches every task from its bar, and closing the search brings the sections back", async () => {
+  await drawPhoneTasks();
+  await click(pageButton("Search tasks"));
+
+  const type = async (text: string) => {
+    const field = tasksPage().querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+
+    if (field === null) throw new Error("No search field.");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settleWindow();
+  };
+
+  await type("raj");
+  expect(Object.keys(taskSections())).toEqual([]);
+  expect(tasksPage().textContent).toContain("Raj's fix");
+  expect(tasksPage().textContent).not.toContain("Loose end");
+
+  await type("nowhere");
+  expect(tasksPage().querySelector(".ph-mask .ui-empty-state")?.textContent).toContain(
+    "No results for",
+  );
+
+  await click(pageButton("Close search"));
+  expect(Object.keys(taskSections())).toContain("My tasks");
+});
+
+test("a phone's task list keeps its view, Columns and Filter in the bar's menu, and Columns leaves the sections", async () => {
+  await drawPhoneTasks();
+  await click(pageButton("Task list actions"));
+
+  const offered = [...document.querySelectorAll('[role^="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["Show completed sub-tasks", "Assigned to", "List", "Columns", "Filter"]);
+
+  const columns = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+    (each) => each.textContent?.trim() === "Columns",
+  );
+
+  if (columns === undefined) throw new Error("No Columns.");
+  await click(columns);
+  await vi.waitFor(() => expect(Object.keys(taskSections())).not.toContain("My tasks"));
+});
+
+test("a wide window's task list keeps its own toolbar and groups", async () => {
+  await drawSidebar(GROUPED_TASKS, TASK_PLACE);
+  await vi.waitFor(() => pageButton("View options"));
+
+  expect(tasksPage().querySelector('button[aria-label="Search tasks"]')).toBeNull();
+  expect(Object.keys(taskSections())).not.toContain("My tasks");
 });

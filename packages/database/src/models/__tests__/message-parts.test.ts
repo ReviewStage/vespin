@@ -10,7 +10,6 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { z } from "zod";
 import { Database } from "../../core/query.js";
-import { user } from "../../schemas/auth.js";
 import { messagePart } from "../../schemas/message-part.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
@@ -176,7 +175,9 @@ it.layer(getTestDB())("message part rows", (it) => {
       });
       expect((yield* partRows(mine.turnId))[1]?.part).toMatchObject({ output: "Deleted." });
 
-      yield* Database.use((db) => db.delete(user).where(eq(user.id, owner)));
+      yield* Database.use((db) =>
+        db.delete(conversations).where(eq(conversations.id, mine.target.conversationId)),
+      );
       expect(yield* partRows(mine.turnId)).toEqual([]);
       expect(yield* partRows(theirs.turnId)).toEqual(before);
     }),

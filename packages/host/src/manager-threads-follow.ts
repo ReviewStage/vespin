@@ -42,13 +42,6 @@ export interface ThreadMarkPress {
   readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
 }
 
-export interface ThreadDonePress {
-  readonly agentId: string;
-  readonly thread: string;
-  readonly done: boolean;
-  readonly kept?: number | null | undefined;
-}
-
 export interface ThreadReminderPress {
   readonly agentId: string;
   readonly thread: string;
@@ -333,9 +326,7 @@ function followThreads(
   return pushLive({
     seal: (poll, after) =>
       stands()
-        ? Effect.map(dependencies.seal(userId, poll, after), (sealed) =>
-            sealedOrGone(sealed, stands()),
-          )
+        ? Effect.map(dependencies.seal(userId, poll, after), sealedOrGone)
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     rows: MANAGER_THREADS_READ.rows,
     decode: (rows) => Option.map(decodePage(rows), managerThreadsPageOf),
@@ -404,17 +395,9 @@ function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPr
     : {
         ...held,
         remindAt: until,
-        remindThrough: held.lastActivityAt,
+        remindThrough: null,
         remindMessageId: messageId ?? null,
       };
-}
-
-export function threadDoneChange(press: ThreadDonePress): ThreadsChange {
-  return (page) =>
-    withThread(page, press.agentId, press.thread, (held) => ({
-      ...held,
-      doneThrough: press.kept !== undefined ? press.kept : press.done ? held.lastActivityAt : null,
-    }));
 }
 
 export function heldManagerThreads(

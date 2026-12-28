@@ -1,5 +1,12 @@
 import type { DeckPass } from "@repo/features/inbox-deck-model";
-import { Card, CardStack, type CardStackAct, EmptyState } from "@repo/ui";
+import {
+  CARD_STACK_LOOK,
+  Card,
+  CardStack,
+  type CardStackAct,
+  type CardStackLook,
+  EmptyState,
+} from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 
 const FOCUS_CAUGHT_UP_WORDS = {
@@ -32,21 +39,32 @@ export function FocusCaughtUp({
   onReview,
   onDone,
   holdsKeys,
+  look,
 }: {
   pass: Pick<DeckPass, "done" | "skipped">;
   back: (() => void) | undefined;
   onReview: () => void;
   onDone: () => void;
   holdsKeys: () => boolean;
+  look?: CardStackLook | undefined;
 }): React.JSX.Element {
   const review = pass.skipped > 0 ? focusReviewWords(pass.skipped) : undefined;
   const tally = focusTallyWords(pass);
+  const phone = look === CARD_STACK_LOOK.PHONE;
+
+  const caughtUp = (
+    <EmptyState icon={<GLYPH.DONE />} title={FOCUS_CAUGHT_UP_WORDS.TITLE}>
+      {tally === "" ? undefined : tally}
+    </EmptyState>
+  );
 
   const acts: readonly CardStackAct[] = [
-    ...(review === undefined ? [] : [{ label: review, icon: <GLYPH.GO_BACK />, onAct: onReview }]),
+    ...(review === undefined
+      ? []
+      : [{ label: review, icon: phone ? undefined : <GLYPH.GO_BACK />, onAct: onReview }]),
     {
       label: FOCUS_CAUGHT_UP_WORDS.DONE,
-      icon: <GLYPH.DONE />,
+      icon: phone ? undefined : <GLYPH.DONE />,
       primary: true,
       onAct: onDone,
     },
@@ -61,12 +79,9 @@ export function FocusCaughtUp({
       next={{ label: FOCUS_CAUGHT_UP_WORDS.DONE, onStep: undefined }}
       acts={acts}
       holdsKeys={holdsKeys}
+      look={look}
     >
-      <Card>
-        <EmptyState icon={<GLYPH.DONE />} title={FOCUS_CAUGHT_UP_WORDS.TITLE}>
-          {tally === "" ? undefined : tally}
-        </EmptyState>
-      </Card>
+      {phone ? caughtUp : <Card>{caughtUp}</Card>}
     </CardStack>
   );
 }

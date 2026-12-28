@@ -18,8 +18,6 @@ import {
   type AgentChatSendParams,
   type AgentChooseParams,
   type AgentDeleteAnswerView,
-  type AgentDoneThreadParams,
-  type AgentDoneThreadView,
   type AgentFaceParams,
   type AgentInboxAnsweredView,
   type AgentInboxAnswerParams,
@@ -324,7 +322,6 @@ import {
   heldManagerThreads,
   MANAGER_THREADS_KIND,
   type ThreadsChange,
-  threadDoneChange,
   threadMarkChange,
   threadReminderChange,
 } from "./manager-threads-follow.js";
@@ -439,7 +436,6 @@ export type AgentClient = Pick<
   | "pin"
   | "markRead"
   | "remindThread"
-  | "doneThread"
   | "stop"
   | "rewind"
   | "clear"
@@ -515,6 +511,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn: () => boolean;
+  messagesApplied: () => boolean;
   messagesStood: Effect.Effect<void>;
   inboxAnswered: Pick<InboxAnswers, "told" | "cleared">;
   turns: Pick<TurnsPool, "borrowed" | "forgetAgent" | "kept">;
@@ -1788,7 +1785,6 @@ function composed(
     send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
     took: (answer: Answer) => boolean,
     elsewhere: Answer,
-    takenAs: (input: Input, answer: Answer) => ThreadsChange = change,
   ) =>
     declaredWrite(
       dependencies.pool,
@@ -1809,7 +1805,7 @@ function composed(
                 send(input, key),
                 (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
                   took(answer)
-                    ? Effect.as(managerThreads.taken(askedAs, takenAs(input, answer)), {
+                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
                         answer,
                         txid: undefined,
                         carried: managerThreads.carried,
@@ -1853,15 +1849,6 @@ function composed(
         asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key)),
       (answer) => "thread" in answer,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    ),
-    done: threadWrite<AgentDoneThreadParams, AgentDoneThreadView>(
-      ({ thread }) => thread,
-      ({ agentId, thread, done }) => threadDoneChange({ agentId, thread, done }),
-      ({ agentId, thread, done }, key) => asked(client.doneThread(agentId, thread, done, key)),
-      (answer) => "thread" in answer,
-      { failure: AGENT_CALL_FAILURE.UNANSWERED },
-      (press, answer) =>
-        threadDoneChange("doneThrough" in answer ? { ...press, kept: answer.doneThrough } : press),
     ),
     reacted: threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
       ({ messageId }) => messageId,
@@ -2237,6 +2224,9 @@ function composed(
       null,
   });
 
+  const chatSentUnpooled = managerChats.sending(declaredWrite(dependencies.pool, chatSent));
+  const chatSentUnapplied = managerChats.sending(messageWritten.sent);
+
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
@@ -2317,11 +2307,13 @@ function composed(
         ),
     }),
     AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
-    AGENTS_CHAT_SEND: managerChats.sending((params) =>
-      messageWritten.sends(params)
+    AGENTS_CHAT_SEND: (params) => {
+      if (!messageWritten.sends(params)) return chatSentUnpooled(params);
+
+      return dependencies.messagesApplied()
         ? messageWritten.sent(params)
-        : declaredWrite(dependencies.pool, chatSent)(params),
-    ),
+        : chatSentUnapplied(params);
+    },
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
     AGENTS_INBOX_UNSEND: (params) =>
@@ -2388,7 +2380,6 @@ function composed(
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: threadWritten.reminded,
-    AGENTS_DONE_THREAD: threadWritten.done,
     AGENTS_MANAGER_THREADS_OLDER: ({ before }) => managerThreads.older(before),
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),

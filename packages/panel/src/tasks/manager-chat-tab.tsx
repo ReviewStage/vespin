@@ -126,6 +126,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
   heldCallPart,
+  showWaitingCall,
   useAgentApprovals,
   useApprovingSend,
   useTurnAsks,
@@ -152,6 +153,7 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type DelegationDoors, LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import { useCallableAgents } from "./agent-talk.js";
 import {
   ChannelMessage,
   NewMessagesRule,
@@ -223,6 +225,7 @@ import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./messag
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
+import { PhoneDock } from "./phone-dock.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -1152,8 +1155,6 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
 
-const NOTHING = (): void => {};
-
 const NO_LINES: readonly ManagerChatLine[] = [];
 
 const NO_INBOX_MESSAGES: readonly InboxMessage[] = [];
@@ -1345,6 +1346,7 @@ function useManagerChatBox({
   });
 
   const pictures = useAgentPictureDoor(agent.id);
+  const calls = useCallableAgents(control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -1476,6 +1478,7 @@ function useManagerChatBox({
     readonly takesDrops?: boolean | undefined;
     readonly suggestsIn?: string | undefined;
     readonly modelAsked?: number | undefined;
+    readonly callable?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1500,6 +1503,7 @@ function useManagerChatBox({
         takesDrops={wiring.takesDrops}
         suggestsIn={wiring.suggestsIn}
         modelAsked={wiring.modelAsked}
+        calls={wiring.callable === false ? undefined : calls}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -1773,12 +1777,11 @@ function ManagerChatTabBody({
     [readerThreads, agent.id, sought, soughtRoot],
   );
 
-  const soughtOut = unplaced && soughtRead.standing === HELD_STANDING.NEVER;
-
   const soughtGone = unplaced && heldValue(soughtRead) !== undefined && soughtRoot === undefined;
 
-  const seeksInChat =
-    !unplaced || soughtRoot === sought || soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+  const soughtUnknown = unplaced && soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+
+  const seeksInChat = !unplaced || soughtRoot === sought || soughtUnknown;
 
   const askedLanding =
     asked?.thread === true ? chatMessageLanding(view, asked.messageId, rootOf) : undefined;
@@ -1804,7 +1807,7 @@ function ManagerChatTabBody({
     agentId: agent.id,
     shown,
     caughtUp: chat !== undefined,
-    whole: (before === undefined && !soughtOut) || soughtGone,
+    whole: soughtGone || (before === undefined && (!unplaced || soughtUnknown)),
     olderFailed,
     loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
@@ -2022,7 +2025,22 @@ function ManagerChatTabBody({
           <UndeliveredLines value={marks}>
             {log}
             <AgentTabFoot>
-              <ThreadsDock threads={threads} />
+              {phone ? (
+                <PhoneDock
+                  approvals={{
+                    waiting: approvals.waiting,
+                    onShow: () =>
+                      showWaitingCall({
+                        asks: approvals.asks,
+                        log: list.current,
+                        rows: rowsHandle.current,
+                      }),
+                  }}
+                  threads={threads}
+                />
+              ) : (
+                <ThreadsDock threads={threads} />
+              )}
               <CallPlaceProvider owner={macOwner} route={callRoute}>
                 <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
               </CallPlaceProvider>
@@ -2327,7 +2345,6 @@ function ManagerThreadTabBody({
 
       return key !== undefined && (rowsHandle.current?.bringIn(key, then) ?? false);
     },
-    gone: NOTHING,
   });
 
   const reader = useReaderAuthor(control.me);
@@ -2563,6 +2580,7 @@ export function ManagerThreadBox({
               replyScope,
               takesFocus: false,
               suggestsIn: root,
+              callable: false,
             })}
           />
         </div>

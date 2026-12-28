@@ -1235,6 +1235,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
               task: landing.task,
               workspaceId: landing.workspaceId,
               viewer: undefined,
+              senderWords: "",
             }),
           ),
         );
