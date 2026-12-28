@@ -637,6 +637,8 @@
       "send_slack_message",
       "read_slack",
       "react_slack",
+      "list_discord_channels",
+      "read_discord",
       "draft_mcp_server",
       "schedule_wakeup",
       "chat_send",

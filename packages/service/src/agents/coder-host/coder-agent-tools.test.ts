@@ -154,6 +154,7 @@ import {
   TURN_TRIGGER,
   type WireRecord,
 } from "../../core.js";
+import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import {
   recordingProductAnalytics,
   SERVER_AUTOMATION_CHANGE_ACTION,
@@ -522,6 +523,7 @@ const UNREACHED = Layer.mergeAll(
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
   Layer.succeed(SlackApp, slackAppService(undefined, [])),
+  Layer.succeed(DiscordServer, discordServerOver(undefined)),
   Layer.succeed(LinearApp, linearAppService(undefined, [])),
 );
 

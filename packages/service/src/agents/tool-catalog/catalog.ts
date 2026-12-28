@@ -11,6 +11,13 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@rep
 import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
+import {
+  LIST_DISCORD_CHANNELS_TOOL,
+  READ_DISCORD_TOOL,
+  runListDiscordChannels,
+  runReadDiscord,
+} from "../../discord/discord-agent-tools.js";
+import type { DiscordServer } from "../../discord/discord-server.js";
 import type { HostedEnvironment } from "../../environment.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -222,6 +229,7 @@ export type WorkspaceMcpServices =
   | SentryApp
   | SlackBot
   | SlackApp
+  | DiscordServer
   | PageLinks;
 
 type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox | SandboxDesktop;
@@ -512,6 +520,8 @@ const MANAGER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.MANAGER };
 
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
+const DISCORD_SERVER: Served = { gates: [TOOL_GATE.MANAGER, TOOL_GATE.DISCORD] };
+
 const PUBLIC_ONLY = {
   closedFor: [
     {
@@ -706,6 +716,8 @@ const CATALOG = [
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
+  agentTool(LIST_DISCORD_CHANNELS_TOOL, runListDiscordChannels, DISCORD_SERVER),
+  agentTool(READ_DISCORD_TOOL, runReadDiscord, DISCORD_SERVER),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, {
@@ -844,7 +856,7 @@ export function callTool(
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));
   const input = tool.renamed?.(sent) ?? sent;
 
-  return Effect.flatMap(standingOf(admitted), (standing) => {
+  return Effect.flatMap(standingOf(admitted, tool.gates ?? []), (standing) => {
     const { inputSchema } = tool.variant?.(standing.open) ?? { inputSchema: tool.input };
 
     const refusal =

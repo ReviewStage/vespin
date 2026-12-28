@@ -1662,6 +1662,10 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.SLACK_READ, input, output, undefined),
   [AGENT_TOOL.REACT_SLACK]: ({ input, output }) =>
     reactionCall(CALL_KIND.SLACK_REACT, input, output, "emoji"),
+  [AGENT_TOOL.LIST_DISCORD_CHANNELS]: ({ input, output }) =>
+    namedCall(CALL_KIND.DISCORD_CHANNELS, input, output, undefined),
+  [AGENT_TOOL.READ_DISCORD]: ({ input, output }) =>
+    namedCall(CALL_KIND.DISCORD_READ, input, output, undefined),
   [AGENT_TOOL.DRAFT_MCP_SERVER]: ({ input, output }) =>
     namedCall(CALL_KIND.MCP_SERVER_DRAFT, input, output, "name"),
   [AGENT_TOOL.SEND_FEEDBACK]: ({ input, output }) =>
