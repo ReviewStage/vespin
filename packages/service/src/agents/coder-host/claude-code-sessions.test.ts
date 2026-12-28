@@ -5517,6 +5517,24 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
     );
 
+  const queuedTurnStarted = (agent: Agent) =>
+    Effect.gen(function* () {
+      const attempt = yield* runnerLaunchOf(agent.id);
+      const startedAt = new Date(yield* Clock.currentTimeMillis);
+
+      yield* Database.use((db) =>
+        db
+          .update(turns)
+          .set({ status: TURN_STATUS.RUNNING, attempt, startedAt })
+          .where(
+            and(
+              eq(turns.conversationId, agent.conversationId),
+              eq(turns.status, TURN_STATUS.QUEUED),
+            ),
+          ),
+      );
+    });
+
   const frozenIdle = Effect.gen(function* () {
     const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
 
@@ -5757,21 +5775,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         }));
 
         yield* sessions.send(sessionId, yield* reportLine(agent));
-        const attempt = yield* runnerLaunchOf(agent.id);
-        const startedAt = new Date(yield* Clock.currentTimeMillis);
-
-        yield* Database.use((db) =>
-          db
-            .update(turns)
-            .set({ status: TURN_STATUS.RUNNING, attempt, startedAt })
-            .where(
-              and(
-                eq(turns.conversationId, agent.conversationId),
-                eq(turns.status, TURN_STATUS.QUEUED),
-              ),
-            ),
-        );
-
+        yield* queuedTurnStarted(agent);
         const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
         const read = (yield* texts).join("\n");
 
@@ -5787,7 +5791,33 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a woken runner whose waiting files are not written is ended by the launch that takes its message",
+    "a frozen runner that comes back after a started turn's wake was given up still reads the message",
+    () =>
+      Effect.gen(function* () {
+        const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+
+        const sessions = yield* sessionsOver((api) => ({
+          ...api,
+          resume: () =>
+            Effect.fail(new SandboxUnavailable({ retryable: true, detail: "no answer" })),
+        }));
+
+        yield* sessions.send(sessionId, yield* writtenLine(agent, "Read the checks."));
+        yield* queuedTurnStarted(agent);
+        const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+
+        for (const { name } of placed.sandboxes) yield* placed.memory.service.resume(name);
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        const read = (yield* sandboxLaunch(userId, frozen)).texts.join("\n");
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.notEqual(routing.runnerTokenHash, null);
+        assert.ok(read.includes("Now the emails."));
+      }),
+  );
+
+  it.effect(
+    "a woken runner whose waiting files are not written is ended at once, and another launch takes its message",
     () =>
       Effect.gen(function* () {
         const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
@@ -5811,6 +5841,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const failed = yield* Effect.exit(sessions.deliverTurn(sessionId, agent.conversationId));
         const readByWoken = (yield* sandboxLaunch(userId, frozen)).texts;
+        const endedAtFailure = frozen.exitCode !== null;
         yield* sessions.deliverTurn(sessionId, agent.conversationId);
         const living = placed.commands.filter((command) => command.exitCode === null);
         const [taking] = living;
@@ -5819,6 +5850,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(Exit.isFailure(failed));
         assert.equal(refused, 1);
         assert.deepEqual(readByWoken, []);
+        assert.equal(endedAtFailure, true);
         assert.equal(living.length, 1);
         assert.notEqual(taking, frozen);
         assert.match((yield* sandboxLaunch(userId, taking)).texts.join("\n"), /Read the report\./);

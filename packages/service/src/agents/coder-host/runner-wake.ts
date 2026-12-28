@@ -54,6 +54,18 @@ export const frozenWoken = (
     const woken = yield* ctx.machine.findPlace(ctx.userId, sessionId);
 
     if (
+      Option.isSome(woken) &&
+      woken.value.name === found.name &&
+      woken.value.running === undefined
+    ) {
+      yield* ctx.machine.recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner: frozen });
+
+      if (!turnRunning) yield* recordAgentRunnerToken(ctx.userId, agent.id, null);
+
+      return Option.some(found);
+    }
+
+    if (
       Option.isNone(woken) ||
       woken.value.name !== found.name ||
       woken.value.running?.running !== frozen.handle.running
@@ -67,7 +79,7 @@ export const frozenWoken = (
         signInRenewed(ctx, agent, frozen.handle),
       ],
       { concurrency: "unbounded", discard: true },
-    );
+    ).pipe(Effect.onError(() => Effect.ignore(ctx.machine.kill(frozen.handle))));
     yield* ctx.machine.recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner: frozen });
 
     return Option.some<FoundPlace>({ ...woken.value, runner: frozen });
