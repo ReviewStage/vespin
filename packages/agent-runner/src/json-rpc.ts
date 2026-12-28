@@ -11,9 +11,19 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { RUNNER_FAILURE, type RunnerFailure } from "./protocol.js";
 
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
+
+const INVALID_REQUEST = -32600;
+const INVALID_PARAMS = -32602;
+
+const REFUSED_CODES: ReadonlySet<number | undefined> = new Set([
+  INVALID_REQUEST,
+  METHOD_NOT_FOUND,
+  INVALID_PARAMS,
+]);
 
 const CHILD_KILL = {
   SIGNAL: "SIGTERM",
@@ -26,6 +36,7 @@ const STDERR_DRAIN = Duration.seconds(1);
 
 export class JsonRpcError extends Data.TaggedError("JsonRpcError")<{
   readonly method: string;
+  readonly failure: RunnerFailure;
   readonly detail: string;
   readonly code?: number | undefined;
   readonly data?: Schema.Json | undefined;
@@ -122,7 +133,12 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
     )
     .pipe(
       Effect.mapError(
-        () => new JsonRpcError({ method: "spawn", detail: `${peer.name} could not be started` }),
+        () =>
+          new JsonRpcError({
+            method: "spawn",
+            failure: RUNNER_FAILURE.CRASHED,
+            detail: `${peer.name} could not be started`,
+          }),
       ),
     );
 
@@ -197,6 +213,9 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
           answer,
           new JsonRpcError({
             method: "",
+            failure: REFUSED_CODES.has(error.code)
+              ? RUNNER_FAILURE.REFUSED
+              : RUNNER_FAILURE.CRASHED,
             detail: error.message,
             code: error.code,
             data: error.data,
@@ -211,7 +230,11 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
         Effect.suspend(() =>
           Deferred.fail(
             exited,
-            new JsonRpcError({ method: "", detail: withStderr(`${peer.name} exited`) }),
+            new JsonRpcError({
+              method: "",
+              failure: RUNNER_FAILURE.CRASHED,
+              detail: withStderr(`${peer.name} exited`),
+            }),
           ),
         ),
       ),
@@ -261,6 +284,7 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
               return Effect.fail(
                 new JsonRpcError({
                   method,
+                  failure: RUNNER_FAILURE.CRASHED,
                   detail: withStderr(`${peer.name} did not answer in time`),
                 }),
               );
@@ -269,8 +293,8 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
       );
     }).pipe(
       Effect.mapError(
-        (error) =>
-          new JsonRpcError({ method, detail: error.detail, code: error.code, data: error.data }),
+        ({ failure, detail, code, data }) =>
+          new JsonRpcError({ method, failure, detail, code, data }),
       ),
     );
 

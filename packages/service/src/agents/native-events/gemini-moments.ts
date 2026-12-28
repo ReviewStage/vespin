@@ -6,6 +6,7 @@ import {
   GEMINI_SESSION_LOST_DETAIL,
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
 } from "@repo/agent-runner/protocol";
 import {
   GEMINI_TOOL,
@@ -359,7 +360,7 @@ function withModelRefusal(moments: readonly NativeMoment[]): readonly NativeMome
 
   return moments.map((moment) =>
     moment.kind === NATIVE_MOMENT.ENDED && MODEL_REFUSED.test(moment.detail ?? "")
-      ? { ...moment, planExcludesModel: true }
+      ? { ...moment, launchFailure: RUNNER_FAILURE.REFUSED, planExcludesModel: true }
       : moment,
   );
 }

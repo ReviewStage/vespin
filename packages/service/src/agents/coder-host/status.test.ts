@@ -4,6 +4,7 @@ import { Database } from "@repo/database/core/query";
 import type { AgentLatestTurn } from "@repo/database/models/agent-store";
 import { getTestDB } from "@repo/database/testing";
 import { AGENT_FAILURE, type AgentFailure } from "@repo/features/agent-wire";
+import { HOSTED_API_ERROR } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
@@ -64,6 +65,13 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
     "a model the plan leaves out",
     modelFailed(`${CODER_REFUSAL.MODEL_NOT_IN_PLAN}; failed agy offers no model a, only b`),
     AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+  ],
+  [
+    "a plan the service would not sign a launch in on",
+    modelFailed(
+      `failed account/login/start: The service refused the plan's sign-in: ${HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT}`,
+    ),
+    AGENT_FAILURE.PLAN_SIGNED_OUT,
   ],
   [
     "two refusals, the earlier listed winning",

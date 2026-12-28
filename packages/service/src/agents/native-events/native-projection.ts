@@ -1,4 +1,4 @@
-import type { CheckoutSnapshot, Harness } from "@repo/agent-runner/protocol";
+import { type CheckoutSnapshot, type Harness, RUNNER_FAILURE } from "@repo/agent-runner/protocol";
 import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
@@ -658,7 +658,7 @@ class Fold {
 
     if (held !== undefined) return { turn: held, openedForEnd: false };
 
-    if (moment.launchFailed !== true || this.#warmHere()) return undefined;
+    if (moment.launchFailure === undefined || this.#warmHere()) return undefined;
     const queued = this.#context.queuedTurnId;
 
     if (queued === undefined) {
@@ -669,11 +669,10 @@ class Fold {
 
     const { refused, sessionLost } = this.state;
 
-    if (refused !== true && sessionLost !== true && moment.planExcludesModel !== true) {
-      return { unopened: queued };
-    }
+    const crashed =
+      moment.launchFailure === RUNNER_FAILURE.CRASHED && refused !== true && sessionLost !== true;
 
-    return { turn: this.turn(), openedForEnd: true };
+    return crashed ? { unopened: queued } : { turn: this.turn(), openedForEnd: true };
   }
 
   #warmHere(): boolean {
@@ -740,13 +739,11 @@ class Fold {
     const planExcludesModel = turn.planExcludesModel === true || moment.planExcludesModel === true;
 
     const failure =
-      ended.openedForEnd && !refused && !planExcludesModel
-        ? TURN_FAILURE.RUNNER_LOST
-        : turn.limited === true
-          ? TURN_FAILURE.PLAN_LIMIT
-          : refusal
-            ? TURN_FAILURE.REFUSAL
-            : TURN_FAILURE.MODEL;
+      turn.limited === true
+        ? TURN_FAILURE.PLAN_LIMIT
+        : refusal
+          ? TURN_FAILURE.REFUSAL
+          : TURN_FAILURE.MODEL;
 
     const credentialRefused = !refused
       ? undefined
