@@ -8,11 +8,17 @@ final class KeyboardFollower {
 
   private(set) var tracking = false
 
+  private var placed = false
+
   private var tracker: KeyboardTracker?
 
   private var trackerMoves: NSKeyValueObservation?
 
   private weak var typing: UIResponder?
+
+  var awaitsPlace: Bool {
+    tracker?.window != nil && !placed
+  }
 
   func readTyping() {
     typing = FirstResponder.current()
@@ -24,7 +30,6 @@ final class KeyboardFollower {
     let view = KeyboardTracker(frame: .zero)
     view.attach(in: window)
     tracker = view
-    window.layoutIfNeeded()
     trackerMoves = view.observe(\.center, options: [.new]) { [weak self] _, _ in
       MainActor.assumeIsolated { self?.trackerMoved() }
     }
@@ -35,6 +40,7 @@ final class KeyboardFollower {
     trackerMoves = nil
     tracker?.letGo()
     tracker = nil
+    placed = false
   }
 
   func keyboardTop(in view: UIView) -> CGFloat {
@@ -49,6 +55,11 @@ final class KeyboardFollower {
   }
 
   private func trackerMoved() {
+    guard placed else {
+      placed = true
+      onMove()
+      return
+    }
     tracking = true
     onMove()
     tracking = false

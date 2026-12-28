@@ -348,7 +348,7 @@ final class KeyboardDockView: ExpoView {
 
   @discardableResult
   private func follow() -> CGFloat {
-    guard window != nil else { return 0 }
+    guard window != nil, !follower.awaitsPlace else { return 0 }
     let overlap = max(0, bounds.maxY - follower.keyboardTop(in: self))
     let lift = max(0, overlap - safeAreaInsets.bottom)
 
@@ -632,7 +632,7 @@ final class KeyboardDeckView: ExpoView {
 
   @discardableResult
   private func follow() -> CGFloat {
-    guard window != nil else { return 0 }
+    guard window != nil, !follower.awaitsPlace else { return 0 }
     let overlap = max(0, bounds.maxY - follower.keyboardTop(in: self))
     if overlap > fullOverlap { fullOverlap = overlap }
     let progress: CGFloat = overlap <= overlapStep ? 0 : fullOverlap > overlapStep ? min(max(overlap / fullOverlap, 0), 1) : 1
