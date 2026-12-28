@@ -129,12 +129,21 @@ const CURSOR_PATTERN = /^\d+:\d+$/u;
 
 export const agentCursorSchema = EffectSchema.String.check(EffectSchema.isPattern(CURSOR_PATTERN));
 
+const agentUsageShareSchema = EffectSchema.Struct({
+  ...turnTokensSchema.fields,
+  model: EffectSchema.optionalKey(EffectSchema.String),
+  payer: optionalReadingUnknown(agentPayerSchema),
+  costUsd: EffectSchema.optionalKey(countedNumber),
+});
+
 const agentUsageSchema = EffectSchema.Struct({
   inputTokens: countedNumber,
   outputTokens: countedNumber,
   cachedInputTokens: EffectSchema.optionalKey(countedNumber),
   costUsd: EffectSchema.optionalKey(countedNumber),
+  costPartial: EffectSchema.optionalKey(EffectSchema.Boolean),
   payer: optionalReadingUnknown(agentPayerSchema),
+  shares: EffectSchema.optionalKey(arrayReadingKnown(agentUsageShareSchema)),
 });
 
 export type AgentUsage = typeof agentUsageSchema.Type;

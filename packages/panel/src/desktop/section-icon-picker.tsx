@@ -1,3 +1,9 @@
+import {
+  type EmojiToneMemory,
+  type EmojiToneOf,
+  type EmojiVariant,
+  emojiToneOf,
+} from "@repo/features/emoji-model";
 import { glyphKey, recentIcons } from "@repo/features/section-icon-model";
 import {
   TASK_SECTION_ICON_COLOR,
@@ -36,6 +42,7 @@ import { memo, type RefObject, useCallback, useId, useMemo, useRef, useState } f
 import {
   IconPickerEmoji,
   IconPickerEmojiChoice,
+  type IconPickerEmojiFlyouts,
   useEmojiGroups,
 } from "../icon-picker/icon-picker-emoji.js";
 import {
@@ -48,6 +55,7 @@ import {
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice } from "../view-choices.js";
+import { useToneMemory } from "./emoji-tones.js";
 
 const ICON_TAB = {
   ICONS: "icons",
@@ -167,10 +175,18 @@ function glyphColors(
   );
 }
 
+interface EmojiProps {
+  readonly icon: TaskSectionIcon | undefined;
+  readonly tones: EmojiToneOf;
+  readonly openedEmoji: string | undefined;
+  readonly flyouts: IconPickerEmojiFlyouts;
+  readonly onEmoji: (emoji: string, opens: boolean) => void;
+}
+
 interface GridProps {
   readonly icon: TaskSectionIcon | undefined;
   readonly opened: IconPickerOpenedGlyph | undefined;
-  readonly onEmoji: (emoji: string) => void;
+  readonly onEmoji: (emoji: string, opens: boolean) => void;
   readonly onColor: (color: TaskSectionIconColor | undefined) => void;
   readonly glyphs: IconPickerGlyphColors;
 }
@@ -194,7 +210,7 @@ function recentChoice(one: TaskSectionIcon, props: GridProps, stop: boolean): Re
         label={one.emoji}
         pressed={chosenEmoji(props.icon, one.emoji)}
         stop={stop}
-        onPress={() => props.onEmoji(one.emoji)}
+        onPress={() => props.onEmoji(one.emoji, false)}
       />
     );
   }
@@ -262,11 +278,11 @@ function GlyphPanel(props: GridProps & { recent: readonly TaskSectionIcon[] }): 
 
 const EmojiPanel = memo(function EmojiPanel({
   icon,
+  tones,
+  openedEmoji,
+  flyouts,
   onEmoji,
-}: {
-  icon: TaskSectionIcon | undefined;
-  onEmoji: (emoji: string) => void;
-}): React.JSX.Element {
+}: EmojiProps): React.JSX.Element {
   const emoji = useEmojiGroups();
 
   return (
@@ -276,11 +292,14 @@ const EmojiPanel = memo(function EmojiPanel({
       query=""
       chosen={chosenEmojiOf(icon)}
       onEmoji={onEmoji}
+      flyouts={flyouts}
+      opened={openedEmoji}
+      tones={tones}
     />
   );
 });
 
-function FoundPanel(props: GridProps & { query: string }): React.JSX.Element {
+function FoundPanel(props: GridProps & EmojiProps & { query: string }): React.JSX.Element {
   const emoji = useEmojiGroups();
 
   const glyphs = useGlyphsFound({
@@ -297,6 +316,9 @@ function FoundPanel(props: GridProps & { query: string }): React.JSX.Element {
       query={props.query}
       chosen={chosenEmojiOf(props.icon)}
       onEmoji={props.onEmoji}
+      flyouts={props.flyouts}
+      opened={props.openedEmoji}
+      tones={props.tones}
       beside={{ found: glyphs.found, unloaded: glyphs.unloaded, noMatch: NO_MATCH_EITHER }}
     />
   );
@@ -306,11 +328,13 @@ function SectionIconPicker({
   icon,
   search,
   kept,
+  toneMemory,
   onIcon,
 }: {
   icon: TaskSectionIcon | undefined;
   search?: RefObject<HTMLInputElement | null> | undefined;
   kept: RecentIcons;
+  toneMemory: EmojiToneMemory;
   onIcon: (icon: TaskSectionIcon | undefined) => void;
 }): React.JSX.Element {
   const [tab, setTab] = useState<IconTab>(
@@ -320,6 +344,7 @@ function SectionIconPicker({
   const [query, setQuery] = useState("");
   const [recent] = useState(kept.recent);
   const [opened, setOpened] = useState<IconPickerOpenedGlyph | undefined>(undefined);
+  const [openedEmoji, setOpenedEmoji] = useState<string | undefined>(undefined);
   const panelId = useId();
 
   const tabIds = {
@@ -327,8 +352,10 @@ function SectionIconPicker({
     [ICON_TAB.EMOJI]: useId(),
   } satisfies Record<IconTab, string>;
 
-  const latest = useRef({ onIcon, opened, keep: kept.keep });
-  latest.current = { onIcon, opened, keep: kept.keep };
+  const latest = useRef({ onIcon, opened, keep: kept.keep, keepTone: toneMemory.keep });
+  latest.current = { onIcon, opened, keep: kept.keep, keepTone: toneMemory.keep };
+
+  const tones = useMemo(() => emojiToneOf(toneMemory.kept), [toneMemory.kept]);
 
   const choose = useCallback((next: TaskSectionIcon) => {
     latest.current.keep(next);
@@ -336,6 +363,7 @@ function SectionIconPicker({
   }, []);
 
   const open = useCallback((group: string, glyph: string) => {
+    setOpenedEmoji(undefined);
     setOpened((was) =>
       was?.group === group && was.glyph === glyph ? undefined : { group, glyph },
     );
@@ -350,12 +378,40 @@ function SectionIconPicker({
     [choose],
   );
 
-  const emoji = useCallback(
+  const chooseEmoji = useCallback(
     (picked: string) => choose({ kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: picked }),
     [choose],
   );
 
-  const closeColors = useCallback(() => setOpened(undefined), []);
+  const pressEmoji = useCallback(
+    (pressed: string, opens: boolean) => {
+      if (!opens) {
+        chooseEmoji(pressed);
+
+        return;
+      }
+
+      setOpened(undefined);
+      setOpenedEmoji((was) => (was === pressed ? undefined : pressed));
+    },
+    [chooseEmoji],
+  );
+
+  const closeFlyout = useCallback(() => {
+    setOpened(undefined);
+    setOpenedEmoji(undefined);
+  }, []);
+
+  const flyouts = useMemo<IconPickerEmojiFlyouts>(
+    () => ({
+      onVariant: (emoji: string, variant: EmojiVariant) => {
+        latest.current.keepTone({ emoji, tone: variant.tone });
+        chooseEmoji(variant.emoji);
+      },
+      onClose: closeFlyout,
+    }),
+    [chooseEmoji, closeFlyout],
+  );
 
   const searching = query.trim() !== "";
 
@@ -364,12 +420,13 @@ function SectionIconPicker({
       chosen: (glyph) => <NamedGlyph glyph={glyph} color={startingColor(icon, glyph, undefined)} />,
       colors: (glyph) => glyphColors(glyph, startingColor(icon, glyph, undefined), color),
       onOpen: open,
-      onClose: closeColors,
+      onClose: closeFlyout,
     }),
-    [icon, color, open, closeColors],
+    [icon, color, open, closeFlyout],
   );
 
-  const props: GridProps = { icon, opened, onEmoji: emoji, onColor: color, glyphs };
+  const emojis: EmojiProps = { icon, tones, openedEmoji, flyouts, onEmoji: pressEmoji };
+  const props: GridProps = { icon, opened, onEmoji: pressEmoji, onColor: color, glyphs };
 
   return (
     <IconPicker
@@ -377,7 +434,7 @@ function SectionIconPicker({
       search={search}
       query={query}
       onQuery={(next) => {
-        setOpened(undefined);
+        closeFlyout();
         setQuery(next);
       }}
       bar={
@@ -390,7 +447,7 @@ function SectionIconPicker({
             ]}
             value={tab}
             onChange={(next) => {
-              setOpened(undefined);
+              closeFlyout();
               setTab(next);
             }}
             look={CHOICE_BAR_LOOK.SEGMENTED}
@@ -407,11 +464,11 @@ function SectionIconPicker({
       panel={{ id: panelId, labelledBy: tabIds[tab] }}
     >
       {searching ? (
-        <FoundPanel {...props} query={query} />
+        <FoundPanel {...props} {...emojis} query={query} />
       ) : tab === ICON_TAB.ICONS ? (
         <GlyphPanel {...props} recent={recent} />
       ) : (
-        <EmojiPanel icon={icon} onEmoji={emoji} />
+        <EmojiPanel {...emojis} />
       )}
     </IconPicker>
   );
@@ -438,6 +495,7 @@ export function SectionIconWell({
 }): React.JSX.Element {
   const search = useRef<HTMLInputElement | null>(null);
   const kept = useRecentIcons();
+  const toneMemory = useToneMemory();
   const label = icon === undefined ? "Add icon" : "Change icon";
 
   return (
@@ -456,6 +514,7 @@ export function SectionIconWell({
         icon={icon}
         search={search}
         kept={kept}
+        toneMemory={toneMemory}
         onIcon={(next) => {
           onIcon(next);
           onOpenChange(false, false);

@@ -18,6 +18,7 @@ import {
   type ManagerView,
   managerViewOnInbox,
   managerViewsShown,
+  shownManagerView,
 } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -25,7 +26,6 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
-  Badge,
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -45,6 +45,7 @@ import {
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
+  ToolbarBadge,
   type ToolbarTitleEdit,
   Tooltip,
   useKeptShown,
@@ -152,7 +153,6 @@ import {
   type ManagerPageHeld,
   type ManagerPagesHeld,
   managerViewOf,
-  shownManagerView,
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
@@ -433,7 +433,7 @@ function OwnAgentHead({
 
   const tag =
     agent.isPrivate === true ? (
-      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+      <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</ToolbarBadge>
     ) : undefined;
 
   return (

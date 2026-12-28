@@ -14,7 +14,6 @@ import {
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   ConfirmAsk,
@@ -27,12 +26,12 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import {
   SlackConfigTokenRemoveAsk,
   SlackConfigTokenSection,
@@ -52,7 +51,7 @@ const READ_FAILED = {
 export default function WorkspaceServiceScreen() {
   const asks = useLocalSearchParams<{ service: string }>();
   const service = workspaceServiceFromWire(asks.service);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
   useBackWhenGone(service === undefined);
 

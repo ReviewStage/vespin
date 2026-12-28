@@ -36,14 +36,14 @@ import { selectAccountId, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Equal } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useNavigation } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useManagersRead } from "../tasks/task-windows.js";
@@ -99,7 +99,7 @@ export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRe
   const held = windowRows(window);
   const read = window.status !== WINDOW_READ.READING;
   const listed = window.status === WINDOW_READ.ROWS && window.settled;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
 
   return useMemo(
     () => ({
@@ -411,7 +411,7 @@ export function useCreateManager(
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {

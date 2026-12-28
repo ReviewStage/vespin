@@ -5,7 +5,6 @@ import { Option, Schema } from "effect";
 export const EXPERIMENT = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  SUGGESTED_REPLIES: "suggested-replies",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -27,6 +26,18 @@ export type RetiredWorkspaceExperiment =
 
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
+
+const GRADUATED_ACCOUNT_EXPERIMENT = {
+  SUGGESTED_REPLIES: "suggested-replies",
+} as const;
+
+type GraduatedAccountExperiment =
+  (typeof GRADUATED_ACCOUNT_EXPERIMENT)[keyof typeof GRADUATED_ACCOUNT_EXPERIMENT];
+
+export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountExperiment, true>> =
+  {
+    [GRADUATED_ACCOUNT_EXPERIMENT.SUGGESTED_REPLIES]: true,
+  };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 

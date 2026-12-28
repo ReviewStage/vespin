@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
-import { appStateQuery } from "../host/app-state-query.js";
+import { appState } from "../host/use-app-state.js";
 import { type ManagerThreadsPaged, useManagerThreadsPagedOver } from "./manager-threads-paged.js";
 
 afterEach(() => {
@@ -26,7 +26,7 @@ async function mounted(more: readonly boolean[]) {
   const client = new QueryClient();
 
   // SAFETY: the hook reads only the account.
-  client.setQueryData(appStateQuery.queryKey, {
+  appState.write({
     account: { status: ACCOUNT_STATUS.SIGNED_IN, id: "ada" },
   } as AppStateSnapshot);
 

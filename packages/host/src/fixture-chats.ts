@@ -17,7 +17,9 @@ import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import { pinnedRootsOf } from "./message-caps.js";
 import { drawnSend } from "./message-writes.js";
 import type { PooledMessage } from "./messages-pool.js";
-import { POOL_INDEX, POOL_KIND, type PoolRow } from "./pool-rows.js";
+import { POOL_INDEX, POOL_KIND, type PoolRow, UNSEQUENCED } from "./pool-rows.js";
+
+type Replier = NonNullable<PooledMessage["thread"]>["repliers"][number];
 
 export function faceEmoji(kind: string): string {
   const face = Object.entries(MANAGER_CHAT_REACTION_FACES).find(([named]) => named === kind);
@@ -223,8 +225,73 @@ function chatRowsHeld(state: AppState, agentId: string): readonly PooledMessage[
     | undefined;
 }
 
+function threadRowsHeld(
+  state: AppState,
+  agentId: string,
+  root: string,
+): readonly PooledMessage[] | undefined {
+  // SAFETY: a thread's place holds message rows alone.
+  return state[LIVE_READ.POOL_THREAD][agentId]?.[root]?.rows as
+    | readonly PooledMessage[]
+    | undefined;
+}
+
 function inChat(rows: readonly PooledMessage[]): readonly PooledMessage[] {
   return rows.filter((row) => row.topLevel);
+}
+
+const NO_REPLIES: NonNullable<PooledMessage["thread"]> = {
+  count: 0,
+  lastAt: null,
+  repliers: [],
+  asked: [],
+};
+
+function replierKey({ kind, userId, name }: Pick<Replier, "kind" | "userId" | "name">): string {
+  return kind === MANAGER_CHAT_AUTHOR.AGENT ? kind : (userId ?? name);
+}
+
+function withReplies(root: PooledMessage, rows: readonly PooledMessage[]): PooledMessage {
+  const landed = rows
+    .filter((row) => row.threadRoot === root.chatId && row.seq !== UNSEQUENCED)
+    .toSorted((one, other) => one.seq - other.seq);
+
+  if (landed.length === 0) return root;
+  const held = root.thread ?? NO_REPLIES;
+  const said = landed.filter((reply) => reply.itemId === null || reply.answers === null);
+  const repliers = new Map(held.repliers.map((replier) => [replierKey(replier), replier]));
+
+  for (const { author, userId, name, createdAt } of said) {
+    const replier = {
+      kind:
+        author === INBOX_MESSAGE_AUTHOR.MEMBER
+          ? MANAGER_CHAT_AUTHOR.PERSON
+          : MANAGER_CHAT_AUTHOR.AGENT,
+      userId,
+      name: name ?? "",
+      firstAt: createdAt,
+    };
+
+    const key = replierKey(replier);
+
+    if (!repliers.has(key)) repliers.set(key, replier);
+  }
+
+  return {
+    ...root,
+    thread: {
+      count: held.count + said.length,
+      lastAt: said.reduce<number | null>(
+        (last, { createdAt }) => Math.max(last ?? createdAt, createdAt),
+        held.lastAt,
+      ),
+      repliers: [...repliers.values()],
+      asked: [
+        ...held.asked,
+        ...landed.flatMap(({ item, chatId }) => (item === null || chatId === null ? [] : [chatId])),
+      ],
+    },
+  };
 }
 
 function threadsOf(
@@ -249,13 +316,14 @@ export function withStagedChats<State extends AppState>(
   const laid = Object.entries(chats).map(([agentId, { rows: chat, ...said }]) => {
     if (chat === undefined) return { agentId, said, rows: undefined };
     const asked = [...items, ...(chat.asks ?? [])];
+    const messages = chat.messages.map((message) => chatRow(agentId, message, asked));
 
     return {
       agentId,
       said,
       rows: [
         ...(chat.sending ?? []).map((sending) => sendingRow(agentId, sending)),
-        ...chat.messages.map((message) => chatRow(agentId, message, asked)),
+        ...messages.map((row) => (row.thread === null ? withReplies(row, messages) : row)),
       ],
     };
   });
@@ -399,7 +467,7 @@ function withRowsSaid<State extends AppState>(
   return {
     ...state,
     [LIVE_READ.POOL_ROWS]: withRows(state, POOL_INDEX.CHAT, {
-      [agentId]: { rows: [...inChat(said), ...chat] },
+      [agentId]: { rows: [...inChat(said), ...chat.map((row) => withReplies(row, said))] },
     }),
     [LIVE_READ.POOL_THREAD]: {
       ...pooled,
@@ -413,7 +481,9 @@ function withRowsSaid<State extends AppState>(
               ...threads[root],
               rows: [
                 ...said.filter((row) => row.threadRoot === root),
-                ...(threads[root]?.rows ?? chat.filter((row) => row.chatId === root)),
+                ...(
+                  threadRowsHeld(state, agentId, root) ?? chat.filter((row) => row.chatId === root)
+                ).map((row) => withReplies(row, said)),
               ],
             },
           ]),

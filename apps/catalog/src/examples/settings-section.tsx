@@ -9,6 +9,7 @@ import {
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsEmpty,
+  SettingsGroup,
   SettingsLine,
   SettingsRow,
   type SettingsRowSkeletonLayout,
@@ -142,6 +143,20 @@ function SettingsSections(): React.JSX.Element {
               </ErrorState>
             </SettingsLine>
           </SettingsSection>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="settings-section-group" title="Sections under one heading">
+        <div className="catalog-settings">
+          <SettingsGroup title="You">
+            <SettingsSection title="Notifications">
+              <SwitchRow label="Mentions" />
+            </SettingsSection>
+          </SettingsGroup>
+          <SettingsGroup title="Workspace">
+            <SettingsSection title="Repositories">
+              <SwitchRow label="acme/ledger" />
+            </SettingsSection>
+          </SettingsGroup>
         </div>
       </CatalogSection>
       <CatalogSection id="settings-section-empty" title="Nothing to list yet">

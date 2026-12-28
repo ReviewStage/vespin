@@ -69,9 +69,9 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { allowedAppsQuery } from "./allowed-apps.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMemberFaces } from "./member-pictures.js";
@@ -332,10 +332,7 @@ function useMentionState(
   useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
   useLiveFollow(readAgent, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ agentId: id }));
 
-  const pagePool = useQuery({
-    ...appStateQuery,
-    select: asking ? selectPagePool : selectNoPages,
-  }).data;
+  const pagePool = useAppState(asking ? selectPagePool : selectNoPages);
 
   const ownPages = useMemo(
     (): PagePlace | undefined =>
@@ -375,7 +372,7 @@ function useMentionState(
       ),
   });
 
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const readsApps = asking && place.apps === true && accountId !== undefined;
 
@@ -400,7 +397,7 @@ function useMentionState(
   );
 
   const toolsWorkspaceId = integrationsRead.workspaceId;
-  const allToolsHeld = useQuery({ ...appStateQuery, select: selectIntegrationTools }).data;
+  const allToolsHeld = useAppState(selectIntegrationTools);
   const toolsHeld = toolsWorkspaceId === undefined ? undefined : allToolsHeld?.[toolsWorkspaceId];
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);

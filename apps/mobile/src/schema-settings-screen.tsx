@@ -10,6 +10,7 @@ import {
 } from "@repo/settings";
 import {
   footerToneOf,
+  type Glyph,
   ListSection,
   LoadingRow,
   MenuPickRow,
@@ -43,6 +44,7 @@ export interface SchemaScreenSection {
   readonly title: string | undefined;
   readonly fields: readonly AppSettingField[];
   readonly look: SchemaSectionLook;
+  readonly symbol?: Glyph | undefined;
 }
 
 function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly SchemaRow[] {
@@ -88,10 +90,12 @@ export function SchemaSettingsScreen({
   const refusalOf = (rows: readonly SchemaRow[]) =>
     rows.flatMap((row) => setting.refusals.get(row.field) ?? []).join(" ") || undefined;
 
-  const toggle = ({ field, entry }: SchemaRow) => (
+  const toggle = ({ field, entry }: SchemaRow, symbol: Glyph | undefined) => (
     <ToggleRow
       key={rounds.get(field) ?? 0}
       label={entry.label}
+      symbol={symbol}
+      testId={`setting-${field}`}
       on={entry.value === APP_TOGGLE_VALUE.ON}
       onChange={(on) => store(field, String(on), on)}
     />
@@ -112,9 +116,9 @@ export function SchemaSettingsScreen({
       />
     );
 
-  const control = (row: SchemaRow) => (
+  const control = (row: SchemaRow, symbol: Glyph | undefined) => (
     <Fragment key={row.entry.id}>
-      {row.entry.kind === APP_SETTING_KIND.TOGGLE ? toggle(row) : pick(row)}
+      {row.entry.kind === APP_SETTING_KIND.TOGGLE ? toggle(row, symbol) : pick(row)}
     </Fragment>
   );
 
@@ -128,7 +132,7 @@ export function SchemaSettingsScreen({
         footer={refusal}
         footerTone={footerToneOf(refusal)}
       >
-        {rows.map(control)}
+        {rows.map((row) => control(row, section.symbol))}
       </ListSection>
     );
   };
@@ -141,7 +145,7 @@ export function SchemaSettingsScreen({
         footer={refusalOf([row]) ?? row.entry.detail}
         footerTone={footerToneOf(refusalOf([row]))}
       >
-        {control(row)}
+        {control(row, section.symbol)}
       </ListSection>
     ));
 

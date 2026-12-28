@@ -21,14 +21,13 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue as heldRows, standingHolds } from "@repo/host/held-read";
 import { heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Option, Predicate, Schema } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo } from "react";
 import { Settings } from "react-native";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { useHeld } from "./host/use-held.js";
 import { useWrite } from "./use-write.js";
 
@@ -77,8 +76,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 ): ViewChoiceControl<Key> {
   const acts = useHostActs();
   const write = useWrite();
-  const client = useQueryClient();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const held = accountId ?? "";
 
@@ -129,7 +127,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](sent.write), {
       refused: (answer) => ("failure" in answer ? refused : undefined),
     }).then((went) => {
-      const state = client.getQueryData(appStateQuery.queryKey);
+      const state = appState.now();
       const answer = state === undefined ? undefined : heldChoices(accountId)(state);
       const read = answer?.kept === true ? undefined : answer?.rows;
 

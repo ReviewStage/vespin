@@ -35,12 +35,12 @@ import {
   ToggleRow,
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { useManagerMachines } from "../agents/use-manager-machines.js";
 import { type ManagerMembers, useManagerMembers } from "../agents/use-manager-members.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useWorkspaceMark } from "../workspace-switcher.js";
 import { PushedBar } from "./manager-sheets.js";
@@ -92,7 +92,7 @@ function sharingOf(
 
 function useSharing(agentId: string) {
   const read = useManagerMembers(agentId);
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
 
   return { read, sharing: sharingOf(read, workspaces) };
 }

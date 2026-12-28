@@ -1,10 +1,10 @@
+import { expect, test } from "vitest";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
-} from "@repo/features/inbox-wire";
-import { expect, test } from "vitest";
+} from "./inbox-wire.js";
 import { itemAsk, rawTextBlocks, rawVersionBlocks } from "./raw-text.js";
 
 const DECIDE = {

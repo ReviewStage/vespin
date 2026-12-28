@@ -24,17 +24,17 @@ import {
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
-  GAP,
-  Inline,
   SettingsBlock,
   SettingsSection,
   TrendBadge,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
+import { ChoiceRow } from "./choice-row.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
@@ -50,7 +50,7 @@ import {
   SOURCE_LABEL,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
-import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
+import { defaultUsageRange, usageToday } from "./usage-range.js";
 
 const DAILY_METRIC = {
   TOKENS: "tokens",
@@ -68,6 +68,7 @@ const DAILY_METRIC_LABEL = {
 
 const WORDS = {
   DAILY_METRIC: "Daily usage metric",
+  METRIC: "Metric",
   UNKNOWN_MODEL: "Unknown model",
   OTHER_MODELS: "Other models",
   OTHER_SOURCES: "Other",
@@ -456,6 +457,7 @@ function TokensByDay({
   providerName: string | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
   const [metric, setMetric] = useState<DailyMetric>(DAILY_METRIC.TOKENS);
 
   if (answer === undefined) return <TokensByDaySkeleton />;
@@ -550,23 +552,30 @@ function TokensByDay({
       </Button>
     ) : undefined;
 
+  const metrics = offeredMetrics.map((each) => ({
+    value: each,
+    label: DAILY_METRIC_LABEL[each],
+  }));
+
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_DAILY)}
       action={
-        <ChoiceBar
-          label={WORDS.DAILY_METRIC}
-          items={offeredMetrics.map((each) => ({
-            value: each,
-            label: DAILY_METRIC_LABEL[each],
-          }))}
-          value={activeMetric}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          onChange={setMetric}
-        />
+        phone ? undefined : (
+          <ChoiceBar
+            label={WORDS.DAILY_METRIC}
+            items={metrics}
+            value={activeMetric}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            size={CHOICE_BAR_SIZE.COMPACT}
+            onChange={setMetric}
+          />
+        )
       }
     >
+      {phone ? (
+        <ChoiceRow label={WORDS.METRIC} items={metrics} value={activeMetric} onChange={setMetric} />
+      ) : null}
       <SettingsBlock>
         <DayStackChart
           days={rangeDays(rangeThrough(answerRange(answer), dayOf(new Date(answer.generatedAt))))}
@@ -659,64 +668,34 @@ function MemberTiles({
   );
 }
 
-function OverviewControls({
-  range,
-  today,
-  filter,
-  onRange,
-}: {
-  range: DayRange;
-  today: string;
-  filter?: ReactNode;
-  onRange: (range: DayRange) => void;
-}): React.JSX.Element {
-  const dates = <UsageRangePicker range={range} today={today} onRange={onRange} />;
-
-  return filter === undefined ? (
-    dates
-  ) : (
-    <Inline gap={GAP.CONTROL}>
-      {filter}
-      {dates}
-    </Inline>
-  );
-}
-
 export function UsageOverview({
   workspaceId,
   range,
-  today,
   answer,
   manages,
   member,
   memberName,
   provider,
   providerName,
-  filter,
-  onRange,
+  action,
   onResetFilters,
 }: {
   workspaceId: string;
   range: DayRange;
-  today: string;
   answer: BillingTokensAnswer | undefined;
   manages: boolean;
   member?: string | undefined;
   memberName?: string | undefined;
   provider?: ModelProvider | undefined;
   providerName?: string | undefined;
-  filter?: ReactNode;
-  onRange: (range: DayRange) => void;
+  action: ReactNode;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
   const overview = useOverview(workspaceId, range, answer, manages, member, provider);
 
   return (
     <>
-      <OverviewTiles
-        overview={overview}
-        action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
-      />
+      <OverviewTiles overview={overview} action={action} />
       <TokensByDay
         answer={answer}
         member={member}

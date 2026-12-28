@@ -13,7 +13,7 @@ import type { ShownError } from "@repo/ui/reported-failure";
 export function ChoiceRow<Value extends string>({
   label,
   detail,
-  saves,
+  saves = 0,
   error,
   items,
   value,
@@ -22,8 +22,8 @@ export function ChoiceRow<Value extends string>({
 }: {
   label: string;
   detail?: React.ReactNode;
-  saves: number;
-  error: ShownError | undefined;
+  saves?: number | undefined;
+  error?: ShownError | undefined;
   items: readonly { readonly value: Value; readonly label: string }[];
   value: Value;
   anchor?: string | undefined;

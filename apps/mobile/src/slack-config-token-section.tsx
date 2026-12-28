@@ -30,8 +30,8 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openBrowserAsync } from "expo-web-browser";
 import { useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useWrite } from "./use-write.js";
 
 const ACCESS_FIELD_ID = "slack-access-token-field";
@@ -54,7 +54,7 @@ export function SlackConfigTokenSection({
   const colors = useColors();
   const acts = useHostActs();
   const write = useWrite();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
   const [accessToken, setAccessToken] = useState("");

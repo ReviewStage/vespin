@@ -8,11 +8,11 @@ import {
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { pinnedThreadsOf } from "@repo/host/thread-view";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 
@@ -26,7 +26,7 @@ export interface ManagerPinsHeld {
 
 export function useManagerPins(managerId: string | undefined): ManagerPinsHeld {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
   const readerId = managerId === undefined ? undefined : accountId;
 
   useLiveFollow(managerId, (value) =>

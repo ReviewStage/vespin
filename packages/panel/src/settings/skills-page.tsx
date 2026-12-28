@@ -29,6 +29,7 @@ import {
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
   SettingsPageAction,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
@@ -314,7 +315,7 @@ function ShownSkills({
         </Button>
       </SettingsPageAction>
       {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
-        <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
+        <SettingsSection anchor={settingsSectionHead(SECTION.SKILLS_FIRST).anchor}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
@@ -324,22 +325,18 @@ function ShownSkills({
         </SettingsSection>
       ) : (
         <>
-          {workspace.personal === true ? null : (
-            <SettingsSection
-              {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-              empty={emptyOf(groups?.workspace)}
-            >
-              {rows(groups?.workspace)}
+          <SettingsGroup {...settingsSectionHead(SECTION.SKILLS_FIRST)}>
+            <SettingsSection empty={emptyOf(groups?.personal)}>
+              {rows(groups?.personal)}
             </SettingsSection>
+          </SettingsGroup>
+          {workspace.personal === true ? null : (
+            <SettingsGroup {...settingsSectionHead(SECTION.SKILLS_WORKSPACE)}>
+              <SettingsSection empty={emptyOf(groups?.workspace)}>
+                {rows(groups?.workspace)}
+              </SettingsSection>
+            </SettingsGroup>
           )}
-          <SettingsSection
-            {...(workspace.personal === true
-              ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
-              : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
-            empty={emptyOf(groups?.personal)}
-          >
-            {rows(groups?.personal)}
-          </SettingsSection>
         </>
       )}
       {added.drawn ? (

@@ -28,13 +28,13 @@ import {
   useAsyncAction,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Array as Arr } from "effect";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useCloseSheet } from "../../../close-sheet.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SheetBar } from "../../../sheet-bar.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
@@ -50,7 +50,7 @@ type Said = { words?: string };
 
 export default function InvitePeopleRoute() {
   const { workspaceId } = useLocalSearchParams<{ workspaceId?: string }>();
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
   const workspace = workspaces?.find((each) => each.id === workspaceId);
 
   if (workspaces === undefined) return null;

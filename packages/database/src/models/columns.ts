@@ -1,4 +1,4 @@
-import { agentArchiverSchema, FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
+import { agentArchiverSchema, agentPayerSchema, FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
 import { Schema, SchemaTransformation } from "effect";
 
 export function nullable<Value>(value: Value | undefined): Value | null {
@@ -54,6 +54,12 @@ const UsageCountsFields = {
 export const TurnUsageColumnSchema = Schema.Struct({
   ...UsageCountsFields,
   byModel: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ model: Schema.String, ...UsageCountsFields })),
+    Schema.Array(
+      Schema.Struct({
+        model: Schema.String,
+        payer: Schema.optionalKey(agentPayerSchema),
+        ...UsageCountsFields,
+      }),
+    ),
   ),
 });

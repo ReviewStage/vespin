@@ -5,9 +5,11 @@ import type { ReactNode } from "react";
 
 export function PrivateLock(): React.JSX.Element {
   return (
-    <ReplayPrivate>
-      <PrivateMark />
-    </ReplayPrivate>
+    <span className="flex-none">
+      <ReplayPrivate>
+        <PrivateMark />
+      </ReplayPrivate>
+    </span>
   );
 }
 

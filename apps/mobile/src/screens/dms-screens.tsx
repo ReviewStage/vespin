@@ -17,6 +17,7 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
@@ -45,7 +46,7 @@ import {
   TRY_AGAIN_WORDS,
   WORDS_KIND,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, usePathname, useRouter } from "expo-router";
 import {
   memo,
@@ -66,7 +67,7 @@ import {
 } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
 import { HomeTurnWatch } from "../home-turn.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeptWorkspaceName } from "../kept-workspace-name.js";
@@ -495,12 +496,11 @@ function agentsEmpty(
   );
 }
 
+const selectListKept = (state: AppStateSnapshot) =>
+  state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT;
+
 function AgentsListReady({ shows }: { readonly shows: ListShows }) {
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
-  });
+  const kept = useAppState(selectListKept) ?? false;
 
   return (
     <AppReadyCount

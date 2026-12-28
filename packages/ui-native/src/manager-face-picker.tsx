@@ -8,7 +8,6 @@ import {
   LazyVStack,
   NavigationStack,
   Picker,
-  Popover,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -50,12 +49,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import {
-  type EmojiToneKept,
-  type EmojiToneMemory,
-  type EmojiVariant,
-  emojiToneOf,
-} from "@repo/features/emoji-model";
+import { type EmojiToneKept, type EmojiToneMemory, emojiToneOf } from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -105,6 +99,7 @@ import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { PictureRow } from "./settings-form.js";
+import { SkinTonePopover } from "./skin-tone-popover.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import {
@@ -521,46 +516,6 @@ function FaceChoiceMark({
   );
 }
 
-function SkinToneChoices({
-  cell,
-  onChoose,
-}: {
-  readonly cell: FaceCell;
-  readonly onChoose: (variant: EmojiVariant) => void;
-}) {
-  const colors = useColors();
-  const dark = useColorScheme() === "dark";
-  const side = useScaledSize(CHOICE_SIDE);
-
-  return (
-    <HStack spacing={0} modifiers={[padding({ all: SPACE.S2 })]}>
-      {cell.variants?.map((one) => {
-        const picked = one.emoji === cell.face.emoji;
-
-        return (
-          <SwiftUIButton
-            key={one.emoji}
-            onPress={() => onChoose(one)}
-            modifiers={[
-              buttonStyle("plain"),
-              accessibilityLabel(one.name),
-              ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
-            ]}
-          >
-            <FaceChoiceMark
-              cell={{ ...cell, face: withFaceEmoji(cell.face, one.emoji), disc: false, picked }}
-              side={side}
-              dark={dark}
-              ring={colors.ACCENT}
-              text={colors.TEXT}
-            />
-          </SwiftUIButton>
-        );
-      })}
-    </HStack>
-  );
-}
-
 const FaceChoiceCell = memo(function FaceChoiceCell({
   cell,
   onSelect,
@@ -572,15 +527,11 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
   const dark = useColorScheme() === "dark";
   const side = useScaledSize(CHOICE_SIDE);
   const label = cell.picked ? managerFaceName(cell.face) : cell.label;
-  const [choosing, setChoosing] = useState(false);
-  const toned = cell.variants !== undefined && cell.variants.length > 0;
+  const { variants } = cell;
 
-  const button = (
+  const button = (onPress: () => void) => (
     <SwiftUIButton
-      onPress={() => {
-        if (toned) setChoosing(true);
-        else onSelect(cell.face);
-      }}
+      onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
@@ -592,23 +543,26 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
     </SwiftUIButton>
   );
 
-  if (!toned) return button;
+  if (variants === undefined || variants.length === 0) return button(() => onSelect(cell.face));
 
   return (
-    <Popover isPresented={choosing} onIsPresentedChange={setChoosing}>
-      <Popover.Trigger>{button}</Popover.Trigger>
-      <Popover.Content>
-        {choosing ? (
-          <SkinToneChoices
-            cell={cell}
-            onChoose={({ emoji, tone }) => {
-              setChoosing(false);
-              onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone });
-            }}
-          />
-        ) : null}
-      </Popover.Content>
-    </Popover>
+    <SkinTonePopover
+      variants={variants}
+      worn={cell.face.emoji}
+      trigger={button}
+      mark={(emoji, picked) => (
+        <FaceChoiceMark
+          cell={{ ...cell, face: withFaceEmoji(cell.face, emoji), disc: false, picked }}
+          side={side}
+          dark={dark}
+          ring={colors.ACCENT}
+          text={colors.TEXT}
+        />
+      )}
+      onChoose={({ emoji, tone }) =>
+        onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone })
+      }
+    />
   );
 });
 

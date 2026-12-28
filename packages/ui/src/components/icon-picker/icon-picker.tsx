@@ -117,9 +117,9 @@ function focusChoice(
 
 export interface IconPickerFlyout {
   readonly label: string;
-  readonly content: ReactNode;
   readonly onClose: () => void;
   readonly lead?: ReactNode;
+  readonly content?: ReactNode;
 }
 
 const standingFlyouts: { readonly popup: HTMLElement; readonly choice: HTMLElement }[] = [];
@@ -263,11 +263,9 @@ function ChoiceFlyout({
           onKeyDown={roving.onKeyDown}
           onFocus={roving.onFocus}
         >
-          {flyout.lead === undefined ? null : (
-            <>
-              {flyout.lead}
-              <hr className="ui-icon-picker-flyout-rule col-span-full m-0 w-full border-0 border-t border-border" />
-            </>
+          {flyout.lead}
+          {flyout.lead === undefined || flyout.content === undefined ? null : (
+            <hr className="ui-icon-picker-flyout-rule col-span-full m-0 w-full border-0 border-t border-border" />
           )}
           {flyout.content}
         </div>

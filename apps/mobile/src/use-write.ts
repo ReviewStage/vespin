@@ -1,11 +1,12 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { FAILURE_KIND, refusedAnswer, writeFailureReport } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS, offlineRefusedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   LIVE_MARK,
   LIVE_MARK_WORDS,
   type LiveMark,
+  selectAccountId,
   selectLiveMark,
 } from "@repo/host/app-state-reads";
 import { actRefusalFacts, actRefusalSentence } from "@repo/host/contract";
@@ -22,12 +23,11 @@ import {
   writeSent,
   writeSettled,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reportShownFailure } from "./crash-reports.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 
@@ -101,19 +101,15 @@ export const OFFLINE_MARKS: ReadonlySet<LiveMark | undefined> = new Set([
 const offlineAlert = createOfflineAlertGate();
 let sessionGeneration = 0;
 
+const selectOfflineRefused = (state: AppStateSnapshot) => state.network.offlineRefused ?? 0;
+
 export function useOfflineNotice(): void {
   const acts = useHostActs();
-  const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
+  const mark = useAppState(selectLiveMark);
 
-  const { data: refused = 0 } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.network.offlineRefused ?? 0,
-  });
+  const refused = useAppState(selectOfflineRefused) ?? 0;
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     if (mark === undefined || !OFFLINE_MARKS.has(mark)) offlineAlert.reset();
@@ -129,10 +125,7 @@ export function useOfflineNotice(): void {
 }
 
 export function useNoticeForAccount(): void {
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     sessionGeneration += 1;
@@ -142,8 +135,7 @@ export function useNoticeForAccount(): void {
 }
 
 export function useWrite(): Write {
-  const client = useQueryClient();
-  const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
+  const mark = useAppState(selectLiveMark);
   const markNow = useRef(mark);
   useLayoutEffect(() => {
     markNow.current = mark;
@@ -165,9 +157,7 @@ export function useWrite(): Write {
         const failed = (words: string, failure: InPlaceFailure<Answer>, retry: boolean): false => {
           if (sessionGeneration !== startedGeneration) return false;
           buzz(BUZZ.ERROR);
-          reportShownFailure(
-            writeFailureReport(failure, client.getQueryData(appStateQuery.queryKey)),
-          );
+          reportShownFailure(writeFailureReport(failure, appState.now()));
           const unreached = failure.kind === FAILURE_KIND.UNEXPECTED;
           const now = markNow.current;
           const offline = unreached && now !== undefined && OFFLINE_MARKS.has(now);
@@ -237,7 +227,7 @@ export function useWrite(): Write {
 
       return send();
     },
-    [client],
+    [],
   );
 
   return write;

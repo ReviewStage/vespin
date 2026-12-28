@@ -1364,7 +1364,7 @@ test("a workspace key being typed is dropped when Settings moves to another work
   draw(other);
 
   expect(container.querySelector('input[type="password"]')).toBeNull();
-  expect(container.textContent).toContain("Workspace API keys");
+  expect(container.textContent).toContain("API keys");
 });
 
 test("replacing a workspace key starts over when another admin replaces it first", async () => {
@@ -1518,5 +1518,5 @@ test("a personal workspace hides workspace keys until it holds one", async () =>
 
   const keyed = drawWorkspaceKeys({ personal: true }, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
 
-  await vi.waitFor(() => expect(keyed.textContent).toContain("Workspace API keys"));
+  await vi.waitFor(() => expect(keyed.textContent).toContain("API keys"));
 });

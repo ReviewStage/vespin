@@ -98,6 +98,7 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   newAgentServersOff?: string;
   workspaceOrder?: string;
   inbox?: boolean;
+  developerMode?: boolean;
   agent?: ModelChoice;
   chaptersModel?: ChaptersPick;
   experiments?: ExperimentChoices;
@@ -140,6 +141,7 @@ const PREFERENCE_COLUMNS = {
   newAgentServersOff: accountPreference.newAgentServersOff,
   workspaceOrder: accountPreference.workspaceOrder,
   inbox: accountPreference.inbox,
+  developerMode: accountPreference.developerMode,
   agentModel: accountPreference.agentModel,
   agentEffort: accountPreference.agentEffort,
   agentContextWindow: accountPreference.agentContextWindow,
@@ -194,6 +196,7 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...(row.newAgentServersOff ? { newAgentServersOff: row.newAgentServersOff } : undefined),
         ...(row.workspaceOrder ? { workspaceOrder: row.workspaceOrder } : undefined),
         ...(row.inbox === null ? undefined : { inbox: row.inbox }),
+        ...(row.developerMode === null ? undefined : { developerMode: row.developerMode }),
         ...diffDisplayOf(row),
       }) ?? {},
     agent: storedAgentChoice(row),
@@ -393,6 +396,7 @@ const PreferenceWriteSchema = Schema.Struct({
   newAgentServersOff: Schema.optionalKey(Schema.String),
   workspaceOrder: Schema.optionalKey(Schema.String),
   inbox: Schema.optionalKey(Schema.Boolean),
+  developerMode: Schema.optionalKey(Schema.Boolean),
   lineNumbers: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   diffLayout: Schema.optionalKey(Schema.String),

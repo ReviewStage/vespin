@@ -3259,8 +3259,8 @@ const LIST_INSTALLED_SKILLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INSTALLED_SKILLS,
   description:
     "List the skills installed into a workspace the member belongs to that the member's " +
-    "agents load, as Settings › Skills lists them: the workspace's, then the member's own " +
-    "personal ones.",
+    "agents load, as Settings › Skills lists them: the member's own " +
+    "and the workspace's.",
   input: ListInstalledSkillsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) =>
