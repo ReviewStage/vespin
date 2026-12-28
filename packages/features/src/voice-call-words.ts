@@ -16,7 +16,7 @@ export const CALL_CONTROL_LABEL = {
   END_CALL: "End call",
 } as const;
 
-export const CALL_LIVE_WORD = {
+const CALL_LIVE_WORD = {
   CONNECTING: "Connecting…",
   LISTENING: "Listening",
   MUTED: "Muted",
