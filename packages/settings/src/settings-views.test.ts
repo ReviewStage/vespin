@@ -46,7 +46,7 @@ describe("foundDeviceSettingsGroups", () => {
         heading: "Relay",
         rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
       },
-      { heading: "Personal", rows: [SETTINGS_VIEW.ACCOUNT] },
+      { heading: "You", rows: [SETTINGS_VIEW.ACCOUNT] },
       { heading: "App", rows: [SETTINGS_VIEW.ABOUT, FEEDBACK_ROW, SETTINGS_VIEW.THIS_MAC] },
       { heading: undefined, rows: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);

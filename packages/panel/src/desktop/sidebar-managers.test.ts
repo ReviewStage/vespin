@@ -728,7 +728,7 @@ test("a phone's Settings opens as a sheet with a close, the account's row, and a
   expect(account?.querySelector(".ui-settings-row-leading")?.childElementCount).toBe(1);
   expect(
     cards.flatMap((card) => [...card.querySelectorAll("h2")].map((title) => title.textContent)),
-  ).toEqual([ACME.name, "Personal", "App"]);
+  ).toEqual([ACME.name, "You", "App"]);
 
   const pages = SETTINGS_PAGE_GROUPS.flatMap((each) => each.pages).map(
     (page): string => SETTINGS_PAGE_TITLE[page],
