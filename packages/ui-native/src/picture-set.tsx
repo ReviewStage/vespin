@@ -3,6 +3,7 @@ import type { MediaSize } from "./media-frame.js";
 import { tileHeard } from "./media-run-model.js";
 import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
+import { useRecycledRow } from "./recycled-row.js";
 import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 import { Video } from "./video.js";
 
@@ -77,6 +78,7 @@ export function PictureSet({
   readonly pictures: readonly SetPicture[];
   readonly atEnd?: boolean | undefined;
 }) {
+  const row = useRecycledRow();
   const [first] = pictures;
 
   if (first === undefined) return null;
@@ -85,7 +87,7 @@ export function PictureSet({
 
   return (
     <ScrollView
-      key={first.key}
+      key={`${row ?? ""} ${first.key}`}
       horizontal
       alwaysBounceHorizontal={false}
       showsHorizontalScrollIndicator={false}
