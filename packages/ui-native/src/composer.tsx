@@ -635,6 +635,7 @@ function SendButton({
   if (empty && onTalk !== undefined) {
     return (
       <Button
+        testID="composer-talk"
         onPress={onTalk}
         modifiers={[...roundModifiers(colors, round), accessibilityLabel(TALK_LABEL.TALK)]}
       >

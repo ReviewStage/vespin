@@ -319,7 +319,7 @@ function StandingCallBar({
   readonly voice: PhoneVoiceCall;
 }) {
   const open = useOpenCall(call.agentId);
-  useAnnounced(callLine({ stage: call.stage, microphoneMuted: false }, undefined).words, true);
+  useAnnounced(callLine(call, undefined).words, true);
 
   return (
     <CallBar

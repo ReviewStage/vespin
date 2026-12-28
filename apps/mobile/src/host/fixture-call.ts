@@ -15,7 +15,7 @@ const FIXTURE_CALL: Pick<VoiceCallSessionSeams, "connect" | "open"> = {
         },
         channelOpen: () => true,
         send: () => undefined,
-        closeChannel: () => events.onChannelClosed(),
+        closeChannel: () => queueMicrotask(events.onChannelClosed),
         silenceMicrophone: () => undefined,
         silenceSpeaker: () => undefined,
         release: () => clearTimeout(live),

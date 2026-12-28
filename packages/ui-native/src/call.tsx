@@ -28,6 +28,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
+import { replayPrivate } from "./interactions.js";
 import { AgentTile } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -65,11 +66,13 @@ const PRESS_FRAME = [
 function CallGlyphPress({
   glyph,
   label,
+  testId,
   danger = false,
   onPress,
 }: {
   readonly glyph: Glyph;
   readonly label: string;
+  readonly testId: string;
   readonly danger?: boolean | undefined;
   readonly onPress: () => void;
 }) {
@@ -78,6 +81,7 @@ function CallGlyphPress({
 
   return (
     <SwiftUIButton
+      testID={testId}
       onPress={onPress}
       modifiers={[buttonStyle("borderless"), accessibilityLabel(label)]}
     >
@@ -95,6 +99,7 @@ function CallControls({ presses }: { readonly presses: CallPresses }) {
   return (
     <>
       <CallGlyphPress
+        testId="call-speaker"
         glyph={presses.speakerMuted ? GLYPH.SPEAKER_MUTED : GLYPH.SPEAKER}
         label={
           presses.speakerMuted ? CALL_CONTROL_LABEL.UNMUTE_SPEAKER : CALL_CONTROL_LABEL.MUTE_SPEAKER
@@ -102,6 +107,7 @@ function CallControls({ presses }: { readonly presses: CallPresses }) {
         onPress={presses.onSpeaker}
       />
       <CallGlyphPress
+        testId="call-microphone"
         glyph={presses.microphoneMuted ? GLYPH.MICROPHONE_MUTED : GLYPH.MICROPHONE}
         label={
           presses.microphoneMuted
@@ -111,6 +117,7 @@ function CallControls({ presses }: { readonly presses: CallPresses }) {
         onPress={presses.onMicrophone}
       />
       <CallGlyphPress
+        testId="call-end"
         glyph={GLYPH.END_CALL}
         label={CALL_CONTROL_LABEL.END_CALL}
         danger
@@ -167,7 +174,7 @@ function CallOpen({
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
         <AgentTile harness={call.harness} face={call.face} size={MARK_SIZE.AVATAR} />
-        <VStack alignment="leading" spacing={0}>
+        <VStack alignment="leading" spacing={0} modifiers={[replayPrivate()]}>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
