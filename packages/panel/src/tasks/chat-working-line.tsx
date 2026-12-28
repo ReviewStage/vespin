@@ -60,7 +60,7 @@ export function ChatWorkingLine({
   const words = paused ? (
     <NoteLine look={NOTE_LINE_LOOK.INSET}>{chatWorkWords(toggle.shown)}</NoteLine>
   ) : (
-    <WorkingLine startedAt={undefined} words={line.words} waiting={line.waiting} />
+    <WorkingLine startedAt={undefined} words={line.words} waiting={line.waiting} masked />
   );
 
   return (

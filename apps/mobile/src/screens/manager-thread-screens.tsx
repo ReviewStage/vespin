@@ -903,6 +903,7 @@ export function ManagerThread({
                 reveal={reveal}
                 gaps={gapReads}
                 sending={ownSending}
+                heldCall={approvals.heldCall}
                 repository={null}
                 onOpenLink={openLink}
                 onToggle={(item) => setToggles((was) => toggledAt(was, item))}

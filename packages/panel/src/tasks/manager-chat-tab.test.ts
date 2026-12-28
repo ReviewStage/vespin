@@ -73,6 +73,7 @@ import { threadRow } from "../testing/manager-threads.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
+import { agentName } from "./agent-model.js";
 import { ThreadReplies } from "./channel-message.js";
 import { CHIEF_START } from "./chief-welcome-model.js";
 import {
@@ -2959,6 +2960,9 @@ test.each([true, false])(
 
     await draw(manager);
     expect(lines()).toHaveLength(alone ? 1 : 0);
+    expect(container.querySelector("[data-working] .ph-mask")?.textContent).toBe(
+      alone ? `${agentName(manager)} is working…` : undefined,
+    );
 
     await draw({
       ...manager,
@@ -3017,6 +3021,75 @@ test("a thread's card read alone says its Manager is starting in place of the wo
   expect(container.textContent).toContain(
     bootStartingWords(AGENT_MACHINE.VERCEL, undefined, undefined),
   );
+});
+
+test("a thought cut short under a Manager's working line reads whole once opened", async () => {
+  installScrollIntoView();
+  handState({});
+  const turnId = "5c2e9a71-3b64-4f0d-8a1e-6d7f8091a2b3";
+
+  const readPart = vi.fn(async () => ({
+    part: { type: "reasoning", text: "Every check on the release passed." },
+  }));
+
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_PART]: readPart });
+  pushedTranscripts(() => [
+    {
+      messages: [
+        {
+          id: turnId,
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "reasoning", text: "" }],
+          cutParts: [{ index: 0, field: "text", bytes: 90_000, head: "Every", tail: "passed." }],
+          startedAt: 1_000,
+        },
+      ],
+      cursor: "0:0",
+      status: AGENT_STATUS.RUNNING,
+      title: null,
+    },
+  ]);
+
+  const manager: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    turnId,
+    turn: { id: turnId, queuedAt: 1_000, status: TURN_STATUS.RUNNING },
+  };
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadBox, {
+          alone: true,
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+          root: "a1b2c3d4",
+          messages: ["a1b2c3d4"],
+          replyScope: createRef<HTMLElement>(),
+          landed: new Set<string>(),
+          runBefore: undefined,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const triggers = () =>
+    container.querySelectorAll<HTMLElement>(`[data-manager-working] :is(${TRACE_TRIGGER})`);
+
+  await act(async () => triggers()[0]?.click());
+  await settle();
+  await act(async () => triggers()[1]?.click());
+  await settle();
+
+  expect(readPart).toHaveBeenCalled();
+  expect(container.textContent).toContain("Every check on the release passed.");
 });
 
 test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {

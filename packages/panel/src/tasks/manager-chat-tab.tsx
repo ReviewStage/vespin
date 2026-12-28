@@ -253,6 +253,7 @@ import {
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 
 const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
 
@@ -1383,14 +1384,18 @@ function useManagerChatBox({
     ],
   );
 
+  const wholeParts = useWholePartDoor(agent.id);
+
   const workOf = (line: ManagerChatLine): ReactNode | null =>
     line.work === undefined ? null : (
-      <TurnWorkRows
-        parts={view.work.get(line.work) ?? []}
-        moving={false}
-        delegation={delegation}
-        reactions={transcript.reactions}
-      />
+      <WholePartsProvider value={wholeParts}>
+        <TurnWorkRows
+          parts={view.work.get(line.work) ?? []}
+          moving={false}
+          delegation={delegation}
+          reactions={transcript.reactions}
+        />
+      </WholePartsProvider>
     );
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
@@ -1507,6 +1512,7 @@ function useManagerTurnLine(
     standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
   );
 
+  const wholeParts = useWholePartDoor(agent.id);
   const bootLine = bootLineOf(transcript.boot, undefined);
 
   if (bootLine !== undefined) {
@@ -1541,12 +1547,14 @@ function useManagerTurnLine(
       face={agent.face}
       toggle={toggle}
       work={() => (
-        <TurnWorkRows
-          parts={view.live}
-          moving={!paused}
-          delegation={delegation}
-          reactions={transcript.reactions}
-        />
+        <WholePartsProvider value={wholeParts}>
+          <TurnWorkRows
+            parts={view.live}
+            moving={!paused}
+            delegation={delegation}
+            reactions={transcript.reactions}
+          />
+        </WholePartsProvider>
       )}
     />
   );
