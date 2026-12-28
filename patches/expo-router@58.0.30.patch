@@ -1,5 +1,66 @@
+diff --git a/build/fork/getStateFromPath.js b/build/fork/getStateFromPath.js
+index 3006e9ccc20775758659b1d4f7f17e3a9a8da4f9..4c79bf6cd80a701be1575c76ee5abed3de3b300d 100644
+--- a/build/fork/getStateFromPath.js
++++ b/build/fork/getStateFromPath.js
+@@ -117,25 +117,33 @@ function getStateFromPath(path, options, segments = []) {
+     prepareConfigResources()
+ ];
+ function getConfigResources(options, previousSegments) {
+-    // Recompute every time because config resources depend on the current state.
+-    cachedConfigResources = [
+-        options,
+-        prepareConfigResources(options, previousSegments)
+-    ];
+-    return cachedConfigResources[1];
++    // Vespin: only the order depends on the current state, so the configs and their regexes are built once per linking config.
++    if (cachedConfigResources[0] !== options) {
++        cachedConfigResources = [
++            options,
++            prepareConfigResources(options)
++        ];
++    }
++    const { initialRoutes, configs } = cachedConfigResources[1];
++    const sorted = [
++        ...configs
++    ].sort(_getStateFromPathforks.getRouteConfigSorter(previousSegments));
++    return {
++        initialRoutes,
++        configs: sorted,
++        configWithRegexes: sorted
++    };
+ }
+-function prepareConfigResources(options, previousSegments) {
++function prepareConfigResources(options) {
+     if (options) {
+         (0, _validatePathConfig.validatePathConfig)(options);
+     }
+     const initialRoutes = getInitialRoutes(options);
+-    const configs = getNormalizedConfigs(initialRoutes, options?.screens, previousSegments);
++    const configs = getNormalizedConfigs(initialRoutes, options?.screens);
+     checkForDuplicatedConfigs(configs);
+-    const configWithRegexes = getConfigsWithRegexes(configs);
+     return {
+         initialRoutes,
+-        configs,
+-        configWithRegexes
++        configs: getConfigsWithRegexes(configs)
+     };
+ }
+ function getInitialRoutes(options) {
+@@ -148,9 +156,9 @@ function getInitialRoutes(options) {
+     }
+     return initialRoutes;
+ }
+-function getNormalizedConfigs(initialRoutes, screens = {}, previousSegments) {
++function getNormalizedConfigs(initialRoutes, screens = {}) {
+     // Create a normalized configs array which will be easier to use
+-    return [].concat(...Object.keys(screens).map((key)=>createNormalizedConfigs(key, screens, [], initialRoutes, []))).map(_getStateFromPathforks.appendIsInitial(initialRoutes)).sort(_getStateFromPathforks.getRouteConfigSorter(previousSegments));
++    return [].concat(...Object.keys(screens).map((key)=>createNormalizedConfigs(key, screens, [], initialRoutes, []))).map(_getStateFromPathforks.appendIsInitial(initialRoutes));
+ }
+ function checkForDuplicatedConfigs(configs) {
+     // Check for duplicate patterns in the config
 diff --git a/ios/Toolbar/RouterToolbarHostView.swift b/ios/Toolbar/RouterToolbarHostView.swift
-index b10810d4207786561e53aa93e77cfa0adb2d8d3f..dccb38d80b47db2f925f56d0b26f614be52a2df3 100644
+index b10810d4207786561e53aa93e77cfa0adb2d8d3f..aa8f0e7eae24f8671a242472f08f6ca0817e4abf 100644
 --- a/ios/Toolbar/RouterToolbarHostView.swift
 +++ b/ios/Toolbar/RouterToolbarHostView.swift
 @@ -53,6 +53,9 @@ class RouterToolbarHostView: RouterViewWithLogger, LinkPreviewMenuUpdatable {
