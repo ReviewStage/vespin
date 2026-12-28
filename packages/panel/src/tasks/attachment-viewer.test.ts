@@ -115,7 +115,14 @@ function named(element: Element): string {
   return element.getAttribute("aria-label") ?? element.textContent ?? "";
 }
 
-function drawViewer(file: FileChip, room: ShellRoom = SHELL_ROOM.WIDE) {
+function drawViewer(
+  file: FileChip,
+  {
+    room = SHELL_ROOM.WIDE,
+    files = [file],
+    onAt = () => {},
+  }: { room?: ShellRoom; files?: readonly FileChip[]; onAt?: (at: number) => void } = {},
+) {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
@@ -138,9 +145,9 @@ function drawViewer(file: FileChip, room: ShellRoom = SHELL_ROOM.WIDE) {
             MediaCommentsProvider,
             { value: { doors: { agents: undefined, me: undefined } } },
             createElement(AttachmentViewer, {
-              files: [file],
+              files,
               at: 0,
-              onAt: () => {},
+              onAt,
               onClose: () => {},
               action: ACTION,
             }),
@@ -257,7 +264,7 @@ test.each([
 ])(
   "a picture that takes comments keeps them in a $room header",
   ({ room, fitted, zoomed, first }) => {
-    const viewer = drawViewer({ ...PICTURE, mediaId: "shot" }, room);
+    const viewer = drawViewer({ ...PICTURE, mediaId: "shot" }, { room });
 
     expect(viewer.header()).toEqual(fitted);
     viewer.key("=");
@@ -266,3 +273,21 @@ test.each([
     expect(viewer.items().slice(0, 2)).toEqual(first);
   },
 );
+
+test("an arrow key in the open menu leaves the file where it is", () => {
+  const walked = vi.fn();
+  const viewer = drawViewer(PICTURE, { files: [PICTURE, PICTURE], onAt: walked });
+
+  viewer.press(MORE);
+  act(() => {
+    document
+      .querySelector('[role="menuitem"]')
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+      );
+  });
+  expect(viewer.items()).not.toEqual([]);
+  expect(walked).not.toHaveBeenCalled();
+  viewer.key("ArrowRight");
+  expect(walked).toHaveBeenCalledExactlyOnceWith(1);
+});

@@ -946,6 +946,7 @@ export function AttachmentViewer({
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 
     if (
+      (event.target instanceof Node && !event.currentTarget.contains(event.target)) ||
       event.target instanceof HTMLVideoElement ||
       (event.target instanceof Element &&
         event.target.closest(".attachment-viewer-step-rail") !== null)
@@ -984,6 +985,7 @@ export function AttachmentViewer({
   const commentItem: MenuAction = {
     label: VIEWER_LABEL.COMMENT,
     icon: <MessageSquarePlusIcon aria-hidden="true" />,
+    checked: commenting,
     onSelect: toggleCommenting,
   };
 
