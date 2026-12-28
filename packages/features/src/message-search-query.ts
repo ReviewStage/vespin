@@ -1,6 +1,5 @@
 import { DateTime, Option, Schema } from "effect";
 import { dayOf, dayStart } from "./day-range.js";
-import type { KeptMessageHitsFollow } from "./message-search-live.js";
 import { typedTaskKeyOf } from "./workspace-key.js";
 
 export const MESSAGE_SEARCH_QUERY_BOUNDS = {
@@ -464,12 +463,4 @@ export function messageSearchWords(text: string): MessageSearchWords {
   }
 
   return { whole, rest: whole.slice(0, last.start).trim(), prefix: last.text, excludes };
-}
-
-export function keptHitsAsked(
-  asked: MessageSearchAsked | undefined,
-): KeptMessageHitsFollow | undefined {
-  return asked?.workspaceId === undefined || asked.filters !== undefined
-    ? undefined
-    : { workspaceId: asked.workspaceId, query: asked.query };
 }

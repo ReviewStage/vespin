@@ -1,36 +1,30 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import type { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
-  type KeptMessageHitsFollow,
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
   MESSAGE_SEARCH_LIMITS,
   type MessageSearchHit,
+  type MessageSearchParams,
 } from "@repo/features/message-search-live";
 import { messageSearchWords, searchesMessageText } from "@repo/features/message-search-query";
 import { agentName } from "@repo/features/model-label";
 import { matchesTokens, matchRanges, searchTokens } from "@repo/features/search-tokens";
 import type { EntityPool, RowCollection } from "@repo/sync";
 import { and, createLiveQueryCollection, ilike, inArray } from "@tanstack/db";
-import { Data, Effect, type Scope } from "effect";
-import { type AppKeptMessageHits, NO_KEYS_HELD } from "./app-state.js";
-import { NOT_STORED } from "./held-kept.js";
+import { Effect } from "effect";
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
-import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { MESSAGE, type PooledMessage } from "./messages-pool.js";
 import { preloadedRows } from "./pooled-kept.js";
 
 type HitAgent = AgentSummary & { readonly workspaceId?: string | undefined };
 
-export class KeptHitsKey extends Data.Class<KeptMessageHitsFollow> {}
-
 interface KeptSearchDependencies {
   readonly pool: EntityPool;
-  readonly agentListed: (agentId: string) => HitAgent | undefined;
+  readonly agentsListed: () => readonly HitAgent[];
 }
 
 type Said = Pick<ThreadMessage, "id" | "author" | "text" | "createdAt">;
@@ -43,8 +37,8 @@ const QUOTE = '"';
 
 const OR_WORD = "or";
 
-function plainTokens(query: string): readonly string[] {
-  if (!searchesMessageText(query) || query.includes(QUOTE)) return [];
+function plainTokens({ query, filters }: MessageSearchParams): readonly string[] {
+  if (filters !== undefined || !searchesMessageText(query) || query.includes(QUOTE)) return [];
   const tokens = searchTokens(query);
 
   return messageSearchWords(query).excludes || tokens.includes(OR_WORD) ? [] : tokens;
@@ -56,6 +50,7 @@ function saysAll(text: Parameters<typeof ilike>[0], tokens: readonly string[]) {
 
 function chatsSaying(
   collection: RowCollection<PooledMessage, string>,
+  agentIds: readonly string[],
   tokens: readonly string[],
 ): Effect.Effect<readonly PooledMessage[]> {
   return preloadedRows(() =>
@@ -63,6 +58,7 @@ function chatsSaying(
       query: (q) =>
         q
           .from({ message: collection })
+          .where(({ message }) => inArray(message.agentId, [...agentIds]))
           .where(({ message }) => saysAll(message.text, tokens))
           .orderBy(({ message }) => message.createdAt, "desc")
           .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS),
@@ -74,6 +70,7 @@ function chatsSaying(
 
 function threadsSaying(
   collection: RowCollection<ThreadMessage, string>,
+  threadIds: readonly string[],
   tokens: readonly string[],
 ): Effect.Effect<readonly ThreadMessage[]> {
   return preloadedRows(() =>
@@ -81,6 +78,7 @@ function threadsSaying(
       query: (q) =>
         q
           .from({ message: collection })
+          .where(({ message }) => inArray(message.threadId, [...threadIds]))
           .where(({ message }) => saysAll(message.text, tokens))
           .orderBy(({ message }) => message.createdAt, "desc")
           .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS),
@@ -90,17 +88,17 @@ function threadsSaying(
   );
 }
 
-function threadsNamed(
+function threadsOf(
   collection: RowCollection<PlacedInboxRow, string>,
-  ids: readonly string[],
+  agentIds: readonly string[],
 ): Effect.Effect<ReadonlyMap<string, PlacedInboxRow>> {
-  if (ids.length === 0) return Effect.succeed(new Map());
-
   return Effect.map(
     preloadedRows(() =>
       createLiveQueryCollection({
         query: (q) =>
-          q.from({ thread: collection }).where(({ thread }) => inArray(thread.id, [...ids])),
+          q
+            .from({ thread: collection })
+            .where(({ thread }) => inArray(thread.agentId, [...agentIds])),
         startSync: true,
         gcTime: 0,
       }),
@@ -165,113 +163,96 @@ function placedHits(hits: readonly KeptHit[]): readonly MessageSearchHit[] {
     .map((hit, rank) => ({ ...hit, rank }));
 }
 
-function keptMessageSearch({ pool, agentListed }: KeptSearchDependencies) {
-  const agentIn = (agentId: string, asked: string) => {
-    const agent = agentListed(agentId);
-    const workspaceId = agent?.workspaceId;
+function chatHit(
+  message: PooledMessage,
+  agent: HitAgent | undefined,
+  workspaceId: string,
+  tokens: readonly string[],
+): readonly KeptHit[] {
+  if (message.itemId !== null || agent === undefined) return [];
+  const person = { id: message.userId, name: message.name };
 
-    return agent === undefined || workspaceId !== asked ? undefined : { agent, workspaceId };
-  };
+  return [
+    {
+      ...hitOf(message, agent, workspaceId, person, tokens),
+      kind:
+        message.threadRoot === null
+          ? MESSAGE_SEARCH_KIND.MANAGER_CHAT
+          : MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+      placeId: agent.id,
+      placeName: agentName(agent),
+      chatId: message.chatId,
+      threadRoot: message.threadRoot,
+      itemId: null,
+      taskId: null,
+    },
+  ];
+}
 
-  const chatHit = (
-    message: PooledMessage,
-    tokens: readonly string[],
-    workspace: string,
-  ): readonly KeptHit[] => {
-    if (message.itemId !== null || message.agentId === null) return [];
-    const home = agentIn(message.agentId, workspace);
+function threadHit(
+  message: ThreadMessage,
+  thread: PlacedInboxRow | undefined,
+  agent: HitAgent | undefined,
+  workspaceId: string,
+  tokens: readonly string[],
+): readonly KeptHit[] {
+  if (thread === undefined || agent === undefined) return [];
+  const person = { id: message.member?.userId ?? null, name: message.member?.name ?? null };
 
-    if (home === undefined) return [];
-    const person = { id: message.userId, name: message.name };
+  return [
+    {
+      ...hitOf(message, agent, workspaceId, person, tokens),
+      kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+      placeId: thread.id,
+      placeName: thread.title,
+      chatId: null,
+      threadRoot: null,
+      itemId: thread.id,
+      taskId: thread.taskId ?? null,
+      itemKind: inboxLineKind(thread),
+    },
+  ];
+}
 
-    return [
-      {
-        ...hitOf(message, home.agent, home.workspaceId, person, tokens),
-        kind:
-          message.threadRoot === null
-            ? MESSAGE_SEARCH_KIND.MANAGER_CHAT
-            : MESSAGE_SEARCH_KIND.MANAGER_THREAD,
-        placeId: message.agentId,
-        placeName: agentName(home.agent),
-        chatId: message.chatId,
-        threadRoot: message.threadRoot,
-        itemId: null,
-        taskId: null,
-      },
-    ];
-  };
+export function keptMessageSearch({ pool, agentsListed }: KeptSearchDependencies) {
+  return Effect.fnUntraced(function* (params: MessageSearchParams) {
+    const tokens = plainTokens(params);
+    const { workspaceId } = params;
 
-  const threadHit = (
-    message: ThreadMessage,
-    thread: PlacedInboxRow | undefined,
-    tokens: readonly string[],
-    workspace: string,
-  ): readonly KeptHit[] => {
-    const home = thread === undefined ? undefined : agentIn(thread.agentId, workspace);
+    if (tokens.length === 0 || workspaceId === undefined) return NO_HITS;
 
-    if (thread === undefined || home === undefined) return [];
-    const person = { id: message.member?.userId ?? null, name: message.member?.name ?? null };
+    const agents = new Map(
+      agentsListed().flatMap((agent) =>
+        agent.workspaceId === workspaceId ? [[agent.id, agent] as const] : [],
+      ),
+    );
 
-    return [
-      {
-        ...hitOf(message, home.agent, home.workspaceId, person, tokens),
-        kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
-        placeId: thread.id,
-        placeName: thread.title,
-        chatId: null,
-        threadRoot: null,
-        itemId: thread.id,
-        taskId: thread.taskId ?? null,
-        itemKind: inboxLineKind(thread),
-      },
-    ];
-  };
-
-  return Effect.fnUntraced(function* ({ query, workspaceId }: KeptMessageHitsFollow) {
-    const tokens = plainTokens(query);
-
-    if (tokens.length === 0) return NO_HITS;
+    const agentIds = [...agents.keys()];
+    const threads = yield* threadsOf(yield* pool.collection(INBOX_THREAD), agentIds);
 
     const [chats, inbox] = yield* Effect.all(
       [
-        Effect.flatMap(pool.collection(MESSAGE), (rows) => chatsSaying(rows, tokens)),
-        Effect.flatMap(pool.collection(INBOX_MESSAGE), (rows) => threadsSaying(rows, tokens)),
+        Effect.flatMap(pool.collection(MESSAGE), (rows) => chatsSaying(rows, agentIds, tokens)),
+        Effect.flatMap(pool.collection(INBOX_MESSAGE), (rows) =>
+          threadsSaying(rows, [...threads.keys()], tokens),
+        ),
       ],
       { concurrency: "unbounded" },
     );
 
     const says = ({ text }: Said) => matchesTokens([text], tokens);
 
-    const threads = yield* threadsNamed(yield* pool.collection(INBOX_THREAD), [
-      ...new Set(inbox.map(({ threadId }) => threadId)),
-    ]);
-
     return placedHits([
-      ...chats.filter(says).flatMap((message) => chatHit(message, tokens, workspaceId)),
-      ...inbox
+      ...chats
         .filter(says)
         .flatMap((message) =>
-          threadHit(message, threads.get(message.threadId), tokens, workspaceId),
+          chatHit(message, agents.get(message.agentId ?? ""), workspaceId, tokens),
         ),
+      ...inbox.filter(says).flatMap((message) => {
+        const thread = threads.get(message.threadId);
+
+        return threadHit(message, thread, agents.get(thread?.agentId ?? ""), workspaceId, tokens);
+      }),
     ]);
-  });
-}
-
-export function heldKeptHits(
-  dependencies: KeptSearchDependencies & {
-    readonly gate: () => boolean;
-    readonly tell: (held: AppKeptMessageHits) => void;
-  },
-): Effect.Effect<HeldSlice<KeptHitsKey>, never, Scope.Scope> {
-  const search = keptMessageSearch(dependencies);
-
-  return heldSlice<typeof LIVE_READ.KEPT_MESSAGE_HITS, KeptHitsKey>({
-    empty: NO_KEYS_HELD,
-    path: ({ workspaceId, query }) => [workspaceId, query],
-    gate: dependencies.gate,
-    follow: (key, answers) => Effect.map(search(key), (hits) => answers.answered(hits)),
-    tell: dependencies.tell,
-    kept: NOT_STORED,
-    pause: true,
   });
 }

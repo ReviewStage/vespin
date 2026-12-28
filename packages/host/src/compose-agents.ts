@@ -298,7 +298,7 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
-import { heldKeptHits, KeptHitsKey } from "./message-search-kept.js";
+import { keptMessageSearch } from "./message-search-kept.js";
 import { MESSAGE_QUEUED_WRITE, messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import type { InboxAnswers } from "./outbox-landed.js";
@@ -466,6 +466,7 @@ interface PreferenceWorkspace {
 }
 
 export interface AgentsDependencies extends AccountGateDependencies {
+  readonly agentsListed: Parameters<typeof keptMessageSearch>[0]["agentsListed"];
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
   pullRequests: PullRequestClient;
@@ -823,13 +824,6 @@ export function composeAgents(
       reaches: (agentId) => dependencies.reaches.agent(agentId),
     });
 
-    const keptHits = yield* heldKeptHits({
-      pool: dependencies.pool,
-      agentListed: dependencies.agentListed,
-      gate,
-      tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_KEPT_HITS_FOLLOW),
-    });
-
     const suggestions = yield* heldAgentSuggestions({
       seal: (agentId, poll, userId, after) =>
         asked(
@@ -1026,7 +1020,6 @@ export function composeAgents(
         repositoryChapters,
         origins,
         suggestions,
-        keptHits,
         followers,
         threadsOlder,
       },
@@ -1070,7 +1063,6 @@ interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
   readonly suggestions: HeldSlice<string>;
-  readonly keptHits: HeldSlice<KeptHitsKey>;
   readonly followers: HeldAgentFollowers;
   readonly threadsOlder: HeldSlice<InboxThreadOlderKey> &
     HeldRows<InboxThreadOlderKey, InboxThreadOlder>;
@@ -1254,7 +1246,7 @@ function composed(
     searchFibers,
     rereads,
   }: SessionReads,
-  { repositoryChapters, origins, suggestions, keptHits, followers, threadsOlder }: LiveFollows,
+  { repositoryChapters, origins, suggestions, followers, threadsOlder }: LiveFollows,
   { tools, models, modelsHold, shownAgents }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -1490,6 +1482,18 @@ function composed(
       if (Option.isNone(rows)) return olderUnanswered;
 
       return { hits: rows.value.hits.toSorted((first, second) => first.rank - second.rank) };
+    });
+
+  const keptMessages = keptMessageSearch(dependencies);
+
+  const keptMessagesFound = (params: MessageSearchParams) =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+
+      if (userId === undefined) return olderUnanswered;
+      const hits = yield* keptMessages(params);
+
+      return hits.length === 0 || dependencies.accountId() !== userId ? olderUnanswered : { hits };
     });
 
   const messageSearches = latestSearch(searchFibers, messagesFound);
@@ -2302,7 +2306,8 @@ function composed(
         );
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
-    AGENTS_MESSAGE_SEARCH: messageSearches.ask,
+    AGENTS_MESSAGE_SEARCH: ({ kept, ...params }) =>
+      kept === true ? keptMessagesFound(params) : messageSearches.ask(params),
     AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
     AGENTS_INBOX_READ_ALL: inboxEither(leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
@@ -2324,7 +2329,6 @@ function composed(
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
     },
-    AGENTS_KEPT_HITS_FOLLOW: { hold: (key) => keptHits.hold(new KeptHitsKey(key)) },
     AGENTS_SUGGESTION_FOLLOW: {
       hold: ({ agentId }) => suggestions.hold(agentId),
       retry: ({ agentId }) => suggestions.retry(agentId),
@@ -2441,7 +2445,6 @@ function composed(
     repositoryChapters,
     origins,
     suggestions,
-    keptHits,
     followers,
     threadsOlder,
     tools,

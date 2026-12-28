@@ -63,6 +63,7 @@ export const QUERY_ROOT = {
   PICTURE: "picture",
   MEDIA_COMMENT_COUNTS: "media-comment-counts",
   SLACK_EMOJI: "slack-emoji",
+  SENT: "sent",
 } as const;
 
 const DEVICE_SCOPED_ROOTS: ReadonlySet<string> = new Set<string>([

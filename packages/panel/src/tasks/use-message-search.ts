@@ -1,8 +1,8 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { readerZone } from "@repo/features/date-mention";
-import type { MessageSearchHit } from "@repo/features/message-search-live";
-import { searchHitsShown } from "@repo/features/message-search-model";
+import { keptFirst } from "@repo/features/kept-first";
+import type { MessageSearchActAnswer, MessageSearchHit } from "@repo/features/message-search-live";
 import {
-  keptHitsAsked,
   type MessageSearchAsked,
   type MessageSearchSort,
   messageSearchAsked,
@@ -10,12 +10,16 @@ import {
 import { readFailed } from "@repo/features/read-failed";
 import { TASK_SEARCH_PAUSE_MILLIS } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { heldValue } from "@repo/host/held-read";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
-import { keptMessageHitsQuery, useHeld } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
+
+const UNANSWERED: MessageSearchActAnswer = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 export interface MessageSearchRead {
   readonly hits: readonly MessageSearchHit[];
@@ -67,7 +71,7 @@ export function useMessageSearch(
     return () => clearTimeout(pause);
   }, [waiting, workspaceId, query, filters, sort]);
 
-  const read = useQuery({
+  const read = useQuery<MessageSearchActAnswer>({
     queryKey: [
       QUERY_ROOT.MESSAGE_SEARCH,
       settled?.workspaceId ?? null,
@@ -75,7 +79,19 @@ export function useMessageSearch(
       settled?.filters ?? null,
       settled?.sort ?? null,
     ],
-    queryFn: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, settled ?? { query: "" }),
+    queryFn: streamedQuery({
+      streamFn: () => {
+        const params = settled ?? { query: "" };
+
+        return keptFirst({
+          kept: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, { ...params, kept: true }),
+          served: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, params),
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
     enabled: settled !== undefined,
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === (settled?.workspaceId ?? null)
@@ -83,8 +99,6 @@ export function useMessageSearch(
         : undefined,
     retry: false,
   });
-
-  const kept = heldValue(useHeld(keptMessageHitsQuery(keptHitsAsked(wanted))));
 
   const onRetry = () => void read.refetch();
 
@@ -94,10 +108,8 @@ export function useMessageSearch(
   const busy = waiting || read.isFetching;
   const failed = readFailed({ isError: read.isError, data: answer });
 
-  const served = answer !== undefined && "hits" in answer ? answer.hits : undefined;
-
   return {
-    hits: searchHitsShown(served, !waiting && !read.isPlaceholderData, kept) ?? NO_HITS,
+    hits: answer !== undefined && "hits" in answer ? answer.hits : NO_HITS,
     reading: busy,
     failed: !busy && failed,
     onRetry,

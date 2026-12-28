@@ -1,5 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import type { SentListAnswerView } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import {
@@ -17,6 +19,7 @@ import { undeliveredRetryRevision } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
+import { keptFirst } from "@repo/features/kept-first";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
@@ -36,10 +39,13 @@ import {
   selectAccount,
   selectHeldChat,
 } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
@@ -55,9 +61,7 @@ import {
 } from "../agents/composer-drafts.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxRowsSource } from "../host/inbox-rows-context.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { appState, useAppState } from "../host/use-app-state.js";
-import { useHeldFirst } from "../host/use-held.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
@@ -80,6 +84,8 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
+
+const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const NO_SENT: readonly SentRow[] = [];
 
@@ -243,27 +249,42 @@ export function useSentMessages(
   enabled: boolean,
 ): SentMessagesRead {
   const acts = useHostActs();
-  const asked = enabled ? workspaceId : undefined;
-  useLiveFollow(asked, (id) => acts[ACT_KIND.SENT_FOLLOW]({ workspaceId: id }));
+  const account = useAppState(selectAccount);
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
 
-  const read = useHeldFirst(
-    useCallback(
-      (state: AppStateSnapshot) => (asked === undefined ? undefined : state[LIVE_READ.SENT][asked]),
-      [asked],
-    ),
-    asked === undefined ? undefined : { kind: ACT_KIND.SENT_FOLLOW, key: { workspaceId: asked } },
-  );
+  const query = useQuery({
+    queryKey: ["sent", accountId, workspaceId],
+    queryFn: streamedQuery({
+      streamFn: () => {
+        const read = { workspaceId: workspaceId ?? "" };
+
+        return keptFirst({
+          kept: () => acts[ACT_KIND.SENT_LIST]({ ...read, kept: true }),
+          served: () => acts[ACT_KIND.SENT_LIST](read),
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
+    enabled: enabled && workspaceId !== undefined && accountId !== undefined,
+    staleTime: 0,
+  });
+
+  const failed =
+    (query.data === undefined && query.isError) ||
+    (query.data !== undefined && "failure" in query.data);
+
+  const loading = query.data === undefined && !query.isError;
+
+  const messages =
+    query.data !== undefined && "messages" in query.data ? query.data.messages : NO_SENT;
 
   const retry = useCallback(async () => {
-    if (asked !== undefined) await acts[ACT_KIND.SENT_RETRY]({ workspaceId: asked });
-  }, [acts, asked]);
+    await query.refetch();
+  }, [query]);
 
-  return {
-    messages: heldValue(read) ?? NO_SENT,
-    loading: read.standing === HELD_STANDING.NEVER,
-    failed: read.standing === HELD_STANDING.NEVER_FAILED,
-    retry,
-  };
+  return { messages, loading, failed, retry };
 }
 
 export function useDraftsSentAgents(

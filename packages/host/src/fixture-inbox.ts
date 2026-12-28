@@ -5517,10 +5517,6 @@ function stagedInboxAppState(
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.SENT]: {
-      ...Object.fromEntries(workspaceIds.map((workspaceId) => [workspaceId, { rows: [] }])),
-      [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_SENT_MESSAGES },
-    },
     [LIVE_READ.INTEGRATIONS]: inFixtureWorkspaces({
       rows:
         state.run.profile === RUN_PROFILE.INBOX_ASKS
@@ -7408,6 +7404,9 @@ const ANSWERS: StagedAnswers = {
 
     return { id };
   },
+  [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
+    messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
+  }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

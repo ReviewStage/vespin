@@ -606,9 +606,9 @@ function searchState(
 ): CollectionState {
   if (!asked) return COLLECTION_STATE.EMPTY;
 
-  if (read.failed) return COLLECTION_STATE.ERROR;
-
   if (hits.length > 0) return COLLECTION_STATE.READY;
+
+  if (read.failed) return COLLECTION_STATE.ERROR;
 
   return read.reading ? COLLECTION_STATE.LOADING : COLLECTION_STATE.EMPTY;
 }

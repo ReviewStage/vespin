@@ -784,6 +784,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxAnswered,
         turns,
         agentListed,
+        agentsListed: () => tasks.agentsListed() ?? [],
       }),
     );
 

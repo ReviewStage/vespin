@@ -17,7 +17,6 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { integrationServerOf } from "@repo/features/integration-view";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { KeptMessageHitsFollow } from "@repo/features/message-search-live";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import {
@@ -450,14 +449,6 @@ const LIVE_ACTS = {
     ACT_KIND.AGENTS_SHOWN_FOLLOW,
     ACT_KIND.AGENTS_SHOWN_RETRY,
     agentIn,
-  ),
-  [LIVE_READ.SENT]: followAndRetry(ACT_KIND.SENT_FOLLOW, ACT_KIND.SENT_RETRY, workspaceIn),
-  [LIVE_READ.KEPT_MESSAGE_HITS]: followOnly(
-    ACT_KIND.AGENTS_KEPT_HITS_FOLLOW,
-    ([workspaceId = "", query = ""]) => ({
-      workspaceId: String(workspaceId),
-      query: String(query),
-    }),
   ),
   [LIVE_READ.MCP_CLIENTS]: followAndRetry(
     ACT_KIND.MCP_CLIENTS_FOLLOW,
@@ -1206,15 +1197,6 @@ export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
 
 export const shownAgentQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
-
-export const sentQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.SENT, oneId(workspaceId));
-
-export const keptMessageHitsQuery = (follow: KeptMessageHitsFollow | undefined) =>
-  liveReadQuery(
-    LIVE_READ.KEPT_MESSAGE_HITS,
-    follow === undefined ? undefined : [follow.workspaceId, follow.query],
-  );
 
 export const tokenRepositoriesQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, oneId(workspaceId));

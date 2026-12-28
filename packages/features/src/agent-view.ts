@@ -575,11 +575,14 @@ export const slackMemberTokenParamsSchema = slackMemberTokenRequestSchema;
 
 export type SlackMemberTokenParams = typeof slackMemberTokenParamsSchema.Type;
 
-const sentListAnswerViewSchema = answerView(sentContract.list);
+export const sentListAnswerViewSchema = answerView(sentContract.list);
 
 export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
 
-export const sentListParamsSchema = sentRequestSchema;
+export const sentListParamsSchema = EffectSchema.Struct({
+  ...sentRequestSchema.fields,
+  kept: EffectSchema.optionalKey(EffectSchema.Boolean),
+});
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 

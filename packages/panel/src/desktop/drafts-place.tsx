@@ -1,3 +1,5 @@
+import type { SentListAnswerView } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   DRAFTS_AND_SENT_WORDS,
   DRAFTS_SENT_WORDS,
@@ -6,14 +8,16 @@ import {
   type DraftsTab,
   sentDestination,
 } from "@repo/features/drafts-sent-model";
+import { keptFirst } from "@repo/features/kept-first";
 import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
+import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxItemAt } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -30,15 +34,21 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
+import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FeedCardSkeleton } from "../feed-card.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import { sentQuery, useLiveRead } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
+import { QUERY_ROOT } from "../query-keys.js";
+import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "../tasks/agent-reads.js";
@@ -55,23 +65,43 @@ import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
 import { draftItemOf, useWorkspaceDrafts } from "./workspace-drafts.js";
 
+const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
 const WORDS = DRAFTS_SENT_WORDS;
 
 const TAB_WORDS = DRAFTS_TAB_WORDS;
 
-const NO_SENT: readonly SentRow[] = [];
+function sentState(read: ReturnType<typeof useSentRead>): CollectionState {
+  if (read.data === undefined)
+    return read.isError ? COLLECTION_STATE.ERROR : COLLECTION_STATE.LOADING;
 
-function sentState({ held }: ReturnType<typeof useSentRead>): CollectionState {
-  if (held.standing === HELD_STANDING.NEVER) return COLLECTION_STATE.LOADING;
-  const listed = heldValue(held);
+  if ("failure" in read.data) return COLLECTION_STATE.ERROR;
 
-  if (listed === undefined) return COLLECTION_STATE.ERROR;
-
-  return listed.length === 0 ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
+  return read.data.messages.length === 0 ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }
 
 function useSentRead(workspaceId: string | undefined, shown: boolean) {
-  return useLiveRead(sentQuery(shown ? workspaceId : undefined));
+  const accountId = useSignedInAccountId();
+
+  return useQuery({
+    queryKey: [QUERY_ROOT.SENT, accountId, workspaceId],
+    queryFn: streamedQuery({
+      streamFn: () => {
+        const read = { workspaceId: workspaceId ?? "" };
+
+        return keptFirst({
+          kept: () => askAct(ACT_KIND.SENT_LIST, { ...read, kept: true }),
+          served: () => askAct(ACT_KIND.SENT_LIST, read),
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
+    enabled: shown && workspaceId !== undefined && accountId !== undefined,
+    staleTime: 0,
+    refetchOnWindowFocus: "always",
+  });
 }
 
 function DraftsTabs({
@@ -372,7 +402,7 @@ export function DraftsPage({
   const skills = usePlaceSkills(workspaceId, null);
   const sent = useSentRead(workspaceId, tab === DRAFTS_TAB.SENT);
   const drafts = useWorkspaceDrafts(workspaceId).length;
-  const listed = heldValue(sent.held) ?? NO_SENT;
+  const listed = sent.data !== undefined && "messages" in sent.data ? sent.data.messages : [];
 
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
@@ -395,7 +425,7 @@ export function DraftsPage({
             error={
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
-                onRetry={() => sent.retry()}
+                onRetry={() => void sent.refetch()}
                 placement={ERROR_STATE_PLACEMENT.CENTERED}
               >
                 {WORDS.SENT_UNREAD}

@@ -1,27 +1,22 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { LIVE_READ } from "@repo/features/live-wire";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { keptFirst } from "@repo/features/kept-first";
+import type { MessageSearchActAnswer } from "@repo/features/message-search-live";
+import { type OpenedMessageHit, openedMessageHits } from "@repo/features/message-search-model";
 import {
-  type OpenedMessageHit,
-  openedMessageHits,
-  searchHitsShown,
-} from "@repo/features/message-search-model";
-import {
-  keptHitsAsked,
   type MessageSearchAsked,
   type MessageSearchSort,
   messageSearchAsked,
 } from "@repo/features/message-search-query";
 import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { heldValue } from "@repo/host/held-read";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { experimental_streamedQuery as streamedQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollowsOf } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
+
+const UNANSWERED: MessageSearchActAnswer = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const MESSAGE_SEARCH_PAUSE_MS = 250;
 
@@ -82,7 +77,7 @@ export function useMessageSearch(
   const rested = useRestedAsked(asked);
   const asks = rested !== undefined && accountId !== undefined;
 
-  const read = useQuery({
+  const read = useQuery<MessageSearchActAnswer>({
     queryKey: [
       "messageSearch",
       accountId,
@@ -91,14 +86,25 @@ export function useMessageSearch(
       rested?.filters,
       rested?.sort,
     ],
-    queryFn: async ({ signal }) => {
-      const params = rested ?? { query: "" };
-      const answer = await acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params);
+    queryFn: streamedQuery({
+      streamFn: ({ signal }) => {
+        const params = rested ?? { query: "" };
 
-      return "replaced" in answer && !signal.aborted
-        ? acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params)
-        : answer;
-    },
+        return keptFirst({
+          kept: () => acts[ACT_KIND.AGENTS_MESSAGE_SEARCH]({ ...params, kept: true }),
+          served: async () => {
+            const answer = await acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params);
+
+            return "replaced" in answer && !signal.aborted
+              ? acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params)
+              : answer;
+          },
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
     enabled: asks,
     placeholderData: (previous, previousQuery) =>
       previousQuery !== undefined &&
@@ -109,42 +115,21 @@ export function useMessageSearch(
     staleTime: 0,
   });
 
-  const keptAsked = useMemo(() => keptHitsAsked(asked), [asked]);
-  const keptKeys = useMemo(() => (keptAsked === undefined ? [] : [keptAsked]), [keptAsked]);
-  useLiveFollowsOf(keptKeys, Object.is, (key) => acts[ACT_KIND.AGENTS_KEPT_HITS_FOLLOW](key));
-
-  const kept = heldValue(
-    useHeld(
-      useCallback(
-        (state: AppStateSnapshot) =>
-          keptAsked === undefined
-            ? undefined
-            : state[LIVE_READ.KEPT_MESSAGE_HITS][keptAsked.workspaceId]?.[keptAsked.query],
-        [keptAsked],
-      ),
-    ),
-  );
-
   const answer = asks ? read.data : undefined;
   const replaced = answer !== undefined && "replaced" in answer && !read.isPlaceholderData;
 
   const failed = asks && (replaced || readFailed(read));
 
-  const served =
-    answer !== undefined && "hits" in answer && rested?.workspaceId === workspaceId
-      ? answer.hits
-      : undefined;
-
-  const current = sameAsked(asked, rested) && !read.isPlaceholderData;
-  const shown = asked === undefined ? undefined : searchHitsShown(served, current, kept);
-
-  const hits = useMemo(() => (shown === undefined ? NO_HITS : openedMessageHits(shown)), [shown]);
+  const hits = useMemo(
+    () => (answer !== undefined && "hits" in answer ? openedMessageHits(answer.hits) : NO_HITS),
+    [answer],
+  );
 
   return {
-    hits,
+    hits: asked === undefined || rested?.workspaceId !== workspaceId ? NO_HITS : hits,
     asked: asked !== undefined,
     reading: asked !== undefined && (!sameAsked(asked, rested) || (asks && read.isFetching)),
-    current,
+    current: sameAsked(asked, rested) && !read.isPlaceholderData,
     unread:
       failed && !read.isFetching
         ? () => {

@@ -40,6 +40,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
+  MESSAGE_SEARCH_LIMITS,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
 import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
@@ -1427,7 +1428,7 @@ interface KeptLaunchOptions {
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
   readonly tasksListed?: typeof LISTED.tasksListed;
-  readonly searchedAgents?: NonNullable<Parameters<typeof subject>[0]>["agentListed"];
+  readonly agentsListed?: NonNullable<NonNullable<Parameters<typeof subject>[0]>["agentsListed"]>;
   readonly words?: (kept: KeptWords) => KeptWords;
 }
 
@@ -1451,9 +1452,7 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       keptWords: options.words?.(local.words) ?? local.words,
       accountId: options.signedIn ?? (() => account),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      ...(options.searchedAgents === undefined
-        ? undefined
-        : { agentListed: options.searchedAgents }),
+      ...(options.agentsListed === undefined ? undefined : { agentsListed: options.agentsListed }),
     });
 
     yield* local.open(account, {
@@ -3575,11 +3574,10 @@ it.effect(
       const unlisted = "1b2c3d4e-5f6a-4b7c-9d8e-9f0a1b2c3d4e";
 
       const launch = yield* keptLaunch(root, {
-        searchedAgents: (id) => {
-          if (id === unlisted) return undefined;
-
-          return { ...AGENT, id, workspaceId: id === elsewhere ? "workspace-b" : WORKSPACE_ID };
-        },
+        agentsListed: () => [
+          { ...AGENT, workspaceId: WORKSPACE_ID },
+          { ...AGENT, id: elsewhere, workspaceId: "workspace-b" },
+        ],
       });
 
       launch.sealItems(LIVE_ANSWERED);
@@ -3608,7 +3606,9 @@ it.effect(
           said("chat", 1, AGENT_ID, "Deploy plorvex tonight"),
           { ...said("reply", 3, AGENT_ID, "plorvex deploy done"), threadRoot: "chat-chat" },
           said("half", 4, AGENT_ID, "plorvex only"),
-          said("elsewhere", 5, elsewhere, "plorvex deploy"),
+          ...Array.from({ length: MESSAGE_SEARCH_LIMITS.SOURCE_HITS }, (_, at) =>
+            said(`elsewhere-${at}`, at + 7, elsewhere, "plorvex deploy"),
+          ),
           said("unlisted", 6, unlisted, "plorvex deploy"),
         ],
         files: [],
@@ -3618,16 +3618,10 @@ it.effect(
       });
 
       const found = (query: string) =>
-        Effect.gen(function* () {
-          const told = launch.keptHits().length;
-          yield* launch.acts.AGENTS_KEPT_HITS_FOLLOW.hold({ workspaceId: WORKSPACE_ID, query });
-          yield* toldTimes(launch.keptHits, told + 1);
-
-          return heldOf(launch.keptHits, { kind: WORKSPACE_ID, id: query });
-        });
+        launch.acts.AGENTS_MESSAGE_SEARCH({ query, workspaceId: WORKSPACE_ID, kept: true });
 
       expect(yield* found("plorvex deploy")).toMatchObject({
-        rows: [
+        hits: [
           {
             kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD,
             id: "reply",
@@ -3640,7 +3634,9 @@ it.effect(
           { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f" },
         ],
       });
-      expect(yield* found('"plorvex deploy"')).toEqual({ rows: [] });
+      expect(yield* found('"plorvex deploy"')).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
     }).pipe(Effect.provide(keptPlatform)),
 );
 

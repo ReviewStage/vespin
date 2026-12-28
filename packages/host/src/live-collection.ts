@@ -303,6 +303,7 @@ const RECENT_BUDGET: HeldBudget = {
 };
 
 interface LetGo<Key> {
+  readonly paused: (key: Key) => Effect.Effect<void>;
   readonly pause: boolean;
   readonly kept: (recent: readonly Key[]) => readonly Key[];
 }
@@ -354,6 +355,7 @@ function heldReads<Key>(
 
         for (const paused of recent.slice(0, -RECENT_FOLLOWED)) {
           yield* FiberMap.remove(fibers, paused);
+          yield* letGo.paused(paused);
         }
       });
 
@@ -728,7 +730,16 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         held = options.empty;
         options.tell(held);
       }),
-      { pause: options.pause === true, kept },
+      {
+        pause: options.pause === true,
+        kept,
+        paused: (key) =>
+          Effect.sync(() => {
+            const rows = answers(key).rows();
+
+            if (rows !== undefined && readOf(key)?.kept !== true) lay(key, { rows, kept: true });
+          }),
+      },
     );
 
     return {

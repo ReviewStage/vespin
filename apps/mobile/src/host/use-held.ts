@@ -1,4 +1,6 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccount } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
 import type { KeptFollow } from "@repo/host/kept-now";
 
@@ -20,12 +22,15 @@ export function useKeptFirst<Slice>(
 ): Slice | undefined {
   const live = useAppState(select);
   const keptNow = useKeptNow();
+  const account = useAppState(selectAccount);
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   const seedOf = () => {
     const state = appState.now();
 
     return {
       select,
+      accountId,
       kept:
         live !== undefined || state === undefined || follow === undefined
           ? undefined
@@ -36,8 +41,9 @@ export function useKeptFirst<Slice>(
   const [held, setHeld] = useState(seedOf);
   let seed = held;
 
-  if (held.select !== select) seed = seedOf();
-  else if (live !== undefined && held.kept !== undefined) seed = { select, kept: undefined };
+  if (held.select !== select || held.accountId !== accountId) seed = seedOf();
+  else if (live !== undefined && held.kept !== undefined)
+    seed = { select, accountId, kept: undefined };
 
   if (seed !== held) setHeld(seed);
 

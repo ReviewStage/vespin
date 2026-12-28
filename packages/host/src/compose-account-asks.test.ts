@@ -19,6 +19,7 @@ import {
   KEPT,
   KEYS_WORKSPACE,
   NOW,
+  PAGE,
   PROVIDER_KEY,
   SAVED_TOKEN,
   settled,
@@ -896,47 +897,54 @@ const SENT_ROW: SentRow = {
 };
 
 it.effect(
-  "the messages a member sent draw from the device after a relaunch, and stand while the service does not answer",
+  "the messages a member sent are answered from the device after a relaunch, though the service does not answer",
   () =>
     Effect.gen(function* () {
       const held = heldInMemory();
-      const follow = { workspaceId: "workspace-a" };
+      const read = { workspaceId: "workspace-a" };
 
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { acts, client } = yield* subject({ held });
           vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed({ messages: [SENT_ROW] }));
-          yield* acts.SENT_FOLLOW.hold(follow);
-          yield* settled;
+          yield* acts.SENT_LIST(read);
         }),
       );
 
-      const { acts, client, sent } = yield* subject({ held });
+      const { acts, client } = yield* subject({ held });
       vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed(OFFLINE));
-      yield* acts.SENT_FOLLOW.hold(follow);
-      yield* settled;
 
-      expect(sent().at(-1)).toEqual({ "workspace-a": { rows: [SENT_ROW], kept: true } });
+      expect(yield* acts.SENT_LIST(read)).toEqual(OFFLINE);
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({ messages: [SENT_ROW] });
+      expect(yield* acts.SENT_LIST({ workspaceId: "workspace-b", kept: true })).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
     }),
 );
 
 it.effect(
-  "the 32 reads last let go stay in the app state, a read over its share of the bytes does not",
+  "the 32 reads last let go stay in the app state, a read over its share of the bytes does not, and those no longer followed are drawn as kept",
   () =>
     Effect.gen(function* () {
-      const { acts, client, sent } = yield* subject();
-      const large = { ...SENT_ROW, text: "x".repeat(2 * 1024 * 1024) };
+      const { acts, client, shownAgents } = yield* subject();
 
-      vi.spyOn(client, "listSent").mockImplementation(({ workspaceId }) =>
-        Effect.succeed({ messages: [workspaceId === "large" ? large : SENT_ROW] }),
+      vi.spyOn(client, "agent").mockImplementation((agentId) =>
+        Effect.succeed({
+          agent: agentId === "large" ? { ...PAGE, title: "x".repeat(2 * 1024 * 1024) } : PAGE,
+        }),
       );
-      const names = Array.from({ length: 34 }, (_, at) => `workspace-${at}`);
+      const names = Array.from({ length: 34 }, (_, at) => `agent-${at}`);
 
-      yield* Effect.forEach([...names, "large"], (workspaceId) =>
-        Effect.scoped(Effect.andThen(acts.SENT_FOLLOW.hold({ workspaceId }), settled)),
+      yield* Effect.forEach([...names, "large"], (agentId) =>
+        Effect.scoped(Effect.andThen(acts.AGENTS_SHOWN_FOLLOW.hold({ agentId }), settled)),
       );
 
-      const shown = sent().at(-1);
-      expect(isRecord(shown) ? Object.keys(shown) : []).toEqual(names.slice(2));
+      const shown = shownAgents().at(-1);
+      const reads = isRecord(shown) ? Object.entries(shown) : [];
+
+      expect(reads.map(([name]) => name)).toEqual(names.slice(2));
+      expect(reads.flatMap(([name, read]) => (isRecord(read) && read.kept ? [name] : []))).toEqual(
+        names.slice(2, -8),
+      );
     }),
 );

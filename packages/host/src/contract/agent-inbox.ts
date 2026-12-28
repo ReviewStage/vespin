@@ -35,9 +35,8 @@ import {
 } from "@repo/features/inbox-service-search";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
-  keptMessageHitsFollowSchema,
   messageSearchActAnswerSchema,
-  messageSearchParamsSchema,
+  messageSearchActParamsSchema,
 } from "@repo/features/message-search-live";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
@@ -151,7 +150,7 @@ export const AGENT_INBOX_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   AGENTS_MESSAGE_SEARCH: hostAct({
-    input: messageSearchParamsSchema,
+    input: messageSearchActParamsSchema,
     output: messageSearchActAnswerSchema,
     refusal: "Could not search your messages on this system.",
     panelOnly: true,
@@ -200,13 +199,6 @@ export const AGENT_INBOX_ACTS = declaredActs({
 });
 
 export const AGENT_INBOX_FOLLOWS = liveFollows({
-  AGENTS_KEPT_HITS_FOLLOW: liveFollow({
-    slice: LIVE_READ.KEPT_MESSAGE_HITS,
-    hold: HOLD.WINDOW,
-    key: keptMessageHitsFollowSchema,
-    refusal: "Could not search the messages kept on this system.",
-    panelOnly: true,
-  }),
   AGENTS_INBOX_FOLLOW: liveFollow({
     slice: LIVE_READ.HOLDER_INBOX,
     hold: HOLD.WINDOW,

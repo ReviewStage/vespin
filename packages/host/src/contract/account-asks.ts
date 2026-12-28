@@ -38,6 +38,7 @@ import {
   pushDeviceNotifyParamsSchema,
   pushDeviceRegisterParamsSchema,
   pushDeviceStatusAnswerViewSchema,
+  sentListAnswerViewSchema,
   sentListParamsSchema,
   slackConfigTokenAnswerViewSchema,
   slackConfigTokenParamsSchema,
@@ -250,6 +251,14 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     refusal: "Could not remove your Slack config token on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  SENT_LIST: hostAct({
+    input: sentListParamsSchema,
+    output: sentListAnswerViewSchema,
+    refusal: "Could not read your sent messages on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
   SLACK_MANAGER_APP_LIST: hostAct({
@@ -493,17 +502,6 @@ export const ACCOUNT_ASK_FOLLOWS = liveFollows({
     retry: {
       name: "VIEW_CHOICES_RETRY",
       refusal: "Could not read your view choices again on this system.",
-    },
-  }),
-  SENT_FOLLOW: liveFollow({
-    slice: LIVE_READ.SENT,
-    hold: HOLD.WINDOW,
-    key: sentListParamsSchema,
-    refusal: "Could not follow your sent messages on this system.",
-    panelOnly: true,
-    retry: {
-      name: "SENT_RETRY",
-      refusal: "Could not read your sent messages again on this system.",
     },
   }),
   MEMORIES_FOLLOW: liveFollow({
