@@ -261,7 +261,7 @@ const ROW_CLASS = `${ROW_LAYOUT_CLASS} [transition:transform_var(--ui-duration-f
 
 const MOTION_EASED_ROW_CLASS = `${ROW_LAYOUT_CLASS} [transition:--ui-list-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit)]`;
 
-const FOLD_PLACE = "ui-list-row-fold col-[leading] row-1 min-h-control-icon min-w-control-icon";
+const FOLD_PLACE = "ui-list-row-fold row-1 min-h-control-icon min-w-control-icon";
 
 const MAIN_CLASS =
   "ui-list-row-main col-[leading-start/end-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
