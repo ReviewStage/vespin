@@ -290,7 +290,17 @@ export function accountReads<Name extends string>(
   });
 }
 
-const RECENT_READS = 8;
+const RECENT_READS = 32;
+
+const RECENT_FOLLOWED = 8;
+
+const RECENT_BYTES = 8 * 1024 * 1024;
+
+const RECENT_BUDGET: HeldBudget = {
+  reads: RECENT_READS,
+  bytes: RECENT_BYTES,
+  bytesEach: RECENT_BYTES / 4,
+};
 
 interface LetGo<Key> {
   readonly pause: boolean;
@@ -310,7 +320,7 @@ function heldReads<Key>(
   read: (key: Key) => Effect.Effect<void>,
   closed: (key: Key) => Effect.Effect<void>,
   ended: Effect.Effect<void>,
-  letGo: LetGo<Key> = { pause: false, kept: (recent) => recent.slice(-RECENT_READS) },
+  letGo: LetGo<Key>,
 ): Effect.Effect<HeldReads<Key>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const fibers = yield* FiberMap.make<Key>();
@@ -341,7 +351,14 @@ function heldReads<Key>(
         }
 
         recent = [...kept];
+
+        for (const paused of recent.slice(0, -RECENT_FOLLOWED)) {
+          yield* FiberMap.remove(fibers, paused);
+        }
       });
+
+    const recentlyFollowed = (key: Key) =>
+      !letGo.pause && recent.slice(-RECENT_FOLLOWED).some((other) => Equal.equals(other, key));
 
     return {
       hold: (key) =>
@@ -354,7 +371,7 @@ function heldReads<Key>(
       held: (key) => holdersOf(key) > 0,
       reopen: (key) =>
         Effect.suspend(() =>
-          holdersOf(key) > 0 || (!letGo.pause && recent.some((other) => Equal.equals(other, key)))
+          holdersOf(key) > 0 || recentlyFollowed(key)
             ? FiberMap.run(fibers, key, read(key))
             : Effect.void,
         ),
@@ -412,7 +429,13 @@ export interface HeldBudget {
   readonly bytesEach: number;
 }
 
+export interface KeptRead<Rows = unknown> {
+  readonly path: readonly string[];
+  readonly rows: Effect.Effect<Rows | undefined>;
+}
+
 export interface HeldRows<Key, Rows> {
+  readonly now: (key: Key) => KeptRead<Rows>;
   readonly rowsOf: (key: Key) => Rows | undefined;
   readonly lay: (key: Key, rows: Rows) => void;
   readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
@@ -420,7 +443,7 @@ export interface HeldRows<Key, Rows> {
   readonly unserve: (key: Key) => void;
 }
 
-function withKeyLaid<Read extends object>(
+export function withKeyLaid<Read extends object>(
   keyed: SliceLevel,
   path: readonly string[],
   read: Read | undefined,
@@ -442,13 +465,13 @@ function withKeyLaid<Read extends object>(
     : { ...keyed, [id]: read };
 }
 
-type SliceLevel = ReadonlyRecord<string, unknown>;
+export type SliceLevel = ReadonlyRecord<string, unknown>;
 
 function isSliceLevel(value: unknown): value is SliceLevel {
   return Predicate.isObjectOrArray(value);
 }
 
-function readAt<Level extends object>(
+export function readAt<Level extends object>(
   keyed: Level,
   path: readonly string[],
 ): AppHostRead<unknown> | undefined {
@@ -477,6 +500,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
   readonly keptFails?: boolean | undefined;
+  readonly now?: (key: Key) => Effect.Effect<AppHostReads[Slice] | undefined> | undefined;
 }): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let held = options.empty;
@@ -607,10 +631,9 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         return size;
       });
 
-    const budget = options.budget;
+    const budget = options.budget ?? RECENT_BUDGET;
 
     const kept = (recent: readonly Key[]): readonly Key[] => {
-      if (budget === undefined) return recent.slice(-RECENT_READS);
       const keeping: Key[] = [];
       let bytes = 0;
 
@@ -724,6 +747,17 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           );
         }),
       held: reads.held,
+      now: (key) => ({
+        path: options.path(key),
+        rows: Effect.suspend(() => {
+          if (!options.gate() || MutableHashMap.has(forgotten, key)) return Effect.undefined;
+          const read = readOf(key);
+
+          if (read !== undefined) return Effect.succeed(answers(key).rows());
+
+          return options.now?.(key) ?? keptAnswers?.loaded(key) ?? Effect.undefined;
+        }),
+      }),
       retry: (key) => Effect.andThen(Effect.sync(answers(key).retried), reads.reopen(key)),
       rowsOf: (key) => answers(key).rows(),
       lay: (key, rows) => {

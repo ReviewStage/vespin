@@ -66,6 +66,7 @@ import {
   keptWhile,
   NOT_STORED,
 } from "./held-kept.js";
+import type { KeptNow } from "./host-acts.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { accountSeal, pushLive } from "./live-push.js";
 import {
@@ -129,6 +130,7 @@ export interface PullRequestParts<Params> {
 
 export interface RepositoryPullRequestParts
   extends PullRequestParts<RepositoryPullRequestPartParams> {
+  readonly now: (params: RepositoryPullRequestPartParams) => KeptNow;
   readonly conversationOlder: (
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
@@ -177,6 +179,16 @@ export interface RepositoryPullRequestPartsDependencies {
     ) => void;
   };
 }
+
+const PART_SLICE = {
+  [PULL_REQUEST_PART.PULL_REQUEST]: LIVE_READ.REPOSITORY_PULL_REQUEST,
+  [PULL_REQUEST_PART.CHECKS]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
+  [PULL_REQUEST_PART.CONVERSATION]: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
+  [PULL_REQUEST_PART.PUBLISHED]: LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
+  [PULL_REQUEST_PART.REVIEW_OPTIONS]: LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
+  [PULL_REQUEST_PART.VIEWED]: LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+  [PULL_REQUEST_PART.CHANGES]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
+} as const satisfies Record<PullRequestPart, keyof AppRepositoryPullRequestParts>;
 
 type PartFetchOf<Key> = Omit<HeldFetch<Key, unknown>, "answered" | "paged">;
 
@@ -1098,6 +1110,10 @@ export function repositoryPullRequestParts(
           holdMoved(repositoryKeyOf(params)),
           fetches[params.part].hold(repositoryKeyOf(params)),
         ),
+      now: (params) => ({
+        ...fetches[params.part].now(repositoryKeyOf(params)),
+        slice: PART_SLICE[params.part],
+      }),
       retry: (params) =>
         Effect.suspend(() => {
           const key = repositoryKeyOf(params);

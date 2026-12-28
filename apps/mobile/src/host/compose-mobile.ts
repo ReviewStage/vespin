@@ -83,6 +83,7 @@ import {
   TerminalSocket,
 } from "@repo/host/effect";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
+import { type KeptNowRead, keptNowOf } from "@repo/host/kept-now";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
@@ -133,6 +134,7 @@ export interface MobileHost {
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
+  readonly keptNow: KeptNowRead;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -530,6 +532,7 @@ const composedMobile = (options: MobileHostOptions) =>
         operator,
         state,
         inboxRows: assembly.inboxRows,
+        keptNow: keptNowOf(assembly.acts, services),
       };
     }),
   );
@@ -575,6 +578,7 @@ export function composeMobile(
             begin: opening.begin,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
+            keptNow: mobile.keptNow,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts

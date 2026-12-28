@@ -260,7 +260,7 @@ function SeedDrafts({
 async function mountDrafts(
   entries: readonly { readonly place: DraftPlace; readonly draft: Partial<Draft> }[],
   options: {
-    readonly sentList?: () => Promise<{ readonly messages: readonly SentRow[] }>;
+    readonly sent?: readonly SentRow[];
     readonly managerItems?: readonly InboxItem[];
     readonly inboxItemHome?: (payload: { readonly itemId: string }) => Promise<{
       readonly agentId: string;
@@ -294,6 +294,9 @@ async function mountDrafts(
       workspaces: [WORKSPACE],
       agents: [MANAGER, WORKER],
     },
+    ...(options.sent === undefined
+      ? undefined
+      : { [LIVE_READ.SENT]: { [WORKSPACE_ID]: { rows: options.sent } } }),
     [LIVE_READ.WORKSPACE_MEMBERS]: {
       [WORKSPACE_ID]: {
         rows: { members: [MEMBER], former: [] },
@@ -333,7 +336,6 @@ async function mountDrafts(
 
       return Promise.resolve({ agent: WORKER });
     },
-    ...(options.sentList === undefined ? undefined : { [ACT_KIND.SENT_LIST]: options.sentList }),
     ...(options.inboxItemHome === undefined
       ? undefined
       : { [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: options.inboxItemHome }),
@@ -719,7 +721,7 @@ test("SentCard renders markdown and clicking a non-threaded sent card opens it",
   };
 
   const { container, openedLinks } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: [sentRow] }),
+    sent: [sentRow],
   });
 
   await act(async () => {
@@ -742,7 +744,7 @@ test("SentCard renders markdown and clicking a non-threaded sent card opens it",
 
 test("Back to Drafts & Sent after leaving from the Sent tab lands on Sent still chosen", async () => {
   const { container, router } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: [] }),
+    sent: [],
   });
 
   const chosen = () =>
@@ -773,9 +775,7 @@ test("Back to Drafts & Sent after leaving from the Sent tab lands on Sent still 
 });
 
 test("Sent tab shows a FeedCard/ChannelMessage loading skeleton while reading", async () => {
-  const { container } = await mountDrafts([], {
-    sentList: () => new Promise(() => {}),
-  });
+  const { container } = await mountDrafts([]);
 
   await act(async () => {
     buttonByLabel(container, "Sent").click();
@@ -892,7 +892,7 @@ test("SentCard renders mention and picture chips, ask answers, attachments, and 
   ];
 
   const { container } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: rows }),
+    sent: rows,
   });
 
   await act(async () => {
@@ -947,7 +947,7 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
   };
 
   const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: [managerRow, workerRow] }),
+    sent: [managerRow, workerRow],
   });
 
   await act(async () => {

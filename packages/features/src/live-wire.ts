@@ -182,6 +182,8 @@ export const LIVE_READ = {
   WORKSPACE_PHOTOS: "workspacePhotos",
   WORKSPACE_TOOLS: "workspaceTools",
   SHOWN_AGENTS: "shownAgents",
+  SENT: "sentMessages",
+  KEPT_MESSAGE_HITS: "keptMessageHits",
   MCP_CLIENTS: "mcpClients",
   AUTOMATIONS: "automations",
   AUTOMATION_WORKSPACE_RUNS: "automationWorkspaceRuns",

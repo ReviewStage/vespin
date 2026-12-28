@@ -1427,6 +1427,7 @@ interface KeptLaunchOptions {
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
   readonly tasksListed?: typeof LISTED.tasksListed;
+  readonly searchedAgents?: NonNullable<Parameters<typeof subject>[0]>["agentListed"];
   readonly words?: (kept: KeptWords) => KeptWords;
 }
 
@@ -1450,6 +1451,9 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       keptWords: options.words?.(local.words) ?? local.words,
       accountId: options.signedIn ?? (() => account),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
+      ...(options.searchedAgents === undefined
+        ? undefined
+        : { agentListed: options.searchedAgents }),
     });
 
     yield* local.open(account, {
@@ -3559,6 +3563,84 @@ it.effect(
         },
         { held: [], first: [OTHER_ITEM.id], last: [third.id], takenBack: [] },
       );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "a message search is answered from the device's chats and Inbox threads, newest first, and only for agents the reader lists in the workspace searched",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-message-search-");
+      const elsewhere = "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d";
+      const unlisted = "1b2c3d4e-5f6a-4b7c-9d8e-9f0a1b2c3d4e";
+
+      const launch = yield* keptLaunch(root, {
+        searchedAgents: (id) => {
+          if (id === unlisted) return undefined;
+
+          return { ...AGENT, id, workspaceId: id === elsewhere ? "workspace-b" : WORKSPACE_ID };
+        },
+      });
+
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+
+      launch.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [
+          {
+            ...messageRowOf(HELD_ITEM, "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f", 2),
+            text: "The Plorvex deploy is waiting",
+          },
+        ],
+        files: [],
+      });
+      yield* toldTimes(launch.accountItems, 1);
+      const messages = yield* messagesPool({ pool: launch.pool, seal: () => Effect.never });
+
+      const said = (id: string, seq: number, agentId: string, text: string) =>
+        messageRow(id, seq, { agentId, text });
+
+      yield* messages.lay({
+        messages: [
+          said("chat", 1, AGENT_ID, "Deploy plorvex tonight"),
+          { ...said("reply", 3, AGENT_ID, "plorvex deploy done"), threadRoot: "chat-chat" },
+          said("half", 4, AGENT_ID, "plorvex only"),
+          said("elsewhere", 5, elsewhere, "plorvex deploy"),
+          said("unlisted", 6, unlisted, "plorvex deploy"),
+        ],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      const found = (query: string) =>
+        Effect.gen(function* () {
+          const told = launch.keptHits().length;
+          yield* launch.acts.AGENTS_KEPT_HITS_FOLLOW.hold({ workspaceId: WORKSPACE_ID, query });
+          yield* toldTimes(launch.keptHits, told + 1);
+
+          return heldOf(launch.keptHits, { kind: WORKSPACE_ID, id: query });
+        });
+
+      expect(yield* found("plorvex deploy")).toMatchObject({
+        rows: [
+          {
+            kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+            id: "reply",
+            marks: [
+              [0, 7],
+              [8, 14],
+            ],
+          },
+          { kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT, id: "chat" },
+          { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f" },
+        ],
+      });
+      expect(yield* found('"plorvex deploy"')).toEqual({ rows: [] });
     }).pipe(Effect.provide(keptPlatform)),
 );
 

@@ -84,6 +84,7 @@ import {
   useKeptInsetSelection,
   useOnHomeColumn,
 } from "./list-row.js";
+import { LoadingGrace } from "./loading-grace.js";
 import {
   Avatar,
   ConnectAppMark,
@@ -676,15 +677,17 @@ export const LOADING_ROW_LOOK = {
 
 type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 
-export function LoadingRow({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: {
+interface LoadingRowProps {
   readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
-}) {
+}
+
+function LoadingRowMark({
+  words,
+  look = LOADING_ROW_LOOK.BARE,
+  ground = ROW_GROUND.RAISED,
+}: LoadingRowProps) {
   const colors = useColors();
 
   if (look === LOADING_ROW_LOOK.LIST_END) {
@@ -719,6 +722,14 @@ export function LoadingRow({
       <ProgressView modifiers={[tint(colors.TEXT_MUTED)]} />
       <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{words}</Text>
     </HStack>
+  );
+}
+
+export function LoadingRow(props: LoadingRowProps) {
+  return (
+    <LoadingGrace>
+      <LoadingRowMark {...props} />
+    </LoadingGrace>
   );
 }
 

@@ -57,6 +57,7 @@ import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
+import type { MessageSearchHit } from "@repo/features/message-search-live";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
@@ -72,6 +73,7 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
+import type { SentRow } from "@repo/features/sent-wire";
 import type { SyncSwitch } from "@repo/features/sync-families";
 import type { SettledPageCursor } from "@repo/features/task-list-live";
 import type {
@@ -521,6 +523,10 @@ export type AppWorkspaceTools = Readonly<Record<string, AppHostRead<WorkspaceToo
 
 type AppShownAgents = Readonly<Record<string, AppHostRead<AgentPage>>>;
 
+export type AppSent = Readonly<Record<string, AppHostRead<readonly SentRow[]>>>;
+
+export type AppKeptMessageHits = Readonly<Record<string, AppHeldById<readonly MessageSearchHit[]>>>;
+
 export type AppIntegrations = Readonly<Record<string, AppHostRead<IntegrationStatusesAnswer>>>;
 
 export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer>>>;
@@ -766,6 +772,8 @@ export interface AppHostReads {
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhoto;
   [LIVE_READ.WORKSPACE_TOOLS]: WorkspaceToolsAnswer;
   [LIVE_READ.SHOWN_AGENTS]: AgentPage;
+  [LIVE_READ.SENT]: readonly SentRow[];
+  [LIVE_READ.KEPT_MESSAGE_HITS]: readonly MessageSearchHit[];
   [LIVE_READ.MCP_CLIENTS]: McpClientsAnswer;
   [LIVE_READ.AUTOMATIONS]: readonly AutomationSummary[];
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: readonly AutomationWorkspaceRun[];
@@ -879,6 +887,8 @@ export interface AppState {
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhotos;
   [LIVE_READ.WORKSPACE_TOOLS]: AppWorkspaceTools;
   [LIVE_READ.SHOWN_AGENTS]: AppShownAgents;
+  [LIVE_READ.SENT]: AppSent;
+  [LIVE_READ.KEPT_MESSAGE_HITS]: AppKeptMessageHits;
   [LIVE_READ.MCP_CLIENTS]: AppMcpClients;
   [LIVE_READ.AUTOMATIONS]: AppHeldById<readonly AutomationSummary[]>;
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: AppHeldById<readonly AutomationWorkspaceRun[]>;
@@ -1058,6 +1068,8 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.WORKSPACE_PHOTOS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SHOWN_AGENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.SENT]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.KEPT_MESSAGE_HITS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.MCP_CLIENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AUTOMATIONS]: {
     keys: READ_KEYS.ONE,
@@ -1645,6 +1657,8 @@ export const NO_LIVE_READS = {
   [LIVE_READ.WORKSPACE_PHOTOS]: NO_KEYS_HELD,
   [LIVE_READ.WORKSPACE_TOOLS]: NO_KEYS_HELD,
   [LIVE_READ.SHOWN_AGENTS]: NO_KEYS_HELD,
+  [LIVE_READ.SENT]: NO_KEYS_HELD,
+  [LIVE_READ.KEPT_MESSAGE_HITS]: NO_KEYS_HELD,
   [LIVE_READ.MCP_CLIENTS]: NO_KEYS_HELD,
   [LIVE_READ.AUTOMATIONS]: NO_KEYS_HELD,
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: NO_KEYS_HELD,

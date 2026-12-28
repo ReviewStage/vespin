@@ -3858,13 +3858,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     },
     TASKS_LINK_STANDING_FOLLOW: { hold: (link) => linkStandings.hold(new LinkStandingKey(link)) },
     TASKS_BROWSER_TABS_FOLLOW: { hold: (place) => heldBrowserTabs.hold(browserTabsOwnerOf(place)) },
-    TASKS_PAGES_FOLLOW: { hold: (place) => heldPageReads.hold(pageOwnerOf(place)) },
+    TASKS_PAGES_FOLLOW: {
+      hold: (place) => heldPageReads.hold(pageOwnerOf(place)),
+      now: (place) => heldPageReads.now(pageOwnerOf(place)),
+    },
     TASKS_HELD_FOLLOW: {
       hold: ({ taskId }) =>
         Effect.andThen(
           Effect.andThen(openedOutside(taskId), relationsOpened(taskId, false)),
           Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
         ),
+      now: ({ taskId }) => documents.now(taskId),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),
     },
     TASKS_HISTORY_FOLLOW: {
@@ -3873,6 +3877,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     },
     TASKS_COMMENTS_FOLLOW: {
       hold: (scope) => comments.hold(commentSubjectOf(scope)),
+      now: (scope) => comments.now(commentSubjectOf(scope)),
       retry: (scope) => comments.retry(commentSubjectOf(scope)),
     },
   };

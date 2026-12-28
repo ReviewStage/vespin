@@ -19,6 +19,7 @@ import {
   type HeldRows,
   type HeldSlice,
   heldSlice,
+  type KeptRead,
   type SliceKeyed,
 } from "./live-collection.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -37,6 +38,7 @@ export interface HeldFetch<Key, Rows> {
   readonly wake: (named: (key: Key) => boolean) => Effect.Effect<void>;
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
+  readonly now: (key: Key) => KeptRead<Rows>;
   readonly rowsOf: (key: Key) => Rows | undefined;
   readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
   readonly forget: (key: Key, refusal?: FailureFacts) => Effect.Effect<void>;
@@ -206,6 +208,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
 
           if (loop.asking) loop.overtaken = true;
         }),
+      now: slice.now,
       rowsOf: slice.rowsOf,
       paged: slice.paged,
       forget: (key, refusal) =>

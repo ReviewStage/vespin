@@ -1,6 +1,8 @@
 import { readerZone } from "@repo/features/date-mention";
 import type { MessageSearchHit } from "@repo/features/message-search-live";
+import { searchHitsShown } from "@repo/features/message-search-model";
 import {
+  keptHitsAsked,
   type MessageSearchAsked,
   type MessageSearchSort,
   messageSearchAsked,
@@ -8,9 +10,11 @@ import {
 import { readFailed } from "@repo/features/read-failed";
 import { TASK_SEARCH_PAUSE_MILLIS } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
+import { keptMessageHitsQuery, useHeld } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
 export interface MessageSearchRead {
@@ -80,6 +84,8 @@ export function useMessageSearch(
     retry: false,
   });
 
+  const kept = heldValue(useHeld(keptMessageHitsQuery(keptHitsAsked(wanted))));
+
   const onRetry = () => void read.refetch();
 
   if (wanted === undefined) return { hits: NO_HITS, reading: false, failed: false, onRetry };
@@ -88,8 +94,10 @@ export function useMessageSearch(
   const busy = waiting || read.isFetching;
   const failed = readFailed({ isError: read.isError, data: answer });
 
+  const served = answer !== undefined && "hits" in answer ? answer.hits : undefined;
+
   return {
-    hits: answer !== undefined && "hits" in answer ? answer.hits : NO_HITS,
+    hits: searchHitsShown(served, !waiting && !read.isPlaceholderData, kept) ?? NO_HITS,
     reading: busy,
     failed: !busy && failed,
     onRetry,

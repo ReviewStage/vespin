@@ -298,6 +298,7 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
+import { heldKeptHits, KeptHitsKey } from "./message-search-kept.js";
 import { MESSAGE_QUEUED_WRITE, messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import type { InboxAnswers } from "./outbox-landed.js";
@@ -341,7 +342,7 @@ import {
   transcriptFollows,
   windowsPage,
 } from "./transcript-follow.js";
-import { followKeptTranscript } from "./transcript-kept-follow.js";
+import { followKeptTranscript, transcriptOfKept } from "./transcript-kept-follow.js";
 import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -704,6 +705,10 @@ export function composeAgents(
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
       kept: dependencies.held === undefined ? NOT_STORED : keptTranscripts(dependencies.held),
       denied: transcriptDenied,
+      now: (key) =>
+        Option.isSome(turns.borrowed(key))
+          ? Effect.map(turns.kept(key), (kept) => transcriptOfKept(undefined, kept))
+          : undefined,
     });
 
     const accountWide = accountWideReads();
@@ -816,6 +821,13 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_ORIGIN_FOLLOW),
       held: dependencies.held,
       reaches: (agentId) => dependencies.reaches.agent(agentId),
+    });
+
+    const keptHits = yield* heldKeptHits({
+      pool: dependencies.pool,
+      agentListed: dependencies.agentListed,
+      gate,
+      tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_KEPT_HITS_FOLLOW),
     });
 
     const suggestions = yield* heldAgentSuggestions({
@@ -1014,6 +1026,7 @@ export function composeAgents(
         repositoryChapters,
         origins,
         suggestions,
+        keptHits,
         followers,
         threadsOlder,
       },
@@ -1057,6 +1070,7 @@ interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
   readonly suggestions: HeldSlice<string>;
+  readonly keptHits: HeldSlice<KeptHitsKey>;
   readonly followers: HeldAgentFollowers;
   readonly threadsOlder: HeldSlice<InboxThreadOlderKey> &
     HeldRows<InboxThreadOlderKey, InboxThreadOlder>;
@@ -1240,7 +1254,7 @@ function composed(
     searchFibers,
     rereads,
   }: SessionReads,
-  { repositoryChapters, origins, suggestions, followers, threadsOlder }: LiveFollows,
+  { repositoryChapters, origins, suggestions, keptHits, followers, threadsOlder }: LiveFollows,
   { tools, models, modelsHold, shownAgents }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -2310,6 +2324,7 @@ function composed(
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
     },
+    AGENTS_KEPT_HITS_FOLLOW: { hold: (key) => keptHits.hold(new KeptHitsKey(key)) },
     AGENTS_SUGGESTION_FOLLOW: {
       hold: ({ agentId }) => suggestions.hold(agentId),
       retry: ({ agentId }) => suggestions.retry(agentId),
@@ -2332,16 +2347,22 @@ function composed(
           dependencies.openedOutside(transcript.agentId),
           transcriptSlice.hold(transcriptKeyOf(transcript)),
         ),
+      now: (transcript) => transcriptSlice.now(transcriptKeyOf(transcript)),
       retry: (transcript) => transcriptSlice.retry(transcriptKeyOf(transcript)),
     },
     AGENTS_PULL_REQUEST_FOLLOW: { hold: parts.hold, retry: parts.retry },
-    PULL_REQUESTS_PART_FOLLOW: { hold: repositoryParts.hold, retry: repositoryParts.retry },
+    PULL_REQUESTS_PART_FOLLOW: {
+      hold: repositoryParts.hold,
+      now: repositoryParts.now,
+      retry: repositoryParts.retry,
+    },
     AGENTS_WORKSPACE_TOOLS_FOLLOW: {
       hold: ({ agentId }) => tools.hold(agentId),
       retry: ({ agentId }) => tools.retry(agentId),
     },
     AGENTS_SHOWN_FOLLOW: {
       hold: ({ agentId }) => shownAgents.hold(agentId),
+      now: ({ agentId }) => shownAgents.now(agentId),
       retry: ({ agentId }) => shownAgents.retry(agentId),
     },
     AGENTS_INBOX_FOLLOW: {
@@ -2420,6 +2441,7 @@ function composed(
     repositoryChapters,
     origins,
     suggestions,
+    keptHits,
     followers,
     threadsOlder,
     tools,

@@ -45,7 +45,13 @@ import { DESCRIPTION_DRAFT, type DescriptionDraft } from "./description-drafts.j
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { inboxRowAttends } from "./inbox-rows.js";
-import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
+import {
+  type HeldAnswers,
+  type HeldRows,
+  type HeldSlice,
+  heldSlice,
+  type KeptRead,
+} from "./live-collection.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import { inputYielded, MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
 import type { OutboxLanded, OutboxShown } from "./outbox-landed.js";
@@ -425,6 +431,12 @@ function headsOf(
   );
 }
 
+function someRows(
+  now: Effect.Effect<readonly PoolRow[] | undefined> | undefined,
+): Effect.Effect<readonly PoolRow[] | undefined> | undefined {
+  return now && Effect.map(now, (rows) => (rows?.length === 0 ? undefined : rows));
+}
+
 function heldBeside(
   held: Effect.Effect<void, never, Scope.Scope> | undefined,
   read: Effect.Effect<void>,
@@ -556,12 +568,13 @@ function shownBy(follow: PoolRowsFollow): number | undefined {
 }
 
 type ShownSlice<Key, Follow> = Omit<HeldSlice<Key>, "hold" | "retry"> & {
+  readonly now: (follow: Follow) => KeptRead;
   readonly hold: (follow: Follow) => Effect.Effect<void, never, Scope.Scope>;
   readonly retry: (follow: Follow) => Effect.Effect<void>;
 };
 
 function shownSlice<Key, Follow>(
-  slice: HeldSlice<Key>,
+  slice: HeldSlice<Key> & Pick<HeldRows<Key, unknown>, "now">,
   shown: MutableHashMap.MutableHashMap<Key, number>,
   keyOfFollow: (follow: Follow) => Key,
   shows: (follow: Follow) => number | undefined,
@@ -588,7 +601,12 @@ function shownSlice<Key, Follow>(
     );
   };
 
-  return { ...slice, hold, retry: (follow) => slice.retry(keyOfFollow(follow)) };
+  return {
+    ...slice,
+    hold,
+    now: (follow) => slice.now(keyOfFollow(follow)),
+    retry: (follow) => slice.retry(keyOfFollow(follow)),
+  };
 }
 
 export function heldPoolRows(
@@ -606,6 +624,10 @@ export function heldPoolRows(
       tell: dependencies.tell,
       pause: true,
       kept: ephemeral(NOT_KEPT.POOL),
+      now: (key) =>
+        key.kind === POOL_KIND.MESSAGE && key.index === POOL_INDEX.CHAT
+          ? someRows(dependencies.messages?.now({ agentId: key.value }))
+          : undefined,
     });
 
     return shownSlice(slice, shown, keyOf, shownBy);
@@ -619,6 +641,7 @@ export interface PoolThreadsDependencies {
 }
 
 export interface HeldPoolThreads extends HeldSlice<PoolThreadKey> {
+  readonly now: (key: PoolThreadKey) => KeptRead;
   readonly repliesHeld: (agentId: string) => Effect.Effect<void, never, Scope.Scope>;
 }
 
@@ -684,6 +707,7 @@ export function heldPoolThreads(
       },
       pause: true,
       kept: ephemeral(NOT_KEPT.POOL),
+      now: (key) => someRows(messages?.now(key)),
     });
 
     const lay = (agentId: string, threads: ReadonlyMap<string, readonly PooledMessage[]>) => {

@@ -27,6 +27,7 @@ import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+import { type SentRow, sentListedSchema } from "@repo/features/sent-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import {
   declaredWrite,
@@ -246,6 +247,7 @@ interface FetchedReads {
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
   readonly commandsHold: AccountHeld;
+  readonly sent: HeldFetch<string, readonly SentRow[]>;
 }
 
 function deviceSettled(answer: ChatGptDevicePollAnswerView): boolean {
@@ -272,6 +274,8 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     ...(answer.workspaceKeys === undefined ? undefined : { workspaceKeys: answer.workspaceKeys }),
   };
 }
+
+const KEPT_SENT_WORKSPACES = 10;
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
@@ -418,6 +422,34 @@ function fetchedPresence(
   });
 }
 
+function fetchedSent(
+  dependencies: AccountAsksDependencies,
+  asked: Asked,
+): Effect.Effect<HeldFetch<string, readonly SentRow[]>, never, Scope.Scope> {
+  const { client, kernel, focus } = dependencies;
+
+  return heldFetch<typeof LIVE_READ.SENT, string>({
+    kept: keptAsIs(dependencies.held, {
+      read: "sent",
+      version: 1,
+      entries: KEPT_SENT_WORKSPACES,
+      keyOf: (workspaceId: string) => workspaceId,
+      schema: sentListedSchema.fields.messages,
+    }),
+    empty: NO_KEYS_HELD,
+    path: (workspaceId) => [workspaceId],
+    gate: gateOf(dependencies),
+    focus,
+    fetch: (workspaceId) =>
+      Effect.flatMap(asked(client.listSent({ workspaceId })), (answer) =>
+        "failure" in answer
+          ? unfetched(answer.cause)
+          : Effect.succeed(Option.some(answer.messages)),
+      ),
+    tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.SENT_FOLLOW),
+  });
+}
+
 function fetchedReads(
   dependencies: AccountAsksDependencies,
   asked: Asked,
@@ -506,6 +538,7 @@ function fetchedReads(
       keysHold: yield* accountHeld(toldWorkspacesHeld(keys, dependencies.keysWorkspace), accountId),
       token,
       tokenHold: yield* accountHeld(token, accountId),
+      sent: yield* fetchedSent(dependencies, asked),
     };
   });
 }
@@ -762,7 +795,6 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
-    SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
@@ -865,6 +897,11 @@ function actsOf(
       hold: () => fetched.commandsHold.hold,
       retry: () => retriedFor(dependencies.accountId, fetched.commands),
     },
+    SENT_FOLLOW: {
+      hold: ({ workspaceId }) => fetched.sent.hold(workspaceId),
+      now: ({ workspaceId }) => fetched.sent.now(workspaceId),
+      retry: ({ workspaceId }) => fetched.sent.retry(workspaceId),
+    },
     MEMORIES_FOLLOW: {
       hold: ({ workspaceId, managerId }) =>
         memories.hold(new MemoriesKey({ workspaceId, managerId })),
@@ -896,8 +933,17 @@ export function composeAccountAsks(
       laterHold,
     } = follows;
 
-    const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
-      fetched;
+    const {
+      presence,
+      presenceHold,
+      keys,
+      keysHold,
+      token,
+      tokenHold,
+      commands,
+      commandsHold,
+      sent,
+    } = fetched;
 
     return {
       methods: {},
@@ -906,6 +952,7 @@ export function composeAccountAsks(
       laid: viewChoicesHold.open,
       open: Effect.gen(function* () {
         yield* memories.open;
+        yield* sent.open;
         yield* presenceHold.open;
         yield* hostsHold.open;
         yield* machinesHold.open;
@@ -917,6 +964,7 @@ export function composeAccountAsks(
       }),
       reset: Effect.gen(function* () {
         yield* memories.end;
+        yield* sent.end;
         yield* hosts.end;
         yield* machines.end;
         yield* machineAsks.end;

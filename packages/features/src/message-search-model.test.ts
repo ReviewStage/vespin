@@ -25,6 +25,7 @@ import {
   messageHitWhere,
   messageHitWho,
   openedMessageHits,
+  searchHitsShown,
 } from "./message-search-model.js";
 
 const HIT: MessageSearchHit = {
@@ -270,4 +271,14 @@ test("a hit leads with its author: a person by their user id, an agent by its id
     undefined,
     undefined,
   ]);
+});
+
+test("the device's hits stand until the service answers these words, and never empty what it answered before", () => {
+  const kept = [{ ...HIT, id: "kept" }];
+  const served = [HIT];
+
+  expect(searchHitsShown(undefined, false, kept)).toBe(kept);
+  expect(searchHitsShown(served, false, kept)).toBe(kept);
+  expect(searchHitsShown(served, false, [])).toBe(served);
+  expect(searchHitsShown([], true, kept)).toEqual([]);
 });

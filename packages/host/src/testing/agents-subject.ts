@@ -1520,6 +1520,8 @@ export function subject(
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       memories: () => toldLive(LIVE_READ.MEMORIES),
+      sent: () => toldLive(LIVE_READ.SENT),
+      keptHits: () => toldLive(LIVE_READ.KEPT_MESSAGE_HITS),
       later: () => toldLive(LIVE_READ.LATER),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),

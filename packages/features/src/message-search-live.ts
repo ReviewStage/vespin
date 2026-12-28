@@ -108,6 +108,13 @@ export const messageSearchParamsSchema = Schema.Struct({
   workspaceId: Schema.optionalKey(Schema.String),
 });
 
+export const keptMessageHitsFollowSchema = Schema.Struct({
+  workspaceId: Schema.String,
+  query: messageSearchParamsSchema.fields.query,
+});
+
+export type KeptMessageHitsFollow = typeof keptMessageHitsFollowSchema.Type;
+
 export type MessageSearchParams = typeof messageSearchParamsSchema.Type;
 
 export const messageSearchActAnswerSchema = Schema.Union([

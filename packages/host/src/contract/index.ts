@@ -198,7 +198,7 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
 
-type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
+export type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
 
 export type LiveFollowKind = HostFollow["kind"];
 

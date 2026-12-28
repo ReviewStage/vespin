@@ -180,6 +180,16 @@ export interface OpenedMessageHit {
   readonly opening: MessageHitOpening;
 }
 
+export function searchHitsShown(
+  served: readonly MessageSearchHit[] | undefined,
+  current: boolean,
+  kept: readonly MessageSearchHit[] | undefined,
+): readonly MessageSearchHit[] | undefined {
+  return (served !== undefined && current) || kept === undefined || kept.length === 0
+    ? served
+    : kept;
+}
+
 export interface MessageHitPlace {
   readonly placeId: string;
   readonly kind: MessageSearchKind;

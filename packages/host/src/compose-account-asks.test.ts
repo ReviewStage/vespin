@@ -7,6 +7,7 @@ import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
@@ -877,4 +878,65 @@ it.effect("the model list is read in each workspace shown and held apart per wor
       },
     });
   }),
+);
+
+const SENT_ROW: SentRow = {
+  id: "sent-1",
+  place: SENT_PLACE.CHAT,
+  text: "Ship it",
+  sentAt: NOW,
+  agentId: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
+  agentTitle: "Release manager",
+  taskId: null,
+  taskName: null,
+  itemId: null,
+  itemTitle: null,
+  chatId: "chat-1",
+  threadRoot: null,
+};
+
+it.effect(
+  "the messages a member sent draw from the device after a relaunch, and stand while the service does not answer",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const follow = { workspaceId: "workspace-a" };
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { acts, client } = yield* subject({ held });
+          vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed({ messages: [SENT_ROW] }));
+          yield* acts.SENT_FOLLOW.hold(follow);
+          yield* settled;
+        }),
+      );
+
+      const { acts, client, sent } = yield* subject({ held });
+      vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed(OFFLINE));
+      yield* acts.SENT_FOLLOW.hold(follow);
+      yield* settled;
+
+      expect(sent().at(-1)).toEqual({ "workspace-a": { rows: [SENT_ROW], kept: true } });
+    }),
+);
+
+it.effect(
+  "the 32 reads last let go stay in the app state, a read over its share of the bytes does not",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, sent } = yield* subject();
+      const large = { ...SENT_ROW, text: "x".repeat(2 * 1024 * 1024) };
+
+      vi.spyOn(client, "listSent").mockImplementation(({ workspaceId }) =>
+        Effect.succeed({ messages: [workspaceId === "large" ? large : SENT_ROW] }),
+      );
+      const names = Array.from({ length: 34 }, (_, at) => `workspace-${at}`);
+
+      yield* Effect.forEach([...names, "large"], (workspaceId) =>
+        Effect.scoped(Effect.andThen(acts.SENT_FOLLOW.hold({ workspaceId }), settled)),
+      );
+
+      const shown = sent().at(-1);
+      expect(isRecord(shown) ? Object.keys(shown) : []).toEqual(names.slice(2));
+    }),
 );

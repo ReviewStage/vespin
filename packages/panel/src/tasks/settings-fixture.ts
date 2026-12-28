@@ -93,6 +93,7 @@ import {
   type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
+  type AppSent,
   type AppStateSnapshot,
   type AppTokenRepositories,
   type AppWorkspaceIntegrations,
@@ -289,11 +290,8 @@ const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
   ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
 ]);
 
-const EVERY_PROFILE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([ACT_KIND.SENT_LIST]);
-
 function answersAct(profile: string, kind: PortActKind): boolean {
   return (
-    EVERY_PROFILE_KINDS.has(kind) ||
     SIGNED_IN_PROFILES.has(profile) ||
     (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
   );
@@ -1514,7 +1512,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: true, throughAgents: true as const }),
   [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => undefined,
   [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => ({ connected: false }),
-  [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: stagedSlackManagers,
     channelNames: ["general", "releases", "review-manager"],
@@ -2067,10 +2064,15 @@ const STAGED_INTEGRATIONS: AppIntegrations = Object.fromEntries(
   Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_INTEGRATIONS_READ]),
 );
 
+const STAGED_SENT_READ: AppSent = Object.fromEntries(
+  Object.values(WORKSPACE).map((workspaceId) => [workspaceId, { rows: STAGED_SENT }]),
+);
+
 export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
+    [LIVE_READ.SENT]: { ...state[LIVE_READ.SENT], ...STAGED_SENT_READ },
     ...(profile === RUN_PROFILE.INBOX ? { [LIVE_READ.PROVIDER_KEYS]: keysStaged() } : undefined),
   };
 
