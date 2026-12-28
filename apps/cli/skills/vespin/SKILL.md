@@ -57,7 +57,7 @@ Run `vespin <cmd> --help` for a group's commands and flags; `vespin --help` list
 
 Before you act:
 
-- Commands that delete, remove, disconnect, revoke, leave, or transfer, and `agent rewind`, `memory forget`, and `manager limit-access`, lose data or access: run them only when the person asked. Those that ask at a terminal need `--yes` when piped. Never `mcp revoke` the client you are running in unless the person means to cut it off.
+- Commands that delete, remove, disconnect, revoke, leave, or transfer, and `agent rewind`, `memory forget`, and `manager limit-access` (also spelled `make-private`), lose data or access: run them only when the person asked. Those that ask at a terminal need `--yes` when piped. Never `mcp revoke` the client you are running in unless the person means to cut it off.
 - A key or token is read from stdin alone and never printed back. Pipe one in only where the person handed it to you for that use (`keys set`, `github token set`, `env set`, `manager env set`); otherwise ask them to run it.
 - `description edit` and `setup edit` replace the whole text: run `show` first and edit that (piped, `show` prints JSON; take `.body`, or `.script`).
 - `comment add|reply` reaches an agent only through a link, `[@<title>](https://vespin.dev/<workspace>/agent/<agent-id>)`; a bare `@name` asks no one. An empty `unsent` in its JSON doesn't prove a mentioned agent got it.
