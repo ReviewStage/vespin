@@ -84,7 +84,11 @@ import {
   READING_AUTOMATIONS,
 } from "@repo/features/automation-words";
 import { readerZone } from "@repo/features/date-mention";
-import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { choiceAtModel, withoutPersistent } from "@repo/features/model-effort";
@@ -531,7 +535,11 @@ function SentrySections({
           onPress={() =>
             openInSafari(
               linkOf(
-                { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_PAGE.WORKSPACE },
+                {
+                  kind: LINK_DESTINATION.SETTINGS,
+                  page: SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+                  sub: INTEGRATION_PROVIDER.SENTRY,
+                },
                 workspace.slug ?? workspace.id,
               ),
             )

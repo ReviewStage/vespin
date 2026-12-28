@@ -69,20 +69,20 @@ describe("settingsSubNamed", () => {
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "acme/relay")).toBe("acme/relay");
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "github")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "acme/relay")).toBeUndefined();
-    expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "github")).toBe("github");
+    expect(settingsSubNamed(SETTINGS_VIEW.CONNECTED_ACCOUNTS, "github")).toBe("github");
   });
 });
 
 describe("settingsPlaceNamed", () => {
-  it("opens Integrations for the Slack page Workspace used to hold", () => {
-    expect(settingsPlaceNamed("workspace", "slack")).toEqual({
-      page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
-      sub: "slack",
-    });
-    expect(settingsPlaceNamed("workspace", "sentry")).toEqual({
-      page: SETTINGS_VIEW.WORKSPACE,
-      sub: "sentry",
-    });
+  it("opens Integrations for the app pages Workspace used to hold", () => {
+    for (const sub of ["github", "linear", "sentry", "slack"]) {
+      expect(settingsPlaceNamed("workspace", sub)).toEqual({
+        page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+        sub,
+      });
+    }
+
+    expect(settingsPlaceNamed("workspace", undefined)).toEqual({ page: SETTINGS_VIEW.WORKSPACE });
   });
 });
 

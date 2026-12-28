@@ -28,7 +28,7 @@ export interface WorkspaceServiceAccount {
   readonly line?: string;
 }
 
-export const LINEAR_CONNECTED_LINE = "Its issues and comments start this workspace's automations";
+const LINEAR_CONNECTED_LINE = "Its issues and comments start this workspace's automations";
 
 export function workspaceServiceFromWire(value: string | undefined): WorkspaceService | undefined {
   return WORKSPACE_SERVICES.find((service) => service === value);

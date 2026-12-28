@@ -19,7 +19,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActVariables } from "../act.js";
 import { GitHubRepositoriesEditor } from "../settings/github-repositories-editor.js";
-import { WorkspaceIntegrationPage } from "../settings/workspace-integrations.js";
+import { WorkspaceConnectionGroup } from "../settings/workspace-integrations.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -290,9 +290,9 @@ test("Settings opens the checklist from Edit, Cancel drops the selection, and Sa
 
   mountDrawn(
     { installed: true, repositories: [RELAY], unchecked: [LEDGER] },
-    createElement(WorkspaceIntegrationPage, {
+    createElement(WorkspaceConnectionGroup, {
       workspace,
-      service: INTEGRATION_PROVIDER.GITHUB,
+      provider: INTEGRATION_PROVIDER.GITHUB,
     }),
   );
   await vi.waitFor(() => expect(document.body.textContent).toContain("1 repository"));
@@ -449,7 +449,7 @@ test("GitHub settings stop offering moves from unrelated workspaces once connect
   const target = { id: WORKSPACE_ID, name: "Acme", role: WORKSPACE_ROLE.OWNER, github: null };
 
   const settings = (workspace: Workspace) =>
-    createElement(WorkspaceIntegrationPage, { workspace, service: INTEGRATION_PROVIDER.GITHUB });
+    createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB });
 
   const root = mountWorkspaces([source, target], settings(target));
   await vi.waitFor(() => expect(document.body.textContent).toContain("Move from Personal"));

@@ -131,15 +131,6 @@ export function settingsSubTitle(sub: SettingsSubPage): string {
   return isRepositorySubPage(sub) ? sub : INTEGRATION_NAME[sub];
 }
 
-const SETTINGS_SUB_PAGES: Partial<Record<SettingsView, readonly SettingsSubPage[]>> = {
-  [SETTINGS_VIEW.WORKSPACE]: [
-    INTEGRATION_PROVIDER.GITHUB,
-    INTEGRATION_PROVIDER.SENTRY,
-    INTEGRATION_PROVIDER.LINEAR,
-  ],
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: INTEGRATION_PROVIDER_LIST,
-};
-
 export function settingsSubNamed(
   page: SettingsView,
   sub: string | undefined,
@@ -148,11 +139,20 @@ export function settingsSubNamed(
 
   if (page === SETTINGS_VIEW.ENVIRONMENT) return isRepositorySubPage(sub) ? sub : undefined;
 
-  return SETTINGS_SUB_PAGES[page]?.find((each) => each === sub);
+  return page === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+    ? INTEGRATION_PROVIDER_LIST.find((each) => each === sub)
+    : undefined;
 }
 
+const WORKSPACE_FORMER_SUB_PAGES: ReadonlySet<string> = new Set([
+  INTEGRATION_PROVIDER.GITHUB,
+  INTEGRATION_PROVIDER.LINEAR,
+  INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.SLACK,
+]);
+
 export function settingsSubPageFoldedInto(page: string, sub: string): SettingsView | undefined {
-  if (page === SETTINGS_VIEW.WORKSPACE && sub === INTEGRATION_PROVIDER.SLACK) {
+  if (page === SETTINGS_VIEW.WORKSPACE && WORKSPACE_FORMER_SUB_PAGES.has(sub)) {
     return SETTINGS_VIEW.CONNECTED_ACCOUNTS;
   }
 
@@ -284,7 +284,6 @@ export const SETTINGS_SECTION = {
   MEMBERS: "workspace-members",
   INVITATIONS: "workspace-invitations",
   LEAVE: "workspace-leave",
-  GITHUB_REPOSITORIES: "workspace-github-repositories",
   CLAUDE: SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
   CODEX: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
   CURSOR: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
