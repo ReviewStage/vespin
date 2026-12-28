@@ -1755,6 +1755,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           prompt: "Check CI on PR #41",
         });
 
+        expect(
+          yield* wakeAgents(routedSessions, mergedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI on PR #41",
+        });
+
         const closedWake = yield* endWake(false);
 
         if (closedWake === undefined) throw new Error("expected closed wake");
@@ -1764,6 +1776,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           ),
         ).toBe(1);
         expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        const reasons = (yield* agentQueueNow(agent.id)).messages.map(
+          ({ text }) => /Your scheduled wakeup was canceled because ([^.]+)\./u.exec(text)?.[1],
+        );
+
+        expect(reasons).toEqual([
+          "a check failed",
+          undefined,
+          undefined,
+          "the pull request merged",
+          "the pull request closed",
+        ]);
       }),
   );
 
