@@ -91,14 +91,9 @@ tags: [settings, account]
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Sign in with ChatGPT"
+    element: "ChatGPT Pro"
+    centerElement: true
 - waitForAnimationToEnd
-- assertVisible: "ChatGPT Pro"
-- assertVisible: "API key · …91ab"
-- assertVisible: "OpenAI rejected this key."
-- assertVisible: "Replace key"
-- assertVisible: "Use 1 of 2 resets"
-- assertVisible: "Updated 2h ago"
 - takeScreenshot: settings-provider-accounts-codex
 - longPressOn: "ChatGPT Pro"
 - waitForAnimationToEnd
@@ -122,6 +117,11 @@ tags: [settings, account]
     env:
       QUESTION: "Disconnect your Codex plan?"
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Use 1 of 2 resets"
+    centerElement: true
+- waitForAnimationToEnd
+- assertVisible: "Updated 2h ago"
 - tapOn: "Use 1 of 2 resets"
 - waitForAnimationToEnd
 - assertVisible: "Use 1 of 2 resets\\?"
@@ -131,6 +131,12 @@ tags: [settings, account]
 - assertVisible: "Use reset"
 - assertVisible: "Updated just now"
 - takeScreenshot: settings-provider-accounts-reset
+- scrollUntilVisible:
+    element: "API key · …91ab"
+    centerElement: true
+- waitForAnimationToEnd
+- assertVisible: "OpenAI rejected this key."
+- assertVisible: "Replace key"
 - scrollUntilVisible:
     element:
       id: "add-api-key-cursor"
