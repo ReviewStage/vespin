@@ -29,6 +29,7 @@ import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Clock, Context, Duration, Effect, Layer, Queue, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { syncHub } from "../sync/hub.js";
@@ -351,6 +352,7 @@ it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) 
           );
 
           yield* press(owner, true);
+          yield* TestClock.adjust(Duration.millis(1));
           yield* press(teammate, true);
           expect(yield* givers).toEqual([
             ["👋🏿", owner],
