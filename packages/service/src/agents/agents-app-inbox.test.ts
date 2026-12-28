@@ -88,6 +88,7 @@ import {
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import { EMPTY_INBOX_DRAFT, inboxItemReply } from "@repo/features/inbox-draft";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -96,6 +97,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
+  type InboxAnswers,
   inboxAnswerSchema,
   inboxItemHomeSchema,
   inboxMessagedSchema,
@@ -975,6 +977,71 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             "Make it bluer first.",
             { ask: askId, reply: INBOX_REPLY.ANSWERED },
           ],
+        );
+      }),
+  );
+
+  it.effect(
+    "words a member sent to an ask that settled first are kept in its thread as a message, once however often they are sent again, while a pick is refused",
+    () =>
+      Effect.gen(function* () {
+        const { owner, post, message, read, transcript } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "rotate-keys",
+          title: "Rotate the keys",
+          body: "Two steps only you can do.",
+          ask: { type: INBOX_ASK.DO, steps: ["Rotate the key", "Paste it in Settings"] },
+        });
+
+        assert.ok(Result.isSuccess(asked));
+        const stale = asked.success;
+        const askId = stale.thread?.[0]?.id ?? assert.fail("the ask was not written");
+
+        const send = (reply: Pick<InboxAnswers, "reply" | "steps">, text = "") =>
+          message(stale.id, {
+            text,
+            clientKey: randomUUID(),
+            attachments: [],
+            answers: { ask: askId, ...reply },
+          });
+
+        yield* TestClock.adjust("1 second");
+        const done = yield* send({ reply: INBOX_REPLY.DONE, steps: [0, 1] });
+        assert.equal(done.status, HOSTED_HTTP_STATUS.OK);
+
+        const words = inboxItemReply(
+          stale,
+          { ...EMPTY_INBOX_DRAFT, note: "The old key still works." },
+          owner,
+        );
+
+        assert.equal(
+          words?.answers?.ask,
+          askId,
+          "a client yet to hear of the answer names the ask",
+        );
+        yield* TestClock.adjust("1 second");
+        const late = { ...words, clientKey: randomUUID() };
+        const sent = [yield* message(stale.id, late), yield* message(stale.id, late)];
+        const again = yield* send({ reply: INBOX_REPLY.NOT_DONE, steps: [0] }, "Only the first.");
+
+        assert.deepEqual(
+          [...sent, again].map((each) => each.status),
+          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.BAD_REQUEST],
+        );
+
+        const item = (yield* read()).items.find((each) => each.id === stale.id);
+        assert.equal(item?.status, INBOX_STATUS.ANSWERED);
+        assert.deepEqual(
+          item?.thread?.slice(1).map((each) => [each.text, each.answers?.reply]),
+          [
+            ["", INBOX_REPLY.DONE],
+            ["The old key still works.", undefined],
+          ],
+        );
+        assert.ok(
+          (yield* transcript()).lines.some((line) => line?.includes("The old key still works.")),
         );
       }),
   );
