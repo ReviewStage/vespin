@@ -1220,7 +1220,6 @@ export function subject(
     pool?: EntityPool;
     held?: HeldKeptStore;
     drafts?: DraftStore;
-    syncs?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1273,7 +1272,6 @@ export function subject(
       offlineRefused: { clear: () => undefined },
       held: options.held,
       drafts: options.drafts,
-      syncs: () => options.syncs === true,
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({

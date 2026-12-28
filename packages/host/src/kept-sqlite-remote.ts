@@ -4,7 +4,7 @@ import {
   type PersistenceAdapter,
   toTransportedLoadSubsetOptions,
 } from "@tanstack/db-sqlite-persistence-core";
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import {
   GENERATIONS_VERSION,
   type KeptSqliteStore,
@@ -151,15 +151,9 @@ interface Pending {
 
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
 
-const keptRowsAnswerSchema = Schema.mutable(
-  Schema.Array(
-    Schema.Struct({
-      key: Schema.Union([Schema.String, Schema.Number]),
-      value: Schema.Record(Schema.String, Schema.Unknown),
-      metadata: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
-);
+type KeptRows = Awaited<ReturnType<AdapterMethods[typeof KEPT_STORE_CALL.LOAD_SUBSET]>>;
+
+const keptRowsAnswerSchema = Schema.declare((value): value is KeptRows => Arr.isArray(value));
 
 const collectionMetadataSchema = Schema.mutable(
   Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })),

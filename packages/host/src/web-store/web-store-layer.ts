@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
+import { DEVICE_KEPT_KINDS } from "../device-stored.js";
 import { LocalStoreBackend } from "../local-copy.js";
-import { DEVICE_KEPT_KINDS } from "../sync-switches.js";
 import { FILES_KEY } from "./local-storage-file-system.js";
 import {
   type AccountMemory,

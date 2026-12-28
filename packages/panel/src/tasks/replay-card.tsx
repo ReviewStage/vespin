@@ -33,7 +33,6 @@ import {
 import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_TARGET, type ToolCallView, type ToolTarget } from "@repo/features/tool-call-model";
 import { CALL_KIND } from "@repo/features/turn-rows";
-import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   BUTTON_VARIANT,
   Button,
@@ -55,7 +54,7 @@ import {
 import { ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpIcon, SplitIcon, TextQuoteIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "../actor-model.js";
@@ -445,27 +444,11 @@ function useCarried(replay: Replay, place: ReplayPlace): CarriedRead | undefined
   });
 
   const { messages, pages, hasOlder, loadingOlder, olderFailed, loadOlder, failed } = read;
-  const gap = read.gaps[0];
-  const whole = pages > 0 && !hasOlder && gap === undefined;
-
-  const gapRead = useMutation({
-    mutationFn: (unread: AppTranscriptGap) =>
-      read.readGap(unread).then((answer) => {
-        if ("failure" in answer) throw new Error(String(answer.failure));
-
-        return answer;
-      }),
-  });
+  const whole = pages > 0 && !hasOlder;
 
   useEffect(() => {
     if (holds && hasOlder && !loadingOlder && !olderFailed) loadOlder();
   }, [holds, hasOlder, loadingOlder, olderFailed, loadOlder]);
-
-  const { mutate: readGap, isPending: gapReading } = gapRead;
-  const gapFailed = gapRead.isError && gapRead.variables?.before === gap?.before;
-  useEffect(() => {
-    if (holds && !hasOlder && gap !== undefined && !gapReading && !gapFailed) readGap(gap);
-  }, [holds, hasOlder, gap, gapReading, gapFailed, readGap]);
 
   const transcript = useMemo(
     () => (whole ? carriedTranscript(messages, replay) : undefined),
@@ -474,7 +457,7 @@ function useCarried(replay: Replay, place: ReplayPlace): CarriedRead | undefined
 
   if (!carried) return undefined;
 
-  if (failed || olderFailed || gapFailed) return { kind: CARRIED_READ.UNREAD };
+  if (failed || olderFailed) return { kind: CARRIED_READ.UNREAD };
 
   if (!whole) return { kind: CARRIED_READ.READING };
 

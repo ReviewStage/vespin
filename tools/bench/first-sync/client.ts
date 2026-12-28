@@ -1,7 +1,7 @@
 import { ConfigProvider, Context, Deferred, Effect, Layer, Stream } from "effect";
-import * as FileSystem from "effect/FileSystem";
+import type * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as Path from "effect/Path";
+import type * as Path from "effect/Path";
 import {
   ACCOUNT_PROVIDER,
   ACCOUNT_STATUS,
@@ -9,7 +9,6 @@ import {
 import type { PRODUCT_PLATFORM } from "../../../packages/features/src/analytics/index.js";
 import { INBOX_ITEMS_READ } from "../../../packages/features/src/inbox-live.js";
 import { LIVE_POLL } from "../../../packages/features/src/live-wire.js";
-import { SYNC_SWITCHES } from "../../../packages/features/src/sync-families.js";
 import { TASKS_READ } from "../../../packages/features/src/tasks-view.js";
 import { RUN_PROFILE } from "../../../packages/host/src/app-state.js";
 import {
@@ -36,16 +35,8 @@ import {
   hostCapabilities,
 } from "../../../packages/host/src/host-concerns.js";
 import { runModeFor } from "../../../packages/host/src/run-mode.js";
-import { SettingsStore } from "../../../packages/host/src/settings-store.js";
 import { fixedAccountSource } from "../../../packages/host/src/testing/fixed-account-source.js";
-import {
-  ACCOUNT,
-  type AccountSize,
-  type FirstSync,
-  REPLICA,
-  type Replica,
-  type Stall,
-} from "./account.js";
+import { ACCOUNT, type AccountSize, type FirstSync, type Stall } from "./account.js";
 
 const TICK_MS = 4;
 
@@ -63,7 +54,6 @@ export interface Placement {
   readonly origin: string;
   readonly stateRoot: string;
   readonly platform: (typeof PRODUCT_PLATFORM)["WEB" | "DESKTOP"];
-  readonly replica: Replica;
   readonly size: AccountSize;
 }
 
@@ -113,27 +103,8 @@ function inboxWatchedFetch(): InboxWatchedFetch {
   };
 }
 
-const replicaChosen = (stateRoot: string, replica: Replica) =>
+export const firstSync = ({ origin, stateRoot, platform, size }: Placement) =>
   Effect.gen(function* () {
-    if (replica === REPLICA.MEMORY) return;
-
-    const settings = new SettingsStore({
-      directory: () => stateRoot,
-      cipher: undefined,
-      sessionAccountEmail: () => Effect.succeed(ACCOUNT.EMAIL),
-      fileSystem: yield* FileSystem.FileSystem,
-      path: yield* Path.Path,
-    });
-
-    yield* settings.cacheExperiments(
-      ACCOUNT.EMAIL,
-      Object.fromEntries(SYNC_SWITCHES.map((family) => [family, true])),
-    );
-  });
-
-export const firstSync = ({ origin, stateRoot, platform, replica, size }: Placement) =>
-  Effect.gen(function* () {
-    yield* replicaChosen(stateRoot, replica);
     const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     const drawn = yield* Deferred.make<void>();
     const { fetch: watched, wholeInboxAt } = inboxWatchedFetch();
