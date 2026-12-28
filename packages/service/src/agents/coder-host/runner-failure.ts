@@ -10,6 +10,7 @@ import {
   type SandboxCall,
   SandboxGone,
   SandboxUnavailable,
+  SnapshotGone,
 } from "@repo/sandbox";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { type Duration, Effect, Predicate } from "effect";
@@ -152,6 +153,8 @@ export function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof SandboxGone) {
     return failure.call !== undefined && LAUNCH_GONE_CALLS.has(failure.call);
   }
+
+  if (failure instanceof SnapshotGone) return failure.forgotten === true;
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
