@@ -89,6 +89,7 @@ import { markInboxAndThreadsRead } from "./manager-threads.js";
 import {
   agentHearing,
   answerRecorded,
+  type HeardFrom,
   handedAnswer,
   type MemberAnswer,
   recordedAnswerHanded,
@@ -251,6 +252,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
+    readonly heardFrom?: HeardFrom | undefined;
     readonly inSlack?: boolean | undefined;
   },
 ) {
@@ -543,10 +545,11 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly revision?: number | undefined;
     readonly id?: string | undefined;
     readonly answersNothing?: boolean | undefined;
+    readonly heardFrom?: HeardFrom | undefined;
     readonly inSlack?: boolean | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, revision, id } = asked;
+  const { text, clientKey, attachments, answers, revision, id, heardFrom } = asked;
 
   if (id !== undefined) {
     if (answers !== undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -564,6 +567,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       clientKey,
       attachments,
       answers,
+      heardFrom,
       inSlack: asked.inSlack,
     });
   }

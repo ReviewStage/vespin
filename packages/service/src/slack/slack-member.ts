@@ -54,35 +54,27 @@ export const memberIn = Effect.fnUntraced(function* (
   return found;
 });
 
-export const memberOpening = Effect.fn("web/slackMemberOpening")(function* (
-  agentId: string,
-  person: SlackPerson | undefined,
-): Effect.fn.Return<Option.Option<string>, StoreFailure, SlackBot | DatabaseServices> {
-  const agent = yield* readChosenIdHolder(agentId);
-
-  if (Option.isNone(agent) || person === undefined) return Option.none();
-  const { organizationId } = agent.value;
-  const bot = yield* (yield* SlackBot).forAgent(agent.value);
-
-  if (!bot.connected) return Option.none();
-
-  const member = yield* memberIn(bot, bot.userEmail(person.slackUserId), organizationId, person);
-
-  if (Option.isNone(member)) return member;
-
-  const db = yield* memberDb(member.value);
-  const opened = yield* findReachedAgent({ db, agentId });
-
-  return Option.isSome(opened) ? member : Option.none();
-});
-
 export const agentHears = Effect.fn("web/slackAgentHears")(function* (
   agentId: string,
-  person: SlackPerson,
+  person: SlackPerson | undefined,
 ): Effect.fn.Return<boolean, StoreFailure, SlackBot | DatabaseServices> {
   const agent = yield* readChosenIdHolder(agentId);
 
   if (Option.isNone(agent)) return false;
 
-  return !agent.value.isPrivate || Option.isSome(yield* memberOpening(agentId, person));
+  if (!agent.value.isPrivate) return true;
+
+  if (person === undefined) return false;
+  const { organizationId } = agent.value;
+  const bot = yield* (yield* SlackBot).forAgent(agent.value);
+
+  if (!bot.connected) return false;
+
+  const member = yield* memberIn(bot, bot.userEmail(person.slackUserId), organizationId, person);
+
+  if (Option.isNone(member)) return false;
+
+  const db = yield* memberDb(member.value);
+
+  return Option.isSome(yield* findReachedAgent({ db, agentId }));
 });

@@ -48,8 +48,8 @@ import {
   startPrompt,
   threadLine,
 } from "./slack-agent-prompts.js";
-import type { SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
-import { chatAskWaitsOn, openChatAskInSlackThread } from "./slack-chat-asks.js";
+import type { SlackTeammate, SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
+import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import {
   type SlackMentionNaming,
   slackMentionNaming,
@@ -103,6 +103,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
   source: Agent,
   permalink: Option.Option<string>,
   attachments: readonly AgentAttachment[],
+  teammate?: SlackTeammate,
 ) {
   const thread = threadOf(addressed);
 
@@ -129,7 +130,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
       from: { agentId: source.id },
       summaryModel,
       cause: yield* slackCause(addressed, organizationId, userId),
-      carried: slackLine(addressed, permalink, outside),
+      carried: slackLine(addressed, permalink, outside, teammate),
       serverWords: addressed.text,
     }),
   );
@@ -177,6 +178,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   earlier: readonly SlackThreadMessage[] = [],
+  teammate?: SlackTeammate,
 ) {
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
@@ -194,14 +196,14 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
 
-  yield* memberMessaged(userId);
+  if (teammate === undefined) yield* memberMessaged(userId);
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
 
   if (manager) yield* touchSlackAgentThread(kept);
-  const line = slackLine(addressed, permalink);
+  const line = slackLine(addressed, permalink, false, teammate);
 
   const chat = manager
     ? yield* slackThreadChat(
@@ -214,7 +216,18 @@ export const sendToAgent = Effect.fnUntraced(function* (
 
   const answered =
     root !== null &&
-    (yield* answerChatAskByReply(addressed, userId, agent.value.id, root, attachments));
+    (yield* answerChatAskByReply(
+      addressed,
+      teammate === undefined
+        ? { linked: Option.some(userId), teammate: undefined }
+        : {
+            linked: Option.none(),
+            teammate: { slackUserId: addressed.slackUserId, card: teammate },
+          },
+      agent.value.id,
+      root,
+      attachments,
+    ));
 
   if (answered) {
     yield* touchSlackAgentThread(kept);
@@ -246,11 +259,20 @@ export const sendToAgent = Effect.fnUntraced(function* (
         text:
           chat === undefined
             ? followUpPrompt(addressed, permalink)
-            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id, earlierLines),
+            : managerFollowUpPrompt(
+                addressed,
+                permalink,
+                chat.threadRoot ?? chat.id,
+                teammate,
+                earlierLines,
+              ),
         attachments: [...attachments, ...storedFiles],
         serverWords: addressed.text,
         clientKey: addressed.messageKey,
-        sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+        sender:
+          teammate === undefined
+            ? { kind: MESSAGE_SENDER.MEMBER, userId }
+            : { kind: MESSAGE_SENDER.SLACK, name: teammate.name },
         metadata: line,
         chat,
       },
@@ -266,6 +288,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
       agent.value,
       permalink,
       attachments,
+      teammate,
     );
 
     return;
@@ -440,7 +463,7 @@ const replyAnswers = Effect.fnUntraced(function* (
 
 const answerChatAskByReply = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
-  userId: string,
+  presser: SlackPresser,
   agentId: string,
   root: string,
   attachments: readonly AgentAttachment[],
@@ -451,7 +474,11 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
     before: addressed.ts,
   });
 
-  if (Option.isNone(itemId) || !(yield* chatAskWaitsOn(itemId.value, userId))) return false;
+  if (Option.isNone(itemId)) return false;
+  const answerer = yield* slackAnswerer(itemId.value, presser);
+
+  if (Option.isNone(answerer)) return false;
+  const { userId, heardFrom } = answerer.value;
   const answers = yield* replyAnswers(addressed, userId, itemId.value, attachments);
 
   if (answers === undefined) return false;
@@ -465,6 +492,7 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
       clientKey: addressed.messageKey,
       attachments,
       answers,
+      heardFrom,
       inSlack: true,
     },
   ).pipe(

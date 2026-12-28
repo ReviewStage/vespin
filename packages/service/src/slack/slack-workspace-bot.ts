@@ -40,6 +40,13 @@ const UserInfoSchema = Schema.Struct({
   user: Schema.Struct({
     name: Schema.optional(Schema.String),
     real_name: Schema.optional(Schema.String),
+    team_id: Schema.optional(Schema.String),
+    deleted: Schema.optional(Schema.Boolean),
+    is_bot: Schema.optional(Schema.Boolean),
+    is_app_user: Schema.optional(Schema.Boolean),
+    is_restricted: Schema.optional(Schema.Boolean),
+    is_ultra_restricted: Schema.optional(Schema.Boolean),
+    is_stranger: Schema.optional(Schema.Boolean),
     profile: Schema.optional(
       Schema.Struct({
         email: Schema.optional(Schema.String),
@@ -54,6 +61,18 @@ const UserInfoSchema = Schema.Struct({
 
 type SlackUserInfo = (typeof UserInfoSchema.Type)["user"];
 
+function fullMemberOf(user: SlackUserInfo, teamId: string): boolean {
+  return (
+    user.team_id === teamId &&
+    user.deleted !== true &&
+    user.is_bot !== true &&
+    user.is_app_user !== true &&
+    user.is_restricted !== true &&
+    user.is_ultra_restricted !== true &&
+    user.is_stranger !== true
+  );
+}
+
 function cardOf(user: SlackUserInfo): Option.Option<SlackTeammate> {
   return Option.map(
     firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
@@ -63,6 +82,10 @@ function cardOf(user: SlackUserInfo): Option.Option<SlackTeammate> {
       return avatar === undefined ? { name } : { name, avatar };
     },
   );
+}
+
+function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTeammate> {
+  return fullMemberOf(user, teamId) ? cardOf(user) : Option.none();
 }
 
 const ChannelsSchema = Schema.Struct({
@@ -160,6 +183,7 @@ export function slackWorkspaceBotOver(
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
+      teammate: () => Effect.succeedNone,
       channelName: () => Effect.succeedNone,
       usergroupHandles: Effect.succeed(new Map<string, string>()),
       channels: Effect.succeedNone,
@@ -298,6 +322,8 @@ export function slackWorkspaceBotOver(
       ),
     userEmail: (slackUserId) =>
       Effect.map(userInfo(slackUserId), (user) => Option.fromNullishOr(user.profile?.email)),
+    teammate: (slackUserId, teamId) =>
+      Effect.map(userInfo(slackUserId), (user) => teammateOf(user, teamId)),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
         Effect.flatMap((answer) =>

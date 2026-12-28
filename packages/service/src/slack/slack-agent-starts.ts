@@ -31,7 +31,7 @@ import {
   threadOf,
 } from "./slack-addressed.js";
 import { earlierInThread, sendToAgent, startFromSlack } from "./slack-agent-sends.js";
-import { SlackBot, type SlackMessageContent } from "./slack-bot.js";
+import { SlackBot, type SlackMessageContent, type SlackTeammate } from "./slack-bot.js";
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackManagerTitle } from "./slack-manager-app-manifest.js";
@@ -44,6 +44,8 @@ const SLACK_MESSAGE_CHANGED = "message_changed";
 
 const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
+  UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
+  NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
 } as const;
 
 function heardLine(kind: string, outcome: string): Effect.Effect<void> {
@@ -165,7 +167,6 @@ const refuseManagerDirect = Effect.fnUntraced(function* (
 const actOnManagerAddressed = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   managerId: string,
-  userId: string,
 ) {
   const slack = yield* SlackBot;
 
@@ -187,6 +188,34 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
   const bot = yield* slack.forAgent(manager.value);
 
   if (!bot.connected) return;
+  const email = bot.userEmail(addressed.slackUserId);
+  const member = yield* memberIn(bot, email, organizationId, addressed);
+
+  const read = Option.isSome(member)
+    ? Result.succeed(Option.none<SlackTeammate>())
+    : yield* Effect.result(bot.teammate(addressed.slackUserId, addressed.teamId));
+
+  if (Result.isFailure(read)) {
+    yield* Effect.logWarning("a Slack teammate could not be read", read.failure.message);
+
+    if (!addressed.overheard) {
+      yield* told(bot, addressed.channel, thread, plainReply(SLACK_REPLY.UNREAD_TEAMMATE));
+    }
+
+    return;
+  }
+
+  const teammate = read.success;
+
+  if (Option.isNone(member) && Option.isNone(teammate)) {
+    if (!addressed.overheard) {
+      yield* told(bot, addressed.channel, thread, plainReply(SLACK_REPLY.NOT_TEAMMATE));
+    }
+
+    return;
+  }
+
+  const userId = Option.getOrElse(member, () => manager.value.userId);
   const heard = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);
 
   const earlier =
@@ -202,7 +231,15 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     userId,
     origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
   });
-  yield* sendToAgent(bot, addressed, organizationId, userId, managerId, earlier);
+  yield* sendToAgent(
+    bot,
+    addressed,
+    organizationId,
+    userId,
+    managerId,
+    earlier,
+    Option.getOrUndefined(teammate),
+  );
 });
 
 function alongsideFired<A, E, R, A2, E2, R2>(
@@ -252,21 +289,25 @@ export function slackManagerInbound(
   if (retried) return { heard: heardLine(kind, SLACK_DROP.RETRY), work: undefined };
 
   if (callback.success.event.subtype === SLACK_MESSAGE_CHANGED) {
-    const { heard, work } = editInbound(callback.success, { managerId }, undefined);
-
-    return { heard, work: work === undefined ? undefined : () => work };
+    return editInbound(callback.success, { managerId }, undefined);
   }
 
   const addressed = addressedOf(callback.success);
 
   if (Predicate.isString(addressed)) return { heard: heardLine(kind, addressed), work: undefined };
 
-  return {
-    heard: heardLine(kind, "acted"),
-    work: (member: string) => actOnManagerAddressed(addressed, managerId, member),
-    refused:
-      kind === SLACK_HEARD.DIRECT_MESSAGE ? refuseManagerDirect(addressed, managerId) : undefined,
-  };
+  return { heard: heardLine(kind, "acted"), work: actOnManagerAddressed(addressed, managerId) };
+}
+
+export function slackManagerRefusal(payload: UnparsedWireValue, managerId: string) {
+  const callback = readEither(EventCallbackSchema, { excess: EXCESS_KEYS.DROP })(payload);
+
+  if (Result.isFailure(callback)) return Effect.void;
+
+  if (heardKind(callback.success.event) !== SLACK_HEARD.DIRECT_MESSAGE) return Effect.void;
+  const addressed = addressedOf(callback.success);
+
+  return Predicate.isString(addressed) ? Effect.void : refuseManagerDirect(addressed, managerId);
 }
 
 export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) {

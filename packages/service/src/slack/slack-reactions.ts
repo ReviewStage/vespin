@@ -10,7 +10,8 @@ import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { reactionNamed } from "../agents/reaction-emoji.js";
-import { SlackBot } from "./slack-bot.js";
+import { SlackBot, type SlackWorkspaceBot } from "./slack-bot.js";
+import { memberIn } from "./slack-member.js";
 
 const SLACK_REACTION_EVENT = {
   ADDED: "reaction_added",
@@ -116,11 +117,17 @@ const chatIdsAt = Effect.fnUntraced(function* (
 });
 
 const mirrorToManagerChat = Effect.fnUntraced(function* (
-  userId: string,
+  bot: SlackWorkspaceBot,
+  organizationId: string,
   reacted: SlackReaction,
   agentId: string,
   chatIds: ReadonlySet<string>,
 ) {
+  const email = bot.userEmail(reacted.slackUserId);
+  const member = yield* memberIn(bot, email, organizationId, reacted);
+
+  if (Option.isNone(member)) return;
+  const userId = member.value;
   const now = yield* DateTime.nowAsDate;
 
   for (const chatId of chatIds) {
@@ -139,7 +146,6 @@ const mirrorToManagerChat = Effect.fnUntraced(function* (
 const handManagerAppReaction = Effect.fnUntraced(function* (
   reacted: SlackReaction,
   managerId: string,
-  userId: string,
 ) {
   const slack = yield* SlackBot;
 
@@ -155,7 +161,7 @@ const handManagerAppReaction = Effect.fnUntraced(function* (
   const chatIds = yield* chatIdsAt(organizationId, reacted.channel, reacted.ts, managerId);
 
   if (chatIds.size === 0) return;
-  yield* mirrorToManagerChat(userId, reacted, managerId, chatIds);
+  yield* mirrorToManagerChat(bot, organizationId, reacted, managerId, chatIds);
 });
 
 export function slackReactionInbound(payload: UnparsedWireValue, retried: boolean) {
@@ -187,8 +193,5 @@ export function slackManagerReactionInbound(
     return { heard: heardLine(REACTION_DROP.WRONG_TEAM), work: undefined };
   }
 
-  return {
-    heard: heardLine("acted"),
-    work: (member: string) => handManagerAppReaction(reacted, managerId, member),
-  };
+  return { heard: heardLine("acted"), work: handManagerAppReaction(reacted, managerId) };
 }

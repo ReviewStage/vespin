@@ -17,6 +17,7 @@ import {
   type InboxItem,
   type InboxReply,
   type InboxSetupAsk,
+  type InboxSlackAuthor,
   inboxAnswerHeard,
   inboxAnswerMessage,
   inboxAnswersReply,
@@ -123,6 +124,12 @@ export function agentHearing(userId: string, agentId: string) {
   return hostedStoreOrUnavailable(agentTakingMessage(userId, agentId, readAgent));
 }
 
+export interface HeardFrom {
+  readonly sender: LineSender;
+  readonly lead: string;
+  readonly slackAuthor: InboxSlackAuthor;
+}
+
 export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   db: MemberDatabase,
@@ -137,6 +144,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   },
   counted: Effect.Effect<void, never, DatabaseServices>,
   asChat?: ChatSaid,
+  heardFrom?: HeardFrom,
   settled: AnswerSettled = ANSWER_SETTLED.UNDONE_ON_REFUSAL,
 ) {
   const { text, clientKey, attachments, wroteNow } = message;
@@ -157,9 +165,10 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     yield* steerAgent(agentSessions, writer, db.userId, agent.value, {
       ...heard,
+      ...(heardFrom === undefined ? undefined : { text: `${heardFrom.lead}\n\n${heard.text}` }),
       attachments,
       clientKey,
-      sender: message.sender ?? (yield* memberSenderOf(db.userId)),
+      sender: message.sender ?? heardFrom?.sender ?? (yield* memberSenderOf(db.userId)),
       pressedBy: message.pressedBy,
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
     });
@@ -191,6 +200,7 @@ export interface MemberAnswer {
   readonly attachments: readonly AgentAttachment[];
   readonly answers: InboxAnswers;
   readonly id?: string | undefined;
+  readonly heardFrom?: HeardFrom | undefined;
   readonly inSlack?: boolean | undefined;
   readonly refusalOf?: InboxAnswerRefusal | undefined;
 }
@@ -200,7 +210,7 @@ export const answerRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   itemId: string,
   sent: MemberAnswer,
 ) {
-  const { text, clientKey, attachments, answers, id, refusalOf } = sent;
+  const { text, clientKey, attachments, answers, id, refusalOf, heardFrom } = sent;
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(db, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -216,6 +226,7 @@ export const answerRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
         clientKey,
         files: attachments,
         id,
+        slackAuthor: heardFrom?.slackAuthor,
       },
       refusalOf,
     ),
@@ -233,7 +244,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
   sent: MemberAnswer,
   recorded: InboxAskAnswered,
 ) {
-  const { text, clientKey, attachments, answers } = sent;
+  const { text, clientKey, attachments, answers, heardFrom } = sent;
   const { item, outcome, refusal, txid } = recorded;
   const writtenIn = txid === undefined ? {} : { txid };
 
@@ -292,6 +303,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
       },
       counted,
       undefined,
+      undefined,
       ANSWER_SETTLED.KEPT,
     );
     yield* mirrored;
@@ -310,6 +322,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     { text: message, clientKey, attachments, wroteNow },
     counted,
     asChat,
+    heardFrom,
   );
   yield* mirrored;
 
