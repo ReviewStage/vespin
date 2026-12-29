@@ -17,6 +17,7 @@ import {
   MAC_PERMISSION,
   staleGrantReset,
 } from "@repo/settings/mac-permissions";
+import { Effect } from "effect";
 import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage, type WebContents } from "electron";
 import { type AnswerHandlers, type ReportHandlers, registerBridgeHost } from "../bridge-host";
 import { appBundleId, appNotificationSettings } from "../native/app-bundle";
@@ -86,7 +87,14 @@ export function registerDesktopIpc(services: DesktopServices): void {
   const platformProcedures: Omit<PlatformActProcedures<WebContents>, HostServedKind> = {
     ...cliProcedures({ install: () => installCli(config.hostedServiceBaseUrl) }),
     ...macPhotoProcedures({ toJpeg: photoAsJpeg }),
-    ...macResourcesProcedures({ read: readMacResources }),
+    ...macResourcesProcedures({
+      read: readMacResources(
+        Effect.orElseSucceed(
+          Effect.tryPromise(() => host.answers().commandPids()),
+          () => [],
+        ),
+      ),
+    }),
     ...macAppProcedures({
       showApp: async (bundleId) => {
         await promisify(execFile)("/usr/bin/open", ["-b", bundleId]);

@@ -469,9 +469,11 @@ it.effect(
           yield* composer.lifetime;
           yield* settled;
           assert.equal(spawner.spawned[0]?.ended, "running");
+          assert.deepEqual(composer.commandPids(), [1]);
           gate.account = "user-other";
           yield* moved;
           yield* settled;
+          assert.deepEqual(composer.commandPids(), []);
           assert.notEqual(spawner.spawned[0]?.ended, "running", "the first account's command");
         }),
       );
