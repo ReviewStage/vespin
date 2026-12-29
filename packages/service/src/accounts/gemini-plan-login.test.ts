@@ -154,6 +154,7 @@ const agySandbox = (
     tokenFile: string;
     authStateFile: string;
     usage: string | undefined;
+    usageError: string;
     printed: string | undefined;
     deletes: boolean;
   },
@@ -188,8 +189,10 @@ const agySandbox = (
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
 
-      if (script.endsWith("usage --json") && agy.usage !== undefined) {
-        return { exitCode: 0, stdout: agy.usage, stderr: "" };
+      if (script.endsWith("usage --json")) {
+        return agy.usage === undefined
+          ? { exitCode: 1, stdout: "", stderr: agy.usageError }
+          : { exitCode: 0, stdout: agy.usage, stderr: "" };
       }
 
       return { exitCode: 1, stdout: "", stderr: "" };
@@ -247,6 +250,7 @@ const openAccounts = (
       tokenFile: TOKEN_FILE,
       authStateFile: AUTH_STATE_FILE,
       usage: undefined,
+      usageError: "",
       printed: PRINTED,
       deletes: true,
     };
@@ -955,6 +959,40 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           expect(command.ask.env).not.toHaveProperty("HOME");
         }
       }),
+  );
+
+  it.effect.each([
+    {
+      kind: "account ineligible or unverified",
+      usageError:
+        "Error: Eligibility check failed: Verify your account.\nPlease verify your account in your browser to continue:\nhttps://example.com/private-link",
+    },
+    {
+      kind: "no quota summary",
+      usageError: "Error: no quota summary is available for this account",
+    },
+    {
+      kind: "quota request failed with 403",
+      usageError:
+        "Error: retrieving quota summary: failed to retrieve user quota summary: PERMISSION_DENIED (code 403): private-link",
+    },
+    {
+      kind: "quota request failed",
+      usageError: "Error: retrieving quota summary: dial tcp: private-link",
+    },
+    { kind: "unknown", usageError: "Error: private-link (code 403)" },
+  ])("a failed usage read logs $kind, and nothing agy printed", ({ kind, usageError }) =>
+    Effect.gen(function* () {
+      const { owner, agy, ask, logged } = yield* openAccounts();
+      agy.usageError = usageError;
+      const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+
+      expect(logged.filter((line) => line.includes("usage was not read"))).toEqual([
+        expect.stringContaining(`agy exited 1: ${kind}"`),
+      ]);
+      expect(logged.join("\n")).not.toContain("private-link");
+    }),
   );
 
   it.effect("a first usage read that ends after its plan was replaced is dropped", () =>

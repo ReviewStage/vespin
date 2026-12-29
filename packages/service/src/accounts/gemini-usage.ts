@@ -71,6 +71,21 @@ function signedInUsageScript(folder: CredentialFolder): string {
   );
 }
 
+const USAGE_FAILURES = [
+  ["Eligibility check failed", "account ineligible or unverified"],
+  ["no quota summary is available", "no quota summary"],
+  ["retrieving quota summary:", "quota request failed"],
+] as const;
+
+const QUOTA_STATUS = /\(code (\d{3})\)/u;
+
+function usageFailureOf(stderr: string): string {
+  const kind = USAGE_FAILURES.find(([said]) => stderr.includes(said))?.[1] ?? "unknown";
+  const status = kind === "quota request failed" ? QUOTA_STATUS.exec(stderr)?.[1] : undefined;
+
+  return status === undefined ? kind : `${kind} with ${status}`;
+}
+
 const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   sandboxName: string,
   scriptIn: (folder: CredentialFolder) => string,
@@ -91,7 +106,9 @@ const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   const windows = ran.exitCode === 0 ? agyUsageWindows(ran.stdout) : undefined;
 
   if (windows === undefined) {
-    yield* Effect.logWarning(`A Google AI plan's usage was not read: agy exited ${ran.exitCode}`);
+    yield* Effect.logWarning(
+      `A Google AI plan's usage was not read: agy exited ${ran.exitCode}: ${usageFailureOf(ran.stderr)}`,
+    );
   }
 
   return windows ?? [];
