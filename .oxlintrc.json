@@ -96,6 +96,7 @@
     "vespin/no-harness-name": "error",
     "vespin/no-inline-host-in-list": "error",
     "vespin/no-lucide-outside-door": "error",
+    "vespin/no-native-list-bridge": "error",
     "vespin/no-node-test": "error",
     "vespin/no-object-keys-cast": "error",
     "vespin/subscription-says-start": "error",
@@ -113,7 +114,9 @@
     "vespin/no-shadcn-focus-ring": "error",
     "vespin/no-shortcut-flag": "error",
     "vespin/no-source-read-in-test": "error",
+    "vespin/no-ui-overlay-or-draft": "error",
     "vespin/no-unseeded-detail-read": "error",
+    "vespin/no-whole-on-move": "error",
     "vespin/one-message-body": "error",
     "vespin/one-message-box": "error",
     "vespin/retired": "error",
@@ -128,6 +131,7 @@
     "vespin/settings-section-declared": "error",
     "vespin/skeleton-through-components": "error",
     "vespin/store-failure-logged": "error",
+    "vespin/ui-data-through-host": "error",
     "vespin/write-through-mutation": "error"
   },
   "overrides": [
@@ -175,12 +179,6 @@
       }
     },
     {
-      "files": ["packages/ui-native/src/hosted-views.tsx"],
-      "rules": {
-        "no-restricted-imports": "off"
-      }
-    },
-    {
       "files": ["apps/mobile/**", "packages/ui-native/**"],
       "plugins": ["react"],
       "rules": {
@@ -202,6 +200,11 @@
             "paths": [
               {
                 "name": "@expo/ui/swift-ui",
+                "importNames": ["RNHostView"],
+                "message": "Host React Native views in SwiftUI through `HostedViews` (`packages/ui-native/src/hosted-views.tsx`), whose presses a scroll around them cancels; a bare `RNHostView`'s fire as a swipe that began on them lifts."
+              },
+              {
+                "name": "@expo/ui/swift-ui",
                 "importNames": ["Text"],
                 "message": "Draw words with `./text.js`'s Text: `@expo/ui`'s own never redraws when the words or looks nested in it change."
               }
@@ -215,6 +218,12 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": ["packages/ui-native/src/hosted-views.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
       }
     },
     {

@@ -1,5 +1,5 @@
+import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
 import { KEPT_ROWS_GENERATION_VALUE, keptRowsHash, META_KEY } from "@repo/host/local-database";
-import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { opfsDatabase } from "@repo/host/web-kept-sqlite";
 import { OPEN_TIMEOUT, storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
 import { replicaStorageContract } from "@repo/sync/testing/replica-storage-contract";
@@ -75,24 +75,30 @@ const previousStoreLaid = (accountId: string) =>
     }),
   );
 
-replicaStorageContract(
-  "the web tab's IndexedDB, its collections in OPFS SQLite",
-  Effect.gen(function* () {
-    const disk = yield* Effect.promise(() =>
-      usableOpfsDisk(navigator.storage, localStorage, (account) =>
-        storeFreeFor(navigator.locks, account),
-      ),
-    );
+const tabContract = (name: string, accountDatabase: boolean) =>
+  replicaStorageContract(
+    name,
+    Effect.gen(function* () {
+      const disk = yield* Effect.promise(() =>
+        usableOpfsDisk(navigator.storage, localStorage, (account) =>
+          storeFreeFor(navigator.locks, account),
+        ),
+      );
 
-    return {
-      storage: webLocalStore({
-        databases: indexedDB,
-        keyRange: IDBKeyRange,
-        locks: navigator.locks,
-        kept: DEVICE_KEPT_KINDS,
-        disk,
-      }),
-      leftByPreviousBuild: previousStoreLaid,
-    };
-  }),
-);
+      return {
+        storage: webLocalStore({
+          databases: indexedDB,
+          keyRange: IDBKeyRange,
+          locks: navigator.locks,
+          kept: DEVICE_KEPT_KINDS,
+          disk,
+          accountDatabase,
+        }),
+        leftByPreviousBuild: previousStoreLaid,
+      };
+    }),
+  );
+
+tabContract("the web tab's IndexedDB, its collections in OPFS SQLite", false);
+
+tabContract("the web tab's one account database in OPFS SQLite", true);

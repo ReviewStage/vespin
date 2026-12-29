@@ -21,7 +21,7 @@ import {
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { actOnCommentThread, startMediaCommentThread } from "./description-comment-writes.js";
-import { actedAnswer, startedAnswer } from "./description-comments-procedures.js";
+import { actedAnswer, actionWrite, startedAnswer } from "./description-comments-procedures.js";
 
 export interface MediaCommentsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -100,12 +100,13 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       const home = yield* hostedStoreOrUnavailable(readCommentThreadHome(db, threadId));
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const write = yield* actionWrite(action);
 
       return yield* actedAnswer(
         action,
         { userId, workspaceId: home.value.workspaceId },
         hostedStoreOrUnavailable(readCommentThread(db, threadId)),
-        hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, action)),
+        hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, write)),
       );
     }),
   });

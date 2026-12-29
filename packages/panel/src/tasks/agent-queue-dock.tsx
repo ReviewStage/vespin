@@ -27,7 +27,7 @@ import type { ActionResult } from "@repo/wire";
 import { memo, useState } from "react";
 import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
-import { useRowDrag } from "../desktop/use-row-drag.js";
+import { type RowMove, useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure } from "../failure-report.js";
 import { type Directory, useMemberDirectory } from "../member-directory.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
@@ -86,7 +86,7 @@ export const AgentQueueDock = memo(function AgentQueueDock({
   paused: QueuePaused | undefined;
   editing: string | undefined;
   onCancelEdit: (message: QueuedMessage) => void;
-  onMove: (from: number, to: number) => void;
+  onMove: RowMove;
   onSteer: ((message: QueuedMessage) => void) | undefined;
   onEdit: ((message: QueuedMessage) => void) | undefined;
   onDelete: (message: QueuedMessage) => Promise<ActionResult>;

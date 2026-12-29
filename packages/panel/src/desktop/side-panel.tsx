@@ -43,6 +43,7 @@ import {
   ExpandIcon,
   Fill,
   IconButton,
+  KeptPaneWithin,
   LIST_DENSITY,
   List,
   ListRow,
@@ -102,7 +103,7 @@ import {
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { runHolding } from "@repo/ui/virtual-rows";
 import { useQueries } from "@tanstack/react-query";
-import { createStore, useSelector } from "@tanstack/react-store";
+import { createStore, useCreateStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
   Activity,
@@ -113,6 +114,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -124,7 +126,7 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useLinkItems } from "../copy-link-item.js";
-import { FindScope } from "../find-in-tab.js";
+import { type FindHeld, FindScope, NO_FIND } from "../find-in-tab.js";
 import { drawnVisibly, focusSeek } from "../focus-seek.js";
 import { panelTabPlace } from "../links-at-hand.js";
 import { pagesQuery, repositoryPullRequestPublishedQuery, useHeld } from "../live-reads.js";
@@ -231,7 +233,7 @@ import { type ShellTab, useOpenLocalTab } from "../tasks/use-terminal-session.js
 import { useWindowAccount } from "../tasks/window-account.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
-import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
+import { type KeptTab, keptTabsAfter } from "./kept-tabs.js";
 import { AgentMenuTab } from "./main-tabs.js";
 import {
   AGENT_SUBAGENT_TAB,
@@ -326,7 +328,7 @@ interface AgentPanelHost {
   readonly agentId: string;
   readonly repository: string | null;
   readonly phone: PanelPhoneBack | undefined;
-  readonly thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  readonly thread: ((tab: ThreadStripTab, shown: boolean) => React.ReactNode) | undefined;
 }
 
 interface InboxPanelHost {
@@ -1943,22 +1945,33 @@ function TaskPagePane({
   );
 }
 
-function useKeptPages(
+function useKeptTabs<Tab extends SidePanelTab>(
   tab: SidePanelTab | undefined,
-  pages: readonly DrawnPage[],
-): readonly DrawnPage[] {
-  const [kept, setKept] = useState<readonly KeptPage[]>([]);
-  const shown = pages.find((each) => sameTab(each.tab, tab))?.tab;
+  open: readonly Tab[],
+): readonly Tab[] {
+  const [kept, setKept] = useState<readonly KeptTab<Tab>[]>([]);
 
-  const next = keptPagesAfter(
+  const next = keptTabsAfter(
     kept,
-    pages.map((each) => each.tab),
-    shown,
+    open,
+    open.find((each) => sameTab(each, tab)),
   );
 
   if (next !== kept) setKept(next);
 
-  return next.flatMap((each) => pages.filter((page) => sameTab(page.tab, each.tab)));
+  return next.map((each) => each.tab);
+}
+
+function useKeptPages(
+  tab: SidePanelTab | undefined,
+  pages: readonly DrawnPage[],
+): readonly DrawnPage[] {
+  const kept = useKeptTabs(
+    tab,
+    pages.map((each) => each.tab),
+  );
+
+  return kept.flatMap((each) => pages.filter((page) => sameTab(page.tab, each)));
 }
 
 function KeptPageTabs({
@@ -2003,6 +2016,85 @@ function KeptPageTabs({
               />
             </HandTabActionsContext>
           </Activity>
+        );
+      })}
+    </>
+  );
+}
+
+type WarmTab = ChangesStripTab | TranscriptStripTab | ThreadStripTab | InboxThreadStripTab;
+
+function isWarmTab(tab: SidePanelTab): tab is WarmTab {
+  return (
+    isThreadTab(tab) ||
+    (!Predicate.isString(tab) &&
+      (tab.kind === STRIP_TAB_KIND.CHANGES || tab.kind === STRIP_TAB_KIND.TRANSCRIPT))
+  );
+}
+
+const WarmTabPane = memo(
+  function WarmTabPane({
+    tab,
+    taskId,
+    shown,
+    findActive,
+    children,
+  }: {
+    tab: WarmTab;
+    taskId: string | undefined;
+    shown: boolean;
+    findActive: boolean;
+    children: React.ReactNode;
+  }): React.JSX.Element {
+    const settled = useDeferredValue(children);
+    const find = useCreateStore<FindHeld>(NO_FIND);
+    useEffect(() => {
+      if (!shown) find.setState((was) => ({ ...was, bar: undefined }));
+    }, [find, shown]);
+
+    return (
+      <KeptPaneWithin shown={shown}>
+        <FindScope active={shown && findActive} subject={{ task: taskId, tab }} held={find}>
+          {shown ? children : settled}
+        </FindScope>
+      </KeptPaneWithin>
+    );
+  },
+  (was, now) => !was.shown && !now.shown,
+);
+
+function WarmTabs({
+  tab,
+  open,
+  taskId,
+  findActive,
+  draw,
+}: {
+  tab: SidePanelTab;
+  open: readonly SidePanelTab[];
+  taskId: string | undefined;
+  findActive: boolean;
+  draw: (tab: SidePanelTab, shown: boolean) => React.ReactNode;
+}): React.JSX.Element {
+  const warm = open.filter(isWarmTab);
+  const listed = !isWarmTab(tab) || warm.some((each) => sameTab(each, tab));
+  const kept = useKeptTabs(tab, listed ? warm : [...warm, tab]);
+
+  return (
+    <>
+      {kept.map((each) => {
+        const shown = sameTab(each, tab);
+
+        return (
+          <WarmTabPane
+            key={tabKey(each)}
+            tab={each}
+            taskId={taskId}
+            shown={shown}
+            findActive={findActive}
+          >
+            {draw(each, shown)}
+          </WarmTabPane>
         );
       })}
     </>
@@ -2098,9 +2190,9 @@ function TabContent({
     readonly onOpened: (place: BrowserTabsPlace, draftId: string, tab: AgentBrowserTab) => void;
     readonly onDiscard: (place: BrowserTabsPlace, draftId: string) => void;
   };
-  transcript: ((agentId: string) => React.ReactNode) | undefined;
-  thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
-  inboxThread: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
+  transcript: ((agentId: string, shown: boolean) => React.ReactNode) | undefined;
+  thread: AgentPanelHost["thread"];
+  inboxThread: ((tab: InboxThreadStripTab, shown: boolean) => React.ReactNode) | undefined;
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element | null {
   const directory = useMemberDirectory();
@@ -2109,11 +2201,11 @@ function TabContent({
 
   switch (tab.kind) {
     case STRIP_TAB_KIND.TRANSCRIPT:
-      return <>{transcript?.(tab.transcript)}</>;
+      return <>{transcript?.(tab.transcript, shown)}</>;
     case STRIP_TAB_KIND.THREAD:
-      return <>{thread?.(tab)}</>;
+      return <>{thread?.(tab, shown)}</>;
     case STRIP_TAB_KIND.INBOX_THREAD:
-      return <>{inboxThread?.(tab)}</>;
+      return <>{inboxThread?.(tab, shown)}</>;
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
@@ -2439,9 +2531,9 @@ function SidePanelBody({
   shown: boolean;
   focused: boolean;
   onOpenTarget: (target: ToolTarget) => void;
-  transcript?: ((agentId: string) => React.ReactNode) | undefined;
+  transcript?: ((agentId: string, shown: boolean) => React.ReactNode) | undefined;
   transcriptDoors?: TranscriptDoors | undefined;
-  inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
+  inboxThread?: ((tab: InboxThreadStripTab, shown: boolean) => React.ReactNode) | undefined;
 }): React.JSX.Element | null {
   const {
     taskId,
@@ -2476,16 +2568,16 @@ function SidePanelBody({
   const [headRoom, setHeadRoom] = useState<HTMLElement | null>(null);
   const switched = activity !== undefined && panel.fullScreenOnly;
   const listing = switched && activity.listed === true;
-  const [handed, setHanded] = useState<HandedTabActions | undefined>(undefined);
+  const [handed, setHanded] = useState<readonly HandedTabActions[]>([]);
 
   const handTabActions = useCallback((tab: SidePanelTab, actions: TabActionGroups | undefined) => {
-    setHanded((was) =>
-      actions !== undefined
-        ? { tab, actions }
-        : was !== undefined && sameTab(was.tab, tab)
-          ? undefined
-          : was,
-    );
+    setHanded((was) => {
+      const others = was.filter((each) => !sameTab(each.tab, tab));
+
+      if (actions !== undefined) return [...others, { tab, actions }];
+
+      return others.length === was.length ? was : others;
+    });
   }, []);
 
   const { tab, strip: openTabs, onClose: closeTab } = panel;
@@ -2774,6 +2866,46 @@ function SidePanelBody({
     ) : null;
   }
 
+  const drawTab = (drawn: SidePanelTab, onTop: boolean) => (
+    <PanelHeadRoomContext value={single && onTop ? setHeadRoom : undefined}>
+      <HandTabActionsContext value={(actions) => handTabActions(drawn, actions)}>
+        <TabContent
+          tab={drawn}
+          taskId={taskId}
+          workspaceId={workspaceId}
+          pagePlace={pagePlace}
+          repository={repository}
+          files={files}
+          pages={pageTabs}
+          openPages={panel.pages}
+          agents={agents}
+          agentsOf={agentsOf}
+          standings={standings}
+          shown={keys && onTop}
+          onOpenTarget={onOpenTarget}
+          cards={cards}
+          onWorkerStatus={views.onWorkerStatus}
+          onWorkerHeld={views.onWorkerHeld}
+          fileTree={fileTree}
+          onBrowseFile={panel.onBrowseFile}
+          onFileHistory={panel.onFileHistory}
+          onCloseTab={panel.onClose}
+          pullRequestViews={panel.pullRequestViews}
+          onPullRequestView={panel.onPullRequestView}
+          onOpenPullRequest={(pullRequest) =>
+            showPullRequest(panel, pullRequest, PULL_REQUEST_VIEW.CONVERSATION)
+          }
+          cloudBrowsers={cloudBrowsers}
+          cloudDrafts={cloudDrafts}
+          transcript={transcript}
+          thread={thread}
+          inboxThread={inboxThread}
+          onTabActions={handTabActions}
+        />
+      </HandTabActionsContext>
+    </PanelHeadRoomContext>
+  );
+
   const pushed = pushedPullRequest(panel);
 
   return (
@@ -2840,7 +2972,7 @@ function SidePanelBody({
           offers={offers}
           held={drawnTranscripts}
           wiring={wiring}
-          handed={handed}
+          handed={handed.find((each) => sameTab(each.tab, tab))}
           onOpenAgent={(agent) => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent })}
           shownAgent={shownAgent}
           shown={shown}
@@ -2868,7 +3000,7 @@ function SidePanelBody({
           id={panelId}
           aria-label={label}
           aria-labelledby={single ? undefined : tabId}
-          active={keys && focused && stripTabTakesFind(tab)}
+          active={keys && focused && stripTabTakesFind(tab) && !isWarmTab(tab)}
           subject={{ task: taskId, tab }}
         >
           <KeptPageTabs
@@ -2880,43 +3012,14 @@ function SidePanelBody({
             onOpenTarget={onOpenTarget}
             onTabActions={handTabActions}
           />
-          <PanelHeadRoomContext value={single ? setHeadRoom : undefined}>
-            <HandTabActionsContext value={(actions) => handTabActions(tab, actions)}>
-              <TabContent
-                tab={tab}
-                taskId={taskId}
-                workspaceId={workspaceId}
-                pagePlace={pagePlace}
-                repository={repository}
-                files={files}
-                pages={pageTabs}
-                openPages={panel.pages}
-                agents={agents}
-                agentsOf={agentsOf}
-                standings={standings}
-                shown={keys}
-                onOpenTarget={onOpenTarget}
-                cards={cards}
-                onWorkerStatus={views.onWorkerStatus}
-                onWorkerHeld={views.onWorkerHeld}
-                fileTree={fileTree}
-                onBrowseFile={panel.onBrowseFile}
-                onFileHistory={panel.onFileHistory}
-                onCloseTab={panel.onClose}
-                pullRequestViews={panel.pullRequestViews}
-                onPullRequestView={panel.onPullRequestView}
-                onOpenPullRequest={(pullRequest) =>
-                  showPullRequest(panel, pullRequest, PULL_REQUEST_VIEW.CONVERSATION)
-                }
-                cloudBrowsers={cloudBrowsers}
-                cloudDrafts={cloudDrafts}
-                transcript={transcript}
-                thread={thread}
-                inboxThread={inboxThread}
-                onTabActions={handTabActions}
-              />
-            </HandTabActionsContext>
-          </PanelHeadRoomContext>
+          <WarmTabs
+            tab={tab}
+            open={single ? openTabs.filter(isThreadTab) : openTabs}
+            taskId={taskId}
+            findActive={keys && focused}
+            draw={drawTab}
+          />
+          {isWarmTab(tab) ? null : drawTab(tab, true)}
         </FindScope>
       )}
     </PanelFrame>

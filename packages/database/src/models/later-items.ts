@@ -45,6 +45,13 @@ export interface LaterItemsTaken {
   readonly txid?: string | undefined;
 }
 
+const LaterItemHolderSchema = Schema.Struct({
+  userId: Schema.String,
+  messageId: Schema.NullOr(Schema.String),
+});
+
+export type LaterItemHolder = typeof LaterItemHolderSchema.Type;
+
 const LATER_ITEM_COLUMNS = {
   id: laterItem.id,
   subjectKind: laterItem.subjectKind,
@@ -72,17 +79,19 @@ const OwnRowSchema = Schema.Struct({ userId: Schema.String, id: Schema.String })
 
 const upsertMessageItem = SqlSchema.findOne({
   Request: Schema.Struct({
+    id: Schema.UndefinedOr(Schema.String),
     userId: Schema.String,
     messageId: Schema.String,
     remindAt: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String, txid: Schema.String }),
-  execute: ({ userId, messageId, remindAt, now }) =>
+  execute: ({ id, userId, messageId, remindAt, now }) =>
     Database.use((db) =>
       db
         .insert(laterItem)
         .values({
+          id,
           userId,
           subjectKind: LATER_SUBJECT.MESSAGE,
           messageId,
@@ -197,6 +206,18 @@ const findNotifiedItem = findRowOption({
     ),
 });
 
+const findItemHolder = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: LaterItemHolderSchema,
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: laterItem.userId, messageId: laterItem.messageId })
+        .from(laterItem)
+        .where(eq(laterItem.id, id)),
+    ),
+});
+
 const markDueNotified = findRows({
   Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
   execute: ({ userId, now }) =>
@@ -278,13 +299,18 @@ export function putLaterItem(
   db: MemberDatabase,
   subject: LaterSubject,
   remindAt: Date | null,
+  id?: string,
 ): LaterItemsEffect<LaterItemPut> {
   return armingNextReminder(
     db.userId,
     Effect.flatMap(DateTime.nowAsDate, (now) =>
-      upsertMessageItem({ userId: db.userId, messageId: subject.messageId, remindAt, now }).pipe(
-        Effect.catchTag("NoSuchElementError", Effect.die),
-      ),
+      upsertMessageItem({
+        id,
+        userId: db.userId,
+        messageId: subject.messageId,
+        remindAt,
+        now,
+      }).pipe(Effect.catchTag("NoSuchElementError", Effect.die)),
     ),
   );
 }
@@ -361,4 +387,8 @@ export function readOverdueLaterReminders(
 
 export function readLaterMessage(messageId: string): LaterItemsEffect<Option.Option<LaterMessage>> {
   return findMessage({ messageId });
+}
+
+export function readLaterItemHolder(id: string): LaterItemsEffect<Option.Option<LaterItemHolder>> {
+  return findItemHolder({ id });
 }

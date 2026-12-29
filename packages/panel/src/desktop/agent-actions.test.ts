@@ -68,24 +68,17 @@ function drawnActions(agent: typeof CHIEF): () => AgentActions {
   };
 }
 
-test("a Chief of Staff is offered a rename from its menu and its settings, but no archive or delete", () => {
+test("a Chief of Staff is offered its settings, which rename it, but no rename, face, archive or delete in its menu", () => {
   const actions = drawnActions(CHIEF);
   const labels = labelsOf(agentMenuGroups(actions().doors));
 
-  assert.ok(labels.includes("Change face"), labels.join(", "));
   assert.ok(labels.includes("Settings…"), labels.join(", "));
-  assert.ok(labels.includes("Rename"), labels.join(", "));
 
-  for (const refused of ["Archive", "Permanently delete"]) {
+  for (const refused of ["Rename", "Change face", "Archive", "Permanently delete"]) {
     assert.ok(!labels.includes(refused), `${refused} is offered: ${labels.join(", ")}`);
   }
 
-  const { onRename, onSettings } = actions().doors;
-  assert.ok(onRename);
-  act(() => onRename());
-  assert.equal(actions().rename.editing, true);
-  act(() => actions().rename.end(undefined));
-
+  const { onSettings } = actions().doors;
   assert.ok(onSettings);
   act(() => onSettings());
 

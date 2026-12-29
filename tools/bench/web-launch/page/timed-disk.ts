@@ -1,3 +1,4 @@
+import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
 import {
   keptCollectionsOver,
   keptSqliteStore,
@@ -85,4 +86,8 @@ export const TIMED_RAW: RawDisk<TimedRaw> = {
       await keptSqliteStore(primitivesOver("collections", database), WEB_COLLECTIONS_SIZES),
     ),
   words: async ({ database }) => primitivesOver("words", database),
+  account: async ({ database }) =>
+    accountDatabaseOf(
+      await accountStoreOver(primitivesOver("account", database), WEB_COLLECTIONS_SIZES),
+    ),
 };

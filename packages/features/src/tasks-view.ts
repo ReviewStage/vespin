@@ -928,6 +928,7 @@ export const tasksCommentActParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   threadId: EffectSchema.NonEmptyString,
   action: descriptionCommentActionRequestSchema,
+  emoji: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type TasksCommentActParams = typeof tasksCommentActParamsSchema.Type;

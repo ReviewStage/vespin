@@ -156,6 +156,29 @@ it.layer(getTestDB())("comments on a page with no task by its page", (it) => {
           "One per region.",
         ]);
 
+        const entry = thread.entries[0]?.id ?? "";
+
+        const press = (kind: string, reacted: boolean) =>
+          act(teammate, thread.id, {
+            action: DESCRIPTION_COMMENT_ACTION.REACT,
+            entry,
+            kind,
+            reacted,
+          });
+
+        const given = {
+          kind: "thumbsup::skin-tone-4",
+          emoji: "👍🏽",
+          by: expect.objectContaining({ userId: teammate }),
+        };
+
+        expect(threadIn(yield* press("+1::skin-tone-4", true)).entries[0]?.reactions).toEqual([
+          given,
+        ]);
+        expect(threadIn(yield* press(given.kind, true)).entries[0]?.reactions).toEqual([given]);
+        expect(threadIn(yield* press(given.kind, false)).entries[0]?.reactions).toBeUndefined();
+        expect((yield* press("no-such-emoji", true)).status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
         const counted = yield* asked(
           teammate,
           HTTP_METHOD.POST,
@@ -205,6 +228,23 @@ it.layer(getTestDB())("comments on a page with no task by its page", (it) => {
             words: "Hello?",
           })).status,
         ).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const press = (userId: string, reacted: boolean) =>
+          act(userId, thread.id, {
+            action: DESCRIPTION_COMMENT_ACTION.REACT,
+            entry: thread.entries[0]?.id ?? "",
+            kind: "eyes",
+            reacted,
+          });
+
+        expect((yield* press(owner, true)).status).toBe(HOSTED_HTTP_STATUS.OK);
+        expect((yield* press(outsider, true)).status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+        expect((yield* press(outsider, false)).status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+        expect(
+          readIn(
+            yield* asked(owner, HTTP_METHOD.GET, pageCommentsPath(page)),
+          ).threads[0]?.entries[0]?.reactions?.map(({ by }) => by.userId),
+        ).toEqual([owner]);
         expect(
           countsIn(
             yield* asked(outsider, HTTP_METHOD.POST, HOSTED_SERVICE_PATH.PAGE_COMMENT_COUNTS, {

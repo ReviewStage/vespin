@@ -726,8 +726,24 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           text: "Yes, open it as ready for review.",
         });
 
+        const askSuggestions = (sync: string) =>
+          Effect.map(
+            askHeld(dana, `${path}?id=${manager.id}`, sync),
+            (body) =>
+              Schema.decodeUnknownSync(AGENT_SUGGESTION_READ.answer)(body).queries.suggestion,
+          );
+
+        const whole = yield* askSuggestions("");
+        expect(keysOf(whole, "threadRoot")).toEqual(["root0001", "top00001"]);
+
         yield* say("reply002", "Ok nice thank you", "root0001", true, 6);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        const replied = yield* askSuggestions(whole.sync?.next ?? "");
+        expect(replied.sync?.past).toBe(whole.sync?.next);
+        expect(replied.rows).toEqual([]);
+        expect(replied.gone).toContain("root0001");
+        expect(replied.gone).not.toContain("top00001");
 
         const asked = prompts.length;
         yield* open("root0001");
@@ -748,6 +764,12 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           threadRoot: "root0001",
           text: "Keep it to the one fix.",
         });
+
+        const suggested = yield* askSuggestions(replied.sync?.next ?? "");
+        expect(suggested.rows).toEqual([
+          { threadRoot: "root0001", text: "Keep it to the one fix." },
+        ]);
+        expect(suggested.gone ?? []).not.toContain("root0001");
       }),
   );
 

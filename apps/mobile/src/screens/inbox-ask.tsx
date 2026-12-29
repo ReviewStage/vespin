@@ -825,7 +825,7 @@ export function ThreadComposer({
   }
 
   const dictated = useDictation(note, onNote);
-  const dictating = dictated.dictation.phase !== DICTATION_PHASE.IDLE;
+  const dictating = (dictated.dictation?.phase ?? DICTATION_PHASE.IDLE) !== DICTATION_PHASE.IDLE;
 
   useEffect(() => {
     onDictatingChange?.(dictating);

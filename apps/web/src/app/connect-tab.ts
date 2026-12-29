@@ -4,7 +4,7 @@ import {
   ACCOUNT_ASK_ACT_KIND,
   type ActPortCallContext,
   type ActPortClient,
-  actContract,
+  actPortContract,
   INTEGRATION_ACT_KIND,
   TASKS_ACT_KIND,
   WORKSPACE_ACT_KIND,
@@ -88,7 +88,7 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
 
     // SAFETY: every procedure the contract names is read off the client, so this answers each one the client does.
     const procedures = Object.fromEntries(
-      Object.keys(actContract).map((kind) => [kind, client[kind as keyof ActPortClient]]),
+      Object.keys(actPortContract).map((kind) => [kind, client[kind as keyof ActPortClient]]),
     ) as ActPortClient;
 
     return {

@@ -131,6 +131,7 @@ import { useTaskInbox } from "../tasks/use-task-inbox.js";
 import { type TaskLooks, useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useUnreadTabs } from "../tasks/use-unread-tabs.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
@@ -485,8 +486,18 @@ type DescriptionTasks = FeedTasks &
     | "tabKeys"
     | "takeTabKeys"
     | "taskOnScreen"
-    | "unreadTabs"
   >;
+
+type SidePanelProps = React.ComponentProps<typeof SidePanel>;
+
+type TaskHost = Extract<SidePanelProps["host"], { readonly kind: typeof SIDE_PANEL_HOST.TASK }>;
+
+function TaskSidePanel({
+  host,
+  ...panel
+}: Omit<SidePanelProps, "host"> & { host: Omit<TaskHost, "unread"> }): React.JSX.Element {
+  return <SidePanel {...panel} host={{ ...host, unread: useUnreadTabs() }} />;
+}
 
 function DescriptionDocument({
   tasks,
@@ -1498,7 +1509,6 @@ function DescriptionDocument({
                           task={listed}
                           main={mainTabs}
                           agents={agents}
-                          unread={tasks.unreadTabs}
                           views={views}
                           pins={{
                             pinned: (agentId) =>
@@ -1558,14 +1568,13 @@ function DescriptionDocument({
                   >
                     {drawing.panel !== undefined || sidePanel.toggleAsked ? (
                       <Activity mode={detailsWide ? "hidden" : "visible"}>
-                        <SidePanel
+                        <TaskSidePanel
                           {...drawing}
                           panel={drawing.panel ?? sidePanel}
                           host={{
                             kind: SIDE_PANEL_HOST.TASK,
                             taskId: task.id,
                             repository: task.repository,
-                            unread: tasks.unreadTabs,
                             openAgents: mainTabs.openAgents,
                             shownAgent: followedAgent(mainTabs.tab, {
                               shown: tasks.shown,

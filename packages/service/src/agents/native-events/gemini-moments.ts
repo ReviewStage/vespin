@@ -61,6 +61,10 @@ const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: Key
     refusal: { status: PLAN_STATUS.INVALID },
   },
   {
+    said: /verification required|verify your account to continue/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
+  {
     said: /API_KEY_INVALID|API key not valid|API key expired/i,
     refusal: { status: PLAN_STATUS.INVALID },
   },

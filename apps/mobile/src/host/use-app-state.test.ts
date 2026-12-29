@@ -53,8 +53,12 @@ it("draws a reader again only when its own answer moves, and keeps the document 
 
   const write = (version: number, updateNeeded: boolean) =>
     act(async () => {
-      // SAFETY: the reader selects only the network.
-      appState.write({ version, network: { updateNeeded } } as AppStateSnapshot);
+      // SAFETY: the store and its reader read only the version, the run, and the network.
+      appState.write({
+        version,
+        run: { fixtureMode: false },
+        network: { updateNeeded },
+      } as AppStateSnapshot);
       await new Promise((told) => setTimeout(told, 0));
     });
 

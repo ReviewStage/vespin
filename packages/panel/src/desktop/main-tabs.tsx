@@ -1,7 +1,6 @@
 import type { AgentFork } from "@repo/features/agent-fork-model";
 import {
   AGENT_BOUNDS,
-  AGENT_STATUS,
   type AgentStatus,
   type AgentSummary,
   type MessageAttachment,
@@ -58,7 +57,7 @@ import { AgentTabFrame } from "../tasks/agent-tab-frame.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { AgentCallButton, ListedAgentCallButton } from "../tasks/agent-talk.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
-import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
+import { StandingDraftTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
 import { agentForkDoors, ForkProvider } from "../tasks/fork-action.js";
 import { RunActionsButton, useRunActions } from "../tasks/run-actions-button.js";
@@ -74,6 +73,7 @@ import {
   useTaskAgentsFor,
 } from "../tasks/use-agents.js";
 import type { MainTab, MainTabsControl } from "../tasks/use-main-tabs.js";
+import { useUnreadTabs } from "../tasks/use-unread-tabs.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { type AgentTerminalDoors, type ShownShell, useAgentActions } from "./agent-actions.js";
@@ -242,31 +242,9 @@ function agentTabs(input: {
     return { tab, agentId, look: undefined, close: () => main.onClose(tab) };
   });
 
-  const pending = agents.start.pending;
-  const startingTab = pending === undefined ? undefined : agentTab(pending.key);
-
-  const starting =
-    startingTab === undefined || main.openAgents?.includes(startingTab.agent) !== true
-      ? []
-      : [
-          {
-            tab: startingTab,
-            look: look(startingTab, {
-              ...tabLook({
-                kind: TAB_KIND.AGENT,
-                name: undefined,
-                agent: { model: pending?.model ?? "", status: AGENT_STATUS.STARTING },
-              }),
-            }),
-            close: undefined,
-          },
-        ];
-
   const draft = agents.draft?.id;
 
-  const draftHolds =
-    agents.draft !== undefined &&
-    (agents.draft.prompt !== "" || agents.draft.attachments.length > 0);
+  const draftHolds = agents.draft?.holdsWords === true;
 
   const drafts =
     draft === undefined
@@ -286,7 +264,7 @@ function agentTabs(input: {
           },
         ];
 
-  return [...own, ...starting, ...drafts];
+  return [...own, ...drafts];
 }
 
 interface StripAgentTabProps {
@@ -625,7 +603,6 @@ export function MainTabBars({
   task,
   main,
   agents,
-  unread,
   views,
   pins,
   keys,
@@ -639,7 +616,6 @@ export function MainTabBars({
   task: Pick<TaskSummary, "id">;
   main: MainTabsControl;
   agents: AgentsSource;
-  unread: readonly StripTab[];
   views: TabViews;
   pins: {
     pinned: (agentId: string) => boolean;
@@ -653,6 +629,7 @@ export function MainTabBars({
   onOpenAgent: (agentId: string) => void;
   waiting?: ReadonlyMap<string, readonly unknown[]> | undefined;
 }): React.JSX.Element {
+  const unread = useUnreadTabs();
   const drafted = useDraftedAgents();
   const failed = useFailedAgents();
 
@@ -826,7 +803,7 @@ export function MainTabContent({
   switch (tab.kind) {
     case STRIP_TAB_KIND.DRAFT:
       return agents.draft?.id === tab.draft ? (
-        <DraftAgentTab
+        <StandingDraftTab
           key={tab.draft}
           draft={agents.draft}
           control={agents}
@@ -840,13 +817,11 @@ export function MainTabContent({
     case STRIP_TAB_KIND.AGENT: {
       const agentId = tab.agent;
 
-      if (agents.start.pending?.key === agentId) {
-        return <AgentTabSkeleton key={agentId} />;
-      }
-
       const agent =
         agents.agents?.find((each) => each.id === agentId) ??
         agents.archived?.find((each) => each.id === agentId);
+
+      if (agent?.pending === true) return <AgentTabSkeleton key={agentId} />;
 
       return (
         <ForkProvider

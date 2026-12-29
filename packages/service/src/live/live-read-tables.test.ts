@@ -105,11 +105,6 @@ const UNWATCHED: readonly Unwatched[] = [
     because:
       "an agent decides a page's reach only where the page is on no task, and the name on an edit waits for the task's next change",
   },
-  {
-    tables: ["agent", "inbox_message", "task", "user"],
-    reads: ["later"],
-    because: "an item's words are read as the list moves, not on every write in the workspace",
-  },
 ];
 
 const MOVED: SyncMoved = {

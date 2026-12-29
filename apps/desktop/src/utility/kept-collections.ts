@@ -1,14 +1,5 @@
 import { serveKeptStore } from "@repo/host/kept-sqlite-worker";
-import { nodeSqlitePrimitives } from "@repo/host/node";
+import { nodeSqlitePrimitives } from "@repo/host/node-sqlite";
+import { scriptPort } from "./script-port";
 
-const { parentPort } = process;
-
-serveKeptStore(
-  {
-    onMessage: (listener) => {
-      parentPort.on("message", (event) => listener(event.data));
-    },
-    postMessage: (message) => parentPort.postMessage(message),
-  },
-  (file) => nodeSqlitePrimitives(file),
-);
+serveKeptStore(scriptPort(), (file) => nodeSqlitePrimitives(file));

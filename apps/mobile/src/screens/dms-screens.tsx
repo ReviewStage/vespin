@@ -27,7 +27,6 @@ import {
   askForWords,
   type BarMenu,
   BUTTON_LOOK,
-  CallAccessory,
   EmptyState,
   GLYPH,
   glyphIcon,
@@ -90,7 +89,6 @@ import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
-import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -589,18 +587,9 @@ const HomeBar = memo(function HomeBar() {
 });
 
 function DmsStackScreen() {
-  const standingCall = useStandingCallCard();
-
   return (
     <>
       <HomeBar />
-      {standingCall === undefined ? null : (
-        <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.View>
-            <CallAccessory call={standingCall.card} onOpen={standingCall.open} />
-          </Stack.Toolbar.View>
-        </Stack.Toolbar>
-      )}
       <Screen>
         <DmsRows />
       </Screen>

@@ -1,4 +1,5 @@
 import type { ProductEvent } from "@repo/features/analytics";
+import type { FeatureFlag } from "@repo/features/feature-flags";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
@@ -72,6 +73,13 @@ function replayClient(): PostHog | undefined {
 }
 
 export const replay = replayClient();
+
+export async function flagEnabledAtLaunch(flag: FeatureFlag): Promise<boolean> {
+  if (replay === undefined) return false;
+  await replay.ready();
+
+  return replay.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true;
+}
 
 function followedAccount(state: AppStateSnapshot): FollowedAccount | undefined {
   const { flags, permitted, accountId } = sessionReplayBootstrap(state, sharesUsageData(state));

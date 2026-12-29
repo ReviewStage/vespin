@@ -236,7 +236,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
+import { useAgentPinned, useAgentPins } from "../agents/agent-pins.js";
 import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
@@ -1352,7 +1352,7 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 }
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
-  const pins = useDrawnAgentPins();
+  const pins = useAgentPins();
 
   return useMemo(() => homeGroups({ tree, managers, pins }), [tree, managers, pins]);
 }
@@ -2448,7 +2448,7 @@ function managerPin(
     label: pinned ? WORDS.UNPIN : WORDS.PIN,
     symbol: pinned ? GLYPH.UNPIN : GLYPH.PIN,
     tone: ROW_ACTION_TONE.PIN,
-    onPress: () => acts.pin(agent.id, !pinned, agent.taskId),
+    onPress: () => acts.pin(agent.id, !pinned),
   };
 }
 

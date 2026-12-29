@@ -435,7 +435,7 @@ function CommentThread({
             symbol: GLYPH.EDIT,
             tone: ROW_ACTION_TONE.NEUTRAL,
             onPress: () => {
-              if (replyDictated.dictation.phase === DICTATION_PHASE.RECORDING) {
+              if (replyDictated.dictation?.phase === DICTATION_PHASE.RECORDING) {
                 replyDictated.dictation.onFinish();
               }
 
