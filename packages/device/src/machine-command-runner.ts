@@ -76,6 +76,14 @@ function runned(
 ): Effect.Effect<MacShellResult, PlatformError, ChildProcessSpawner.ChildProcessSpawner> {
   return Effect.scoped(
     Effect.gen(function* () {
+      let pid: number | undefined;
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (pid !== undefined) running.delete(pid);
+        }),
+      );
+
       const handle = yield* ChildProcess.make(shell.path, ["-l", "-c", command.command], {
         cwd: shell.home,
         env: COMMAND_ENVIRONMENT,
@@ -84,10 +92,8 @@ function runned(
         forceKillAfter: MACHINE_COMMAND_RUN.KILL_GRACE,
       });
 
-      yield* Effect.acquireRelease(
-        Effect.sync(() => running.add(handle.pid)),
-        () => Effect.sync(() => running.delete(handle.pid)),
-      );
+      pid = handle.pid;
+      running.add(pid);
 
       const stdout = yield* Ref.make(NOTHING_CAPTURED);
       const stderr = yield* Ref.make(NOTHING_CAPTURED);

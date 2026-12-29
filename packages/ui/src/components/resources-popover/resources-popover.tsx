@@ -41,6 +41,13 @@ export interface ResourceRow {
   readonly memory: string;
 }
 
+export interface ResourceSection {
+  readonly name: string;
+  readonly cpu: string;
+  readonly memory: string;
+  readonly rows: readonly ResourceRow[];
+}
+
 export interface ResourceFact {
   readonly label: string;
   readonly value: string;
@@ -102,18 +109,32 @@ function Heading({
   );
 }
 
+function ResourceRows({ rows }: { rows: readonly ResourceRow[] }): React.JSX.Element[] {
+  return rows.map((row) => (
+    <TableRow key={row.key} className="border-0">
+      <TableCell className={NAME}>
+        <ResourceName name={row.name} depth={row.depth} />
+      </TableCell>
+      <TableCell className={FIGURE}>{row.cpu}</TableCell>
+      <TableCell className={FIGURE}>{row.memory}</TableCell>
+    </TableRow>
+  ));
+}
+
 function ResourcesTable({
   label,
   headings,
   sort,
   onSort,
   rows,
+  section,
 }: {
   label: string;
   headings: ResourceHeadings;
   sort: ResourceSort;
   onSort: (sort: ResourceSort) => void;
   rows: readonly ResourceRow[];
+  section: ResourceSection | undefined;
 }): React.JSX.Element {
   return (
     <Table aria-label={label}>
@@ -131,16 +152,20 @@ function ResourcesTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.key} className="border-0">
-            <TableCell className={NAME}>
-              <ResourceName name={row.name} depth={row.depth} />
-            </TableCell>
-            <TableCell className={FIGURE}>{row.cpu}</TableCell>
-            <TableCell className={FIGURE}>{row.memory}</TableCell>
-          </TableRow>
-        ))}
+        <ResourceRows rows={rows} />
       </TableBody>
+      {section === undefined ? null : (
+        <TableBody className="border-t border-border">
+          <TableRow className="border-0 text-muted-foreground">
+            <TableHead scope="rowgroup" className={`${NAME} text-muted-foreground`}>
+              {section.name}
+            </TableHead>
+            <TableCell className={FIGURE}>{section.cpu}</TableCell>
+            <TableCell className={FIGURE}>{section.memory}</TableCell>
+          </TableRow>
+          <ResourceRows rows={section.rows} />
+        </TableBody>
+      )}
     </Table>
   );
 }
@@ -154,6 +179,7 @@ export function ResourcesPopover({
   sort,
   onSort,
   rows,
+  section,
   empty,
   copy,
 }: {
@@ -165,6 +191,7 @@ export function ResourcesPopover({
   sort: ResourceSort;
   onSort: (sort: ResourceSort) => void;
   rows: readonly ResourceRow[] | undefined;
+  section?: ResourceSection | undefined;
   empty: string;
   copy: { text: string; what: string; run: (text: string) => Promise<void> };
 }): React.JSX.Element {
@@ -212,6 +239,7 @@ export function ResourcesPopover({
             sort={sort}
             onSort={onSort}
             rows={rows}
+            section={section}
           />
         )}
       </div>

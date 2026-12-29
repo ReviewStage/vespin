@@ -1,6 +1,6 @@
 import { appProcesses, readProcessTable } from "@repo/host";
 import { MAC_PROCESS_KIND } from "@repo/host/contract";
-import { RESOURCE_SORT } from "@repo/ui";
+import { RESOURCE_SORT, type ResourceRow } from "@repo/ui";
 import { expect, it } from "vitest";
 import { macResourcesView } from "./mac-resources-view.js";
 
@@ -28,24 +28,29 @@ function view(commands: readonly number[]) {
   return macResourcesView(processes, RESOURCE_SORT.CPU);
 }
 
-it("totals agents' commands under their own row, apart from the app's headline", () => {
-  const { cpu, memory, rows, text } = view([20, 30]);
+const listed = (rows: readonly ResourceRow[] = []) =>
+  rows.map(({ name, depth, cpu }) => [name, depth, cpu]);
+
+it("keeps agents' commands out of the app's headline and rows, in a section with its own totals", () => {
+  const { cpu, memory, rows, commands, text } = view([20, 30]);
 
   expect({ cpu, memory }).toEqual({ cpu: "15.5%", memory: "526 MB" });
-  expect(rows.map(({ name, depth, cpu }) => [name, depth, cpu])).toEqual([
-    ["Agent commands", 0, "151.0%"],
-    ["zsh", 1, "0.0%"],
-    ["python3", 2, "1.0%"],
-    ["ffmpeg", 3, "100.0%"],
-    ["zsh", 1, "0.0%"],
-    ["node", 2, "50.0%"],
+  expect(listed(rows)).toEqual([
     ["Renderer", 0, "10.0%"],
     ["Main", 0, "5.0%"],
     ["zsh", 1, "0.5%"],
   ]);
-  expect(text).toContain("Agent commands 151.0% 46 MB\n");
+  expect(commands).toMatchObject({ name: "Agent commands", cpu: "151.0%", memory: "46 MB" });
+  expect(listed(commands?.rows)).toEqual([
+    ["zsh", 0, "0.0%"],
+    ["python3", 1, "1.0%"],
+    ["ffmpeg", 2, "100.0%"],
+    ["zsh", 0, "0.0%"],
+    ["node", 1, "50.0%"],
+  ]);
+  expect(text).toContain("\nAgent commands 151.0% 46 MB\nzsh 0.0%");
 });
 
-it("shows no Agent commands row while none run", () => {
-  expect(view([]).rows.map(({ name }) => name)).not.toContain("Agent commands");
+it("shows no Agent commands section while none run", () => {
+  expect(view([]).commands).toBeUndefined();
 });

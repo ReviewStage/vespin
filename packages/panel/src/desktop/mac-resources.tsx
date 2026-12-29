@@ -58,6 +58,7 @@ function MacResources(): React.JSX.Element {
       sort={sort}
       onSort={setSort}
       rows={view?.rows}
+      section={view?.commands}
       empty={WORDS.READING}
       copy={{ text: view?.text ?? "", what: WORDS.COPY_WHAT, run: copyThroughShell }}
     />

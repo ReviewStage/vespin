@@ -2,6 +2,7 @@ import {
   RESOURCE_SORT,
   type ResourceFact,
   type ResourceRow,
+  type ResourceSection,
   type ResourceSort,
   ResourcesPopover,
 } from "@repo/ui";
@@ -16,15 +17,22 @@ const FACTS: readonly ResourceFact[] = [
 
 const ROWS: readonly ResourceRow[] = [
   { key: "1", name: "Renderer", depth: 0, cpu: "2.3%", memory: "1.1 GB" },
-  { key: "2", name: "Agent commands", depth: 0, cpu: "142.5%", memory: "548 MB" },
+  { key: "2", name: "Main", depth: 0, cpu: "3.2%", memory: "195 MB" },
   { key: "3", name: "zsh", depth: 1, cpu: "0.0%", memory: "2.1 MB" },
-  { key: "4", name: "ffmpeg", depth: 2, cpu: "142.5%", memory: "546 MB" },
-  { key: "5", name: "Main", depth: 0, cpu: "3.2%", memory: "195 MB" },
-  { key: "6", name: "zsh", depth: 1, cpu: "0.0%", memory: "2.1 MB" },
-  { key: "7", name: "node", depth: 2, cpu: "10.2%", memory: "42 MB" },
-  { key: "8", name: "Host", depth: 0, cpu: "0.4%", memory: "164 MB" },
-  { key: "9", name: "Network Service", depth: 0, cpu: "0.0%", memory: "14 MB" },
+  { key: "4", name: "node", depth: 2, cpu: "10.2%", memory: "42 MB" },
+  { key: "5", name: "Host", depth: 0, cpu: "0.4%", memory: "164 MB" },
+  { key: "6", name: "Network Service", depth: 0, cpu: "0.0%", memory: "14 MB" },
 ];
+
+const COMMANDS: ResourceSection = {
+  name: "Agent commands",
+  cpu: "142.5%",
+  memory: "548 MB",
+  rows: [
+    { key: "7", name: "zsh", depth: 0, cpu: "0.0%", memory: "2.1 MB" },
+    { key: "8", name: "ffmpeg", depth: 1, cpu: "142.5%", memory: "546 MB" },
+  ],
+};
 
 function OpenResources(): React.JSX.Element {
   const [open, setOpen] = useState(true);
@@ -40,6 +48,7 @@ function OpenResources(): React.JSX.Element {
       sort={sort}
       onSort={setSort}
       rows={ROWS}
+      section={COMMANDS}
       empty="Loading this Mac's processes"
       copy={{ text: "Renderer 2.3% 1.1 GB", what: "processes", run: async () => undefined }}
     />
