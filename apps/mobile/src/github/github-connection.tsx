@@ -41,7 +41,7 @@ export const GITHUB_WORDS = {
   READ_FAILED: readFailedWords("the repositories"),
 } as const;
 
-export const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
+const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
 
 export interface GitHubConnection {
   readonly repositories: WorkspaceRepositories;
