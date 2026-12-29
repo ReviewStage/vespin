@@ -755,6 +755,7 @@ export {
   ShowSidebarContext,
   SidebarColumn,
   SplitView,
+  StackPathTitle,
   type StackTitleFace,
   StackTitleMenu,
 } from "./split-view.js";

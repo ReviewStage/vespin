@@ -15,6 +15,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { commentPlace, commentSubjectOf, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import type { TaskStatus } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { selectAccount } from "@repo/host/app-state-reads";
@@ -38,6 +39,7 @@ import {
   type PillFieldHandle,
   ROW_ACTION_TONE,
   Screen,
+  StackPathTitle,
   ThreadPage,
   TRY_AGAIN_WORDS,
   useColors,
@@ -161,9 +163,11 @@ export function useOpenNewComment(): (taskId: string, span: NewCommentSpan) => v
 
 export function CommentSheetBar({
   path,
+  status,
   half,
 }: {
   readonly path: readonly string[];
+  readonly status?: TaskStatus | undefined;
   readonly half: boolean;
 }) {
   const colors = useColors();
@@ -175,6 +179,9 @@ export function CommentSheetBar({
         options={{
           headerShown: true,
           title: path.join(PATH_PART),
+          ...(status === undefined
+            ? undefined
+            : { headerTitle: () => <StackPathTitle path={path} status={status} /> }),
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
           headerShadowVisible: false,
@@ -507,7 +514,7 @@ function CommentThread({
 
   return (
     <LinkWorkspace id={task?.workspaceId}>
-      <CommentSheetBar path={path} half={half} />
+      <CommentSheetBar path={path} status={task?.status} half={half} />
       {thread === undefined ? null : (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
@@ -601,7 +608,7 @@ function NewCommentSheet({
 
   return (
     <LinkWorkspace id={overview?.task.workspaceId}>
-      <CommentSheetBar path={path} half={half} />
+      <CommentSheetBar path={path} status={overview?.task.status} half={half} />
       {heading === undefined ? (
         <Screen clear={half}>{empty}</Screen>
       ) : (
