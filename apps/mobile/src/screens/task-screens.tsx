@@ -58,7 +58,7 @@ import {
 } from "@repo/features/list-read-model";
 import { managerLockWords } from "@repo/features/manager-members-view";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
-import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { agentName, managerDisplayName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -2600,7 +2600,7 @@ export function ManagerTaskRow({
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
 }) {
-  const name = agentName(agent);
+  const name = managerDisplayName(agent);
   const state = shownGlyphState(agent);
   const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
@@ -2660,7 +2660,7 @@ function PendingManagerRow({
   readonly agent: ListedAgent;
   readonly nest: AgentTreeNest;
 }) {
-  const name = agentName(agent);
+  const name = managerDisplayName(agent);
 
   return (
     <TaskRow
@@ -2717,7 +2717,7 @@ function AgentLineRow({
 }) {
   const { agent, needsYou, unread } = line;
   const openPullRequest = useOpenPullRequest();
-  const name = agentName(agent);
+  const name = managerDisplayName(agent);
   const harness = providerOf(agent.model);
   const state = shownGlyphState(agent);
   const step = useHeldAgentStep(agent.id, agent.status);
@@ -2808,7 +2808,7 @@ export const TaskAgentRow = memo(function TaskAgentRow({
   const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
-  const name = agentName(agent);
+  const name = managerDisplayName(agent);
   const harness = providerOf(agent.model);
   const runsOn = agentRunsOnWords(agent);
   const { acts } = useAgentRowParts(agent, name, asking);
