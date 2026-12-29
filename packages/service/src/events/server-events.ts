@@ -852,7 +852,7 @@ export function turnEndCounted(
             outcome,
             ...(failure === undefined ? undefined : { failure }),
             duration: turnDurationOf(turn.ranMs),
-            duration_ms: Math.max(0, Math.round(turn.ranMs)),
+            duration_ms: turn.neverStarted ? 0 : Math.max(0, Math.round(turn.ranMs)),
             agent_kind: agent.kind,
           },
         };
