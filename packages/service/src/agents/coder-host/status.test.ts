@@ -89,6 +89,15 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
     AGENT_FAILURE.DISK_FULL,
   ],
   [
+    "a launch the sandbox refused for a full disk",
+    {
+      status: TURN_STATUS.FAILED,
+      failure: TURN_FAILURE.SANDBOX,
+      failureDetail: `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} mkdir: cannot create directory: No space left on device`,
+    },
+    AGENT_FAILURE.DISK_FULL,
+  ],
+  [
     "a model the plan leaves out",
     modelFailed(`${CODER_REFUSAL.MODEL_NOT_IN_PLAN}; failed agy offers no model a, only b`),
     AGENT_FAILURE.MODEL_NOT_IN_PLAN,
