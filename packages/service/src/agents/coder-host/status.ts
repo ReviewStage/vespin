@@ -488,6 +488,9 @@ function summaryFields(
     ...(runtime === undefined ? undefined : { runtime }),
     title: agent.title,
     ...(agent.kind === AGENT_KIND.MANAGER ? { kind: AGENT_KIND.MANAGER } : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.personalName != null
+      ? { personalName: agent.personalName }
+      : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }

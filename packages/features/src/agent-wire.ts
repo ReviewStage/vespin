@@ -102,6 +102,7 @@ export {
   agentOriginSchema,
   agentPageAnswerSchema,
   agentPayerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
   agentRenameRequestSchema,

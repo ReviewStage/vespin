@@ -17,6 +17,7 @@ import {
   updateManagerCredentialSourceCommitted,
   updateManagerFaceCommitted,
   updateManagerInstructionsCommitted,
+  updateManagerPersonalNameCommitted,
 } from "@repo/database/models/agent-store";
 import {
   archiveAgentOfDoneTask,
@@ -75,6 +76,7 @@ export interface AgentChanges {
   readonly position?: string | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
   readonly instructions?: string | undefined;
   readonly credentialSource?: AgentCredentialSource | undefined;
@@ -141,7 +143,7 @@ const writtenChanges = (
             : Effect.fail(new AgentChangeLost());
 
         const { title, pinned, position, disabledServers, permissionMode, face } = changes;
-        const { instructions, credentialSource } = changes;
+        const { instructions, credentialSource, personalName } = changes;
         let last: AgentCommitted = { agent };
 
         if (choice !== undefined) {
@@ -166,6 +168,12 @@ const writtenChanges = (
         if (permissionMode !== undefined) {
           last = yield* kept(
             yield* updateAgentPermissionModeCommitted(db, agent.id, permissionMode),
+          );
+        }
+
+        if (personalName !== undefined) {
+          last = yield* kept(
+            yield* updateManagerPersonalNameCommitted({ db, agentId: agent.id, personalName }),
           );
         }
 

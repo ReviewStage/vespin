@@ -430,6 +430,7 @@
       "generatedInputs": [
         "id",
         "idempotencyKey",
+        "personalName",
         "repositories",
         "runsOn",
         "proposal",
@@ -576,6 +577,7 @@
         "body.face",
         "body.instructions",
         "body.credentialSource",
+        "body.personalName",
         "body.model",
         "body.effort",
         "body.contextWindow"

@@ -6255,6 +6255,7 @@ export interface AgentChange {
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
   readonly credentialSource?: AgentCredentialSource;
+  readonly personalName?: string | null;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -6262,6 +6263,10 @@ export interface AgentChange {
   readonly archived?: boolean;
   readonly status?: AgentStatus;
   readonly isPrivate?: boolean;
+}
+
+function managerChangeOf(change: AgentChange): AgentChange {
+  return change.personalName === "" ? { personalName: null } : change;
 }
 
 export type AgentChoices = ReadonlyMap<string, AgentChange>;
@@ -6285,7 +6290,7 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "credentialSource" in change ? { agentId, change } : undefined;
+      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -6347,6 +6352,7 @@ const CHANGED_FIELDS = [
   "effort",
   "permissionMode",
   "credentialSource",
+  "personalName",
   "disabledServers",
   "title",
   "status",
@@ -6368,7 +6374,7 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
 
     return Arr.isArray(value) && Arr.isArray(held)
       ? value.length === held.length && value.every((each, at) => each === held[at])
-      : held === value;
+      : (held ?? null) === value;
   });
 }
 
@@ -7774,7 +7780,7 @@ const ANSWERS: StagedAnswers = {
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };

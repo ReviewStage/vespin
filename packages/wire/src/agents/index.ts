@@ -162,6 +162,7 @@ export {
   agentMilestoneSchema,
   agentOriginSchema,
   agentPageAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
   agentRenameRequestSchema,
