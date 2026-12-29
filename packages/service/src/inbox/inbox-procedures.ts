@@ -21,7 +21,6 @@ import {
   type InboxItemRemindRequest,
   type InboxReadMarkRequest,
   type InboxReply,
-  type InboxSetupAsk,
   inboxAnswerHeard,
   inboxAnswerMessage,
   inboxAnswersRefusal,
@@ -31,12 +30,9 @@ import {
 } from "@repo/features/inbox-wire";
 import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { READ_MARK } from "@repo/features/read-mark";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { pressesSetup } from "@repo/settings/setup-reach";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
-import { workspaceAs } from "../accounts/workspace-access.js";
 import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
@@ -208,22 +204,6 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: taken, taken: true, ...writtenIn };
 });
 
-const setupPressChecked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  db: MemberDatabase,
-  item: InboxItem,
-  ask: Pick<InboxSetupAsk, "key" | "change">,
-) {
-  const home = yield* hostedStoreOrUnavailable(readInboxItemHome(db, item.id));
-
-  if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  const { workspace } = yield* workspaceAs(db, home.value.workspaceId, WORKSPACE_ROLE.MEMBER);
-
-  if (!pressesSetup(item, ask, { userId: db.userId, role: workspace.role })) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-});
-
 export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   db: MemberDatabase,
@@ -232,10 +212,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const { answers, text, attachments } = sent;
   const open = yield* hostedStoreOrUnavailable(readOpenAsk(db, itemId));
-
-  const setup = Option.flatMap(open, ({ id, ask }) =>
-    ask.type === INBOX_ASK.SETUP ? Option.some({ id, ask }) : Option.none(),
-  );
+  const setup = Option.filter(open, ({ ask }) => ask.type === INBOX_ASK.SETUP);
 
   const confirming =
     Option.isSome(setup) &&
@@ -247,8 +224,8 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
         }))
       : Option.none();
 
-  if (Option.isSome(confirming)) {
-    yield* setupPressChecked(db, confirming.value.item, confirming.value.ask);
+  if (Option.isSome(confirming) && !readersItem(confirming.value.item, db.userId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
   const write = Option.isSome(confirming)

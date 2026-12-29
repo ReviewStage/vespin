@@ -8,15 +8,12 @@ import {
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
-  type InboxSetupAsk,
   SETUP_CARD,
 } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
-import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
-import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
@@ -78,81 +75,56 @@ test.each([
   expect(opened).toEqual([{ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS, sub }]);
 });
 
-const READER = "user-grace";
-
-const WORKSPACE_ID = "workspace-acme";
-
-function cardItem(ask: Pick<InboxSetupAsk, "key" | "title" | "change">): InboxItem {
-  return {
-    id: "0f0a3c52-4d2b-4a57-9a0e-6d1a2b3c4d5e",
-    agentId: "2185d442-8e33-44f1-8765-51e918ffa629",
-    key: "a1b2c3d4",
-    revision: 1,
-    version: INBOX_WIRE_VERSION,
-    title: ask.title,
-    needsReply: false,
-    status: INBOX_STATUS.OPEN,
-    waitsOn: { userId: "user-ada", name: "Ada Lovelace" },
-    postedAt: 1,
-    updatedAt: 1,
-    thread: [
-      {
-        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-        author: INBOX_MESSAGE_AUTHOR.AGENT,
-        text: ask.title,
-        ask: {
-          type: INBOX_ASK.SETUP,
-          card: SETUP_CARD.CONFIRM,
-          status: INBOX_ASK_STATUS.OPEN,
-          ...ask,
-        },
-        createdAt: 1,
-      },
-    ],
-  };
-}
-
-const REMOVE_VARIABLE = cardItem({
-  key: WORKSPACE_SETUP_KEY.VARIABLE_DELETE,
+const ASKED: InboxItem = {
+  id: "0f0a3c52-4d2b-4a57-9a0e-6d1a2b3c4d5e",
+  agentId: "2185d442-8e33-44f1-8765-51e918ffa629",
+  key: "a1b2c3d4",
+  revision: 1,
+  version: INBOX_WIRE_VERSION,
   title: "API_URL",
-  change: { from: "set", to: "deleted" },
-});
-
-const REMOVE_SERVER = cardItem({
-  key: WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE,
-  title: "Docs",
-  change: { from: "added", to: "deleted" },
-});
-
-async function drawnFor(role: WorkspaceRole, item: InboxItem) {
-  handState(
-    {},
+  needsReply: false,
+  status: INBOX_STATUS.OPEN,
+  waitsOn: { userId: "user-ada", name: "Ada Lovelace" },
+  postedAt: 1,
+  updatedAt: 1,
+  thread: [
     {
-      tasks: {
-        ...IDLE_TASKS_VIEW,
-        workspaces: [{ id: WORKSPACE_ID, name: "Acme", role, github: null }],
+      id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Delete API_URL?",
+      ask: {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key: WORKSPACE_SETUP_KEY.VARIABLE_DELETE,
+        title: "API_URL",
+        change: { from: "set", to: "deleted" },
+        status: INBOX_ASK_STATUS.OPEN,
       },
+      createdAt: 1,
     },
-  );
+  ],
+};
 
-  const agents = agentsControl({ agents: [], me: READER });
+async function drawnFor(readerId: string) {
+  handState({});
+  const agents = agentsControl({ agents: [], me: readerId });
 
   function Card(): ReactNode {
     const inbox = useTaskInbox({
       taskId: undefined,
-      agentId: item.agentId,
+      agentId: ASKED.agentId,
       shown: false,
       waiting: false,
-      readerId: READER,
+      readerId,
       agents,
     });
 
     return createElement(SetupAskCard, {
-      item,
-      found: setupItemAsked(item),
+      item: ASKED,
+      found: setupItemAsked(ASKED),
       inbox,
-      readerId: READER,
-      workspaceId: WORKSPACE_ID,
+      readerId,
+      workspaceId: undefined,
     });
   }
 
@@ -166,26 +138,19 @@ async function drawnFor(role: WorkspaceRole, item: InboxItem) {
     buttons: [...container.querySelectorAll("button")].map(
       (button) => button.getAttribute("aria-label") ?? button.textContent,
     ),
-    waiting: container.querySelector(".ui-quiet-words"),
+    label: container.querySelector(".ui-quiet-words"),
   };
 }
 
-test("a workspace admin acts on a workspace setup card a teammate was sent, and a member reads who it waits on", async () => {
-  const admin = await drawnFor(WORKSPACE_ROLE.ADMIN, REMOVE_VARIABLE);
+test("an open setup card is pressed by its addressee, and names them to anyone else, out of session replay", async () => {
+  const addressee = await drawnFor("user-ada");
 
-  expect(admin.buttons).toEqual(["Remove", "Open in Settings", "Not now"]);
-  expect(admin.waiting).toBeNull();
+  expect(addressee.buttons).toEqual(["Remove", "Open in Settings", "Not now"]);
+  expect(addressee.label).toBeNull();
 
-  const member = await drawnFor(WORKSPACE_ROLE.MEMBER, REMOVE_VARIABLE);
+  const teammate = await drawnFor("user-grace");
 
-  expect(member.buttons).toEqual(["Open in Settings"]);
-  expect(member.waiting?.textContent).toBe("Waiting on a workspace admin");
-});
-
-test("a teammate's personal setup card names them, out of session replay, even to an admin", async () => {
-  const { buttons, waiting } = await drawnFor(WORKSPACE_ROLE.ADMIN, REMOVE_SERVER);
-
-  expect(buttons).toEqual(["Open in Settings"]);
-  expect(waiting?.textContent).toBe("For Ada Lovelace");
-  expect(waiting?.querySelector(`.${REPLAY_PRIVATE}`)?.textContent).toBe("Ada Lovelace");
+  expect(teammate.buttons).toEqual(["Open in Settings"]);
+  expect(teammate.label?.textContent).toBe("For Ada Lovelace");
+  expect(teammate.label?.querySelector(`.${REPLAY_PRIVATE}`)?.textContent).toBe("Ada Lovelace");
 });

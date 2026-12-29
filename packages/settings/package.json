@@ -22,8 +22,7 @@
     "./permission-guide-placement": "./src/permission-guide-placement.js",
     "./microphone": "./src/microphone.js",
     "./settings-controls": "./src/settings-controls.js",
-    "./setting-tiers": "./src/setting-tiers.js",
-    "./setup-reach": "./src/setup-reach.js"
+    "./setting-tiers": "./src/setting-tiers.js"
   },
   "types": "./src/index.ts",
   "scripts": {
