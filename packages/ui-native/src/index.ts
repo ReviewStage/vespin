@@ -669,6 +669,7 @@ export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 export {
   AccountHead,
   AccountRow,
+  ActionMenuRow,
   ActionRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,

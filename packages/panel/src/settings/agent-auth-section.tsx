@@ -32,9 +32,13 @@ import {
   planLineWords,
   planProblemWords,
   plansOf,
+  providersWithoutKey,
   planStanding as standing,
   tokenRejectionWords,
   usageNeverRead,
+  workspaceKeyName,
+  workspaceKeysCaption,
+  workspaceKeysShown,
 } from "@repo/features/agent-credentials-model";
 import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
@@ -1943,18 +1947,6 @@ export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX
   return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} folds={false} />;
 }
 
-const WORKSPACE_KEYS_WORDS = {
-  NONE: "No keys yet",
-} as const;
-
-function workspaceKeysCaption(workspace: Workspace, manages: boolean): string {
-  const shared = `Shared with everyone in ${workspace.name}`;
-
-  return manages
-    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
-    : `${shared}. Managed by workspace admins.`;
-}
-
 function WorkspaceKeyRow({
   provider,
   apiKey,
@@ -1981,7 +1973,7 @@ function WorkspaceKeyRow({
 
   const door = useRef<HTMLButtonElement | null>(null);
   const words = keyLineWords(provider, apiKey, Date.now());
-  const label = apiKey.baseUrl === undefined ? harness.name : apiKeyName(apiKey);
+  const label = workspaceKeyName(provider, apiKey);
 
   return (
     <>
@@ -2127,11 +2119,9 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
   const manages = managesWorkspace(workspace);
   const workspaceKeys = answer?.workspaceKeys ?? [];
 
-  if (workspace.personal === true && workspaceKeys.length === 0) return null;
+  if (!workspaceKeysShown(workspace, workspaceKeys)) return null;
 
-  const unkeyed = HARNESSES_DRAWN.filter(
-    (provider) => !workspaceKeys.some((each) => each.provider === provider),
-  );
+  const unkeyed = providersWithoutKey(workspaceKeys);
 
   const adding =
     manages && openKey?.kind === "add" && unkeyed.includes(openKey.provider)
@@ -2152,7 +2142,7 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
         <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
           <SettingsSection
             {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
-            caption={workspaceKeysCaption(workspace, manages)}
+            caption={workspaceKeysCaption(workspace)}
             action={workspaceKeys.length === 0 ? undefined : addPress}
           >
             {answer === undefined ? (
@@ -2175,10 +2165,7 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
                 />
               )
             ) : workspaceKeys.length === 0 && adding === undefined ? (
-              <SettingsRow
-                label={WORKSPACE_KEYS_WORDS.NONE}
-                controls={SETTINGS_ROW_CONTROLS.BESIDE}
-              >
+              <SettingsRow label={WORDS.NO_WORKSPACE_KEYS} controls={SETTINGS_ROW_CONTROLS.BESIDE}>
                 {() => addPress}
               </SettingsRow>
             ) : (

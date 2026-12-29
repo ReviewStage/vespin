@@ -1,4 +1,5 @@
 import { HARNESSES_DRAWN } from "@repo/features/agent-credentials-model";
+import { PROVIDER_KEY_SCOPE } from "@repo/features/provider-key-wire";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { AgentKeyPaste } from "../../../agent-keys/agent-key-paste.js";
 import { PASTE_KIND } from "../../../agent-keys/agent-keys.js";
@@ -11,7 +12,13 @@ export default function AgentKeyRoute() {
     provider = "",
     kind = "",
     subscriptionId,
-  } = useLocalSearchParams<{ provider: string; kind: string; subscriptionId?: string }>();
+    scope,
+  } = useLocalSearchParams<{
+    provider: string;
+    kind: string;
+    subscriptionId?: string;
+    scope?: string;
+  }>();
 
   const { accountId, workspaceId } = useSignedInWorkspace();
   const harness = HARNESSES_DRAWN.find((one) => one === provider);
@@ -25,6 +32,7 @@ export default function AgentKeyRoute() {
       provider={harness}
       kind={paste}
       replacing={subscriptionId}
+      shared={scope === PROVIDER_KEY_SCOPE.WORKSPACE}
     />
   );
 }
