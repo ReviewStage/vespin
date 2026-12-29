@@ -103,11 +103,19 @@ it.layer(getTestDB())("a Manager's checkpoints", (it) => {
         new Set([first.version, lost.version, second.version]),
       );
 
-      yield* TestClock.adjust("2 hours");
+      const late = yield* saved(manager, second.version, []);
+      yield* TestClock.adjust("90 minutes");
+      expect(yield* publishForkCheckpoint(manager, late)).toBe(false);
+
+      yield* TestClock.adjust("1 hour");
       const third = yield* saved(manager, second.version, []);
       yield* publishForkCheckpoint(manager, third);
       yield* deleteUnusedForkCheckpoints(manager);
       expect(yield* versionsHeld(manager)).toEqual(new Set([second.version, third.version]));
+
+      yield* TestClock.adjust("3 hours");
+      yield* deleteUnusedForkCheckpoints(yield* openManagerAgent(yield* openAccount));
+      expect((yield* versionsHeld(manager)).size).toBe(2);
     }),
   );
 

@@ -3,6 +3,7 @@ import {
   and,
   eq,
   exists,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -32,6 +33,10 @@ export interface ForkCheckpoint {
 }
 
 const KEPT_AFTER_USE = Duration.hours(1);
+
+const PUBLISHED_WITHIN = Duration.hours(1);
+
+const KEPT_UNPUBLISHED = Duration.sum(PUBLISHED_WITHIN, Duration.hours(1));
 
 const isCurrent = and(
   isNotNull(forkCheckpointTable.publishedAt),
@@ -105,23 +110,24 @@ export const deleteUnusedForkCheckpoints = Effect.fnUntraced(function* (
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   const db = yield* Database;
   const now = yield* DateTime.now;
-  const before = DateTime.toDate(DateTime.subtractDuration(now, KEPT_AFTER_USE));
+  const past = (kept: Duration.Duration) => DateTime.toDate(DateTime.subtractDuration(now, kept));
 
   const unpublished = and(
     isNull(forkCheckpointTable.publishedAt),
-    lt(forkCheckpointTable.createdAt, before),
+    lt(forkCheckpointTable.createdAt, past(KEPT_UNPUBLISHED)),
   );
 
   const unused = yield* db
-    .delete(forkCheckpointTable)
+    .select({ version: forkCheckpointTable.version })
+    .from(forkCheckpointTable)
     .where(
       and(
         eq(forkCheckpointTable.managerId, manager.id),
-        or(lt(forkCheckpointTable.endedAt, before), unpublished),
+        or(lt(forkCheckpointTable.endedAt, past(KEPT_AFTER_USE)), unpublished),
       ),
-    )
-    .returning({ version: forkCheckpointTable.version });
+    );
 
+  if (unused.length === 0) return;
   yield* Effect.forEach(
     unused,
     ({ version }) =>
@@ -130,6 +136,12 @@ export const deleteUnusedForkCheckpoints = Effect.fnUntraced(function* (
         sessionId: version,
       }),
     { discard: true },
+  );
+  yield* db.delete(forkCheckpointTable).where(
+    inArray(
+      forkCheckpointTable.version,
+      unused.map(({ version }) => version),
+    ),
   );
 });
 
@@ -141,7 +153,8 @@ export function publishForkCheckpoint(
     client.withTransaction(
       Effect.gen(function* () {
         const db = yield* Database;
-        const at = DateTime.toDate(yield* DateTime.now);
+        const now = yield* DateTime.now;
+        const at = DateTime.toDate(now);
         yield* db
           .select({ id: conversations.id })
           .from(conversations)
@@ -159,10 +172,13 @@ export function publishForkCheckpoint(
               eq(forkCheckpointTable.version, version),
               eq(forkCheckpointTable.managerId, manager.id),
               isNull(forkCheckpointTable.publishedAt),
+              gte(
+                forkCheckpointTable.createdAt,
+                DateTime.toDate(DateTime.subtractDuration(now, PUBLISHED_WITHIN)),
+              ),
               sessionKept,
             ),
-          )
-          .for("update");
+          );
 
         const current = Option.getOrUndefined(yield* currentForkCheckpoint(manager));
 
