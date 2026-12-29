@@ -430,11 +430,13 @@ function OwnAgentHead({
     <>
       {away === undefined ? (
         <Toolbar
-          lead={lead}
+          lead={onSettings === undefined ? lead : undefined}
           title={editing ? (rename.asked ?? label) : label}
           titleReplayMasked
           titlePress={
-            onSettings === undefined ? undefined : { label: MANAGER_SETTINGS, onPress: onSettings }
+            onSettings === undefined
+              ? undefined
+              : { label: MANAGER_SETTINGS, lead, onPress: onSettings }
           }
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}

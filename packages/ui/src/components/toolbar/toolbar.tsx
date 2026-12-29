@@ -55,6 +55,7 @@ const NOT_FOUND_TITLE = "Not found";
 const TRAIL_LABEL = "Path";
 
 const LEAD = "ui-toolbar-lead flex min-w-0 flex-initial items-center gap-control-gap";
+const PRESS_LEAD = "ui-toolbar-lead flex flex-none items-center";
 const ACTIONS = "ui-toolbar-actions relative flex flex-none items-center gap-tight-gap";
 const TITLE_MARK = "ui-toolbar-title-mark flex flex-none items-center";
 const TAG = "ui-toolbar-tag flex-none";
@@ -69,7 +70,12 @@ const TITLE_PRESS_HEADING =
   "ui-toolbar-title m-0 min-w-0 text-toolbar-title font-toolbar-title tracking-title";
 
 const TITLE_PRESS =
-  "ui-toolbar-title-press inline-flex h-control max-w-full items-center gap-icon-gap rounded-control bg-transparent px-ui-8 transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted [&_svg]:size-control-icon";
+  "ui-toolbar-title-press inline-flex h-control max-w-full items-center gap-icon-gap rounded-control bg-transparent transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted";
+
+const TITLE_PRESS_SEAT = {
+  ICON: { heading: "", inset: "px-ui-8 [&_svg]:size-control-icon" },
+  FLUSH: { heading: "-mx-ui-4 flex", inset: "px-ui-4 tracking-title" },
+} as const;
 
 const TITLE_TRIGGER =
   "ui-toolbar-title-press inline-flex h-control max-w-full items-center gap-ui-8 rounded-control bg-transparent px-ui-8 transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted";
@@ -79,7 +85,7 @@ const TITLE_CHEVRON = `${TITLE_MARK} text-muted-foreground [&_svg]:size-control-
 const TITLE_EDIT =
   "ui-toolbar-title-edit flex min-w-0 items-center [&>.ui-inline-edit]:min-w-0 [&>.ui-inline-edit]:flex-auto";
 
-const TITLE_EDIT_PRESS = `${TITLE_EDIT} h-control gap-icon-gap px-ui-8 [&_svg]:size-control-icon [&_svg]:flex-none`;
+const TITLE_EDIT_PRESS = `${TITLE_EDIT} h-control gap-icon-gap [&_svg]:flex-none`;
 
 const TITLE_FOCUS = ".ui-toolbar-title-press, .ui-toolbar-title-menu[tabindex]";
 
@@ -104,6 +110,7 @@ export interface ToolbarTitlePress {
   readonly open?: boolean | undefined;
   readonly label: string;
   readonly icon?: ReactNode;
+  readonly lead?: ReactNode;
   readonly card?: ReactNode;
   readonly onPress: () => void;
 }
@@ -170,6 +177,9 @@ function ToolbarTitle({
 }): React.JSX.Element {
   if (!Predicate.isString(title)) return <>{title}</>;
 
+  const seat = press?.icon === undefined ? TITLE_PRESS_SEAT.FLUSH : TITLE_PRESS_SEAT.ICON;
+  const mark = said(press?.lead) ? <span className={PRESS_LEAD}>{press?.lead}</span> : press?.icon;
+
   if (edit !== undefined) {
     const field = (
       <ReplayWords masked={masked}>
@@ -190,9 +200,9 @@ function ToolbarTitle({
     return press === undefined ? (
       <h1 className={`${TITLE} ${TITLE_EDIT}`}>{field}</h1>
     ) : (
-      <h1 className={TITLE_PRESS_HEADING}>
-        <span className={TITLE_EDIT_PRESS}>
-          {press.icon}
+      <h1 className={`${TITLE_PRESS_HEADING} ${seat.heading}`}>
+        <span className={`${TITLE_EDIT_PRESS} ${seat.inset}`}>
+          {mark}
           {field}
         </span>
       </h1>
@@ -201,17 +211,17 @@ function ToolbarTitle({
 
   if (press !== undefined) {
     return (
-      <h1 className={TITLE_PRESS_HEADING}>
+      <h1 className={`${TITLE_PRESS_HEADING} ${seat.heading}`}>
         <Tooltip label={press.label} card={press.card}>
           <button
             type="button"
-            className={TITLE_PRESS}
+            className={`${TITLE_PRESS} ${seat.inset}`}
             aria-expanded={press.open}
             onClick={press.onPress}
             {...menu?.contextMenu}
             onKeyDown={menu?.keyMenu}
           >
-            {press.icon}
+            {mark}
             <OneLine className="min-w-0" words={title}>
               <ReplayWords masked={masked}>{title}</ReplayWords>
             </OneLine>

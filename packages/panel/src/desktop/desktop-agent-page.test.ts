@@ -11,6 +11,7 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_CHAT_INTRO } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -503,8 +504,13 @@ test.each([
   expect(document.body.textContent).toContain("Context 42% full");
 });
 
-test("off a phone, a Manager's name opens its settings, and its bar holds the actions menu and no gear", async () => {
-  const { container } = await mountManagerPage();
+test("off a phone, a Manager's face and name are one button that opens its settings, and its bar holds the actions menu and no gear", async () => {
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE };
+
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    face,
+  });
 
   expect(container.querySelector('[aria-label="Details"]')).toBeNull();
   expect(container.querySelector('[aria-label="Settings"]')).toBeNull();
@@ -529,7 +535,8 @@ test("off a phone, a Manager's name opens its settings, and its bar holds the ac
   await press(settings()?.querySelector<HTMLElement>('[aria-label="Close"]'));
   await vi.waitFor(() => expect(settings()).toBeNull());
 
-  await press(container.querySelector<HTMLElement>("h1 button"));
+  expect(container.querySelectorAll(".ui-toolbar .ui-manager-face")).toHaveLength(1);
+  await press(container.querySelector<HTMLElement>("h1 button .ui-manager-face"));
   expect(settings()?.textContent).toContain(MANAGER.title);
 });
 
