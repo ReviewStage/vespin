@@ -1216,8 +1216,8 @@ function fetchedReads(
     });
 
     const modelsAsked = (workspaceId: string) =>
-      Effect.map(asked(client.models(workspaceId)), (answer) =>
-        "failure" in answer ? Option.none() : Option.some(answer),
+      Effect.flatMap(asked(client.models(workspaceId)), (answer) =>
+        "failure" in answer ? unfetched(answer.cause) : Effect.succeed(Option.some(answer)),
       );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, AccountWorkspaceKey>({
