@@ -163,6 +163,7 @@
         "body.face",
         "body.instructions",
         "body.credentialSource",
+        "body.personalName",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -570,6 +571,7 @@
         "id",
         "idempotencyKey",
         "workspaceId",
+        "personalName",
         "repositories",
         "runsOn",
         "proposal",
