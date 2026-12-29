@@ -10,7 +10,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { WorkspaceIntegrationPage } from "./workspace-integrations.js";
+import { WorkspaceConnectionGroup } from "./workspace-integrations.js";
 
 const WORKSPACE_ID = "workspace-acme";
 
@@ -47,7 +47,9 @@ function mountPage(service: Service, role: WorkspaceRole): HTMLElement {
     container.remove();
   });
   act(() =>
-    root.render(withQueryClient(createElement(WorkspaceIntegrationPage, { workspace, service }))),
+    root.render(
+      withQueryClient(createElement(WorkspaceConnectionGroup, { workspace, provider: service })),
+    ),
   );
 
   return container;

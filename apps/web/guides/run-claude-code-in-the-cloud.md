@@ -66,7 +66,7 @@ The cost of that control is upkeep. You patch and secure the server yourself, an
 
 [Vespin](https://vespin.dev) is what we built for running many coding agents at once. Each cloud agent runs Claude Code on your Claude plan in a sandbox of its own, with its own checkout of your repository. It works on a branch, opens a pull request, and fixes the checks that fail on it. When it has a question or wants a review, it posts to your inbox, so you don't have to keep opening sessions to find the one that's waiting on you.
 
-1. Download the Mac app or open [vespin.dev/app](https://vespin.dev/app), sign in, and connect GitHub in Settings › Workspace.
+1. Download the Mac app or open [vespin.dev/app](https://vespin.dev/app), sign in, and connect GitHub in Settings › Integrations.
 2. In Settings › Agents, add your Claude plan: sign in with the Claude account whose plan your agents should use, then paste the code Claude shows. You can also paste a token from `claude setup-token`, or add an Anthropic API key.
 3. Make a task, describe the work, and start an agent on it.
 4. Answer its questions in your inbox and review its pull request.

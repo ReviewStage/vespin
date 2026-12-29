@@ -113,7 +113,7 @@ export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | 
   const destination: SettingsLink =
     chooser.manages || (token !== undefined && token !== null)
       ? {
-          page: SETTINGS_VIEW.WORKSPACE,
+          page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
           sub: INTEGRATION_PROVIDER.GITHUB,
           workspaceId: scope,
         }

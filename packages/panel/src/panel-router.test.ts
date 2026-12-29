@@ -43,10 +43,13 @@ test("an old settings/integrations link lands on the Integrations page", async (
   landing.release();
 });
 
-test("an old Workspace › Slack link lands on Integrations › Slack", async () => {
+test("old Workspace app links land on their Integrations pages", async () => {
   for (const [was, now] of [
     ["/acme/settings/workspace/slack", "/acme/settings/connected-accounts/slack"],
     ["/app/settings/workspace/slack", "/app/settings/connected-accounts/slack"],
+    ["/acme/settings/workspace/github", "/acme/settings/connected-accounts/github"],
+    ["/app/settings/workspace/sentry", "/app/settings/connected-accounts/sentry"],
+    ["/acme/settings/workspace/linear", "/acme/settings/connected-accounts/linear"],
   ] as const) {
     const router = createPanelRouter(
       createMemoryHistory({ initialEntries: [was] }),

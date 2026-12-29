@@ -23,9 +23,17 @@ import {
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import {
+  workspaceServiceFromWire,
+  workspaceServiceOffered,
+} from "@repo/features/workspace-services";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
-import { isRepositorySubPage, type SettingsSubPage } from "@repo/settings/settings-views";
+import {
+  isRepositorySubPage,
+  SETTINGS_SCOPE_HEADING,
+  type SettingsSubPage,
+} from "@repo/settings/settings-views";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -36,6 +44,7 @@ import {
   SETTINGS_SKELETON_CONTROL,
   SearchField,
   SettingsEmpty,
+  SettingsGroup,
   SettingsRow,
   SettingsRowMark,
   SettingsSection,
@@ -51,7 +60,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
 import { IntegrationLinkRow } from "../integration-row.js";
@@ -70,6 +79,7 @@ import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SlackAppPage } from "./slack-app-page.js";
+import { WorkspaceConnectionGroup } from "./workspace-integrations.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -110,7 +120,6 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
 ];
 
 const GITHUB = INTEGRATION_PROVIDER.GITHUB;
-const SLACK = INTEGRATION_PROVIDER.SLACK;
 
 function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Element {
   const field = useRef<HTMLInputElement | null>(null);
@@ -151,14 +160,28 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
 
 function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses {
   const statuses = useIntegrationStatuses();
-  const bot = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack.configured === true;
+  const integrations = useQuery(workspaceIntegrationsQuery(workspaceId)).data;
 
-  if (!bot || statuses.statusOf(SLACK) !== INTEGRATION_STATUS.UNAVAILABLE) return statuses;
+  const offeredToWorkspace = (server: string) => {
+    if (server === GITHUB) return workspaceId !== undefined;
+    const service = workspaceServiceFromWire(server);
+
+    return (
+      service !== undefined &&
+      integrations !== undefined &&
+      workspaceServiceOffered(service, integrations)
+    );
+  };
 
   return {
     ...statuses,
-    statusOf: (server) =>
-      server === SLACK ? INTEGRATION_STATUS.DISCONNECTED : statuses.statusOf(server),
+    statusOf: (server) => {
+      const status = statuses.statusOf(server);
+
+      return status === INTEGRATION_STATUS.UNAVAILABLE && offeredToWorkspace(server)
+        ? INTEGRATION_STATUS.DISCONNECTED
+        : status;
+    },
   };
 }
 
@@ -389,11 +412,25 @@ function AppPage({
   provider: IntegrationProvider;
   workspace: Workspace | undefined;
 }): React.JSX.Element {
-  return provider === SLACK && workspace !== undefined ? (
-    <SlackAppPage key={workspace.id} workspace={workspace} />
-  ) : (
-    <IntegrationProviderPage provider={provider} />
-  );
+  if (workspace === undefined) return <IntegrationProviderPage provider={provider} />;
+
+  switch (provider) {
+    case INTEGRATION_PROVIDER.SLACK:
+      return <SlackAppPage key={workspace.id} workspace={workspace} />;
+    case INTEGRATION_PROVIDER.GITHUB:
+    case INTEGRATION_PROVIDER.LINEAR:
+    case INTEGRATION_PROVIDER.SENTRY:
+      return (
+        <Fragment key={workspace.id}>
+          <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
+            <IntegrationProviderPage provider={provider} underYou />
+          </SettingsGroup>
+          <WorkspaceConnectionGroup workspace={workspace} provider={provider} />
+        </Fragment>
+      );
+    default:
+      return <IntegrationProviderPage provider={provider} />;
+  }
 }
 
 const OPENS_NOTHING = () => undefined;

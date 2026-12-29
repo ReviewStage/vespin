@@ -265,8 +265,8 @@ export const WEBHOOK_WORDS = {
 export const SENTRY_WORDS = {
   NOT_INSTALLED: "Sentry isn't installed",
   INSTALL: "Install Sentry",
-  ASK_TO_INSTALL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, which an owner or admin installs in Settings › Workspace under Connections.`,
-  INSTALL_DETAIL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, installed on the workspace's Settings page on the web.`,
+  ASK_TO_INSTALL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, which an owner or admin installs in Settings › Integrations › Sentry.`,
+  INSTALL_DETAIL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, installed in Settings › Integrations › Sentry on the web.`,
   WITHHELD: `${PRODUCT_NAME} cannot receive Sentry events here. Choose another trigger.`,
   PROJECTS: "Projects",
   PROJECTS_DETAIL: "Project slugs, comma-separated.",
@@ -280,7 +280,7 @@ export const SENTRY_WORDS = {
 export const LINEAR_WORDS = {
   NOT_CONNECTED: "Linear isn't connected",
   CONNECT: "Connect Linear",
-  NOT_CONNECTED_DETAIL: "A Linear admin installs it from Settings › Workspace.",
+  NOT_CONNECTED_DETAIL: "A Linear admin installs it from Settings › Integrations › Linear.",
   WITHHELD: `${PRODUCT_NAME} cannot receive Linear events here. Choose another trigger.`,
   TEAMS: "Teams",
   TEAMS_DETAIL: "Team keys or names, such as ENG, comma-separated. Leave empty for every team.",

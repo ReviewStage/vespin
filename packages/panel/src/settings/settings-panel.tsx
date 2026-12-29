@@ -113,12 +113,7 @@ export function SettingsPanel({
           {SIGNED_OUT_WORDS}
         </Text>
       ) : workspace ? (
-        <WorkspacePage
-          control={workspace}
-          readerId={account.id}
-          sub={sub}
-          onSubChange={onSubChange}
-        />
+        <WorkspacePage control={workspace} readerId={account.id} />
       ) : null}
 
       {view !== SETTINGS_VIEW.USAGE ? null : signedIn ? (
