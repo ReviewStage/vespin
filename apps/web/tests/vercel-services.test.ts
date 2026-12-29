@@ -260,15 +260,25 @@ test("a guide image URL redirects to the same path on the public Vercel Blob sto
   const BLOB_ORIGIN = "https://iaomubpshw77mzxr.public.blob.vercel-storage.com";
 
   for (const path of [
-    "/guides/how-the-vespin-inbox-works/decide.png",
-    "/guides/how-the-vespin-inbox-works/todo.jpeg",
-    "/guides/how-the-vespin-inbox-works/clip.webm",
+    "/guides/run-codex-in-the-cloud/decide.png",
+    "/guides/run-codex-in-the-cloud/todo.jpeg",
+    "/guides/run-codex-in-the-cloud/clip.webm",
   ]) {
     expect(servedBy(path), path).toEqual({ status: 308, location: `${BLOB_ORIGIN}${path}` });
   }
 
   expect(servedFile("/guides")).toBe("/guides.html");
-  expect(servedFile("/guides/how-the-vespin-inbox-works")).toBe(
-    "/guides/how-the-vespin-inbox-works.html",
-  );
+  expect(servedFile("/guides/run-codex-in-the-cloud")).toBe("/guides/run-codex-in-the-cloud.html");
+});
+
+test("a removed guide's address redirects to the docs page on its subject", () => {
+  for (const [slug, location] of [
+    ["how-vespin-isolates-coding-agents", "/docs/cloud-environment"],
+    ["where-vespin-agents-run", "/docs/machines"],
+    ["how-the-vespin-inbox-works", "/docs/inbox"],
+  ] as const) {
+    for (const path of [`/guides/${slug}`, `/guides/${slug}/`]) {
+      expect(servedBy(path), path).toEqual({ status: 308, location });
+    }
+  }
 });
