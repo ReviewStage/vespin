@@ -116,6 +116,7 @@ const styles = StyleSheet.create({
   under: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
   underStacked: { gap: SPACE_OFF_GRID.S0_5 },
   parts: { gap: SPACE_OFF_GRID.S0_5 },
+  whole: { flexShrink: 0 },
 });
 
 function linkInk(colors: BrandColors, tone: LinkRowTone): string {
@@ -184,6 +185,14 @@ function Quiet({ lines, children }: { readonly lines?: number; readonly children
     <RowWords ink={colors.TEXT_MUTED} lines={lines} figures>
       {children}
     </RowWords>
+  );
+}
+
+function Between() {
+  return (
+    <View style={styles.whole}>
+      <Quiet>{LINE_PART.trim()}</Quiet>
+    </View>
   );
 }
 
@@ -265,7 +274,7 @@ function PullRequestMark({
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
   return (
-    <View style={[styles.line, { gap: GLYPH_GAP.COMPACT, flexShrink: 0 }]}>
+    <View style={[styles.line, styles.whole, { gap: GLYPH_GAP.COMPACT }]}>
       <NativeToneGlyph glyph={look.symbol} tone={look.tone} size={ROLE_SIZE.ROW_LINE} />
       <Quiet>{`#${pullRequest.number}`}</Quiet>
       <NativeLineCounts
@@ -302,7 +311,7 @@ function AgentStateWords({
   const stacked = useAccessibilitySize();
 
   return (
-    <View style={[styles.line, { gap: GLYPH_GAP.COMPACT, flexShrink: 1 }]}>
+    <View style={[styles.line, styles.whole, { gap: GLYPH_GAP.COMPACT }]}>
       {working ? <NativeWorkingMark /> : <NativeFailedMark />}
       <RowWords ink={colors.TEXT_MUTED} lines={stacked ? undefined : 1}>
         {words}
@@ -329,7 +338,7 @@ function AgentStanding({ props, past }: { readonly props: AgentRowProps; readonl
   return (
     <RowLine past={past}>
       {task === undefined ? null : <Quiet lines={stacked ? 2 : 1}>{task}</Quiet>}
-      {task === undefined || !told || stacked ? null : <Quiet>{LINE_PART.trim()}</Quiet>}
+      {task === undefined || !told || stacked ? null : <Between />}
       {resting ? null : (
         <AgentStateWords
           working={state === AGENT_ROW_STATE.WORKING}
@@ -692,7 +701,7 @@ export function PullRequestRow({
                 size={ROLE_SIZE.ROW_LINE}
               />
             ) : null}
-            {stacked ? null : <Quiet>{LINE_PART.trim()}</Quiet>}
+            {stacked ? null : <Between />}
             <RowWords
               weight="500"
               ink={

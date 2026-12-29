@@ -111,7 +111,7 @@ export function RowGround({
             styles.rule,
             {
               left: (grouped ? inset.cardText : inset.text) + indent,
-              right: grouped ? ROW_INSET.CARD_HORIZONTAL : inset.margin,
+              right: grouped ? SPACE.S5 : inset.margin,
               backgroundColor: colors.CHIP_EDGE,
             },
           ]}

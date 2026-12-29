@@ -6,7 +6,12 @@ import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
-  head: { alignItems: "center", gap: SPACE.S1, paddingVertical: SPACE_OFF_GRID.S2_5 },
+  head: {
+    alignItems: "center",
+    gap: SPACE_OFF_GRID.S1_5,
+    paddingTop: SPACE.S6,
+    paddingBottom: SPACE_OFF_GRID.S7,
+  },
   line: { textAlign: "center" },
 });
 
