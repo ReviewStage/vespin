@@ -66,7 +66,7 @@ import {
   shownManagerView,
 } from "@repo/features/manager-overview-model";
 import { messageReactionsOf } from "@repo/features/message-reactions";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { managerDisplayName, providerOf } from "@repo/features/model-label";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
@@ -415,7 +415,7 @@ function agentFirstBar(
 ): NativeStackNavigationOptions {
   const id = params?.id ?? "";
   const agent = id === "" ? undefined : reads.agentOf(id);
-  const words = agent === undefined ? (params?.brief ?? "") : agentName(agent);
+  const words = agent === undefined ? (params?.brief ?? "") : managerDisplayName(agent);
 
   const look: AgentBarLook =
     agent === undefined
@@ -1147,7 +1147,7 @@ const AgentConversation = memo(function AgentConversation({
             readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title, shown.managerRole)
+                ? managerGreeting(shown)
                 : undefined,
           })
         : undefined,
@@ -1408,7 +1408,7 @@ const AgentConversation = memo(function AgentConversation({
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
   const barWords =
-    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
+    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : managerDisplayName(shown);
 
   const title =
     cardTitle(barWords, useTitleLinkNames(barWords)) || (composerStands ? UNLISTED_AGENT : "");
@@ -1746,7 +1746,11 @@ const AgentConversation = memo(function AgentConversation({
         openModels={box.openModels}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
-        firstAsk={chat ? managerAsk(shown?.title ?? "your Manager") : undefined}
+        firstAsk={
+          chat
+            ? managerAsk(shown === undefined ? "your Manager" : managerDisplayName(shown))
+            : undefined
+        }
       />
     </LinkWorkspace>
   );

@@ -48,7 +48,7 @@ import {
   startPrompt,
   threadLine,
 } from "./slack-agent-prompts.js";
-import type { SlackTeammate, SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
+import type { SlackSpeaker, SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
 import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import {
   type SlackMentionNaming,
@@ -103,7 +103,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
   source: Agent,
   permalink: Option.Option<string>,
   attachments: readonly AgentAttachment[],
-  teammate?: SlackTeammate,
+  teammate?: SlackSpeaker,
 ) {
   const thread = threadOf(addressed);
 
@@ -171,6 +171,23 @@ function heardBy(addressed: SlackAddressed, heard: SlackHeardWrite) {
   }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 }
 
+function presserOf(
+  addressed: SlackAddressed,
+  userId: string,
+  teammate: SlackSpeaker | undefined,
+): SlackPresser {
+  if (teammate === undefined) return { linked: Option.some(userId), teammate: undefined };
+
+  if (teammate.colleagueId !== undefined) {
+    return { linked: Option.some(teammate.colleagueId), teammate: undefined };
+  }
+
+  return {
+    linked: Option.none(),
+    teammate: { slackUserId: addressed.slackUserId, card: teammate },
+  };
+}
+
 export const sendToAgent = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   heard: SlackAddressed,
@@ -178,7 +195,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   earlier: readonly SlackThreadMessage[] = [],
-  teammate?: SlackTeammate,
+  teammate?: SlackSpeaker,
 ) {
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
@@ -218,12 +235,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
     root !== null &&
     (yield* answerChatAskByReply(
       addressed,
-      teammate === undefined
-        ? { linked: Option.some(userId), teammate: undefined }
-        : {
-            linked: Option.none(),
-            teammate: { slackUserId: addressed.slackUserId, card: teammate },
-          },
+      presserOf(addressed, userId, teammate),
       agent.value.id,
       root,
       attachments,

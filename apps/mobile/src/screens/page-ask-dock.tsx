@@ -12,7 +12,7 @@ import {
 import { INBOX_ASK, type InboxItem, type InboxMessage, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
-import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import { managerDisplayName, providerOf } from "@repo/features/model-label";
 import {
   chatMessageIn,
   messageNamesPage,
@@ -256,7 +256,7 @@ function PageAskTrayLoaded({
     return null;
   }
 
-  const asker = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
+  const asker = agent === undefined ? UNLISTED_AGENT : managerDisplayName(agent);
 
   const face =
     agent?.face ?? ("agent" in listed.holder ? listed.holder.agent.face : undefined) ?? undefined;

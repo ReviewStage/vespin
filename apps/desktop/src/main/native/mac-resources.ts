@@ -32,18 +32,23 @@ function electronProcesses(): Map<number, ElectronProcessName> {
   return named;
 }
 
-export const readMacResources: Effect.Effect<MacResources> = Effect.gen(function* () {
-  const table = yield* printed("ps", ["-axo", "pid=,ppid=,pcpu=,rss=,comm="], ANSWER_WITHIN);
+export const readMacResources = (
+  commandPids: Effect.Effect<readonly number[]>,
+): Effect.Effect<MacResources> =>
+  Effect.gen(function* () {
+    const commands = new Set(yield* commandPids);
+    const table = yield* printed("ps", ["-axo", "pid=,ppid=,pcpu=,rss=,comm="], ANSWER_WITHIN);
 
-  if (Result.isFailure(table)) return { processes: [] };
-  const rows = readProcessTable(table.success);
+    if (Result.isFailure(table)) return { processes: [] };
+    const rows = readProcessTable(table.success);
 
-  return {
-    processes: appProcesses({
-      table: rows,
-      main: process.pid,
-      host: rows.find((row) => row.command === HOST_NODE && row.parent === LAUNCHD_PID)?.pid,
-      electron: electronProcesses(),
-    }),
-  };
-}).pipe(Effect.provide(NodeServices.layer));
+    return {
+      processes: appProcesses({
+        table: rows,
+        main: process.pid,
+        host: rows.find((row) => row.command === HOST_NODE && row.parent === LAUNCHD_PID)?.pid,
+        electron: electronProcesses(),
+        commands,
+      }),
+    };
+  }).pipe(Effect.provide(NodeServices.layer));

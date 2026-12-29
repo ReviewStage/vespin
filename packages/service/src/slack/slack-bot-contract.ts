@@ -243,6 +243,10 @@ export interface SlackTeammate {
   readonly avatar?: string;
 }
 
+export interface SlackSpeaker extends SlackTeammate {
+  readonly colleagueId?: string;
+}
+
 export interface SlackMemberVoice {
   readonly grant: string | undefined;
   readonly slackUserId: string;

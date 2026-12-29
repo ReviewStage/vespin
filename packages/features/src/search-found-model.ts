@@ -9,7 +9,7 @@ import {
   READING_INBOX,
   SEARCHING_OLDER_INBOX,
 } from "./inbox-list-model.js";
-import { agentName } from "./model-label.js";
+import { agentName, managerDisplayName } from "./model-label.js";
 import { storedTitle } from "./plain-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { type SearchSubject, searchHit } from "./search-score.js";
@@ -284,9 +284,12 @@ export function agentSearchSubject(
   agent: ListedAgent,
   taskName: string | undefined,
 ): SearchSubject {
+  const label = managerDisplayName(agent);
+  const title = agentName(agent);
+
   return {
-    label: agentName(agent),
-    lines: [taskName, agent.repository].filter(
+    label,
+    lines: [title === label ? undefined : title, taskName, agent.repository].filter(
       (line): line is string => line != null && line !== "",
     ),
   };

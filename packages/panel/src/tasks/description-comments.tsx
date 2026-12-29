@@ -188,11 +188,14 @@ import { CommentCard } from "./comment-card.js";
 import { useCommentEditHistory } from "./comment-edit-history.js";
 import {
   COMMENT_CARD_LEAST,
+  COMMENT_MARK_CLASS,
   COMMENTS_FILTER,
   COMMENTS_TOGGLE_CLASS,
   type CommentsFilter,
   editorPending,
   holdsFiles,
+  KEEPS_THREAD_OPEN,
+  keepsPageCardOpen,
   PAGE_COMMENT_WORDS,
   type PageCommentOn,
   PendingSetter,
@@ -398,8 +401,6 @@ const MARGIN_ROOM = 48 + 288;
 const OUTLINE_ROOM = 32;
 
 const READING_WIDTH = 720;
-
-const COMMENT_MARK_CLASS = "description-comment-mark";
 
 const REVEAL_ROOM = 96;
 
@@ -1317,9 +1318,6 @@ function ReplyField({
         data-variant={variant}
         data-held={files.attachments.length > 0 || files.reading || box.dictating}
         data-words={words !== ""}
-        data-row={
-          other === undefined && !(files.attachments.length > 0 || files.reading || box.dictating)
-        }
         {...files.drop.target}
         head={
           unsent.length === 0 ? null : (
@@ -2031,17 +2029,6 @@ function drawLitThreads(threads: readonly string[]): void {
 }
 
 const THREAD_ITSELF = '.comment-card, [role="menu"], [role="dialog"], [role="alertdialog"]';
-
-const KEEPS_THREAD_OPEN = [
-  ".comment-card",
-  `.${COMMENT_MARK_CLASS}`,
-  ".comment-count",
-  ".comment-bubble",
-  ".comment-block-button",
-  '[role="menu"]',
-  '[role="dialog"]',
-  '[role="alertdialog"]',
-].join(", ");
 
 const NO_LAYER: RefObject<HTMLElement | null> = { current: null };
 
@@ -3321,12 +3308,6 @@ const NO_PAGE_COMMENTS = {
   [COMMENTS_FILTER.UNREAD]: NO_COMMENTS[COMMENTS_FILTER.UNREAD],
   [COMMENTS_FILTER.RESOLVED]: NO_COMMENTS[COMMENTS_FILTER.RESOLVED],
 } as const satisfies Record<CommentsFilter, { title: string; line: string | undefined }>;
-
-const KEEPS_PAGE_CARD_OPEN = `${KEEPS_THREAD_OPEN}, .page-comment-pin`;
-
-function keepsPageCardOpen(target: Node): boolean {
-  return target instanceof Element && target.closest(KEEPS_PAGE_CARD_OPEN) !== null;
-}
 
 export function PageComments({
   control,

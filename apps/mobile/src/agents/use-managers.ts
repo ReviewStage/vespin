@@ -9,7 +9,7 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
-import { agentName } from "@repo/features/model-label";
+import { managerDisplayName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   type NewLine,
@@ -476,7 +476,7 @@ export function useChatFaces(
 ): ChatFaces | undefined {
   const memberOf = useMemberFaces(manager?.workspaceId);
   const face = useKept(manager?.face, shareAppState);
-  const managerName = manager === undefined ? undefined : agentName(manager);
+  const managerName = manager === undefined ? undefined : managerDisplayName(manager);
   const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
 
   return useMemo(

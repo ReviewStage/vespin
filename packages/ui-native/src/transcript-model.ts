@@ -3649,6 +3649,18 @@ export function sentByAgentIds(items: readonly TranscriptItem[]): readonly strin
   ];
 }
 
+export function saidByManager(
+  item: SaidItem,
+  managerName: ((agentId: string) => string | undefined) | undefined,
+): SaidItem {
+  const agentId = item.agent?.agentId;
+  const name = agentId === undefined ? undefined : managerName?.(agentId);
+
+  return name === undefined || item.sender === undefined || item.sender === name
+    ? item
+    : { ...item, sender: name };
+}
+
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {
   return mediaIds(items, keptIds);
 }
