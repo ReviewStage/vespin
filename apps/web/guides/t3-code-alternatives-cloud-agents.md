@@ -62,7 +62,7 @@ The iPhone app is in beta, and there is no Android app.
 
 [Capy](https://capy.ai) runs its own agent, and you pick the model behind it. For larger tasks, a long-lived Captain agent breaks up the work and delegates it to other agents. Once an agent opens a pull request, it also [fixes failing checks, responds to review comments, and resolves merge conflicts](https://docs.capy.ai/pull-requests).
 
-[One plan covers your whole organization](https://capy.ai/pricing): Lite is $20/mo, Pro is $100/mo, and Max is $200/mo. Each plan bundles machine time, code reviews, and model usage. You can [bring your own Claude, ChatGPT, GitHub Copilot, or SuperGrok subscription](https://docs.capy.ai/models-and-pricing#subscriptions), though cloud machine time still costs extra. Pro and Max also support testing on cloud iPhones and Android phones, billed hourly.
+[One plan covers your whole organization](https://capy.ai/pricing): Lite is $20/mo, Pro is $100/mo, and Max is $200/mo. Each plan bundles machine time, code reviews, and model usage. You can [bring your own Claude, ChatGPT, GitHub Copilot, or SuperGrok subscription](https://docs.capy.ai/models-and-pricing#subscriptions), though cloud machine time still costs extra. Capy also supports testing iOS and Android apps on cloud phones.
 
 Capy works with [GitHub.com only](https://docs.capy.ai/integrations/github), not GitHub Enterprise Server.
 
@@ -70,7 +70,7 @@ Capy works with [GitHub.com only](https://docs.capy.ai/integrations/github), not
 
 [Cloudroom](https://github.com/davidondrej/cloudroom) is the closest thing to T3 Code with a hosted cloud attached. It's an Apache-2.0 desktop app for macOS, Windows, and Linux that runs Claude Code, Codex, and other agents on your own accounts. You can hand off a live session between your computer and the cloud, or self-host the cloud runner on Ubuntu 24.04.
 
-[Local agents are free](https://www.cloudroom.dev/pricing). The Free plan includes 1,000 one-time Cloud Credits and up to 5 concurrent agents. Pro is $50/mo for 55,000 monthly credits and up to 50 concurrent agents. Cloudroom estimates roughly 100 credits per hour of agent work, more for heavy builds and test suites.
+[Local agents are free](https://www.cloudroom.dev/pricing). The Free plan includes 1,000 one-time Cloud Credits, and Pro is $50/mo for 55,000 monthly credits. Cloudroom estimates roughly 100 credits per hour of agent work, more for heavy builds and test suites.
 
 ## Conductor
 
@@ -86,13 +86,13 @@ Conductor is [part of Meta](https://www.conductor.build/announcement). It previo
 
 Vespin runs Claude Code, Codex, and Antigravity on your own subscriptions or API keys, and Grok Build on an API key. The hosted version is free for now, and you can also [run agents on your own Mac or Linux server](https://vespin.dev/docs/machines). Apache-2.0.
 
-We don't have a desktop app for Windows or Linux or a native Android app, so you use the web app there. We also don't run OpenCode or GitHub Copilot, which T3 Code supports. If you prefer driving every agent directly, having a chief of staff and manager layer in the middle will just get in your way.
+Vespin has a Mac app (Apple silicon), a web app, and an iOS app. There is no desktop app for Windows or Linux and no native Android app, so you use the web app there. We also don't run OpenCode or GitHub Copilot, which T3 Code supports. If you prefer driving every agent directly, having a chief of staff and manager layer in the middle will just get in your way.
 
 ## Orkas runs on your computer
 
 [Orkas](https://github.com/Orkas-AI/Orkas) is an MIT-licensed desktop app for macOS and Windows. It [runs Claude Code, Codex, and OpenCode locally](https://github.com/Orkas-AI/Orkas#readme) alongside its own agents for research, slides, and video. When your computer sleeps, the agents stop.
 
-[Paid plans](https://orkas.ai/pricing/) start at $5.99/mo and add model credits, sync, and cloud storage, but not cloud machines for running agents.
+[Paid plans](https://orkas.ai/pricing/) add managed model credits, sync, and cloud storage, not cloud machines for running agents.
 
 ## Which one to pick
 
