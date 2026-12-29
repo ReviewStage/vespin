@@ -95,6 +95,7 @@ import {
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   claimStaleSkillLinks,
+  holdsSkillLinks,
   type InstalledSkillFile,
   type InstalledSkillOwner,
   installSkill,
@@ -1328,6 +1329,13 @@ it.layer(getTestDB())(
               (rows) => rows.map((row) => row.id).toSorted(),
             );
 
+          const holds = (userId: string, workspaceId: string) =>
+            asMember(userId, (db) => holdsSkillLinks(db, workspaceId));
+
+          assert.equal(yield* holds(outsider, workspace), false);
+          assert.equal(yield* holds(teammate, workspace), true);
+          assert.equal(yield* holds(owner, elsewhere), true, "a personal link goes with its owner");
+          assert.equal(yield* holds(teammate, elsewhere), false);
           assert.deepEqual(yield* claimed(outsider, workspace), []);
           assert.deepEqual(yield* claimed(outsider, elsewhere), []);
           assert.deepEqual(yield* claimed(teammate, workspace), [shared]);
