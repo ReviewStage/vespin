@@ -56,8 +56,7 @@ tags: [settings, integrations]
 - assertVisible: "Triage manager"
 - takeScreenshot: settings-integration-slack-managers
 - tapOn:
-    text: "Add to Slack"
-    index: 1
+    id: "add-to-slack-93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a"
 - assertVisible: "Slack handle"
 - waitForAnimationToEnd
 - takeScreenshot: settings-integration-slack-handle

@@ -7,6 +7,7 @@ import {
   Menu,
   Overlay,
   ProgressView,
+  Section,
   Spacer,
   Stepper,
   Button as SwiftUIButton,
@@ -1719,6 +1720,15 @@ export interface ConnectionLine {
   readonly problem?: boolean | undefined;
 }
 
+type ConnectionAct = {
+  readonly label: string;
+  readonly disabled?: boolean | undefined;
+  readonly testId?: string | undefined;
+} & (
+  | { readonly onPress: () => void; readonly groups?: undefined }
+  | { readonly groups: readonly (readonly MenuRowAct[])[]; readonly onPress?: undefined }
+);
+
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
@@ -1730,13 +1740,7 @@ type ConnectionRowProps = {
   readonly ground?: RowGround | undefined;
   readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
-  readonly act?:
-    | {
-        readonly label: string;
-        readonly disabled?: boolean | undefined;
-        readonly onPress: () => void;
-      }
-    | undefined;
+  readonly act?: ConnectionAct | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
   readonly swipeSymbols?: boolean | undefined;
   readonly warning?: string | undefined;
@@ -1833,6 +1837,45 @@ function ConnectionBody({
   );
 }
 
+function ConnectionActButton({ act }: { readonly act: ConnectionAct }) {
+  const colors = useColors();
+
+  if (act.groups === undefined) {
+    return (
+      <Button
+        label={act.label}
+        look={BUTTON_LOOK.BORDERED}
+        size={BUTTON_SIZE.SMALL}
+        disabled={act.disabled}
+        testId={act.testId}
+        onPress={act.onPress}
+      />
+    );
+  }
+
+  return (
+    <Menu
+      label={act.label}
+      modifiers={[
+        menuStyle("button"),
+        menuIndicator("hidden"),
+        buttonStyle(BUTTON_LOOK.BORDERED),
+        tint(colors.TEXT),
+        SwiftModifiers.controlSize(BUTTON_SIZE.SMALL),
+        SwiftModifiers.buttonBorderShape("capsule"),
+        disabled(act.disabled === true),
+        ...(act.testId === undefined ? [] : [accessibilityIdentifier(act.testId)]),
+      ]}
+    >
+      {act.groups.map((acts, at) => (
+        <Section key={at}>
+          <RowActs acts={acts} />
+        </Section>
+      ))}
+    </Menu>
+  );
+}
+
 export function ConnectionRow({
   name,
   mark,
@@ -1910,13 +1953,7 @@ export function ConnectionRow({
             spacing={SPACE_OFF_GRID.S2_5}
             modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
           >
-            <Button
-              label={act.label}
-              look={BUTTON_LOOK.BORDERED}
-              size={BUTTON_SIZE.SMALL}
-              disabled={act.disabled}
-              onPress={act.onPress}
-            />
+            <ConnectionActButton act={act} />
             {more}
           </HStack>
         )

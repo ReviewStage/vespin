@@ -165,7 +165,12 @@ function ManagerRow({
       act={
         installed
           ? undefined
-          : { label: WORDS.ADD_TO_SLACK, disabled: installing.running, onPress: add }
+          : {
+              label: WORDS.ADD_TO_SLACK,
+              disabled: installing.running,
+              testId: `add-to-slack-${agentId}`,
+              onPress: add,
+            }
       }
       menu={installing.running || rename.running ? [] : menu}
     />

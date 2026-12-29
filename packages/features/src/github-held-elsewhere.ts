@@ -95,10 +95,10 @@ export function githubHeldWords(held: GitHubHeldElsewhere) {
   };
 }
 
-export const GITHUB_MOVE_HERE = "Move here";
+export const GITHUB_CONNECT_ANOTHER = "Connect another account";
 
-export function githubConnectedTo({ name }: GitHubHeldElsewhere): string {
-  return `Connected to ${name}`;
+export function githubMoveHere({ logins, name }: GitHubHeldElsewhere) {
+  return { label: `Move ${andList(logins)} here`, detail: `From ${name}` } as const;
 }
 
 export function githubMoveQuestion(held: GitHubHeldElsewhere, workspaceName: string) {

@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { githubApprovalPending, githubHeldElsewhere } from "./github-held-elsewhere.js";
+import {
+  githubApprovalPending,
+  githubHeldElsewhere,
+  githubMoveHere,
+  githubMoveQuestion,
+} from "./github-held-elsewhere.js";
 import { WORKSPACE_ROLE, type Workspace } from "./workspace-wire.js";
 
 function workspace(
@@ -74,4 +79,15 @@ it("waits on a GitHub approval only while one is requested and no account is act
   expect(githubApprovalPending({ github: null, ...requested })).toBe(true);
   expect(githubApprovalPending({ ...suspended, ...requested })).toBe(true);
   expect(githubApprovalPending({ ...active, ...requested })).toBe(false);
+});
+
+it("offers a move by the account's name and the workspace it leaves", () => {
+  const held = { workspaceId: "source", name: "Personal", logins: ["acme-org"], canMove: true };
+
+  expect(githubMoveHere(held)).toEqual({ label: "Move acme-org here", detail: "From Personal" });
+  expect(githubMoveQuestion(held, "Team")).toEqual({
+    title: "Move acme-org to Team?",
+    body: "Its repositories and webhooks move from Personal.",
+    verb: "Move",
+  });
 });

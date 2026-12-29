@@ -1,12 +1,12 @@
 import { githubUserAvatarUrl } from "@repo/features/account-picture";
 import {
   activeGitHubAccounts,
+  GITHUB_CONNECT_ANOTHER,
   GITHUB_HELD_WORDS,
-  GITHUB_MOVE_HERE,
   type GitHubHeldElsewhere,
   githubApprovalLine,
-  githubConnectedTo,
   githubHeldElsewhere,
+  githubMoveHere,
   githubMoveQuestion,
 } from "@repo/features/github-held-elsewhere";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
@@ -16,7 +16,7 @@ import {
   tokenRepositoryOwners,
 } from "@repo/features/github-repository-choice";
 import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
-import { ACT_UNREACHED_WORDS, andList, countWords, noneYetWords, TERM } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, countWords, noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -84,7 +84,31 @@ function GitHubAppSection({
     );
   }
 
-  const elsewhere = connected ? [] : githubHeldElsewhere(workspaces, workspace.id);
+  const movable = connected
+    ? []
+    : githubHeldElsewhere(workspaces, workspace.id).filter((held) => held.canMove);
+
+  const label = move.running
+    ? GITHUB_HELD_WORDS.MOVING
+    : opening
+      ? GITHUB_WORDS.OPENING
+      : connected
+        ? GITHUB_WORDS.MANAGE
+        : GITHUB_WORDS.CONNECT;
+
+  const disabled = opening || move.running;
+
+  const moves = movable.map((held) => ({
+    ...githubMoveHere(held),
+    symbol: GLYPH.MOVE,
+    onPress: () => move.ask(held),
+  }));
+
+  const another = {
+    label: GITHUB_CONNECT_ANOTHER,
+    symbol: GLYPH.OPEN_EXTERNALLY,
+    onPress: install,
+  };
 
   return (
     <ListSection title={TITLE}>
@@ -92,43 +116,16 @@ function GitHubAppSection({
         name={GITHUB_WORDS.APP}
         lines={[
           ...(approval === undefined ? [] : [{ text: approval }]),
-          ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
+          ...[refusal, move.refusal].flatMap((text) =>
+            text === undefined ? [] : [{ text, problem: true }],
+          ),
         ]}
-        act={{
-          label: opening
-            ? GITHUB_WORDS.OPENING
-            : connected
-              ? GITHUB_WORDS.MANAGE
-              : GITHUB_WORDS.CONNECT,
-          disabled: opening,
-          onPress: install,
-        }}
+        act={
+          movable.length === 0
+            ? { label, disabled, onPress: install }
+            : { label, disabled, groups: [moves, [another]] }
+        }
       />
-      {elsewhere.map((held) => {
-        const sent = move.sent === held.workspaceId;
-
-        return (
-          <ConnectionRow
-            key={held.workspaceId}
-            name={andList(held.logins)}
-            lines={[
-              { text: githubConnectedTo(held) },
-              ...(sent && move.refusal !== undefined
-                ? [{ text: move.refusal, problem: true }]
-                : []),
-            ]}
-            act={
-              held.canMove
-                ? {
-                    label: sent && move.running ? GITHUB_HELD_WORDS.MOVING : GITHUB_MOVE_HERE,
-                    disabled: move.running,
-                    onPress: () => move.ask(held),
-                  }
-                : undefined
-            }
-          />
-        );
-      })}
     </ListSection>
   );
 }
@@ -138,19 +135,16 @@ export function useGitHubMove(workspaceId: string) {
   const write = useWrite();
   const moving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [asked, setAsked] = useState<GitHubHeldElsewhere | undefined>(undefined);
-  const [sent, setSent] = useState<string | undefined>(undefined);
 
   return {
     asked,
     ask: setAsked,
     dismiss: () => setAsked(undefined),
     running: moving.running,
-    sent,
     refusal: moving.refusal,
     send: () => {
       if (asked === undefined) return;
       setAsked(undefined);
-      setSent(asked.workspaceId);
       void moving.run(() =>
         refusalOf(write, () =>
           acts[ACT_KIND.WORKSPACE_GITHUB_MOVE]({
