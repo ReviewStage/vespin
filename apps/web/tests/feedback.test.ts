@@ -96,7 +96,7 @@ async function forwarded(fields: Partial<FeedbackSubmission>, headers: Record<st
 }
 
 const MEMBER = "ada";
-const REPLY_TO = "ada@company.com";
+const REPLY_TO = "ada@company.xn--fiqs8s";
 
 const SIGNED = {
   [FEEDBACK_MEMBER_HEADER.ID]: MEMBER,
@@ -128,12 +128,15 @@ it.each([
   });
 });
 
-it.each(["", "not an address", "ada@vespin.local", "ada@mail.com\nBcc: eve@mail.com"])(
-  "refuses the replyTo %j",
-  async (replyTo) => {
-    const { status, mail } = await forwarded({ replyTo }, {});
+it.each([
+  "",
+  "not an address",
+  "ada@vespin.local",
+  "ada..b@mail.com",
+  "ada@mail.com\nBcc: eve@mail.com",
+])("refuses the replyTo %j", async (replyTo) => {
+  const { status, mail } = await forwarded({ replyTo }, {});
 
-    expect(status).toBe(400);
-    expect(mail).toBeUndefined();
-  },
-);
+  expect(status).toBe(400);
+  expect(mail).toBeUndefined();
+});

@@ -86,10 +86,12 @@ it.layer(getTestDB())("send_feedback", (it) => {
       expect(JSON.stringify(sent)).not.toContain(other.userId);
 
       const db = yield* Database;
+
       const kept = yield* db
         .select({ email: user.email })
         .from(user)
         .where(eq(user.id, other.userId));
+
       expect(kept).toEqual([{ email: other.email }]);
     }),
   );

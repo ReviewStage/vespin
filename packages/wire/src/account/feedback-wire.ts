@@ -1,10 +1,12 @@
 import { Schema as EffectSchema } from "effect";
 import { trimmedText } from "../text-schema.js";
-import { invitedEmailSchema } from "../workspace-invitations/workspace-invitations-wire.js";
 
 export const FEEDBACK_MESSAGE_MAX_CHARS = 8_000;
 
-const EMAIL_WITH_DOMAIN = /^[^\s@]+@[^\s@]+\.([^\s@.]+)$/u;
+const REPLY_TO_MAX_CHARS = 254;
+
+const EMAIL_WITH_DOMAIN =
+  /^[^\s@.,;:<>()[\]"\\]+(?:\.[^\s@.,;:<>()[\]"\\]+)*@(?:[\p{L}\p{N}-]+\.)+(\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}])$/u;
 
 const UNROUTED_TOP_LEVEL_DOMAINS: ReadonlySet<string> = new Set([
   "arpa",
@@ -27,7 +29,8 @@ export function isReplyableEmail(email: string): boolean {
   );
 }
 
-export const feedbackReplyToSchema = invitedEmailSchema.check(
+export const feedbackReplyToSchema = EffectSchema.Trim.check(
+  EffectSchema.isMaxLength(REPLY_TO_MAX_CHARS),
   EffectSchema.makeFilter(isReplyableEmail),
 );
 
