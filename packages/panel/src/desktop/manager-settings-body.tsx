@@ -38,7 +38,6 @@ import {
   Spinner,
   Stack,
   TEXT_ELEMENT,
-  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextField,
@@ -166,9 +165,6 @@ function ManagerProfile({
         onOpenChange={setPicking}
         onChange={pick}
       />
-      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {WORDS.TITLE}
-      </Text>
       <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV} className={PROFILE_NAME}>
         <ReplayPrivate>
           <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
