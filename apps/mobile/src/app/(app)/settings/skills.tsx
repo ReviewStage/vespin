@@ -8,7 +8,9 @@ import {
   removeSkillQuestion,
   SKILLS_LINE,
   type SkillRow,
+  skillEditable,
   skillGroups,
+  skillLinked,
 } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -107,12 +109,12 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
             params: {
               skill: row.skill.id,
               name: row.skill.name,
-              ...(row.skill.manageable ? { editable: EDITABLE } : undefined),
+              ...(skillEditable(row.skill) ? { editable: EDITABLE } : undefined),
             },
           })
         }
         edit={
-          row.skill.manageable
+          skillEditable(row.skill)
             ? {
                 label: SKILLS_LINE.EDIT,
                 onPress: () =>
@@ -125,7 +127,10 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         }
         remove={
           row.skill.manageable
-            ? { label: SKILLS_LINE.REMOVE, onPress: () => setAsked(row.skill) }
+            ? {
+                label: skillLinked(row.skill) ? SKILLS_LINE.UNLINK : SKILLS_LINE.REMOVE,
+                onPress: () => setAsked(row.skill),
+              }
             : undefined
         }
       />

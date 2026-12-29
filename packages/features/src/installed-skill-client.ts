@@ -4,7 +4,9 @@ import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import type {
   InstalledSkillCreateRequest,
+  InstalledSkillDiscoverRequest,
   InstalledSkillDraftRequest,
+  InstalledSkillLinkRequest,
   installedSkillRefusedDataSchema,
 } from "./installed-skill-route-wire.js";
 import {
@@ -111,6 +113,23 @@ export class HostedInstalledSkillClient {
   install(params: InstalledSkillInstallParams) {
     return Effect.map(
       hostedCall(this.#hosted.installedSkills.install, params, {
+        as: INSTALLED_SKILL_RENAMES,
+        deadline: HOSTED_DEADLINE.START,
+      }),
+      spelledBySkill,
+    );
+  }
+
+  discover(params: InstalledSkillDiscoverRequest) {
+    return hostedCall(this.#hosted.installedSkills.discover, params, {
+      as: INSTALLED_SKILL_RENAMES,
+      deadline: HOSTED_DEADLINE.START,
+    });
+  }
+
+  link(params: InstalledSkillLinkRequest) {
+    return Effect.map(
+      hostedCall(this.#hosted.installedSkills.link, params, {
         as: INSTALLED_SKILL_RENAMES,
         deadline: HOSTED_DEADLINE.START,
       }),

@@ -2045,7 +2045,7 @@ test("inbox feed composers offer /skill suggestions and draw skill chips for tas
     (each) => each.textContent?.includes("/grill-me"),
   );
 
-  expect(managerOption).toBeDefined();
+  expect(managerOption?.textContent).toContain("Workspace");
   pressInComposer(managerCard, "Enter");
   await settleWindow();
 

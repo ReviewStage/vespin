@@ -136,7 +136,11 @@ import {
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import {
+  INSTALLED_SKILL_LINK,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+} from "@repo/features/installed-skill-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import {
   INTEGRATION_PROVIDER,
@@ -254,6 +258,7 @@ import {
   type DescriptionRevisionsAnswer,
   TASK_PRIORITY,
   TASK_SKILL_SOURCE,
+  TASK_SKILL_SOURCE_OF_SCOPE,
   TASK_STATUS,
   TASK_TREE_ENTRY,
   type Task,
@@ -2755,6 +2760,28 @@ const ACME_INSTALLED = [
 ] as const;
 
 const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
+  {
+    id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e56",
+    scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+    name: "pr-review",
+    description: "Review a pull request against the team's standards before asking a person.",
+    userInvocable: true,
+    source: {
+      type: INSTALLED_SKILL_SOURCE.GITHUB,
+      owner: LIVED_IN_ORG,
+      repo: "vespin",
+      path: ".agents/skills/pr-review",
+      ref: "main",
+      sha: "9b3e7d1c5a2f48e60d7c1b9a8f3e2d4c6b5a7081",
+      link: INSTALLED_SKILL_LINK.LIVE,
+    },
+    enabled: true,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    installedBy: DEAN.userId,
+    manageable: true,
+    createdAt: LANDED - DAY,
+    updatedAt: LANDED - DAY,
+  },
   {
     id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
     scope: INSTALLED_SKILL_SCOPE.PERSONAL,
@@ -5277,6 +5304,14 @@ const SKILLS = {
       path: ".agents/skills/review/SKILL.md",
     },
   ],
+};
+
+const PLACE_SKILLS = {
+  repository: null,
+  branch: null,
+  skills: INSTALLED_SKILLS.flatMap(({ name, description, scope, userInvocable }) =>
+    userInvocable ? [{ name, description, source: TASK_SKILL_SOURCE_OF_SCOPE[scope] }] : [],
+  ),
 };
 
 function listedRepository(fullName: string, name: string) {
@@ -7813,7 +7848,9 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, archivedAt: LANDED } };
   },
-  [ACT_KIND.TASKS_SKILLS]: () => ({ skills: SKILLS }),
+  [ACT_KIND.TASKS_SKILLS]: (asked) => ({
+    skills: "taskId" in asked || asked.repository !== undefined ? SKILLS : PLACE_SKILLS,
+  }),
   [ACT_KIND.TASKS_TREE]: (asked) =>
     asked.recursive === true &&
     asked.path === "" &&

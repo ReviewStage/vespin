@@ -28,6 +28,7 @@ import {
   PencilIcon,
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SettingsGroup,
   SettingsPageAction,
@@ -40,6 +41,7 @@ import {
   SettingsSectionsSkeleton,
   Tooltip,
   TrashIcon,
+  UnlinkIcon,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -92,12 +94,14 @@ const ACTION_ICON = {
   [SKILL_ACTION.VIEW]: <GLYPH.DESCRIPTION />,
   [SKILL_ACTION.EDIT]: <PencilIcon />,
   [SKILL_ACTION.REMOVE]: <TrashIcon />,
+  [SKILL_ACTION.UNLINK]: <UnlinkIcon />,
 } as const satisfies Record<SkillAction, React.JSX.Element>;
 
 const ACTION_LABEL = {
   [SKILL_ACTION.VIEW]: SKILLS_LINE.VIEW,
   [SKILL_ACTION.EDIT]: SKILLS_LINE.EDIT,
   [SKILL_ACTION.REMOVE]: SKILLS_LINE.REMOVE,
+  [SKILL_ACTION.UNLINK]: SKILLS_LINE.UNLINK,
 } as const satisfies Record<SkillAction, string>;
 
 function SkillRowView({
@@ -144,13 +148,16 @@ function SkillRowView({
     [SKILL_ACTION.VIEW]: () => setViewing(true),
     [SKILL_ACTION.EDIT]: () => setEditing(true),
     [SKILL_ACTION.REMOVE]: removal.ask,
+    [SKILL_ACTION.UNLINK]: removal.ask,
   } as const satisfies Record<SkillAction, () => void>;
 
   const actions = skillActions(row).map((group) =>
     group.map((each) => ({
       label: ACTION_LABEL[each],
       icon: ACTION_ICON[each],
-      ...(each === SKILL_ACTION.REMOVE ? { danger: true } : undefined),
+      ...(each === SKILL_ACTION.REMOVE || each === SKILL_ACTION.UNLINK
+        ? { danger: true }
+        : undefined),
       onSelect: press[each],
     })),
   );
@@ -177,7 +184,10 @@ function SkillRowView({
                 <>
                   <ReplayPrivate>{skill.description}</ReplayPrivate>
                   {row.line === undefined ? null : (
-                    <SettingsRowStateLine block>
+                    <SettingsRowStateLine
+                      block
+                      state={row.missing ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
+                    >
                       <ReplayPrivate>{row.line}</ReplayPrivate>
                     </SettingsRowStateLine>
                   )}

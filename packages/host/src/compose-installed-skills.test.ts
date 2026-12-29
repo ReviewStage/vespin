@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import {
+  INSTALLED_SKILL_LINK,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+} from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { SkillForm } from "@repo/features/skill-form";
 import { entityPool } from "@repo/sync";
@@ -48,6 +52,19 @@ const MADE = {
 
 const MADE_TOO = skillIn(ACME, "8a4b5c6d-7e8f-4091-9ca3-b4d5e6f70819", "deploy");
 
+const LINKED = {
+  ...skillIn(ACME, "9b5c6d7e-8f90-4102-8db4-c5e6f7081920", "lint"),
+  source: {
+    type: INSTALLED_SKILL_SOURCE.GITHUB,
+    owner: "acme",
+    repo: "app",
+    path: ".agents/skills/lint",
+    ref: "main",
+    sha: "9b3e7d1c5a2f48e60d7c1b9a8f3e2d4c6b5a7081",
+    link: INSTALLED_SKILL_LINK.LIVE,
+  },
+} as const;
+
 const RENAMED: SkillForm = {
   name: "changelog",
   description: "Writes the changelog.",
@@ -60,7 +77,8 @@ const subject = Effect.gen(function* () {
   const answered = yield* Deferred.make<void>();
   const asked: string[] = [];
   let made = 0;
-  const service = { refuses: false, asked };
+  const linked: string[] = [];
+  const service = { refuses: false, asked, linked };
 
   const unanswered = () =>
     Effect.succeed({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const);
@@ -95,6 +113,18 @@ const subject = Effect.gen(function* () {
             ? { failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN }
             : { skills: [MADE, MADE_TOO], txid: "42" },
         ),
+      ),
+    discover: unanswered,
+    link: ({ paths }) =>
+      Effect.andThen(
+        Deferred.await(answered),
+        Effect.sync(() => {
+          service.linked.push(...paths);
+
+          return service.refuses
+            ? { failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN, skillName: "lint" }
+            : { skills: [LINKED], txid: "43" };
+        }),
       ),
     remove: unanswered,
     update: (skillId, form) =>
@@ -293,3 +323,41 @@ it.effect(
       assert.deepEqual(pending(ACME), []);
     }),
 );
+
+for (const refuses of [false, true]) {
+  it.effect(
+    `a skill linked from a repository is asked by its path, stands pending on the press, and ${refuses ? "goes where its name is taken" : "gives way to the linked one"}`,
+    () =>
+      Effect.gen(function* () {
+        const { acts, answered, service, shown, pending } = yield* subject;
+        service.refuses = refuses;
+
+        const linking = yield* Effect.forkChild(
+          acts.INSTALLED_SKILLS_LINK({
+            workspaceId: ACME,
+            scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+            repository: "acme/app",
+            skills: [{ name: "lint", path: ".agents/skills/lint" }],
+          }),
+        );
+
+        yield* settled;
+        const pressed = pending(ACME);
+        yield* Deferred.succeed(answered, undefined);
+        const answer = yield* Fiber.join(linking);
+        yield* settled;
+
+        assert.deepEqual(pressed, ["lint"]);
+        assert.deepEqual(service.linked, [".agents/skills/lint"]);
+        assert.deepEqual(pending(ACME), []);
+        assert.deepEqual(
+          shown(ACME),
+          refuses ? [IN_LIST] : [[LINKED.name, LINKED.description], IN_LIST],
+        );
+        assert.equal(
+          "failure" in answer && "skillName" in answer ? answer.skillName : undefined,
+          refuses ? "lint" : undefined,
+        );
+      }),
+  );
+}

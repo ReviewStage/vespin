@@ -6,7 +6,6 @@ import type {
 import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
-  type InstalledSkillInstallParams,
   type InstalledSkillPreviewView,
 } from "@repo/features/installed-skill-view";
 import {
@@ -31,24 +30,20 @@ import { parseSkillPaste } from "@repo/features/skill-paste";
 import {
   addSkillsVerb,
   failureLine,
+  linkSkillsVerb,
   noSkillsIn,
   SKILLS_LINE,
 } from "@repo/features/skills-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  ANNOUNCE,
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
   CHOICE_BAR_LOOK,
-  CHOICE_LOOK,
-  CHOICE_SELECT,
-  Checkbox,
   Chip,
   ChipName,
   ChoiceBar,
-  ChoiceList,
   DIALOG_SIZE,
   DIALOG_TONE,
   Dialog,
@@ -59,8 +54,6 @@ import {
   GAP,
   Inline,
   Menu,
-  SETTINGS_ROW_STATE,
-  SettingsRowStateLine,
   SpinnerRegion,
   STATUS_TONE,
   Stack,
@@ -82,9 +75,10 @@ import { refusedShown, unreadShown } from "../failure-report.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
-import { useAnnounceShown } from "../use-announce-shown.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
+import { FromRepository, useFromRepository } from "./skill-from-repository.js";
+import { FormLine, NONE_TICKED, SkillPicks, useAddSkillsAtOnce } from "./skill-picks.js";
 
 const EDIT_AGAIN = "Edit";
 
@@ -92,6 +86,7 @@ const WORKSPACE_FALLBACK = "Workspace";
 
 const CREATE_MODE = {
   LINK: "link",
+  REPOSITORY: "repository",
   BY_HAND: "by-hand",
 } as const;
 
@@ -99,6 +94,7 @@ type CreateMode = (typeof CREATE_MODE)[keyof typeof CREATE_MODE];
 
 const MODES = [
   { value: CREATE_MODE.LINK, label: SKILLS_LINE.FROM_LINK },
+  { value: CREATE_MODE.REPOSITORY, label: SKILLS_LINE.FROM_REPOSITORY },
   { value: CREATE_MODE.BY_HAND, label: SKILLS_LINE.BY_HAND },
 ] as const;
 
@@ -117,8 +113,6 @@ type Offered =
       readonly sha: string;
       readonly skills: readonly InstalledSkillCandidate[];
     };
-
-const NONE_TICKED: readonly string[] = [];
 
 export type SkillFormSubject =
   | { readonly scope: InstalledSkillScope; readonly left?: SkillForm | undefined }
@@ -182,63 +176,6 @@ function offeredNow(
   return offeredOf(text, previewed.data);
 }
 
-function FormLine({ text, attention }: { text: string; attention: boolean }): React.JSX.Element {
-  useAnnounceShown(attention ? ANNOUNCE.ALERT : ANNOUNCE.POLITE, text);
-
-  return (
-    <SettingsRowStateLine
-      block
-      state={attention ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
-    >
-      <ReplayPrivate>{text}</ReplayPrivate>
-    </SettingsRowStateLine>
-  );
-}
-
-function SkillPicks({
-  skills,
-  ticked,
-  disabled,
-  onTick,
-}: {
-  skills: readonly InstalledSkillCandidate[];
-  ticked: readonly string[];
-  disabled: boolean;
-  onTick: (ticked: readonly string[]) => void;
-}): React.JSX.Element {
-  const every = skills.map((skill) => skill.name);
-  const all = ticked.length === every.length;
-
-  return (
-    <Stack gap={GAP.CONTROL}>
-      {skills.length > 1 ? (
-        <Checkbox
-          checked={all}
-          mixed={!all && ticked.length > 0}
-          disabled={disabled}
-          onChange={(on) => onTick(on ? every : NONE_TICKED)}
-        >
-          {SKILLS_LINE.SELECT_ALL}
-        </Checkbox>
-      ) : null}
-      <ChoiceList
-        legend={SKILLS_LINE.PICK_SKILLS}
-        select={CHOICE_SELECT.MANY}
-        look={CHOICE_LOOK.MARKED}
-        disabled={disabled}
-        options={skills.map((skill) => ({
-          value: skill.name,
-          label: skill.name,
-          detail: skill.description,
-          replayMasked: true,
-        }))}
-        value={ticked}
-        onChange={onTick}
-      />
-    </Stack>
-  );
-}
-
 function FromLink({
   source,
   offered,
@@ -291,7 +228,13 @@ function FromLink({
       </FormField>
       {offered?.kind === OFFERED.LINE ? <FormLine text={offered.line} attention /> : null}
       {offered?.kind === OFFERED.SOURCE ? (
-        <SkillPicks skills={offered.skills} ticked={ticked} disabled={busy} onTick={onTick} />
+        <SkillPicks
+          legend={SKILLS_LINE.PICK_SKILLS}
+          skills={offered.skills}
+          ticked={ticked}
+          disabled={busy}
+          onTick={onTick}
+        />
       ) : null}
       {refusal === undefined ? null : <FormLine text={refusal} attention />}
     </Stack>
@@ -386,7 +329,7 @@ function useFromLink({
   onClose: () => void;
 }) {
   const { mutateAsync: sendInstall } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_INSTALL));
-  const toast = useToast();
+  const addAtOnce = useAddSkillsAtOnce({ onWritten, onClose });
   const [source, setSource] = useState("");
   const [asked, setAsked] = useState<string | undefined>(undefined);
   const [ticked, setTicked] = useState<readonly string[]>(NONE_TICKED);
@@ -403,40 +346,19 @@ function useFromLink({
       ? offered.skills.filter((each) => ticked.includes(each.name))
       : [];
 
-  const addAtOnce = (request: InstalledSkillInstallParams) => {
-    onClose();
-
-    const refusedWith = (words: string, cause: unknown) =>
-      toast({
-        words,
-        tone: STATUS_TONE.DANGER,
-        failure: { surface: FAILURE_SURFACE.SKILL_ADD, cause },
-      });
-
-    void sendInstall(request).then(
-      (answer) => {
-        if ("failure" in answer) {
-          refusedWith(failureLine(answer), { failure: answer.failure });
-
-          return;
-        }
-
-        for (const made of answer.skills) onWritten(made);
-      },
-      (cause: unknown) => refusedWith(actFailureWords(cause), cause),
-    );
-  };
-
   const add = () => {
     if (offered?.kind !== OFFERED.SOURCE || picked.length === 0 || running) return;
 
-    addAtOnce({
-      workspaceId: workspace.id,
-      scope,
-      text: offered.text,
-      sha: offered.sha,
-      skills: picked.map((each) => each.name),
-    });
+    addAtOnce(
+      sendInstall({
+        workspaceId: workspace.id,
+        scope,
+        text: offered.text,
+        sha: offered.sha,
+        skills: picked.map((each) => each.name),
+      }),
+      failureLine,
+    );
   };
 
   return {
@@ -577,6 +499,7 @@ export function SkillFormDialog({
 
   const modeTabIds = {
     [CREATE_MODE.LINK]: useId(),
+    [CREATE_MODE.REPOSITORY]: useId(),
     [CREATE_MODE.BY_HAND]: useId(),
   };
 
@@ -587,6 +510,8 @@ export function SkillFormDialog({
     onWritten,
     onClose,
   });
+
+  const repository = useFromRepository({ workspace, scope, onWritten, onClose });
 
   const content = useQuery({
     ...installedSkillQueryOptions(editing?.id ?? ""),
@@ -607,7 +532,24 @@ export function SkillFormDialog({
   }
 
   const busy = writing.running;
-  const linking = editing === undefined && mode === CREATE_MODE.LINK;
+
+  const picking =
+    editing !== undefined || mode === CREATE_MODE.BY_HAND
+      ? undefined
+      : mode === CREATE_MODE.LINK
+        ? {
+            verb: addSkillsVerb(Math.max(link.count, 1)),
+            running: SKILLS_LINE.ADDING,
+            disabled: link.count === 0,
+            onPress: link.add,
+          }
+        : {
+            verb: linkSkillsVerb(Math.max(repository.count, 1)),
+            running: SKILLS_LINE.LINKING,
+            disabled: !repository.linkable,
+            onPress: repository.link,
+          };
+
   const drops = filled === undefined ? undefined : dropsLine(filled);
   const unread = editing !== undefined && filled === undefined;
 
@@ -718,22 +660,23 @@ export function SkillFormDialog({
       onExited={onExited}
       actionsStart={
         editing === undefined && scopes.length > 1 ? (
-          <ScopePicker workspace={workspace} scope={scope} disabled={busy} onScope={setScope} />
+          <ScopePicker
+            workspace={workspace}
+            scope={scope}
+            disabled={busy}
+            onScope={(next) => {
+              setScope(next);
+              repository.look(next);
+            }}
+          />
         ) : undefined
       }
       actions={
         <DialogActions
           onCancel={onClose}
           act={
-            linking
-              ? {
-                  verb: addSkillsVerb(Math.max(link.count, 1)),
-                  tone: DIALOG_TONE.PRIMARY,
-                  running: SKILLS_LINE.ADDING,
-                  busy,
-                  disabled: link.count === 0,
-                  onPress: link.add,
-                }
+            picking !== undefined
+              ? { ...picking, tone: DIALOG_TONE.PRIMARY, busy }
               : {
                   verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
                   tone: DIALOG_TONE.PRIMARY,
@@ -780,7 +723,7 @@ export function SkillFormDialog({
             />
           </div>
           <div id={modePanelId} role="tabpanel" aria-labelledby={modeTabIds[mode]}>
-            {linking ? (
+            {mode === CREATE_MODE.LINK ? (
               <FromLink
                 source={link.source}
                 offered={link.offered}
@@ -795,6 +738,8 @@ export function SkillFormDialog({
                 onFill={link.fill}
                 onTick={link.tick}
               />
+            ) : mode === CREATE_MODE.REPOSITORY ? (
+              <FromRepository from={repository} scope={scope} onClose={onClose} />
             ) : (
               <ByHand
                 form={form}

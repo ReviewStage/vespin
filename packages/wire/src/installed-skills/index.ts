@@ -27,6 +27,7 @@ export {
   installedSkillContentSchema,
   installedSkillCreateRequestSchema,
   installedSkillDiscoverAnswerSchema,
+  installedSkillDiscoverRequestSchema,
   installedSkillDraftRequestSchema,
   installedSkillDraftSchema,
   installedSkillInstallAnswerSchema,

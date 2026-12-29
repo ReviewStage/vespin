@@ -33,7 +33,11 @@ import {
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import {
+  INSTALLED_SKILL_LINK,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+} from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
@@ -114,6 +118,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
+import { fixtureMoved } from "./fixture-moves.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const MINUTE = 60_000;
@@ -453,8 +458,60 @@ function skillId(n: number): string {
   return `5d2b7c1e-4a3f-4e8b-9c6d-${String(n).padStart(12, "0")}`;
 }
 
+const LINKED_SHA = "9b3e7d1c5a2f48e60d7c1b9a8f3e2d4c6b5a7081";
+
+function linkedSource(repository: string, path: string, link: "live" | "missing") {
+  const [owner = "", repo = ""] = repository.split("/");
+
+  return {
+    type: INSTALLED_SKILL_SOURCE.GITHUB,
+    owner,
+    repo,
+    path,
+    ref: "main",
+    sha: LINKED_SHA,
+    link,
+  } as const;
+}
+
 function skills(workspaceId: string): InstalledSkillSummary[] {
   return [
+    {
+      id: skillId(4),
+      scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+      name: "pr-review",
+      description: "Review a pull request against the team's standards before asking a person.",
+      userInvocable: true,
+      source: linkedSource(
+        `${LIVED_IN_ORG}/vespin`,
+        ".agents/skills/pr-review",
+        INSTALLED_SKILL_LINK.LIVE,
+      ),
+      enabled: true,
+      workspaceId,
+      installedBy: LIVED_IN_PEOPLE.CHARLES.name,
+      manageable: true,
+      createdAt: NOW - 6 * DAY,
+      updatedAt: NOW - DAY,
+    },
+    {
+      id: skillId(5),
+      scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+      name: "rollback",
+      description: "Roll a bad deploy back and write up what broke.",
+      userInvocable: true,
+      source: linkedSource(
+        `${LIVED_IN_ORG}/api`,
+        ".claude/skills/rollback",
+        INSTALLED_SKILL_LINK.MISSING,
+      ),
+      enabled: true,
+      workspaceId,
+      installedBy: LIVED_IN_PEOPLE.CHARLES.name,
+      manageable: true,
+      createdAt: NOW - 9 * DAY,
+      updatedAt: NOW - 2 * DAY,
+    },
     {
       id: skillId(1),
       scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
@@ -508,7 +565,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
 }
 
 function skillContent(id: string) {
-  const skill = skills("").find((each) => each.id === id);
+  const skill = heldSkills().find((each) => each.id === id);
 
   if (skill === undefined) return undefined;
 
@@ -549,6 +606,80 @@ const SOURCE_SKILLS = [
     leftOut: 0,
   },
 ] as const;
+
+const REPOSITORY_SKILLS = [
+  {
+    name: "migrate",
+    description: "Add a database migration and the test that covers it.",
+    path: ".agents/skills/migrate",
+  },
+  {
+    name: "pr-review",
+    description: "Review a pull request against the team's standards before asking a person.",
+    path: ".agents/skills/pr-review",
+  },
+  {
+    name: "write-changelog",
+    description: "Write a changelog entry from the commits since the last tag.",
+    path: ".agents/skills/write-changelog",
+  },
+] as const;
+
+const SKILLS_REPOSITORY = `${LIVED_IN_ORG}/vespin`;
+
+let acmeSkills: AppInstalledSkills = { [WORKSPACE.STAGE]: { rows: skills(WORKSPACE.STAGE) } };
+
+function heldSkills(): readonly InstalledSkillSummary[] {
+  return acmeSkills[WORKSPACE.STAGE]?.rows ?? [];
+}
+
+function holdSkills(rows: readonly InstalledSkillSummary[]): void {
+  acmeSkills = { [WORKSPACE.STAGE]: { rows } };
+  fixtureMoved();
+}
+
+function linkSkills({
+  scope,
+  repository,
+  skills: asked,
+}: PortActPayload<typeof ACT_KIND.INSTALLED_SKILLS_LINK>) {
+  const held = heldSkills();
+
+  const taken = asked.find((each) =>
+    held.some((skill) => skill.scope === scope && skill.name === each.name),
+  );
+
+  if (taken !== undefined) {
+    return { failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN, skillName: taken.name };
+  }
+
+  const made = REPOSITORY_SKILLS.flatMap((found, at): InstalledSkillSummary[] =>
+    asked.some((each) => each.path === found.path)
+      ? [
+          {
+            id: skillId((scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? 30 : 40) + at),
+            scope,
+            name: found.name,
+            description: found.description,
+            userInvocable: true,
+            source: linkedSource(repository, found.path, INSTALLED_SKILL_LINK.LIVE),
+            enabled: true,
+            ...(scope === INSTALLED_SKILL_SCOPE.WORKSPACE
+              ? { workspaceId: WORKSPACE.STAGE }
+              : undefined),
+            installedBy: LIVED_IN_ME.name,
+            manageable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ]
+      : [],
+  );
+
+  holdSkills([...made, ...held]);
+
+  return { skills: made };
+}
 
 function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
   const paste = parseSkillPaste(text);
@@ -1642,6 +1773,18 @@ const ANSWERS: StagedAnswers = {
       return written === undefined || !("skill" in written) ? [] : [written.skill];
     }),
   }),
+  [ACT_KIND.INSTALLED_SKILLS_DISCOVER]: ({ repository }) => ({
+    repository,
+    branch: "main",
+    sha: LINKED_SHA,
+    skills: repository === SKILLS_REPOSITORY ? [...REPOSITORY_SKILLS] : [],
+  }),
+  [ACT_KIND.INSTALLED_SKILLS_LINK]: linkSkills,
+  [ACT_KIND.INSTALLED_SKILLS_REMOVE]: ({ skillId: id }) => {
+    holdSkills(heldSkills().filter((skill) => skill.id !== id));
+
+    return { id };
+  },
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
     writtenSkill(skillId(9), form.name, form.description, scope),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>
@@ -2008,8 +2151,6 @@ function memoriesStaged(): AppMemories {
   return stagedMemories;
 }
 
-const STAGED_SKILLS: AppInstalledSkills = { [WORKSPACE.STAGE]: { rows: skills(WORKSPACE.STAGE) } };
-
 const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   [WORKSPACE.STAGE]: {
     rows: {
@@ -2086,7 +2227,7 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.DEVICE_PRESENCE]: beatsStaged(),
     [LIVE_READ.HOSTS]: STAGED_HOSTS,
     [LIVE_READ.MACHINES]: STAGED_MACHINES,
-    [LIVE_READ.INSTALLED_SKILLS]: STAGED_SKILLS,
+    [LIVE_READ.INSTALLED_SKILLS]: acmeSkills,
     [LIVE_READ.INTEGRATIONS]: STAGED_INTEGRATIONS,
     [LIVE_READ.WORKSPACE_INVITATIONS]: HELD_INVITATIONS,
     [LIVE_READ.INTEGRATION_TOOLS]: STAGED_TOOLS,

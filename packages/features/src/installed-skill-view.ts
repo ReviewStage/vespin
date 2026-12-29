@@ -4,6 +4,7 @@ import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
   installedSkillCreateRequestSchema,
+  installedSkillDiscoverRequestSchema,
   installedSkillDraftRequestSchema,
   installedSkillDraftSchema,
   installedSkillInstallAnswerSchema,
@@ -51,6 +52,17 @@ export const installedSkillInstallParamsSchema = installedSkillInstallRequestSch
 
 export type InstalledSkillInstallParams = typeof installedSkillInstallParamsSchema.Type;
 
+export const installedSkillDiscoverParamsSchema = installedSkillDiscoverRequestSchema;
+
+export const installedSkillLinkParamsSchema = EffectSchema.Struct({
+  ...installedSkillDiscoverRequestSchema.fields,
+  skills: EffectSchema.Array(
+    EffectSchema.Struct({ name: EffectSchema.String, path: EffectSchema.String }),
+  ),
+});
+
+export type InstalledSkillLinkParams = typeof installedSkillLinkParamsSchema.Type;
+
 export const installedSkillDraftParamsSchema = installedSkillDraftRequestSchema;
 
 export const installedSkillCreateParamsSchema = installedSkillCreateRequestSchema;
@@ -82,10 +94,19 @@ export const installedSkillPreviewViewSchema = EffectSchema.Union([
 
 export type InstalledSkillPreviewView = typeof installedSkillPreviewViewSchema.Type;
 
+export const installedSkillDiscoverViewSchema = answerView(
+  operationsContract.installedSkills.discover,
+  { as: INSTALLED_SKILL_RENAMES },
+);
+
+export type InstalledSkillDiscoverView = typeof installedSkillDiscoverViewSchema.Type;
+
 export const installedSkillInstallViewSchema = EffectSchema.Union([
   installedSkillInstallAnswerSchema,
   pasteFailed,
 ]);
+
+export type InstalledSkillInstallView = typeof installedSkillInstallViewSchema.Type;
 
 export const installedSkillDraftViewSchema = EffectSchema.Union([
   pasteFailed,

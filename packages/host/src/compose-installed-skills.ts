@@ -9,6 +9,7 @@ import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillContentView,
   type InstalledSkillInstallParams,
+  type InstalledSkillLinkParams,
 } from "@repo/features/installed-skill-view";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import {
@@ -44,7 +45,16 @@ import type { WindowFocus } from "./window-focus.js";
 
 type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
-  "liveRead" | "read" | "draft" | "create" | "update" | "preview" | "install" | "remove"
+  | "liveRead"
+  | "read"
+  | "draft"
+  | "create"
+  | "update"
+  | "preview"
+  | "install"
+  | "discover"
+  | "link"
+  | "remove"
 >;
 
 export interface InstalledSkillsDependencies {
@@ -200,6 +210,13 @@ function composed(
     (view) => (madeSkills(view) ? view : undefined),
   );
 
+  const linked = skillsAsked(
+    pool,
+    ({ skills: picked, ...place }: InstalledSkillLinkParams) =>
+      asked(client.link({ ...place, paths: picked.map((skill) => skill.path) })),
+    (view) => (madeSkills(view) ? view : undefined),
+  );
+
   const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
 
   const savedAtOnce = (skillId: string) => skillWorkspace(pool, skillId) !== undefined;
@@ -232,6 +249,16 @@ function composed(
         Effect.sync(() => ({
           request,
           drawn: (request.skills ?? []).map((name) =>
+            pendingSkill(request, { name, description: "", userInvocable: true }),
+          ),
+        })),
+    }),
+    INSTALLED_SKILLS_DISCOVER: (place) => asked(client.discover(place)),
+    INSTALLED_SKILLS_LINK: declaredWrite(pool, linked, {
+      read: (request) =>
+        Effect.sync(() => ({
+          request,
+          drawn: request.skills.map(({ name }) =>
             pendingSkill(request, { name, description: "", userInvocable: true }),
           ),
         })),
