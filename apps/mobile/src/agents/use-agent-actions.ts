@@ -30,7 +30,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { heldNote } from "../refusal-place.js";
 import { useAgentRow, useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
+import { agentPinnedNow, useAgentPinned } from "./agent-pins.js";
 import { AGENT_INSTRUCTIONS_QUERY, useReadAgent } from "./use-agent.js";
 import { useTasksOpened } from "./use-tasks-opened.js";
 
@@ -238,11 +238,13 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         ACT_FAILED.INSTRUCTIONS,
         () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
       ),
-    pin: () =>
+    pin: () => {
+      const standing = agentPinnedNow(agentId);
       send(
-        () => sendAgentPin(acts, agentId, agent?.taskId ?? null, !pinned),
-        pinned ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
-      ),
+        () => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned: !standing }),
+        standing ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
+      );
+    },
     stop: () => {
       setNote(undefined);
       write(

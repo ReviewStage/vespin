@@ -107,7 +107,7 @@ import {
   subscriptionRenamed,
   subscriptionsReordered,
 } from "./settings-writes.js";
-import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
+import { heldViewChoices, viewChoiceOverRow, viewChoiceWritten } from "./view-choices-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type AccountAsksClient = Pick<
@@ -779,6 +779,7 @@ function actsOf(
     VIEW_CHOICE_WRITE: declaredWrite(
       pool,
       viewChoiceWritten((write) => asked(client.writeViewChoice(write))),
+      { read: (write) => Effect.succeed(viewChoiceOverRow(pool, write)) },
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,

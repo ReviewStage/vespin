@@ -122,6 +122,7 @@ import {
   isReactionRequest,
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
+  type PullRequestActionRequest,
 } from "@repo/features/pull-request-write-wire";
 import { markedAs, READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
@@ -317,6 +318,7 @@ import {
   type RepositoryPullRequestPartsDependencies,
   repositoryKeyOf,
   repositoryPullRequestParts,
+  type ViewedMark,
 } from "./pull-request-parts.js";
 import { untaken } from "./queued-writes.js";
 import {
@@ -355,10 +357,16 @@ function actionDone(answer: AgentPullRequestWriteAnswerView): boolean {
   return "outcome" in answer && answer.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE;
 }
 
-const VIEWED_ACTIONS: ReadonlySet<string> = new Set([
-  PULL_REQUEST_ACTION.MARK_FILE_VIEWED,
-  PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED,
-]);
+function viewedMarkOf(request: PullRequestActionRequest): ViewedMark | undefined {
+  switch (request.action) {
+    case PULL_REQUEST_ACTION.MARK_FILE_VIEWED:
+      return { path: request.path, viewed: true };
+    case PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED:
+      return { path: request.path, viewed: false };
+    default:
+      return undefined;
+  }
+}
 
 const AGENT_QUEUED_WRITE = {
   START: "agents.start",
@@ -2153,11 +2161,22 @@ function composed(
         );
       }
 
-      return Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
-        VIEWED_ACTIONS.has(request.action) && actionDone(answer)
-          ? repositoryParts.viewedWritten(key)
-          : Effect.void,
-      );
+      const mark = viewedMarkOf(request);
+
+      if (mark === undefined) return asked(pullRequests.action(key, request));
+
+      return repositoryParts.viewedMarked(key, mark, {
+        send: ({ path, viewed }) =>
+          asked(
+            pullRequests.action(key, {
+              action: viewed
+                ? PULL_REQUEST_ACTION.MARK_FILE_VIEWED
+                : PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED,
+              path,
+            }),
+          ),
+        took: actionDone,
+      });
     },
     PULL_REQUESTS_GITHUB_IMAGE: ({ workspaceId, repository, src }) => {
       const call = pullRequests.githubImage({ workspaceId, repository }, src);

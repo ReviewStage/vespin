@@ -39,6 +39,8 @@ import {
   type RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
+  FILE_VIEWED_STATE,
+  type FileViewedState,
   PULL_REQUEST_WRITE_OUTCOME,
   pullRequestViewedAnswerSchema,
 } from "@repo/features/pull-request-write-wire";
@@ -47,14 +49,12 @@ import {
   Data,
   Effect,
   Equal,
-  Exit,
   FiberMap,
   MutableHashMap,
   MutableHashSet,
   Option,
   type Schema,
   type Scope,
-  Semaphore,
   Stream,
 } from "effect";
 import { type AppHeldById, type AppRepositoryPullRequestParts, NO_KEYS_HELD } from "./app-state.js";
@@ -75,6 +75,7 @@ import {
   conversationJoins,
   conversationOlderLaid,
 } from "./pull-request-conversation.js";
+import { type PressWrite, pullRequestPresses } from "./pull-request-pressing.js";
 import { type Reacting, reactedAlready, reactingLaid } from "./pull-request-reacting.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -135,22 +136,16 @@ export interface RepositoryPullRequestParts
   readonly conversationOlder: (
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
-  readonly viewedWritten: (params: RepositoryPullRequestParams) => Effect.Effect<void>;
+  readonly viewedMarked: <Answer>(
+    params: RepositoryPullRequestParams,
+    press: ViewedMark,
+    write: PressWrite<ViewedMark, Answer>,
+  ) => Effect.Effect<Answer>;
   readonly reacted: <Answer>(
     params: RepositoryPullRequestParams,
     press: Reacting,
-    write: {
-      readonly send: (reacting: Reacting) => Effect.Effect<Answer>;
-      readonly took: (answer: Answer) => boolean;
-    },
+    write: PressWrite<Reacting, Answer>,
   ) => Effect.Effect<Answer>;
-}
-
-interface PressedReaction {
-  readonly reacting: Reacting;
-  settledMine: boolean;
-  taken: boolean;
-  readSince: boolean;
 }
 
 export interface RepositoryPullRequestPartsDependencies {
@@ -528,6 +523,42 @@ function viewedDenied(answer: RepositoryPullRequestViewedAnswerView): boolean {
   );
 }
 
+export interface ViewedMark {
+  readonly path: string;
+  readonly viewed: boolean;
+}
+
+function viewedStateIn(
+  answer: RepositoryPullRequestViewedAnswerView | undefined,
+  { path }: ViewedMark,
+): FileViewedState | undefined {
+  if (answer === undefined || "failure" in answer) return undefined;
+
+  if (answer.outcome !== PULL_REQUEST_WRITE_OUTCOME.DONE) return undefined;
+
+  return answer.files.find((file) => file.path === path)?.state;
+}
+
+function viewedMarkLaid(
+  answer: RepositoryPullRequestViewedAnswerView,
+  { path }: ViewedMark,
+  state: FileViewedState | undefined,
+): RepositoryPullRequestViewedAnswerView {
+  if ("failure" in answer || answer.outcome !== PULL_REQUEST_WRITE_OUTCOME.DONE) return answer;
+  const at = answer.files.findIndex((file) => file.path === path);
+
+  if (state === undefined)
+    return { ...answer, files: answer.files.filter((_, each) => each !== at) };
+
+  return {
+    ...answer,
+    files:
+      at < 0
+        ? [...answer.files, { path, state }]
+        : answer.files.map((file, each) => (each === at ? { ...file, state } : file)),
+  };
+}
+
 function viewedMergedOver(
   answer: RepositoryPullRequestViewedAnswerView,
   held: RepositoryPullRequestViewedAnswerView | undefined,
@@ -746,31 +777,36 @@ export function repositoryPullRequestParts(
     const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
     const conversationRuns = MutableHashMap.empty<RepositoryPullRequestKey, string>();
 
-    const reactings = MutableHashMap.empty<RepositoryPullRequestKey, readonly PressedReaction[]>();
+    const reactions = yield* pullRequestPresses<
+      RepositoryOverviewConversationAnswerView,
+      Reacting,
+      boolean
+    >(() => ({
+      paged: conversation.paged,
+      rowsOf: conversation.rowsOf,
+      same: (one, other) => one.subject === other.subject && one.content === other.content,
+      stoodIn: (rows, press) => reactedAlready(rows, press, dependencies.moved.accountId()),
+      standsAs: ({ mine }) => mine,
+      laid: (rows, press, mine) =>
+        reactingLaid(rows, { ...press, mine }, dependencies.moved.accountId()),
+      repeated: (press, latest) =>
+        latest.mine === press.mine ? { ...press, mine: !press.mine } : press,
+    }));
 
-    const reactingInTurn = yield* Semaphore.make(1);
-
-    const reactingOn = (key: RepositoryPullRequestKey) =>
-      Option.getOrElse(MutableHashMap.get(reactings, key), (): readonly PressedReaction[] => []);
-
-    const reactingsKept = (
-      key: RepositoryPullRequestKey,
-      keeps: (pressed: PressedReaction) => boolean,
-    ) => {
-      const kept = reactingOn(key).filter(keeps);
-
-      if (kept.length === 0) MutableHashMap.remove(reactings, key);
-      else MutableHashMap.set(reactings, key, kept);
-    };
-
-    const reactionsLaid = (
-      key: RepositoryPullRequestKey,
-      answer: RepositoryOverviewConversationAnswerView,
-    ) =>
-      reactingOn(key).reduce(
-        (laid, { reacting }) => reactingLaid(laid, reacting, dependencies.moved.accountId()),
-        answer,
-      );
+    const viewedMarks = yield* pullRequestPresses<
+      RepositoryPullRequestViewedAnswerView,
+      ViewedMark,
+      FileViewedState | undefined
+    >(() => ({
+      paged: viewed.paged,
+      rowsOf: viewed.rowsOf,
+      same: (one, other) => one.path === other.path,
+      stoodIn: viewedStateIn,
+      standsAs: (mark) => (mark.viewed ? FILE_VIEWED_STATE.VIEWED : FILE_VIEWED_STATE.UNVIEWED),
+      laid: viewedMarkLaid,
+      repeated: (mark, latest) =>
+        latest.viewed === mark.viewed ? { ...mark, viewed: !mark.viewed } : mark,
+    }));
 
     let moves = 0;
 
@@ -781,7 +817,7 @@ export function repositoryPullRequestParts(
       Effect.suspend(() => {
         const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
 
-        for (const pressed of reactingOn(key)) if (pressed.taken) pressed.readSince = true;
+        reactions.reading(key);
 
         const cursor =
           held === undefined || "failure" in held ? undefined : held.pullRequest?.cursor;
@@ -887,7 +923,10 @@ export function repositoryPullRequestParts(
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
 
-    const conversation = yield* heldFetch<
+    const conversation: HeldFetch<
+      RepositoryPullRequestKey,
+      RepositoryOverviewConversationAnswerView
+    > = yield* heldFetch<
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       RepositoryPullRequestKey
     >({
@@ -906,9 +945,8 @@ export function repositoryPullRequestParts(
         }
 
         if (joined === undefined) return undefined;
-        reactingsKept(key, ({ readSince }) => !readSince);
 
-        return reactionsLaid(key, joined);
+        return reactions.landed(key, joined);
       },
       denied: isDenied,
       kept: kept?.conversation ?? NOT_STORED,
@@ -943,33 +981,35 @@ export function repositoryPullRequestParts(
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 
-    const viewed = yield* heldFetch<
-      typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
-      RepositoryPullRequestKey
-    >({
-      empty: NO_KEYS_HELD,
-      path: repositoryPathOf,
-      gate,
-      focus,
-      fetch: (key, held) =>
-        Effect.suspend(() => {
-          const rewritten = MutableHashSet.has(viewedRewritten, key);
-          MutableHashSet.remove(viewedRewritten, key);
+    const viewed: HeldFetch<RepositoryPullRequestKey, RepositoryPullRequestViewedAnswerView> =
+      yield* heldFetch<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, RepositoryPullRequestKey>({
+        empty: NO_KEYS_HELD,
+        path: repositoryPathOf,
+        gate,
+        focus,
+        fetch: (key, held) =>
+          Effect.suspend(() => {
+            const rewritten = MutableHashSet.has(viewedRewritten, key);
+            MutableHashSet.remove(viewedRewritten, key);
+            viewedMarks.reading(key);
 
-          const over = rewritten
-            ? (
-                answer: RepositoryPullRequestViewedAnswerView,
-                was: RepositoryPullRequestViewedAnswerView | undefined,
-              ) =>
-                "failure" in answer ? deniedOrKeptOver(answer, was) : viewedMergedOver(answer, was)
-            : viewedMergedOver;
+            const over = rewritten
+              ? (
+                  answer: RepositoryPullRequestViewedAnswerView,
+                  was: RepositoryPullRequestViewedAnswerView | undefined,
+                ) =>
+                  "failure" in answer
+                    ? deniedOrKeptOver(answer, was)
+                    : viewedMergedOver(answer, was)
+              : viewedMergedOver;
 
-          return askedOver(ask.viewed, over)(key, held);
-        }),
-      denied: viewedDenied,
-      kept: keptReached(kept?.viewed),
-      tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
-    });
+            return askedOver(ask.viewed, over)(key, held);
+          }),
+        landing: (key, answer) => viewedMarks.landed(key, answer),
+        denied: viewedDenied,
+        kept: keptReached(kept?.viewed),
+        tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
+      });
 
     const fetches: Readonly<Record<PullRequestPart, PartFetchOf<RepositoryPullRequestKey>>> = {
       [PULL_REQUEST_PART.PULL_REQUEST]: pullRequest,
@@ -1134,63 +1174,19 @@ export function repositoryPullRequestParts(
         );
       });
 
-    const reacted: RepositoryPullRequestParts["reacted"] = (params, press, { send, took }) =>
-      Effect.suspend(() => {
-        const key = repositoryKeyOf(params);
-
-        const readerId = dependencies.moved.accountId();
-
-        const isSame = ({ reacting: other }: PressedReaction) =>
-          other.subject === press.subject && other.content === press.content;
-
-        const latest = reactingOn(key).findLast(isSame);
-
-        const reacting =
-          latest?.reacting.mine === press.mine ? { ...press, mine: !press.mine } : press;
-
-        const relaid = (first: Reacting) =>
-          conversation.paged(key, (held) =>
-            held === undefined
-              ? undefined
-              : reactionsLaid(key, reactingLaid(held, first, readerId)),
-          );
-
-        const pressed: PressedReaction = {
-          reacting,
-          settledMine:
-            latest?.settledMine ?? reactedAlready(conversation.rowsOf(key), reacting, readerId),
-          taken: false,
-          readSince: false,
-        };
-
-        MutableHashMap.set(reactings, key, [...reactingOn(key), pressed]);
-        relaid(reacting);
-
-        return Effect.onExit(reactingInTurn.withPermits(1)(send(reacting)), (exit) =>
-          Effect.sync(() => {
-            if (Exit.isSuccess(exit) && took(exit.value)) {
-              pressed.taken = true;
-
-              for (const each of reactingOn(key).filter(isSame)) each.settledMine = reacting.mine;
-
-              return;
-            }
-
-            reactingsKept(key, (each) => each !== pressed);
-            relaid({ ...reacting, mine: pressed.settledMine });
-          }),
-        );
-      });
-
     return {
-      reacted,
+      reacted: (params, press, write) => reactions.press(repositoryKeyOf(params), press, write),
       conversationOlder,
-      viewedWritten: (params) =>
+      viewedMarked: (params, press, write) =>
         Effect.suspend(() => {
           const key = repositoryKeyOf(params);
-          MutableHashSet.add(viewedRewritten, key);
 
-          return viewed.retry(key);
+          return Effect.tap(viewedMarks.press(key, press, write), (answer) => {
+            if (!write.took(answer)) return Effect.void;
+            MutableHashSet.add(viewedRewritten, key);
+
+            return viewed.retry(key);
+          });
         }),
       hold: (params) =>
         Effect.andThen(
@@ -1218,7 +1214,8 @@ export function repositoryPullRequestParts(
           MutableHashSet.clear(viewedRewritten);
           MutableHashMap.clear(conversationOwed);
           MutableHashMap.clear(conversationRuns);
-          MutableHashMap.clear(reactings);
+          reactions.clear();
+          viewedMarks.clear();
         }),
         Effect.andThen(
           FiberMap.clear(follows),
