@@ -1736,16 +1736,22 @@ function writeSession(home: string, files: Readonly<Record<string, string>>) {
   }
 }
 
-function serviceKeeping(kept: Map<string, unknown[]>) {
+function serviceKeeping(kept: Map<string, unknown[]>, saved: unknown[] = []) {
   const service = fakeService();
 
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (String(url) !== TRANSCRIPTS_URL) return service.respond(String(url), init ?? {});
-    const { call, key, entries } = JSON.parse(String(init?.body));
+    const { call, key, entries, session } = JSON.parse(String(init?.body));
     const held = kept.get(key.sessionId) ?? [];
 
     if (call === RUNNER_TRANSCRIPTS.CALL.DELETE) {
       kept.delete(key.sessionId);
+
+      return Response.json({});
+    }
+
+    if (call === RUNNER_TRANSCRIPTS.CALL.SAVED) {
+      saved.push({ version: key.sessionId, session, parts: held.length });
 
       return Response.json({});
     }
@@ -1767,17 +1773,19 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const kept = new Map<string, unknown[]>([[VERSION.TO, ["half a save"]]]);
+      const saved: unknown[] = [];
       const first = sandboxEnv();
       const other = `conversations/${randomUUID()}.db`;
       writeSession(first.HOME, { ...SESSION_FILES, [other]: "another conversation" });
       const script = { sessions: [FAKE_SESSION], prompts: [{ updates: RECORDED_TURN }] };
       const shared = { ...CONFIG, session: FAKE_SESSION, transcriptsUrl: TRANSCRIPTS_URL };
-      const saving = yield* launch([script, script], serviceKeeping(kept), first);
+      const saving = yield* launch([script, script], serviceKeeping(kept, saved), first);
 
       yield* saving.write({ ...shared, appended: "Said elsewhere.", saveAs: VERSION.TO });
       yield* saving.write(message("Go on.", LINE.FIRST));
       assert.equal(yield* Fiber.join(saving.run), RUNNER_END.TURN_ENDED);
       assert.deepEqual([...kept.keys()], [VERSION.TO]);
+      assert.deepEqual(saved, [{ version: VERSION.TO, session: FAKE_SESSION, parts: 1 }]);
 
       const second = sandboxEnv();
       const stale = `conversations/${FAKE_SESSION}.db-wal`;

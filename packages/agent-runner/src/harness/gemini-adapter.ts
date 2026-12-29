@@ -675,7 +675,7 @@ const saved = Effect.fn("agent-runner/gemini/saved")(
 
     if (store === undefined || home === undefined) return;
     const files = yield* readAgySession(home, session);
-    yield* saveAgySession(store, version, files);
+    yield* saveAgySession(store, { session, version }, files);
   },
   Effect.catchTag("AgySessionUnkept", ({ detail }) =>
     Effect.logWarning(`agent-runner: the conversation was not saved: ${detail}`),

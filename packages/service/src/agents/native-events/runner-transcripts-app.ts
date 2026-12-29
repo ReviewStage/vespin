@@ -10,6 +10,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { savedSessionsHome } from "@repo/database/models/agent-forks";
+import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import {
   appendSessionEntries,
   deleteSessionEntries,
@@ -18,6 +19,11 @@ import {
   loadSessionEntries,
   loadSessionEntryPage,
 } from "@repo/database/models/claude-session-entries";
+import {
+  deleteUnusedForkCheckpoints,
+  type ForkCheckpoint,
+  publishForkCheckpoint,
+} from "@repo/database/models/fork-checkpoints";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Layer, Option, Schema } from "effect";
@@ -62,6 +68,18 @@ function projectOf(call: RunnerTranscriptCall): string {
     ? call.projectKey
     : call.key.projectKey;
 }
+
+const checkpointPublished = Effect.fnUntraced(function* (
+  manager: Agent,
+  checkpoint: ForkCheckpoint,
+) {
+  yield* publishForkCheckpoint(manager, checkpoint);
+  yield* deleteUnusedForkCheckpoints(manager).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a Manager's unused checkpoints were not deleted: ${failure._tag}`),
+    ),
+  );
+});
 
 const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
   userId: string,
@@ -111,6 +129,19 @@ const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
       const subkeys = yield* listSessionEntrySubkeys(userId, conversationId, call.key);
 
       return { subkeys } satisfies RunnerTranscriptSubkeys;
+    }
+
+    case RUNNER_TRANSCRIPTS.CALL.SAVED: {
+      const manager = yield* readAgentOfConversation(userId, conversationId);
+
+      if (Option.isSome(manager)) {
+        yield* checkpointPublished(manager.value, {
+          version: call.key.sessionId,
+          session: call.session,
+        });
+      }
+
+      return {};
     }
   }
 });

@@ -6,9 +6,7 @@ import { Data, Effect, Schema } from "effect";
 import { detailOf } from "./launch-loop.js";
 import { AGY_FOLDER } from "./pins.js";
 import { RUNNER_TRANSCRIPTS } from "./protocol.js";
-import type { transcriptStore } from "./transcripts.js";
-
-type TranscriptStore = Pick<ReturnType<typeof transcriptStore>, "append" | "delete" | "load">;
+import type { TranscriptStore } from "./transcripts.js";
 
 interface AgyCheckpoint {
   readonly session: string;
@@ -91,7 +89,7 @@ export const readAgySession = Effect.fn("agent-runner/gemini/readAgySession")(fu
 
 export const saveAgySession = Effect.fn("agent-runner/gemini/saveAgySession")(function* (
   store: TranscriptStore,
-  version: string,
+  { session, version }: AgyCheckpoint,
   files: Readonly<Record<string, string>>,
 ) {
   yield* Effect.tryPromise({
@@ -105,6 +103,8 @@ export const saveAgySession = Effect.fn("agent-runner/gemini/saveAgySession")(fu
         const entry: Part = { type: "base64", part, parts, data };
         await store.append(keyOf(version), [entry]);
       }
+
+      await store.saved(version, session);
     },
     catch: unkept,
   });
