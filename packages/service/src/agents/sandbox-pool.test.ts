@@ -1,8 +1,9 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
+import { forgetWorkspaceSeed, recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { isStartLimited, SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import {
   MEMORY_CALL,
@@ -260,5 +261,100 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
         expect(yield* swept(pool)).toBe(0);
         expect(yield* rowsOf(pool)).toEqual(rows);
       }),
+  );
+
+  const seededBox = (pool: Pool, seed: string) =>
+    Effect.gen(function* () {
+      const { provider, namespace } = pool.api;
+      const workspaceId = yield* openWorkspace(yield* openAccount);
+      const builtAt = yield* DateTime.nowAsDate;
+
+      const recorded = (snapshotId: string) =>
+        recordWorkspaceSeed(workspaceId, {
+          provider,
+          namespace,
+          baseSnapshotId: pool.snapshotId,
+          snapshotId,
+          builtAt,
+        });
+
+      yield* recorded(seed);
+      const box = yield* cold({ ...pool, snapshotId: seed }, `box of ${seed}`);
+      yield* pool.api.pause(box);
+      yield* Database.use((db) =>
+        db.insert(sandboxPoolTable).values({
+          provider,
+          namespace,
+          snapshotId: seed,
+          sandboxName: box.name,
+          createdAt: builtAt,
+        }),
+      );
+
+      return { name: box.name, workspaceId, recorded };
+    });
+
+  const seededNames = (pool: Pool) =>
+    Effect.map(rowsOf(pool), (rows) =>
+      rows.filter((row) => row.snapshotId !== pool.snapshotId).map((row) => row.sandboxName),
+    );
+
+  it.effect(
+    "the reconcile keeps a box of a workspace's current seed for four hours, starting nothing for it",
+    () =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        yield* swept(pool);
+        const { name } = yield* seededBox(pool, "seed_kept");
+        const made = pool.state.made.length;
+
+        expect(yield* swept(pool)).toBe(0);
+        expect(yield* seededNames(pool)).toEqual([name]);
+        expect(pool.state.made).toHaveLength(made);
+
+        yield* TestClock.adjust(Duration.minutes(241));
+        expect(yield* swept(pool)).toBe(1);
+        expect(pool.state.deleted).toEqual([name]);
+        expect(pool.state.made).toHaveLength(made);
+      }),
+  );
+
+  it.effect.each([{ how: "replaced" }, { how: "forgotten" }])(
+    "the reconcile drops a box whose seed is $how and keeps another workspace's",
+    ({ how }) =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        const gone = yield* seededBox(pool, "seed_gone");
+        const other = yield* seededBox(pool, "seed_other");
+
+        yield* how === "replaced"
+          ? gone.recorded("seed_next")
+          : forgetWorkspaceSeed(gone.workspaceId, "seed_gone");
+
+        expect(yield* swept(pool)).toBe(1);
+        expect(pool.state.deleted).toEqual([gone.name]);
+        expect(yield* seededNames(pool)).toEqual([other.name]);
+      }),
+  );
+
+  it.effect("a box claimed as its seed is replaced is never deleted by the reconcile", () =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      yield* baseReady(pool);
+      const { name, recorded } = yield* seededBox(pool, "seed_claimed");
+      yield* recorded("seed_next");
+      const deferred = keptAfterResponse();
+
+      const [claimed] = yield* Effect.all(
+        [opened({ ...pool, snapshotId: "seed_claimed" }, "own"), swept(pool)],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(deferred.layer));
+
+      expect(statusOf(pool, claimed)).toBe("running");
+      expect([claimed, ...pool.state.deleted].filter((each) => each === name)).toHaveLength(1);
+      expect(yield* seededNames(pool)).toEqual([]);
+    }),
   );
 });
