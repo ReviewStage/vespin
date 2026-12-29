@@ -368,17 +368,19 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     Effect.gen(function* () {
       const { api, ask, mac, answering } = yield* openHostAgent(true);
 
-      const diskFull = {
+      const refused = (reason: string) => ({
         outcome: SANDBOX_OUTCOME.FAILED,
         code: SANDBOX_FAILURE_CODE.SMOLVM_REFUSED,
-        reason: 'No space left on device (os error 28) at path "/tmp/ks-D797mc"',
-      } as const;
+        reason,
+      });
 
-      mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.CREATE, [diskFull]);
+      mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.CREATE, [refused("ENOSPC")]);
       const create = yield* Effect.flip(answeredUntilDone(openedOn(api, ask), answering));
 
       const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
-      mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.WRITE_FILES, [diskFull]);
+      mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.WRITE_FILES, [
+        refused('No space left on device (os error 28) at path "/tmp/ks-D797mc"'),
+      ]);
 
       const write = yield* Effect.flip(
         answeredUntilDone(

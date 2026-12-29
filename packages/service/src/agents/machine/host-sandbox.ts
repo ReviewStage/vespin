@@ -105,6 +105,7 @@ import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
+import { saysDiskFull } from "../coder-host/status.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   hostVmAnswer,
@@ -151,8 +152,6 @@ const SAID = {
   NO_VMS: "VMs unavailable on this Mac",
   REMOVED: "the machine was removed from its account",
 } as const;
-
-const DISK_FULL_REASON = "No space left on device";
 
 export const HOST_SANDBOX_IDLE = Duration.minutes(5);
 
@@ -224,7 +223,7 @@ const settlingRefusal = (
 const failedDetail = (
   read: Extract<SandboxOutcome, { readonly outcome: typeof SANDBOX_OUTCOME.FAILED }>,
 ) => {
-  if (read.reason.includes(DISK_FULL_REASON)) return SAID.DISK_FULL;
+  if (saysDiskFull(read.reason)) return SAID.DISK_FULL;
 
   return read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`;
 };
