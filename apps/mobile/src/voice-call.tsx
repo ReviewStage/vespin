@@ -385,7 +385,7 @@ export function useCallSeat(agentId: string, bare: boolean): CallSeat {
     given: here && bare && !typing,
     typing: here && typing,
     onFocusChange: (focused) => {
-      if (here && !focused) setTyping(false);
+      if (here) setTyping(focused);
     },
   };
 }

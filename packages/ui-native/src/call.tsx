@@ -124,7 +124,7 @@ function CallStatus({
         padding({
           top: layout.lineTop,
           leading: seated ? 0 : round + GLYPH_GAP.ROW,
-          trailing: round + round + SPACE.S6,
+          trailing: layout.stacked ? 0 : round + round + SPACE.S6,
         }),
       ]}
     >
@@ -253,6 +253,17 @@ export function CallDock({
   const motion = (value: number | boolean): ModifierConfig[] =>
     still ? [] : [animation(DOCK_SPRING, value)];
 
+  const type = seated ? (
+    <SubtleRoundButton
+      key="type"
+      glyph={GLYPH.KEYBOARD}
+      glyphSize={glyph}
+      label={CALL_CONTROL_LABEL.TYPE}
+      testId="call-type"
+      onPress={call.onType}
+    />
+  ) : null;
+
   return (
     <View testID="call-dock" onLayout={() => setEntered(true)}>
       <InlineHost matchContents={{ vertical: true }} alignment="bottomLeading" style={styles.host}>
@@ -272,7 +283,19 @@ export function CallDock({
           ]}
         >
           <CallStatus key="status" line={call.line} seated={seated} layout={layout} />
-          {seated && call.startedAt !== undefined ? (
+          {layout.stacked ? (
+            <HStack
+              key="who"
+              spacing={0}
+              modifiers={[frame({ height: layout.press }), padding({ top: layout.whoTop })]}
+            >
+              <CallWho call={call} seated={seated} layout={layout} />
+              {type}
+              <Spacer />
+              {call.startedAt === undefined ? null : <CallLength startedAt={call.startedAt} />}
+            </HStack>
+          ) : null}
+          {seated && !layout.stacked && call.startedAt !== undefined ? (
             <HStack
               key="length"
               modifiers={[frame({ height: layout.line }), padding({ top: layout.lineTop })]}
@@ -289,17 +312,8 @@ export function CallDock({
               frame({ height: layout.height, alignment: "bottom" }),
             ]}
           >
-            <CallWho call={call} seated={seated} layout={layout} />
-            {seated ? (
-              <SubtleRoundButton
-                key="type"
-                glyph={GLYPH.KEYBOARD}
-                glyphSize={glyph}
-                label={CALL_CONTROL_LABEL.TYPE}
-                testId="call-type"
-                onPress={call.onType}
-              />
-            ) : null}
+            {layout.stacked ? null : <CallWho call={call} seated={seated} layout={layout} />}
+            {layout.stacked ? null : type}
             <Spacer key="space" />
             {seated ? (
               <SubtleRoundButton

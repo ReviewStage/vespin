@@ -563,7 +563,10 @@ function AgentComposerBar({
 
   const seat = useCallSeat(
     id,
-    head === undefined && composer.words.trim() === "" && !composer.sendable,
+    head === undefined &&
+      composer.saving === undefined &&
+      composer.words.trim() === "" &&
+      !composer.sendable,
   );
 
   const props = {
