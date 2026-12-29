@@ -1,5 +1,4 @@
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { useEffect, useRef } from "react";
 import {
@@ -8,9 +7,6 @@ import {
   FIRST_DRAW,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-
-const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
 export interface SidebarDrawn {
   readonly subject: string | undefined;
@@ -26,11 +22,10 @@ function drawnFrom(standing: HeldStanding) {
 }
 
 export function useSidebarOpenSpan({ subject, shown, standing, rows }: SidebarDrawn): void {
-  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const settledFor = useRef<string | undefined>(undefined);
-  const drawnNow = useRef({ standing, applied });
-  drawnNow.current = { standing, applied };
+  const standingNow = useRef(standing);
+  standingNow.current = standing;
 
   useEffect(() => {
     if (subject === undefined) {
@@ -40,16 +35,15 @@ export function useSidebarOpenSpan({ subject, shown, standing, rows }: SidebarDr
     }
 
     if (!shown || settledFor.current === subject) return;
-    const drawn = drawnNow.current;
     settledFor.current = subject;
 
-    if (drawn.standing !== HELD_STANDING.NEVER) return;
+    if (standingNow.current !== HELD_STANDING.NEVER) return;
 
     opening.current = beginSurfaceOpen(
       {
         family: SURFACE_FAMILY.TASKS,
         kind: SURFACE_KIND.SIDEBAR,
-        switched: drawn.applied,
+        switched: true,
         heldSome: false,
         heldNewest: false,
       },
@@ -76,6 +70,6 @@ export function useSidebarOpenSpan({ subject, shown, standing, rows }: SidebarDr
 
     if (first === undefined) return;
     opening.current = undefined;
-    endSurfaceOpen({ ...begun, start: { ...begun.start, switched: applied } }, rows, first);
-  }, [subject, standing, rows, applied]);
+    endSurfaceOpen(begun, rows, first);
+  }, [subject, standing, rows]);
 }

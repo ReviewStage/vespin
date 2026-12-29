@@ -2124,10 +2124,6 @@ svg.lucide {
   container-name: none;
 }
 
-.ui-ct__composer {
-  container: comment-composer / inline-size;
-}
-
 .ui-ct__composer .comment-field {
   --comment-field-inline: 0;
   --agent-composer-line: var(--ui-thread-text-leading);
@@ -2152,31 +2148,6 @@ svg.lucide {
 
 .ui-ct__composer .comment-field .ui-composer-foot {
   padding: 0;
-}
-
-.comment-field[data-row="true"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  column-gap: var(--ui-thread-gap);
-}
-
-@container comment-composer (width < 320px) {
-  .comment-field[data-row="true"][data-words="true"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.comment-field[data-row="true"] > .comment-unsent {
-  grid-column: 1 / -1;
-}
-
-.comment-field[data-row="true"] .ui-composer-foot {
-  container-type: normal;
-}
-
-.comment-field[data-row="true"] .ui-composer-foot-bar {
-  gap: var(--ui-tight-gap);
 }
 
 .agent-log-row {

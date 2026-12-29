@@ -124,10 +124,13 @@ export function IconPickerEmojiChoice({
   );
 }
 
+type OnEmoji = (emoji: string, opens: boolean, group: string | undefined) => void;
+
 interface EmojiPress {
-  readonly onEmoji: (emoji: string, opens: boolean) => void;
+  readonly onEmoji: OnEmoji;
   readonly flyouts: IconPickerEmojiFlyouts | undefined;
   readonly opened: string | undefined;
+  readonly openedIn: string | undefined;
   readonly variant: string | undefined;
   readonly tones: EmojiToneOf;
 }
@@ -160,6 +163,7 @@ function emojiFlyout(
 
 const EmojiCell = memo(function EmojiCell({
   one,
+  group,
   worn,
   kept,
   stop,
@@ -169,12 +173,13 @@ const EmojiCell = memo(function EmojiCell({
   flyouts,
 }: {
   one: EmojiOne;
+  group: string | undefined;
   worn: string | undefined;
   kept: string;
   stop: boolean;
   open: boolean;
   variant: string | undefined;
-  onEmoji: (emoji: string, opens: boolean) => void;
+  onEmoji: OnEmoji;
   flyouts: IconPickerEmojiFlyouts | undefined;
 }): React.JSX.Element {
   const pressed = worn !== undefined;
@@ -186,7 +191,7 @@ const EmojiCell = memo(function EmojiCell({
         label={one.name}
         pressed={pressed}
         stop={stop}
-        onPress={() => onEmoji(one.emoji, false)}
+        onPress={() => onEmoji(one.emoji, false, group)}
       />
     );
   }
@@ -205,7 +210,7 @@ const EmojiCell = memo(function EmojiCell({
       }
       popup
       flyout={open ? emojiFlyout(one, worn, variant ?? worn ?? kept, flyouts) : undefined}
-      onPress={() => onEmoji(one.emoji, true)}
+      onPress={() => onEmoji(one.emoji, true, group)}
     />
   );
 });
@@ -215,13 +220,16 @@ function emojiCell(
   chosen: string | undefined,
   stop: boolean,
   press: EmojiPress,
+  group?: string,
 ): React.JSX.Element {
-  const open = one.emoji === press.opened;
+  const open =
+    one.emoji === press.opened && (press.openedIn === undefined || press.openedIn === group);
 
   return (
     <EmojiCell
       key={one.emoji}
       one={one}
+      group={group}
       worn={wearsEmoji(one, chosen) ? chosen : undefined}
       kept={emojiInKeptTone(one, press.tones)}
       stop={stop}
@@ -293,7 +301,7 @@ function EmojiGroups({
             boxes.current[at] = box;
           }}
         >
-          {group.emojis.map((one) => emojiCell(one, chosen, one === stop, press))}
+          {group.emojis.map((one) => emojiCell(one, chosen, one === stop, press, group.name))}
         </IconPickerGroup>
       ))}
       {note}
@@ -373,6 +381,7 @@ export const IconPickerEmoji = memo(function IconPickerEmoji({
   beside,
   flyouts,
   opened,
+  openedIn,
   variant,
   tones = NO_TONES,
   lead,
@@ -381,16 +390,17 @@ export const IconPickerEmoji = memo(function IconPickerEmoji({
   failed: boolean;
   query: string;
   chosen: string | undefined;
-  onEmoji: (emoji: string, opens: boolean) => void;
+  onEmoji: OnEmoji;
   beside?: IconPickerEmojiBeside | undefined;
   flyouts?: IconPickerEmojiFlyouts | undefined;
   opened?: string | undefined;
+  openedIn?: string | undefined;
   variant?: string | undefined;
   tones?: EmojiToneOf | undefined;
   lead?: EmojiGroup | undefined;
 }): React.JSX.Element {
   const loaded = { groups, failed };
-  const press = { onEmoji, flyouts, opened, variant, tones };
+  const press = { onEmoji, flyouts, opened, openedIn, variant, tones };
 
   if (query.trim() === "") {
     return <EmojiGroups loaded={loaded} lead={lead} chosen={chosen} press={press} />;

@@ -14,6 +14,7 @@ import { type AskedRows, askedRows } from "@repo/host/task-list-row-readers";
 import {
   type AgentWindow,
   agentWindowWhere,
+  byCodeUnit,
   managerAskedForAgent,
   managerAskedForTask,
   newestTaskFirst,
@@ -42,12 +43,6 @@ import { useWindow } from "../host/use-window.js";
 const NO_IDS: readonly string[] = [];
 
 const NO_ROWS: readonly never[] = [];
-
-function byCodeUnit(one: string, other: string): number {
-  if (one === other) return 0;
-
-  return one < other ? -1 : 1;
-}
 
 function oldestAgentFirst(one: ListedAgent, other: ListedAgent): number {
   return one.createdAt - other.createdAt || byCodeUnit(one.id, other.id);

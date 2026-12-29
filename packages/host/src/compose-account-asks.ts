@@ -14,6 +14,7 @@ import type {
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type SentListParams } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
@@ -27,6 +28,7 @@ import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+import { sentListedSchema } from "@repo/features/sent-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import {
   declaredWrite,
@@ -81,9 +83,9 @@ import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
-import { heldLater, laterChanged, laterPut, laterRemoved } from "./later-follow.js";
+import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
 import type { HeldSlice } from "./live-collection.js";
-import { heldMachineAsks } from "./machine-asks-follow.js";
+import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
   heldMemories,
@@ -107,7 +109,7 @@ import {
   subscriptionRenamed,
   subscriptionsReordered,
 } from "./settings-writes.js";
-import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
+import { heldViewChoices, viewChoiceOverRow, viewChoiceWritten } from "./view-choices-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type AccountAsksClient = Pick<
@@ -273,6 +275,10 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
   };
 }
 
+const KEPT_SENT_WORKSPACES = 10;
+
+const SENT_UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
 function keptAccountRead<Rows>(
@@ -324,8 +330,8 @@ function liveFollows(
     });
 
     const hosts = yield* heldHosts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(HOSTS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(HOSTS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -334,8 +340,8 @@ function liveFollows(
     });
 
     const machines = yield* heldMachines({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -344,8 +350,8 @@ function liveFollows(
     });
 
     const machineAsks = yield* heldMachineAsks({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINE_ASKS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINE_ASKS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -353,8 +359,8 @@ function liveFollows(
     });
 
     const viewChoices = yield* heldViewChoices({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(VIEW_CHOICES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(VIEW_CHOICES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -363,8 +369,8 @@ function liveFollows(
     });
 
     const later = yield* heldLater({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(LATER_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(LATER_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -415,6 +421,40 @@ function fetchedPresence(
           : Option.some({ beats: held.beats, askedAt, stale: true as const });
       }),
     tell: liveTold(kernel.emit, AGENT_FOLLOWS.HOSTS_PRESENCE_FOLLOW),
+  });
+}
+
+function sentLists(dependencies: AccountAsksDependencies, asked: Asked) {
+  const { client, accountId } = dependencies;
+
+  const store = keptAsIs(dependencies.held, {
+    read: "sent",
+    version: 1,
+    entries: KEPT_SENT_WORKSPACES,
+    keyOf: ({ userId, workspaceId }: AccountWorkspaceKey) => `${userId}/${workspaceId}`,
+    schema: sentListedSchema.fields.messages,
+  });
+
+  const keeping = "ephemeral" in store ? undefined : store;
+
+  return Effect.fnUntraced(function* ({ workspaceId, kept }: SentListParams) {
+    const userId = accountId();
+    const key = userId === undefined ? undefined : new AccountWorkspaceKey({ userId, workspaceId });
+
+    if (kept === true) {
+      const messages =
+        key === undefined ? undefined : yield* keeping?.loaded(key) ?? Effect.undefined;
+
+      return messages === undefined || accountId() !== userId ? SENT_UNANSWERED : { messages };
+    }
+
+    const answer = yield* asked(client.listSent({ workspaceId }));
+
+    if (!("failure" in answer) && key !== undefined && accountId() === userId) {
+      yield* keeping?.keep(key, answer.messages) ?? Effect.void;
+    }
+
+    return answer;
   });
 }
 
@@ -762,7 +802,7 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
-    SENT_LIST: (read) => asked(client.listSent(read)),
+    SENT_LIST: sentLists(dependencies, asked),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
@@ -779,6 +819,7 @@ function actsOf(
     VIEW_CHOICE_WRITE: declaredWrite(
       pool,
       viewChoiceWritten((write) => asked(client.writeViewChoice(write))),
+      { read: (write) => Effect.succeed(viewChoiceOverRow(pool, write)) },
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,
@@ -787,6 +828,13 @@ function actsOf(
     LATER_PUT: declaredWrite(
       pool,
       laterPut(pool, (put, key) => asked(client.putLater(put, key))),
+      {
+        read: (put) =>
+          laterSaved(
+            { pool, createId: dependencies.kernel.createId, now: dependencies.kernel.now },
+            put,
+          ),
+      },
     ),
     LATER_CHANGE: declaredWrite(
       pool,
@@ -831,7 +879,10 @@ function actsOf(
       machineRemove((id) => asked(client.removeMachine(id))),
       { read: ({ id }) => Effect.succeed(id) },
     ),
-    MACHINE_ASK_ANSWER: (answer) => asked(client.answerMachineAsk(answer)),
+    MACHINE_ASK_ANSWER: declaredWrite(
+      pool,
+      machineAskAnswered((answer) => asked(client.answerMachineAsk(answer))),
+    ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
       retry: () => retriedFor(dependencies.accountId, machineAsks),

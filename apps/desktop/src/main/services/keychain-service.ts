@@ -1,21 +1,8 @@
-import type { SecretCipher } from "@repo/host";
-import type { EffectDesktopService } from "@repo/host/desktop-service";
-import { Effect } from "effect";
 import { safeStorage } from "electron";
+import type { MainAnswers } from "../../host/host-contract";
 
-export interface KeychainService extends EffectDesktopService {
-  readonly cipher: SecretCipher;
-}
-
-export function createKeychainService(): KeychainService {
-  return {
-    name: "keychain",
-    cipher: {
-      isAvailable: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (plainText) => safeStorage.encryptString(plainText),
-      decrypt: (cipherText) => safeStorage.decryptString(Buffer.from(cipherText)),
-    },
-    start: () => Effect.void,
-    stop: () => Effect.void,
-  };
-}
+export const keychain: Pick<MainAnswers, "sealAvailable" | "seal" | "unseal"> = {
+  sealAvailable: () => safeStorage.isEncryptionAvailable(),
+  seal: (plainText) => safeStorage.encryptString(plainText).toString("base64"),
+  unseal: (sealed) => safeStorage.decryptString(Buffer.from(sealed, "base64")),
+};

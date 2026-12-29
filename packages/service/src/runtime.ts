@@ -14,7 +14,7 @@ import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
-import { automationCadenceFromEnvironment } from "./automations/automation-cadence.js";
+import { automationCadenceFromEnvironment } from "./automations/automation-run-consumer.js";
 import { billingEnvironment } from "./billing/billing-environment.js";
 import {
   endedSessionsChargedOnDelete,
@@ -112,7 +112,11 @@ export const webServices = Layer.mergeAll(
   lookLane,
   bearerCallersLayer,
   pageLinksFromEnvironment,
-  automationCadenceFromEnvironment,
+  automationCadenceFromEnvironment.pipe(
+    Layer.provide(
+      Layer.mergeAll(webSqlClient, FetchHttpClient.layer, githubApp, modelCatalogLayer),
+    ),
+  ),
   queuedTurnListener,
   pausedTurnListener.pipe(
     Layer.provide(Layer.mergeAll(FetchHttpClient.layer, githubApp, blobStoreFromEnvironment)),

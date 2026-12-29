@@ -196,7 +196,7 @@ export function SlackManagersSections({
     return (
       <ReadFailedSection
         title={HEADING.ALL}
-        words={readFailedWords("your Managers")}
+        words={readFailedWords("your managers")}
         onRetry={() => void apps.refetch()}
       />
     );
@@ -205,7 +205,7 @@ export function SlackManagersSections({
   if (apps.data === undefined || (teamName !== undefined && tokens.isPending)) {
     return (
       <ListSection title={HEADING.ALL}>
-        <LoadingRow words={loadingWords("your Managers")} />
+        <LoadingRow words={loadingWords("your managers")} />
       </ListSection>
     );
   }

@@ -6,6 +6,17 @@ import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/s
 import { app, type Event as ElectronEvent, Notification } from "electron";
 import type { PanelManager } from "./panel-manager";
 
+interface NoticePosted {
+  readonly title: string;
+  readonly body: string;
+  readonly onClick: () => void;
+  readonly onGone: () => void;
+}
+
+export interface MainNoticeDoors extends Pick<AgentNoticeDoorsSurface, "badge" | "chime"> {
+  readonly post: (notice: NoticePosted) => void;
+}
+
 interface PostedNotification {
   on(event: "click" | "close" | "show", listener: () => void): void;
   on(event: "failed", listener: (event: ElectronEvent, error: string) => void): void;
@@ -30,24 +41,32 @@ export function electronNoticeDoors(dependencies: {
   panels: Pick<PanelManager, "pushToOne">;
   report: (line: string) => void;
   system?: NoticeSystem;
-}): AgentNoticeDoorsSurface {
+}): MainNoticeDoors {
   const { onAnswered, panels, report, system = { app, Notification } } = dependencies;
   const standing = new Set<PostedNotification>();
 
-  const post: AgentNoticeDoorsSurface["post"] = (notice) => {
-    if (!system.Notification.isSupported()) return;
+  const post: MainNoticeDoors["post"] = (notice) => {
+    if (!system.Notification.isSupported()) {
+      notice.onGone();
+
+      return;
+    }
+
     const { title, body } = notice;
     const posted = new system.Notification({ title, body, silent: true });
-    const release = () => standing.delete(posted);
+
+    const gone = () => {
+      if (standing.delete(posted)) notice.onGone();
+    };
+
     standing.add(posted);
     posted.on("click", () => {
-      release();
-      notice.onClick();
+      if (standing.delete(posted)) notice.onClick();
     });
-    posted.on("close", release);
+    posted.on("close", gone);
     posted.on("show", () => onAnswered(NOTIFICATIONS_STATUS.ON));
     posted.on("failed", (_event, error) => {
-      release();
+      gone();
       report(`macOS did not show ${PRODUCT_NAME}'s notification: ${error}`);
       onAnswered(NOTIFICATIONS_STATUS.OFF);
     });
@@ -72,7 +91,6 @@ export function electronNoticeDoors(dependencies: {
           system.app.dock?.setBadge("");
       }
     },
-    waitingCount: () => undefined,
     chime: (sound) => panels.pushToOne(PUSH.CHIME, sound),
   };
 }

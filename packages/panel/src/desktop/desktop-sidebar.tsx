@@ -147,6 +147,7 @@ import {
   useSectionEdits,
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
+import type { DropWrite } from "./use-row-drag.js";
 import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
 import { useWorkspaceDrafts } from "./workspace-drafts.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
@@ -773,14 +774,14 @@ function SidebarColumn({
     return { order: target.managers.map(({ entry }) => entry), slot };
   };
 
-  const dropAgent = (agent: ListedAgent, zone: string, at: number) => {
+  const dropAgent = (agent: ListedAgent, zone: string, at: number): DropWrite => {
     const agentId = agent.id;
     const isPinned = pinned.some((each) => each.agent.id === agentId);
     const inSection = sectionOfAgent(tasks.taskSections, agentId) !== undefined;
     const leave = inSection ? [unplaceWrite({ agentId })] : [];
 
     if (zone === PINNED_DROP_ZONE) {
-      if (isPinned) return;
+      if (isPinned) return undefined;
       tasks.onWriteSections(leave);
 
       const drawn = withNested(
@@ -788,29 +789,26 @@ function SidebarColumn({
         lists.groups,
       );
 
-      pinAgentAt(
+      return pinAgentAt(
         pinned,
         agent,
         folds.pinnedFolded ? 0 : drawn.slice(0, at).filter((entry) => entry.depth === 0).length,
         tasks,
       );
-
-      return;
     }
 
     if (isPinned) tasks.onPinAgent(agentId, false);
 
     if (zone === MANAGERS_DROP_ZONE) {
-      tasks.onWriteSections(leave);
-
-      return;
+      return tasks.onWriteSections(leave);
     }
 
     const target = lists.sections.find((drawn) => drawn.section.id === zone);
 
-    if (target === undefined) return;
+    if (target === undefined) return undefined;
     const { order, slot } = sectionSlot(target, at);
-    tasks.onWriteSections(placeMemberWrites(order, { agentId }, zone, slot, Date.now()));
+
+    return tasks.onWriteSections(placeMemberWrites(order, { agentId }, zone, slot, Date.now()));
   };
 
   const dropOut = useSteadyDoor(dropAgent);

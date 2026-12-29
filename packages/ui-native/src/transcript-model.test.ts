@@ -26,13 +26,14 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitAgent } from "@repo/wire/ui-messages";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   chatCardPictures,
   deliveredMessageLink,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
+  saidByManager,
   saidFileNames,
   saidPicturesByName,
   sentByAgentIds,
@@ -566,6 +567,11 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+
+    assert(said?.kind === TRANSCRIPT_ITEM.SAID);
+    const named = (id: string) => (id === sender ? "Alex" : undefined);
+    expect(saidByManager(said, named).sender).toBe("Alex");
+    expect(saidByManager(said, () => undefined)).toBe(said);
   });
 });
 

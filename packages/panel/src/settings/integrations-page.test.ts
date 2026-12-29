@@ -3,6 +3,7 @@
 import {
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_SIGN_IN_FAILURE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   type IntegrationStatus,
@@ -13,7 +14,7 @@ import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wi
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { SettingsPageColumn } from "@repo/ui";
+import { SETTINGS_ROWS_LOOK, SettingsPageColumn, SettingsRowsLookProvider } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -331,7 +332,14 @@ test("an account's name beside its sign-in status stays out of session replay", 
           provider,
           connection: `${provider}-2`,
           label: "Personal",
-          status: INTEGRATION_STATUS.PENDING,
+          status: INTEGRATION_STATUS.DISCONNECTED,
+        },
+      ],
+      signInFailures: [
+        {
+          provider,
+          connection: `${provider}-2`,
+          reason: INTEGRATION_SIGN_IN_FAILURE.CANCELED,
         },
       ],
     },
@@ -463,7 +471,7 @@ function named(container: HTMLElement, words: string): HTMLElement | undefined {
   );
 }
 
-test("the list offers no Connect, and an app's page connects it from the header", async () => {
+test("the list marks an expired app and offers no button, and an app's page connects it from the header", async () => {
   const provider = INTEGRATION_PROVIDER.NOTION;
   const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
   handState({});
@@ -485,8 +493,18 @@ test("the list offers no Connect, and an app's page connects it from the header"
   const root = createRoot(container);
   act(() => root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true }))));
 
-  await vi.waitFor(() => expect(named(container, "Reconnect")).toBeDefined());
+  const marked = await vi.waitFor(() => {
+    const mark = container.querySelector(".ui-settings-attention-mark");
+    expect(mark?.textContent).toBe("(Sign-in expired)");
+
+    return mark?.closest(".ui-settings-row");
+  });
+
+  expect(marked?.textContent).toContain("Linear");
+  const described = marked?.querySelector("button")?.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(described)?.textContent).toBe("(Sign-in expired)");
   expect(container.textContent).toContain("Notion");
+  expect(named(container, "Reconnect")).toBeUndefined();
   expect(named(container, "Connect")).toBeUndefined();
 
   const page = createElement(IntegrationProviderPage, { provider });
@@ -503,6 +521,44 @@ test("the list offers no Connect, and an app's page connects it from the header"
 
   expect(connect).toHaveBeenCalledOnce();
   act(() => root.unmount());
+});
+
+test("a waiting sign-in reads Connecting in the list, and the app's page reopens or cancels it", async () => {
+  const provider = INTEGRATION_PROVIDER.NOTION;
+  handState({});
+  holdIntegrations(() => ({
+    rows: { integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.PENDING } },
+  }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  onTestFinished(() => act(() => root.unmount()));
+
+  const show = (sub?: IntegrationProvider) =>
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(SettingsRowsLookProvider, {
+            value: SETTINGS_ROWS_LOOK.PHONE,
+            children: createElement(IntegrationsSection, { signedIn: true, sub }),
+          }),
+        ),
+      ),
+    );
+
+  show();
+  await vi.waitFor(() => expect(container.textContent).toContain("Connecting"));
+  expect(container.textContent).not.toContain("Waiting for");
+  expect(named(container, "Cancel")).toBeUndefined();
+  expect(named(container, "Reopen")).toBeUndefined();
+
+  show(provider);
+  await vi.waitFor(() => expect(named(container, "Reopen")).toBeDefined());
+  expect(named(container, "Cancel")).toBeDefined();
 });
 
 test("a connected app's page adds an account from the header and disconnects from the row's menu", async () => {

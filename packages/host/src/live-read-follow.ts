@@ -11,6 +11,7 @@ import {
 import { Effect, type Schema } from "effect";
 import { drawnAtEdges, type HeldAnswers } from "./live-collection.js";
 import {
+  answeredAs,
   confirmationOf,
   type FirstRead,
   firstRead,
@@ -21,13 +22,19 @@ import {
   type TxWait,
 } from "./live-follow.js";
 
+const WHOLE_SYNC = "";
+
 export interface LiveReadUnanswered {
   readonly failure: string;
   readonly cause?: FailureFacts;
 }
 
 export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn, Beside> {
-  readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | LiveReadUnanswered>;
+  readonly seal: (
+    poll: boolean,
+    after: string | undefined,
+    sync: string,
+  ) => Effect.Effect<Answer | LiveReadUnanswered>;
   readonly rows: Schema.Decoder<{ readonly [Name in Part]: readonly Row[] }>;
   readonly part: Part;
   readonly pool: EntityPool;
@@ -53,7 +60,9 @@ export function followLiveRead<
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const first: FirstRead<Answer> | LiveReadUnanswered = yield* firstRead(read.seal(false));
+      const first: FirstRead<Answer> | LiveReadUnanswered = yield* firstRead(
+        read.seal(false, undefined, WHOLE_SYNC),
+      );
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
@@ -91,8 +100,8 @@ export function followLiveRead<
 
       const gone = yield* followTakingRows(
         {
-          poll: (after) =>
-            Effect.map(read.seal(true, after), (sealed) => {
+          poll: (after, _cursor, sync) =>
+            Effect.map(read.seal(true, after, sync ?? WHOLE_SYNC), (sealed) => {
               if (!("failure" in sealed)) return sealed;
               const ended = ends(sealed.failure);
 
@@ -106,9 +115,9 @@ export function followLiveRead<
         },
         first,
         read.rows,
-        (rows) =>
+        (rows, standing) =>
           Effect.andThen(
-            held.answer(rows[read.part]),
+            held.answer(rows[read.part], answeredAs(standing, standing?.gone)),
             Effect.suspend(() => {
               answered = true;
 

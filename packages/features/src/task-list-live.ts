@@ -189,6 +189,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -399,7 +400,9 @@ export type TaskListLiveRows = typeof TASK_LIST_READ.rows.Type;
 
 type TaskLiveRow = typeof taskLiveRowSchema.Type;
 
-type AgentLiveRow = typeof agentLiveRowSchema.Type;
+export type AgentLiveRow = typeof agentLiveRowSchema.Type & {
+  readonly pending?: true;
+};
 
 export interface GracedAgent {
   readonly row: AgentLiveRow;
@@ -732,6 +735,9 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.markedUnread === true
       ? { markedUnread: true as const }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.personalName != null
+      ? { personalName: row.personalName }
+      : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
       : undefined),
@@ -767,6 +773,7 @@ function agentSummaryOf(
     ...(continuedBy === undefined ? undefined : { continuedBy }),
     ...(started === undefined ? undefined : { runStartedAt: started }),
     ...(stoppable ? undefined : { stoppable: false }),
+    ...(row.pending === undefined ? undefined : { pending: row.pending }),
     ...(row.sandboxOpen === undefined ? undefined : { sandboxOpen: row.sandboxOpen }),
     ...sandboxOf(row),
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS

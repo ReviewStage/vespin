@@ -16,7 +16,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
 import { Equal } from "effect";
 import { fileTypeAsset } from "./file-type-look.js";
-import { type Glyph, runsOnGlyph } from "./glyph.js";
+import { GLYPH, type Glyph, runsOnGlyph } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
@@ -145,6 +145,10 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
       return member === undefined ? undefined : { kind: CHIP_MARK.FACE, ...member };
     }
 
+    case ENTITY_KIND.COMMENT:
+      return "mediaId" in entity
+        ? { kind: CHIP_MARK.GLYPH, glyph: GLYPH.IMAGE, tone: STATUS_TONE.NEUTRAL }
+        : undefined;
     case ENTITY_KIND.LINK:
       return linkMark(entity);
     case ENTITY_KIND.FILE:

@@ -9,10 +9,11 @@ import { LINK_DESTINATION, linkOf, type ReadLink } from "@repo/features/link-gra
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { COMMENT_SUBJECT, IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -21,6 +22,7 @@ import { handState } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { AddressesOpenHere } from "./addresses-open-here.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { MediaCommentChip } from "./line-cards.js";
 import { MediaCommentsProvider } from "./media-comments-context.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
@@ -86,15 +88,17 @@ afterEach(() => {
 async function drawReply(
   threads: readonly DescriptionCommentThread[],
   onOpenLink: (link: ReadLink) => void = () => undefined,
-  { inInbox = false }: { inInbox?: boolean } = {},
+  { inInbox = false, drawn }: { inInbox?: boolean; drawn?: ReactElement } = {},
 ) {
   const readPicture = vi.fn(() => Promise.resolve(PNG));
 
-  const body = createElement(ChatMessageBody, {
-    agentId: MANAGER,
-    message: REPLY,
-    children: ({ words }) => words,
-  });
+  const body =
+    drawn ??
+    createElement(ChatMessageBody, {
+      agentId: MANAGER,
+      message: REPLY,
+      children: ({ words }) => words,
+    });
 
   fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_PICTURE]: readPicture });
   handState(
@@ -234,4 +238,24 @@ test("in the Inbox, pressing the chip opens the picture with its comment and lea
   expect(viewer?.querySelector("h2")?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
   expect(viewer?.querySelector("aside[aria-label=Comments]")).not.toBeNull();
   expect(opened).toEqual([]);
+});
+
+test.each([
+  { on: "a captioned picture", quote: "Inbox header.png", near: true, says: "Inbox header" },
+  { on: "an uncaptioned picture", quote: "", near: true, says: "a picture" },
+  { on: "a picture out of view", quote: "Inbox header.png", near: false, says: "a picture" },
+])("a Mail row's chip on $on says $says", async ({ quote, near, says }) => {
+  const reply = mediaCommentReplyOf(REPLY.text);
+
+  if (reply === undefined) throw new Error("The reply names no picture comment.");
+
+  const { container, readPicture } = await drawReply(
+    [threadOn({ region: BOX }, quote)],
+    () => undefined,
+    { drawn: createElement(MediaCommentChip, { reply, agentId: MANAGER, near }) },
+  );
+
+  expect(container.querySelector("[data-mention-ref]")?.textContent).toContain(says);
+  expect(container.querySelector(".ui-attachment-ref-thumb") !== null).toBe(near);
+  expect(readPicture).toHaveBeenCalledTimes(near ? 1 : 0);
 });

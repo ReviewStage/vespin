@@ -32,6 +32,7 @@ function call(steps: Steps = {}) {
   const failures: VoiceCallFailure[] = [];
   const reports: ShownFailureReport[] = [];
   const said: (string | undefined)[] = [];
+  const heardLive: (string | undefined)[] = [];
   let events: VoiceCallPeerEvents | undefined;
   let state: VoiceCallState | undefined;
   let answered: () => void = () => undefined;
@@ -62,6 +63,7 @@ function call(steps: Steps = {}) {
     onChange: (next) => {
       state = next;
     },
+    onLive: () => heardLive.push(state?.stage),
     onFailure: (failure, cause, words) => {
       failures.push(failure);
       reports.push(voiceCallFailureReport(failure, cause, SIGNED_IN));
@@ -79,6 +81,7 @@ function call(steps: Steps = {}) {
     failures,
     reports,
     said,
+    heardLive,
   };
 }
 
@@ -100,12 +103,17 @@ test.each([
   },
 );
 
-test("a live call that closes ends quietly", async () => {
+test("a call says it is live once, then ends quietly when it closes", async () => {
   const live = call();
   await live.connected;
+
+  expect(live.state()?.stage).toBe(VOICE_CALL_STAGE.CONNECTING);
+  expect(live.heardLive).toEqual([]);
+  live.hear("session.started");
   live.hear("session.started");
 
   expect(live.state()?.stage).toBe(VOICE_CALL_STAGE.LIVE);
+  expect(live.heardLive).toEqual([VOICE_CALL_STAGE.LIVE]);
   live.hear("session.closed");
 
   expect(live.state()).toBeUndefined();

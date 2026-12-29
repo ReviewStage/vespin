@@ -65,6 +65,15 @@ describe("bareMentionMatches", () => {
     expect(twoWords?.rows.map((row) => row.name)).toEqual(["Release manager"]);
   });
 
+  it("matches a Manager by its personal name or its role", () => {
+    const alex = agentCandidate({ id: "m-alex", name: "Alex", role: "Performance" }, WORKSPACE);
+
+    for (const typed of ["Ask alex", "Ask perf"]) {
+      const found = bareMentionMatches([...ALL, alex], typed, "", "u-ada");
+      expect(found?.rows.map((row) => row.name)).toEqual(["Alex"]);
+    }
+  });
+
   it("allows 2-letter exact first names while suppressing 2-letter prefixes", () => {
     const exactTwo = bareMentionMatches(ALL, "Hey bo", "", "u-ada");
     expect(exactTwo?.rows.map((row) => row.name)).toEqual(["Bo Li"]);

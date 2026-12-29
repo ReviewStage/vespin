@@ -199,6 +199,7 @@ export interface SettledAgentTurn {
   readonly failure: string | null;
   readonly failureDetail: string | null;
   readonly ranMs: number;
+  readonly neverStarted?: true;
   readonly switchPending?: boolean;
   readonly handOverRefused?: true;
 }
@@ -1356,6 +1357,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
       failure: failure ?? null,
       failureDetail: failureDetail ?? null,
       ranMs: Math.max(0, settledAt.getTime() - (startedAt ?? queuedAt).getTime()),
+      ...(startedAt === null ? { neverStarted: true } : undefined),
       switchPending: context.switchPending,
     });
     yield* quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, context.target.conversationId);

@@ -145,7 +145,7 @@ index b50282046344d27b3229909aa3918ea216052acc..d45fa6af59c19ae920148dd8eef03462
 -export { type BlaxelProviderConfig, type BrowserExtension, type BrowserExtensionManager, type BrowserExtensionMethods, type BrowserLog, type BrowserLogManager, type BrowserLogMethods, type BrowserPageMethods, type BrowserPageOperations, type BrowserPool, type BrowserPoolManager, type BrowserPoolMethods, type BrowserProfile, type BrowserProfileManager, type BrowserProfileMethods, type BrowserProvider, type BrowserProviderConfig, type BrowserRecording, type BrowserRecordingManager, type BrowserRecordingMethods, type BrowserSession, type BrowserSessionManager, type BrowserSessionMethods, type CallableCompute, type CloudflareProviderConfig, type CodeResult, type CodesandboxProviderConfig, type CommandResult$1 as CommandResult, type CommandRunner, type ComputeAPI, type ComputeConfig, type ComputeCreateVolumeOptions, type ConfigGate, type ConfigStamp, type CreateBrowserExtensionOptions, type CreateBrowserPoolOptions, type CreateBrowserProfileOptions, type CreateBrowserSessionOptions, type CreateComputeConfig, type CreateInstanceOptions$1 as CreateInstanceOptions, type CreateInstanceParams, type CreateInstanceParamsWithOptionalProvider, type CreateSandboxOptions, type CreateSandboxParams, type CreateSandboxParamsWithOptionalProvider, type CreateSnapshotOptions, type CreateTemplateOptions, type CreateVolumeOptions, DEFAULT_BASE_URL, DEFAULT_READ_BYTES, DEFAULT_RETENTION_MS, type DaemonConfig, type DaytonaProviderConfig, type DownloadResult, type E2BProviderConfig, EGRESS_SHIM_DIR, type ExplicitComputeConfig, type ExtractProviderInstanceType, type ExtractProviderSandboxType, type FileEntry$1 as FileEntry, INSTANCE_SIZE_MEMORY_TOLERANCE, INSTANCE_SIZE_PROFILES, type InfraProvider, type InfraProviderConfig, type InfraProviderMethods, type InstallConfig, type InstanceEgressInfo, type InstanceEgressOptions, type InstanceFileSystem, type InstanceInfo, type Instance as InstanceInterface, type InstanceLifecycleResult, type InstanceMethods, type InstanceResourceOptions, type InstanceSizeClass, InstanceSizeError, type InstanceSizeErrorCode, type InstanceSizeManager, type InstanceSizeMetadata, type InstanceSizeNativeOptions, type InstanceSizeNativeValue, type InstanceSizeProfile, type InstanceSizeResolution, type InstanceSizeResolver, type InstanceSizeResources, type InstanceSizeStatus, type InstanceSizeSupport, KILLED_RETENTION_MS, type LifetimeCapabilities, type ListOptions, type ListResult, type ListSnapshotsOptions, type ListTemplatesOptions, type ListVolumesOptions, MARKET_CODES, MAX_LONG_POLL_MS, type ModalProviderConfig, type PathView, type PauseCapabilities, type PdfOptions, PlatformApiError, type PlatformApiErrorCode, type PlatformAuth, type PlatformByokMode, PlatformClient, PlatformClientError, type PlatformClientErrorCode, type CommandResult as PlatformCommandResult, type PlatformConfig, type PlatformCreateOptions, type PlatformErrorEnvelope, type FileEntry as PlatformFileEntry, type PlatformRouterOptions, type PlatformSize, type PlatformStrategy, type ProcessHandle, type ProcessRuntimeOptions, type ProcessStatus, type ProcessTier, type Provider, type ProviderBrowserSession, type ProviderConfig, type ProviderInstance, type ProviderInstanceManager, type ProviderSandbox, type ProviderSandboxManager, type ProviderSnapshotManager, type ProviderTemplateManager, type ProviderVolumeManager, type ProxyConfig, REGION_CLASSES, REGION_MODES, REPLY_END, REPLY_MARKER, type RailwayProviderConfig, type RegionClass, RegionError, type RegionErrorCode, type RegionManager, type RegionMode, type RegionPlacement, type RegionPlacementKind, type RegionRequest, type RegionResolution, type RegionResolver, type RegionSupport, type RequestOpts, type RunCommandOptions, type RunloopLaunchParameters, type RunloopProviderConfig, SHELL_TIER_TOOLS, START_FAILURE_EXIT_CODE, type SandboxCost, type SandboxDetail, type SandboxEgressInfo, type SandboxEgressOptions, type SandboxFileSystem, type SandboxInfo, type Sandbox as SandboxInterface, type SandboxMethods, type SandboxPlan, type SandboxPlanRate, type SandboxPlanResponse, type SandboxPlanWalkEntry, type SandboxProcess, type SandboxProcessStatus, type SandboxResourceOptions, type SandboxSnapshot, type SandboxSummary, type ScreenshotOptions, ShellFileSystem, type ShellJobRead, type ShellLogRecord, type ShellProcessHandle, type ShellProcessOptions, ShellProcessRuntime, ShellProcessUnsupportedError, ShellStateNotPersistentError, type Snapshot, type SnapshotCapabilities, type SnapshotMethods, type StartProcessOptions, type StorageObject, type StorageProvider, type StoredPlatformAuth, type StoredPlatformAuthResolver, type StreamedProcess, TIMEOUT_EXIT_CODE, type TemplateMethods, type TypedComputeAPI, type TypedProviderInstance, type TypedProviderSandbox, type UploadOptions, type VercelProviderConfig, type VercelSandboxResources, type Volume, type VolumeMethods, type VolumeMount, type VolumeRef, applyInstanceSizePatch, applyRegionPatch, assertInstanceSizeSupported, assertJobId, assertRegionSupported, attachShellProcess, calculateBackoff, closeStdinScript, codeForStatus, compute, confirmScript, createCompute, createConfigGate, createConfigStamp, createInstanceSizeManager, createRegionManager, defineBrowserProvider, defineInfraProvider, defineProvider, errorDetails, errorText, escapeShellArg, getInstanceSizeProfile, getRegionClass, getRegionClasses, getRegionMode, getRegionRequest, hasInstanceSizeRequest, instanceEgressEnvVars, instanceSizeMemoryFloorMiB, isInstanceSizeManager, isRegionClass, isRegionManager, isSecurePlatformTransport, isTrustedPlatformHost, isUnifiedVolumeMounts, isValidInstanceSizeShape, killScript, launchScript, nextInstanceSizeVcpus, normalizeSignal, parseFramedLog, platform, readInstanceEgress, readSandboxEgress, readScript, readShellJob, readSseEvents, readSseNamedEvents, regionIdsFor, resolvePlatformAuth, resolveRegionRequest, resolveVolumeRef, runCommandViaShell, runFile, sandboxEgressEnvVars, settleDryRunResponse, setupInstanceEgress, setupSandboxEgress, shQuote, singleLine, startShellProcess, streamCommandViaProcess, supervisorFile, toErrorEnvelope, validateInstanceSizeOptions, withVolumeSettle, writeStdinScript };
 +export { type BlaxelProviderConfig, type BrowserExtension, type BrowserExtensionManager, type BrowserExtensionMethods, type BrowserLog, type BrowserLogManager, type BrowserLogMethods, type BrowserPageMethods, type BrowserPageOperations, type BrowserPool, type BrowserPoolManager, type BrowserPoolMethods, type BrowserProfile, type BrowserProfileManager, type BrowserProfileMethods, type BrowserProvider, type BrowserProviderConfig, type BrowserRecording, type BrowserRecordingManager, type BrowserRecordingMethods, type BrowserSession, type BrowserSessionManager, type BrowserSessionMethods, type CallableCompute, type CloudflareProviderConfig, type CodeResult, type CodesandboxProviderConfig, type CommandResult$1 as CommandResult, type CommandRunner, type ComputeAPI, type ComputeConfig, type ComputeCreateVolumeOptions, type ConfigGate, type ConfigStamp, type CreateBrowserExtensionOptions, type CreateBrowserPoolOptions, type CreateBrowserProfileOptions, type CreateBrowserSessionOptions, type CreateComputeConfig, type CreateInstanceOptions$1 as CreateInstanceOptions, type CreateInstanceParams, type CreateInstanceParamsWithOptionalProvider, type CreateSandboxOptions, type CreateSandboxParams, type CreateSandboxParamsWithOptionalProvider, type CreateSnapshotOptions, type CreateTemplateOptions, type CreateVolumeOptions, DEFAULT_BASE_URL, DEFAULT_READ_BYTES, DEFAULT_RETENTION_MS, type DaemonConfig, type DaytonaProviderConfig, type DownloadResult, type E2BProviderConfig, EGRESS_SHIM_DIR, type ExplicitComputeConfig, type ExtractProviderInstanceType, type ExtractProviderSandboxType, type FileEntry$1 as FileEntry, INSTANCE_SIZE_MEMORY_TOLERANCE, INSTANCE_SIZE_PROFILES, type InfraProvider, type InfraProviderConfig, type InfraProviderMethods, type InstallConfig, type InstanceEgressInfo, type InstanceEgressOptions, type InstanceFileSystem, type InstanceInfo, type Instance as InstanceInterface, type InstanceLifecycleResult, type InstanceMethods, type InstanceResourceOptions, type InstanceSizeClass, InstanceSizeError, type InstanceSizeErrorCode, type InstanceSizeManager, type InstanceSizeMetadata, type InstanceSizeNativeOptions, type InstanceSizeNativeValue, type InstanceSizeProfile, type InstanceSizeResolution, type InstanceSizeResolver, type InstanceSizeResources, type InstanceSizeStatus, type InstanceSizeSupport, KILLED_RETENTION_MS, type LifetimeCapabilities, type ListOptions, type ListResult, type ListSnapshotsOptions, type ListTemplatesOptions, type ListVolumesOptions, MARKET_CODES, MAX_LONG_POLL_MS, type ModalProviderConfig, type PathView, type PauseCapabilities, type PdfOptions, PlatformApiError, type PlatformApiErrorCode, type PlatformAuth, type PlatformByokMode, PlatformClient, PlatformClientError, type PlatformClientErrorCode, type CommandResult as PlatformCommandResult, type PlatformConfig, type PlatformCreateOptions, type PlatformErrorEnvelope, type FileEntry as PlatformFileEntry, type PlatformRouterOptions, type PlatformSize, type PlatformStrategy, type ProcessHandle, ProcessWaitTimeoutError, type ProcessRuntimeOptions, type ProcessStatus, type ProcessTier, type Provider, type ProviderBrowserSession, type ProviderConfig, type ProviderInstance, type ProviderInstanceManager, type ProviderSandbox, type ProviderSandboxManager, type ProviderSnapshotManager, type ProviderTemplateManager, type ProviderVolumeManager, type ProxyConfig, REGION_CLASSES, REGION_MODES, REPLY_END, REPLY_MARKER, type RailwayProviderConfig, type RegionClass, RegionError, type RegionErrorCode, type RegionManager, type RegionMode, type RegionPlacement, type RegionPlacementKind, type RegionRequest, type RegionResolution, type RegionResolver, type RegionSupport, type RequestOpts, type RunCommandOptions, type RunloopLaunchParameters, type RunloopProviderConfig, SHELL_TIER_TOOLS, START_FAILURE_EXIT_CODE, type SandboxCost, type SandboxDetail, type SandboxEgressInfo, type SandboxEgressOptions, type SandboxFileSystem, type SandboxInfo, type Sandbox as SandboxInterface, type SandboxMethods, type SandboxPlan, type SandboxPlanRate, type SandboxPlanResponse, type SandboxPlanWalkEntry, type SandboxProcess, type SandboxProcessStatus, type SandboxResourceOptions, type SandboxSnapshot, type SandboxSummary, type ScreenshotOptions, ShellFileSystem, type ShellJobRead, type ShellLogRecord, type ShellProcessHandle, type ShellProcessOptions, ShellProcessRuntime, ShellProcessUnsupportedError, ShellStateNotPersistentError, type Snapshot, type SnapshotCapabilities, type SnapshotMethods, type StartProcessOptions, type StorageObject, type StorageProvider, type StoredPlatformAuth, type StoredPlatformAuthResolver, type StreamedProcess, TIMEOUT_EXIT_CODE, type TemplateMethods, type TypedComputeAPI, type TypedProviderInstance, type TypedProviderSandbox, type UploadOptions, type VercelProviderConfig, type VercelSandboxResources, type Volume, type VolumeMethods, type VolumeMount, type VolumeRef, applyInstanceSizePatch, applyRegionPatch, assertInstanceSizeSupported, assertJobId, assertRegionSupported, attachShellProcess, calculateBackoff, closeStdinScript, codeForStatus, compute, confirmScript, createCompute, createConfigGate, createConfigStamp, createInstanceSizeManager, createRegionManager, defineBrowserProvider, defineInfraProvider, defineProvider, errorDetails, errorText, escapeShellArg, getInstanceSizeProfile, getRegionClass, getRegionClasses, getRegionMode, getRegionRequest, hasInstanceSizeRequest, instanceEgressEnvVars, instanceSizeMemoryFloorMiB, isInstanceSizeManager, isRegionClass, isRegionManager, isSecurePlatformTransport, isTrustedPlatformHost, isUnifiedVolumeMounts, isValidInstanceSizeShape, killScript, launchScript, nextInstanceSizeVcpus, normalizeSignal, parseFramedLog, platform, readInstanceEgress, readSandboxEgress, readScript, readShellJob, readSseEvents, readSseNamedEvents, regionIdsFor, resolvePlatformAuth, resolveRegionRequest, resolveVolumeRef, runCommandViaShell, runFile, sandboxEgressEnvVars, settleDryRunResponse, setupInstanceEgress, setupSandboxEgress, shQuote, singleLine, startShellProcess, streamCommandViaProcess, supervisorFile, toErrorEnvelope, validateInstanceSizeOptions, withVolumeSettle, writeStdinScript };
 diff --git a/dist/index.js b/dist/index.js
-index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39fc8e1e36 100644
+index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..7a4737ce595d4f1bb2ac8b084c6cf859e2fe42c5 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -53,6 +53,7 @@ __export(index_exports, {
@@ -156,6 +156,15 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
    ShellStateNotPersistentError: () => ShellStateNotPersistentError,
    TIMEOUT_EXIT_CODE: () => TIMEOUT_EXIT_CODE2,
    applyInstanceSizePatch: () => applyInstanceSizePatch,
+@@ -395,7 +396,7 @@ function launchScript(input) {
+     // A root another user created (or symlinked) would let them swap job files.
+     'for p in "${TMPDIR:-/tmp}/.computesdk" "$R"; do { [ ! -L "$p" ] && [ -O "$p" ] && chmod 700 "$p"; } || { echo "' + REPLY_MARKER + ' error unsafe-job-root"; exit 0; }; done',
+     jobDir(input.jobId),
+-    `mkdir "$D" || { echo "${REPLY_MARKER} error job-exists"; exit 0; }`,
++    `mkdir "$D" || { echo "${REPLY_MARKER} error cannot-create-job"; exit 0; }`,
+     `printf '%s' ${shQuote(runFile(input))} > "$D/run.sh"`,
+     `printf '%s' ${shQuote(supervisorFile())} > "$D/sup.sh"`,
+     `printf '%s' ${shQuote(conf)} > "$D/conf"`,
 @@ -501,6 +502,15 @@ var ShellStateNotPersistentError = class extends ShellProcessUnsupportedError {
      this.name = "ShellStateNotPersistentError";
    }
@@ -172,7 +181,19 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
  function createJobId() {
    return `j${Date.now().toString(36)}${(0, import_node_crypto.randomBytes)(8).toString("hex")}`;
  }
-@@ -717,8 +727,10 @@ var ShellJob = class {
+@@ -579,7 +589,10 @@ async function launchShellJob(run, jobId, command, options) {
+   );
+   const [, verdict, detail] = replyLines(result, "start")[0].trim().split(/\s+/);
+   if (verdict === "unsupported") throw new ShellProcessUnsupportedError(detail ?? "unknown");
+-  if (verdict !== "ok") throw new Error(`shell-process: process did not start (${detail ?? verdict})`);
++  if (verdict !== "ok") {
++    const said = (result.stderr ?? "").trim().slice(-400);
++    throw new Error(`shell-process: process did not start (${detail ?? verdict})` + (said ? `: ${said}` : ""));
++  }
+   const pid = Number(detail);
+   return Number.isFinite(pid) ? pid : null;
+ }
+@@ -717,8 +730,10 @@ var ShellJob = class {
      const deadline = options?.timeout !== void 0 ? startedAt + options.timeout : void 0;
      for (; ; ) {
        const remaining = deadline !== void 0 ? deadline - Date.now() : MAX_LONG_POLL_MS;
@@ -185,7 +206,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
        if (settled) return this.result(read, startedAt);
      }
    }
-@@ -1061,23 +1073,25 @@ var ShellFileSystem = class {
+@@ -1061,23 +1076,25 @@ var ShellFileSystem = class {
      const p = shQuote(path);
      return decode(await this.exec(`[ -f ${p} ] || exit ${NOT_FOUND_EXIT}; base64 < ${p}`, "open", path));
    }
@@ -215,7 +236,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
      } catch (err) {
        await this.run(`rm -f ${tmp}`).catch(() => {
        });
-@@ -1580,8 +1594,8 @@ var SupportedFileSystem = class {
+@@ -1580,8 +1597,8 @@ var SupportedFileSystem = class {
    async readFile(path) {
      return this.methods.readFile(this.instance, path, this.allMethods.runCommand);
    }
@@ -226,7 +247,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
    }
    async mkdir(path) {
      return this.methods.mkdir(this.instance, path, this.allMethods.runCommand);
-@@ -1902,11 +1916,12 @@ var GeneratedInstance = class {
+@@ -1902,11 +1919,12 @@ var GeneratedInstance = class {
          const deadline = waitOptions?.timeout !== void 0 ? startedAt + waitOptions.timeout : void 0;
          while (true) {
            const remaining = deadline !== void 0 ? deadline - Date.now() : DAEMON_WAIT_CHUNK_MS;
@@ -241,7 +262,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
              { wait: jobId, timeoutMs: chunk },
              "process wait",
              {
-@@ -1915,6 +1930,7 @@ var GeneratedInstance = class {
+@@ -1915,6 +1933,7 @@ var GeneratedInstance = class {
                timeout: chunk + 5e3
              }
            );
@@ -249,7 +270,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
            const snapshot = waitInvocation.command;
            if (snapshot.status === "running") {
              continue;
-@@ -2206,11 +2222,11 @@ var GeneratedInstanceManager = class {
+@@ -2206,11 +2225,11 @@ var GeneratedInstanceManager = class {
      if (!result) {
        return null;
      }
@@ -266,7 +287,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
    }
    async list() {
      const results = await this.methods.list(this.config);
-@@ -4318,6 +4334,7 @@ var compute = new Proxy(
+@@ -4318,6 +4337,7 @@ var compute = new Proxy(
    ShellFileSystem,
    ShellProcessRuntime,
    ShellProcessUnsupportedError,
@@ -275,9 +296,18 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39
    TIMEOUT_EXIT_CODE,
    applyInstanceSizePatch,
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89a43d347d 100644
+index 2f6a8913140b55649385ec464b008b51ccf2e38a..f0a8c27ae2196227b7da1b15a96ab3831c7ee702 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
+@@ -268,7 +268,7 @@ function launchScript(input) {
+     // A root another user created (or symlinked) would let them swap job files.
+     'for p in "${TMPDIR:-/tmp}/.computesdk" "$R"; do { [ ! -L "$p" ] && [ -O "$p" ] && chmod 700 "$p"; } || { echo "' + REPLY_MARKER + ' error unsafe-job-root"; exit 0; }; done',
+     jobDir(input.jobId),
+-    `mkdir "$D" || { echo "${REPLY_MARKER} error job-exists"; exit 0; }`,
++    `mkdir "$D" || { echo "${REPLY_MARKER} error cannot-create-job"; exit 0; }`,
+     `printf '%s' ${shQuote(runFile(input))} > "$D/run.sh"`,
+     `printf '%s' ${shQuote(supervisorFile())} > "$D/sup.sh"`,
+     `printf '%s' ${shQuote(conf)} > "$D/conf"`,
 @@ -374,6 +374,15 @@ var ShellStateNotPersistentError = class extends ShellProcessUnsupportedError {
      this.name = "ShellStateNotPersistentError";
    }
@@ -294,7 +324,19 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
  function createJobId() {
    return `j${Date.now().toString(36)}${randomBytes(8).toString("hex")}`;
  }
-@@ -590,8 +599,10 @@ var ShellJob = class {
+@@ -452,7 +461,10 @@ async function launchShellJob(run, jobId, command, options) {
+   );
+   const [, verdict, detail] = replyLines(result, "start")[0].trim().split(/\s+/);
+   if (verdict === "unsupported") throw new ShellProcessUnsupportedError(detail ?? "unknown");
+-  if (verdict !== "ok") throw new Error(`shell-process: process did not start (${detail ?? verdict})`);
++  if (verdict !== "ok") {
++    const said = (result.stderr ?? "").trim().slice(-400);
++    throw new Error(`shell-process: process did not start (${detail ?? verdict})` + (said ? `: ${said}` : ""));
++  }
+   const pid = Number(detail);
+   return Number.isFinite(pid) ? pid : null;
+ }
+@@ -590,8 +602,10 @@ var ShellJob = class {
      const deadline = options?.timeout !== void 0 ? startedAt + options.timeout : void 0;
      for (; ; ) {
        const remaining = deadline !== void 0 ? deadline - Date.now() : MAX_LONG_POLL_MS;
@@ -307,7 +349,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
        if (settled) return this.result(read, startedAt);
      }
    }
-@@ -937,23 +948,25 @@ var ShellFileSystem = class {
+@@ -937,23 +951,25 @@ var ShellFileSystem = class {
      const p = shQuote(path);
      return decode(await this.exec(`[ -f ${p} ] || exit ${NOT_FOUND_EXIT}; base64 < ${p}`, "open", path));
    }
@@ -337,7 +379,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
      } catch (err) {
        await this.run(`rm -f ${tmp}`).catch(() => {
        });
-@@ -1456,8 +1469,8 @@ var SupportedFileSystem = class {
+@@ -1456,8 +1472,8 @@ var SupportedFileSystem = class {
    async readFile(path) {
      return this.methods.readFile(this.instance, path, this.allMethods.runCommand);
    }
@@ -348,7 +390,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
    }
    async mkdir(path) {
      return this.methods.mkdir(this.instance, path, this.allMethods.runCommand);
-@@ -1778,11 +1791,12 @@ var GeneratedInstance = class {
+@@ -1778,11 +1794,12 @@ var GeneratedInstance = class {
          const deadline = waitOptions?.timeout !== void 0 ? startedAt + waitOptions.timeout : void 0;
          while (true) {
            const remaining = deadline !== void 0 ? deadline - Date.now() : DAEMON_WAIT_CHUNK_MS;
@@ -363,7 +405,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
              { wait: jobId, timeoutMs: chunk },
              "process wait",
              {
-@@ -1791,6 +1805,7 @@ var GeneratedInstance = class {
+@@ -1791,6 +1808,7 @@ var GeneratedInstance = class {
                timeout: chunk + 5e3
              }
            );
@@ -371,7 +413,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
            const snapshot = waitInvocation.command;
            if (snapshot.status === "running") {
              continue;
-@@ -2082,11 +2097,11 @@ var GeneratedInstanceManager = class {
+@@ -2082,11 +2100,11 @@ var GeneratedInstanceManager = class {
      if (!result) {
        return null;
      }
@@ -388,7 +430,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89
    }
    async list() {
      const results = await this.methods.list(this.config);
-@@ -4193,6 +4208,7 @@ export {
+@@ -4193,6 +4211,7 @@ export {
    ShellFileSystem,
    ShellProcessRuntime,
    ShellProcessUnsupportedError,

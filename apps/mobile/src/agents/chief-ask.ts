@@ -10,14 +10,14 @@ import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
-import type { ReadPicture } from "../use-attached-pictures.js";
+import type { FileRead } from "../use-attached-pictures.js";
 import { useChiefOfStaff } from "./use-managers.js";
 
 export interface ChiefAsk {
   readonly words?: string | undefined;
   readonly pictures?: readonly string[] | undefined;
   readonly pasted?: readonly string[] | undefined;
-  readonly read?: readonly (ReadPicture | undefined)[] | undefined;
+  readonly read?: readonly FileRead[] | undefined;
 }
 
 interface OwedAsk {

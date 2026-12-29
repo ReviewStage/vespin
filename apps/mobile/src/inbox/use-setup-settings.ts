@@ -17,7 +17,7 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useAppState } from "../host/use-app-state.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import { phonePage } from "../settings-pages.js";
+import { phonePage, phoneRowOf } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
@@ -78,7 +78,9 @@ export function useSetupSettings(): (asked: SetupDestined) => (() => void) | und
         };
       }
 
-      const page = drawnOnPhone(key, place.anchor) ? phonePage(link.page) : undefined;
+      const page = drawnOnPhone(key, place.anchor)
+        ? phonePage(phoneRowOf(link.page, place.anchor))
+        : undefined;
 
       if (page !== undefined) {
         return () => {

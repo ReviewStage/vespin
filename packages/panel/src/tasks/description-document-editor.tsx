@@ -1,6 +1,7 @@
 import { DOCUMENT_EDITOR_STATE, type DocumentEditor } from "@repo/features/description-edit-model";
 import { KEEP_MINE } from "@repo/features/description-edit-words";
 import { DESCRIPTION_ACTOR, TASK_BOUNDS, type Task } from "@repo/features/task-wire";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   Button,
@@ -21,6 +22,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { runAppCommand } from "../app-commands.js";
 import { usePrefetchEditorBundle, useSideBundles } from "../bundle-loader.js";
 import {
   DESCRIPTION_PLACEHOLDER,
@@ -28,6 +30,7 @@ import {
   type DescriptionEditorPlacement,
   type EditorAnchor,
   type EditorAnchors,
+  FINISH,
   type PictureLanding,
   PLACEMENT_END,
   type PlacedPicture,
@@ -1195,7 +1198,11 @@ export function DescriptionDocumentEditor({
       className={markdownClass("description-unit")}
       roomClassName={EDITOR_ROOM_CLASS}
       onDraft={doors.onDraft}
-      onFinish={doors.onFinish}
+      onFinish={(section, how) => {
+        doors.onFinish(section);
+
+        if (how === FINISH.ESCAPE) runAppCommand(APP_COMMAND.CLOSE_COMMENT);
+      }}
       onLeave={doors.onLeave}
       handle={handle}
       room={room}

@@ -42,7 +42,6 @@ export type ManagerMemberRole = (typeof MANAGER_MEMBER_ROLE)[keyof typeof MANAGE
 
 export const SLACK_THREAD_ORIGIN = {
   START: "start",
-  RUN_RESULT: "run_result",
   AGENT_POST: "agent_post",
   MANAGER_APP: "manager_app",
 } as const;

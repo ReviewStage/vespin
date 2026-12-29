@@ -162,6 +162,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   runtime: optionalReadingUnknown(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
   title: EffectSchema.NullOr(EffectSchema.String),
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
+  personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(managerFaceSchema),
   managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -225,6 +226,7 @@ export const agentSummarySchema = EffectSchema.Struct({
       }),
     ),
   ),
+  pending: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type AgentSummary = typeof agentSummarySchema.Type;

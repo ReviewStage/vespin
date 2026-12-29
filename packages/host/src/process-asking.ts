@@ -15,6 +15,35 @@ export type SpawnAskedProcess<Request> = (
   listeners: AskedProcessListeners,
 ) => AskedProcess<Request>;
 
+export const startedEarly = <Request>(
+  spawn: SpawnAskedProcess<Request>,
+): Effect.Effect<SpawnAskedProcess<Request>, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let taker: AskedProcessListeners | undefined;
+
+      let waiting: AskedProcess<Request> | undefined = spawn({
+        onMessage: (message) => taker?.onMessage(message),
+        onExit: () => {
+          waiting = undefined;
+          taker?.onExit();
+        },
+      });
+
+      const taken: SpawnAskedProcess<Request> = (listeners) => {
+        if (waiting === undefined) return spawn(listeners);
+        const early = waiting;
+        waiting = undefined;
+        taker = listeners;
+
+        return early;
+      };
+
+      return { taken, forgone: () => waiting?.kill() };
+    }),
+    ({ forgone }) => Effect.sync(forgone),
+  ).pipe(Effect.map(({ taken }) => taken));
+
 export interface StandingProcess<Request> {
   readonly child: AskedProcess<Request>;
   readonly answers: Queue.Queue<WireBoundaryInput, Cause.Done>;

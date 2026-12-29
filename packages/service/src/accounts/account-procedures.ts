@@ -103,9 +103,7 @@ export function accountProcedures(
         const cli = presentedClient(request.headers)?.platform === CLIENT_PLATFORM.CLI;
         const door = cli ? AGENT_FEEDBACK_DOOR.CLI : AGENT_FEEDBACK_DOOR.API;
 
-        const answer = yield* hostedStoreOrUnavailable(
-          sendAgentFeedback(userId, input.feedback, door),
-        );
+        const answer = yield* hostedStoreOrUnavailable(sendAgentFeedback(userId, input, door));
 
         switch (answer.kind) {
           case AGENT_FEEDBACK.NO_ACCOUNT:

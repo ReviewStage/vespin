@@ -1,5 +1,7 @@
 appId: dev.vespin.ios
 tags: [inbox]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -12,6 +14,24 @@ tags: [inbox]
 - assertVisible:
     id: "swipe-card"
 - takeScreenshot: swipe-card-resting
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible: "Ledger total"
+      - repeat:
+          times: 4
+          while:
+            notVisible: "Ledger total"
+          commands:
+            - swipe:
+                from:
+                  text: "Half even"
+                direction: LEFT
+            - waitForAnimationToEnd
+      - assertVisible: "Ledger total"
+      - assertVisible: "Swipe the card"
+      - takeScreenshot: swipe-card-table-scrolled
 - swipe:
     start: 50%, 40%
     end: 50%, 15%

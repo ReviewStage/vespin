@@ -105,6 +105,15 @@ export function nextIntent(intent: ScrollIntent, event: ScrollEvent): ScrollInte
   }
 }
 
+export function dockPinsEnd(
+  content: { readonly was: number; readonly now: number },
+  view: { readonly height: number; readonly fromEnd: number },
+): boolean {
+  const filled = content.was > view.height;
+
+  return filled && content.now > content.was && view.fromEnd < ANCHOR_REACH;
+}
+
 export function rowInView(
   row: { readonly bottom: number; readonly end: number },
   view: { readonly height: number; readonly foot: number },

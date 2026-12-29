@@ -20,11 +20,22 @@ export interface SuggestionFollowDependencies {
     agentId: string,
     poll: boolean,
     userId: string,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<LiveReadAnswer<typeof AGENT_SUGGESTION_READ> | SuggestionUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppAgentSuggestions) => void;
+}
+
+function suggestionsAfter(
+  held: readonly AgentSuggestion[],
+  moved: readonly AgentSuggestion[],
+  gone: readonly string[],
+): readonly AgentSuggestion[] {
+  const replaced = new Set([...gone, ...moved.map((row) => row.threadRoot)]);
+
+  return [...held.filter((row) => !replaced.has(row.threadRoot)), ...moved];
 }
 
 function followSuggestion(
@@ -33,18 +44,23 @@ function followSuggestion(
   answers: HeldAnswers<readonly AgentSuggestion[]>,
 ): Effect.Effect<void> {
   let denied = false;
+  let held: readonly AgentSuggestion[] = [];
 
   return pushLive({
-    seal: accountSeal(dependencies, (userId, poll, after) =>
-      Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) => {
+    seal: accountSeal(dependencies, (userId, poll, after, sync) =>
+      Effect.map(dependencies.seal(agentId, poll, userId, after, sync ?? ""), (sealed) => {
         denied = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
         return sealed;
       }),
     ),
     rows: AGENT_SUGGESTION_READ.rows,
-    decode: (parts, delta) =>
-      Option.map(readSuggestions(parts.suggestion), (suggestions) => ({ suggestions, delta })),
+    decode: (parts, moved) =>
+      Option.map(readSuggestions(parts.suggestion), (rows) => {
+        held = moved === undefined ? rows : suggestionsAfter(held, rows, moved.gone);
+
+        return held;
+      }),
     publish: (read, cause) =>
       Effect.sync(() => {
         if (read === undefined) {
@@ -53,8 +69,7 @@ function followSuggestion(
             : answers.unanswered();
         }
 
-        if (read.delta) return;
-        answers.answered(read.suggestions);
+        answers.answered(read);
       }),
   });
 }

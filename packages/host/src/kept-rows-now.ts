@@ -24,12 +24,6 @@ type Index = ReturnType<typeof decodeIndexes>[number];
 
 const NOT_PLAIN_JSON = "__tanstack_db_persisted_type__";
 
-const decodeTexts = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ value: Schema.String })));
-
-const decodeRow = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-);
-
 function expressionIn(index: Index, field: string): string | undefined {
   return index.expressions.find((sql) => sql.includes(`ELSE json_extract(value, '$.${field}')`));
 }
@@ -79,10 +73,12 @@ export function keptRowsNow(readNow: KeptReadNow): RowsNow {
         : readNow(`${read} ORDER BY ${served.sqls.at(-1)} DESC LIMIT ?`, [...values, newest.limit]);
 
     if (found === undefined) return undefined;
-    const texts = decodeTexts(found).map(({ value }) => value);
+    // SAFETY: the adapter writes this column as JSON text alone, under the schema version the registry matched above.
+    const texts = found.map(({ value }) => value as string);
 
+    // SAFETY: the rows were decoded as they arrived, before the adapter wrote them.
     return texts.some((text) => text.includes(NOT_PLAIN_JSON))
       ? undefined
-      : texts.map((text) => decodeRow(text));
+      : texts.map((text) => JSON.parse(text) as object);
   };
 }

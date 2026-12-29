@@ -76,6 +76,7 @@ env:
 - takeScreenshot: page-comment-list
 - tapOn: "Do expired invites count once each, or again after a resend?"
 - assertVisible: "“Expired”"
+- assertVisible: "You reacted with :eyes:"
 - waitForAnimationToEnd
 - takeScreenshot: page-comment-list-thread
 - tapOn: "Close"

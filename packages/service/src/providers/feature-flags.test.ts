@@ -6,7 +6,7 @@ import { afterEach, vi } from "vitest";
 import { featureEnabled } from "./feature-flags.js";
 import { POSTHOG_ENVIRONMENT } from "./posthog.js";
 
-const FLAG = FEATURE_FLAG.DESKTOP_RENDERER_CLIENT;
+const FLAG = FEATURE_FLAG.DESKTOP_HOST_PROCESS;
 
 const CONFIGURED = { [POSTHOG_ENVIRONMENT.PROJECT_API_KEY]: "phc_project" };
 
