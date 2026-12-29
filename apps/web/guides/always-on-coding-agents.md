@@ -15,21 +15,21 @@ faq:
     a: Not at first. Protect your default branch on GitHub so a person has to approve. Loosen it once you've read enough of that agent's pull requests to trust it.
 ---
 
-An always-on coding agent starts work without you and keeps going after you close your laptop. There are three ways to get one: run a prompt on a schedule, start an agent when something happens, or keep one long-lived agent that owns an area and hands out the work.
+An always-on coding agent starts work on its own and keeps going after you close your laptop. You can set one up three ways: run a prompt on a schedule, trigger an agent from an event, or keep a long-lived agent that owns an area and delegates the work.
 
 ## Schedule, event, or long-lived agent
 
-Use a schedule for work that's due whether or not anything happened, like dependency updates on Monday or a nightly look at flaky tests. Most scheduled runs start fresh from a saved prompt, so the prompt has to say what done looks like.
+Schedules fit work that's due whether or not anything happened, like Monday dependency updates or a nightly sweep of flaky tests. Most scheduled runs start fresh from a saved prompt, so the prompt needs to spell out what done looks like.
 
-Use an event when the work has a clear cause: a check fails, an issue gets a label, an error alert fires. The agent starts with that event in hand, and you spend nothing on quiet days.
+Events fit work with a clear trigger: a failing CI check, a labeled issue, a Sentry alert. The agent gets the event payload upfront, and you spend nothing on quiet days.
 
-Use a long-lived agent when you'd otherwise repeat yourself. It owns something like releases or the iOS app, remembers what you told it last week, and starts other agents to write the code. It takes more setup and uses more of your plan. For one weekly job, a schedule is enough.
+Long-lived agents make sense once you start repeating yourself. One owns an area like releases or the iOS app, remembers what you told it last week, and spins up coding agents to write the code. It takes more setup and burns more of your plan. If you just want one weekly job, stick to a schedule.
 
 ## Where it runs
 
-An agent on your laptop stops when the laptop sleeps. Claude Code's [own comparison](https://code.claude.com/docs/en/scheduled-tasks#compare-scheduling-options) spells this out: cloud tasks run with your machine off, desktop tasks need it on, and `/loop` needs the session open too.
+An agent on your laptop stops when the laptop sleeps. Claude Code's [scheduling docs](https://code.claude.com/docs/en/scheduled-tasks#compare-scheduling-options) spell this out: cloud tasks run with your machine off, desktop tasks need it awake, and `/loop` needs the session open.
 
-You can also use a server that stays up. Start a CLI agent from `cron`, or run [OpenClaw](https://docs.openclaw.ai/automation/cron-jobs), which is open source and has a scheduler and webhooks built in. Its [Gateway has to be running](https://docs.openclaw.ai/automation/cron-jobs/how-it-works) for a job to fire. The code and credentials stay on your machine, and so does the upkeep.
+You can also run on a server that stays up. Start a CLI agent from `cron`, or run [OpenClaw](https://docs.openclaw.ai/automation/cron-jobs), which is open source and has a scheduler and webhooks built in. Its [Gateway has to be running](https://docs.openclaw.ai/automation/cron-jobs/how-it-works) for a job to fire. Your code and credentials never leave your machine, and you own the upkeep.
 
 ## What each vendor offers
 
@@ -40,17 +40,17 @@ You can also use a server that stays up. Start a CLI agent from `cron`, or run [
 | [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations) | A schedule, an issue or pull request event, or an API call | None listed; automations in a group share storage | Private and internal repositories only |
 | [Grok Build](https://docs.grok.com/build/agents-window/cloud-agent/automations) | A schedule, a webhook, or an event from GitHub, GitLab, Slack, Linear, Sentry, or PagerDuty | [Projects](https://docs.grok.com/build/agents-window/agent/projects) | Needs a plan with cloud agents: Premium or higher, Teams, or Enterprise |
 | [Devin](https://docs.devin.ai/product-guides/automations) | A schedule, a webhook, or an event from GitHub, GitLab, Slack, Teams, Linear, Jira, and others | [Bots](https://docs.devin.ai/work-with-devin/bots) | GitHub automations fire only on private repositories until an admin changes it |
-| [Warp](https://docs.warp.dev/platform/integrations/) | A cron schedule, Slack, Linear, Jira, GitHub, or an API call | None listed on the pages we read | Each [scheduled run](https://docs.warp.dev/platform/triggers/scheduled-agents/) is a fresh session |
-| [Antigravity](https://antigravity.google/docs/remote-agents) | A schedule | None listed on the page we read | Cloud automations need Google AI Pro or Ultra, or an eligible work plan |
+| [Warp](https://docs.warp.dev/platform/integrations/) | A cron schedule, Slack, Linear, Jira, GitHub, or an API call | None listed | Each [scheduled run](https://docs.warp.dev/platform/triggers/scheduled-agents/) is a fresh session |
+| [Antigravity](https://antigravity.google/docs/remote-agents) | A schedule | None listed | Cloud automations need Google AI Pro or Ultra, or an eligible work plan |
 | [Vespin](https://vespin.dev/docs/automations) | A schedule, a webhook, or an event from GitHub, Slack, Linear, or Sentry | [managers](https://vespin.dev/docs/managers) | No GitLab or Jira triggers |
 
-We read each vendor's docs on December 29, 2026. Some of these features are previews, so check the linked page before you build on one.
+We read each vendor's docs on December 29, 2026. Several of these features are still in preview, so check the linked page before you build on one.
 
 ## The long-lived agents
 
-These work alike. You talk to one agent, it starts others, and it tells you when it needs you. They differ in who can use them and which agents they start.
+The basic loop is the same across all of them: you talk to one agent, it spins up others, and it pings you when it needs a decision. Where they differ is who can share them and which coding agents they can run.
 
-Claude Code's Projects run Claude only, and a project [belongs to one user](https://code.claude.com/docs/en/claude-projects#limitations). You can't share it with a teammate.
+Claude Code's Projects only run Claude, and a project [belongs to one user](https://code.claude.com/docs/en/claude-projects#limitations), so you can't share it with a teammate.
 
 Dots aren't only for code. A dot has its own cloud computer, answers in ChatGPT or Slack, and [decides when to wake up](https://learn.chatgpt.com/docs/dots) and continue. For code, it can use a Codex cloud environment you've set up. You need [an eligible ChatGPT plan](https://learn.chatgpt.com/docs/dots#access), such as Pro or Business Premium.
 
@@ -60,26 +60,26 @@ Devin's Bots start Devin sessions and collect decisions and reviews in one list.
 
 ## Before you leave one running
 
-Give it one narrow job. "Fix the failing check on this pull request" is easier to judge than "improve test coverage." Say what to produce, when to stop, and what to do when there's nothing to do.
+Keep the job narrow. "Fix the failing check on this pull request" is easy to review; "improve test coverage" isn't. Spell out what to produce, when to stop, and what to do when there's nothing to fix.
 
-Treat event text as untrusted. Anyone who can open an issue can put instructions in it. Copilot [ignores events from people without write access](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations) by default. Whatever you use, give the agent only the repositories and tools the job needs.
+Treat event text as untrusted. Anyone who can open an issue can put prompt instructions in it. Copilot [ignores events from people without write access](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations) by default. Whatever tool you pick, scope the agent to only the repositories and tools the job needs.
 
-Tell it when to message you. If it reports every run, you'll stop reading. Ask to hear from it only when something changed or you have to decide. Then read the first ten runs yourself and fix the prompt.
+Only get pinged when it matters. If an agent reports every quiet run, you'll tune it out. Have it message you only when something changed or it needs a decision, then review the first ten runs yourself and tighten the prompt.
 
 ## How Vespin does it
 
-We build [Vespin](https://vespin.dev), a Slack-style workspace and decision inbox for coding agents. It runs Claude Code, Codex, Antigravity, and Grok Build on your own plans or API keys. It's open source under Apache-2.0.
+We build [Vespin](https://vespin.dev), an open-source Slack-style workspace and decision inbox (macOS, web, iOS) for coding agents. It runs Claude Code, Codex, Antigravity, and Grok Build on your own subscriptions or API keys under Apache-2.0.
 
-The long-lived agents are called [managers](https://vespin.dev/docs/managers). Each one owns an area, has its own chat, and keeps its own memories. It creates tasks, starts coding agents on them, and their questions go through it. You also get a private one, your Chief of Staff, which hands your work to the others. You can open a manager to the whole workspace, a few people, or only you.
+Long-lived agents in Vespin are called [managers](https://vespin.dev/docs/managers). Each one owns an area, has its own chat and memories, creates tasks, and delegates them to coding agents while handling their questions. You also get a private Chief of Staff that routes your requests to the right manager. You can keep a manager private, share it with a few teammates, or open it to the whole workspace.
 
-[Automations](https://vespin.dev/docs/automations) start agents on a schedule, as often as every minute, or from the events in the table. Each run goes to a new agent or to one manager as a message. A failed run is retried once, and after three failed runs in a row the automation turns off.
+[Automations](https://vespin.dev/docs/automations) trigger runs on a schedule (as often as every minute) or from GitHub, Slack, Linear, Sentry, or a webhook. Each run either starts a fresh agent or messages a manager. A failed run retries once; three failures in a row pause the automation.
 
-When something needs you, it lands in your [Inbox](https://vespin.dev/docs/inbox) as a decision, a to-do, or a question. You answer there and the agent continues.
+When an agent needs a call from you, it lands in your [Inbox](https://vespin.dev/docs/inbox) as a decision, to-do, or question. You answer there and the agent keeps going.
 
-The trade-offs: a manager runs on its owner's plan, so a busy one uses that plan up faster. There are no GitLab or Jira triggers. And you need your own Claude, ChatGPT, or other model account, because we don't sell usage.
+The trade-offs are straightforward. A manager runs on its owner's subscription or API key, so a busy one burns through that quota faster. We don't have GitLab or Jira triggers yet. And we don't sell model usage, so you bring your own accounts.
 
 ## Which one to pick
 
 If you use one vendor's agent and want one job done every night, use that vendor's scheduled tasks. You already have the account. If your code is in private GitHub repositories and you pay for Copilot, its automations are already there. If you need GitLab triggers, use Grok Build or Devin.
 
-Use Vespin if you want Claude Code and Codex under the same long-lived agent, or if your team needs to see and answer the same agents. If you want the machine to be yours, run a CLI agent on your own server.
+Use Vespin if you want Claude Code and Codex under the same long-lived agent, or if your team needs to see and answer the same agents. If the code can't leave your own machine, run a CLI agent on a server you control.
