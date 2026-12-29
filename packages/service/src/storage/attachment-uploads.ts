@@ -320,9 +320,9 @@ export function storeSandboxPhoneCopy(
   });
 }
 
-function settle(
+export function settleUploads(
   uploads: readonly AttachmentUpload[],
-  landingSeconds: number,
+  landingSeconds: number = UPLOAD_LANDING_SECONDS,
 ): Effect.Effect<void, never, DatabaseServices> {
   return tombstoneUnwrittenUploads(uploads, landingSeconds).pipe(
     Effect.retry(Schedule.recurs(SETTLE_RETRIES)),
@@ -364,7 +364,7 @@ export function withAttachmentUploads<A, E, R>(
     };
 
     return yield* Effect.provideService(write, AttachmentUploads, uploads).pipe(
-      Effect.ensuring(Effect.suspend(() => settle(made, landingSeconds))),
+      Effect.ensuring(Effect.suspend(() => settleUploads(made, landingSeconds))),
     );
   });
 }

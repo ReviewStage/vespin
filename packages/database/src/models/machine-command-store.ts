@@ -52,6 +52,7 @@ import {
 import { conversations, messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
+import { nudgingPurgeOfDeleted } from "./attachment-blob-tombstones.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -288,36 +289,49 @@ const writeResult = SqlSchema.findAll({
       .returning({ id: machineCommand.id }),
 });
 
+const awaitingRecording = (id: string) =>
+  and(
+    eq(machineCommand.id, id),
+    eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
+    isNull(machineCommand.recordingBlobKey),
+    isNotNull(machineCommand.claimedAt),
+    isNull(machineCommand.result),
+  );
+
 const writeRecording = SqlSchema.findAll({
-  Request: Schema.Struct({ ...OwnCommandKeySchema.fields, recording: Schema.Uint8Array }),
+  Request: Schema.Struct({
+    ...OwnCommandKeySchema.fields,
+    blobKey: Schema.String,
+    byteCount: Schema.Number,
+  }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ db, id, recording }) =>
+  execute: ({ db, id, blobKey, byteCount }) =>
     db
       .updateMachineCommands(
-        { recording },
-        and(
-          eq(machineCommand.id, id),
-          eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
-          isNotNull(machineCommand.claimedAt),
-          isNull(machineCommand.result),
-        ),
+        { recordingBlobKey: blobKey, recordingBytes: byteCount },
+        awaitingRecording(id),
       )
       .returning({ id: machineCommand.id }),
 });
 
+const StoredBytesSchema = Schema.Struct({
+  blobKey: Schema.NullOr(Schema.String),
+  bytes: Schema.NullOr(Schema.Uint8Array),
+});
+
 const findRecording = SqlSchema.findOneOption({
   Request: CommandKeySchema,
-  Result: Schema.Struct({ recording: Schema.Uint8Array }),
+  Result: StoredBytesSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .select({ recording: machineCommand.recording })
+        .select({ blobKey: machineCommand.recordingBlobKey, bytes: machineCommand.recording })
         .from(machineCommand)
         .where(
           and(
             eq(machineCommand.id, id),
             eq(machineCommand.userId, userId),
-            isNotNull(machineCommand.recording),
+            or(isNotNull(machineCommand.recordingBlobKey), isNotNull(machineCommand.recording)),
           ),
         ),
     ),
@@ -554,13 +568,15 @@ const findCommandMachines = SqlSchema.findAll({
     ),
 });
 
-const deleteCommand = SqlSchema.void({
+const deleteCommand = SqlSchema.findAll({
   Request: CommandKeySchema,
+  Result: Schema.Struct({ blobKey: Schema.NullOr(Schema.String) }),
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
         .delete(machineCommand)
-        .where(and(eq(machineCommand.id, id), eq(machineCommand.userId, userId))),
+        .where(and(eq(machineCommand.id, id), eq(machineCommand.userId, userId)))
+        .returning({ blobKey: machineCommand.recordingBlobKey }),
     ),
 });
 
@@ -726,22 +742,29 @@ export function settleMachineCommand(
   return Effect.map(writeResult({ db, id, result }), (rows) => rows.length > 0);
 }
 
+export function machineCommandAwaitsRecording(
+  db: MemberDatabase,
+  id: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    db.selectMachineCommands({ id: machineCommand.id }, awaitingRecording(id)),
+    (rows) => rows.length > 0,
+  );
+}
+
 export function keepMachineCommandRecording(
   db: MemberDatabase,
   id: string,
-  recording: Uint8Array,
+  recording: { readonly blobKey: string; readonly byteCount: number },
 ): TaskStoreEffect<boolean> {
-  return Effect.map(writeRecording({ db, id, recording }), (rows) => rows.length > 0);
+  return Effect.map(writeRecording({ db, id, ...recording }), (rows) => rows.length > 0);
 }
 
 export function machineCommandRecording(
   userId: string,
   id: string,
-): TaskStoreEffect<Option.Option<Uint8Array>> {
-  return Effect.map(
-    findRecording({ userId, id }),
-    Option.map(({ recording }) => recording),
-  );
+): TaskStoreEffect<Option.Option<typeof StoredBytesSchema.Type>> {
+  return findRecording({ userId, id });
 }
 
 export function machineCommandResult(
@@ -755,5 +778,5 @@ export function machineCommandResult(
 }
 
 export function withdrawMachineCommand(userId: string, id: string): TaskStoreEffect<void> {
-  return deleteCommand({ userId, id });
+  return nudgingPurgeOfDeleted(deleteCommand({ userId, id }));
 }
