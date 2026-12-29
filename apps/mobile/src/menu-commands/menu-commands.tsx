@@ -41,7 +41,7 @@ import {
   useRouter,
 } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useAgentPinned } from "../agents/agent-pins-drawn.js";
+import { useAgentPinned } from "../agents/agent-pins.js";
 import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { useWorkspaces } from "../host/use-app-state.js";
@@ -409,7 +409,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         return;
       case MENU_COMMAND.PIN:
         if (subject.agentId !== undefined) {
-          agentActs.pin(subject.agentId, !subject.agentPinned, subject.task?.id ?? null);
+          agentActs.pin(subject.agentId, !subject.agentPinned);
 
           return;
         }

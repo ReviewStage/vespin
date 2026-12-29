@@ -222,25 +222,3 @@ export function pinnedManagersOf<Agent extends Pick<AgentSummary, "id">>(
 
   return inPinOrder(pinned, (each) => each.place);
 }
-
-export interface PendingAgentPin {
-  readonly pinned: boolean;
-  readonly taskId: string | null;
-  readonly at: number;
-}
-
-export function agentPinsWith(
-  pins: readonly TaskAgentPin[],
-  pending: ReadonlyMap<string, PendingAgentPin>,
-): readonly TaskAgentPin[] {
-  if (pending.size === 0) return pins;
-  const left = pins.filter(({ agentId }) => !pending.has(agentId));
-
-  const kept = [...pending].flatMap(([agentId, { pinned, taskId, at }]) =>
-    pinned
-      ? [pins.find((pin) => pin.agentId === agentId) ?? { agentId, taskId, pinnedAt: at }]
-      : [],
-  );
-
-  return [...left, ...kept];
-}

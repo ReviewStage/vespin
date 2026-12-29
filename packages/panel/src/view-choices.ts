@@ -1,16 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
-  NO_VIEW_CHOICE_BOOK,
-  pendingViewChoice,
   VIEW_CHOICE_MOVE_UP,
-  type ViewChoiceBook,
   type ViewChoiceLiveRow,
-  viewChoiceAnswered,
-  viewChoiceBookOf,
-  viewChoiceBookRead,
   viewChoiceChosen,
-  viewChoiceDrawn,
   viewChoiceMoveUp,
   viewChoiceMoveUpAnswered,
   viewChoiceOf,
@@ -54,8 +47,6 @@ function keptIn(client: QueryClient, accountId: string): boolean {
   return held !== undefined && selectViewChoices(held)[accountId]?.kept === true;
 }
 
-const BOOKS = new WeakMap<QueryClient, Store<ViewChoiceBook>>();
-
 function windowStore<S>(
   stores: WeakMap<QueryClient, Store<S>>,
   client: QueryClient,
@@ -80,13 +71,7 @@ function drawnNow<Key extends ViewChoiceKey>(
   key: Key,
   place: string | null,
 ): Option.Option<ViewChoiceValue<Key>> {
-  const book = windowStore(BOOKS, client, () => NO_VIEW_CHOICE_BOOK).state;
-
-  return viewChoiceDrawn(
-    viewChoiceOf(rowsIn(client, accountId) ?? NO_CHOICES, key, place),
-    pendingViewChoice(viewChoiceBookOf(book, accountId), key, place),
-    key,
-  );
+  return viewChoiceOf(rowsIn(client, accountId) ?? NO_CHOICES, key, place);
 }
 
 async function keepChoice<Key extends ViewChoiceKey>(
@@ -97,27 +82,10 @@ async function keepChoice<Key extends ViewChoiceKey>(
   chosen: ViewChoiceValue<Key> | null,
   send: (write: ViewChoiceWrite) => Promise<boolean>,
 ): Promise<boolean> {
-  const book = windowStore(BOOKS, client, () => NO_VIEW_CHOICE_BOOK);
   const rows = rowsIn(client, accountId) ?? NO_CHOICES;
+  const write = viewChoiceChosen(rows, key, place, chosen, crypto.randomUUID());
 
-  const made = viewChoiceChosen(
-    book.state,
-    accountId,
-    rows,
-    key,
-    place,
-    chosen,
-    crypto.randomUUID(),
-  );
-
-  if (made === undefined) return true;
-  book.setState(() => made.book);
-  const went = await send(made.sent.write);
-
-  const answered = keptIn(client, accountId) ? undefined : rowsIn(client, accountId);
-  book.setState((standing) => viewChoiceAnswered(standing, accountId, made.sent, went, answered));
-
-  return went;
+  return write === undefined || send(write);
 }
 
 export function useViewChoice<Key extends ViewChoiceKey>(
@@ -137,25 +105,10 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     accountId !== undefined &&
     keptIn(client, accountId);
 
-  const book = windowStore(BOOKS, client, () => NO_VIEW_CHOICE_BOOK);
-
-  const own = useSelector(book, (all) =>
-    workspaceId === undefined
-      ? undefined
-      : pendingViewChoice(viewChoiceBookOf(all, accountId), key, workspaceId),
-  );
-
-  const stored = useMemo(
+  const value = useMemo(
     () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
     [rows, key, workspaceId],
   );
-
-  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
-  const live = read.data !== undefined && !kept ? read.data : undefined;
-
-  useEffect(() => {
-    book.setState((all) => viewChoiceBookRead(all, accountId, live));
-  }, [book, accountId, live]);
 
   return {
     value,

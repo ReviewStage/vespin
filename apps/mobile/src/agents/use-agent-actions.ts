@@ -30,7 +30,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { heldNote } from "../refusal-place.js";
 import { useAgentRow, useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
+import { useAgentPinned } from "./agent-pins.js";
 import { AGENT_INSTRUCTIONS_QUERY, useReadAgent } from "./use-agent.js";
 import { useTasksOpened } from "./use-tasks-opened.js";
 
@@ -240,7 +240,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       ),
     pin: () =>
       send(
-        () => sendAgentPin(acts, agentId, agent?.taskId ?? null, !pinned),
+        () => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned: !pinned }),
         pinned ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
       ),
     stop: () => {

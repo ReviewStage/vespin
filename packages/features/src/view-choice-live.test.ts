@@ -8,7 +8,6 @@ import {
   keptTasksFilter,
 } from "./tasks-page-model.js";
 import {
-  NO_VIEW_CHOICE_BOOK,
   VIEW_CHOICE_MOVE_UP,
   viewChoiceChosen,
   viewChoiceMoveUp,
@@ -21,17 +20,15 @@ const KEY = VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS;
 const ROWS = [{ id: "row-1", key: KEY, workspaceId: null, value: ["a"] }];
 
 describe("viewChoiceChosen", () => {
-  it("never writes a choice equal to the one drawn, and weighs a second press against the first", () => {
-    expect(viewChoiceChosen(NO_VIEW_CHOICE_BOOK, "me", ROWS, KEY, null, ["a"], "made")).toBe(
-      undefined,
-    );
-
-    const first = viewChoiceChosen(NO_VIEW_CHOICE_BOOK, "me", ROWS, KEY, null, ["b"], "made");
-    expect(first?.sent.write).toEqual({ id: "row-1", key: KEY, workspaceId: null, value: ["b"] });
-
-    expect(
-      viewChoiceChosen(first?.book ?? NO_VIEW_CHOICE_BOOK, "me", ROWS, KEY, null, ["b"], "m"),
-    ).toBe(undefined);
+  it("never writes a choice equal to the one held, and writes over the row that holds another", () => {
+    expect(viewChoiceChosen(ROWS, KEY, null, ["a"], "made")).toBe(undefined);
+    expect(viewChoiceChosen(ROWS, KEY, null, ["b"], "made")).toEqual({
+      id: "row-1",
+      key: KEY,
+      workspaceId: null,
+      value: ["b"],
+    });
+    expect(viewChoiceChosen(ROWS, KEY, "ws-1", ["b"], "made")?.id).toBe("made");
   });
 });
 

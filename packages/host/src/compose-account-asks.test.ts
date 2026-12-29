@@ -8,6 +8,7 @@ import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
@@ -1004,4 +1005,34 @@ it.effect(
         { pressed: [sentId], refused: [], taken: [takenId], already: [LATER_ITEM.id] },
       );
     }),
+);
+
+it.effect("two first choices of one key and place are written to one row", () =>
+  Effect.gen(function* () {
+    const { acts, client } = yield* subject();
+    const answered = yield* Deferred.make<void>();
+
+    const sent = vi
+      .spyOn(client, "writeViewChoice")
+      .mockImplementation(() => Effect.as(Deferred.await(answered), {}));
+
+    const choice = { key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, workspaceId: null };
+
+    const choose = (id: string, value: readonly string[]) =>
+      Effect.tap(Effect.forkChild(acts.VIEW_CHOICE_WRITE({ id, ...choice, value })), () => settled);
+
+    const first = yield* choose("row-1", ["a"]);
+    const second = yield* choose("row-2", ["a", "b"]);
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+
+    assert.deepEqual(
+      sent.mock.calls.map(([write]) => write),
+      [
+        { id: "row-1", ...choice, value: ["a"] },
+        { id: "row-1", ...choice, value: ["a", "b"] },
+      ],
+    );
+  }),
 );

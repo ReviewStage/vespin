@@ -18,6 +18,7 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
+  FILE_VIEWED_STATE,
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
   REACTION,
@@ -496,6 +497,74 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a file marked viewed is drawn on the press, through a read begun before its answer, beside another file's press, and goes back where refused",
+  () =>
+    Effect.gen(function* () {
+      const answers = yield* Queue.unbounded<AgentPullRequestWriteAnswerView>();
+      const relay = { path: "src/relay.ts", state: FILE_VIEWED_STATE.DISMISSED };
+      const wire = { path: "src/wire.ts", state: FILE_VIEWED_STATE.UNVIEWED };
+      const sent: string[] = [];
+
+      const harness = yield* subject({
+        pullRequests: {
+          viewed: () => Effect.succeed({ ...DONE, files: [relay, wire] }),
+          action: (_key, request) =>
+            Effect.suspend(() => {
+              if ("path" in request) sent.push(`${request.action} ${request.path}`);
+
+              return Queue.take(answers);
+            }),
+        },
+      });
+
+      const part = { part: PULL_REQUEST_PART.VIEWED, ...PULL_REQUEST };
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+      yield* settled;
+
+      const drawn = () => {
+        const rows = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+          WORKSPACE_ID
+        ]?.["acme/relay"]?.["42"]?.rows;
+
+        assert.ok(rows !== undefined && "files" in rows);
+
+        return rows.files.map(({ state }) => state);
+      };
+
+      const mark = (path: string) =>
+        Effect.andThen(
+          Effect.forkChild(
+            harness.acts.PULL_REQUESTS_ACTION({
+              ...PULL_REQUEST,
+              request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path },
+            }),
+          ),
+          settled,
+        );
+
+      yield* mark(relay.path);
+      yield* mark(wire.path);
+      const pressed = drawn();
+      yield* Effect.forkChild(harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part));
+      yield* settled;
+      const read = drawn();
+      yield* Queue.offer(answers, UNANSWERED);
+      yield* settled;
+
+      const { VIEWED, DISMISSED } = FILE_VIEWED_STATE;
+      assert.deepEqual(
+        { pressed, read, refused: drawn(), sent },
+        {
+          pressed: [VIEWED, VIEWED],
+          read: [VIEWED, VIEWED],
+          refused: [DISMISSED, VIEWED],
+          sent: [relay, wire].map(({ path }) => `${PULL_REQUEST_ACTION.MARK_FILE_VIEWED} ${path}`),
+        },
+      );
+    }),
+);
+
 it.effect.each([
   { to: "a coding agent", act: "AGENTS_MESSAGE" },
   { to: "a Manager's chat", act: "AGENTS_CHAT_SEND" },
@@ -556,5 +625,55 @@ it.effect.each([
           order: ["before", "clear", "after"],
         },
       );
+    }),
+);
+
+it.effect(
+  "an agent's pin, its move, and its unpin go one at a time in the order they were pressed, a refused one included",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, row } = yield* listed;
+      const answers = [yield* held<typeof REFUSED>(), yield* held<typeof REFUSED>()];
+
+      const sent = vi.spyOn(client, "pin").mockImplementation(() =>
+        Effect.suspend(() => {
+          const answer = answers[sent.mock.calls.length - 1];
+
+          return answer === undefined ? Effect.succeed(REFUSED) : Deferred.await(answer);
+        }),
+      );
+
+      const asks = [{ pinned: true }, { pinned: true, position: "a1" }, { pinned: false }];
+
+      const pressed = yield* Effect.forEach(asks, (ask) =>
+        Effect.gen(function* () {
+          const pressing = yield* Effect.forkChild(acts.AGENTS_PIN({ agentId: AGENT_ID, ...ask }));
+          yield* settled;
+
+          return { pressing, drawn: [row()?.pinnedAt != null, row()?.pinPosition ?? null] };
+        }),
+      );
+
+      assert.deepEqual(
+        pressed.map(({ drawn }) => drawn),
+        [
+          [true, null],
+          [true, "a1"],
+          [false, null],
+        ],
+        "each is drawn on its press",
+      );
+
+      const asked = () => sent.mock.calls.map(([, request]) => request);
+      assert.deepEqual(asked(), asks.slice(0, 1));
+
+      for (const [at, answer] of answers.entries()) {
+        yield* Deferred.succeed(answer, REFUSED);
+        yield* settled;
+        assert.deepEqual(asked(), asks.slice(0, at + 2));
+      }
+
+      yield* Effect.forEach(pressed, ({ pressing }) => Fiber.join(pressing));
+      assert.equal(row()?.pinnedAt ?? null, null, "a refused pin goes back");
     }),
 );

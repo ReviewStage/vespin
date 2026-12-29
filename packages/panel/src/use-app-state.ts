@@ -117,65 +117,14 @@ function heard(): AppStateBridgeReads | undefined {
   }
 }
 
-type AppStatePatch = (state: AppStateSnapshot) => AppStateSnapshot;
-
-interface DrawnAhead {
-  handed: AppStateSnapshot | undefined;
-  patches: readonly AppStatePatch[];
-  written: AppStateSnapshot | undefined;
-}
-
-const drawnAhead = new WeakMap<QueryClient, DrawnAhead>();
-
-function aheadOf(client: QueryClient): DrawnAhead {
-  const held = drawnAhead.get(client);
-
-  if (held !== undefined) return held;
-  const made: DrawnAhead = { handed: undefined, patches: [], written: undefined };
-  drawnAhead.set(client, made);
-
-  return made;
-}
-
-function writeAppState(client: QueryClient, state: AppStateSnapshot): AppStateSnapshot | undefined {
+function writeAppState(client: QueryClient, state: AppStateSnapshot): void {
   const stamped = client.getQueryState(appStateQuery.queryKey)?.dataUpdatedAt;
 
-  return client.setQueryData(
+  client.setQueryData(
     appStateQuery.queryKey,
     state,
     stamped === undefined ? undefined : { updatedAt: stamped },
   );
-}
-
-function writeHanded(client: QueryClient, state: AppStateSnapshot): void {
-  const ahead = aheadOf(client);
-  ahead.handed = state;
-  ahead.written = writeAppState(
-    client,
-    ahead.patches.reduce((drawn, patch) => patch(drawn), state),
-  );
-}
-
-export function drawAhead(
-  client: QueryClient,
-  patch: AppStatePatch,
-  settled: Promise<unknown>,
-): void {
-  const ahead = aheadOf(client);
-  ahead.patches = [...ahead.patches, patch];
-  const now = appStateIn(client);
-
-  if (now !== undefined) ahead.written = writeAppState(client, patch(now));
-
-  const done = () => {
-    ahead.patches = ahead.patches.filter((each) => each !== patch);
-
-    if (ahead.handed !== undefined && appStateIn(client) === ahead.written) {
-      writeHanded(client, ahead.handed);
-    }
-  };
-
-  settled.then(done, done);
 }
 
 export interface AppStateFollowing {
@@ -226,7 +175,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
   };
 
   const shown = (state: AppStateSnapshot): void => {
-    writeHanded(client, state);
+    writeAppState(client, state);
     taskList.loaded(state.tasks.listStatus === TASKS_READ.READY);
 
     const staged = loadedTasksFixture()?.fixtureTasksView(state.run);

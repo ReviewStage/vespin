@@ -75,7 +75,7 @@ import { actFailureWords, sendAct } from "../act.js";
 import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
-import { useRowDrag } from "../desktop/use-row-drag.js";
+import { type RowMove, useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { sandboxSetupHeldQuery, useLiveRead } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
@@ -619,7 +619,7 @@ function drawnRunAction(
 
 type UseRunActionOrderResult = {
   ordered: readonly RunAction[];
-  move: (from: number, to: number) => void;
+  move: RowMove;
 };
 
 function useRunActionOrder(
@@ -644,9 +644,11 @@ function useRunActionOrder(
     const moved = [...ordered];
     const [one] = moved.splice(from, 1);
 
-    if (one === undefined || from === to) return;
+    if (one === undefined || from === to) return undefined;
     moved.splice(to, 0, one);
     saving.mutate({ repository, actions: standingRunActions(saving, repository, moved) });
+
+    return undefined;
   };
 
   return { ordered, move };

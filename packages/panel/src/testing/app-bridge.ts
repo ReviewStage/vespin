@@ -32,7 +32,7 @@ import {
 import type { WireBoundaryInput } from "@repo/wire";
 import { Record } from "effect";
 import { installActPortClient, installAppBridge } from "../app-bridge.js";
-import { drawAhead } from "../use-app-state.js";
+import { appStateQuery } from "../use-app-state.js";
 import { testQueryClientNow } from "./copy-feedback.js";
 
 let answering: Partial<AppBridge> = {};
@@ -171,8 +171,6 @@ export function heldUntilClosed<Kind extends HoldKind>(
   return Promise.resolve(stream as PortActResult<Kind>);
 }
 
-const NEVER_SETTLED = new Promise<never>(() => undefined);
-
 function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWrittenView> {
   const { id, key, workspaceId, value } = write;
 
@@ -190,7 +188,9 @@ function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWritte
     };
   };
 
-  drawAhead(testQueryClientNow(), drawn, NEVER_SETTLED);
+  testQueryClientNow().setQueryData(appStateQuery.queryKey, (state) =>
+    state === undefined ? state : drawn(state),
+  );
 
   return Promise.resolve({});
 }

@@ -1,16 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
-  NO_VIEW_CHOICE_BOOK,
-  pendingViewChoice,
   VIEW_CHOICE_MOVE_UP,
-  type ViewChoiceBook,
   type ViewChoiceLiveRow,
-  viewChoiceAnswered,
-  viewChoiceBookOf,
-  viewChoiceBookRead,
   viewChoiceChosen,
-  viewChoiceDrawn,
   viewChoiceMoveUp,
   viewChoiceMoveUpAnswered,
   viewChoiceOf,
@@ -27,13 +20,11 @@ import { useCallback, useEffect, useMemo } from "react";
 import { Settings } from "react-native";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
-import { appState, useAppState } from "./host/use-app-state.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useHeld } from "./host/use-held.js";
 import { useWrite } from "./use-write.js";
 
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
-
-const PENDING = heldValue<ViewChoiceBook>(NO_VIEW_CHOICE_BOOK);
 
 const KEPT_FOR_KEY = "viewChoicesKeptFor";
 
@@ -87,8 +78,6 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const choices = useHeld(useCallback(heldChoices(held), [held]));
   const rows = heldRows(choices) ?? NO_CHOICES;
   const live = choices.standing === HELD_STANDING.LIVE ? rows : undefined;
-  const pending = viewChoiceBookOf(useHeldValue(PENDING), accountId);
-  const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
   const keptHere = useHeldValue(keptFor) === accountId;
   const holds = standingHolds(choices.standing);
 
@@ -99,50 +88,22 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     keptFor.set(accountId);
   }, [accountId, holds]);
 
-  const stored = useMemo(
+  const value = useMemo(
     () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
     [rows, key, workspaceId],
   );
 
-  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
-
   const choose = (chosen: ViewChoiceValue<Key> | null): Promise<boolean> => {
     if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
 
-    const made = viewChoiceChosen(
-      PENDING.read(),
-      accountId,
-      rows,
-      key,
-      workspaceId,
-      chosen,
-      randomUUID(),
-    );
+    const made = viewChoiceChosen(rows, key, workspaceId, chosen, randomUUID());
 
     if (made === undefined) return Promise.resolve(true);
-    const { sent } = made;
 
-    PENDING.set(made.book);
-
-    return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](sent.write), {
+    return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](made), {
       refused: (answer) => ("failure" in answer ? refused : undefined),
-    }).then((went) => {
-      const state = appState.now();
-      const answer = state === undefined ? undefined : heldChoices(accountId)(state);
-      const read = answer?.kept === true ? undefined : answer?.rows;
-
-      PENDING.set(viewChoiceAnswered(PENDING.read(), accountId, sent, went, read));
-
-      return went;
     });
   };
-
-  useEffect(() => {
-    const book = PENDING.read();
-    const read = viewChoiceBookRead(book, accountId, live);
-
-    if (read !== book) PENDING.set(read);
-  }, [accountId, live]);
 
   return {
     key,

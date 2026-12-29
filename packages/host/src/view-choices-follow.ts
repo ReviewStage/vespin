@@ -92,6 +92,17 @@ export function heldViewChoices(
   });
 }
 
+export function viewChoiceOverRow(
+  pool: EntityPool,
+  write: ViewChoiceWriteParams,
+): ViewChoiceWriteParams {
+  const standing = pool
+    .standing(VIEW_CHOICE_ROW)
+    ?.drawn.toArray.find((row) => row.key === write.key && row.workspaceId === write.workspaceId);
+
+  return standing === undefined ? write : { ...write, id: standing.id };
+}
+
 export function viewChoiceWritten(
   send: (write: ViewChoiceWriteParams) => Effect.Effect<ViewChoiceWrittenView>,
 ): WriteDeclaration<
