@@ -15,15 +15,22 @@ import {
 } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
+import { INTEGRATIONS_PATH } from "@repo/wire/integrations";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, type Context, Effect, Layer, Option, Schema } from "effect";
-import { HttpRouter } from "effect/http";
+import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
+import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { cookieOriginGuard } from "../http/origin-guard.js";
 import type { WebServices } from "../runtime.js";
-import { fixtureGitHubApp } from "../testing/github-app-fake.js";
+import {
+  fakeGitHub,
+  fixtureGitHubApp,
+  GITHUB_FIXTURE_MEMBER,
+  openGithubUser,
+} from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { integrationConnectOver } from "../testing/integration-connect.js";
 import {
@@ -82,6 +89,10 @@ const openAccount = (email: string) =>
 const standing = (
   variables: Readonly<Record<string, string>>,
   connect: { readonly unreachable?: boolean } = {},
+  github: Layer.Layer<GitHubApp | HttpClient.HttpClient> = Layer.provideMerge(
+    fixtureGitHubApp(undefined),
+    noNetwork,
+  ),
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -93,7 +104,7 @@ const standing = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, clock),
       integrationConnectOver(variables, connect),
-      Layer.provideMerge(fixtureGitHubApp(undefined), noNetwork),
+      github,
       memorySandbox().layer,
     );
 
@@ -377,6 +388,62 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
           }),
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
+      }),
+  );
+
+  it.effect(
+    "a GitHub account connected before its login was kept is named by a settle, never by a cookie's read, and only to its own member",
+    () =>
+      Effect.gen(function* () {
+        const asked: string[] = [];
+
+        const github = fakeGitHub(async ({ url }) => {
+          asked.push(new URL(url).pathname);
+
+          return Response.json({ id: Number(GITHUB_FIXTURE_MEMBER.ID), login: "octocat" });
+        });
+
+        const group = yield* standing({}, {}, github.layer);
+        const owner = yield* openGithubUser();
+        const other = yield* openAccount("flo@github-login.example");
+
+        for (const userId of [owner, other]) yield* openWorkspace(userId);
+
+        const read = (cookieOf: string) =>
+          Effect.map(group.ask(INTEGRATIONS_PATH.GITHUB, { cookieOf }), ({ body }) => body);
+
+        const settle = (cookieOf: string) =>
+          Effect.map(
+            group.ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_SETTLE, {
+              method: "POST",
+              cookieOf,
+              origin: ORIGIN,
+            }),
+            ({ body }) => Schema.decodeUnknownSync(integrationStatusesAnswerSchema)(body).accounts,
+          );
+
+        assert.deepEqual(yield* read(owner), { status: INTEGRATION_STATUS.CONNECTED });
+        assert.deepEqual(asked, []);
+
+        const named = [
+          {
+            provider: INTEGRATION_PROVIDER.GITHUB,
+            connection: "github",
+            label: "octocat",
+            status: INTEGRATION_STATUS.CONNECTED,
+          },
+        ];
+
+        assert.deepEqual(yield* settle(owner), named);
+        assert.deepEqual(yield* settle(owner), named);
+        assert.deepEqual(asked, ["/user"]);
+        assert.deepEqual(yield* read(owner), {
+          status: INTEGRATION_STATUS.CONNECTED,
+          login: "octocat",
+        });
+
+        assert.equal(yield* settle(other), undefined);
+        assert.deepEqual(yield* read(other), { status: INTEGRATION_STATUS.DISCONNECTED });
       }),
   );
 });

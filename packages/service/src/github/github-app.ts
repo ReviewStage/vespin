@@ -865,7 +865,13 @@ const keepInstallerTokens = /* @__PURE__ */ Effect.fn("web/githubKeepInstallerTo
 
       if (own === undefined) {
         const id = generateRandomString(ACCOUNT_ID_LENGTH, "a-z", "A-Z", "0-9");
-        yield* insertGithubAccount({ id, userId, githubUserId, ...sealed });
+        yield* insertGithubAccount({
+          id,
+          userId,
+          githubUserId,
+          login: githubUser.login,
+          ...sealed,
+        });
       } else {
         yield* writeSealedTokens({ id: own.id, ...sealed });
       }

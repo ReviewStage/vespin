@@ -246,12 +246,14 @@ export const insertGithubAccount = SqlSchema.void({
     ...SealedTokensSchema.fields,
     userId: Schema.String,
     githubUserId: Schema.String,
+    login: Schema.String,
   }),
   execute: (row) =>
     Database.use((db) =>
       db.insert(account).values({
         id: row.id,
         accountId: row.githubUserId,
+        login: row.login,
         providerId: SOCIAL_PROVIDER.GITHUB,
         userId: row.userId,
         accessToken: row.accessToken,

@@ -53,6 +53,12 @@ export const integrationStatusViewSchema = answerView(operationsContract.integra
 
 export type IntegrationStatusView = typeof integrationStatusViewSchema.Type;
 
+const githubSignInViewSchema = answerView(operationsContract.integrations.github, {
+  as: INTEGRATION_RENAMES,
+});
+
+export type GitHubSignInView = typeof githubSignInViewSchema.Type;
+
 const integrationToolsViewSchema = answerView(operationsContract.integrations.tools, {
   as: INTEGRATION_RENAMES,
 });

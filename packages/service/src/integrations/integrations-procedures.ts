@@ -1,7 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import { hostedOperations, type integrationStatusesReadSchema } from "@repo/features/contract";
 import {
+  githubSignInAccounts,
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_ADD_ACCOUNT,
   INTEGRATION_GRANT,
@@ -38,9 +40,9 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import {
   GITHUB_GRANT_REFUSAL,
-  githubIntegrationStatus,
   githubOffered,
   githubSignInGrant,
+  githubSignInStanding,
 } from "./github-integration.js";
 import {
   accountIntegrationConnect,
@@ -447,8 +449,11 @@ export const statusesAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   ): Effect.Effect<ProviderStanding, HostedRefusal, SetupSettleServices | GitHubApp> =>
     INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
       ? Effect.map(
-          githubIntegrationStatus(userId),
-          (status): ProviderStanding => ({ status, accounts: [] }),
+          Effect.flatMap(memberDb(userId), (db) => githubSignInStanding(db, settles)),
+          (github): ProviderStanding => ({
+            status: github.status,
+            accounts: githubSignInAccounts(github),
+          }),
         )
       : connect[provider].configured
         ? providerStanding(seams, unnamed, connect[provider], provider, rows, settles)
@@ -846,8 +851,8 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
 
       return yield* statusesAnswer(seams, unnamed, owner, true);
     }),
-    github: handle(hostedOperations["integrations.github"], function* ({ userId }) {
-      return { status: yield* githubIntegrationStatus(userId) };
+    github: handle(hostedOperations["integrations.github"], function* ({ db }) {
+      return yield* githubSignInStanding(db, false);
     }),
     connect: handle(hostedOperations["integrations.connect"], function* ({ input, db, request }) {
       const asked = yield* requestedAccount(input);
