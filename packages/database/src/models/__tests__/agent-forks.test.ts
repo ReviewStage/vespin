@@ -16,7 +16,7 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { actingAgentOf, forkUnder } from "../agent-forks.js";
-import { readAgent, readVisibleAgent } from "../agent-store.js";
+import { deleteAgent, listForks, readAgent, readVisibleAgent } from "../agent-store.js";
 import { managersOwnedBy } from "../manager-member-store.js";
 import { visibleManagerIds } from "../workspace-store.js";
 
@@ -91,6 +91,29 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
 
         expect(yield* runner.selectAgents({ id: agentTable.id })).toEqual([{ id: fork.id }]);
       }
+    }),
+  );
+
+  it.effect("a teammate can delete neither a private Manager's fork nor the fork's Manager", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, teammate);
+      const manager = yield* openPrivateManager(owner, workspace);
+      const fork = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+      const theirs = yield* memberDb(teammate);
+
+      const guard = {
+        standsStopped: () => Effect.succeed(true),
+        beforeDelete: () => Effect.void,
+      };
+
+      for (const id of [fork.id, manager.id]) {
+        expect(Option.isNone(yield* deleteAgent(theirs, id, guard))).toBe(true);
+      }
+
+      expect((yield* listForks(manager)).map(({ id }) => id)).toEqual([fork.id]);
     }),
   );
 

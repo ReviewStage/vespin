@@ -90,7 +90,7 @@ function tasksSince(since: Date): SQL<number> {
 }
 
 function agentsSince(since: Date): SQL<number> {
-  return sql<number>`(select count(*)::int from ${agentTable} where ${and(eq(agentTable.organizationId, organization.id), gte(agentTable.createdAt, since))})`;
+  return sql<number>`(select count(*)::int from ${agentTable} where ${and(isNull(agentTable.forkOf), eq(agentTable.organizationId, organization.id), gte(agentTable.createdAt, since))})`;
 }
 
 function revisionsSince(since: Date): SQL<number> {

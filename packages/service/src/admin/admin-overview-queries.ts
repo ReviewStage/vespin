@@ -365,7 +365,10 @@ const findFunnel = SqlSchema.findOneOption({
             queryBuilder.select({ one }).from(task).where(eq(task.userId, user.id)),
           ),
           [FUNNEL_STEP.STARTED_AGENT]: everDid(
-            queryBuilder.select({ one }).from(agentTable).where(agentOf),
+            queryBuilder
+              .select({ one })
+              .from(agentTable)
+              .where(and(isNull(agentTable.forkOf), agentOf)),
           ),
           [FUNNEL_STEP.OPENED_PR]: everDid(
             queryBuilder
@@ -470,6 +473,7 @@ const findAgentsBy = SqlSchema.findAll({
         .from(agentTable)
         .where(
           and(
+            isNull(agentTable.forkOf),
             inArray(agentTable.userId, request.userIds),
             gte(agentTable.createdAt, request.since),
           ),

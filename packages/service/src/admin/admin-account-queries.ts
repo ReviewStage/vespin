@@ -48,6 +48,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   max,
   or,
   sql,
@@ -112,6 +113,7 @@ const findAgentTotals = SqlSchema.findOneOption({
         .leftJoin(agentPullRequest, eq(agentPullRequest.agentId, agentTable.id))
         .where(
           and(
+            isNull(agentTable.forkOf),
             eq(agentTable.userId, request.userId),
             gte(agentTable.createdAt, request.windowStart),
           ),
@@ -162,6 +164,7 @@ const findAgents = SqlSchema.findAll({
         .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
+            isNull(agentTable.forkOf),
             eq(agentTable.userId, request.userId),
             request.windowStart === null
               ? undefined

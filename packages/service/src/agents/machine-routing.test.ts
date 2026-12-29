@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { followAgent, setAgentFollowerMachines } from "@repo/database/models/agent-follower-store";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
 import { makeManagerPrivate, makeManagerPublic } from "@repo/database/models/manager-member-store";
@@ -31,7 +32,7 @@ import {
   type MachineCommandMode,
 } from "@repo/features/machine-command-wire";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { defaultMachinesOf, MACHINE_ROUTE, type MachineRoute, routeOf } from "./machine-routing.js";
 import { runAgentListMachines } from "./machines-tool.js";
 
@@ -373,6 +374,28 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           "the composer's list offers the follower's machine alone",
         );
       }),
+  );
+
+  it.effect("a Manager's open fork goes where its Manager's machine is set now", () =>
+    Effect.gen(function* () {
+      const { owner, teammate, workspace } = yield* openPeople;
+      const manager = yield* openManagerAgent(owner, workspace);
+      const laptop = yield* openMachine(owner, "Laptop", true);
+      const bens = yield* openMachine(teammate, "Studio", true);
+      yield* setAgent(manager.id, { targetDeviceId: laptop });
+      const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+
+      assert.equal(routedTo(yield* route(fork, {})), laptop);
+
+      yield* followAgent(yield* memberDb(owner), {
+        agentId: manager.id,
+        followerId: teammate,
+        machines: true,
+      });
+      yield* setAgent(manager.id, { targetDeviceId: bens });
+
+      assert.equal(routedTo(yield* route(fork, {})), bens);
+    }),
   );
 
   it.effect(

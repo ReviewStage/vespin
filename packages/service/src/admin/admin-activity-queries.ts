@@ -10,6 +10,7 @@ import {
   eq,
   gte,
   isNotNull,
+  isNull,
   lt,
   type SQL,
   type SQLWrapper,
@@ -67,6 +68,6 @@ export function meaningfulActions(since: Date, until?: Date) {
         kind: kindOf(MEANINGFUL_ACTION.AGENTS_STARTED),
       })
       .from(agentTable)
-      .where(within(agentTable.createdAt, since, until)),
+      .where(and(isNull(agentTable.forkOf), within(agentTable.createdAt, since, until))),
   ).as("meaningful_action");
 }
