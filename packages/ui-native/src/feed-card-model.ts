@@ -207,6 +207,7 @@ interface FeedReach {
 export interface FeedReturn {
   readonly begin: (at: FeedReach & { readonly offset: number }) => number | undefined;
   readonly resized: (at: FeedReach) => number | undefined;
+  readonly rested: (offset: number) => void;
   readonly over: () => void;
 }
 
@@ -230,6 +231,9 @@ export function feedReturn(): FeedReturn {
       end = now;
 
       return end;
+    },
+    rested: (offset) => {
+      if (end !== undefined && Math.abs(offset - end) < 1) end = undefined;
     },
     over: () => {
       end = undefined;

@@ -287,13 +287,20 @@ describe("a feed as the keyboard leaves", () => {
 
   it("follows its end when a sent reply changes its cards on the way", () => {
     const back = feedReturn();
-    back.begin({ ...seen, content: 2000, offset: 1500 });
+    const phone = { height: 874, top: 116, bottom: 34 };
 
-    expect(back.resized({ ...seen, content: 2026 })).toBe(1260);
-    expect(back.resized({ ...seen, content: 2026 })).toBeUndefined();
+    expect(back.begin({ ...phone, content: 1148, offset: 590 })).toBe(308);
+    back.rested(590);
+
+    expect(back.resized({ ...phone, content: 1199 })).toBe(359);
+    expect(back.resized({ ...phone, content: 1166 })).toBe(326);
+    expect(back.resized({ ...phone, content: 1166 })).toBeUndefined();
+    back.rested(326);
+
+    expect(back.resized({ ...phone, content: 1300 })).toBeUndefined();
   });
 
-  it("leaves the reader alone once it is back, or where it never left", () => {
+  it("leaves the reader alone once they scroll, or where it never left", () => {
     const back = feedReturn();
     back.begin({ ...seen, content: 2000, offset: 1500 });
     back.over();

@@ -474,16 +474,6 @@ export function FeedList<Entry>({
     [reduceMotion],
   );
 
-  const travelTo = useCallback(
-    (offset: number) => {
-      const from = scrolledTo.current;
-
-      if (!reduceMotion && Math.abs(offset - from) >= 1) heard(SCROLLING.ANIMATING, from + top);
-      scrollTo(offset);
-    },
-    [heard, reduceMotion, scrollTo, top],
-  );
-
   const contentHeight = useRef(0);
   const [back] = useState(feedReturn);
 
@@ -499,10 +489,8 @@ export function FeedList<Entry>({
     const at = reach();
     const end = at === undefined ? undefined : back.begin(at);
 
-    if (end !== undefined) travelTo(end);
-
-    if (reduceMotion) back.over();
-  }, [reach, back, travelTo, reduceMotion]);
+    if (end !== undefined) scrollTo(end);
+  }, [reach, back, scrollTo]);
 
   const field = useRowHeldAboveKeyboard(
     holding?.key,
@@ -520,8 +508,11 @@ export function FeedList<Entry>({
     if (drawnBefore.current === drawn) return;
     drawnBefore.current = drawn;
     back.over();
-    travelTo(-top);
-  }, [drawn, back, travelTo, top]);
+    const fromTop = scrolledTo.current + top;
+
+    if (!reduceMotion && Math.abs(fromTop) >= 1) heard(SCROLLING.ANIMATING, fromTop);
+    scrollTo(-top);
+  }, [drawn, back, heard, reduceMotion, scrollTo, top]);
 
   const openSwipe = useRef<(() => void) | undefined>(undefined);
 
@@ -530,7 +521,10 @@ export function FeedList<Entry>({
     { nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>,
   ) => {
     scrolledTo.current = nativeEvent.contentOffset.y;
-    back.over();
+
+    if (phase === SCROLLING.IDLE) back.rested(nativeEvent.contentOffset.y);
+    else back.over();
+
     heard(phase, nativeEvent.contentOffset.y + top);
     lookAround();
   };
@@ -540,7 +534,7 @@ export function FeedList<Entry>({
     const at = reach();
     const end = at === undefined ? undefined : back.resized(at);
 
-    if (end !== undefined) travelTo(end);
+    if (end !== undefined) scrollTo(end);
     lookAround();
     field.clear();
   };
