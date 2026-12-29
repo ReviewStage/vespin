@@ -64,7 +64,7 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
-const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
+export const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
 
 const ABOVE_GAP = SPACE.S2;
 
