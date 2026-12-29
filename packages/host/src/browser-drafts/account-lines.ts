@@ -12,14 +12,6 @@ export interface AccountLines<Line> {
   readonly set: (next: (now: readonly Line[]) => readonly Line[]) => void;
 }
 
-export interface KeptLines<Line, Kept> {
-  readonly key: string;
-  readonly kept: Schema.Codec<Kept, Kept>;
-  readonly toKept: (line: Line) => Kept;
-  readonly fromKept: (kept: Kept) => Line;
-  readonly idOf: (kept: Kept) => string;
-}
-
 export function accountLines(drafts: ComposerDrafts) {
   const keptRevision = new Store(0);
 
@@ -51,7 +43,13 @@ export function accountLines(drafts: ComposerDrafts) {
     };
   }
 
-  function keptLines<Line, Kept>(spec: KeptLines<Line, Kept>): AccountLines<Line> {
+  function keptLines<Line, Kept>(spec: {
+    readonly key: string;
+    readonly kept: Schema.Codec<Kept, Kept>;
+    readonly toKept: (line: Line) => Kept;
+    readonly fromKept: (kept: Kept) => Line;
+    readonly idOf: (kept: Kept) => string;
+  }): AccountLines<Line> {
     const stored = Schema.fromJsonString(
       Schema.Array(Schema.Struct({ accountId: Schema.String, line: spec.kept })),
     );
