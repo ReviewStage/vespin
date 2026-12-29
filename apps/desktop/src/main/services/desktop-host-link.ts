@@ -68,7 +68,7 @@ interface HostLinkDependencies {
 export interface HostLink {
   readonly answers: () => PortTable<HostAnswers>;
   readonly tell: <Answer>(say: (host: PortTable<HostAnswers>) => Promise<Answer>) => void;
-  readonly post: PostToHost;
+  readonly onceStood: (then: (post: PostToHost) => void) => void;
   readonly stood: Effect.Effect<void>;
   readonly stop: Effect.Effect<void>;
   readonly restart: () => void;
@@ -203,7 +203,14 @@ export const hostLink = Effect.fnUntraced(function* (
     tell: (say) => {
       if (!stopping) told(say(link.answers));
     },
-    post: (post, ports) => link.running.post(post, ports),
+    onceStood: (then) => {
+      void launched.then(
+        () => {
+          if (!stopping) then(link.running.post);
+        },
+        () => undefined,
+      );
+    },
     stood: Effect.promise(() => launched),
     stop,
     restart: () => {

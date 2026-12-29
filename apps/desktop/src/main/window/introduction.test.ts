@@ -4,9 +4,9 @@ import path from "node:path";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { runModeFor } from "@repo/host";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { expect, test, vi } from "vitest";
+import { expect, type TestContext, test, vi } from "vitest";
 import { takeFirstLaunch } from "./introduction";
-import { PanelManager, type PanelSystem } from "./panel-manager";
+import { PanelManager, type PanelManagerOptions, type PanelSystem } from "./panel-manager";
 
 function launch(stateRoot: string, fixture = false) {
   return {
@@ -40,7 +40,7 @@ test("a quiet launch never brings the panel forward or defers the introduction t
   expect(takeFirstLaunch(launch(root), ACCOUNT_STATUS.SIGNED_OUT, false)).toBe(false);
 });
 
-test("a late first draw plays the introduction even after the window was shown", (t) => {
+function electronWindows(t: TestContext) {
   vi.useFakeTimers();
   t.onTestFinished(() => {
     vi.useRealTimers();
@@ -48,6 +48,8 @@ test("a late first draw plays the introduction even after the window was shown",
   const display = { id: 1, workArea: { x: 0, y: 0, width: 1440, height: 900 } };
 
   const visible = new Set<Window>();
+  const fullScreen = new Set<Window>();
+  const zooms: number[] = [];
 
   class Window extends EventEmitter {
     constructor(options: Electron.BrowserWindowConstructorOptions) {
@@ -59,12 +61,21 @@ test("a late first draw plays the introduction even after the window was shown",
       setWindowOpenHandler(
         _handler: Parameters<Electron.WebContents["setWindowOpenHandler"]>[0],
       ) {},
+      setZoomFactor(factor: number) {
+        zooms.push(factor);
+      },
     });
     isDestroyed() {
       return false;
     }
     isVisible() {
       return visible.has(this);
+    }
+    isFullScreen() {
+      return fullScreen.has(this);
+    }
+    setFullScreen(_flag: boolean) {
+      fullScreen.add(this);
     }
     async loadFile(_path: string) {}
     focus() {}
@@ -88,17 +99,30 @@ test("a late first draw plays the introduction even after the window was shown",
     screen: { getPrimaryDisplay: () => display, getAllDisplays: () => [display] },
   } as PanelSystem;
 
+  const panelsWith = (
+    options: Pick<PanelManagerOptions, "introduce" | "placementPath"> &
+      Partial<Pick<PanelManagerOptions, "zoomFactor">>,
+  ) =>
+    new PanelManager({
+      system,
+      runMode: runModeFor({ capture: false, fixture: false }),
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+      rendererUrl: "file:///index.html",
+      zoomFactor: () => 1,
+      closing: () => false,
+      ...options,
+    });
+
+  return { system, panelsWith, zooms };
+}
+
+test("a late first draw plays the introduction even after the window was shown", (t) => {
+  const { system, panelsWith } = electronWindows(t);
   const overlay = new system.BrowserWindow({});
 
-  const panels = new PanelManager({
-    system,
-    runMode: runModeFor({ capture: false, fixture: false }),
-    preloadPath: "preload.js",
-    rendererHtmlPath: "index.html",
-    rendererUrl: "file:///index.html",
-    zoomFactor: () => 1,
+  const panels = panelsWith({
     placementPath: undefined,
-    closing: () => false,
     introduce: () => {
       overlay.show();
 
@@ -121,4 +145,39 @@ test("a late first draw plays the introduction even after the window was shown",
   expect(panel.isVisible()).toBe(true);
   panels.drawn(panel.webContents);
   expect(overlay.isVisible()).toBe(false);
+});
+
+test("a window opened before the host stands stays hidden until its settings are known", async (t) => {
+  const root = await temporaryDirectory(t);
+  const placementPath = path.join(root, "main-window.json");
+  const bounds = { x: 0, y: 0, width: 800, height: 600 };
+  fs.writeFileSync(placementPath, JSON.stringify({ bounds, zoomed: false, fullScreen: true }));
+  const { panelsWith } = electronWindows(t);
+  const panels = panelsWith({ placementPath });
+  panels.open();
+  const panel = panels.primaryPanel();
+
+  if (!panel) throw new Error("Missing panel");
+  vi.advanceTimersByTime(4000);
+  panel.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+  panels.focusExpanded();
+  expect(panel.isVisible()).toBe(false);
+  expect(panel.isFullScreen()).toBe(false);
+  panels.reconcile();
+  expect(panels.windows()).toEqual([panel]);
+  expect(panel.isFullScreen()).toBe(true);
+  expect(panel.isVisible()).toBe(false);
+  panels.drawn(panel.webContents);
+  expect(panel.isVisible()).toBe(true);
+});
+
+test("a page that commits after the settings are known takes their zoom", (t) => {
+  const { panelsWith, zooms } = electronWindows(t);
+  let zoom = 1;
+  const panels = panelsWith({ placementPath: undefined, zoomFactor: () => zoom });
+  panels.open();
+  zoom = 1.5;
+  panels.reconcile();
+  panels.primaryPanel()?.webContents.emit("did-navigate");
+  expect(zooms).toEqual([1.5]);
 });

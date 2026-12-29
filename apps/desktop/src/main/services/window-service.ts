@@ -98,6 +98,7 @@ export interface WindowServiceDependencies {
 
 export interface WindowService extends DesktopService {
   readonly panels: PanelManager;
+  openPanel: () => void;
   applyAppearance: () => Effect.Effect<void>;
   panelReady: () => void;
   showSettings: () => void;
@@ -423,6 +424,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     notificationPrompt,
     trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
     applyLoginItem,
+    openPanel: () => {
+      if (!config.packaged) stopRendererErrors = reportRendererErrors(config.report);
+      configurePermissions();
+      panels.open();
+    },
     start: async () => {
       const badge = config.packaged
         ? undefined
@@ -442,16 +448,15 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
         },
       });
 
-      const { settings } = state.snapshot();
-      await run(applyThemePreference(settings?.stored.theme).pipe(withNativeTheme));
-      applyLoginItem(settings?.stored.openAtLogin ?? APP_SETTING_SCHEMA.openAtLogin.default);
+      await run(applyAppearance());
+      applyLoginItem(
+        state.snapshot().settings?.stored.openAtLogin ?? APP_SETTING_SCHEMA.openAtLogin.default,
+      );
 
       if (runMode.observesProviders) askForNotifications();
       session.defaultSession.protocol.handle(PAGE_SCHEME, (request) =>
         run(pageResponse(request.url, host.tasksPage)),
       );
-
-      if (!config.packaged) stopRendererErrors = reportRendererErrors(config.report);
 
       if (runMode.takesFocus) config.showMenuBar({ developerTools: true });
 
@@ -467,7 +472,6 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
         },
       });
       panels.reconcile();
-      configurePermissions();
 
       const linkClaim = appLinkClaim({
         packaged: config.packaged,

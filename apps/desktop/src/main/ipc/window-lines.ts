@@ -45,24 +45,27 @@ export function forwardWindowLines(dependencies: WindowLineDependencies): void {
       });
     }
 
-    const panel = panels.owns(sender);
-    const { port1, port2 } = new MessageChannelMain();
-    platformPort.upgrade(port1, {
-      context: () => ({ actor: { sender, panel }, trusted: true, "effect/context": services }),
-    });
-    port1.start();
-    connecting();
-    host.post(
-      {
-        kind: HOST_POST.LINE,
-        window: {
-          id,
-          panel,
-          fullScreen: panels.fullScreen(sender),
-          held: windowPushes.holds(sender),
+    host.onceStood((post) => {
+      if (sender.isDestroyed()) return;
+      const panel = panels.owns(sender);
+      const { port1, port2 } = new MessageChannelMain();
+      platformPort.upgrade(port1, {
+        context: () => ({ actor: { sender, panel }, trusted: true, "effect/context": services }),
+      });
+      port1.start();
+      connecting();
+      post(
+        {
+          kind: HOST_POST.LINE,
+          window: {
+            id,
+            panel,
+            fullScreen: panels.fullScreen(sender),
+            held: windowPushes.holds(sender),
+          },
         },
-      },
-      [...ports, port2],
-    );
+        [...ports, port2],
+      );
+    });
   });
 }

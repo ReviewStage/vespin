@@ -28,6 +28,7 @@ const running = Effect.fnUntraced(function* (
 ) {
   const opened: Opened[] = [];
   const exits: ((code: number) => void)[] = [];
+  const lines: number[] = [];
   const heard: Parameters<HostAnswers["shell"]>[0][] = [];
   const seen = { lost: 0, restarted: 0, gaveUp: 0, stopped: 0 };
   let runs = 0;
@@ -37,6 +38,7 @@ const running = Effect.fnUntraced(function* (
     runs += 1;
 
     if (!spawns(runs)) throw new Error("no process");
+    const nth = runs;
     let gone = false;
 
     const exit = (code: number) => {
@@ -57,6 +59,7 @@ const running = Effect.fnUntraced(function* (
           return;
         }
 
+        if (post.kind === HOST_POST.LINE) lines.push(nth);
         const [toMain, toHost] = ports;
 
         if (post.kind !== HOST_POST.OPEN || toMain === undefined || toHost === undefined) return;
@@ -104,6 +107,11 @@ const running = Effect.fnUntraced(function* (
     link,
     opened,
     heard,
+    lines,
+    connect: () => {
+      // SAFETY: the test's host reads only the kind of a line.
+      link.onceStood((post) => post({ kind: HOST_POST.LINE, window: {} as never }, []));
+    },
     seen,
     crash: () => exits.at(-1)?.(9),
     grant: () => {
@@ -155,6 +163,40 @@ it.live("launches with the host main runs itself when its own process does not s
     yield* link.stood;
     expect(opened.length).toBe(2);
     expect(seen).toMatchObject({ lost: 1, restarted: 0, gaveUp: 0 });
+  }).pipe(Effect.scoped),
+);
+
+it.live("connects a window that was ready first to the host that launches, once it stands", () =>
+  Effect.gen(function* () {
+    const { link, connect, lines } = yield* running((nth) => nth === 2, { recovers: true });
+    connect();
+    expect(lines).toEqual([]);
+    yield* link.stood;
+    yield* Effect.promise(() => vi.waitFor(() => expect(lines).toEqual([2])));
+  }).pipe(Effect.scoped),
+);
+
+it.live("connects a window that was ready last to the host that stands now", () =>
+  Effect.gen(function* () {
+    const { link, connect, crash, lines, seen } = yield* running(() => true);
+    yield* link.stood;
+    connect();
+    yield* Effect.promise(() => vi.waitFor(() => expect(lines).toEqual([1])));
+    crash();
+    yield* Effect.promise(() => vi.waitFor(() => expect(seen.restarted).toBe(1)));
+    connect();
+    yield* Effect.promise(() => vi.waitFor(() => expect(lines).toEqual([1, 2])));
+  }).pipe(Effect.scoped),
+);
+
+it.live("connects no window when the app quits while its host starts", () =>
+  Effect.gen(function* () {
+    const { link, connect, lines } = yield* running(() => true);
+    connect();
+    yield* link.stop;
+    yield* link.stood;
+    yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(lines).toEqual([]);
   }).pipe(Effect.scoped),
 );
 
