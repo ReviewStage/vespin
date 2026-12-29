@@ -8,7 +8,7 @@ faq:
   - q: Can two people steer the same coding agent?
     a: Yes, in Claude Tag, Grok Build, Devin, Amp, Capy, Superconductor, Warp, and Vespin. In GitHub Copilot's Slack app, anyone in the conversation can add input, but steering takes write access to every repository in the session. A shared Claude Code cloud session is a link for reading.
   - q: Whose plan pays when a teammate messages my agent?
-    a: Amp bills the thread's owner, and Vespin uses the plan of whoever started the agent. Grok Build bills the person who sent the message when the agent started from a shared place like Slack. Claude Tag bills the organization for work in a channel.
+    a: Vespin uses the plan of whoever started the agent. Grok Build bills the person who sent the message when the agent started from a shared place like Slack. Claude Tag bills the organization for work in a channel.
   - q: Which tools let a team run Claude Code and Codex together?
     a: Superconductor, Warp, and Vespin run both. GitHub Copilot can also hand work to Anthropic's and OpenAI's agents. In Warp Factories, running Claude Code and Codex takes the Scale or Enterprise plan.
   - q: Do we still need pull request review?
@@ -79,7 +79,7 @@ The catch is that agents ask too much or too little until you tell them what to 
 Ask four questions about any tool on this page.
 
 1. Who can open an agent by default? New work in Capy is visible to the whole organization unless you choose private. Grok Build lets admins [pick the default](https://docs.grok.com/build/agents-window/cloud-agent/settings#chat-visibility) and lock it. In Vespin, anyone in the workspace can open an agent unless it's under a manager with limited access.
-2. Does the tool check repository access? Grok Build and Copilot do. A teammate who can't read the repository can't open the agent.
+2. Does the tool check repository access? Grok Build, Copilot, and Vespin do. A teammate who can't read the repository can't open the agent.
 3. Whose credentials does it use? Claude Tag uses service accounts an admin set up. In Vespin, an agent uses the integrations of the person who started it, no matter who messages it.
 4. Can everyone reach the machine? While multiplayer is on in Amp, everyone who can contribute [can reach the thread's secrets and files](https://ampcode.com/docs/collaborate/multiplayer), though only the owner can open its terminal.
 
@@ -95,6 +95,6 @@ Before you pay, try it with two people on a test repository. Have one start an a
 
 ## What Vespin does, and what it doesn't
 
-Vespin is a Slack-style workspace and decision inbox for coding agents. Each person gets a private Chief of Staff that delegates work to agents, and the team shares managers, tasks, and [memory](https://vespin.dev/docs/memory). It runs on macOS and the web, and it's open source under Apache-2.0.
+Vespin is a Slack-style workspace and decision inbox for coding agents. Each person gets a private Chief of Staff that delegates work to agents, and the team shares managers, tasks, and [memory](https://vespin.dev/docs/memory). It runs on macOS, web, and iOS, and it's open source under Apache-2.0.
 
-You bring your own Claude, ChatGPT, or Google AI plan, or an API key. When you message a teammate's agent, their plan pays, so fork it if you want to use yours. Vespin doesn't check a teammate's GitHub access before they open an agent. If part of your team can't see some repositories, a tool that checks is a better fit.
+You bring your own Claude, ChatGPT, or Google AI plan, or an API key. When you message a teammate's agent, their plan pays and it uses their integrations, so fork it if you want to run on yours. Vespin doesn't resell model credits, so you manage your own provider limits.
