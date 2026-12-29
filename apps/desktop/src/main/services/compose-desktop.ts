@@ -102,6 +102,7 @@ const launchSteps = (services: DesktopServices): Layer.Layer<never> => {
     Layer.effectDiscard(Effect.sync(() => registerDesktopIpc(services))),
     effectServiceLayer(telemetry, report),
     serviceLayer(native, report),
+    Layer.effectDiscard(Effect.sync(() => windows.openPanel())),
     Layer.effectDiscard(
       Effect.andThen(
         host.stood,

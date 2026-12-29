@@ -33,7 +33,7 @@ export interface PanelSystem extends ReloadQuestionDoors {
   readonly screen: Pick<Electron.Screen, "getPrimaryDisplay" | "getAllDisplays">;
 }
 
-interface PanelManagerOptions {
+export interface PanelManagerOptions {
   runMode: RunMode;
   system?: PanelSystem;
   material?: WindowMaterial | undefined;
@@ -113,6 +113,8 @@ export class PanelManager {
   readonly #windows = new Map<number, BrowserWindow>();
   readonly #hidden = new WeakSet<BrowserWindow>();
   readonly #showOnDraw = new WeakMap<BrowserWindow, () => void>();
+  #settled = false;
+  #settleOpened: (() => void) | undefined;
 
   readonly #material: WindowMaterial;
 
@@ -136,7 +138,14 @@ export class PanelManager {
     this.#system = options.system ?? { BrowserWindow, app, screen, dialog };
   }
 
+  open(): void {
+    this.#create(this.#system.screen.getPrimaryDisplay().id);
+  }
+
   reconcile(): void {
+    this.#settled = true;
+    this.#settleOpened?.();
+    this.#settleOpened = undefined;
     const wanted = this.#system.screen.getPrimaryDisplay().id;
     const [held] = [...this.#windows.keys()];
 
@@ -232,6 +241,16 @@ export class PanelManager {
   }
 
   drawn(webContents: WebContents): void {
+    if (!this.#settled) {
+      const settle = this.#settleOpened;
+      this.#settleOpened = () => {
+        settle?.();
+        this.drawn(webContents);
+      };
+
+      return;
+    }
+
     for (const window of this.#windows.values()) {
       if (window.isDestroyed() || window.webContents !== webContents) continue;
       this.#introduceOnce(window);
@@ -258,6 +277,7 @@ export class PanelManager {
   }
 
   #showFirst(window: BrowserWindow): void {
+    if (!this.#settled) return;
     const show = this.#showOnDraw.get(window);
     this.#showOnDraw.delete(window);
     show?.();
@@ -294,7 +314,7 @@ export class PanelManager {
   }
 
   #focusWindow(window: BrowserWindow | undefined): void {
-    if (!window || window.isDestroyed() || !this.#runMode.takesFocus) return;
+    if (!this.#settled || !window || window.isDestroyed() || !this.#runMode.takesFocus) return;
 
     if (this.#introduction) {
       this.#introduction.focus();
@@ -315,7 +335,7 @@ export class PanelManager {
   }
 
   #keepPlacement(window: BrowserWindow): void {
-    if (this.#placementPath === undefined) return;
+    if (this.#placementPath === undefined || !this.#settled) return;
     writeWindowPlacement(
       this.#placementPath,
       placementOf({
@@ -345,7 +365,6 @@ export class PanelManager {
 
     const windowOptions: BrowserWindowConstructorOptions = {
       ...placement.bounds,
-      ...(placement.fullScreen ? { fullscreen: true } : undefined),
       minWidth: DESKTOP_WINDOW.MIN_WIDTH,
       minHeight: DESKTOP_WINDOW.MIN_HEIGHT,
       title: this.#instance === undefined ? PRODUCT_NAME : `${PRODUCT_NAME} (${this.#instance})`,
@@ -382,7 +401,8 @@ export class PanelManager {
     };
 
     window.webContents.on("did-finish-load", drew);
-    const unseen = setTimeout(() => this.#showFirst(window), FIRST_DRAW_WAIT_MS);
+    page.on("did-navigate", () => page.setZoomFactor(this.#zoomFactor()));
+    let unseen: ReturnType<typeof setTimeout> | undefined;
     onRendererDeath(page, "panel", () => this.#showFirst(window));
     this.#showOnDraw.set(window, () => {
       clearTimeout(unseen);
@@ -401,6 +421,16 @@ export class PanelManager {
 
       if (placement.zoomed) window.maximize();
     });
+
+    const settle = () => {
+      if (window.isDestroyed()) return;
+      unseen = setTimeout(() => this.#showFirst(window), FIRST_DRAW_WAIT_MS);
+
+      if (placement.fullScreen) window.setFullScreen(true);
+    };
+
+    if (this.#settled) settle();
+    else this.#settleOpened = settle;
     window.on("close", (event) => {
       this.#keepPlacement(window);
 
