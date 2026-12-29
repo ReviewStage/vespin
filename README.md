@@ -30,7 +30,7 @@
 </p>
 
 Vespin is a Slack-style workspace for coding agents, with long-lived managers
-and a built-in decision inbox. Ask your Chief of Staff for what you want — it
+and a built-in decision inbox. Ask your Chief of Staff for what you want. It
 delegates to Claude Code, Codex, and Antigravity in cloud sandboxes or on your
 own machines, and posts to your Inbox when something needs you.
 
