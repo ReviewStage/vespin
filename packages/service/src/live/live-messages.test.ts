@@ -1652,7 +1652,7 @@ it.layer(getTestDB())("the copies kept with a message", (it) => {
   );
 
   it.effect(
-    "of an Inbox message read by its own id, whichever id they were kept under, and empty live once its task leaves the reader's reach",
+    "of an Inbox message read by its own id, whichever id they were kept under, and empty live only while its task is out of the reader's reach",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -1693,6 +1693,13 @@ it.layer(getTestDB())("the copies kept with a message", (it) => {
         const lost = yield* askQuotes(eli, holder, past);
         assert.deepEqual([lost.rows, lost.sync?.past], [[], undefined]);
         assert.equal(quotedIn(yield* askQuotes(dana, holder, ""), byRow), "By row");
+
+        yield* db
+          .update(taskTable)
+          .set({ managerAgentId: agentId })
+          .where(eq(taskTable.id, task.id));
+        const regained = yield* askQuotes(eli, holder, syncOf(lost));
+        assert.equal(quotedIn(regained, byRow), "By row");
       }),
   );
 

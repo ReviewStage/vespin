@@ -5,17 +5,19 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messageQuote } from "@repo/database/schemas/message-quote";
+import { task } from "@repo/database/schemas/task";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   inboxItemSync,
   inboxMessageSync,
   messageQuoteSync,
   messagesSync,
+  taskSync,
 } from "@repo/database/sync/tables";
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { MESSAGE_QUOTES_READ } from "@repo/features/message-quotes-live";
 import { isUuid, Viewer } from "@repo/wire";
-import { and, eq, ne, not, notExists, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, ne, not, notExists, or, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
@@ -55,6 +57,26 @@ function holdersStatement(params: HolderParams, reached: SQL, narrowed?: SQL) {
 
 function movedHolders(moved: SyncMoved): readonly string[] {
   return moved.keys(messageQuoteSync, messageQuote.holderMessageId);
+}
+
+function holderPlaceMoved({ message }: HolderParams, moved: SyncMoved): SQL | undefined {
+  if (!isUuid(message)) return undefined;
+
+  return exists(
+    queryBuilder
+      .select({ one: inboxItem.id })
+      .from(inboxItem)
+      .innerJoin(inboxMessage, eq(inboxMessage.itemId, inboxItem.id))
+      .where(
+        and(
+          eq(inboxMessage.id, message),
+          or(
+            liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
+            liveKeysIn(inboxItem.taskId, moved.keys(taskSync, task.id)),
+          ),
+        ),
+      ),
+  );
 }
 
 function holderOf({ id, message }: HolderParams): LinkedMessageKey {
@@ -124,7 +146,10 @@ export const messageQuotesRead = bindLiveRead(MESSAGE_QUOTES_READ, {
       holders: holdersStatement(
         params,
         reached,
-        liveKeysIn(messageQuote.holderMessageId, movedHolders(moved)),
+        or(
+          liveKeysIn(messageQuote.holderMessageId, movedHolders(moved)),
+          holderPlaceMoved(params, moved),
+        ),
       ),
     }),
   },
