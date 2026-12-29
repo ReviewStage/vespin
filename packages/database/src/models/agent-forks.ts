@@ -147,7 +147,10 @@ export function savedSessionsHome(
       db
         .select({ conversationId: forkManager.conversationId })
         .from(agentTable)
-        .innerJoin(forkManager, eq(forkManager.id, agentTable.forkOf))
+        .innerJoin(
+          forkManager,
+          and(eq(forkManager.id, agentTable.forkOf), eq(forkManager.userId, target.userId)),
+        )
         .where(
           and(
             eq(agentTable.conversationId, target.conversationId),

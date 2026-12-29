@@ -76,6 +76,9 @@ it.layer(getTestDB())("a runner's saved sessions", (it) => {
       assert.deepEqual(yield* ask(loading, { call: CALL.LOAD, key: shared }), { entries });
       assert.deepEqual(yield* ask(manager, { call: CALL.LOAD, key: shared }), { entries });
       assert.deepEqual(yield* ask(stranger, { call: CALL.LOAD, key: shared }), { entries: null });
+      yield* ask(stranger, { call: CALL.APPEND, key: shared, entries: [{ type: "forged" }] });
+      yield* ask(stranger, { call: CALL.DELETE, key: shared });
+      assert.deepEqual(yield* ask(loading, { call: CALL.LOAD, key: shared }), { entries });
       assert.deepEqual(yield* ask(loading, { call: CALL.LOAD, key: own }), { entries: null });
       assert.deepEqual(yield* ask(saving, { call: CALL.LOAD, key: own }), { entries });
     }),
