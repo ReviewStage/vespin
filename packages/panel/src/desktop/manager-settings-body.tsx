@@ -9,6 +9,7 @@ import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automa
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_USAGE_WORDS, managerUsage } from "@repo/features/manager-usage-view";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
@@ -50,6 +51,7 @@ import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
@@ -79,6 +81,7 @@ import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
+  MANAGER_NAME: "Manager name",
   TITLE: "Title",
   NAME: "Name",
   NAME_PLACEHOLDER: "Optional",
@@ -140,8 +143,10 @@ const PROFILE_PENCIL =
 function ManagerProfile({
   agent,
   agents,
+  label,
 }: {
   agent: SettingsManager;
+  label: string;
   agents: Pick<AgentsControl, "rename" | "onFace">;
 }): React.JSX.Element {
   const name = agent.title ?? "";
@@ -170,7 +175,7 @@ function ManagerProfile({
           <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
             <RenamableName
               value={rename.asked ?? name}
-              label={WORDS.TITLE}
+              label={label}
               editing={rename.editing}
               maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
               onBegin={rename.begin}
@@ -544,12 +549,17 @@ function GeneralSection({
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
   const { archive, deletion } = acts;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
 
   return (
     <>
-      <ManagerProfile agent={agent} agents={agents} />
+      <ManagerProfile
+        agent={agent}
+        agents={agents}
+        label={personalNames ? WORDS.TITLE : WORDS.MANAGER_NAME}
+      />
       <SettingsSection>
-        <PersonalNameRow agent={agent} agents={agents} />
+        {personalNames ? <PersonalNameRow agent={agent} agents={agents} /> : null}
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />

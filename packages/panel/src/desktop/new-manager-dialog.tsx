@@ -1,6 +1,7 @@
 import { managerCreateRefusalWords, startFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   MANAGER_TEMPLATE_DRAFT,
@@ -59,6 +60,7 @@ import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import {
   MANAGER_FACE_SIZE,
   ManagerFace as ManagerFaceMark,
@@ -107,6 +109,11 @@ const CARD_WORDS = {
   subtitle: "Start from scratch or a template. Everything stays editable in its settings.",
   verb: "Create",
   running: "Creating Manager",
+} as const;
+
+const ONLY_NAME_WORDS = {
+  LABEL: "Name",
+  PLACEHOLDER: "Name your Manager",
 } as const;
 
 const TITLE_WORDS = {
@@ -265,7 +272,7 @@ function ManagerCard({
   start: { readonly from: StartFrom; readonly pick: (next: StartFrom) => void };
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
-  personalName: { readonly value: string; readonly onChange: (next: string) => void };
+  personalName: { readonly value: string; readonly onChange: (next: string) => void } | undefined;
   instructions: { readonly value: string; readonly onChange: (next: string) => void };
   privateTo: {
     readonly value: readonly string[] | undefined;
@@ -279,6 +286,8 @@ function ManagerCard({
   machine: ManagerCardMachine;
   model: ManagerCardModel;
 }): React.JSX.Element {
+  const nameWords = personalName === undefined ? ONLY_NAME_WORDS : TITLE_WORDS;
+
   return (
     <Dialog
       open={form.open}
@@ -317,7 +326,7 @@ function ManagerCard({
         end={
           <>
             <FormField
-              label={TITLE_WORDS.LABEL}
+              label={nameWords.LABEL}
               count={{ length: name.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
               error={form.refusal}
             >
@@ -326,7 +335,7 @@ function ManagerCard({
                   ref={field}
                   field={control}
                   spellCheck={false}
-                  placeholder={TITLE_WORDS.PLACEHOLDER}
+                  placeholder={nameWords.PLACEHOLDER}
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}
@@ -335,26 +344,28 @@ function ManagerCard({
                 />
               )}
             </FormField>
-            <FormField
-              label={NAME_WORDS.LABEL}
-              optional
-              count={{ length: personalName.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
-            >
-              {(control) => (
-                <ReplayPrivate>
-                  <TextField
-                    field={control}
-                    spellCheck={false}
-                    placeholder={NAME_WORDS.PLACEHOLDER}
-                    maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
-                    value={personalName.value}
-                    disabled={form.settling}
-                    onEnter={form.submit}
-                    onChange={personalName.onChange}
-                  />
-                </ReplayPrivate>
-              )}
-            </FormField>
+            {personalName === undefined ? null : (
+              <FormField
+                label={NAME_WORDS.LABEL}
+                optional
+                count={{ length: personalName.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
+              >
+                {(control) => (
+                  <ReplayPrivate>
+                    <TextField
+                      field={control}
+                      spellCheck={false}
+                      placeholder={NAME_WORDS.PLACEHOLDER}
+                      maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+                      value={personalName.value}
+                      disabled={form.settling}
+                      onEnter={form.submit}
+                      onChange={personalName.onChange}
+                    />
+                  </ReplayPrivate>
+                )}
+              </FormField>
+            )}
             <FormField label="Face">
               {() => (
                 <RecentManagerFacePicker
@@ -425,6 +436,7 @@ export function useNewManagerDialog({
   const workspaceId = sentIn ?? tasks.workspace?.id;
   const [name, setName] = useState("");
   const [personalName, setPersonalName] = useState("");
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
   const [instructions, setInstructions] = useState("");
@@ -519,7 +531,9 @@ export function useNewManagerDialog({
         idempotencyKey: key.current,
         workspaceId,
         name: trimmed,
-        ...(personalName.trim() === "" ? undefined : { personalName: personalName.trim() }),
+        ...(!personalNames || personalName.trim() === ""
+          ? undefined
+          : { personalName: personalName.trim() }),
         runsOn,
         model: choice.model,
         effort: choice.effort,
@@ -578,13 +592,17 @@ export function useNewManagerDialog({
           changed();
         },
       }}
-      personalName={{
-        value: personalName,
-        onChange: (next) => {
-          setPersonalName(next);
-          changed();
-        },
-      }}
+      personalName={
+        personalNames
+          ? {
+              value: personalName,
+              onChange: (next) => {
+                setPersonalName(next);
+                changed();
+              },
+            }
+          : undefined
+      }
       instructions={{
         value: instructions,
         onChange: (next) => {
