@@ -279,13 +279,15 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Settings…"
 - extendedWaitUntil:
-    visible:
-      id: "manager-instructions"
+    visible: "Your Claude plan \\(Team\\)"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
-- assertVisible: "Permissions"
+- scrollUntilVisible:
+    element: "Permissions"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Full access"
 - extendedWaitUntil:
     visible: "Approve for me"
@@ -300,7 +302,9 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-permissions-picked
-- assertVisible: "Counts against your plans and keys\\."
+- scrollUntilVisible:
+    element: "Counts against your plans and keys\\."
+    direction: DOWN
 - tapOn: "(Usage, )?You"
 - tapOn: "Workspace"
 - extendedWaitUntil:
@@ -309,6 +313,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-usage-workspace
+- scrollUntilVisible:
+    element:
+      id: "manager-face"
+    direction: UP
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
