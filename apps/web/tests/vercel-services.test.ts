@@ -280,6 +280,7 @@ test("a removed guide's address and its Markdown copy's redirect to the docs pag
     for (const path of [`/guides/${slug}`, `/guides/${slug}/`]) {
       expect(servedBy(path), path).toEqual({ status: 308, location });
     }
+
     expect(servedBy(`/guides/${slug}.md`), slug).toEqual({
       status: 308,
       location: `${location}.md`,
