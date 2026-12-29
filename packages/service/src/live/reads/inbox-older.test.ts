@@ -42,6 +42,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
+import { inboxItemsRead } from "./inbox-items.js";
 
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
@@ -415,5 +416,50 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         ),
       );
     }),
+  );
+
+  it.effect(
+    "an item's thread mark is looked up by its thread, not among all its reader's marks",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+
+        const { stamps } = Option.getOrThrow(
+          inboxItemsRead.statements({
+            userId: yield* openAccount,
+            since: "0",
+            settledFrom: "0",
+            settledSince: "0",
+            threadsPaged: "",
+          }),
+        );
+
+        const values = stamps.params.map((value) => `'${String(value)}'`).join(", ");
+
+        const plan = yield* client.withTransaction(
+          Effect.gen(function* () {
+            yield* client.unsafe("set local plan_cache_mode = force_generic_plan");
+            yield* client.unsafe("set local enable_seqscan = off");
+            yield* client.unsafe("set local enable_bitmapscan = off");
+            yield* client.unsafe(`prepare item_stamps as ${stamps.sql}`);
+
+            const lines = yield* client.unsafe<{ readonly "QUERY PLAN": string }>(
+              `explain (costs off) execute item_stamps(${values})`,
+            );
+
+            yield* client.unsafe("deallocate item_stamps");
+
+            return lines.map((line) => line["QUERY PLAN"]);
+          }),
+        );
+
+        const lookups = plan.flatMap((line, at) =>
+          line.includes(" on thread_read") ? [plan[at + 1] ?? ""] : [],
+        );
+
+        assert.ok(lookups.length > 0);
+
+        for (const lookup of lookups) assert.match(lookup, /Index Cond: .*thread_id = /u);
+      }),
   );
 });
