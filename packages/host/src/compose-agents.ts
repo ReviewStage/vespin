@@ -1601,8 +1601,11 @@ function composed(
   );
 
   const managerChanged = agentWrite<ManagerChangeParams>(
-    (request) => () =>
-      "credentialSource" in request ? { credentialSource: request.credentialSource } : {},
+    (request) => () => {
+      if ("credentialSource" in request) return { credentialSource: request.credentialSource };
+
+      return "personalName" in request ? { personalName: request.personalName || null } : {};
+    },
     ({ agentId, ...request }) => asked(client.changeManager(agentId, request)),
   );
 

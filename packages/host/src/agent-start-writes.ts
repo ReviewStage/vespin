@@ -204,6 +204,7 @@ export function managerCreated(
             title: request.name,
             kind: AGENT_KIND.MANAGER,
             brief: AGENT_BRIEF.BLANK,
+            ...(request.personalName ? { personalName: request.personalName } : undefined),
             ...(request.face === undefined ? undefined : { face: request.face }),
             ...(request.privateTo === undefined ? undefined : { isPrivate: true }),
           },

@@ -6255,6 +6255,7 @@ export interface AgentChange {
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
   readonly credentialSource?: AgentCredentialSource;
+  readonly personalName?: string | null;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -6285,7 +6286,7 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "credentialSource" in change ? { agentId, change } : undefined;
+      return "instructions" in change ? undefined : { agentId, change };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -6347,6 +6348,7 @@ const CHANGED_FIELDS = [
   "effort",
   "permissionMode",
   "credentialSource",
+  "personalName",
   "disabledServers",
   "title",
   "status",
@@ -7774,7 +7776,7 @@ const ANSWERS: StagedAnswers = {
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    if (!("instructions" in change)) return { agent: { ...held, ...change } };
     managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };

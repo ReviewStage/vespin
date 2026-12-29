@@ -422,6 +422,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           idempotencyKey: randomUUID(),
           workspaceId,
           name: "Billing",
+          personalName: " Ada ",
           repositories: [RELAY_REPOSITORY],
           runsOn: { machine: AGENT_MACHINE.VERCEL },
           model: AGENT_DEFAULT_CHOICE.model,
@@ -449,6 +450,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             agent.organizationId,
             agent.userId,
             agent.title,
+            agent.personalName,
             agent.prompt,
             agent.face,
             agent.repository,
@@ -460,6 +462,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             workspaceId,
             owner,
             "Billing",
+            "Ada",
             null,
             { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
             null,
@@ -504,10 +507,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ...request,
           idempotencyKey: randomUUID(),
           name: MANAGER_TEMPLATE_DRAFT.backend.name,
+          personalName: "  ",
           instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
         }).pipe(Effect.provide(services));
 
         const templatedAgent = Option.getOrThrow(yield* readAgent(owner, templated.agent.id));
+        assert.deepEqual(
+          [started.success.agent.personalName, templated.agent.personalName],
+          ["Ada", undefined],
+        );
+        assert.equal(templatedAgent.personalName, null);
         assert.equal(templatedAgent.managerTemplate, "backend");
         assert.equal(templatedAgent.instructions, null);
         assert.ok(

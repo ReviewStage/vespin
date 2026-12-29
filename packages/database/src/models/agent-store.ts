@@ -273,6 +273,7 @@ export type NewAgent = AgentPlace & {
   readonly sandboxProvider?: SandboxProviderKey | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly kind?: AgentKind | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
   readonly managerRole?: ManagerRole | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
@@ -497,6 +498,16 @@ export function isOwnedAgent(agent: ShownAgent): agent is Agent {
   return agent.userId !== null;
 }
 
+const ManagerPersonalNameColumnSchema = Schema.NullOr(
+  Schema.String.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
+);
+
+function storedPersonalName(personalName: string | null | undefined): string | null {
+  const trimmed = personalName?.trim() ?? "";
+
+  return trimmed.length === 0 ? null : trimmed;
+}
+
 const AGENT_TEXT_COLUMNS = ["prompt", "descriptionSnapshot", "instructions"] as const;
 
 export type AgentWithoutText = Omit<Agent, (typeof AGENT_TEXT_COLUMNS)[number]>;
@@ -658,6 +669,7 @@ const insertAgent = findRow({
     startedByAgentId: Schema.NullOr(Schema.String),
     fromMessage: FromMessageColumnSchema,
     title: Schema.NullOr(Schema.String),
+    personalName: ManagerPersonalNameColumnSchema,
     idempotencyKey: Schema.String,
     model: Schema.String,
     effort: Schema.String,
@@ -698,6 +710,7 @@ const insertAgent = findRow({
           startedByAgentId: write.startedByAgentId,
           fromMessage: write.fromMessage,
           title: write.title,
+          personalName: write.personalName,
           conversationId: write.conversationId,
           model: write.model,
           effort: write.effort,
@@ -843,9 +856,7 @@ const updateManagerFaceRow = findRowOption({
 const ManagerPersonalNameSchema = Schema.Struct({
   db: MemberDatabaseSchema,
   agentId: Schema.String,
-  personalName: Schema.NullOr(
-    Schema.String.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
-  ),
+  personalName: ManagerPersonalNameColumnSchema,
 });
 
 const updateManagerPersonalNameRow = findRowOption({
@@ -2741,6 +2752,8 @@ export function createAgent(
           startedByAgentId: yield* starterOf(userId, organizationId, started.startedByAgentId),
           fromMessage: started.fromMessage ?? null,
           title: started.title ?? null,
+          personalName:
+            started.kind === AGENT_KIND.MANAGER ? storedPersonalName(started.personalName) : null,
           idempotencyKey: started.idempotencyKey,
           model: started.model,
           effort: started.effort,
@@ -3397,12 +3410,10 @@ export function updateManagerFaceCommitted(
 export function updateManagerPersonalNameCommitted(
   write: typeof ManagerPersonalNameSchema.Type,
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
-  const trimmed = write.personalName?.trim() ?? "";
-
   return Effect.map(
     updateManagerPersonalNameRow({
       ...write,
-      personalName: trimmed.length === 0 ? null : trimmed,
+      personalName: storedPersonalName(write.personalName),
     }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );

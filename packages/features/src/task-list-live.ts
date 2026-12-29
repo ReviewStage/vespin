@@ -189,6 +189,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -733,6 +734,9 @@ function agentSummaryOf(
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.markedUnread === true
       ? { markedUnread: true as const }
+      : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.personalName != null
+      ? { personalName: row.personalName }
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }

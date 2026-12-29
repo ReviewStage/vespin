@@ -224,6 +224,7 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
       idempotencyKey: KEY,
       workspaceId: WORKSPACE_ID,
       name: "Release",
+      personalName: "Ada",
       model: "openai/gpt-5.5",
       effort: "high",
       runsOn: { machine: AGENT_MACHINE.VERCEL },
@@ -234,8 +235,8 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
     const pressed = row(KEY);
 
     assert.deepEqual(
-      [pressed?.kind, pressed?.title, pressed?.taskId, pressed?.pending],
-      [AGENT_KIND.MANAGER, "Release", null, true],
+      [pressed?.kind, pressed?.title, pressed?.personalName, pressed?.taskId, pressed?.pending],
+      [AGENT_KIND.MANAGER, "Release", "Ada", null, true],
     );
     assert.equal(sent.mock.calls[0]?.[0].id, KEY);
 
@@ -243,6 +244,11 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
     yield* Fiber.join(creating);
     yield* settled;
     assert.deepEqual([row(KEY)?.title, row(KEY)?.pending], ["Release", undefined]);
+
+    vi.spyOn(client, "changeManager").mockReturnValue(Effect.never);
+    yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: KEY, personalName: "" }));
+    yield* settled;
+    assert.equal(row(KEY)?.personalName, null);
 
     const refusedKey = "8c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5";
     sent.mockReturnValue(Effect.succeed(REFUSED));
