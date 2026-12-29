@@ -623,24 +623,24 @@
           }
         },
         {
-          "src": "/guides/how-vespin-isolates-coding-agents/?",
+          "src": "/guides/how-vespin-isolates-coding-agents(|\\.md)/?",
           "status": 308,
           "headers": {
-            "Location": "/docs/cloud-environment"
+            "Location": "/docs/cloud-environment$1"
           }
         },
         {
-          "src": "/guides/where-vespin-agents-run/?",
+          "src": "/guides/where-vespin-agents-run(|\\.md)/?",
           "status": 308,
           "headers": {
-            "Location": "/docs/machines"
+            "Location": "/docs/machines$1"
           }
         },
         {
-          "src": "/guides/how-the-vespin-inbox-works/?",
+          "src": "/guides/how-the-vespin-inbox-works(|\\.md)/?",
           "status": 308,
           "headers": {
-            "Location": "/docs/inbox"
+            "Location": "/docs/inbox$1"
           }
         },
         {

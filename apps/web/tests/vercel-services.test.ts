@@ -271,7 +271,7 @@ test("a guide image URL redirects to the same path on the public Vercel Blob sto
   expect(servedFile("/guides/run-codex-in-the-cloud")).toBe("/guides/run-codex-in-the-cloud.html");
 });
 
-test("a removed guide's address redirects to the docs page on its subject", () => {
+test("a removed guide's address and its Markdown copy's redirect to the docs page on its subject", () => {
   for (const [slug, location] of [
     ["how-vespin-isolates-coding-agents", "/docs/cloud-environment"],
     ["where-vespin-agents-run", "/docs/machines"],
@@ -280,5 +280,9 @@ test("a removed guide's address redirects to the docs page on its subject", () =
     for (const path of [`/guides/${slug}`, `/guides/${slug}/`]) {
       expect(servedBy(path), path).toEqual({ status: 308, location });
     }
+    expect(servedBy(`/guides/${slug}.md`), slug).toEqual({
+      status: 308,
+      location: `${location}.md`,
+    });
   }
 });
