@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
@@ -29,7 +30,17 @@ const sendAs = (userId: string, input: UnparsedWireValue) =>
     const courier = recordingHttpClient(() => jsonResponse({}));
 
     const answer = yield* Effect.provide(
-      runSendFeedback({ caller: { kind: AGENT_CALLER.MEMBER, userId } }, input),
+      runSendFeedback(
+        {
+          caller: {
+            kind: AGENT_CALLER.MEMBER,
+            userId,
+            workspaceId: randomUUID(),
+            clientId: "client",
+          },
+        },
+        input,
+      ),
       courier.layer,
     );
 
