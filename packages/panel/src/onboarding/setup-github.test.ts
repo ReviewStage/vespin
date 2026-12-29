@@ -479,7 +479,7 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
     ).toEqual(["Move ada hereFrom Personal", "Connect another account"]),
   );
   await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')?.click());
-  expect(document.body.textContent).toContain("Personal loses its repositories.");
+  expect(document.body.textContent).toContain("Personal workspace loses its repositories.");
   expect(sent).toEqual([]);
   await press("Move");
   await vi.waitFor(() =>

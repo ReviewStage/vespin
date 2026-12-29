@@ -182,7 +182,7 @@ function GitHubConnectMenu({
         question={{
           title: `Move ${andList(asked?.logins ?? [])} to ${workspace.name}?`,
           titleReplayMasked: true,
-          body: `${asked?.name ?? ""} loses its repositories.`,
+          body: `${asked?.name ?? ""} workspace loses its repositories.`,
           bodyReplayMasked: true,
           verb: "Move",
           running: GITHUB_HELD_WORDS.MOVING,
