@@ -1,12 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { latestTurnsOfReached, readAgent } from "@repo/database/models/agent-store";
+import {
+  claimMachineCommands,
+  machineCommandResult,
+  queueMachineCommand,
+} from "@repo/database/models/machine-command-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
 import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { agentAtWork } from "@repo/features/agent-status";
+import { MACHINE_COMMAND_KIND, type MachineCommand } from "@repo/features/machine-command-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -143,6 +150,51 @@ it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
           stamped: true,
         });
       }),
+    );
+
+    it.effect(
+      "answers the agent's own commands on a Mac, claimed or waiting, and no other agent's",
+      () =>
+        Effect.gen(function* () {
+          const { agent } = yield* agentWithTurn(RUNTIME_TURN_ID, TURN_STANDING.RUNNING);
+          const { agent: other } = yield* agentWithTurn(RUNTIME_TURN_ID, TURN_STANDING.RUNNING);
+
+          const queued = (of: typeof agent) =>
+            Effect.gen(function* () {
+              const command: MachineCommand = {
+                id: randomUUID(),
+                kind: MACHINE_COMMAND_KIND.SHELL,
+                command: "sleep 480",
+                timeoutSeconds: 480,
+              };
+
+              yield* queueMachineCommand(of.userId, command, undefined, of.id);
+
+              return command.id;
+            });
+
+          const claim = (of: typeof agent) =>
+            Effect.flatMap(memberDb(of.userId), (db) =>
+              claimMachineCommands(db, new Date(0), [MACHINE_COMMAND_KIND.SHELL]),
+            );
+
+          const running = yield* queued(agent);
+          const others = yield* queued(other);
+          yield* claim(agent);
+          yield* claim(other);
+          const waiting = yield* queued(agent);
+
+          yield* stopped(agent);
+
+          for (const id of [running, waiting]) {
+            expect(Option.getOrThrow(yield* machineCommandResult(agent.userId, id))).toEqual({
+              refused: expect.stringContaining("stopped"),
+            });
+          }
+
+          expect(yield* claim(agent)).toEqual([]);
+          expect(yield* machineCommandResult(other.userId, others)).toEqual(Option.none());
+        }),
     );
   },
 );
