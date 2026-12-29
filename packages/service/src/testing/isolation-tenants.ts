@@ -108,7 +108,12 @@ import { fixtureAgentImage } from "./agent-image-fake.js";
 import { fakeAgentSessions } from "./agents-app-support.js";
 import { recordingApnsSender } from "./apns-fake.js";
 import { memoryBlobStore, memoryPublicBlobStore } from "./blob-store-fake.js";
-import { connectWorkspaceGitHub, githubReaching } from "./github-app-fake.js";
+import {
+  connectWorkspaceGitHub,
+  githubReaching,
+  onRepositoryToken,
+  type SentToGitHub,
+} from "./github-app-fake.js";
 import { hostSandboxOver } from "./host-sandbox-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
 import { noHostedEnvironment } from "./hosted-environment.js";
@@ -117,6 +122,28 @@ import { harnessFor, scriptedHarnessLayer } from "./native-harness-fake.js";
 import { openWorkspacePlugin, type WorkspacePlugin } from "./workspace-plugin.js";
 
 const ORIGIN = "https://app.test";
+
+const LINKABLE_SKILL = "---\nname: words\ndescription: Writes words.\n---\n# Words\n";
+
+function linkableSkill(sent: SentToGitHub): Response | undefined {
+  if (!onRepositoryToken(sent)) return undefined;
+  const { pathname } = new URL(sent.url);
+
+  if (/\/git\/ref\/heads(?:\/|%2F)[^/]+$/u.test(pathname)) {
+    return Response.json({ object: { type: "commit", sha: "a".repeat(40) } });
+  }
+
+  if (decodeURIComponent(pathname).endsWith("/contents/.agents/skills/words/SKILL.md")) {
+    return Response.json({
+      type: "file",
+      size: LINKABLE_SKILL.length,
+      encoding: "base64",
+      content: btoa(LINKABLE_SKILL),
+    });
+  }
+
+  return undefined;
+}
 
 const PAIRING_CODE = "BCDFGHJK";
 
@@ -465,7 +492,7 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       Layer.succeed(HostSandbox, hostSandboxOver(sandbox.service)),
       memorySandboxSessions().layer,
       memoryVercelSnapshots().layer,
-      githubReaching(installations).layer,
+      githubReaching(installations, undefined, {}, linkableSkill).layer,
       blobs.layer,
       memoryPublicBlobStore().layer,
       scriptedHarnessLayer((account) => sessions.agentSessions(harnessFor(account))),
