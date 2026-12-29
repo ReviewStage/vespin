@@ -57,7 +57,7 @@ const QUESTIONS: readonly { readonly question: string; readonly answer: string }
   {
     question: `Is ${PRODUCT_NAME} free?`,
     answer:
-      "The hosted version is free for now. You bring your own plan or API key, so model usage goes on your own account. You can also fork or self-host it.",
+      "The hosted version is free for now. You bring your own plan or API key, so model usage goes on your own account. The source is Apache-2.0 if you want to fork or self-host it.",
   },
   {
     question: "Do agents keep running when I close my laptop?",
@@ -66,7 +66,7 @@ const QUESTIONS: readonly { readonly question: string; readonly answer: string }
   {
     question: "Are agents isolated from each other?",
     answer:
-      "In the cloud, each agent gets its own sandbox. On your own machine, each agent gets its own VM. If the machine can't run VMs, agents share your user account and can reach anything you can.",
+      "In the cloud, each agent gets its own sandbox. On an Apple silicon Mac or a Linux server with KVM, each agent gets its own VM. Otherwise, agents run as your user account and can reach anything you can.",
   },
   {
     question: "Does my code stay on my machine?",
@@ -75,7 +75,7 @@ const QUESTIONS: readonly { readonly question: string; readonly answer: string }
   {
     question: "Do agents ask before they do things?",
     answer:
-      "Not by default. New agents start with full access. You can switch them to ask for approval first, except Grok Build.",
+      "Not by default. New agents start with full access, and automation runs always use full access. You can switch interactive agents to ask for approval first, except Grok Build.",
   },
   {
     question: "Can my team use it together?",
