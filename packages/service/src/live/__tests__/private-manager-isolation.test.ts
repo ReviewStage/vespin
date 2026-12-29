@@ -20,6 +20,7 @@ const PRIVATE_MANAGER_READS: ReadonlySet<string> = new Set([
   "managerChatThread",
   "managerThreadRows",
   "managerThreads",
+  "messageQuotes",
   "messages",
 ]);
 
