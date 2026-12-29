@@ -7,6 +7,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { forkUnder } from "@repo/database/models/agent-forks";
 import {
   createAgent,
+  latestTurnsOfReached,
   readAgent,
   readAgentByKey,
   readAgentRouting,
@@ -19,6 +20,7 @@ import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-ke
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
+import { turnStarted, turnUnstarted } from "@repo/database/models/turn-standing";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -97,7 +99,7 @@ import {
 } from "./runtime-sessions.js";
 import { startAgent } from "./start.js";
 import { STEER_OUTCOME, steerAgent, steerMemberWords } from "./steer.js";
-import { stoppedTurn } from "./stop.js";
+import { stoppedAgent, stoppedTurn } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 function recording(sessionPrefix: string) {
@@ -630,6 +632,40 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             "cccc1111",
           ]);
         }),
+    );
+
+    it.effect("stopping a Manager stops what its forks are answering", () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openTeam;
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const { native } = runtimes();
+        const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
+        const writer = storeWriter({ tools: CODER_TOOL_SET });
+
+        const forks = yield* Effect.forEach(["thread:a", "thread:b"], (forkKey) =>
+          Effect.map(forkUnder(manager, forkKey), Option.getOrThrow),
+        );
+
+        yield* Effect.forEach(forks, (fork) =>
+          steerAgent(sessions, writer, owner, fork, {
+            forkKey: FORK_KEY.OWN_THREAD,
+            text: "Who is invited?",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          }),
+        );
+
+        const turnsNow = Effect.map(
+          latestTurnsOfReached(forks.map(({ conversationId }) => conversationId)),
+          (turns) => [...turns.values()].map((turn) => turnStarted(turn) || turnUnstarted(turn)),
+        );
+
+        const stop = stoppedAgent(writer, owner, manager).pipe(Effect.provide(native));
+        expect(yield* turnsNow).toEqual([true, true]);
+        expect(yield* stop).toBe(true);
+        expect(yield* turnsNow).toEqual([false, false]);
+        expect(yield* stop).toBe(false);
+      }),
     );
 
     it.effect.each(TEAMMATE_REACHES)(
