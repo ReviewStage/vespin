@@ -1086,6 +1086,107 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  it.effect(
+    "a workspace admin presses a teammate's workspace setup card, never their personal or an owner's one, and a plain member or an outsider presses none",
+    () =>
+      Effect.gen(function* () {
+        const { other, task, ask, post, read, message } = yield* openInbox();
+        const db = yield* Database;
+
+        const posted = (key: string, from: string | number, to: string | number) =>
+          Effect.gen(function* () {
+            const asked = yield* post({
+              key: `card-${key}`,
+              title: key,
+              body: "Change it?",
+              ask: {
+                type: INBOX_ASK.SETUP,
+                card: SETUP_CARD.CONFIRM,
+                key,
+                title: key,
+                change: { from, to },
+              },
+              needsReply: false,
+            });
+
+            assert.ok(Result.isSuccess(asked));
+
+            return { id: asked.success.id, askId: openAskOf(asked.success) };
+          });
+
+        const rename = yield* posted(SETTINGS_SEARCH_ROW.WORKSPACE_RENAME, "Old", "Acme");
+        const sandbox = yield* posted(SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX, 2, 8);
+        const slug = yield* posted(SETTINGS_SEARCH_ROW.WORKSPACE_SLUG, "old", "acme-new");
+        const personal = yield* posted("agentPermissionMode", "ask", "auto");
+        const cards = [rename, sandbox, slug, personal];
+
+        const press = (card: typeof rename, reply: string) =>
+          Effect.map(
+            message(
+              card.id,
+              { text: "", clientKey: randomUUID(), answers: { ask: card.askId, reply } },
+              other,
+            ),
+            (answered) => answered.status,
+          );
+
+        const pressedAll = (reply: string) => Effect.forEach(cards, (card) => press(card, reply));
+
+        const { NOT_FOUND, FORBIDDEN, OK } = HOSTED_HTTP_STATUS;
+        const seen = yield* ask(request(TASK_INBOX, other, { id: task.id }));
+        assert.equal(seen.status, NOT_FOUND);
+        assert.deepEqual(
+          yield* pressedAll(INBOX_REPLY.APPROVED),
+          cards.map(() => NOT_FOUND),
+        );
+
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(
+          yield* pressedAll(INBOX_REPLY.APPROVED),
+          cards.map(() => FORBIDDEN),
+        );
+        assert.deepEqual(
+          yield* pressedAll(INBOX_REPLY.DECLINED),
+          cards.map(() => FORBIDDEN),
+        );
+
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.ADMIN })
+          .where(and(eq(member.userId, other), eq(member.organizationId, task.workspaceId)));
+
+        assert.deepEqual(
+          {
+            slug: yield* press(slug, INBOX_REPLY.DECLINED),
+            approvesPersonal: yield* press(personal, INBOX_REPLY.APPROVED),
+            declinesPersonal: yield* press(personal, INBOX_REPLY.DECLINED),
+            rename: yield* press(rename, INBOX_REPLY.APPROVED),
+            sandbox: yield* press(sandbox, INBOX_REPLY.DECLINED),
+          },
+          {
+            slug: FORBIDDEN,
+            approvesPersonal: FORBIDDEN,
+            declinesPersonal: FORBIDDEN,
+            rename: OK,
+            sandbox: OK,
+          },
+        );
+
+        const renamed = yield* db
+          .select({ name: organization.name })
+          .from(organization)
+          .where(eq(organization.id, task.workspaceId));
+
+        const { items } = yield* read();
+
+        assert.deepEqual(renamed, [{ name: "Acme" }]);
+        assert.deepEqual(
+          cards.map((card) => items.find((each) => each.id === card.id)?.status),
+          [INBOX_STATUS.ANSWERED, INBOX_STATUS.ANSWERED, INBOX_STATUS.OPEN, INBOX_STATUS.OPEN],
+        );
+      }),
+  );
+
   it.effect("linking GitHub to the account settles its open GitHub setup card", () =>
     Effect.gen(function* () {
       const { owner, post, read, run } = yield* openInbox();

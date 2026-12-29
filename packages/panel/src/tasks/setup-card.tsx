@@ -1,11 +1,11 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
-import { readersItem } from "@repo/features/inbox-list-model";
 import {
   INBOX_REPLY,
   type InboxItem,
   type InboxReplyKind,
+  inboxWaitsOn,
   type SetupDestination,
 } from "@repo/features/inbox-wire";
 import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
@@ -42,6 +42,7 @@ import {
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   isPermissionMode,
@@ -57,6 +58,7 @@ import {
 } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_VIEW, type SettingsView, settingsViewNamed } from "@repo/settings/settings-views";
+import { pressesSetup, setupRoleOf } from "@repo/settings/setup-reach";
 import { appSettingsView } from "@repo/settings/wire";
 import {
   BUTTON_SIZE,
@@ -67,6 +69,7 @@ import {
   INLINE_REF_NAME,
   InlineRef,
   ProviderMark,
+  QuietWords,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -294,6 +297,25 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
   );
 }
 
+const WAITING_WORDS = {
+  [WORKSPACE_ROLE.ADMIN]: "Waiting on a workspace admin",
+  [WORKSPACE_ROLE.OWNER]: "Waiting on the workspace owner",
+  FOR: "For",
+} as const;
+
+function WaitingWords({ item, asked }: { item: InboxItem; asked: SetupAsked }): ReactNode {
+  const role = setupRoleOf(asked.ask);
+
+  if (role !== undefined) return <QuietWords>{WAITING_WORDS[role]}</QuietWords>;
+  const name = inboxWaitsOn(item)?.name;
+
+  return name === undefined ? null : (
+    <QuietWords>
+      {WAITING_WORDS.FOR} <ReplayPrivate>{name}</ReplayPrivate>
+    </QuietWords>
+  );
+}
+
 function PersonChip({ named }: { named: SetupNamed }): ReactNode {
   const doors = useMentionDoors();
 
@@ -423,10 +445,12 @@ function SetupCardDrawn({
   install: asked,
   workspaceId,
   managerFace,
+  waiting,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
   managerFace?: ManagerFace | undefined;
+  waiting?: ReactNode;
   doors: SetupDoors;
   install?: SkillInstallCard | undefined;
   workspaceId?: string | undefined;
@@ -470,7 +494,7 @@ function SetupCardDrawn({
         descriptionWraps={install !== undefined || installed !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
-        actions={<ActButton card={card} doors={doors} />}
+        actions={waiting ?? <ActButton card={card} doors={doors} />}
         onSettings={card.gear ? onSettings : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}
       />
@@ -567,13 +591,15 @@ export function SetupAskCard({
 
   const connecting = useConnect(statuses, card?.provider);
   const managerFace = useAgentFace(found === undefined ? undefined : setupManagerId(found.ask));
+  const workspaces = useAppStateSlice(selectWorkspaces);
 
-  if (card === undefined) return null;
+  if (card === undefined || found === undefined) return null;
+
+  const role = workspaces?.find((each) => each.id === workspaceId)?.role;
+  const presses = pressesSetup(item, found.ask, { userId: readerId, role });
 
   const answers =
-    inbox !== undefined &&
-    readersItem(item, readerId) &&
-    (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
+    inbox !== undefined && presses && (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
 
   const answer = (reply: InboxReplyKind) => {
     if (inbox === undefined) return;
@@ -606,7 +632,7 @@ export function SetupAskCard({
   };
 
   const editOf = (): (() => void) | undefined => {
-    const subject = found?.ask.subject;
+    const { subject } = found.ask;
     const { proposal } = card;
 
     if (!answers || editProposal === undefined || subject === undefined || proposal === undefined) {
@@ -616,22 +642,27 @@ export function SetupAskCard({
     return () => editProposal(subject, proposal);
   };
 
+  const onAct = actOf();
+
+  const waits =
+    !presses &&
+    card.standing === SETUP_STANDING.OPEN &&
+    card.act !== SETUP_ACT.DOWNLOAD &&
+    onAct === undefined;
+
   return (
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
-      destination={found?.ask.destination}
+      destination={found.ask.destination}
       managerFace={managerFace}
+      waiting={waits ? <WaitingWords item={item} asked={found} /> : undefined}
       workspaceId={workspaceId}
-      install={
-        found === undefined
-          ? undefined
-          : skillInstallCard(
-              found.ask,
-              press?.kind === SETUP_PRESS.FAILED ? card.detail : undefined,
-            )
-      }
+      install={skillInstallCard(
+        found.ask,
+        press?.kind === SETUP_PRESS.FAILED ? card.detail : undefined,
+      )}
       doors={{
-        onAct: actOf(),
+        onAct,
         onEdit: editOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
         busy: connecting.busy || press?.kind === SETUP_PRESS.PENDING,

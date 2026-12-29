@@ -21,6 +21,7 @@ import {
   type InboxItemRemindRequest,
   type InboxReadMarkRequest,
   type InboxReply,
+  type InboxSetupAsk,
   inboxAnswerHeard,
   inboxAnswerMessage,
   inboxAnswersRefusal,
@@ -30,9 +31,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { pressesSetup } from "@repo/settings/setup-reach";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
@@ -204,6 +208,22 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: taken, taken: true, ...writtenIn };
 });
 
+const setupPressChecked = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  item: InboxItem,
+  ask: Pick<InboxSetupAsk, "key" | "change">,
+) {
+  const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(db.userId, item.agentId));
+
+  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  const { workspace } = yield* workspaceAs(db, agent.value.organizationId, WORKSPACE_ROLE.MEMBER);
+
+  if (!pressesSetup(item, ask, { userId: db.userId, role: workspace.role })) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+});
+
 export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   db: MemberDatabase,
@@ -212,20 +232,32 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const { answers, text, attachments } = sent;
   const open = yield* hostedStoreOrUnavailable(readOpenAsk(db, itemId));
-  const setup = Option.filter(open, ({ ask }) => ask.type === INBOX_ASK.SETUP);
+
+  const setup = Option.flatMap(open, ({ id, ask }) =>
+    ask.type === INBOX_ASK.SETUP ? Option.some({ id, ask }) : Option.none(),
+  );
 
   const confirming =
     Option.isSome(setup) &&
     setup.value.id === (yield* hostedStoreOrUnavailable(askOfAlias(answers.ask))) &&
     inboxAnswersRefusal(setup.value.ask, answers, text, attachments) === undefined
       ? Option.map(yield* hostedStoreOrUnavailable(readInboxItem(db, itemId)), ({ item }) => ({
-          agentId: item.agentId,
+          item,
           ask: setup.value.ask,
         }))
       : Option.none();
 
+  if (Option.isSome(confirming)) {
+    yield* setupPressChecked(db, confirming.value.item, confirming.value.ask);
+  }
+
   const write = Option.isSome(confirming)
-    ? yield* confirmedSetupWrite(db.userId, confirming.value.agentId, confirming.value.ask, answers)
+    ? yield* confirmedSetupWrite(
+        db.userId,
+        confirming.value.item.agentId,
+        confirming.value.ask,
+        answers,
+      )
     : Effect.void;
 
   const recorded = yield* answerRecorded(db, itemId, sent);
