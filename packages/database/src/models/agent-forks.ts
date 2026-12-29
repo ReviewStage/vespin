@@ -63,7 +63,7 @@ const insertFork = Effect.fnUntraced(function* (manager: Agent, forkKey: string)
     .select({ agent: agentTable, kind: conversations.kind, runtime: conversations.runtime })
     .from(agentTable)
     .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
-    .where(eq(agentTable.id, manager.id));
+    .where(and(eq(agentTable.id, manager.id), isNull(agentTable.archivedAt)));
 
   if (row === undefined) return undefined;
   const { agent, kind, runtime } = row;
