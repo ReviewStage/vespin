@@ -233,6 +233,25 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
       }),
   );
 
+  it.effect("a Manager's fork whose sandbox stops before it is idle stays live", () =>
+    Effect.gen(function* () {
+      const { api, target, agent, sessionId } = yield* idledAs(AGENT_KIND.MANAGER, false, true);
+      yield* TestClock.adjust(Duration.minutes(5));
+
+      yield* runnerEnded({
+        target,
+        sessionId,
+        sequence: 2,
+        reason: RUNNER_END.IDLED,
+        launch: yield* runnerLaunchOf(agent.id),
+      }).pipe(Effect.provide(services(api)));
+
+      const read = Option.getOrThrow(yield* readAgent(target.userId, agent.id));
+      assert.equal(api.memory.state.stopped.length, 1);
+      assert.equal(read.archivedAt, null);
+    }),
+  );
+
   it.effect("a Manager's fork stays warm for ten minutes, then retires with its sandbox", () =>
     Effect.gen(function* () {
       const { api, target, agent, sessionId, idled, warmForMs } = yield* idledAs(
