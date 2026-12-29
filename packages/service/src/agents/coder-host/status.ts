@@ -333,6 +333,10 @@ export function launchUnstartedOf(
   return Object.values(DEVICE_LAUNCH_UNSTARTED).find((each) => each === parts?.unstarted);
 }
 
+export function saysDiskFull(words: string): boolean {
+  return DISK_FULL_WORDS.some((word) => words.includes(word));
+}
+
 export function agentFailureOf(
   turn: Pick<AgentLatestTurn, "status" | "failure" | "failureDetail"> | undefined,
 ): AgentFailure | undefined {
@@ -341,7 +345,7 @@ export function agentFailureOf(
   if (turn.status !== TURN_STATUS.FAILED) return undefined;
   const detail = turn.failureDetail ?? "";
 
-  if (DISK_FULL_WORDS.some((word) => detail.includes(word))) return AGENT_FAILURE.DISK_FULL;
+  if (saysDiskFull(detail)) return AGENT_FAILURE.DISK_FULL;
   const settled = SETTLED_FAILURES.find(([failure]) => failure === turn.failure);
 
   if (settled !== undefined) return settled[1];
