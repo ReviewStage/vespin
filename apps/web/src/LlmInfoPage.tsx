@@ -41,9 +41,9 @@ const AT_A_GLANCE: readonly LlmFact[] = [
 ];
 
 const HOW_IT_WORKS: readonly string[] = [
-  "You message your Chief of Staff. It breaks the work into tasks, starts an agent on each one, and follows their progress. When something needs you, it lands in your Inbox. You answer there and the agent keeps going.",
-  "You can also set up managers. A manager is a long-lived agent that owns one area, like infra, iOS, or docs, and remembers what it learns about it.",
-  "Automations start agents on a schedule, a webhook, or an event from GitHub, Sentry, Slack, or Linear.",
+  "You message your Chief of Staff. It splits the work into tasks, starts an agent on each one, and tracks them. When an agent needs a decision or review, it lands in your Inbox. You reply there and it keeps going.",
+  "You can also add managers. Each manager is a long-lived agent that owns one area (infra, iOS, docs) and keeps memory across tasks.",
+  "Automations trigger agents on a schedule, a webhook, or events from GitHub, Sentry, Slack, or Linear.",
 ];
 
 const ACCESS: readonly LlmFact[] = [
@@ -57,7 +57,7 @@ const QUESTIONS: readonly { readonly question: string; readonly answer: string }
   {
     question: `Is ${PRODUCT_NAME} free?`,
     answer:
-      "The hosted version is free to use for now. Agents run on your own plan or API key, so model usage counts against that.",
+      "The hosted version is free for now. You bring your own plan or API key, so model usage goes on your own account. You can also fork or self-host it.",
   },
   {
     question: "Do agents keep running when I close my laptop?",
