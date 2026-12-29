@@ -25,7 +25,6 @@ import {
   saveSlackBotToken,
   saveSlackMemberToken,
   slackMemberTokenSaved,
-  touchSlackAgentThread,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import {
@@ -2135,17 +2134,12 @@ it.layer(SUITE)("our Slack route", (it) => {
           origin: SLACK_THREAD_ORIGIN.START,
         });
         yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
-        const elsewhere = notices();
-        yield* TestClock.adjust("1 minute");
-        yield* touchSlackAgentThread({
-          organizationId: workspaceId,
-          channelId: "C0001",
-          threadTs: "1700000003.000100",
-        });
-        yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
 
-        assert.deepEqual(elsewhere, [], "no word of it in the other member's thread");
-        assert.deepEqual(notices(), [["C0001", "1700000003.000100"]], "said in its own");
+        assert.deepEqual(
+          notices(),
+          [["C0001", "1700000003.000100"]],
+          "said in the older thread that opened the turn, not in the newest",
+        );
       });
     },
   );

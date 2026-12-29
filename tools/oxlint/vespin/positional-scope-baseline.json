@@ -411,7 +411,6 @@
     "withdrawWaitingSandboxRequests"
   ],
   "packages/database/src/models/slack-installation-store.ts": [
-    "claimSlackThreadTurn",
     "currentSlackThread",
     "lockSlackMemberAs",
     "openSlackBot",

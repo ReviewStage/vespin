@@ -92,8 +92,8 @@ export const LIST_SLACK_CHANNELS_TOOL = {
   name: AGENT_TOOL.LIST_SLACK_CHANNELS,
   description:
     "List the Slack team's channels as the Slack bot sees them: each with its `id`, `name`, " +
-    "whether it is `private`, whether the bot has `joined` it, and its `topic`, and your own " +
-    "current Slack thread where you have one. You may post and read as the bot only where it has " +
+    "whether it is `private`, whether the bot has `joined` it, and its `topic`, and a coding " +
+    "agent's own current Slack thread where it has one. You may post and read as the bot only where it has " +
     `joined; ask a person to add it elsewhere. A Manager's own Slack app joins a public channel ` +
     `when the Manager first posts there. An automation ${AGENT_TOOL.SAVE_AUTOMATION} makes ` +
     "on a public channel's messages joins that channel itself. Private channels are listed only " +

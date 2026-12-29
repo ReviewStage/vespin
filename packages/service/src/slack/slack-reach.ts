@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   currentSlackThread,
+  holdsSlackThreadIn,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -83,7 +84,7 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
   );
 
   if (Option.isNone(team)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const thread = yield* currentSlackThread(agent.id);
+  const thread = manager ? Option.none<SlackThread>() : yield* currentSlackThread(agent.id);
 
   return Result.succeed({
     bot,
@@ -99,15 +100,19 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   named: string,
   use: SlackUse,
   threadTs?: string,
-): Effect.fn.Return<Result.Result<ReachedChannel, SlackReachRefusal>, never, DatabaseServices> {
-  const current = Option.getOrUndefined(reach.thread);
+): Effect.fn.Return<
+  Result.Result<ReachedChannel, SlackReachRefusal>,
+  StoreFailure,
+  DatabaseServices
+> {
+  const place = { agentId: reach.agent.id, channelId: named };
 
-  const inCurrent =
-    current !== undefined &&
-    current.channelId === named &&
-    (use !== SLACK_USE.READ || threadTs === current.threadTs);
+  const held =
+    use === SLACK_USE.READ
+      ? threadTs !== undefined && (yield* holdsSlackThreadIn({ ...place, threadTs }))
+      : yield* holdsSlackThreadIn({ ...place, threadTs: null });
 
-  if (inCurrent) return Result.succeed({ id: named });
+  if (held) return Result.succeed({ id: named });
   const listed = yield* reachedChannels(reach.bot);
 
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);

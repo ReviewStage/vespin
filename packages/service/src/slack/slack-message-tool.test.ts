@@ -522,7 +522,15 @@ it.layer(getTestDB())("send_slack_message's thread", (it) => {
   const REQUIRED =
     'Not sent: thread is required with channel or member: pass the ts of a message to reply under, or "new" to post at the top level of that channel or DM.';
 
-  it.effect.each([
+  const UNPLACED =
+    'Not sent: a Manager names where each message goes: pass channel, or member for a DM, with thread, the ts of a message to reply under or "new" to post at the top level of that channel or DM.';
+
+  it.effect.each<{
+    readonly name: string;
+    readonly kind?: AgentKind;
+    readonly input: Readonly<Record<string, string>>;
+    readonly reason: string;
+  }>([
     { name: "a channel and no thread", input: { channel: CHANNEL }, reason: REQUIRED },
     { name: "a member and no thread", input: { member: "someone" }, reason: REQUIRED },
     {
@@ -536,9 +544,24 @@ it.layer(getTestDB())("send_slack_message's thread", (it) => {
       reason:
         'Not sent: thread "new" needs a channel or a member to post in: name one, or leave thread out to reply in your own Slack thread.',
     },
+    { name: "no place from a Manager", kind: AGENT_KIND.MANAGER, input: {}, reason: UNPLACED },
+    {
+      name: "a thread and no channel from a Manager",
+      kind: AGENT_KIND.MANAGER,
+      input: { thread: "1700000000.000005" },
+      reason: UNPLACED,
+    },
   ])("a call with $name is refused with what to pass, and never reaches Slack", (each) =>
     Effect.gen(function* () {
-      const agent = yield* openAgent(AGENT_KIND.CODER);
+      const agent = yield* openAgent(each.kind ?? AGENT_KIND.CODER);
+      yield* recordSlackAgentThread({
+        organizationId: agent.organizationId,
+        channelId: CHANNEL,
+        threadTs: "1700000000.000005",
+        agentId: agent.id,
+        userId: agent.userId,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
 
       const answer = yield* runSendSlackMessage(
         { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
@@ -596,6 +619,42 @@ it.layer(getTestDB())("send_slack_message's thread", (it) => {
 });
 
 it.layer(getTestDB())("send_slack_message's chat line", (it) => {
+  it.effect("a Manager replies in an older DM it names while a newer thread stands elsewhere", () =>
+    Effect.gen(function* () {
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      const place = { channel: "D0001", thread: "1700000000.000005" };
+
+      const held = (channelId: string, threadTs: string) =>
+        recordSlackAgentThread({
+          organizationId: manager.organizationId,
+          channelId,
+          threadTs,
+          agentId: manager.id,
+          userId: manager.userId,
+          origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+        });
+
+      yield* held(place.channel, place.thread);
+      yield* TestClock.adjust("1 minute");
+      yield* held(CHANNEL, "1700000000.000009");
+      const posts: unknown[] = [];
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "chat.postMessage") posts.push([args.channel, args.thread_ts]);
+
+        return slackWithChannel(method, args);
+      };
+
+      yield* runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
+        unparsedWire({ text: "Shipped.", ...place }),
+        () => Promise.reject(new Error("the sandbox was opened")),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+      expect(posts).toEqual([[place.channel, place.thread]]);
+    }),
+  );
+
   it.effect("DMs a member who once turned Slack notifications off", () =>
     Effect.gen(function* () {
       const manager = yield* openAgent(AGENT_KIND.MANAGER);
