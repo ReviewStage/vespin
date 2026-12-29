@@ -11,8 +11,6 @@ import {
   continuationsOf,
   type LineSent,
   lineSendersOf,
-  type NativeRoute,
-  nativeRouteOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   readAgentByKey,
@@ -227,6 +225,7 @@ import {
   stoppedAgent,
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
+import { movableModels } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runsOnHostVm } from "./machine/in-sandbox.js";
 import { shownReactions, transcriptReactions } from "./reactions-shown.js";
@@ -1011,8 +1010,8 @@ export const LIST_MODELS_TOOL = {
     `${AGENT_TOOL.START_AGENT} without model run on. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
     `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
-    `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
-    "context windows its harness takes.",
+    `${AGENT_TOOL.UPDATE_AGENT}: any provider's its machine, permission mode, and payer allow, ` +
+    "with only the speeds and context windows each one's harness takes.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
 
@@ -1650,9 +1649,6 @@ export const callerWorkspace = (
 
     return Option.fromUndefinedOr(joined?.id);
   });
-
-const agentRouteOf = (agent: Agent) =>
-  Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
 
 const agentReachedAs = (caller: AgentCaller, agentId: string, selfId: string | undefined) =>
   Effect.gen(function* () {
@@ -3620,10 +3616,25 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
+const startableModels = (userId: string, offered: readonly OfferedModel[]) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    const macs = pickableMacs(yield* macOffers(userId)).filter(
+      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
+    );
+
+    return offered.filter(
+      (model) =>
+        model.credentialMissing !== true ||
+        macs.some((mac) => mac.providers.includes(model.provider)),
+    );
+  });
+
 const modelsListed = (
   userId: string,
   workspaceId: string,
-  route: NativeRoute | undefined,
+  agent: Agent | undefined,
   persistent = false,
 ) =>
   Effect.gen(function* () {
@@ -3632,19 +3643,10 @@ const modelsListed = (
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const now = yield* Clock.currentTimeMillis;
 
-    const macs = pickableMacs(yield* macOffers(userId)).filter(
-      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
-    );
-
-    const runnable = offered.filter(
-      (model) =>
-        model.credentialMissing !== true ||
-        macs.some((mac) => mac.providers.includes(model.provider)),
-    );
-
-    const listed = runtimeModels(runnable, route?.runtime, route?.payer);
+    const listed = yield* agent === undefined
+      ? startableModels(userId, offered)
+      : movableModels(agent, offered);
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3683,16 +3685,16 @@ export function runListModels(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      let route: NativeRoute | undefined;
+      let agent: Agent | undefined;
 
       if (agentId !== undefined) {
         const found = yield* workspaceAgentOf(caller, agentId);
 
         if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-        route = yield* agentRouteOf(found.value.agent);
+        agent = found.value.agent;
       }
 
-      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), route, true);
+      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), agent, true);
     }),
   );
 }
