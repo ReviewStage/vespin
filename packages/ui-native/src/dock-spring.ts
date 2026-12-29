@@ -11,6 +11,8 @@ const TURN = 2 * Math.PI;
 
 export const DOCK_SPRING = Animation.spring({ response: RESPONSE, dampingFraction: DAMPING });
 
+export const DOCK_RISE = { riseDuration: RESPONSE, riseBounce: 1 - DAMPING } as const;
+
 const VIEW_SPRING = {
   mass: 1,
   stiffness: (TURN / RESPONSE) ** 2,

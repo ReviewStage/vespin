@@ -20,6 +20,9 @@ interface KeyboardDeckOverlap extends KeyboardOverlap {
 interface KeyboardDockAreaProps {
   readonly bottomEdge?: boolean | undefined;
   readonly dismissPadding?: number | undefined;
+  readonly rise?: number | undefined;
+  readonly riseDuration?: number | undefined;
+  readonly riseBounce?: number | undefined;
   readonly pointerEvents?: ViewProps["pointerEvents"];
   readonly style?: StyleProp<ViewStyle>;
   readonly onOverlap: (event: NativeSyntheticEvent<KeyboardOverlap>) => void;

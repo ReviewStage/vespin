@@ -15,7 +15,7 @@ import {
   DockGuestRoom,
   useDockGuest,
 } from "./dock-guest-room.js";
-import { useDockSpring } from "./dock-spring.js";
+import { DOCK_RISE, useDockSpring } from "./dock-spring.js";
 import { DockedRow, DockRoom, useDockColumn } from "./glass-bar.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SPACE_OFF_GRID } from "./tokens/space.js";
@@ -100,13 +100,12 @@ function GuestOverPages({
   const { bottom, left, right } = useSafeAreaInsets();
   const column = useDockColumn();
   const rise = (place.inset ?? bottom) + SPACE_OFF_GRID.S2_5 + place.foot;
-  const lift = useDockSpring(-rise, { native: true });
   const sunk = useDockSpring(leaving ? DOCK_GUEST_GAP : 0, { native: true, onRest: onLeft });
-
-  const [transform] = useState(() => [{ translateY: Animated.add(lift, sunk) }]);
 
   return (
     <KeyboardDockArea
+      {...DOCK_RISE}
+      rise={rise}
       bottomEdge={false}
       pointerEvents="box-none"
       style={StyleSheet.absoluteFill}
@@ -118,7 +117,10 @@ function GuestOverPages({
         pointerEvents={leaving ? "none" : "box-none"}
         style={[styles.docked, { paddingLeft: left, paddingRight: right }]}
       >
-        <Animated.View pointerEvents="box-none" style={[column, { transform }]}>
+        <Animated.View
+          pointerEvents="box-none"
+          style={[column, { transform: [{ translateY: sunk }] }]}
+        >
           {children}
         </Animated.View>
       </View>
