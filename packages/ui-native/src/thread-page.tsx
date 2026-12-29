@@ -119,7 +119,7 @@ import { MESSAGE_SEAT } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
-import { PictureSet, type SetPicture } from "./picture-set.js";
+import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
@@ -1018,6 +1018,7 @@ export function MessageBody({
   message,
   drawing,
   width,
+  bleed,
   style,
   placed = false,
 }: {
@@ -1027,6 +1028,7 @@ export function MessageBody({
   >;
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
+  readonly bleed: StripBleed;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly placed?: boolean | undefined;
 }) {
@@ -1044,7 +1046,8 @@ export function MessageBody({
 
     if (first === undefined) return null;
 
-    if (run.length > 1) return <PictureSet key={first.key} pictures={run.flatMap(setPicture)} />;
+    if (run.length > 1)
+      return <PictureSet key={first.key} bleed={bleed} pictures={run.flatMap(setPicture)} />;
 
     return placed && captionOf(first) !== undefined ? (
       <CaptionedMedia key={first.key} media={first} />
@@ -1072,6 +1075,7 @@ export function MessageBody({
           wordPictures={message.wordPictures}
           wordPicture={message.wordPicture}
           width={width}
+          stripBleed={bleed}
         />
       </MessageWords>
     );
@@ -1235,6 +1239,7 @@ function MessageView({
                           onRetryPicture,
                           videoAt,
                         }}
+                        bleed={MESSAGE_BLEED}
                       />
                     </WaitingContent>
                   </PictureOriginProvider>
