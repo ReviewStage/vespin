@@ -2633,34 +2633,34 @@ export function DescriptionCommentLayer({
 
     return () => drawLitThreads([]);
   }, [editorActive, litPointed]);
-
-  const putAway = () => {
-    if (
-      active === PENDING_THREAD &&
-      cards.current.get(PENDING_THREAD)?.querySelector('[data-held="true"]')
-    ) {
-      return;
-    }
-
-    if (active === PENDING_THREAD) setPending(undefined);
-    onActive(undefined);
-  };
-
   usePressAway(NO_LAYER, () => undefined, {
-    onPressAway: active === undefined ? undefined : putAway,
+    onPressAway:
+      active === undefined
+        ? undefined
+        : () => {
+            if (
+              active === PENDING_THREAD &&
+              cards.current.get(PENDING_THREAD)?.querySelector('[data-held="true"]')
+            ) {
+              return;
+            }
+
+            if (active === PENDING_THREAD) setPending(undefined);
+            onActive(undefined);
+          },
     holds: (target) => target instanceof Element && target.closest(KEEPS_THREAD_OPEN) !== null,
   });
-
-  const cardStands =
-    listing === undefined &&
-    (active === PENDING_THREAD || open.some((thread) => thread.id === active));
-
-  useAppCommand(APP_COMMAND.CLOSE_COMMENT, descriptionShown && cardStands ? putAway : undefined);
 
   const close = () => {
     onActive(undefined);
     setPending(undefined);
   };
+
+  const cardStands =
+    listing === undefined &&
+    (active === PENDING_THREAD || open.some((thread) => thread.id === active));
+
+  useAppCommand(APP_COMMAND.CLOSE_COMMENT, descriptionShown && cardStands ? close : undefined);
 
   const startedFromPending = (threadId: string) => {
     setPending(undefined);
@@ -3933,17 +3933,14 @@ export function PageCommentLayer({
   const heldThere =
     heldOpen === undefined ? [] : (heldByElement(review?.held ?? []).get(heldOpen) ?? []);
 
-  const cancelPending = () => {
-    if (!holdsFiles(starting)) onCancel();
-  };
-
-  const threadsStand = floats && opened.length > 0 && (sheet || !pinsHidden);
-  const heldStand = !pinsHidden && heldThere.length > 0;
+  const closes = review?.editing !== true;
+  const threadsStand = closes && floats && opened.length > 0 && (sheet || !pinsHidden);
+  const heldStand = closes && !pinsHidden && heldThere.length > 0;
 
   useAppCommand(
     APP_COMMAND.CLOSE_COMMENT,
     pending !== undefined
-      ? cancelPending
+      ? onCancel
       : threadsStand
         ? closeOpened
         : heldStand
@@ -4134,7 +4131,9 @@ export function PageCommentLayer({
         anchor={() => underElement(room.current, pending?.box ?? PAGE_TOP)}
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
-        onPressAway={cancelPending}
+        onPressAway={() => {
+          if (!holdsFiles(starting)) onCancel();
+        }}
         holds={keepsPageCardOpen}
       >
         {pending === undefined ? null : (

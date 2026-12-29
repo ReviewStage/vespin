@@ -213,6 +213,45 @@ test("Escape outside a page's card closes it, and a new comment's card keeps its
   expect(onCancel).toHaveBeenCalledOnce();
 });
 
+test("Escape outside a new comment cancels it, even with a file attached", async () => {
+  const onCancel = vi.fn();
+  const pending = { element: undefined, box: undefined, crop: "iVBORw0KGgo=" };
+  await drawPage([], { pending, onCancel });
+  expect(document.querySelector('.comment-card [data-held="true"]')).not.toBeNull();
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  pressEscapeOutside();
+  expect(onCancel).toHaveBeenCalledOnce();
+});
+
+test("a card kept open while a held comment is edited leaves Escape to the next layer", async () => {
+  const onOpen = vi.fn();
+  const nothing = () => undefined;
+
+  await drawPage([THREAD], {
+    open: [THREAD.id],
+    onOpen,
+    review: {
+      held: [],
+      landed: false,
+      sending: false,
+      failed: false,
+      editing: true,
+      edit: nothing,
+      remove: nothing,
+      discard: nothing,
+      markEditing: nothing,
+      send: () => Promise.resolve(true),
+      hold: nothing,
+      holdReply: () => true,
+    },
+  });
+  pressEscapeOutside();
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(clearSelection).toHaveBeenCalledOnce();
+});
+
 test("Escape outside a description's card closes it before it clears a selection", async () => {
   const body = document.body.appendChild(document.createElement("div"));
 
