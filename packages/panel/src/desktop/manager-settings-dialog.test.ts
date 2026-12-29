@@ -242,6 +242,58 @@ test("a Manager's name in General renames on Enter and is left alone on Escape",
   expect(sent).toHaveBeenCalledOnce();
 });
 
+const PERSONAL_NAME = 'input[aria-label="Personal name"]';
+
+function personalNameField(): HTMLInputElement {
+  const field = document.querySelector<HTMLInputElement>(PERSONAL_NAME);
+
+  if (field === null) throw new Error("Personal name field not found");
+
+  return field;
+}
+
+async function keyOnPersonalName(key: string): Promise<void> {
+  await act(async () => {
+    personalNameField().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+test("a Manager's personal name in General saves trimmed on Enter and clears when emptied, its title still shown", async () => {
+  const onPersonalName = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const agents = { ...AGENTS, onPersonalName };
+  drawBody({ agents });
+  expect(personalNameField().value).toBe("");
+
+  await type(PERSONAL_NAME, "  Robin ");
+  await keyOnPersonalName("Enter");
+  expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, "Robin");
+
+  drawBody({ agents, agent: { ...MANAGER, personalName: "Robin" } });
+  expect(personalNameField().value).toBe("Robin");
+  expect(buttonNamed("Release manager")).toBeDefined();
+
+  await type(PERSONAL_NAME, "Sam");
+  await keyOnPersonalName("Escape");
+  expect(personalNameField().value).toBe("Robin");
+
+  await type(PERSONAL_NAME, " ");
+  await act(async () => {
+    personalNameField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, null);
+  expect(onPersonalName).toHaveBeenCalledTimes(2);
+});
+
+test("a personal name that was not saved says so and keeps what was typed", async () => {
+  drawBody({});
+
+  await type(PERSONAL_NAME, "Robin");
+  await keyOnPersonalName("Enter");
+
+  expect(document.body.textContent).toContain("The personal name was not saved.");
+  expect(personalNameField().value).toBe("Robin");
+});
+
 test("a Manager's face in General opens the face picker, and a pick is saved and closes it", async () => {
   const onFace = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
   const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE };

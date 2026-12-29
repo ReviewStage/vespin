@@ -483,7 +483,7 @@ test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned
   expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff"]);
 });
 
-test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create", async () => {
+test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with its personal name in the create", async () => {
   const sent: AnyAct[] = [];
 
   const managers = await drawSidebar(
@@ -541,6 +541,17 @@ test("a new Manager's access starts at everyone, narrows to the reader and who t
   if (template === null) throw new Error("No Backend Engineer template.");
   await click(template);
 
+  const personalName = [...document.querySelectorAll("label")].find(
+    (each) => each.textContent === "Personal name",
+  )?.control;
+
+  if (!(personalName instanceof HTMLInputElement)) throw new Error("No Personal name field.");
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(personalName, " Robin ");
+    personalName.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
   const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (each) => each.textContent?.trim() === "Create",
   );
@@ -552,7 +563,11 @@ test("a new Manager's access starts at everyone, narrows to the reader and who t
     expect(sent).toContainEqual(
       expect.objectContaining({
         kind: ACT_KIND.AGENTS_CREATE_MANAGER,
-        payload: expect.objectContaining({ privateTo: [RAJ.userId] }),
+        payload: expect.objectContaining({
+          name: "Backend Engineer",
+          personalName: "Robin",
+          privateTo: [RAJ.userId],
+        }),
       }),
     ),
   );

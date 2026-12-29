@@ -40,6 +40,7 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
+  TextField,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -79,6 +80,9 @@ import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
   NAME: "Manager name",
+  PERSONAL_NAME: "Personal name",
+  PERSONAL_NAME_PLACEHOLDER: "Optional",
+  PERSONAL_NAME_FAILED: "The personal name was not saved.",
   MACHINE: "Machine",
   MODEL: "Model",
   INSTRUCTIONS: "Instructions",
@@ -189,6 +193,84 @@ function ManagerProfile({
         )}
       />
     </div>
+  );
+}
+
+function PersonalNameRow({
+  agent,
+  agents,
+}: {
+  agent: SettingsManager;
+  agents: Pick<AgentsControl, "onPersonalName">;
+}): React.JSX.Element {
+  const standing = agent.personalName ?? "";
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const sending = useRef<string | undefined>(undefined);
+
+  const type = (next: string | undefined) => {
+    setTyped(next);
+    setRefused(false);
+  };
+
+  const save = () => {
+    if (typed === undefined) return;
+    const next = typed.trim();
+
+    if (next === sending.current) return;
+
+    if (next === standing) {
+      type(undefined);
+
+      return;
+    }
+
+    sending.current = next;
+    setRefused(false);
+    void agents.onPersonalName(agent.id, next === "" ? null : next).then((answer) => {
+      if (sending.current !== next) return;
+      sending.current = undefined;
+
+      if ("failure" in answer) {
+        setRefused(true);
+
+        return;
+      }
+
+      setTyped((current) => (current?.trim() === next ? undefined : current));
+      setSaves((count) => count + 1);
+    });
+  };
+
+  return (
+    <SettingsRow
+      label={WORDS.PERSONAL_NAME}
+      adornment={<SavedTick saves={saves} />}
+      error={refusedShown(
+        refused ? WORDS.PERSONAL_NAME_FAILED : undefined,
+        FAILURE_SURFACE.MANAGER_SETTINGS,
+        { agentId: agent.id },
+      )}
+    >
+      {(control) => (
+        <ReplayPrivate>
+          <TextField
+            label={WORDS.PERSONAL_NAME}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            placeholder={WORDS.PERSONAL_NAME_PLACEHOLDER}
+            spellCheck={false}
+            maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+            value={typed ?? standing}
+            onChange={type}
+            onEnter={save}
+            onBlur={save}
+            onEscape={typed === undefined ? undefined : () => type(undefined)}
+          />
+        </ReplayPrivate>
+      )}
+    </SettingsRow>
   );
 }
 
@@ -467,6 +549,7 @@ function GeneralSection({
     <>
       <ManagerProfile agent={agent} agents={agents} />
       <SettingsSection>
+        <PersonalNameRow agent={agent} agents={agents} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />

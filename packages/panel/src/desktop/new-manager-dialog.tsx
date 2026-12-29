@@ -49,6 +49,7 @@ import {
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -112,6 +113,8 @@ const NAME_WORDS = {
   LABEL: "Name",
   PLACEHOLDER: "Name your Manager",
 } as const;
+
+const PERSONAL_NAME = "Personal name";
 
 const INSTRUCTIONS_WORDS = {
   LABEL: "Instructions",
@@ -247,6 +250,7 @@ function ManagerCard({
   start,
   field,
   name,
+  personalName,
   instructions,
   privateTo,
   workspace,
@@ -258,6 +262,7 @@ function ManagerCard({
   start: { readonly from: StartFrom; readonly pick: (next: StartFrom) => void };
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
+  personalName: { readonly value: string; readonly onChange: (next: string) => void };
   instructions: { readonly value: string; readonly onChange: (next: string) => void };
   privateTo: {
     readonly value: readonly string[] | undefined;
@@ -325,6 +330,25 @@ function ManagerCard({
                   onEnter={form.submit}
                   onChange={name.onChange}
                 />
+              )}
+            </FormField>
+            <FormField
+              label={PERSONAL_NAME}
+              optional
+              count={{ length: personalName.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
+            >
+              {(control) => (
+                <ReplayPrivate>
+                  <TextField
+                    field={control}
+                    spellCheck={false}
+                    maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+                    value={personalName.value}
+                    disabled={form.settling}
+                    onEnter={form.submit}
+                    onChange={personalName.onChange}
+                  />
+                </ReplayPrivate>
               )}
             </FormField>
             <FormField label="Face">
@@ -396,6 +420,7 @@ export function useNewManagerDialog({
   const [sentIn, setSentIn] = useState<string | undefined>(undefined);
   const workspaceId = sentIn ?? tasks.workspace?.id;
   const [name, setName] = useState("");
+  const [personalName, setPersonalName] = useState("");
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
   const [instructions, setInstructions] = useState("");
@@ -433,6 +458,7 @@ export function useNewManagerDialog({
     sentOn.current = request.runsOn;
     setSentIn(request.workspaceId);
     setName(request.name);
+    setPersonalName(request.personalName ?? "");
     setFace(request.face);
     setInstructions(request.instructions ?? "");
     setPrivateTo(request.privateTo);
@@ -489,6 +515,7 @@ export function useNewManagerDialog({
         idempotencyKey: key.current,
         workspaceId,
         name: trimmed,
+        ...(personalName.trim() === "" ? undefined : { personalName: personalName.trim() }),
         runsOn,
         model: choice.model,
         effort: choice.effort,
@@ -544,6 +571,13 @@ export function useNewManagerDialog({
         value: name,
         onChange: (next) => {
           setName(next);
+          changed();
+        },
+      }}
+      personalName={{
+        value: personalName,
+        onChange: (next) => {
+          setPersonalName(next);
           changed();
         },
       }}
@@ -608,6 +642,7 @@ export function useNewManagerDialog({
       setSentIn(undefined);
       setOpenedOn(modelsRead.generation);
       setName(request?.name ?? "");
+      setPersonalName(request?.personalName ?? "");
       setPicked(
         request === undefined ? undefined : { model: request.model, effort: request.effort },
       );
