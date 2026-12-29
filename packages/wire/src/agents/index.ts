@@ -162,6 +162,7 @@ export {
   agentMilestoneSchema,
   agentOriginSchema,
   agentPageAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
   agentRenameRequestSchema,
@@ -228,6 +229,7 @@ export {
   type ManagerCreateRequest,
   managerCreateRequestSchema,
   managerInstructionsSchema,
+  managerPersonalNameSchema,
 } from "./manager-wire.js";
 
 export {

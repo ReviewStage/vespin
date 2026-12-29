@@ -1,4 +1,5 @@
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from "@repo/runtime/vocabulary";
+import { madeOnUse } from "./made-on-use.js";
 
 const WEEK_MS = 7 * DAY_MS;
 const MINUTE_SECONDS = 60;
@@ -18,76 +19,115 @@ const WEEKS_COUNTED = 5 * WEEK_MS;
 
 const LOCALE = "en-US";
 
-const DAY_OF_YEAR = new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric" });
+const DAY_OF_YEAR = madeOnUse(
+  () => new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric" }),
+);
 
-const DAY_WITH_YEAR = new Intl.DateTimeFormat(LOCALE, {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+const DAY_WITH_YEAR = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+);
 
-const WEEKDAY = new Intl.DateTimeFormat(LOCALE, { weekday: "long" });
+const WEEKDAY = madeOnUse(() => new Intl.DateTimeFormat(LOCALE, { weekday: "long" }));
 
-const WEEKDAY_AND_DAY = new Intl.DateTimeFormat(LOCALE, {
-  weekday: "long",
-  month: "short",
-  day: "numeric",
-});
+const WEEKDAY_AND_DAY = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+    }),
+);
 
-const WEEKDAY_AND_DAY_WITH_YEAR = new Intl.DateTimeFormat(LOCALE, {
-  weekday: "long",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+const WEEKDAY_AND_DAY_WITH_YEAR = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+);
 
-const DAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const DAY_AND_TIME = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+);
 
-const MOMENT = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
-const TIME_OF_DAY = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
-const CLOCK = new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit" });
+const MOMENT = madeOnUse(
+  () => new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }),
+);
 
-const WEEKDAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
-  weekday: "short",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const TIME_OF_DAY = madeOnUse(() => new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" }));
 
-const UTC_DAY = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeZone: "UTC" });
+const CLOCK = madeOnUse(
+  () => new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit" }),
+);
 
-const UTC_DAY_TICK = new Intl.DateTimeFormat(LOCALE, {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
+const WEEKDAY_AND_TIME = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+);
 
-const UTC_DAY_HEADING = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long", timeZone: "UTC" });
+const UTC_DAY = madeOnUse(
+  () => new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeZone: "UTC" }),
+);
 
-const UTC_DAY_SPAN = new Intl.DateTimeFormat(LOCALE, {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
+const UTC_DAY_TICK = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }),
+);
 
-const UTC_MONTH = new Intl.DateTimeFormat(LOCALE, {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
+const UTC_DAY_HEADING = madeOnUse(
+  () => new Intl.DateTimeFormat(LOCALE, { dateStyle: "long", timeZone: "UTC" }),
+);
 
-const UTC_INSTANT = new Intl.DateTimeFormat(LOCALE, {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
+const UTC_DAY_SPAN = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+);
+
+const UTC_MONTH = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+);
+
+const UTC_INSTANT = madeOnUse(
+  () =>
+    new Intl.DateTimeFormat(LOCALE, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: "UTC",
+    }),
+);
 
 const SPAN_DASH = " – ";
 
@@ -113,7 +153,7 @@ const AGO_WORD = " ago";
 function dateText(at: number, now: number, year: boolean): string {
   const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
 
-  return (sameYear || !year ? DAY_OF_YEAR : DAY_WITH_YEAR).format(at);
+  return (sameYear || !year ? DAY_OF_YEAR : DAY_WITH_YEAR)().format(at);
 }
 
 function midnightOf(at: number): number {
@@ -160,23 +200,27 @@ export function provenanceText(at: number, now: number): string {
 }
 
 export function momentText(at: number): string {
-  return MOMENT.format(at);
+  return MOMENT().format(at);
+}
+
+export function spanText(ms: number): string | undefined {
+  const unit = DISTANCE_UNITS.find(([span]) => ms >= span);
+
+  return unit === undefined ? undefined : `${Math.floor(ms / unit[0])}${unit[1]}`;
 }
 
 export function distanceText(deltaMs: number): string {
-  const size = Math.abs(deltaMs);
-  const unit = DISTANCE_UNITS.find(([span]) => size >= span);
+  const count = spanText(Math.abs(deltaMs));
 
-  if (unit === undefined) return NOW_WORD;
-  const count = `${Math.floor(size / unit[0])}${unit[1]}`;
+  if (count === undefined) return NOW_WORD;
 
   return deltaMs > 0 ? `${AHEAD_WORD}${count}` : `${count}${AGO_WORD}`;
 }
 
 export function dueText(at: number, now: number): string {
-  if (midnightOf(at) === midnightOf(now)) return TIME_OF_DAY.format(at);
+  if (midnightOf(at) === midnightOf(now)) return TIME_OF_DAY().format(at);
 
-  return at > now && at - now < WEEK_MS ? WEEKDAY_AND_TIME.format(at) : dateText(at, now, true);
+  return at > now && at - now < WEEK_MS ? WEEKDAY_AND_TIME().format(at) : dateText(at, now, true);
 }
 
 export function untilText(at: number, now: number): string {
@@ -186,15 +230,15 @@ export function untilText(at: number, now: number): string {
 export function scheduledText(at: number, now: number): string {
   const daysAhead = Math.round((midnightOf(at) - midnightOf(now)) / DAY_MS);
 
-  if (daysAhead === 0) return `Today ${TIME_OF_DAY.format(at)}`;
+  if (daysAhead === 0) return `Today ${TIME_OF_DAY().format(at)}`;
 
-  if (daysAhead === 1) return `Tomorrow ${TIME_OF_DAY.format(at)}`;
+  if (daysAhead === 1) return `Tomorrow ${TIME_OF_DAY().format(at)}`;
 
-  return daysAhead > 1 && daysAhead < 7 ? WEEKDAY_AND_TIME.format(at) : DAY_AND_TIME.format(at);
+  return daysAhead > 1 && daysAhead < 7 ? WEEKDAY_AND_TIME().format(at) : DAY_AND_TIME().format(at);
 }
 
 export function dayAndTimeText(at: number): string {
-  return DAY_AND_TIME.format(at);
+  return DAY_AND_TIME().format(at);
 }
 
 export function clockText(hour: number, minute: number): string {
@@ -218,7 +262,7 @@ export function dateOfText(at: number, now: number): string {
 }
 
 export function dayText(at: number): string {
-  return DAY_WITH_YEAR.format(at);
+  return DAY_WITH_YEAR().format(at);
 }
 
 function dayWord(at: number, now: number): string {
@@ -228,7 +272,7 @@ function dayWord(at: number, now: number): string {
 
   if (daysAgo === 1) return "Yesterday";
 
-  return daysAgo > 1 && daysAgo < 7 ? WEEKDAY.format(at) : dateText(at, now, true);
+  return daysAgo > 1 && daysAgo < 7 ? WEEKDAY().format(at) : dateText(at, now, true);
 }
 
 export function dayRuleText(at: number, now: number): string {
@@ -237,7 +281,7 @@ export function dayRuleText(at: number, now: number): string {
   if (daysAgo === 0 || daysAgo === 1) return dayWord(at, now);
   const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
 
-  return (sameYear ? WEEKDAY_AND_DAY : WEEKDAY_AND_DAY_WITH_YEAR).format(at);
+  return (sameYear ? WEEKDAY_AND_DAY : WEEKDAY_AND_DAY_WITH_YEAR)().format(at);
 }
 
 export function sameDay(one: number, other: number): boolean {
@@ -245,11 +289,12 @@ export function sameDay(one: number, other: number): boolean {
 }
 
 export function timeOfDayText(at: number): string {
-  return TIME_OF_DAY.format(at);
+  return TIME_OF_DAY().format(at);
 }
 
 export function clockOfDayText(at: number): string {
-  return CLOCK.formatToParts(at)
+  return CLOCK()
+    .formatToParts(at)
     .filter((part) => part.type === "hour" || part.type === "minute" || part.type === "literal")
     .map((part) => part.value)
     .join("")
@@ -257,7 +302,7 @@ export function clockOfDayText(at: number): string {
 }
 
 export function callHeading(startedAt: number, now: number): string {
-  return `${dayWord(startedAt, now)}, ${TIME_OF_DAY.format(startedAt)}`;
+  return `${dayWord(startedAt, now)}, ${TIME_OF_DAY().format(startedAt)}`;
 }
 
 export const WORKED_SEPARATOR = " · ";
@@ -299,7 +344,10 @@ export function workedForText(startedAt: number, endedAt: number, now: number): 
 
 export function runSpanText(startedAt: number, endedAt: number, now: number): string {
   const sameDay = midnightOf(startedAt) === midnightOf(endedAt);
-  const clock = TIME_OF_DAY.formatRange(startedAt, endedAt).replace(/[\u2009\u202f]/gu, " ");
+
+  const clock = TIME_OF_DAY()
+    .formatRange(startedAt, endedAt)
+    .replace(/[\u2009\u202f]/gu, " ");
 
   const span = sameDay
     ? `${dayWord(startedAt, now)}, ${clock}`
@@ -315,15 +363,15 @@ export function playheadText(ms: number): string {
 }
 
 export function formatDate(epochMs: number): string {
-  return UTC_DAY.format(epochMs);
+  return UTC_DAY().format(epochMs);
 }
 
 export function formatInstant(epochMs: number): string {
-  return `${UTC_INSTANT.format(epochMs)} UTC`;
+  return `${UTC_INSTANT().format(epochMs)} UTC`;
 }
 
 export function formatDayTick(day: string): string {
-  return UTC_DAY_TICK.format(new Date(`${day}T00:00:00.000Z`));
+  return UTC_DAY_TICK().format(new Date(`${day}T00:00:00.000Z`));
 }
 
 export function formatTooltipDay(day: string, partialDay: string | undefined): string {
@@ -331,18 +379,18 @@ export function formatTooltipDay(day: string, partialDay: string | undefined): s
 }
 
 export function formatDayHeading(day: string): string {
-  return UTC_DAY_HEADING.format(new Date(`${day}T00:00:00.000Z`));
+  return UTC_DAY_HEADING().format(new Date(`${day}T00:00:00.000Z`));
 }
 
 export function formatDayRange(from: string, to: string): string {
-  return UTC_DAY_SPAN.formatRange(
+  return UTC_DAY_SPAN().formatRange(
     new Date(`${from}T00:00:00.000Z`),
     new Date(`${to}T00:00:00.000Z`),
   );
 }
 
 export function formatMonth(month: string): string {
-  return UTC_MONTH.format(new Date(`${month}-01T00:00:00.000Z`));
+  return UTC_MONTH().format(new Date(`${month}-01T00:00:00.000Z`));
 }
 
 export function timeZoneNames(): readonly string[] {

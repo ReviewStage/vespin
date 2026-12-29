@@ -1,8 +1,15 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { INTEGRATION_STATUS, type IntegrationStatus } from "@repo/features/integration-wire";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { fillGitHubLogin, githubConnection } from "@repo/database/models/github-connection-store";
+import {
+  type GitHubSignInStanding,
+  INTEGRATION_STATUS,
+  type IntegrationStatus,
+} from "@repo/features/integration-wire";
 import { Effect, Predicate, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { GitHubApp, type GitHubUserReadFailure } from "../github/github-app.js";
+import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { IntegrationToken } from "./integration-connect.js";
 
 export const GITHUB_GRANT_REFUSAL = {
@@ -50,6 +57,42 @@ export function githubIntegrationStatus(
     Result.isSuccess(grant) ? INTEGRATION_STATUS.CONNECTED : STATUS_OF_REFUSAL[grant.failure],
   );
 }
+
+export function githubSignInStanding(
+  db: MemberDatabase,
+  settles: boolean,
+): Effect.Effect<
+  GitHubSignInStanding,
+  HostedRefusal,
+  GitHubApp | HttpClient.HttpClient | DatabaseServices
+> {
+  return Effect.gen(function* () {
+    const status = yield* githubIntegrationStatus(db.userId);
+
+    if (status !== INTEGRATION_STATUS.CONNECTED) return { status };
+    const stored = (yield* hostedStoreOrUnavailable(githubConnection(db))).login;
+    const login = stored ?? (settles ? yield* filledLogin(db) : undefined);
+
+    return login === undefined ? { status } : { status, login };
+  });
+}
+
+const filledLogin = /* @__PURE__ */ Effect.fnUntraced(function* (db: MemberDatabase) {
+  const app = yield* GitHubApp;
+
+  const read = yield* Effect.result(Effect.flatMap(app.userToken(db.userId), app.tokenUser));
+
+  if (Result.isFailure(read)) {
+    yield* Effect.logWarning(`a member's GitHub login was not read: ${read.failure._tag}`);
+
+    return undefined;
+  }
+
+  const { id, login } = read.success;
+  yield* hostedStoreOrUnavailable(fillGitHubLogin(db, String(id), login));
+
+  return login;
+});
 
 export const githubOffered: Effect.Effect<boolean, never, GitHubApp> = Effect.gen(function* () {
   return yield* Effect.isSuccess((yield* GitHubApp).installUrl);

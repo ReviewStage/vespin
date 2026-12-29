@@ -28,60 +28,13 @@ import { ACTOR_KIND, actorName, githubActor, personActor } from "../actor-model.
 import { ActorRef } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
-import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
+import { PullRequestWriteNote, usePullRequestReacting } from "./pull-request-writes.js";
 
 const REACTION_ORDER: readonly Reaction[] = Object.values(REACTION);
 
 const ADD_REACTION = ADD_REACTION_WORDS;
 
-function drawnReactions(
-  reactions: readonly ReactionGroup[],
-  given: Reaction | undefined,
-): readonly ReactionGroup[] {
-  if (given === undefined || reactions.some((reaction) => reaction.content === given)) {
-    return reactions;
-  }
-
-  return [...reactions, { content: given, count: 1, mine: true }].sort(
-    (a, b) => REACTION_ORDER.indexOf(a.content) - REACTION_ORDER.indexOf(b.content),
-  );
-}
-
-interface Settled {
-  readonly on: readonly ReactionGroup[] | undefined;
-  readonly content: Reaction;
-  readonly mine: boolean;
-}
-
-function settledReactions(
-  reactions: readonly ReactionGroup[] | undefined,
-  settled: Settled | undefined,
-  { isMine, isYou }: Reader,
-): readonly ReactionGroup[] {
-  const read = reactions ?? [];
-
-  if (settled === undefined || settled.on !== reactions) return read;
-  const held = read.find((reaction) => reaction.content === settled.content);
-
-  if ((held !== undefined && isMine(held)) === settled.mine) return read;
-  const count = (held?.count ?? 0) + (settled.mine ? 1 : -1);
-  const rest = read.filter((reaction) => reaction.content !== settled.content);
-
-  if (count <= 0) return rest;
-  const by = settled.mine ? held?.by : held?.by?.filter((person) => !isYou(person));
-  const group = { content: settled.content, count, mine: settled.mine };
-
-  return [...rest, by === undefined ? group : { ...group, by }].sort(
-    (a, b) => REACTION_ORDER.indexOf(a.content) - REACTION_ORDER.indexOf(b.content),
-  );
-}
-
-interface Reader {
-  readonly isMine: (reaction: ReactionGroup) => boolean;
-  readonly isYou: (person: GitHubPerson) => boolean;
-}
-
-function useReader(): Reader {
+function useIsMine(): (reaction: ReactionGroup) => boolean {
   const { members, readerId, former } = useMemberDirectory();
 
   const isYou = (person: GitHubPerson) => {
@@ -90,13 +43,7 @@ function useReader(): Reader {
     return actor.kind === ACTOR_KIND.PERSON && actor.you;
   };
 
-  return { isYou, isMine: (reaction) => reaction.mine ?? (reaction.by ?? []).some(isYou) };
-}
-
-interface PillPress {
-  readonly onPress: () => void;
-  readonly busy: boolean;
-  readonly waiting: boolean;
+  return (reaction) => reaction.mine ?? (reaction.by ?? []).some(isYou);
 }
 
 const READER_WORDS = "You";
@@ -104,11 +51,11 @@ const READER_WORDS = "You";
 function ReactionPill({
   reaction,
   mine,
-  press,
+  onPress,
 }: {
   reaction: ReactionGroup;
   mine: boolean;
-  press: PillPress | undefined;
+  onPress: (() => void) | undefined;
 }): React.JSX.Element {
   const { members, readerId, former } = useMemberDirectory();
   const face = REACTION_FACES[reaction.content];
@@ -148,9 +95,7 @@ function ReactionPill({
         reactors,
       }}
       reacted={mine}
-      onPress={press?.onPress}
-      busy={press?.busy}
-      disabled={press?.waiting}
+      onPress={onPress}
     />
   );
 }
@@ -162,11 +107,9 @@ const PICKER_STEP = new Map([
 
 function AddReaction({
   mine,
-  waiting,
   onPick,
 }: {
   mine: ReadonlySet<Reaction>;
-  waiting: boolean;
   onPick: (content: Reaction) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -211,7 +154,6 @@ function AddReaction({
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
-          disabled={waiting}
           onClick={() => {
             setAt(0);
             setOpen(!open);
@@ -269,33 +211,24 @@ export function Reactions({
   reactions: readonly ReactionGroup[] | undefined;
   subject?: string | undefined;
 }): React.JSX.Element | null {
-  const reader = useReader();
-  const { isMine } = reader;
+  const isMine = useIsMine();
   const writing = useThreadWriting();
-  const readAgain = writing?.onWritten ?? noop;
-  const writes = usePullRequestWrites(() => void readAgain());
-  const [pressed, setPressed] = useState<Reaction | undefined>(undefined);
-  const [settled, setSettled] = useState<Settled | undefined>(undefined);
-  const waiting = writes.pending !== undefined;
-  const busyOn = waiting ? pressed : undefined;
-  const drawn = drawnReactions(settledReactions(reactions, settled, reader), busyOn);
+  const reacting = usePullRequestReacting(writing?.onWritten ?? noop);
+  const drawn = reactions ?? [];
   const pressable = writing !== undefined && subject !== undefined;
 
   if (drawn.length === 0 && !pressable) return null;
   const mine = new Set(drawn.flatMap((reaction) => (isMine(reaction) ? [reaction.content] : [])));
 
   const send = (content: Reaction) => {
-    if (subject === undefined || waiting) return;
-    const given = !mine.has(content);
-    setPressed(content);
-    writes.write(
-      {
-        action: given ? PULL_REQUEST_ACTION.ADD_REACTION : PULL_REQUEST_ACTION.REMOVE_REACTION,
-        subject,
-        content,
-      },
-      () => setSettled({ on: reactions, content, mine: given }),
-    );
+    if (subject === undefined) return;
+    reacting.react({
+      action: mine.has(content)
+        ? PULL_REQUEST_ACTION.REMOVE_REACTION
+        : PULL_REQUEST_ACTION.ADD_REACTION,
+      subject,
+      content,
+    });
   };
 
   return (
@@ -306,20 +239,12 @@ export function Reactions({
             key={reaction.content}
             reaction={reaction}
             mine={mine.has(reaction.content)}
-            press={
-              pressable
-                ? {
-                    onPress: () => send(reaction.content),
-                    busy: busyOn === reaction.content,
-                    waiting,
-                  }
-                : undefined
-            }
+            onPress={pressable ? () => send(reaction.content) : undefined}
           />
         ))}
-        {pressable ? <AddReaction mine={mine} waiting={waiting} onPick={send} /> : null}
+        {pressable ? <AddReaction mine={mine} onPick={send} /> : null}
       </ReactionRow>
-      <PullRequestWriteNote writes={writes} className="pull-request-reaction-note" />
+      <PullRequestWriteNote writes={reacting} className="pull-request-reaction-note" />
     </div>
   );
 }

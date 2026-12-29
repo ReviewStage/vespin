@@ -182,6 +182,7 @@ export const GLYPH = {
   SPEAKER: system("speaker.wave.2"),
   SPEAKER_MUTED: system("speaker.slash"),
   END_CALL: system("phone.down"),
+  KEYBOARD: system("keyboard"),
   ATTACH: system("paperclip"),
   CAMERA: system("camera"),
   PHOTO_LIBRARY: system("photo.on.rectangle"),

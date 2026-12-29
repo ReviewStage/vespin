@@ -1,9 +1,26 @@
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
-import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
-import { getTestDB } from "@repo/database/testing";
-import { isStartLimited, SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
+import {
+  baseSnapshotBuilt,
+  baseSnapshotExpired,
+  claimBaseSnapshotBuild,
+} from "@repo/database/models/base-snapshots";
+import { forgetWorkspaceSeed, recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
+import {
+  agentSessionSandboxTable,
+  sandboxOwnerTable,
+  sandboxPoolTable,
+  sandboxReleaseTombstoneTable,
+} from "@repo/database/schemas";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  isStartLimited,
+  SANDBOX_IDS,
+  SandboxRegistry,
+  type SandboxRegistryService,
+  standingEnvSandbox,
+} from "@repo/sandbox";
 import {
   MEMORY_CALL,
   type MemorySandbox,
@@ -12,11 +29,12 @@ import {
 } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { asc, eq } from "drizzle-orm";
-import { ConfigProvider, DateTime, Duration, Effect } from "effect";
+import { ConfigProvider, DateTime, Duration, Effect, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { keptAfterResponse } from "../http/after-response.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
+import { openAgentSandbox, SANDBOX_ENV } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { claimPooledSandbox, reconcileSandboxPool } from "./sandbox-pool.js";
 
@@ -31,7 +49,7 @@ const instabox = (hooks: MemorySandboxHooks = {}) => {
 
   const memory = memorySandbox(
     { pauses: true, fixedLifetime: true, ...hooks },
-    { name: SANDBOX_PROVIDER.INSTABOX },
+    { name: SANDBOX_PROVIDER.INSTABOX, ids: SANDBOX_IDS.OPAQUE },
   );
 
   const api = { ...memory.service, namespace: `pool${pools}-` };
@@ -40,6 +58,7 @@ const instabox = (hooks: MemorySandboxHooks = {}) => {
     ...memory.registry,
     cloudProviders: [SANDBOX_PROVIDER.INSTABOX],
     cloud: () => Effect.succeed(api),
+    open: () => Effect.succeed(api),
   };
 
   return { ...memory, api, registry, snapshotId: `snap_${pools}` };
@@ -59,11 +78,11 @@ const opened = (pool: Pool, label: string, environment: Record<string, string> =
     ({ name }) => name,
   );
 
-const swept = ({ registry }: Pool) =>
+const swept = ({ registry }: Pool, size = "3") =>
   reconcileSandboxPool().pipe(
     Effect.provideService(SandboxRegistry, registry),
     Effect.provideService(AgentImage, fixtureAgentImage()),
-    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: "3" }),
+    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: size }),
   );
 
 const rowsOf = ({ api }: Pool) =>
@@ -260,5 +279,289 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
         expect(yield* swept(pool)).toBe(0);
         expect(yield* rowsOf(pool)).toEqual(rows);
       }),
+  );
+
+  const seededBox = (pool: Pool, seed: string) =>
+    Effect.gen(function* () {
+      const { provider, namespace } = pool.api;
+      const workspaceId = yield* openWorkspace(yield* openAccount);
+      const builtAt = yield* DateTime.nowAsDate;
+
+      const recorded = (snapshotId: string) =>
+        recordWorkspaceSeed(workspaceId, {
+          provider,
+          namespace,
+          baseSnapshotId: pool.snapshotId,
+          snapshotId,
+          builtAt,
+        });
+
+      yield* recorded(seed);
+      const box = yield* cold({ ...pool, snapshotId: seed }, `box of ${seed}`);
+      yield* pool.api.pause(box);
+      yield* Database.use((db) =>
+        db.insert(sandboxPoolTable).values({
+          provider,
+          namespace,
+          snapshotId: seed,
+          sandboxName: box.name,
+          createdAt: builtAt,
+        }),
+      );
+
+      return { name: box.name, workspaceId, recorded };
+    });
+
+  const seededNames = (pool: Pool) =>
+    Effect.map(rowsOf(pool), (rows) =>
+      rows.filter((row) => row.snapshotId !== pool.snapshotId).map((row) => row.sandboxName),
+    );
+
+  it.effect(
+    "the reconcile keeps a box of a workspace's current seed for four hours, starting nothing for it",
+    () =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        yield* swept(pool);
+        const { name } = yield* seededBox(pool, "seed_kept");
+        const made = pool.state.made.length;
+
+        expect(yield* swept(pool)).toBe(0);
+        expect(yield* seededNames(pool)).toEqual([name]);
+        expect(pool.state.made).toHaveLength(made);
+
+        yield* TestClock.adjust(Duration.minutes(241));
+        expect(yield* swept(pool)).toBe(1);
+        expect(pool.state.deleted).toEqual([name]);
+        expect(pool.state.made).toHaveLength(made);
+      }),
+  );
+
+  it.effect.each([{ how: "replaced" }, { how: "forgotten" }])(
+    "the reconcile drops a box whose seed is $how and keeps another workspace's",
+    ({ how }) =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        const gone = yield* seededBox(pool, "seed_gone");
+        const other = yield* seededBox(pool, "seed_other");
+
+        yield* how === "replaced"
+          ? gone.recorded("seed_next")
+          : forgetWorkspaceSeed(gone.workspaceId, "seed_gone");
+
+        expect(yield* swept(pool)).toBe(1);
+        expect(pool.state.deleted).toEqual([gone.name]);
+        expect(yield* seededNames(pool)).toEqual([other.name]);
+      }),
+  );
+
+  it.effect("a box claimed as its seed is replaced is never deleted by the reconcile", () =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      yield* baseReady(pool);
+      const { name, recorded } = yield* seededBox(pool, "seed_claimed");
+      yield* recorded("seed_next");
+      const deferred = keptAfterResponse();
+
+      const [claimed] = yield* Effect.all(
+        [opened({ ...pool, snapshotId: "seed_claimed" }, "own"), swept(pool)],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(deferred.layer));
+
+      expect(statusOf(pool, claimed)).toBe("running");
+      expect([claimed, ...pool.state.deleted].filter((each) => each === name)).toHaveLength(1);
+      expect(yield* seededNames(pool)).toEqual([]);
+    }),
+  );
+
+  const crashedFill = (pool: Pool, snapshotId: string) =>
+    Effect.flatMap(DateTime.nowAsDate, (createdAt) =>
+      Database.use((db) =>
+        db.insert(sandboxPoolTable).values({
+          provider: pool.api.provider,
+          namespace: pool.api.namespace,
+          snapshotId,
+          createdAt,
+        }),
+      ),
+    );
+
+  it.effect.each([
+    { when: "the base pool's size is 0", size: "0", ready: true },
+    { when: "no base is ready", size: "3", ready: false },
+  ])(
+    "while $when the reconcile still drops stale seeded boxes and stuck places, and starts none",
+    ({ size, ready }) =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        yield* swept(pool);
+        const bases = yield* rowsOf(pool);
+        const old = yield* seededBox(pool, "seed_old");
+        yield* crashedFill(pool, "seed_stuck");
+        yield* TestClock.adjust(Duration.minutes(241));
+        const replaced = yield* seededBox(pool, "seed_replaced");
+        yield* replaced.recorded("seed_next");
+        const current = yield* seededBox(pool, "seed_current");
+        const { provider, namespace } = pool.api;
+
+        if (!ready) {
+          const now = yield* DateTime.nowAsDate;
+          yield* baseSnapshotExpired({ provider, namespace }, pool.snapshotId, now);
+        }
+
+        const made = pool.state.made.length;
+        expect(yield* swept(pool, size)).toBe(3);
+        expect(new Set(pool.state.deleted)).toEqual(new Set([old.name, replaced.name]));
+        expect(yield* seededNames(pool)).toEqual([current.name]);
+        expect(yield* rowsOf(pool)).toEqual(expect.arrayContaining(bases));
+        expect(pool.state.made).toHaveLength(made);
+      }),
+  );
+
+  const launchable = () => instabox({ idOf: (label) => `m_${label}` });
+
+  const SEEDED = { ...PRODUCTION, SANDBOX_SEEDED_POOL_SIZE: "1" };
+
+  const launched = (
+    pool: Pool,
+    snapshotId: string,
+    environment: Record<string, string> = SEEDED,
+    seeded = true,
+  ) =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const workspaceId = yield* openWorkspace(userId);
+      const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+      const sessionId = `wrun_${randomUUID()}`;
+
+      const { sandbox, created } = yield* openAgentSandbox({
+        sessionId,
+        agentId,
+        tags: {},
+        vcpus: undefined,
+        provider: undefined,
+        snapshot: { snapshotId },
+        ...(seeded ? { seeded: true } : undefined),
+      }).pipe(
+        Effect.provideService(SandboxRegistry, pool.registry),
+        Effect.provideService(AgentImage, fixtureAgentImage()),
+        deployedAs(environment),
+      );
+
+      return { name: sandbox.name, created, workspaceId, agentId, sessionId };
+    });
+
+  const ownersOf = (sandboxName: string | null | undefined) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: sandboxOwnerTable.organizationId,
+          agentId: sandboxOwnerTable.agentId,
+        })
+        .from(sandboxOwnerTable)
+        .where(eq(sandboxOwnerTable.sandboxName, sandboxName ?? "")),
+    );
+
+  const recordOf = (sessionId: string) =>
+    Database.use((db) =>
+      db
+        .select()
+        .from(agentSessionSandboxTable)
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
+    );
+
+  it.effect(
+    "a launch claims a box of its own seed alone, untouched and charged to no one until then",
+    () =>
+      Effect.gen(function* () {
+        const pool = launchable();
+        yield* launched(pool, "seed_one");
+        const [ready] = yield* rowsOf(pool);
+        const name = ready?.sandboxName;
+        expect(ready?.snapshotId).toBe("seed_one");
+        expect(yield* ownersOf(name)).toEqual([]);
+
+        const touched = [...pool.state.commands, ...pool.state.files];
+        expect(touched.filter((each) => each.name === name)).toEqual([]);
+
+        expect((yield* launched(pool, "seed_two")).name).not.toBe(name);
+        expect((yield* launched(pool, "seed_one", SEEDED, false)).name).not.toBe(name);
+
+        const claims = yield* Effect.all([launched(pool, "seed_one"), launched(pool, "seed_one")], {
+          concurrency: "unbounded",
+        });
+
+        expect(claims.filter((claim) => claim.name === name)).toHaveLength(1);
+      }),
+  );
+
+  it.effect("a seeded launch asks no pool while its size is unset, whatever the base pool's", () =>
+    Effect.gen(function* () {
+      const pool = launchable();
+      const pooled = yield* launched(pool, "seed_off");
+      expect(pooled.created).toBe(true);
+      const kept = yield* rowsOf(pool);
+      const logged: unknown[] = [];
+
+      const { name, created } = yield* launched(pool, "seed_off", {
+        ...PRODUCTION,
+        SANDBOX_POOL_SIZE: "3",
+      }).pipe(
+        Effect.provide(
+          Logger.layer([Logger.make(({ message }) => void logged.push([message].flat()[0]))]),
+        ),
+      );
+
+      expect(created).toBe(true);
+      expect(name).not.toBe(kept[0]?.sandboxName);
+      expect(yield* rowsOf(pool)).toEqual(kept);
+      expect(pool.state.resumed).toEqual([]);
+      expect(logged).not.toContain("a sandbox pool was asked");
+    }),
+  );
+
+  it.effect("a claimed seeded box is recorded, run and kept like one made for the launch", () =>
+    Effect.gen(function* () {
+      const pool = launchable();
+      const made = yield* launched(pool, "seed_same");
+      const [ready] = yield* rowsOf(pool);
+      const claimed = yield* launched(pool, "seed_same");
+      expect(claimed.name).toBe(ready?.sandboxName);
+
+      const seen = Effect.fnUntraced(function* (launch: typeof made) {
+        const [record] = yield* recordOf(launch.sessionId);
+        const box = pool.state.sandboxes.get(launch.name);
+        const api = standingEnvSandbox(pool.api, SANDBOX_ENV);
+        yield* api.run(launch.name, { command: "env", args: [] });
+
+        return {
+          created: launch.created,
+          owners: (yield* ownersOf(launch.name)).map((owner) => ({
+            workspace: owner.organizationId === launch.workspaceId,
+            agent: owner.agentId === launch.agentId,
+          })),
+          record: {
+            ...record,
+            sessionId: record?.sessionId === launch.sessionId,
+            agentId: record?.agentId === launch.agentId,
+            instanceId: record?.instanceId === launch.name,
+          },
+          from: box?.from,
+          vcpus: box?.vcpus,
+          status: box?.status,
+          ends: Number.isFinite(box?.expiresAt),
+          env: pool.state.commands.at(-1)?.ask.env,
+        };
+      });
+
+      const own = yield* seen(made);
+      expect(own.owners).toEqual([{ workspace: true, agent: true }]);
+      expect(own.record.instanceId).toBe(true);
+      expect(own.env).toEqual(SANDBOX_ENV);
+      expect(yield* seen(claimed)).toEqual(own);
+    }),
   );
 });

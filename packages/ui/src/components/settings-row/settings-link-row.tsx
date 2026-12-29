@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { ForwardIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
@@ -6,8 +6,10 @@ import { CARD_PRESS_CORNER, CardPress } from "../card-press/card-press.js";
 import { GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import {
   SETTINGS_ROW_CONTROLS,
+  SettingsAttentionMark,
   SettingsRow,
   type SettingsRowControl,
+  type SettingsRowControls,
   type SettingsRowDensity,
   type SettingsRowIndent,
   type SettingsRowLead,
@@ -40,26 +42,32 @@ export function SettingsLinkRow({
   description,
   leading,
   adornment,
+  warning,
   error,
   indent,
   density,
   lead,
   onOpen,
   press,
+  controls = SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
   control,
 }: {
   label: ReactNode;
   description?: ReactNode;
   leading?: ReactNode;
   adornment?: ReactNode;
+  warning?: string | undefined;
   error?: ShownError | undefined;
   indent?: SettingsRowIndent | undefined;
   density?: SettingsRowDensity | undefined;
   lead?: SettingsRowLead | undefined;
   onOpen?: (() => void) | undefined;
   press?: SettingsLinkRowPress | undefined;
+  controls?: SettingsRowControls | undefined;
   control?: ((control: SettingsRowControl) => ReactNode) | undefined;
 }): React.JSX.Element {
+  const warningId = useId();
+
   return (
     <SettingsRow
       label={label}
@@ -70,19 +78,32 @@ export function SettingsLinkRow({
       indent={indent}
       density={density}
       lead={lead}
-      controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+      controls={controls}
       press={(ids) => (
         <CardPress
           {...press}
           labelledBy={ids.labelId}
-          aria-describedby={ids["aria-describedby"]}
+          aria-describedby={
+            warning === undefined
+              ? ids["aria-describedby"]
+              : [warningId, ids["aria-describedby"]].filter(Boolean).join(" ")
+          }
           corner={CARD_PRESS_CORNER.WITHIN}
           onPress={() => onOpen?.()}
         >
           {null}
         </CardPress>
       )}
-      end={() => <OpenGlyph />}
+      end={() => (
+        <>
+          {warning === undefined ? null : (
+            <span id={warningId} className="flex flex-none">
+              <SettingsAttentionMark note={warning} />
+            </span>
+          )}
+          <OpenGlyph />
+        </>
+      )}
     >
       {control}
     </SettingsRow>

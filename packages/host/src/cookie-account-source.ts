@@ -87,7 +87,7 @@ type CallAnswer = Effect.Success<ReturnType<AccountCallEffects["send"]>>;
 const SIGNED_OUT: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
 
 export interface CookieSessionDoor {
-  readonly currentAddress: () => string;
+  readonly currentAddress: Effect.Effect<string>;
   readonly navigate: (url: string, signingIn: boolean) => Effect.Effect<void>;
   readonly returnedFromSignIn: Effect.Effect<boolean>;
   readonly revisits: Stream.Stream<void>;
@@ -415,10 +415,12 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const asked = generation;
 
+      const callbackURL = yield* door.currentAddress;
+
       const answer = yield* send(authCall, {
         method: HTTP_METHOD.POST,
         path,
-        body: JSON.stringify({ provider, callbackURL: door.currentAddress() }),
+        body: JSON.stringify({ provider, callbackURL }),
       });
 
       const body =

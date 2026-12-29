@@ -30,7 +30,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { heldNote } from "../refusal-place.js";
 import { useAgentRow, useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
+import { agentPinnedNow, useAgentPinned } from "./agent-pins.js";
 import { AGENT_INSTRUCTIONS_QUERY, useReadAgent } from "./use-agent.js";
 import { useTasksOpened } from "./use-tasks-opened.js";
 
@@ -39,6 +39,7 @@ const ACT_FAILED = {
   ARCHIVE: ARCHIVE_FAILED,
   COPY: "The link could not be copied.",
   INSTRUCTIONS: "The instructions were not saved.",
+  PERSONAL_NAME: "The name was not saved.",
 } as const;
 
 const ARCHIVE_AT_REST = { title: archiveStopWords(false).title, act: "Archive agent" } as const;
@@ -156,9 +157,9 @@ export interface AgentActions {
   readonly rename: (title: string) => void;
   readonly changeFace: (face: ManagerFace) => void;
   readonly changeInstructions: (instructions: string) => void;
+  readonly changePersonalName: (personalName: string | null) => void;
   readonly pin: () => void;
   readonly stop: () => void;
-  readonly stopping: boolean;
   readonly archiveAsk: ArchiveAsk;
   readonly archive: (onArchived: () => void) => void;
   readonly unarchive: () => Promise<boolean>;
@@ -178,15 +179,9 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const agent = useAgentRow(agentId);
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const [stopping, setStopping] = useState(false);
   const [broughtBack, setBroughtBack] = useState(false);
   const unarchiving = useRef<Promise<boolean> | undefined>(undefined);
   const listedBack = agent !== undefined && agent.archivedAt === undefined;
-  const writing = agent !== undefined && agentAtWork(agent.status);
-
-  useEffect(() => {
-    if (!writing) setStopping(false);
-  }, [writing]);
 
   useEffect(() => {
     if (broughtBack && listedBack) setBroughtBack(false);
@@ -245,19 +240,24 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         ACT_FAILED.INSTRUCTIONS,
         () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
       ),
-    pin: () =>
+    changePersonalName: (personalName) =>
       send(
-        () => sendAgentPin(acts, agentId, agent?.taskId ?? null, !pinned),
-        pinned ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHANGE]({ agentId, personalName }),
+        ACT_FAILED.PERSONAL_NAME,
       ),
+    pin: () => {
+      const standing = agentPinnedNow(agentId);
+      send(
+        () => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned: !standing }),
+        standing ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
+      );
+    },
     stop: () => {
-      setStopping(true);
       setNote(undefined);
       write(
         () =>
           acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
             if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
-              setStopping(false);
               setNote(STOP_NOTHING_YET);
             }
 
@@ -266,15 +266,11 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         {
           refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
           unanswered: STOP_FAILED,
-          inPlace: (words) => {
-            setStopping(false);
-            setNote(words);
-          },
+          inPlace: setNote,
           went: BUZZ.MEDIUM,
         },
       );
     },
-    stopping,
     archiveAsk,
     archive: (onArchived) => {
       setNote(undefined);

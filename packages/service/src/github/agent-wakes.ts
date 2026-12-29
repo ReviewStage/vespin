@@ -34,6 +34,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import type { BootPhase } from "@repo/features/agent-boot";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
@@ -713,6 +714,10 @@ function roomBetween(head: string, close: string): number {
   return AGENT_BOUNDS.MAX_MESSAGE_CHARS - head.length - close.length - "\n\n\n\n".length;
 }
 
+function wakeupCanceledWords(why: string): string {
+  return `\n\nYour scheduled wakeup was canceled because ${why}. If you still wait on anything else, call \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` again.`;
+}
+
 function agentWakeText(
   wake: AgentWake,
   branch: string | null,
@@ -720,8 +725,10 @@ function agentWakeText(
   checks: Option.Option<HeadChecks>,
   access: GitHubAccess,
   unresolvedThreads: number,
+  wakeupCanceled: boolean,
 ): string {
   const reader = GITHUB_READER[access];
+  const canceled = (why: string) => (wakeupCanceled ? wakeupCanceledWords(why) : "");
 
   const failed = Option.match(checks, {
     onNone: () => [],
@@ -754,7 +761,7 @@ function agentWakeText(
       );
     case AGENT_WAKE.CHECK_FAILED: {
       const head = `A check failed on your branch \`${branch ?? ""}\`: ${wake.url}`;
-      const close = `Read why with ${reader}, fix the cause, and push, then wait on your checks as your instructions say.`;
+      const close = `Read why with ${reader}, fix the cause, and push, then wait on your checks as your instructions say.${canceled("a check failed")}`;
       const named = failedChecksWords(failed, roomBetween(head, close), reader);
 
       return [head, named, close].filter((part) => part !== "").join("\n\n");
@@ -763,18 +770,19 @@ function agentWakeText(
     case AGENT_WAKE.CHECKS_COMPLETED: {
       const sha = wake.sha.slice(0, SHORT_SHA_CHARS);
       const head = `Every check finished on \`${sha}\`, the head of ${pullRequestWords(wake)}`;
+      const notice = canceled("checks finished");
 
       if (!Option.exists(checks, (read) => read.failing)) {
         return unresolvedThreads === 0
-          ? `${head}\n\nNone failed.`
-          : `${head}\n\nNone failed, but ${threadsWords(unresolvedThreads)} still open, and GitHub queues no pull request while one is, even with auto-merge armed. Read each with ${reader}, reply where it needs an answer, then resolve it with the \`resolveReviewThread\` mutation; GitHub should then queue the pull request; if it still has no merge-queue entry a minute after the last one is resolved, queue it with the \`enqueuePullRequest\` mutation.`;
+          ? `${head}\n\nNone failed.${notice}`
+          : `${head}\n\nNone failed, but ${threadsWords(unresolvedThreads)} still open, and GitHub queues no pull request while one is, even with auto-merge armed. Read each with ${reader}, reply where it needs an answer, then resolve it with the \`resolveReviewThread\` mutation; GitHub should then queue the pull request; if it still has no merge-queue entry a minute after the last one is resolved, queue it with the \`enqueuePullRequest\` mutation.${notice}`;
       }
 
-      const close = `Read why with ${reader}, fix the cause, and push.`;
+      const close = `Read why with ${reader}, fix the cause, and push.${notice}`;
       const named = failedChecksWords(failed, roomBetween(head, close), reader);
 
       return named === ""
-        ? `${head}\n\nAt least one failed: read why with ${reader}, fix the cause, and push.`
+        ? `${head}\n\nAt least one failed: read why with ${reader}, fix the cause, and push.${notice}`
         : `${head}\n\n${named}\n\n${close}`;
     }
 
@@ -788,9 +796,9 @@ function agentWakeText(
     }
 
     case AGENT_WAKE.MERGED:
-      return `@${wake.by} merged ${pullRequestWords(wake)}\n\n${ENDED_CLOSE}`;
+      return `@${wake.by} merged ${pullRequestWords(wake)}\n\n${ENDED_CLOSE}${canceled("the pull request merged")}`;
     case AGENT_WAKE.CLOSED:
-      return `@${wake.by} closed ${pullRequestWords(wake)} It was not merged: leave it closed unless the developer asks otherwise.\n\n${ENDED_CLOSE}`;
+      return `@${wake.by} closed ${pullRequestWords(wake)} It was not merged: leave it closed unless the developer asks otherwise.\n\n${ENDED_CLOSE}${canceled("the pull request closed")}`;
   }
 }
 
@@ -1130,8 +1138,11 @@ function wakeClientKey(
   wake: AgentWake,
   checks: Option.Option<HeadChecks>,
   unresolvedThreads: number,
+  wakeupCanceled: boolean,
   deliveryId: string,
 ): string {
+  if (wakeupCanceled) return deliveryId;
+
   switch (wake.kind) {
     case AGENT_WAKE.CHECKS_COMPLETED:
       return Option.match(checks, {
@@ -1619,12 +1630,15 @@ function autoMergeHoldFor(
   );
 }
 
-function cancelCiWakeups({ agent }: OwnedAgent): Effect.Effect<void, never, DatabaseServices> {
-  return Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt)).pipe(
+function cancelCiWakeups({ agent }: OwnedAgent): Effect.Effect<boolean, never, DatabaseServices> {
+  return cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt).pipe(
     Effect.catch((failure) =>
-      Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
-        failure: failure._tag,
-      }),
+      Effect.as(
+        Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
+          failure: failure._tag,
+        }),
+        false,
+      ),
     ),
   );
 }
@@ -1645,7 +1659,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
     const owned = found.value;
     const { userId, agent, on } = owned;
 
-    if (ENDED_WAKES.has(wake.kind)) yield* cancelCiWakeups(owned);
+    const endedWakeup = ENDED_WAKES.has(wake.kind) && (yield* cancelCiWakeups(owned));
     const turn = yield* latestTurnOfReached(agent.conversationId);
     const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
 
@@ -1669,7 +1683,8 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
     const inline = yield* inlineCommentsOf(wake, owned);
     const rendering = yield* renderingOfWake(wake, owned);
 
-    if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(owned);
+    const wakeupCanceled =
+      endedWakeup || (CHECK_WAKES.has(wake.kind) && (yield* cancelCiWakeups(owned)));
 
     const hold =
       wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isSome(checks) && !checks.value.failing
@@ -1689,8 +1704,9 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
           checks,
           agent.githubAccess,
           hold.unresolvedThreads,
+          wakeupCanceled,
         ),
-        clientKey: wakeClientKey(wake, checks, hold.unresolvedThreads, deliveryId),
+        clientKey: wakeClientKey(wake, checks, hold.unresolvedThreads, wakeupCanceled, deliveryId),
         sender: { kind: MESSAGE_SENDER.GITHUB, login: wake.by },
         metadata: githubLine(wake, inline, checks, outside, rendering),
       });

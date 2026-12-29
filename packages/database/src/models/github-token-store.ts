@@ -207,12 +207,16 @@ const SealedTokensSchema = Schema.Struct({
 });
 
 export const writeSealedTokens = SqlSchema.void({
-  Request: SealedTokensSchema,
+  Request: Schema.Struct({
+    ...SealedTokensSchema.fields,
+    login: Schema.optionalKey(Schema.String),
+  }),
   execute: (sealed) =>
     Database.use((db) =>
       db
         .update(account)
         .set({
+          login: sealed.login,
           accessToken: sealed.accessToken,
           refreshToken: sealed.refreshToken,
           accessTokenExpiresAt: sealed.accessTokenExpiresAt,
@@ -246,12 +250,14 @@ export const insertGithubAccount = SqlSchema.void({
     ...SealedTokensSchema.fields,
     userId: Schema.String,
     githubUserId: Schema.String,
+    login: Schema.String,
   }),
   execute: (row) =>
     Database.use((db) =>
       db.insert(account).values({
         id: row.id,
         accountId: row.githubUserId,
+        login: row.login,
         providerId: SOCIAL_PROVIDER.GITHUB,
         userId: row.userId,
         accessToken: row.accessToken,

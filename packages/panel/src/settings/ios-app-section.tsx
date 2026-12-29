@@ -2,17 +2,15 @@ import { IOS_TESTFLIGHT_URL } from "@repo/features/ios-testflight";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
-  BUTTON_VARIANT,
-  ButtonLink,
-  ExternalIcon,
+  OutsideLink,
+  SETTINGS_ROW_CONTROLS,
   SettingsActionRow,
   SettingsRow,
-  SettingsRowAction,
   SettingsSection,
   usePhoneSettingsRows,
 } from "@repo/ui";
 import { IosAppQrCode } from "../ios-app-qr-code.js";
-import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
+import { useOpenLink } from "../tasks/use-open-link.js";
 
 export function IosAppSection(): React.JSX.Element {
   const openLink = useOpenLink();
@@ -31,24 +29,16 @@ export function IosAppSection(): React.JSX.Element {
           />
         ) : (
           <SettingsRow
-            leading={<IosAppQrCode />}
             label={label}
             description={
-              <>
+              <OutsideLink href={IOS_TESTFLIGHT_URL} open={openLink}>
                 TestFlight
-                <SettingsRowAction>
-                  <ButtonLink
-                    variant={BUTTON_VARIANT.OUTLINE}
-                    icon={<ExternalIcon />}
-                    href={IOS_TESTFLIGHT_URL}
-                    onClick={linkPressOf(openLink, IOS_TESTFLIGHT_URL)}
-                  >
-                    Open TestFlight
-                  </ButtonLink>
-                </SettingsRowAction>
-              </>
+              </OutsideLink>
             }
-          />
+            controls={SETTINGS_ROW_CONTROLS.BESIDE}
+          >
+            {() => <IosAppQrCode />}
+          </SettingsRow>
         )}
       </div>
     </SettingsSection>

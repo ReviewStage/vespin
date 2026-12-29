@@ -94,7 +94,7 @@ env:
 - tapOn:
     id: "agent-model-chip"
 - extendedWaitUntil:
-    visible: "Effort.*"
+    visible: "Search models"
     timeout: 10000
 - runFlow:
     when:

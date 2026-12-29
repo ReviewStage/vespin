@@ -7,7 +7,6 @@ import {
 import type { GlyphChoice } from "@repo/features/section-icon-model";
 import { describe, expect, it } from "vitest";
 import {
-  FACE_COLORS,
   FACE_PICKER_WORDS,
   FACE_TAB,
   faceGroups,
@@ -81,7 +80,6 @@ const SAMPLE_EMOJI: readonly EmojiGroup[] = emojiGroups([
 
 describe("manager-face-picker-model", () => {
   it("arranges the 9 color swatches into 2 rows of 5 and 4, and reflows at larger Dynamic Type", () => {
-    expect(FACE_COLORS).toHaveLength(9);
     expect(swatchRows(42, 312).map((row) => row.length)).toEqual([5, 4]);
 
     const largeRows = swatchRows(84, 312);

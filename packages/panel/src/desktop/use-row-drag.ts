@@ -91,13 +91,15 @@ interface RowPress {
   scroller: HTMLElement | undefined;
 }
 
+export type DropWrite = Promise<void> | undefined;
+
 export interface RowDragOptions<Row = number> {
-  onDropOut?: ((from: Row, zone: string, at: number) => void) | undefined;
+  onDropOut?: ((from: Row, zone: string, at: number) => DropWrite) | undefined;
   handle?: string;
   onCarried?: ((carried: boolean) => void) | undefined;
 }
 
-export type RowMove<Row = number> = (from: Row, to: number) => void;
+export type RowMove<Row = number> = (from: Row, to: number) => DropWrite;
 
 function rowsIn(list: HTMLElement, item: string): HTMLElement[] {
   return [...list.querySelectorAll<HTMLElement>(`:scope > ${item}`)];
@@ -340,6 +342,50 @@ function lower(press: RowPress, list: HTMLElement, settle: boolean): void {
   for (const row of press.rows) row.style.transition = "";
 }
 
+function placedAsPressed(press: RowPress, list: HTMLElement, index: string | null): boolean {
+  const row = press.rows[press.at];
+  const now = rowsIn(list, press.item);
+
+  if (row === undefined || !now.includes(row)) return false;
+
+  if (press.partial) return row.getAttribute(ROW_INDEX) === index;
+
+  return now.length === press.rows.length && now.every((each, at) => each === press.rows[at]);
+}
+
+function onceDrawn(
+  press: RowPress,
+  list: HTMLElement,
+  sent: Promise<void>,
+  then: () => void,
+): () => void {
+  const index = press.rows[press.at]?.getAttribute(ROW_INDEX) ?? null;
+
+  const drawn = new MutationObserver(() => {
+    if (!placedAsPressed(press, list, index)) finish();
+  });
+
+  let waiting = true;
+
+  const stop = () => {
+    waiting = false;
+    drawn.disconnect();
+  };
+
+  const finish = () => {
+    if (!waiting) return;
+    stop();
+    then();
+  };
+
+  drawn.observe(list, { childList: true, subtree: true, attributeFilter: [ROW_INDEX] });
+
+  if (list.parentNode !== null) drawn.observe(list.parentNode, { childList: true });
+  sent.then(finish, finish);
+
+  return stop;
+}
+
 function land(copy: HTMLElement, row: HTMLElement, list: HTMLElement): void {
   const timing = tokenTiming(list, MOTION_TOKEN.DURATION_FAST, MOTION_TOKEN.SPRING_FAST);
 
@@ -448,6 +494,27 @@ function useListDrag<Row>(
       carried(false);
     };
 
+    const standUntilDrawn = (sent: DropWrite, settle: () => void) => {
+      const finish = () => {
+        abandon.current = undefined;
+        flushSync(() => carried(false));
+        settle();
+      };
+
+      if (sent === undefined) {
+        finish();
+
+        return;
+      }
+
+      const stop = onceDrawn(press, list, sent, finish);
+      abandon.current = () => {
+        abandon.current = undefined;
+        stop();
+        putBack();
+      };
+    };
+
     const drop = (event: PointerEvent) => {
       if (event.pointerId !== press.pointerId) return;
       release.current?.();
@@ -474,24 +541,27 @@ function useListDrag<Row>(
 
       if (zone !== undefined) {
         const at = placeAmong(press, zoneRowsIn(zone.zone, press.item), zone.at);
-        flushSync(() => {
-          latestOut.current?.(name, zone.id, at);
-          carried(false);
-        });
-        lower(press, list, false);
+        standUntilDrawn(
+          flushSync(() => latestOut.current?.(name, zone.id, at)),
+          () => lower(press, list, false),
+        );
 
         return;
       }
 
-      flushSync(() => {
-        if (press.to !== press.at) latest.current?.(name, placeAmong(press, press.rows, press.to));
-        carried(false);
-      });
-      const copy = press.carried;
-      press.carried = undefined;
-      lower(press, list, false);
+      const sent = flushSync(() =>
+        press.to === press.at
+          ? undefined
+          : latest.current?.(name, placeAmong(press, press.rows, press.to)),
+      );
 
-      if (copy !== undefined) land(copy, row, list);
+      standUntilDrawn(sent, () => {
+        const copy = press.carried;
+        press.carried = undefined;
+        lower(press, list, false);
+
+        if (copy !== undefined) land(copy, row, list);
+      });
     };
 
     const cancel = (event: PointerEvent) => {
@@ -533,7 +603,7 @@ function useListDrag<Row>(
     const list = event.currentTarget;
     const target = event.target instanceof Element ? event.target : null;
 
-    if (event.button !== 0 || release.current !== undefined || target === null) return;
+    if (event.button !== 0 || abandon.current !== undefined || target === null) return;
 
     if (target.closest(NOT_A_HANDLE) !== null) return;
     const rows = rowsIn(list, kind.item);

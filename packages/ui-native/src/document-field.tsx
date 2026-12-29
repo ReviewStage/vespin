@@ -668,7 +668,13 @@ function FieldWords({
     () =>
       media === undefined
         ? undefined
-        : drawnBlocks(read, { repository, now: Date.now(), zone: readerZone() }),
+        : drawnBlocks(read, {
+            repository,
+            now: Date.now(),
+            get zone() {
+              return readerZone();
+            },
+          }),
     [media, read, repository],
   );
 

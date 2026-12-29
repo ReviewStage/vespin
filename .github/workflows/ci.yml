@@ -172,6 +172,43 @@ jobs:
       - name: The migrations end at the declared schema
         run: pnpm exec vitest run apps/web/tests/storage-schema.test.ts apps/web/tests/drizzle-schema.test.ts
 
+  web-e2e:
+    name: Web E2E (${{ matrix.shard }}/2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Look for a change the web app's fixtures can show
+        id: changed
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+          else
+            files=.github/workflows/ci.yml
+          fi
+          if [ "$(wc -l <<< "$files")" -ge 300 ] || grep -Eq "$PATHS" <<< "$files"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          PATHS: ^(apps/web/|packages/(brand|demo|features|host|panel|runtime|settings|sync|ui|wire)/|pnpm-lock\.yaml$|\.github/(actions/|workflows/ci\.yml$))
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.changed.outputs.run == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.changed.outputs.run == 'true'
+      - uses: ./.github/actions/chromium
+        if: steps.changed.outputs.run == 'true'
+      - run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        if: steps.changed.outputs.run == 'true'
+
   agent-image-host:
     name: Agent image (host, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -365,7 +402,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image-host, agent-image-host-publish, merge-group-head]
+    needs: [portable, tests, postgres, web-e2e, agent-image-host, agent-image-host-publish, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

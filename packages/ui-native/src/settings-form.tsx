@@ -64,6 +64,7 @@ import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -84,6 +85,7 @@ import {
   useKeptInsetSelection,
   useOnHomeColumn,
 } from "./list-row.js";
+import { LoadingGrace } from "./loading-grace.js";
 import {
   Avatar,
   ConnectAppMark,
@@ -147,7 +149,7 @@ const ROW_MORE_REACH = SPACE.S3;
 
 const GLYPH_SIZE = MARK_SIZE.SETTINGS_GLYPH;
 
-const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
+export const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
 const GOES_INK = { type: "hierarchical", style: "tertiary" } as const;
 
 export function GoesMark({ goes }: { readonly goes: PushRowGoes }) {
@@ -188,7 +190,7 @@ function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   );
 }
 
-function RowLead({ children }: { readonly children: ReactNode }) {
+export function RowLead({ children }: { readonly children: ReactNode }) {
   const width = useScaledSize(MARK_SIZE.SETTINGS_LEAD);
 
   return <HStack modifiers={[frame({ width })]}>{children}</HStack>;
@@ -200,7 +202,13 @@ function spokenValue(...parts: readonly (string | undefined)[]) {
   return said.length === 0 ? [] : [accessibilityValue(said)];
 }
 
-function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: ReactNode }) {
+export function WordsAndEnd({
+  words,
+  end,
+}: {
+  readonly words: ReactNode;
+  readonly end: ReactNode;
+}) {
   const stacked = useAccessibilitySize();
 
   if (!stacked || end === null) {
@@ -224,7 +232,7 @@ function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: 
   );
 }
 
-function PressedRow({
+export function PressedRow({
   label,
   value,
   onPress,
@@ -294,6 +302,7 @@ export function SettingsForm({
       ]}
     >
       {children}
+      <DockEndRoom />
     </Form>
   );
 }
@@ -676,15 +685,17 @@ export const LOADING_ROW_LOOK = {
 
 type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 
-export function LoadingRow({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: {
+interface LoadingRowProps {
   readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
-}) {
+}
+
+function LoadingRowMark({
+  words,
+  look = LOADING_ROW_LOOK.BARE,
+  ground = ROW_GROUND.RAISED,
+}: LoadingRowProps) {
   const colors = useColors();
 
   if (look === LOADING_ROW_LOOK.LIST_END) {
@@ -719,6 +730,14 @@ export function LoadingRow({
       <ProgressView modifiers={[tint(colors.TEXT_MUTED)]} />
       <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{words}</Text>
     </HStack>
+  );
+}
+
+export function LoadingRow(props: LoadingRowProps) {
+  return (
+    <LoadingGrace>
+      <LoadingRowMark {...props} />
+    </LoadingGrace>
   );
 }
 
@@ -967,7 +986,43 @@ type ActionRowProps = {
   readonly detail?: string | undefined;
   readonly centered?: boolean | undefined;
   readonly onPress: () => void;
+  readonly testId?: string | undefined;
 };
+
+function ActionFace({
+  label,
+  symbol,
+  detail,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph | undefined;
+  readonly detail?: string | undefined;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
+      {symbol === undefined ? null : (
+        <RowLead>
+          <GlyphImage glyph={symbol} />
+        </RowLead>
+      )}
+      <VStack alignment="leading" spacing={0}>
+        <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
+        {detail === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {detail}
+          </Text>
+        )}
+      </VStack>
+    </HStack>
+  );
+}
 
 export function ActionRow({
   label,
@@ -979,6 +1034,7 @@ export function ActionRow({
   centered = false,
   ground = ROW_GROUND.RAISED,
   onPress,
+  testId,
 }: ActionRowProps) {
   const colors = useColors();
   const role = destructive ? "destructive" : "default";
@@ -988,6 +1044,7 @@ export function ActionRow({
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
+    ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
   ];
 
   if (centered) {
@@ -1006,26 +1063,7 @@ export function ActionRow({
 
   return (
     <SwiftUIButton role={role} onPress={onPress} modifiers={modifiers}>
-      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
-        {symbol === undefined ? null : (
-          <RowLead>
-            <GlyphImage glyph={symbol} />
-          </RowLead>
-        )}
-        <VStack alignment="leading" spacing={0}>
-          <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
-          {detail === undefined ? null : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(colors.TEXT_MUTED),
-              ]}
-            >
-              {detail}
-            </Text>
-          )}
-        </VStack>
-      </HStack>
+      <ActionFace label={label} symbol={symbol} detail={detail} />
     </SwiftUIButton>
   );
 }
@@ -1519,6 +1557,44 @@ export function MenuRow({
 
   return (
     <Menu label={face} modifiers={[listRowBackground(colors.RAISED), ...heard]}>
+      <RowActs acts={acts} />
+    </Menu>
+  );
+}
+
+export function ActionMenuRow({
+  label,
+  symbol,
+  acts,
+  ground = ROW_GROUND.RAISED,
+  testId,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph;
+  readonly acts: readonly MenuRowAct[];
+  readonly ground?: RowGround;
+  readonly testId: string;
+}) {
+  const colors = useColors();
+
+  return (
+    <Menu
+      label={
+        <HStack
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          <ActionFace label={label} symbol={symbol} />
+        </HStack>
+      }
+      modifiers={[
+        ...rowGround(ground, colors),
+        accessibilityLabel(label),
+        accessibilityIdentifier(testId),
+      ]}
+    >
       <RowActs acts={acts} />
     </Menu>
   );

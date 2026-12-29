@@ -739,6 +739,19 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       return yield* committedAgent(db, changed);
     }
 
+    if ("personalName" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const { personalName } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { personalName })),
+      );
+    }
+
     if ("instructions" in body) {
       if (agent.kind !== AGENT_KIND.MANAGER) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

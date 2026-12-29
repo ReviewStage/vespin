@@ -36,6 +36,7 @@ import {
 import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
@@ -46,8 +47,10 @@ import {
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
-import { unreadShown } from "../failure-report.js";
+import { useOfferedModelsQuery } from "../account-choices.js";
+import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
+import { useLiveRead } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -101,6 +104,23 @@ export function modelRows(
   }));
 }
 
+export function ModelsUnread({
+  children,
+  onRetry,
+}: {
+  children: React.ReactNode;
+  onRetry: (() => void) | undefined;
+}): React.JSX.Element {
+  const { held } = useLiveRead(useOfferedModelsQuery());
+  const cause = held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined;
+
+  return (
+    <ErrorState failure={readFailedShown(FAILURE_SURFACE.MODELS_READ, cause)} onRetry={onRetry}>
+      {children}
+    </ErrorState>
+  );
+}
+
 export function modelsNote(
   models: readonly CatalogModel[] | undefined,
   failed: boolean,
@@ -108,9 +128,7 @@ export function modelsNote(
 ): React.ReactNode {
   if (models === undefined) {
     return failed ? (
-      <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={onRetry}>
-        {MODELS_READ_FAILED}
-      </ErrorState>
+      <ModelsUnread onRetry={onRetry}>{MODELS_READ_FAILED}</ModelsUnread>
     ) : (
       <Spinner delay label={loadingWords("models")} />
     );

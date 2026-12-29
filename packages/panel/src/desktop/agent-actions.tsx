@@ -7,9 +7,7 @@ import {
   type AgentSummary,
   type MessageAttachment,
 } from "@repo/features/agent-wire";
-import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { agentShellPlace } from "@repo/features/run-actions-model";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   agentTranscript,
   readWholeTranscript,
@@ -21,12 +19,9 @@ import { RUN_ACTION_PLACE } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { POPOVER_WIDTH } from "@repo/ui";
-import { GLYPH, SmileIcon } from "@repo/ui/icons";
+import { GLYPH } from "@repo/ui/icons";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
-import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -52,22 +47,12 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { type MenuAction, type MenuEntry, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
-import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
 import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
 import { MOVE_TO } from "./section-dialogs.js";
 import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
-
-const CHANGE_FACE = "Change face";
-
-export const FACE_IN = {
-  EDITOR: "editor",
-  PANEL: "panel",
-} as const;
-
-export type FaceIn = (typeof FACE_IN)[keyof typeof FACE_IN];
 
 const COPY_TRANSCRIPT = "Copy transcript";
 const TRANSCRIPT_WAY = { CONCISE: "Concise", FULL: "Full" } as const;
@@ -77,7 +62,6 @@ export interface AgentMenuDoors {
   links?: readonly MenuAction[] | undefined;
   onCopy?: ((copy: TranscriptCopy) => void) | undefined;
   onRename?: (() => void) | undefined;
-  changeFace?: MenuEntry | undefined;
   onSettings?: (() => void) | undefined;
   onOpenTerminal?: (() => void) | undefined;
   onOpenLocal?: (() => void) | undefined;
@@ -118,7 +102,7 @@ export function copyTranscriptEntry(
 }
 
 export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
-  const { links, onCopy, onRename, changeFace, onSettings } = doors;
+  const { links, onCopy, onRename, onSettings } = doors;
   const { onOpenInTask } = doors;
   const { onOpenInSlack, run } = doors;
   const { archive, deletion, subject } = doors;
@@ -130,10 +114,9 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
 
   const named: MenuEntry[] = [
     ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
-    ...(changeFace === undefined ? [] : [changeFace]),
     ...(onSettings === undefined
       ? []
-      : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+      : [commandAction(PANEL_COMMAND.MANAGER_SETTINGS, onSettings, subject)]),
   ];
 
   const opened: MenuEntry[] = [
@@ -160,7 +143,6 @@ export type AgentDoors = Pick<
   AgentMenuDoors,
   | "onCopy"
   | "onRename"
-  | "changeFace"
   | "onSettings"
   | "onOpenTerminal"
   | "onOpenLocal"
@@ -189,7 +171,7 @@ export function rowDoors(doors: AgentDoors): RowDoors {
 }
 
 export function agentRowMenuGroups(
-  doors: RowDoors,
+  doors: RowDoors & Pick<AgentDoors, "onCopy" | "onOpenTerminal">,
   row: {
     readonly subject: ShortcutSubject;
     readonly pin: readonly MenuEntry[];
@@ -197,26 +179,30 @@ export function agentRowMenuGroups(
   },
 ): MenuEntry[][] {
   const { subject, pin, section } = row;
-  const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
+  const { links, onCopy, onRename, onSettings, onOpenInSlack } = doors;
   const { archive, deletion } = doors;
 
   const sections =
     section === undefined ? [] : "items" in section ? [{ ...section, label: MOVE_TO }] : [section];
 
   return rowMenuGroups({
-    links: links ?? [],
+    links: [
+      ...(links ?? []),
+      ...(onCopy === undefined ? [] : [copyTranscriptEntry(onCopy, subject)]),
+    ],
     naming: [
       ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
-      ...(changeFace === undefined ? [] : [changeFace]),
       ...(onSettings === undefined
         ? []
-        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+        : [commandAction(PANEL_COMMAND.MANAGER_SETTINGS, onSettings, subject)]),
     ],
     standing: archive === undefined ? [] : [archive],
-    relations:
-      onOpenInSlack === undefined
+    relations: [
+      ...agentSurfaceEntries({ onOpenTerminal: doors.onOpenTerminal }, subject),
+      ...(onOpenInSlack === undefined
         ? []
-        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)]),
+    ],
     keeping: [...pin, ...sections],
     work: [],
     removal: deletion === undefined ? [] : [{ ...deletion, subject }],
@@ -254,7 +240,7 @@ export function managerTitleMenuGroups(
     [
       ...(onSettings === undefined
         ? []
-        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+        : [commandAction(PANEL_COMMAND.MANAGER_SETTINGS, onSettings, subject)]),
       ...pin,
     ],
     usage === undefined ? [] : [usage],
@@ -331,18 +317,11 @@ export interface ShownShell {
   readonly kind?: TerminalKind | undefined;
 }
 
-interface AgentFaceEdit {
-  readonly picking: boolean;
-  readonly onPicking: (open: boolean) => void;
-  readonly onPick: (face: ManagerFace) => void;
-}
-
 export interface AgentActions {
   readonly doors: AgentDoors;
   readonly subject: ShortcutSubject;
   readonly openInTab: (() => void) | undefined;
   readonly rename: InlineRename;
-  readonly face: AgentFaceEdit | undefined;
   readonly dialog: React.JSX.Element;
 }
 
@@ -412,12 +391,9 @@ export function useAgentActions(
     readonly onOpenBrowser?: ((agentId: string) => void) | undefined;
     readonly run?: RunSubmenu | undefined;
     readonly onDeleted?: (() => void) | undefined;
-    readonly faceIn?: FaceIn | undefined;
   },
 ): AgentActions {
   const { label, shown, terminals, onOpenBrowser, run, onDeleted } = input;
-  const faceIn = input.faceIn ?? FACE_IN.PANEL;
-  const [picking, setPicking] = useState(false);
   const subject = shortcutSubject(SHORTCUT_SUBJECT.AGENT, agent.id);
   useShortcutTargetOn(subject);
   const copied = useTranscriptCopier();
@@ -469,76 +445,13 @@ export function useAgentActions(
           })
       : undefined;
 
-  const changeFace = (face: ManagerFace) => {
-    void agents.onFace(agent.id, face).then((answer) => {
-      if (!("failure" in answer)) return;
-
-      toastFailure({
-        words: MANAGER_FACE_FAILED,
-        surface: FAILURE_SURFACE.MANAGER_FACE,
-        cause: answer,
-        about: { agentId: agent.id },
-      });
-    });
-  };
-
-  const renamed: InlineRename = {
-    ...rename,
-    begin: () => {
-      setPicking(false);
-      rename.begin();
-    },
-    end: (name) => {
-      setPicking(false);
-      rename.end(name);
-    },
-  };
-
-  const editsFace = manager && faceIn === FACE_IN.EDITOR;
-
-  const face: AgentFaceEdit | undefined = editsFace
-    ? {
-        picking: picking && rename.editing,
-        onPicking: setPicking,
-        onPick: (next) => {
-          changeFace(next);
-          setPicking(false);
-        },
-      }
-    : undefined;
-
   const read = agentTranscriptRead(agents.readTranscript, agent.id, label, agent.brief);
   const slackUrl = agent.source?.kind === AGENT_SOURCE.SLACK ? agent.source.url : undefined;
 
   return {
     doors: {
       onCopy: copied(read),
-      onRename: renamed.begin,
-      changeFace: !manager
-        ? undefined
-        : editsFace
-          ? {
-              label: CHANGE_FACE,
-              icon: <SmileIcon />,
-              onSelect: () => {
-                rename.begin();
-                setPicking(true);
-              },
-            }
-          : {
-              label: CHANGE_FACE,
-              icon: <SmileIcon />,
-              width: POPOVER_WIDTH.FIT,
-              panel: ({ close }) => (
-                <RecentManagerFaceMenuPanel
-                  face={agent.face}
-                  onChange={(next) => {
-                    changeFace(next);
-                    close();
-                  }}
-                />
-              ),
-            },
+      onRename: manager ? undefined : rename.begin,
       onSettings: manager && !demo ? settings.ask : undefined,
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
       onOpenLocal:
@@ -557,8 +470,7 @@ export function useAgentActions(
     },
     subject,
     openInTab,
-    rename: renamed,
-    face,
+    rename,
     dialog: (
       <>
         {archive.dialog}

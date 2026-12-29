@@ -1,4 +1,13 @@
 import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
+import type { Theme } from "./driver.ts";
+import { TIP_CLIP } from "./tip-clip-budget.ts";
+
+export const MOTION_ZOOM = 2;
+
+export const MOTION_FRAME = {
+  WIDTH: TIP_CLIP.WIDTH * MOTION_ZOOM,
+  HEIGHT: TIP_CLIP.HEIGHT * MOTION_ZOOM,
+} as const;
 
 export interface TipFocus {
   readonly width: number;
@@ -6,21 +15,31 @@ export interface TipFocus {
   readonly top: number;
 }
 
-export interface TipRecipe {
+export interface RecordedTip {
   readonly id: string;
   readonly profile: RunProfile;
   readonly setup?: readonly string[];
   readonly steps: readonly string[];
+  readonly keycaps?: readonly string[];
   readonly crop: string;
   readonly focus: TipFocus;
   readonly seconds: number;
 }
 
+export interface MotionTip {
+  readonly id: string;
+  readonly compose: (theme: Theme, seconds: number, styles: string) => Promise<string>;
+  readonly posterSeconds: number;
+  readonly seconds: number;
+}
+
+export type TipRecipe = RecordedTip | MotionTip;
+
 export const TIP_RECIPES: readonly TipRecipe[] = [
   {
     id: "command-palette",
     profile: RUN_PROFILE.LIVED_IN,
-    steps: ["press ControlOrMeta+K", "type faster ios", "press Enter"],
+    steps: ["press ControlOrMeta+K", "type ios autocorrect", "press Enter"],
     crop: '[role="dialog"][aria-label="Command palette"]',
     focus: { width: 520, left: -28, top: -44 },
     seconds: 7,
@@ -35,22 +54,23 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
     ],
     crop: '[role="textbox"][aria-label="Message to the agent"]',
     focus: { width: 520, left: -28, top: -250 },
-    seconds: 7,
+    seconds: 8,
   },
   {
     id: "inbox-keys",
     profile: RUN_PROFILE.LIVED_IN,
     setup: ["click button:Inbox", "click radio:Focus"],
     steps: ["press j", "press j", "press k", "press e"],
+    keycaps: ["j", "k", "e"],
     crop: '[aria-label="Inbox cards"] .ui-card-stack-card',
-    focus: { width: 560, left: -10, top: -24 },
+    focus: { width: 560, left: -10, top: -14 },
     seconds: 7,
   },
   {
     id: "mentions",
     profile: RUN_PROFILE.LIVED_IN,
-    setup: ["click button:Build the new booking page", "click textbox:Message to the agent"],
-    steps: ["type Ask @priya", "press Enter", "type  to review the booking page"],
+    setup: ["click button:Cut the v0.64.0 release", "click textbox:Message to the agent"],
+    steps: ["type Ask @charles", "press Enter", "type  to try the new build"],
     crop: '[role="textbox"][aria-label="Message to the agent"]',
     focus: { width: 420, left: -20, top: -170 },
     seconds: 7,
@@ -62,31 +82,32 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
       "press ControlOrMeta+K",
       "type working style",
       "press Enter",
-      "click button:Working style: Check with me",
+      "click combobox:Working style",
       "press Escape",
     ],
-    steps: ["click button:Working style: Check with me", "press ArrowDown", "press Enter"],
-    crop: '[aria-label^="Working style:"]',
-    focus: { width: 620, left: -410, top: -215 },
+    steps: ["click combobox:Working style", "press ArrowDown", "press Enter"],
+    crop: '[role="combobox"][aria-label="Working style"]',
+    focus: { width: 720, left: -422, top: -120 },
     seconds: 6,
   },
   {
     id: "automations",
     profile: RUN_PROFILE.LIVED_IN,
     setup: ["press ControlOrMeta+K", "type automations", "press Enter"],
-    steps: ["click button:New automation", "click button:Runs: Weekdays"],
+    steps: ["click button:New automation", "click combobox:Runs"],
     crop: "main",
-    focus: { width: 560, left: 20, top: 20 },
+    focus: { width: 560, left: 20, top: 80 },
     seconds: 6,
   },
   {
     id: "slack-managers",
-    profile: RUN_PROFILE.LIVED_IN,
-    setup: ["click button:Chief of Staff"],
-    steps: ["click button:Billing manager", "hover link:Slack"],
-    crop: '[data-row-key="lived-in-billing-3"], [data-row-key="lived-in-billing-4"]',
-    focus: { width: 520, left: -20, top: -40 },
-    seconds: 6,
+    compose: async (theme, seconds, styles) => {
+      const { slackManagersMotion } = await import("./tip-motion.tsx");
+
+      return slackManagersMotion(theme, seconds, styles);
+    },
+    posterSeconds: 6.1,
+    seconds: 7,
   },
 ];
 

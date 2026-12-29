@@ -996,7 +996,7 @@ export const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
     "move it to another model " +
     `and effort, and context window, from its next step, as ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
     "lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers " +
-    "switched off for it, or change a Manager's face or instructions (read its standing " +
+    "switched off for it, or change a Manager's personal name, face, or instructions (read its standing " +
     `instructions first with ${MEMBER_MCP_TOOL.READ_AGENT} and includeInstructions: true). ` +
     "Name at least one change, a model only with its effort and a " +
     "contextWindow only with them, required where the model's " +

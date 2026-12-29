@@ -49,7 +49,6 @@ import { PANEL_SPAN } from "../panel-spans.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
-import type { AgentSpender } from "./agent-box.js";
 import { AgentContextRing, ContextRingIcon, usageMenuPanel } from "./agent-context.js";
 import { type ConnectFailure, noteWhileOffline, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
@@ -92,7 +91,6 @@ export interface ComposerWords {
 export const BUTTON = {
   SEND: "Send",
   STOP: "Stop",
-  STOPPING: "Stopping",
   SENDING: "Sending",
   QUEUE: "Queue",
   STEER: "Steer",
@@ -153,7 +151,6 @@ export function AgentComposer({
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
   composer,
-  spender,
   model,
   models,
   modelsFailed,
@@ -210,7 +207,6 @@ export function AgentComposer({
   stoppable?: boolean;
   steers?: boolean;
   composer: AgentComposerControl;
-  spender?: AgentSpender | undefined;
   model: AgentModelControl | undefined;
   models: readonly CatalogModel[] | undefined;
   modelsFailed: boolean;
@@ -270,19 +266,16 @@ export function AgentComposer({
     model?.runtime ?? (provider === undefined ? undefined : harnessOfProvider(provider));
 
   const [contextOpen, setContextOpen] = useState(false);
-  const [stopping, setStopping] = useState(false);
   const [modelAsk, setModelAsk] = useState(0);
-  const [clearing, setClearing] = useState(false);
   const [unpaidAsked, setUnpaidAsked] = useState(false);
 
   if (unpaidAsked && unpaid === undefined) setUnpaidAsked(false);
 
-  if (stopping && !stoppable) setStopping(false);
   const latest = useRef(composer);
   latest.current = composer;
   const closed = composer.closed !== undefined;
-  const held = composer.sending || closed || clearing;
-  const boxHeld = closed || clearing || (composer.sending && !takesWhileSending);
+  const held = composer.sending || closed;
+  const boxHeld = closed || (composer.sending && !takesWhileSending);
   const editingQueued = queueing?.editing === true;
 
   const reach = {
@@ -480,13 +473,7 @@ export function AgentComposer({
     answer === undefined ? (mention) => editor.current?.insertMention(mention) : undefined,
   );
 
-  const stop = () => {
-    setStopping(true);
-    onStop().then(
-      (took) => setStopping(took),
-      () => setStopping(false),
-    );
-  };
+  const stop = () => void onStop();
 
   const sentBy = (go: () => void) => {
     if (suggested !== undefined) setSetAside(suggested.text);
@@ -518,12 +505,8 @@ export function AgentComposer({
 
         if (onClear === undefined) return;
         refocus.current = frame.current?.contains(document.activeElement) === true;
-        setClearing(true);
         setSends((count) => count + 1);
-        onClear().then(
-          () => setClearing(false),
-          () => setClearing(false),
-        );
+        void onClear();
 
         return;
       default:
@@ -617,19 +600,14 @@ export function AgentComposer({
     ],
   );
 
-  const spending = useMemo(
-    () => ({ usage, payer, payerSubscriptionId, spender, owner }),
-    [usage, payer, payerSubscriptionId, spender, owner],
-  );
-
   const plusRows: readonly MenuEntry[] = useMemo(
     () => [
       ...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]),
       ...plus,
       ...(toolRows ?? []),
-      ...(pill && context !== undefined ? [usageMenuPanel(context, brief, spending)] : []),
+      ...(pill && context !== undefined ? [usageMenuPanel(context, brief, usage)] : []),
     ],
-    [servers, statuses, plus, pill, toolRows, context, brief, spending],
+    [servers, statuses, plus, pill, toolRows, context, brief, usage],
   );
 
   return (
@@ -661,7 +639,7 @@ export function AgentComposer({
               <AgentContextRing
                 context={context}
                 brief={brief}
-                spending={spending}
+                usage={usage}
                 open={contextOpen}
                 onOpenChange={box.handBack(setContextOpen)}
               />
@@ -704,11 +682,7 @@ export function AgentComposer({
           busy: composer.sending,
           busyLabel: BUTTON.SENDING,
         }}
-        stop={
-          showsStop
-            ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
-            : undefined
-        }
+        stop={showsStop ? { label: BUTTON.STOP, onStop: stop } : undefined}
         idle={idle}
         notes={[answer?.note, unpaidNote, boxNote]}
       />

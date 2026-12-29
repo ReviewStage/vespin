@@ -42,6 +42,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
+import { DEVICE_STORED } from "./device-stored.js";
 import {
   brokenBy,
   cursorOf,
@@ -58,7 +59,6 @@ import {
 import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-marks.js";
 import { OLDER_PAGE, type OlderPage, PAGE_UNKEPT } from "./pool-rows.js";
 import { preloadedRows, rowsNow, windowRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { TranscriptKey, type TranscriptState, transcriptStood } from "./transcript-follow.js";
 
 const TURNS_KEPT = 200;
@@ -126,7 +126,7 @@ export interface TranscriptHeadRow {
 
 export const TRANSCRIPT_HEAD: RowKind<TranscriptHeadRow, never> = {
   key: (row) => row.id,
-  stored: SWITCHED_STORED.TRANSCRIPT_HEAD,
+  stored: DEVICE_STORED.TRANSCRIPT_HEAD,
   byKeys: readByField<TranscriptHeadRow>("id"),
   indexed: [{ field: (row) => row.id }],
   drawn: () => undefined,
@@ -143,7 +143,7 @@ function headsOf(
 
 export const TURN: RowKind<PooledTurn, never> = {
   key: (turn) => turn.id,
-  stored: SWITCHED_STORED.TURN,
+  stored: DEVICE_STORED.TURN,
   byKeys: readByField<PooledTurn>("id"),
   indexed: [{ field: (turn) => turn.agentId, after: ["call", "seq"] }],
   first: (rows) => drawnQuery(rows, WARMED, TURNS_FIRST_DRAWN),
@@ -180,13 +180,13 @@ const sameHead = Schema.toEquivalence(transcriptHeadSchema);
 
 const KEPT_TURNS = {
   name: "turns",
-  kind: SWITCHED_STORED.TURN.name,
+  kind: DEVICE_STORED.TURN.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
 const KEPT_HEADS = {
   name: "transcriptHeads",
-  kind: SWITCHED_STORED.TRANSCRIPT_HEAD.name,
+  kind: DEVICE_STORED.TRANSCRIPT_HEAD.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
@@ -223,7 +223,6 @@ export interface TurnsSeal {
 
 export interface TurnsPoolDependencies {
   readonly pool: EntityPool;
-  readonly on: () => boolean;
   readonly seal: (asked: TurnsSeal) => Effect.Effect<TurnsAnswer | LiveFailure>;
   readonly before: (key: TurnsKey, before: string) => Effect.Effect<AgentOlderAnswer | LiveFailure>;
 }
@@ -1129,21 +1128,19 @@ export function turnsPool(
       });
 
     const olderOf = (key: TurnsKey): Effect.Effect<OlderPage> =>
-      !dependencies.on()
-        ? Effect.succeed(PAGE.DONE)
-        : Effect.gen(function* () {
-            const transcript = transcriptOf(key);
-            let asked: Asked = { page: PAGE.STALE, before: undefined };
+      Effect.gen(function* () {
+        const transcript = transcriptOf(key);
+        let asked: Asked = { page: PAGE.STALE, before: undefined };
 
-            while (asked.page === PAGE.STALE) asked = yield* olderPage(key);
+        while (asked.page === PAGE.STALE) asked = yield* olderPage(key);
 
-            yield* capped(transcript);
+        yield* capped(transcript);
 
-            if (asked.page !== PAGE.MORE) return asked.page;
-            const next = yield* beforeOf(yield* standing, transcript);
+        if (asked.page !== PAGE.MORE) return asked.page;
+        const next = yield* beforeOf(yield* standing, transcript);
 
-            return next === asked.before ? PAGE.DONE : PAGE.MORE;
-          });
+        return next === asked.before ? PAGE.DONE : PAGE.MORE;
+      });
 
     const reads = yield* RcMap.make({
       lookup: (key: TranscriptKey) =>
@@ -1159,7 +1156,6 @@ export function turnsPool(
     });
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
-      dependencies.on() &&
       !lost.has(transcriptId({ agentId: key.agentId, call: OWN_TRANSCRIPT })) &&
       !lost.has(transcriptId(transcriptOf(key)))
         ? Option.some(RcMap.get(reads, key))
@@ -1195,9 +1191,7 @@ export function turnsPool(
             () => (counted(transcript, -1) > 0 ? Effect.void : capped(transcript)),
           );
 
-          if (dependencies.on()) {
-            yield* RcMap.get(reads, new TranscriptKey(key));
-          }
+          yield* RcMap.get(reads, new TranscriptKey(key));
 
           const query = yield* Effect.acquireRelease(
             Effect.sync(() => drawnQuery(collection, transcript, firstShown(shows))),
@@ -1221,7 +1215,7 @@ export function turnsPool(
 
             const opened = openedOf(held.marks, transcript);
 
-            if (opened === undefined && !heard && dependencies.on()) return;
+            if (opened === undefined && !heard) return;
             heard = true;
             answered(
               aboveGap(

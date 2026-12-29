@@ -141,6 +141,7 @@ export async function startMobileHost(
       opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,
+      keptNow: host.keptNow,
       follow,
       close: () => {
         firstDrawn.stop();

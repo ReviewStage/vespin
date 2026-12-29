@@ -1,0 +1,7 @@
+appId: dev.vespin.ios
+---
+- swipe:
+    start: "50%, 49%"
+    end: "50%, 10%"
+    duration: 800
+- waitForAnimationToEnd

@@ -39,11 +39,11 @@ afterEach(() => {
 });
 
 function alive(pid: number): boolean {
-  const stat = `/proc/${pid}/stat`;
-
-  if (!existsSync(stat)) return false;
-
-  return readFileSync(stat, "utf8").split(") ")[1]?.startsWith("Z") === false;
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.startsWith("Z") === false;
+  } catch {
+    return false;
+  }
 }
 
 function placedIn(root: string, args: readonly string[]): string[] {

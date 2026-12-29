@@ -7,8 +7,9 @@ import { type StoredKind, syncedCollection } from "@repo/sync";
 import type { WireBoundaryInput } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
-import { Effect, Option, Schema } from "effect";
+import { Cause, Effect, Option, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { accountSqlOver, inOneTurn } from "./account-sql.js";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
@@ -182,6 +183,38 @@ it.effect("a call the store's process answers in another call's shape fails", ()
   }),
 );
 
+it.effect("a kept collection the store refuses as it starts fails with the store's own error", () =>
+  Effect.gen(function* () {
+    const refusing: SpawnKeptStoreProcess = (parent) => ({
+      send: ({ id, call }) =>
+        queueMicrotask(() =>
+          parent.onMessage(
+            call === KEPT_STORE_CALL.CLAIM_CACHE_GENERATION
+              ? {
+                  id,
+                  failed: { name: "Error", message: "disk I/O error", code: "ERR_SQLITE_ERROR" },
+                }
+              : { id },
+          ),
+        ),
+      kill: () => parent.onExit(),
+    });
+
+    const database = yield* portedOver(refusing, "");
+
+    const cause = yield* syncedCollection((row: Row) => row.id, database.keep(KIND)).pipe(
+      Effect.sandbox,
+      Effect.flip,
+    );
+
+    const failure = Cause.squash(cause);
+
+    assert.ok(failure instanceof Error);
+    assert.ok(failure.cause instanceof Error);
+    assert.equal(failure.cause.message, "disk I/O error");
+  }),
+);
+
 it.effect(
   "a newest-first window on a kind brings its own rows across the port, not the kind's",
   () =>
@@ -278,7 +311,7 @@ it.effect("a message's words kept through the port are read back after the store
           if (opening === undefined) return yield* Effect.die("the port opens no words");
 
           return yield* Effect.promise(async () => {
-            const words = await keptWordsIn(await opening);
+            const words = await keptWordsIn(accountSqlOver(inOneTurn(await opening)));
 
             if (said) {
               await words.replaced([

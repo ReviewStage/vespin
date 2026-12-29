@@ -22,6 +22,7 @@ import { useLinkStanding } from "./link-standings.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { pullRequestChipLook } from "./pull-request-chip-model.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
@@ -41,6 +42,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: TEXT_SIZE.FOOTNOTE,
     fontWeight: "500",
+  },
+  masked: {
+    flexShrink: 1,
   },
   held: {
     flexShrink: 1,
@@ -102,12 +106,14 @@ export function PlaceLinkChip({
       ) : (
         <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
       )}
-      <Text
-        numberOfLines={stacked ? undefined : 1}
-        style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
-      >
-        {label}
-      </Text>
+      <ReplayPrivate style={styles.masked}>
+        <Text
+          numberOfLines={stacked ? undefined : 1}
+          style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
+        >
+          {label}
+        </Text>
+      </ReplayPrivate>
     </Press>
   );
 

@@ -18,13 +18,14 @@ import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
 import { PINNED_DROP_ZONE } from "./sidebar-sections.js";
+import type { DropWrite } from "./use-row-drag.js";
 
 const placeOf = (pinned: PinnedAgent): PinPlace => pinned.place;
 
 type PinnedTasks = SidebarTasksControl & Pins;
 
-function placePins(positions: ReadonlyMap<PinnedAgent, string>, tasks: PinnedTasks): void {
-  tasks.onMovePins(
+function placePins(positions: ReadonlyMap<PinnedAgent, string>, tasks: PinnedTasks): DropWrite {
+  return tasks.onMovePins(
     [...positions].map(([pinned, position]) => ({ agent: true, id: pinned.agent.id, position })),
   );
 }
@@ -34,10 +35,11 @@ export function pinAgentAt(
   agent: ListedAgent,
   at: number,
   tasks: PinnedTasks,
-): void {
+): DropWrite {
   const moving: PinnedAgent = { agent, place: { at: Date.now() } };
   tasks.onPinAgent(agent.id, true);
-  placePins(pinPositionsForInsert(pinned, moving, at, placeOf), tasks);
+
+  return placePins(pinPositionsForInsert(pinned, moving, at, placeOf), tasks);
 }
 
 const NONE: readonly ListedAgent[] = [];
@@ -57,7 +59,7 @@ export function PinnedSection({
   folds: FoldedGroups;
   inSight: boolean;
   runs: SidebarRunsPlace;
-  onDropOut: ((agent: ListedAgent, zone: string, at: number) => void) | undefined;
+  onDropOut: ((agent: ListedAgent, zone: string, at: number) => DropWrite) | undefined;
   onCarried: (carried: boolean) => void;
   carried: boolean;
 }): React.JSX.Element {

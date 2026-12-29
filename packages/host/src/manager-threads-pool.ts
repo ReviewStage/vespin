@@ -4,6 +4,7 @@ import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
   type HeldRows,
+  type ROW_GONE,
   ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
@@ -12,6 +13,7 @@ import {
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import {
   brokenBy,
   firstRead,
@@ -28,7 +30,6 @@ import {
 import type { LaidMessages } from "./messages-pool.js";
 import { OLDER_PAGE, type OlderPage, PAGE_UNKEPT } from "./pool-rows.js";
 import { preloadedRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { type DrawnThread, type ThreadsAnswered, threadsDrawn } from "./threads-drawn.js";
 
 const THREADS_KEPT = 200;
@@ -53,7 +54,7 @@ const decodePage = Schema.decodeUnknownOption(MANAGER_THREAD_ROWS_READ.rows);
 
 const KEPT_THREADS = {
   name: "managerThreads",
-  kind: SWITCHED_STORED.MANAGER_THREAD.name,
+  kind: DEVICE_STORED.MANAGER_THREAD.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
@@ -249,11 +250,13 @@ export type PooledManagerThread = ThreadRow & { readonly id: string };
 
 export type DrawnManagerThread = DrawnThread<PooledManagerThread>;
 
-export type ManagerThreadChange = (thread: PooledManagerThread) => PooledManagerThread;
+export type ManagerThreadChange = (
+  thread: PooledManagerThread,
+) => PooledManagerThread | typeof ROW_GONE;
 
 export const MANAGER_THREAD: RowKind<PooledManagerThread, ManagerThreadChange> = {
   key: (thread) => thread.id,
-  stored: SWITCHED_STORED.MANAGER_THREAD,
+  stored: DEVICE_STORED.MANAGER_THREAD,
   byKeys: readByField<PooledManagerThread>("id"),
   indexed: [{ field: (thread) => thread.agentId, after: ["latestSeq"] }],
   first: (rows) => drawnQuery(rows, THREADS_FIRST_DRAWN),

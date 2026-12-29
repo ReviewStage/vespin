@@ -24,7 +24,6 @@ import {
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
-import { COMPOSER_CALL } from "./call.js";
 import {
   COMPOSER_LOOK,
   Composer,
@@ -280,7 +279,7 @@ export function ConversationStartPage(props: ConversationStartPageProps) {
           sendable={ready}
           onSend={ready || dictating ? onStart : undefined}
           addMenu={add.menu}
-          call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
+          onTalk={onTalk}
           head={head}
           trailing={props.trailing}
           dictation={props.dictation}

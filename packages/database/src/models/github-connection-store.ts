@@ -5,7 +5,7 @@ import {
   type GitHubConnection,
 } from "@repo/features/github-connection-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
-import { and, desc, eq, gt, lte } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lte } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -65,6 +65,7 @@ const findStandingIntent = SqlSchema.findOneOption({
 });
 
 const GitHubAccountTokensSchema = Schema.Struct({
+  login: Schema.NullOr(Schema.String),
   accessToken: Schema.NullOr(Schema.String),
   refreshToken: Schema.NullOr(Schema.String),
   accessTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
@@ -80,6 +81,7 @@ const findNewestGitHubAccount = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
+          login: account.login,
           accessToken: account.accessToken,
           refreshToken: account.refreshToken,
           accessTokenExpiresAt: account.accessTokenExpiresAt,
@@ -89,6 +91,28 @@ const findNewestGitHubAccount = SqlSchema.findOneOption({
         .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
         .orderBy(desc(account.updatedAt))
         .limit(1),
+    ),
+});
+
+const updateUnnamedAccount = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    githubUserId: Schema.String,
+    login: Schema.String,
+  }),
+  execute: ({ userId, githubUserId, login }) =>
+    Database.use((db) =>
+      db
+        .update(account)
+        .set({ login })
+        .where(
+          and(
+            eq(account.userId, userId),
+            eq(account.providerId, SOCIAL_PROVIDER.GITHUB),
+            eq(account.accountId, githubUserId),
+            isNull(account.login),
+          ),
+        ),
     ),
 });
 
@@ -135,6 +159,19 @@ export function githubConnection(db: MemberDatabase): TaskStoreEffect<GitHubConn
     const now = DateTime.toDate(yield* DateTime.now);
     const row = yield* findNewestGitHubAccount(db.userId);
 
-    return { connected: Option.exists(row, (tokens) => usableAt(tokens, now)), login: null };
+    const usable = Option.filter(row, (tokens) => usableAt(tokens, now));
+
+    return {
+      connected: Option.isSome(usable),
+      login: Option.getOrNull(Option.map(usable, (tokens) => tokens.login)),
+    };
   });
+}
+
+export function fillGitHubLogin(
+  db: MemberDatabase,
+  githubUserId: string,
+  login: string,
+): TaskStoreEffect<void> {
+  return updateUnnamedAccount({ userId: db.userId, githubUserId, login });
 }

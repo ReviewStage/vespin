@@ -382,7 +382,10 @@ async function searchMessagesInPalette(hits: readonly MessageSearchHit[]): Promi
 test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
   const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS);
 
-  expect(asked).toEqual([{ query: "flaky", workspaceId: ACME.id }]);
+  expect(asked).toEqual([
+    { query: "flaky", workspaceId: ACME.id, kept: true },
+    { query: "flaky", workspaceId: ACME.id },
+  ]);
 
   expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
     expect.stringContaining("the flaky deploy check passed on retry"),

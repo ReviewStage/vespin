@@ -181,6 +181,12 @@ export function usePictureOrigin(): PictureOrigin | undefined {
   return useContext(OriginDoor);
 }
 
+function OwnPictureSet({ children }: { readonly children: ReactNode }) {
+  const [members] = useState(() => new Set<SetMember>());
+
+  return <SetDoor value={members}>{children}</SetDoor>;
+}
+
 export function PictureSetProvider({
   apart = false,
   children,
@@ -189,9 +195,8 @@ export function PictureSetProvider({
   readonly children: ReactNode;
 }) {
   const outer = useContext(SetDoor);
-  const [members] = useState(() => new Set<SetMember>());
 
-  return outer === undefined || apart ? <SetDoor value={members}>{children}</SetDoor> : children;
+  return outer === undefined || apart ? <OwnPictureSet>{children}</OwnPictureSet> : children;
 }
 
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
@@ -328,7 +333,9 @@ const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
   | ((
-      pictures: readonly Omit<ViewedPicture, "place" | "kind" | "headers">[],
+      pictures: readonly (Omit<ViewedPicture, "place" | "kind" | "headers"> & {
+        readonly kind?: ViewedKind | undefined;
+      })[],
       index: number,
     ) => void)
   | undefined {
@@ -341,7 +348,7 @@ export function usePicturesView():
     keeping.view(
       pictures.map((picture) => ({
         ...picture,
-        kind: VIEWED_KIND.PICTURE,
+        kind: picture.kind ?? VIEWED_KIND.PICTURE,
         headers: undefined,
         mark: picture.mark ?? origin?.mark,
         place: NO_PLACE,

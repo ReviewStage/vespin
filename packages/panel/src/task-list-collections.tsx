@@ -1,5 +1,5 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { sameSidebarAgents } from "@repo/features/sidebar-agents-model";
+import { sidebarAgentPlace } from "@repo/features/sidebar-agents-model";
 import { TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
@@ -19,6 +19,7 @@ import {
 } from "@repo/host/task-list-row-readers";
 import { newestTaskFirst, parentOfTask } from "@repo/host/task-list-windows";
 import {
+  and,
   type ChangeMessage,
   type Collection,
   caseWhen,
@@ -28,6 +29,7 @@ import {
   gt,
   type InitialQueryBuilder,
   inArray,
+  isUndefined,
   or,
   type Ref,
   useLiveQuery,
@@ -336,131 +338,71 @@ export function useNamedTasksAtRest(
   );
 }
 
-function failedIn(agents: Iterable<ListedAgent>): readonly ListedAgent[] {
-  const failed: ListedAgent[] = [];
-
-  for (const agent of agents) if (agent.status === AGENT_STATUS.FAILED) failed.push(agent);
-
-  return failed;
-}
-
-function sameRows(a: readonly ListedAgent[], b: readonly ListedAgent[]): boolean {
-  return a.length === b.length && a.every((agent, index) => agent === b[index]);
-}
-
 export function useFailedAgents(): readonly ListedAgent[] {
-  return useAgentsDerived(failedIn, sameRows);
-}
-
-function managerWorkspacesIn(agents: Iterable<ListedAgent>): ReadonlyMap<string, string> {
-  const workspaces = new Map<string, string>();
-
-  for (const agent of agents) {
-    if (agent.kind === AGENT_KIND.MANAGER) workspaces.set(agent.id, agent.workspaceId);
-  }
-
-  return workspaces;
-}
-
-function sameWorkspaces(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
-  return a.size === b.size && [...a].every(([id, workspaceId]) => b.get(id) === workspaceId);
-}
-
-function useAgentsDerived<Value>(
-  derive: (agents: Iterable<ListedAgent>) => Value,
-  same: (a: Value, b: Value) => boolean,
-): Value {
   const { agents } = useTaskListCollections();
 
-  const kept = useRef<{ from: object; derive: object; moved: number; value: Value } | undefined>(
-    undefined,
-  );
-
-  const moved = useRef(0);
-  const heard = useRef(false);
-
-  const subscribe = useCallback(
-    (changed: RowHeard) => {
-      const subscription = agents.subscribeChanges(
-        () => {
-          moved.current += 1;
-          changed();
-        },
-        { includeInitialState: false },
-      );
-
-      moved.current += 1;
-      heard.current = true;
-
-      return () => {
-        heard.current = false;
-        subscription.unsubscribe();
-      };
-    },
-    [agents],
-  );
-
-  const read = useCallback(() => {
-    const held = kept.current;
-    const fresh = held !== undefined && held.from === agents && held.derive === derive;
-
-    if (fresh && heard.current && held.moved === moved.current) return held.value;
-    const now = derive(agents.values());
-    const value = fresh && same(held.value, now) ? held.value : now;
-    kept.current = { from: agents, derive, moved: moved.current, value };
-
-    return value;
-  }, [agents, derive, same]);
-
-  return useSyncExternalStore(subscribe, read, read);
+  return useLiveQuery((q) =>
+    q.from({ agent: agents }).where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED)),
+  ).data;
 }
 
-function unarchivedIn(agents: Iterable<ListedAgent>, workspaceId: string): readonly ListedAgent[] {
-  const unarchived: ListedAgent[] = [];
-
-  for (const agent of agents) {
-    if (agent.workspaceId === workspaceId && agent.archivedAt === undefined) unarchived.push(agent);
-  }
-
-  return unarchived;
+function sidebarPlacesLive(agents: Collection<ListedAgent, string>, workspaceId: string) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ agent: agents })
+        .where(({ agent }) =>
+          and(eq(agent.workspaceId, workspaceId), isUndefined(agent.archivedAt)),
+        )
+        .fn.select(({ agent }) => sidebarAgentPlace(agent)),
+    startSync: true,
+    gcTime: RELEASED_QUERY_GC_MS,
+  });
 }
 
 export function useSidebarAgentsOf(
   workspaceId: string | undefined,
 ): readonly ListedAgent[] | undefined {
-  const derive = useCallback(
-    (agents: Iterable<ListedAgent>) =>
-      workspaceId === undefined ? undefined : unarchivedIn(agents, workspaceId),
-    [workspaceId],
+  const { agents } = useTaskListCollections();
+
+  const places = useMemo(
+    () => (workspaceId === undefined ? undefined : sidebarPlacesLive(agents, workspaceId)),
+    [agents, workspaceId],
   );
 
-  return useAgentsDerived(derive, sameSidebarAgents);
-}
+  const { data } = useLiveQuery(() => places);
 
-function firstStartedAt(agents: Iterable<ListedAgent>, userId: string): number | undefined {
-  let first: number | undefined;
-
-  for (const agent of agents) {
-    if (agent.startedBy?.userId === userId && (first === undefined || agent.createdAt < first)) {
-      first = agent.createdAt;
-    }
-  }
-
-  return first;
+  return useMemo(() => data?.flatMap(({ id }) => agents.get(id) ?? []), [data, agents]);
 }
 
 export function useFirstAgentStartedAt(userId: string | undefined): number | undefined {
-  const derive = useCallback(
-    (agents: Iterable<ListedAgent>) =>
-      userId === undefined ? undefined : firstStartedAt(agents, userId),
-    [userId],
+  const { agents } = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    userId === undefined
+      ? undefined
+      : q
+          .from({ agent: agents })
+          .where(({ agent }) => eq(agent.startedBy?.userId, userId))
+          .orderBy(({ agent }) => agent.createdAt, "asc")
+          .limit(1)
+          .select(({ agent }) => ({ createdAt: agent.createdAt })),
   );
 
-  return useAgentsDerived(derive, Object.is);
+  return data?.[0]?.createdAt;
 }
 
 export function useManagerWorkspaces(): ReadonlyMap<string, string> {
-  return useAgentsDerived(managerWorkspacesIn, sameWorkspaces);
+  const { agents } = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ agent: agents })
+      .where(({ agent }) => eq(agent.kind, AGENT_KIND.MANAGER))
+      .select(({ agent }) => ({ id: agent.id, workspaceId: agent.workspaceId })),
+  );
+
+  return useMemo(() => new Map(data.map(({ id, workspaceId }) => [id, workspaceId])), [data]);
 }
 
 interface NumberIndex {

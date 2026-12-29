@@ -36,10 +36,12 @@ import {
   type QueuedMessage,
   queueReordered,
 } from "@repo/features/agent-queue-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_CALL_FAILURE,
   type AgentTranscriptOlderAnswer,
   type AgentTranscriptOlderParams,
+  type ChatCreatingCallAnswerView,
   INBOX_SCOPE_KIND,
   type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
@@ -75,6 +77,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { markedPictures, wordsWithPictures } from "@repo/features/chat-picture-places";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
@@ -159,6 +162,7 @@ import {
   chatEditPressed,
   isChatPinned,
   MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
   MANAGER_CHAT_REACTION,
   type ManagerChatEditPress,
   type ManagerChatLiveMessage,
@@ -264,6 +268,7 @@ import {
   type TaskListParts,
   type TasksView,
 } from "@repo/features/tasks-view";
+import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
@@ -279,7 +284,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
-import { Array as Arr, Option, Schema } from "effect";
+import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -295,6 +300,7 @@ import {
   WORKSPACE_OWN_MEMORIES,
 } from "./app-state.js";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
+import { reactionPressed } from "./description-comment-writes.js";
 import {
   FIXTURE_DIALOG_PICTURE_ID,
   fixtureAgentOlderMessages,
@@ -439,7 +445,7 @@ export {
   fixtureUsageHeard,
 } from "./fixture-usage-limit-agent.js";
 
-export { renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
+export { removedOver, renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;
@@ -492,6 +498,7 @@ const ACCOUNT: AccountSnapshot = {
 const EXPIRED_THREAD = fixtureId(310);
 
 const DIALOG_THREAD = fixtureId(320);
+const DIALOG_PICTURE_NAME = "The invite dialog.png";
 
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
@@ -3471,6 +3478,11 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: AGENT.INVITES },
         words: "Yes: Resend stands beside each expired invite, and it mints a new link.",
+        reactions: [
+          { kind: "thumbsup::skin-tone-4", emoji: "👍🏽", by: CHARLES },
+          { kind: "tada", emoji: "🎉", by: CHARLES },
+          { kind: "tada", emoji: "🎉", by: DEAN },
+        ],
         at: LANDED - 2 * HOUR,
       },
     ],
@@ -3516,6 +3528,7 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Do expired invites count once each, or again after a resend?",
+        reactions: [{ kind: "eyes", emoji: "👀", by: DEAN }],
         at: LANDED - HOUR,
       },
     ],
@@ -3556,7 +3569,7 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: DIALOG_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
-    quote: "The invite dialog.png",
+    quote: DIALOG_PICTURE_NAME,
     media: {
       id: FIXTURE_DIALOG_PICTURE_ID,
       region: { x: 0.18, y: 0.22, width: 0.42, height: 0.3 },
@@ -3569,6 +3582,7 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Should the email field say who already has an invite, and since when?",
+        reactions: [{ kind: "thumbsup::skin-tone-4", emoji: "👍🏽", by: DEAN }],
         at: LANDED - HOUR,
         editedAt: LANDED - HOUR / 2,
       },
@@ -3944,15 +3958,19 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: `[a picture](${linkOf(
-        {
-          kind: LINK_DESTINATION.COMMENT,
-          agentId: AGENT.MANAGER,
-          mediaId: FIXTURE_DIALOG_PICTURE_ID,
-          threadId: DIALOG_THREAD,
-        },
-        FIXTURE_WORKSPACE_SLUG,
-      )})\n\nYes: the email field now says who already has an invite, and since when.`,
+      text: mediaCommentReplyText({
+        href: linkOf(
+          {
+            kind: LINK_DESTINATION.COMMENT,
+            agentId: AGENT.MANAGER,
+            mediaId: FIXTURE_DIALOG_PICTURE_ID,
+            threadId: DIALOG_THREAD,
+          },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+        quote: DIALOG_PICTURE_NAME,
+        words: "Yes: the email field now says who already has an invite, and since when.",
+      }),
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -4252,6 +4270,73 @@ function fixtureSentTurn(messageId: string): SentTurnAnswer {
       harness: SENT_TURN_HARNESS.CLAUDE_CODE,
       blocks: fixtureSentBlocks(message),
       instructions: FIXTURE_SENT_INSTRUCTIONS,
+    },
+  };
+}
+
+function fixtureAsk(message: InboxMessage | undefined) {
+  return message?.ask === undefined ? undefined : { ask: Struct.omit(message.ask, ["status"]) };
+}
+
+function fixtureChatSend(
+  text: string,
+  thread: string | null | undefined,
+  asked: InboxItem | undefined,
+): ChatCreatingCallAnswerView {
+  const ask = fixtureAsk(asked?.thread?.find((message) => message.ask !== undefined));
+
+  return {
+    call: {
+      tool: AGENT_TOOL.SEND_TO_USER,
+      input: {
+        text,
+        thread: thread ?? "new",
+        intent: ask === undefined ? MANAGER_CHAT_INTENT.ANSWER : MANAGER_CHAT_INTENT.ASK,
+        to: mentionMarkdownLink(
+          DEAN.name,
+          linkOf({ kind: LINK_DESTINATION.PERSON, userId: DEAN.userId }, FIXTURE_WORKSPACE_SLUG),
+        ),
+        ...(ask === undefined ? undefined : { title: asked?.title ?? "", ...ask }),
+        fromMessage: MANAGER_ASKED.INVITES,
+      },
+    },
+  };
+}
+
+function fixtureCreatingCall(agentId: string, messageId: string): ChatCreatingCallAnswerView {
+  const items = [...INBOXES.values(), ...Object.values(AGENT_INBOXES)].flat();
+  const said = MANAGER_CHAT.messages.find((each) => each.id === messageId);
+
+  if (said?.authorKind === MANAGER_CHAT_AUTHOR.AGENT) {
+    return fixtureChatSend(
+      wordsWithPictures(said.text, markedPictures(said.attachments)).markdown,
+      said.threadRoot,
+      items.find((item) => item.key === messageId),
+    );
+  }
+
+  const item = items.find(
+    (each) => each.agentId === agentId && each.thread?.some(({ id }) => id === messageId),
+  );
+
+  const message = item?.thread?.find(({ id }) => id === messageId);
+
+  if (item === undefined || message?.author !== INBOX_MESSAGE_AUTHOR.AGENT) {
+    return { uncalled: true };
+  }
+
+  if (item.chatThread !== undefined) {
+    return fixtureChatSend(
+      message.text,
+      item.chatThread === item.key ? undefined : item.chatThread,
+      item,
+    );
+  }
+
+  return {
+    call: {
+      tool: AGENT_TOOL.POST_THREAD,
+      input: { key: item.key, title: item.title, body: message.text, ...fixtureAsk(message) },
     },
   };
 }
@@ -5068,6 +5153,7 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
     listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
+    listedModel("cursor/composer-2.5", "Composer 2.5", { credentialMissing: true }),
   ],
 };
 
@@ -6176,6 +6262,7 @@ export interface AgentChange {
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
   readonly credentialSource?: AgentCredentialSource;
+  readonly personalName?: string | null;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -6183,6 +6270,10 @@ export interface AgentChange {
   readonly archived?: boolean;
   readonly status?: AgentStatus;
   readonly isPrivate?: boolean;
+}
+
+function managerChangeOf(change: AgentChange): AgentChange {
+  return change.personalName === "" ? { personalName: null } : change;
 }
 
 export type AgentChoices = ReadonlyMap<string, AgentChange>;
@@ -6206,7 +6297,7 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "credentialSource" in change ? { agentId, change } : undefined;
+      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -6268,6 +6359,7 @@ const CHANGED_FIELDS = [
   "effort",
   "permissionMode",
   "credentialSource",
+  "personalName",
   "disabledServers",
   "title",
   "status",
@@ -6289,7 +6381,7 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
 
     return Arr.isArray(value) && Arr.isArray(held)
       ? value.length === held.length && value.every((each, at) => each === held[at])
-      : held === value;
+      : (held ?? null) === value;
   });
 }
 
@@ -7266,7 +7358,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.DICTATION_TRANSCRIBE]: () => ({ text: DICTATED_WORDS }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => CLOUD_ENVIRONMENT.SIZE,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => ({ vcpus }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => CLOUD_ENVIRONMENT.VARIABLES,
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => CLOUD_ENVIRONMENT.SETUP,
   [ACT_KIND.MACHINE_ASK_ANSWER]: ({ decision, note }) =>
     note === undefined ? { decision } : { decision, note },
@@ -7418,7 +7509,10 @@ const ANSWERS: StagedAnswers = {
         ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
         : [],
   }),
-  [ACT_KIND.AGENTS_CHAT_SENT]: ({ messageId }) => fixtureSentTurn(messageId),
+  [ACT_KIND.AGENTS_CHAT_SENT]: ({ agentId, messageId, author }) =>
+    author === MANAGER_CHAT_AUTHOR.AGENT
+      ? fixtureCreatingCall(agentId, messageId)
+      : fixtureSentTurn(messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
@@ -7693,7 +7787,7 @@ const ANSWERS: StagedAnswers = {
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };
@@ -7913,7 +8007,7 @@ const ANSWERS: StagedAnswers = {
 
     return { thread: keepRunThread(thread) };
   },
-  [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
+  [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action, emoji }) => {
     const thread =
       RUN_THREADS.get(threadId) ??
       [...INVITES_THREADS, ...PAGE_THREADS, ...MANAGER_PAGE_THREADS, ...MEDIA_THREADS].find(
@@ -7949,6 +8043,19 @@ const ANSWERS: StagedAnswers = {
       };
 
       return { thread: keepChanged(settled) };
+    }
+
+    if (action.action === DESCRIPTION_COMMENT_ACTION.REACT) {
+      const reaction = { kind: action.kind, emoji: emoji ?? "", by: DEAN };
+
+      return {
+        thread: keepChanged({
+          ...thread,
+          entries: thread.entries.map((entry) =>
+            entry.id === action.entry ? reactionPressed(entry, reaction, action.reacted) : entry,
+          ),
+        }),
+      };
     }
 
     if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) return { thread };

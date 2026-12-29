@@ -3,6 +3,7 @@ import {
   PRODUCT_TIP_OUTCOME,
   type ProductTipOutcome,
 } from "@repo/features/analytics";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { IOS_TESTFLIGHT_URL } from "@repo/features/ios-testflight";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -137,11 +138,11 @@ function useTipAction(workspaceId: string | undefined): (kind: TipActionKind) =>
       return;
     }
 
-    openSettings(
-      workspaceId === undefined
-        ? { page: SETTINGS_VIEW.WORKSPACE }
-        : { page: SETTINGS_VIEW.WORKSPACE, workspaceId },
-    );
+    openSettings({
+      page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+      sub: INTEGRATION_PROVIDER.SLACK,
+      ...(workspaceId === undefined ? undefined : { workspaceId }),
+    });
   };
 }
 

@@ -23,6 +23,19 @@ function focusedRoute(state: NavigatorState | undefined): NavigatorRoute | undef
   return state?.routes[state.index ?? 0];
 }
 
+const GROUP_NAME = /^(?:__root|\([^()]+\))$/u;
+
+export function standsOnRoute(root: NavigatorState | undefined, route: string): boolean {
+  const names: string[] = [];
+
+  for (let front = focusedRoute(root); front !== undefined; front = focusedRoute(front.state))
+    names.push(...front.name.split("/").filter((name) => !GROUP_NAME.test(name)));
+
+  const path = `/${names.join("/")}`;
+
+  return path === route || path.startsWith(`${route}/`);
+}
+
 export function tabsInFront(root: NavigatorState | undefined): NavigatorRoute | undefined {
   const slot = focusedRoute(root);
   const top = slot?.name === ROOT_SLOT ? focusedRoute(slot.state) : slot;

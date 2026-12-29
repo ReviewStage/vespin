@@ -5,24 +5,30 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
+import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
-
+import { MESSAGE, pooled } from "./messages-pool.js";
 import {
   GITHUB_TOKEN,
   heldInMemory,
   KEPT,
   KEYS_WORKSPACE,
   NOW,
+  PAGE,
   PROVIDER_KEY,
   SAVED_TOKEN,
   settled,
   subject,
 } from "./testing/agents-subject.js";
+import { messageRow } from "./testing/message-row.js";
 
 it.effect(
   "a provider key passes through to the service once and is answered back, and held for the windows, as its hint alone, each write's answer laid where the keys are held",
@@ -876,5 +882,277 @@ it.effect("the model list is read in each workspace shown and held apart per wor
         "workspace-b": { rows: { models: [] } },
       },
     });
+  }),
+);
+
+it.effect("a model list the service refuses is held failed with why", () =>
+  Effect.gen(function* () {
+    const { acts, client, models } = yield* subject();
+    const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 426 } as const;
+
+    vi.spyOn(client, "models").mockReturnValue(
+      Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED, cause }),
+    );
+
+    yield* acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+    yield* settled;
+
+    expect(models().at(-1)).toEqual({
+      "user-dana": { [KEYS_WORKSPACE]: { failed: true, cause } },
+    });
+  }),
+);
+
+it.effect(
+  "an answered ask is decided on the press, holds what the service took, and waits again where refused",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const { acts, client } = harness;
+
+      const ask = {
+        id: "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        deviceId: "6b1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        agentId: "agent-1",
+        subject: { command: "ls" },
+        askedAt: NOW,
+        expiresAt: NOW + 60_000,
+        lapsed: false,
+        decision: null,
+        note: null,
+      };
+
+      harness.live.machineAsks.set({ asks: [ask] });
+      yield* acts.MACHINE_ASKS_FOLLOW.hold(undefined);
+      yield* settled;
+      const waiting = () => !JSON.stringify(harness.machineAsks().at(-1)).includes('"answer"');
+      const before = waiting();
+      const answered = yield* Deferred.make<void>();
+
+      const send = vi
+        .spyOn(client, "answerMachineAsk")
+        .mockReturnValue(
+          Effect.as(Deferred.await(answered), { failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+        );
+
+      const press = acts.MACHINE_ASK_ANSWER({ id: ask.id, decision: MACHINE_ASK_DECISION.DENY });
+      const answering = yield* Effect.forkChild(press);
+      yield* settled;
+      const pressed = waiting();
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(answering);
+      yield* settled;
+      const refused = waiting();
+      send.mockReturnValue(Effect.succeed({ decision: MACHINE_ASK_DECISION.DENY }));
+      yield* press;
+      yield* settled;
+
+      assert.deepEqual(
+        { before, pressed, refused, taken: waiting() },
+        { before: true, pressed: false, refused: true, taken: false },
+      );
+    }),
+);
+
+it.effect(
+  "a message kept for Later stands on the press under the id it sends, and goes where refused or where one was kept already",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const { acts, client, live, later } = yield* subject({ pool });
+
+      const messages = yield* pool.stand(MESSAGE, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      const message = pooled(messageRow("message-1", 1, { text: "Ship it?" }), []);
+      yield* messages.answer([message]);
+      live.later.set({ items: [] });
+      yield* acts.LATER_FOLLOW.hold(undefined);
+      yield* settled;
+
+      const ids = () => {
+        const told = later().at(-1);
+        const held = isRecord(told) ? told["user-dana"] : undefined;
+        assert.ok(isRecord(held) && isWireArray(held.rows));
+
+        return held.rows.map((row) => (isRecord(row) ? row.id : row));
+      };
+
+      const put = acts.LATER_PUT({
+        subject: {
+          kind: LATER_SUBJECT.MESSAGE,
+          agentId: "manager-a",
+          chatId: message.chatId ?? "",
+        },
+        remindAt: null,
+      });
+
+      const refusing = yield* Deferred.make<void>();
+
+      const send = vi
+        .spyOn(client, "putLater")
+        .mockReturnValue(
+          Effect.as(Deferred.await(refusing), { failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+        );
+
+      const putting = yield* Effect.forkChild(put);
+      yield* settled;
+      const pressed = ids();
+      const sentId = send.mock.calls.at(-1)?.[0].id;
+      yield* Deferred.succeed(refusing, undefined);
+      yield* Fiber.join(putting);
+      yield* settled;
+      const refused = ids();
+
+      send.mockImplementation(({ id }) =>
+        Effect.succeed({ item: { ...LATER_ITEM, id: id ?? "" }, txid: "1" }),
+      );
+      yield* put;
+      yield* settled;
+      const taken = ids();
+      const takenId = send.mock.calls.at(-1)?.[0].id;
+      send.mockReturnValue(Effect.succeed({ item: LATER_ITEM, txid: "2" }));
+      live.later.set({ items: [] }, ["1"]);
+      yield* put;
+      yield* settled;
+
+      assert.ok(sentId !== undefined && takenId !== undefined);
+      assert.deepEqual(
+        { pressed, refused, taken, already: ids() },
+        { pressed: [sentId], refused: [], taken: [takenId], already: [LATER_ITEM.id] },
+      );
+    }),
+);
+
+it.effect("two first choices of one key and place are written to one row", () =>
+  Effect.gen(function* () {
+    const { acts, client } = yield* subject();
+    const answered = yield* Deferred.make<void>();
+
+    const sent = vi
+      .spyOn(client, "writeViewChoice")
+      .mockImplementation(() => Effect.as(Deferred.await(answered), {}));
+
+    const choice = { key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, workspaceId: null };
+
+    const choose = (id: string, value: readonly string[]) =>
+      Effect.tap(Effect.forkChild(acts.VIEW_CHOICE_WRITE({ id, ...choice, value })), () => settled);
+
+    const first = yield* choose("row-1", ["a"]);
+    const second = yield* choose("row-2", ["a", "b"]);
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+
+    assert.deepEqual(
+      sent.mock.calls.map(([write]) => write),
+      [
+        { id: "row-1", ...choice, value: ["a"] },
+        { id: "row-1", ...choice, value: ["a", "b"] },
+      ],
+    );
+  }),
+);
+
+const SENT_ROW: SentRow = {
+  id: "sent-1",
+  place: SENT_PLACE.CHAT,
+  text: "Ship it",
+  sentAt: NOW,
+  agentId: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
+  agentTitle: "Release manager",
+  taskId: null,
+  taskName: null,
+  itemId: null,
+  itemTitle: null,
+  chatId: "chat-1",
+  threadRoot: null,
+};
+
+it.effect(
+  "the messages a member sent are answered from the device after a relaunch, though the service does not answer, and never to another member",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const read = { workspaceId: "workspace-a" };
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { acts, client } = yield* subject({ held });
+          vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed({ messages: [SENT_ROW] }));
+          yield* acts.SENT_LIST(read);
+        }),
+      );
+
+      let signedIn = "user-dana";
+      const { acts, client } = yield* subject({ held, accountId: () => signedIn });
+      vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed(OFFLINE));
+
+      expect(yield* acts.SENT_LIST(read)).toEqual(OFFLINE);
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({ messages: [SENT_ROW] });
+      expect(yield* acts.SENT_LIST({ workspaceId: "workspace-b", kept: true })).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+
+      signedIn = "user-reader";
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+      vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed({ messages: [] }));
+      yield* acts.SENT_LIST(read);
+
+      signedIn = "user-dana";
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({ messages: [SENT_ROW] });
+    }),
+);
+
+it.effect(
+  "the 32 reads last let go stay in the app state, a read over its share of the bytes does not, and those no longer followed are drawn as kept",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, shownAgents } = yield* subject();
+
+      vi.spyOn(client, "agent").mockImplementation((agentId) =>
+        Effect.succeed({
+          agent: agentId === "large" ? { ...PAGE, title: "x".repeat(2 * 1024 * 1024) } : PAGE,
+        }),
+      );
+      const names = Array.from({ length: 34 }, (_, at) => `agent-${at}`);
+
+      yield* Effect.forEach([...names, "large"], (agentId) =>
+        Effect.scoped(Effect.andThen(acts.AGENTS_SHOWN_FOLLOW.hold({ agentId }), settled)),
+      );
+
+      const shown = shownAgents().at(-1);
+      const reads = isRecord(shown) ? Object.entries(shown) : [];
+
+      expect(reads.map(([name]) => name)).toEqual(names.slice(2));
+      expect(reads.flatMap(([name, read]) => (isRecord(read) && read.kept ? [name] : []))).toEqual(
+        names.slice(2, -8),
+      );
+    }),
+);
+
+it.effect("a read that grows after it is let go is held to its share of the bytes", () =>
+  Effect.gen(function* () {
+    const { acts, client, shownAgents } = yield* subject();
+    let title = "small";
+    vi.spyOn(client, "agent").mockImplementation(() =>
+      Effect.succeed({ agent: { ...PAGE, title } }),
+    );
+
+    const visit = (agentId: string) =>
+      Effect.scoped(Effect.andThen(acts.AGENTS_SHOWN_FOLLOW.hold({ agentId }), settled));
+
+    yield* visit("grown");
+    title = "x".repeat(2 * 1024 * 1024);
+    yield* acts.AGENTS_SHOWN_FOLLOW.retry({ agentId: "grown" });
+    title = "small";
+    yield* visit("next");
+
+    expect(Object.keys(shownAgents().at(-1) ?? {})).toEqual(["next"]);
   }),
 );

@@ -1,10 +1,12 @@
 import { Layer } from "effect";
+import { accountDatabaseOf, accountStoreOver } from "../account-store.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   keptCollectionsOver,
   keptSqliteStore,
 } from "../kept-sqlite.js";
 import {
+  type AccountDatabase,
   type LocalDatabaseConnection,
   LocalDatabaseDriver,
   type LocalDatabaseDriverSeam,
@@ -43,5 +45,12 @@ const nodeSqliteDriver: LocalDatabaseDriverSeam = {
     kept: new Set(),
   },
 };
+
+export const accountDatabaseAt = async (file: string): Promise<AccountDatabase> =>
+  accountDatabaseOf(
+    await accountStoreOver(nodeSqlitePrimitives(file), {
+      budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+    }),
+  );
 
 export const nodeSqliteDriverLayer = Layer.succeed(LocalDatabaseDriver, nodeSqliteDriver);

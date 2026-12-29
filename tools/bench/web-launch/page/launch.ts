@@ -1,6 +1,5 @@
 import { Deferred, Duration, Effect, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { SYNC_FAMILY } from "../../../../packages/features/src/sync-families.js";
 import { GATEWAY_EVENT, type GatewayEventKind } from "../../../../packages/gateway/src/index.js";
 import { composeTasks } from "../../../../packages/host/src/compose-tasks.js";
 import { composeWorkspaces } from "../../../../packages/host/src/compose-workspaces.js";
@@ -10,7 +9,6 @@ import {
   keptContent,
 } from "../../../../packages/host/src/kept-content.js";
 import { type LocalStoreBackendSeam, localCopy } from "../../../../packages/host/src/local-copy.js";
-import { INBOX_SWITCHED, syncSwitches } from "../../../../packages/host/src/sync-switches.js";
 import { agentListRow } from "../../../../packages/host/src/testing/task-list-rows.js";
 import {
   type FakeService,
@@ -122,29 +120,27 @@ function accountRows(tasks: number, agents: number) {
 
 const pooled = (backend: LocalStoreBackendSeam, drawn: Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const switches = syncSwitches(INBOX_SWITCHED);
-    switches.opened({ [SYNC_FAMILY.TASKS.switch]: true });
     const copy = yield* localCopy(backend);
 
     const pool = yield* entityPool({
       mintKey: () => crypto.randomUUID(),
       replayRefused: Effect.void,
       holder: () => ACCOUNT,
-      store: switches.kept(copy.store),
+      store: copy.store,
       drawn,
     });
 
-    return { switches, copy, pool };
+    return { copy, pool };
   });
 
 const storeOpened = (
-  { switches, copy, pool }: Effect.Success<ReturnType<typeof pooled>>,
+  { copy, pool }: Effect.Success<ReturnType<typeof pooled>>,
   drawn: Effect.Effect<void>,
 ) =>
   copy.open(
     ACCOUNT,
     { kept: () => [], moves: Stream.empty, restored: () => Effect.void },
-    { drawn, warm: Effect.andThen(drawn, firstOpenedWarmed(pool)), keeps: switches.keeps },
+    { drawn, warm: Effect.andThen(drawn, firstOpenedWarmed(pool)) },
   );
 
 export const filled = (backend: LocalStoreBackendSeam, tasks: number, agents: number) =>
@@ -156,7 +152,6 @@ export const filled = (backend: LocalStoreBackendSeam, tasks: number, agents: nu
 
     const first = yield* subject(service, {
       pool,
-      syncs: true,
       held: copy.held,
       drafts: copy.drafts,
     });

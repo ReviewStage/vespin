@@ -135,6 +135,8 @@ const peerOf = (socket, heard, ended) => {
     held = held.length === 0 ? chunk : Buffer.concat([held, chunk]);
     take();
   });
+  // Note that a connection can end with no close frame, and an HTTP server's socket then stays half open, so the end of what the far side sends is its leaving.
+  socket.on("end", close);
   socket.on("close", finish);
   socket.on("error", () => socket.destroy());
   const sayText = (text) => write(OP.TEXT, Buffer.from(text));

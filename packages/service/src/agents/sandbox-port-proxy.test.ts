@@ -48,6 +48,12 @@ const HEARD_ASK = "headers?";
 
 const OK = 200;
 
+const TCP_ESTABLISHED = "01";
+
+const KEEP_ALIVE_TIMER = "02";
+
+const CLOCK_TICKS = 100;
+
 const CLAIM_STEP = Duration.millis(10);
 
 const EARLY_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nearly";
@@ -294,6 +300,33 @@ it.effect(
 
       assert.ok(sandbox.state.commands.every(({ ask }) => !ask.args.join(" ").includes(bearer)));
     }).pipe(Effect.provideService(PortProxyKey, Redacted.make("fixture-auth-secret-0123456789"))),
+);
+
+const quietTimer = (port: number): string | undefined =>
+  readFileSync("/proc/net/tcp", "utf8")
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/u))
+    .find(
+      ([, local, , state]) =>
+        local?.endsWith(`:${port.toString(16).toUpperCase().padStart(4, "0")}`) === true &&
+        state === TCP_ESTABLISHED,
+    )?.[5];
+
+it.effect.runIf(process.platform === "linux")(
+  "the port proxy has the kernel probe a quiet connection, so one nobody holds any more ends",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const target = yield* upstream;
+        const proxy = yield* runningProxy(t);
+        yield* proxySocket(proxy.with(BEARER), target, "/");
+        const [timer, left] = quietTimer(proxy.port)?.split(":") ?? [];
+
+        assert.equal(timer, KEEP_ALIVE_TIMER);
+        const seconds = Number.parseInt(String(left), 16) / CLOCK_TICKS;
+        assert.ok(seconds > 0 && seconds <= Duration.toSeconds(PORT_PROXY.KEEP_ALIVE));
+      }),
+    ),
 );
 
 it.effect("the port proxy drops its upstream request once the caller leaves", (t) =>

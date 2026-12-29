@@ -121,15 +121,20 @@ type ListedTasksReader = () => Listed;
 const ListedTasksContext = createContext<ListedTasksReader | undefined>(undefined);
 
 export function ListedPullRequests({
-  tasks,
   onOpen,
   children,
 }: {
-  tasks: Listed["tasks"];
   onOpen: Listed["onOpen"];
   children: ReactNode;
 }): ReactNode {
-  const read = useSteadyDoor((): Listed => ({ tasks, onOpen }));
+  const { taskPullRequests, tasks } = useTaskListCollections();
+
+  const read = useSteadyDoor(
+    (): Listed => ({
+      tasks: taskPullRequests.toArray.filter(({ taskId }) => tasks.has(taskId)),
+      onOpen,
+    }),
+  );
 
   return createElement(ListedTasksContext.Provider, { value: read }, children);
 }

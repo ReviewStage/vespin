@@ -14,15 +14,15 @@ import {
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { ownedRows, pooledOrElse, preloadedRows, windowRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 
 const KEPT_HISTORY = { TASKS: 20, POOLED_TASKS: 40, PAGES: 3 } as const;
 
 const KEPT_MARKS = {
   name: "revisions",
-  kind: SWITCHED_STORED.REVISION.name,
+  kind: DEVICE_STORED.REVISION.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
@@ -62,7 +62,7 @@ function revisionsWindow(collection: RowCollection<PooledRevisions, string>, tas
 
 export const REVISION: RowKind<PooledRevisions, never> = {
   key: (row) => row.id,
-  stored: SWITCHED_STORED.REVISION,
+  stored: DEVICE_STORED.REVISION,
   byKeys: readByField<PooledRevisions>("id"),
   indexed: [{ field: (row) => row.id }],
   drawn: () => undefined,

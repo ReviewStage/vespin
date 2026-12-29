@@ -1,5 +1,7 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { readerZone } from "@repo/features/date-mention";
-import type { MessageSearchHit } from "@repo/features/message-search-live";
+import { keptFirst } from "@repo/features/kept-first";
+import type { MessageSearchActAnswer, MessageSearchHit } from "@repo/features/message-search-live";
 import {
   type MessageSearchAsked,
   type MessageSearchSort,
@@ -8,10 +10,16 @@ import {
 import { readFailed } from "@repo/features/read-failed";
 import { TASK_SEARCH_PAUSE_MILLIS } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
+
+const UNANSWERED: MessageSearchActAnswer = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 export interface MessageSearchRead {
   readonly hits: readonly MessageSearchHit[];
@@ -63,7 +71,7 @@ export function useMessageSearch(
     return () => clearTimeout(pause);
   }, [waiting, workspaceId, query, filters, sort]);
 
-  const read = useQuery({
+  const read = useQuery<MessageSearchActAnswer>({
     queryKey: [
       QUERY_ROOT.MESSAGE_SEARCH,
       settled?.workspaceId ?? null,
@@ -71,7 +79,19 @@ export function useMessageSearch(
       settled?.filters ?? null,
       settled?.sort ?? null,
     ],
-    queryFn: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, settled ?? { query: "" }),
+    queryFn: streamedQuery({
+      streamFn: () => {
+        const params = settled ?? { query: "" };
+
+        return keptFirst({
+          kept: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, { ...params, kept: true }),
+          served: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, params),
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
     enabled: settled !== undefined,
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === (settled?.workspaceId ?? null)

@@ -12,7 +12,7 @@ import {
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import { INTEGRATION_LANDING, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
-import { bySyncSwitch, SYNC_FAMILY } from "@repo/features/sync-families";
+import { SYNC_SWITCHES } from "@repo/features/sync-families";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
@@ -34,7 +34,7 @@ import {
 import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { LocalStoreBackend } from "./local-copy.js";
-import { KEPT_KINDS, type KeepsKind, LocalDatabaseDriver } from "./local-database.js";
+import { KEPT_KINDS, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { ActPress } from "./open-address.js";
@@ -237,7 +237,7 @@ describe("the account's local database", () => {
   );
 
   it.effect(
-    "tells a window the sync switches its storage opened with, and none once the account signs out",
+    "tells a window every sync family once its storage opens, whatever an older app stored for the account, and none once it signs out",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -249,13 +249,13 @@ describe("the account's local database", () => {
               version: 2,
               experiments: {
                 accountEmail: SIGNED_IN.email,
-                choices: { ...bySyncSwitch(() => false), [SYNC_FAMILY.MESSAGES.switch]: true },
+                choices: Object.fromEntries(SYNC_SWITCHES.map((key) => [key, false])),
               },
             }),
           );
 
           const host = yield* signedIn({ stateRoot });
-          assert.deepEqual(yield* host.syncApplied, [SYNC_FAMILY.MESSAGES.switch]);
+          assert.deepEqual(yield* host.syncApplied, SYNC_SWITCHES);
 
           yield* host.signOut;
           assert.deepEqual(yield* host.syncApplied, []);
@@ -271,9 +271,9 @@ describe("the account's local database", () => {
   const TOKENS = JSON.stringify({ accessToken: "access", refreshToken: "refresh" });
 
   const CIPHER: SecretCipher = {
-    isAvailable: () => true,
-    encrypt: (plainText) => new TextEncoder().encode(plainText),
-    decrypt: (cipherText) => new TextDecoder().decode(cipherText),
+    isAvailable: Effect.succeed(true),
+    encrypt: (plainText) => Effect.succeed(new TextEncoder().encode(plainText)),
+    decrypt: (cipherText) => Effect.succeed(new TextDecoder().decode(cipherText)),
   };
 
   it.effect("sends a write left waiting at a quit after the relaunch, under its key", () =>
@@ -367,13 +367,13 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        open: (accountId: string, keeps: KeepsKind) =>
+        open: (accountId: string) =>
           Effect.map(
             openHeld === undefined
-              ? backend.open(accountId, keeps)
+              ? backend.open(accountId)
               : heldAt === OPEN_HELD_AT.BEFORE
-                ? Effect.andThen(heldThrough(openHeld), backend.open(accountId, keeps))
-                : Effect.tap(backend.open(accountId, keeps), () => heldThrough(openHeld)),
+                ? Effect.andThen(heldThrough(openHeld), backend.open(accountId))
+                : Effect.tap(backend.open(accountId), () => heldThrough(openHeld)),
             (opened) => ({
               ...opened,
               rows: {
@@ -919,8 +919,8 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        open: (accountId: string, keeps: KeepsKind) =>
-          Effect.map(backend.open(accountId, keeps), (opened) => ({
+        open: (accountId: string) =>
+          Effect.map(backend.open(accountId), (opened) => ({
             ...opened,
             collections: Effect.map(opened.collections, (kept) =>
               kept === undefined
@@ -1103,32 +1103,19 @@ describe("the account's local database", () => {
   );
 
   it.effect.each([
-    ["on a host with a store", true, true],
-    ["on a host whose member chose sync-messages off", false, true],
-    ["on a host with no store", true, false],
+    ["on a host with a store", true],
+    ["on a host with no store", false],
   ] as const)(
     "draws a Manager the service no longer finds with no pinned threads, %s",
-    ([, chosen, stored]) =>
+    ([, stored]) =>
       Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-        const fileSystem = yield* FileSystem.FileSystem;
 
         const manager = {
           kind: POOL_KIND.MESSAGE,
           index: POOL_INDEX.PINNED,
           value: "manager-gone",
         };
-
-        yield* fileSystem.writeFileString(
-          `${stateRoot}/settings.json`,
-          JSON.stringify({
-            version: 2,
-            experiments: {
-              accountEmail: SIGNED_IN.email,
-              choices: { [SYNC_FAMILY.MESSAGES.switch]: chosen },
-            },
-          }),
-        );
 
         const service = recordingHttpClient((request) => {
           if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {

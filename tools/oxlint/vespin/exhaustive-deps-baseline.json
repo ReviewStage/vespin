@@ -48,7 +48,6 @@
   "packages/panel/src/tasks/use-description-history.ts": 1,
   "packages/panel/src/tasks/use-dictation.ts": 1,
   "packages/panel/src/tasks/use-tasks-tab.ts": 2,
-  "packages/panel/src/tasks/viewed-files.ts": 1,
   "packages/panel/src/use-kept.ts": 1,
   "packages/ui-native/src/feed-card.tsx": 1,
   "packages/ui-native/src/pill-field.tsx": 1,
