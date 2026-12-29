@@ -29,9 +29,10 @@
   <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/chief-of-staff-dark.e3145f9a2065.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: Dean Stratakos's requests with thread replies under them, and the Chief of Staff's report on Bug Fixer's nightly Sentry sweep">
 </p>
 
-Vespin is an open-source workspace for running Claude Code, Codex, and Gemini CLI in parallel. You ask your
-Chief of Staff for what you want, agents do the work in cloud sandboxes or on
-your own machines, and your Inbox holds only what needs you.
+Vespin is a Slack-style workspace for coding agents, with long-lived managers
+and a built-in decision inbox. Ask your Chief of Staff for what you want — it
+delegates to Claude Code, Codex, and Antigravity in cloud sandboxes or on your
+own machines, and posts to your Inbox when something needs you.
 
 ## Features
 
