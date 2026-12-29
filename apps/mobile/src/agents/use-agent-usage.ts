@@ -59,10 +59,11 @@ function nextShown(
   next: NextPayer | undefined,
   provider: ModelProvider | undefined,
   keys: ProviderKeysAnswer | undefined,
+  costUsd: number | undefined,
 ): ShownPayer {
   const plan = next?.plan;
   const planWords = plan === undefined ? undefined : planWordsOf(plan, keys?.subscriptions ?? []);
-  const parts = agentPayerParts(next?.payer, provider, undefined, planWords);
+  const parts = agentPayerParts(next?.payer, provider, costUsd, planWords);
 
   return {
     payer:
@@ -95,13 +96,13 @@ export function useStartPaying(
   const keys = answer === undefined ? undefined : keysBeside(answer, device?.providers ?? []);
 
   if (provider !== undefined && device?.providers.includes(provider) === true) {
-    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys };
+    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer, undefined), own: true, keys };
   }
 
   const next =
     keys === undefined || provider === undefined ? undefined : nextPayer(keys, provider, now);
 
-  return { ...nextShown(next, provider, keys), own: true, keys };
+  return { ...nextShown(next, provider, keys, undefined), own: true, keys };
 }
 
 export function useAgentPaying(agentId: string, agent: ListedAgent | undefined): AgentPaying {
@@ -113,6 +114,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const answer = useAgentKeys(own, agent?.workspaceId).answer;
   const { payer, usage, payerSubscriptionId } = word ?? {};
   const recorded = payer ?? usage?.payer;
+  const spent = usage?.costUsd;
   const provider = agent === undefined ? undefined : providerOf(agent.model);
   const onDevice = agent?.machine === AGENT_MACHINE.DEVICE;
   const onWorkspace = agent?.credentialSource === AGENT_CREDENTIAL_SOURCE.WORKSPACE;
@@ -120,7 +122,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const standing = { own, keys, recorded };
 
   if (agent === undefined) {
-    return { ...standing, ...nextShown(undefined, undefined, undefined) };
+    return { ...standing, ...nextShown(undefined, undefined, undefined, undefined) };
   }
 
   const paying = payingOf({
@@ -131,11 +133,11 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   });
 
   if (paying.next && own && onDevice) {
-    return { ...standing, ...nextShown(ON_MACHINE_LOGIN, provider, undefined) };
+    return { ...standing, ...nextShown(ON_MACHINE_LOGIN, provider, undefined, spent) };
   }
 
   if (paying.next && keys !== undefined && provider !== undefined) {
-    return { ...standing, ...nextShown(nextPayer(keys, provider, now), provider, keys) };
+    return { ...standing, ...nextShown(nextPayer(keys, provider, now), provider, keys, spent) };
   }
 
   const subscriptions = answer?.subscriptions;
@@ -145,7 +147,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const parts = agentPayerParts(
     onWorkspace && paying.next ? AGENT_PAYER.API_KEY : paying.payer,
     provider,
-    usage?.costUsd,
+    spent,
     planWords,
   );
 
