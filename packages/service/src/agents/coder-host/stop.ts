@@ -8,6 +8,7 @@ import {
   type AgentStartedFromIt,
   continuationsOf,
   latestTurnsOfReached,
+  listForks,
   nativeRuntimesOfReached,
   openSandboxesOfReached,
   RUNNING_TURN_STATUSES,
@@ -171,7 +172,10 @@ export const stoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
-  const stopped = yield* stoppedTurn(writer, account, agent, stop);
+  const forks = yield* hostedStoreOrUnavailable(listForks(agent));
+  const heard = [agent, ...forks.filter(({ archivedAt }) => archivedAt === null)];
+  const stops = yield* everySettled(heard, (each) => stoppedTurn(writer, account, each, stop));
+  const stopped = stops.includes(true);
 
   if (stopped) {
     yield* recordServerEvent(
@@ -337,10 +341,10 @@ export const everyTurnStoppedByStarter = /* @__PURE__ */ Effect.fnUntraced(funct
   );
 });
 
-function everySettled<E, R>(
+function everySettled<A, E, R>(
   agents: readonly Agent[],
-  stop: (agent: Agent) => Effect.Effect<void, E, R>,
-): Effect.Effect<void, E, R> {
+  stop: (agent: Agent) => Effect.Effect<A, E, R>,
+): Effect.Effect<readonly A[], E, R> {
   return Effect.gen(function* () {
     const stops = yield* Effect.forEach(agents, (agent) => Effect.exit(stop(agent)), {
       concurrency: AGENT_STOP_CONCURRENCY,
@@ -349,6 +353,8 @@ function everySettled<E, R>(
     const refused = stops.find(Exit.isFailure);
 
     if (refused !== undefined) return yield* refused;
+
+    return stops.filter(Exit.isSuccess).map(({ value }) => value);
   });
 }
 
