@@ -165,6 +165,10 @@ function laidOver(
           kind === ACT_KIND.LATER_PUT ||
           kind === ACT_KIND.LATER_CHANGE ||
           kind === ACT_KIND.LATER_REMOVE ||
+          kind === ACT_KIND.CUSTOM_MCP_SERVERS_ADD ||
+          kind === ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE ||
+          kind === ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE ||
+          kind === ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN ||
           kind === ACT_KIND.TASKS_COMMENT_START ||
           kind === ACT_KIND.TASKS_COMMENT_ACT)
       ) {

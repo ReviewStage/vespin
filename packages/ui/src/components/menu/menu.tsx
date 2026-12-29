@@ -14,6 +14,7 @@ import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
+import type { PressIntent } from "../../press-intent.js";
 import { ReplayWords } from "../../session-replay-marks.js";
 import {
   DROPDOWN_MENU_ITEM,
@@ -120,7 +121,7 @@ export interface MenuAction {
   tagWords?: string | undefined;
   detailPlace?: MenuDetailPlace | undefined;
   onSelect: () => void;
-  onPoint?: (() => void) | undefined;
+  intent?: PressIntent | undefined;
   danger?: boolean;
   hint?: React.ReactNode;
   hintShown?: MenuHintShown | undefined;
@@ -868,7 +869,7 @@ export function MenuItem({
     "data-detail": secondLine(action) ? "true" : undefined,
     "data-current": action.current === true ? "true" : undefined,
     "aria-current": action.current === true ? ("page" as const) : undefined,
-    onPointerEnter: action.onPoint,
+    ...action.intent,
     closeOnClick: false,
     onClick: (event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
       event.preventBaseUIHandler();

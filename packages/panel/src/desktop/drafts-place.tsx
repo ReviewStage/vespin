@@ -8,13 +8,13 @@ import {
 } from "@repo/features/drafts-sent-model";
 import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import { SENT_PLACE, type SentListed, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
-import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxItemAt } from "@repo/host/app-state-reads";
-import { heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { WARM_VIEW } from "@repo/host/warm-view";
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -31,17 +31,15 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
-import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FeedCardSkeleton } from "../feed-card.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
+import { sentQuery, useLiveRead } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
-import { QUERY_ROOT } from "../query-keys.js";
-import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "../tasks/agent-reads.js";
@@ -52,6 +50,7 @@ import { usePlaceSkills } from "../tasks/repository-skills.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "../tasks/use-inbox-items.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { warmedOnIntent } from "../view-warming.js";
 import { useDraftsTab } from "../workspace-routes.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
@@ -62,33 +61,22 @@ const WORDS = DRAFTS_SENT_WORDS;
 
 const TAB_WORDS = DRAFTS_TAB_WORDS;
 
-function sentState(read: ReturnType<typeof useSentRead>): CollectionState {
-  if (read.data === undefined)
-    return read.isError ? COLLECTION_STATE.ERROR : COLLECTION_STATE.LOADING;
+function sentState(held: HeldRead<SentListed>): CollectionState {
+  if (held.standing === HELD_STANDING.NEVER) return COLLECTION_STATE.LOADING;
 
-  if ("failure" in read.data) return COLLECTION_STATE.ERROR;
+  if (held.standing === HELD_STANDING.NEVER_FAILED) return COLLECTION_STATE.ERROR;
 
-  return read.data.messages.length === 0 ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
-}
-
-function useSentRead(workspaceId: string | undefined, shown: boolean) {
-  const accountId = useSignedInAccountId();
-
-  return useQuery({
-    queryKey: [QUERY_ROOT.SENT, accountId, workspaceId],
-    queryFn: () => askAct(ACT_KIND.SENT_LIST, { workspaceId: workspaceId ?? "" }),
-    enabled: shown && workspaceId !== undefined && accountId !== undefined,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
-  });
+  return held.value.messages.length === 0 ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }
 
 function DraftsTabs({
   tab,
   drafts,
+  workspaceId,
   onTab,
 }: {
   tab: DraftsTab;
+  workspaceId: string | undefined;
   drafts: number;
   onTab: (tab: DraftsTab) => void;
 }): React.JSX.Element {
@@ -98,7 +86,14 @@ function DraftsTabs({
       label: TAB_WORDS[DRAFTS_TAB.DRAFTS],
       count: drafts === 0 ? undefined : [{ text: String(drafts), tone: STATUS_TONE.NEUTRAL }],
     },
-    { value: DRAFTS_TAB.SENT, label: TAB_WORDS[DRAFTS_TAB.SENT] },
+    {
+      value: DRAFTS_TAB.SENT,
+      label: TAB_WORDS[DRAFTS_TAB.SENT],
+      intent:
+        workspaceId === undefined
+          ? undefined
+          : warmedOnIntent({ kind: WARM_VIEW.SENT, workspaceId }),
+    },
   ] as const;
 
   return (
@@ -379,9 +374,9 @@ export function DraftsPage({
   const { tab, onTab } = useDraftsTab();
   const workspaceId = tasks.workspace?.id;
   const skills = usePlaceSkills(workspaceId, null);
-  const sent = useSentRead(workspaceId, tab === DRAFTS_TAB.SENT);
+  const sent = useLiveRead(sentQuery(tab === DRAFTS_TAB.SENT ? workspaceId : undefined));
   const drafts = useWorkspaceDrafts(workspaceId).length;
-  const listed = sent.data !== undefined && "messages" in sent.data ? sent.data.messages : [];
+  const listed = heldValue(sent.held)?.messages ?? [];
 
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
@@ -392,8 +387,10 @@ export function DraftsPage({
             label={DRAFTS_AND_SENT_WORDS}
             subject={workspaceId}
             toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-            filters={<DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />}
-            state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
+            filters={
+              <DraftsTabs tab={tab} drafts={drafts} workspaceId={workspaceId} onTab={onTab} />
+            }
+            state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent.held)}
             loadingLabel={WORDS.READING_SENT}
             skeleton={<SentListSkeleton />}
             empty={
@@ -404,7 +401,7 @@ export function DraftsPage({
             error={
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
-                onRetry={() => void sent.refetch()}
+                onRetry={sent.retry}
                 placement={ERROR_STATE_PLACEMENT.CENTERED}
               >
                 {WORDS.SENT_UNREAD}

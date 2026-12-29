@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   addRefusal,
   CUSTOM_MCP_AUTH_OPTIONS,
@@ -40,6 +39,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -77,17 +77,16 @@ import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { customMcpServersQuery } from "../custom-mcp-reads.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, failureShown, refusedShown } from "../failure-report.js";
+import { customMcpServersQuery, useLiveRead } from "../live-reads.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { FIELD_WIDTH } from "./picker-row.js";
@@ -192,7 +191,6 @@ function McpServerDialog({
   open,
   drafted,
   edited,
-  onSaved,
   onUnopened,
   onClose,
   onExited,
@@ -201,7 +199,6 @@ function McpServerDialog({
   open: boolean;
   drafted: CustomMcpServer | undefined;
   edited: CustomMcpServer | undefined;
-  onSaved: (servers: CustomMcpServersAnswer) => void;
   onUnopened: () => void;
   onClose: () => void;
   onExited: () => void;
@@ -271,7 +268,6 @@ function McpServerDialog({
         return;
       }
 
-      onSaved({ servers: answer.servers });
       onClose();
     }, unanswered);
   };
@@ -527,13 +523,11 @@ function ServerRow({
   server,
   onSetUp,
   onEdit,
-  onRemoved,
 }: {
   workspaceId: string | undefined;
   server: CustomMcpServer;
   onSetUp: (server: CustomMcpServer) => void;
   onEdit: (server: CustomMcpServer) => void;
-  onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
   const removal = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE));
   const signIn = useSignIn(server, workspaceId);
@@ -546,9 +540,7 @@ function ServerRow({
 
   const confirmAct = useConfirmAct(removal, {
     send: () =>
-      removal.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then((answer) => {
-        if (!("failure" in answer)) onRemoved(answer);
-      }),
+      removal.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then(() => undefined),
     answered: (answer: CustomMcpServersView): ActionResult =>
       "failure" in answer ? refused : ANSWER_ACCEPTED,
     failed: () => refused,
@@ -620,10 +612,7 @@ export function CustomMcpServersSection({
 }: {
   workspaceId: string | undefined;
 }): React.JSX.Element {
-  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const query = customMcpServersQuery(accountId, workspaceId);
-  const read = useQuery(query);
-  const client = useQueryClient();
+  const { held, retry } = useLiveRead(customMcpServersQuery(workspaceId));
   const [shown, setShown] = useState(false);
   const [drawn, setDrawn] = useState(false);
   const [opening, setOpening] = useState<Opening>({});
@@ -636,13 +625,7 @@ export function CustomMcpServersSection({
 
   const toast = useToast();
 
-  const stand = (servers: CustomMcpServersAnswer) => {
-    void client
-      .cancelQueries({ queryKey: query.queryKey })
-      .then(() => client.setQueryData(query.queryKey, servers));
-  };
-
-  if (read.isPending && read.fetchStatus !== "idle") {
+  if (held.standing === HELD_STANDING.NEVER) {
     return (
       <SettingsSectionsSkeleton
         label={loadingWords(CUSTOM_MCP_WORDS.READING)}
@@ -651,8 +634,7 @@ export function CustomMcpServersSection({
     );
   }
 
-  const answer = read.data;
-  const servers = answer === undefined || "failure" in answer ? undefined : answer.servers;
+  const servers = heldValue(held)?.servers;
 
   return (
     <SettingsSection
@@ -668,8 +650,8 @@ export function CustomMcpServersSection({
         <ReadFailed
           line={CUSTOM_MCP_WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.CUSTOM_MCP_SERVERS_READ}
-          error={read.error ?? answer ?? { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED }}
-          onRetry={() => void read.refetch()}
+          error={held}
+          onRetry={retry}
         />
       ) : (
         servers.map((server) => (
@@ -679,7 +661,6 @@ export function CustomMcpServersSection({
             server={server}
             onSetUp={(drafted) => open({ drafted })}
             onEdit={(edited) => open({ edited })}
-            onRemoved={stand}
           />
         ))
       )}
@@ -690,9 +671,7 @@ export function CustomMcpServersSection({
           open={shown}
           drafted={opening.drafted}
           edited={opening.edited}
-          onSaved={stand}
           onUnopened={() => {
-            void read.refetch();
             toast({
               words: CUSTOM_MCP_WORDS.NOT_OPENED,
               tone: STATUS_TONE.DANGER,

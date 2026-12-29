@@ -1525,6 +1525,7 @@ export function subject(
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
+      sent: () => toldLive(LIVE_READ.SENT),
       machineAsks: () => toldLive(LIVE_READ.MACHINE_ASKS),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),

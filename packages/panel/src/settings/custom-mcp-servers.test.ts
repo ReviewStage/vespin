@@ -1,19 +1,18 @@
 // @vitest-environment jsdom
 
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { customMcpUpdateRequest, editedForm } from "@repo/features/custom-mcp-form";
 import {
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
   type CustomMcpServersAnswer,
 } from "@repo/features/custom-mcp-wire";
-import { ACT_KIND } from "@repo/host/acts";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import "../query-client.js";
 import { fakeActPort } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, writeExperiments } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 
@@ -50,25 +49,13 @@ function buttonNamed(within: ParentNode, text: string): HTMLButtonElement | unde
   return buttons(within).find((candidate) => candidate.textContent?.trim() === text);
 }
 
-test("refreshes a custom MCP server from Sign in to connected when the window regains focus", async () => {
-  let standing = serverAnswer(CUSTOM_MCP_STATUS.SIGN_IN, 0);
-
-  fakeActPort({
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve(standing),
+test("redraws a custom MCP server from Sign in to connected once the host reads it again", async () => {
+  const heldAs = (servers: CustomMcpServersAnswer) => ({
+    [LIVE_READ.CUSTOM_MCP_SERVERS]: { w1: { rows: servers } },
   });
 
-  handState(
-    {},
-    {
-      account: {
-        status: ACCOUNT_STATUS.SIGNED_IN,
-        id: "user-1",
-        email: "dean@example.com",
-        name: "Dean",
-        provider: ACCOUNT_PROVIDER.GITHUB,
-      },
-    },
-  );
+  fakeActPort({});
+  handState({}, heldAs(serverAnswer(CUSTOM_MCP_STATUS.SIGN_IN, 0)));
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -81,11 +68,7 @@ test("refreshes a custom MCP server from Sign in to connected when the window re
 
   await vi.waitFor(() => expect(buttonNamed(container, "Sign in")).toBeDefined());
 
-  standing = serverAnswer(CUSTOM_MCP_STATUS.CONNECTED, 8);
-
-  act(() => {
-    window.dispatchEvent(new Event("focus"));
-  });
+  act(() => writeExperiments({}, heldAs(serverAnswer(CUSTOM_MCP_STATUS.CONNECTED, 8))));
 
   await vi.waitFor(() => expect(buttonNamed(container, "Sign in")).toBeUndefined());
   expect(container.textContent).toContain("8 tools");

@@ -338,7 +338,6 @@ test("an account's name beside its sign-in status stays out of session replay", 
   }));
   fakeActPort({
     ...fakeActPortCalls(),
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
   });
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -380,7 +379,6 @@ test("a workspace told of Discord draws a read-only row for it, and no other wor
   holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
   fakeActPort({
     ...fakeActPortCalls(),
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
   });
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -422,7 +420,6 @@ test("Discord arriving on an open page leaves the rows beside it standing", asyn
   const { deliverIntegrations } = handHostReads({});
   fakeActPort({
     ...fakeActPortCalls(),
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
   });
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -477,7 +474,6 @@ test("the list offers no Connect, and an app's page connects it from the header"
   }));
   fakeActPort({
     ...fakeActPortCalls(),
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
     [ACT_KIND.INTEGRATIONS_CONNECT]: connect,
   });
 

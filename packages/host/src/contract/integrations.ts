@@ -66,14 +66,6 @@ export const INTEGRATION_ACTS = declaredActs({
     door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
   }),
-  CUSTOM_MCP_SERVERS_READ: hostAct({
-    input: customMcpListParamsSchema,
-    output: customMcpServersViewSchema,
-    refusal: "Could not read your MCP servers on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: CUSTOM_MCP_UNANSWERED,
-  }),
   CUSTOM_MCP_SERVERS_ADD: hostAct({
     input: customMcpAddParamsSchema,
     output: customMcpAddViewSchema,
@@ -137,6 +129,17 @@ export const INTEGRATION_FOLLOWS = liveFollows({
     retry: {
       name: "INTEGRATIONS_TOOLS_RETRY",
       refusal: "Could not read that integration's tools again on this system.",
+    },
+  }),
+  CUSTOM_MCP_SERVERS_FOLLOW: liveFollow({
+    slice: LIVE_READ.CUSTOM_MCP_SERVERS,
+    hold: HOLD.WINDOW,
+    key: customMcpListParamsSchema,
+    refusal: "Could not follow your MCP servers on this system.",
+    panelOnly: true,
+    retry: {
+      name: "CUSTOM_MCP_SERVERS_RETRY",
+      refusal: "Could not read your MCP servers again on this system.",
     },
   }),
   MCP_CLIENTS_FOLLOW: liveFollow({

@@ -13,6 +13,7 @@ import {
   unplaceWrite,
 } from "@repo/features/task-sections-model";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { WARM_VIEW } from "@repo/host/warm-view";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -101,6 +102,7 @@ import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { useAppStateSlice } from "../use-app-state.js";
+import { warmedOnIntent } from "../view-warming.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
@@ -372,6 +374,10 @@ function SidebarMoreRow({
         current: inDrafts,
         command: APP_COMMAND.DRAFTS,
         hintShown: MENU_HINT_SHOWN.ON_HOVER,
+        intent:
+          workspaceId === undefined
+            ? undefined
+            : warmedOnIntent({ kind: WARM_VIEW.SENT, workspaceId }),
         onSelect: onDrafts,
       },
       {

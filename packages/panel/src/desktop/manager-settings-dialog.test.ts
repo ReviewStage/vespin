@@ -617,8 +617,6 @@ function connectionsAnswer(
         });
       case ACT_KIND.AGENTS_ALLOWED_SERVERS:
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { allowedServers } });
-      case ACT_KIND.CUSTOM_MCP_SERVERS_READ:
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { servers: [] } });
       default:
         return shared(request);
     }

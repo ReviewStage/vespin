@@ -3,7 +3,11 @@ import type {
   HostedIntegrationsClient,
   HostedMcpClientsClient,
 } from "@repo/features";
-import { CUSTOM_MCP_CALL_FAILURE } from "@repo/features/custom-mcp-view";
+import { CUSTOM_MCP_CALL_FAILURE, type CustomMcpListParams } from "@repo/features/custom-mcp-view";
+import {
+  type CustomMcpServersAnswer,
+  customMcpServersAnswerSchema,
+} from "@repo/features/custom-mcp-wire";
 import {
   INTEGRATION_STATUSES_READ,
   type IntegrationLiveRow,
@@ -27,7 +31,7 @@ import { declaredWrite, type EntityPool } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { gateOf } from "./account-gate.js";
-import { NO_KEYS_HELD } from "./app-state.js";
+import { EVERY_WORKSPACE, NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INTEGRATION_ACTS, INTEGRATION_FOLLOWS } from "./contract/index.js";
@@ -118,6 +122,12 @@ type Asked = <Answer>(
   call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
 ) => Effect.Effect<Answer | typeof UNANSWERED>;
 
+const KEPT_SERVER_LISTS = 4;
+
+function serversKeyOf({ workspaceId }: CustomMcpListParams): string {
+  return workspaceId ?? EVERY_WORKSPACE;
+}
+
 interface HeldMcpClients {
   readonly read: HeldFetch<string, McpClientsAnswer>;
   readonly hold: AccountHeld;
@@ -127,6 +137,7 @@ interface Held {
   readonly integrations: HeldIntegrations;
   readonly tools: HeldFetch<ToolsKey, IntegrationToolsAnswer>;
   readonly clients: HeldMcpClients;
+  readonly servers: HeldFetch<string, CustomMcpServersAnswer>;
 }
 
 function serverOf(
@@ -154,7 +165,7 @@ export function composeIntegrations(
 ): Effect.Effect<IntegrationsComposer, never, Scope.Scope | HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
-    const { kernel, client, mcpClients, accountId, focus } = dependencies;
+    const { kernel, client, mcpClients, customMcp, accountId, focus } = dependencies;
     const gate = gateOf(dependencies);
 
     const asked: Asked = (call) =>
@@ -231,9 +242,33 @@ export function composeIntegrations(
       kept: keptMcpClients(dependencies.held),
     });
 
+    const servers = yield* heldFetch<typeof LIVE_READ.CUSTOM_MCP_SERVERS, string>({
+      kept: keptAsIs(dependencies.held, {
+        read: "customMcpServers",
+        version: 1,
+        entries: KEPT_SERVER_LISTS,
+        keyOf: (listed: string) => JSON.stringify([accountId() ?? "", listed]),
+        schema: customMcpServersAnswerSchema,
+      }),
+      empty: NO_KEYS_HELD,
+      path: (listed) => [listed],
+      gate,
+      focus,
+      fetch: (listed) =>
+        Effect.flatMap(
+          asked(customMcp.list(listed === EVERY_WORKSPACE ? {} : { workspaceId: listed })),
+          (answer) =>
+            "failure" in answer
+              ? unfetched("cause" in answer ? answer.cause : undefined)
+              : Effect.succeed(Option.some(answer)),
+        ),
+      tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.CUSTOM_MCP_SERVERS_FOLLOW),
+    });
+
     return composed(dependencies, asked, {
       integrations,
       tools,
+      servers,
       clients: { read: clients, hold: yield* accountHeld(clients, accountId) },
     });
   });
@@ -242,7 +277,7 @@ export function composeIntegrations(
 function composed(
   dependencies: IntegrationsDependencies,
   asked: Asked,
-  { integrations, tools, clients }: Held,
+  { integrations, tools, clients, servers }: Held,
 ): IntegrationsComposer {
   const { client, mcpClients, customMcp, accountId, openExternal, pool } = dependencies;
 
@@ -360,13 +395,13 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
-    CUSTOM_MCP_SERVERS_READ: (params) => asked(customMcp.list(params)),
     CUSTOM_MCP_SERVERS_ADD: (params) =>
       Effect.gen(function* () {
         const answer = yield* asked(customMcp.add(params));
 
         if ("failure" in answer || !answer.added) return answer;
         const added = { added: answer.added, servers: answer.servers };
+        yield* servers.answered(serversKeyOf(params), { servers: answer.servers });
 
         if (answer.signInUrl === undefined) return added;
 
@@ -378,15 +413,22 @@ function composed(
 
         if ("failure" in answer || !answer.updated) return answer;
         const updated = { updated: answer.updated, servers: answer.servers };
+        yield* servers.answered(serversKeyOf(params), { servers: answer.servers });
 
         if (answer.signInUrl === undefined) return updated;
 
         return (yield* openExternal(answer.signInUrl)) ? updated : CUSTOM_MCP_NOT_OPENED;
       }),
-    CUSTOM_MCP_SERVERS_REMOVE: (params) => asked(customMcp.remove(params)),
+    CUSTOM_MCP_SERVERS_REMOVE: (params) =>
+      Effect.tap(asked(customMcp.remove(params)), (answer) =>
+        "failure" in answer
+          ? Effect.void
+          : servers.answered(serversKeyOf(params), { servers: answer.servers }),
+      ),
     CUSTOM_MCP_SERVERS_SIGN_IN: (params) =>
       Effect.gen(function* () {
         const answer = yield* asked(customMcp.signIn(params));
+        yield* servers.wake((listed) => listed === serversKeyOf(params));
 
         if ("failure" in answer || !answer.started) return answer;
 
@@ -410,6 +452,10 @@ function composed(
         return key === undefined ? Effect.void : tools.retry(key);
       },
     },
+    CUSTOM_MCP_SERVERS_FOLLOW: {
+      hold: (params) => servers.hold(serversKeyOf(params)),
+      retry: (params) => servers.retry(serversKeyOf(params)),
+    },
     MCP_CLIENTS_FOLLOW: {
       hold: () => clients.hold.hold,
       retry: () => retried(clients.read),
@@ -422,11 +468,13 @@ function composed(
     lifetime: Effect.void,
     open: Effect.gen(function* () {
       yield* tools.open;
+      yield* servers.open;
       yield* clients.hold.open;
       yield* integrations.open;
     }),
     reset: Effect.gen(function* () {
       yield* tools.end;
+      yield* servers.end;
       yield* clients.read.end;
       yield* integrations.end;
     }),

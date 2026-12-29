@@ -574,6 +574,8 @@ export * from "./near-view.js";
 
 export * from "./picture-expand.js";
 
+export type { PressIntent } from "./press-intent.js";
+
 export * from "./scroll-kept.js";
 
 export * from "./shadcn/attachment.js";

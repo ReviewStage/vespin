@@ -1747,6 +1747,17 @@ function keepMemory(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+const SERVER_WRITES: ReadonlySet<PortActKind> = new Set<PortActKind>([
+  ACT_KIND.CUSTOM_MCP_SERVERS_ADD,
+  ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE,
+  ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE,
+  ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN,
+]);
+
+function keepServers(state: FixtureState, kind: PortActKind): void {
+  if (SERVER_WRITES.has(kind)) stageFixture(state);
+}
+
 function keepAutomationSwitch(state: FixtureState, act: PortActCall): void {
   const turned = automationSwitchOf(act);
 
@@ -2067,6 +2078,7 @@ export function fixtureActs(
         keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);
+        keepServers(state, act.kind);
         keepAutomationSwitch(state, act);
         keepMachineChange(state, act);
         keepPairedHost(state, act, staged.answer);

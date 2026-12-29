@@ -20,6 +20,7 @@ import {
 import type { SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "@repo/features/unsent-sends";
 import { inboxItemAt } from "@repo/host/app-state-reads";
+import { WARM_VIEW, type WarmView } from "@repo/host/warm-view";
 import {
   ConfirmAsk,
   DraftRow,
@@ -50,6 +51,7 @@ import {
   useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
 import { useWorkspaces } from "../host/use-app-state.js";
+import { useViewWarmed } from "../host/view-warming.js";
 import { inboxDraftIdsOf } from "../inbox/inbox-answers.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 
@@ -112,6 +114,14 @@ export function DraftsScreen() {
   const [tab, setTab] = useState<DraftsTab>(() => initialDraftsTab(unsent.failedCount));
   const [deleting, setDeleting] = useState<ListedComposerDraft | undefined>(undefined);
   const sent = useSentMessages(workspaceId, tab === DRAFTS_TAB.SENT);
+
+  const warmed = useMemo(
+    (): WarmView | undefined =>
+      workspaceId === undefined ? undefined : { kind: WARM_VIEW.SENT, workspaceId },
+    [workspaceId],
+  );
+
+  useViewWarmed(warmed);
   const agents = useDraftsSentAgents(drafts, sent.messages, unsent.all, inboxItems);
   const actions = useDraftsSentActions(workspaceId, inboxItems);
 

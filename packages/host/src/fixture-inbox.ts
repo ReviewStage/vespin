@@ -318,7 +318,7 @@ import {
   withStagedReaderThreads,
   withStagedThreads,
 } from "./fixture-chats.js";
-import { customMcpActAnswer } from "./fixture-custom-mcp.js";
+import { customMcpActAnswer, stagedCustomMcpServers } from "./fixture-custom-mcp.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
@@ -5542,6 +5542,14 @@ function stagedInboxAppState(
       },
       [TEAM_WORKSPACE.id]: { [WORKSPACE_OWN_MEMORIES]: { rows: [] } },
     },
+    [LIVE_READ.SENT]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: { messages: FIXTURE_SENT_MESSAGES } },
+      [TEAM_WORKSPACE.id]: { rows: { messages: [] } },
+    },
+    [LIVE_READ.CUSTOM_MCP_SERVERS]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: stagedCustomMcpServers() },
+      [TEAM_WORKSPACE.id]: { rows: stagedCustomMcpServers() },
+    },
     [LIVE_READ.MCP_CLIENTS]: {
       [DEAN.userId]: { rows: { serverUrl: "https://vespin.dev/api/mcp", clients: MCP_CLIENTS } },
     },
@@ -7404,9 +7412,6 @@ const ANSWERS: StagedAnswers = {
 
     return { id };
   },
-  [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
-    messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
-  }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

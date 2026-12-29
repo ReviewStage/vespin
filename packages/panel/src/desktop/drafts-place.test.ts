@@ -30,6 +30,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { taskListFollowing } from "@repo/host/task-list-following";
+import { type ViewPointed, WARM_VIEW } from "@repo/host/warm-view";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, createElement, useLayoutEffect } from "react";
@@ -260,7 +261,7 @@ function SeedDrafts({
 async function mountDrafts(
   entries: readonly { readonly place: DraftPlace; readonly draft: Partial<Draft> }[],
   options: {
-    readonly sentList?: () => Promise<{ readonly messages: readonly SentRow[] }>;
+    readonly sent?: readonly SentRow[];
     readonly managerItems?: readonly InboxItem[];
     readonly inboxItemHome?: (payload: { readonly itemId: string }) => Promise<{
       readonly agentId: string;
@@ -271,6 +272,7 @@ async function mountDrafts(
   } = {},
 ) {
   const acts: AnyAct[] = [];
+  const warmed: ViewPointed[] = [];
   const openedLinks: ReadLink[] = [];
   const openedAgents: string[] = [];
 
@@ -299,6 +301,9 @@ async function mountDrafts(
         rows: { members: [MEMBER], former: [] },
       },
     },
+    ...(options.sent !== undefined && {
+      [LIVE_READ.SENT]: { [WORKSPACE_ID]: { rows: { messages: options.sent } } },
+    }),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: {
         [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: [WORKER_INBOX_ITEM] },
@@ -333,7 +338,11 @@ async function mountDrafts(
 
       return Promise.resolve({ agent: WORKER });
     },
-    ...(options.sentList === undefined ? undefined : { [ACT_KIND.SENT_LIST]: options.sentList }),
+    [ACT_KIND.VIEW_WARM]: (pointed) => {
+      warmed.push(pointed);
+
+      return Promise.resolve();
+    },
     ...(options.inboxItemHome === undefined
       ? undefined
       : { [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: options.inboxItemHome }),
@@ -407,6 +416,7 @@ async function mountDrafts(
     router,
     acts,
     openedLinks,
+    warmed,
     openedAgents,
     revealedMessages,
     openedThreads,
@@ -719,7 +729,7 @@ test("SentCard renders markdown and clicking a non-threaded sent card opens it",
   };
 
   const { container, openedLinks } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: [sentRow] }),
+    sent: [sentRow],
   });
 
   await act(async () => {
@@ -742,7 +752,7 @@ test("SentCard renders markdown and clicking a non-threaded sent card opens it",
 
 test("Back to Drafts & Sent after leaving from the Sent tab lands on Sent still chosen", async () => {
   const { container, router } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: [] }),
+    sent: [],
   });
 
   const chosen = () =>
@@ -772,10 +782,25 @@ test("Back to Drafts & Sent after leaving from the Sent tab lands on Sent still 
   });
 });
 
-test("Sent tab shows a FeedCard/ChannelMessage loading skeleton while reading", async () => {
-  const { container } = await mountDrafts([], {
-    sentList: () => new Promise(() => {}),
+test("pointing at the Sent tab asks the host to warm it, leaving takes that back, and rows the host holds draw on the click with no skeleton", async () => {
+  const { container, warmed } = await mountDrafts([], { sent: [] });
+  const tab = buttonByLabel(container, "Sent");
+
+  act(() => {
+    tab.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    tab.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
   });
+
+  expect(warmed).toEqual([{ view: { kind: WARM_VIEW.SENT, workspaceId: WORKSPACE_ID } }, {}]);
+
+  act(() => tab.click());
+
+  expect(container.querySelector(".ui-feed-card")).toBeNull();
+  expect(container.textContent).toContain(DRAFTS_SENT_WORDS.NO_SENT);
+});
+
+test("Sent tab shows a FeedCard/ChannelMessage loading skeleton while reading", async () => {
+  const { container } = await mountDrafts([]);
 
   await act(async () => {
     buttonByLabel(container, "Sent").click();
@@ -892,7 +917,7 @@ test("SentCard renders mention and picture chips, ask answers, attachments, and 
   ];
 
   const { container } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: rows }),
+    sent: rows,
   });
 
   await act(async () => {
@@ -947,7 +972,7 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
   };
 
   const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts([], {
-    sentList: () => Promise.resolve({ messages: [managerRow, workerRow] }),
+    sent: [managerRow, workerRow],
   });
 
   await act(async () => {

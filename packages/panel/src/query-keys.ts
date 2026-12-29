@@ -31,7 +31,6 @@ export const QUERY_ROOT = {
   MAC_APP_ICON_ASKED: "mac-app-icon-asked",
   RUNS_ON_PICK: "runs-on-pick",
   INSTALLED_SKILL: "installed-skill",
-  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   INSTALLED_SKILL_PREVIEW: "installed-skill-preview",
   TASK_NEWEST_REVISION: "task-newest-revision",
   WORKSPACE_AGENTS: "workspace-agents",
@@ -63,7 +62,6 @@ export const QUERY_ROOT = {
   PICTURE: "picture",
   MEDIA_COMMENT_COUNTS: "media-comment-counts",
   SLACK_EMOJI: "slack-emoji",
-  SENT: "sent",
 } as const;
 
 const DEVICE_SCOPED_ROOTS: ReadonlySet<string> = new Set<string>([
