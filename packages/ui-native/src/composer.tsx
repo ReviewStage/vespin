@@ -32,6 +32,7 @@ import {
   type ReactElement,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -57,6 +58,7 @@ import {
   BAR_ROW_SPACING,
   BarHead,
   DECK_BAR_MARGIN,
+  DockBarMeasure,
   GlassBar,
   useDockKeyboard,
 } from "./glass-bar.js";
@@ -1173,11 +1175,16 @@ export function ComposerFoot(props: ComposerProps) {
 }
 
 export function ComposerInDeck(props: ComposerProps) {
+  const measure = useContext(DockBarMeasure);
+
+  useEffect(() => () => measure?.(0), [measure]);
+
   return (
     <GlassComposer
       props={props}
       above={props.above}
       margin={{ horizontal: DECK_BAR_MARGIN, bottom: DECK_BAR_MARGIN }}
+      onBarHeight={measure}
     />
   );
 }
@@ -1190,10 +1197,12 @@ function GlassComposer({
   props,
   above,
   margin,
+  onBarHeight,
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
   readonly margin: { readonly horizontal: number; readonly bottom: number } | undefined;
+  readonly onBarHeight?: ((height: number) => void) | undefined;
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
@@ -1210,6 +1219,7 @@ function GlassComposer({
     ...BAR_GLASS,
     ...motion,
     ...(margin === undefined ? [] : [padding(margin)]),
+    ...(onBarHeight === undefined ? [] : [onGeometryChange(({ height }) => onBarHeight(height))]),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
     ...swap,
   ];

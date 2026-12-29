@@ -31,6 +31,7 @@ interface KeyboardDockAreaProps {
 
 interface KeyboardDeckAreaProps {
   readonly active?: boolean | undefined;
+  readonly dismissPadding?: number | undefined;
   readonly restingTop: number;
   readonly raisedTop: number;
   readonly sideInset: number;
