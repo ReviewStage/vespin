@@ -4,24 +4,19 @@ import { heardFromAnotherAccount } from "@repo/database/models/machine-command-s
 import { sentLineStands } from "@repo/database/models/message-reads";
 import {
   moveSlackAgentThread,
-  recordSlackAgentThread,
   recordSlackHeardMessage,
   touchSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { createTaskOnce, readTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW } from "@repo/database/origin-vocabulary";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
-import { TASK_STATUS } from "@repo/features/task-wire";
-import { failureKind } from "@repo/runtime/effect";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
-import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
+import { recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
   productionSummaryModel,
@@ -33,19 +28,16 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { memberMessaged } from "../agents/idle-check-ins.js";
 import { HostedEnvironment } from "../environment.js";
-import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
-import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { type SlackAddressed, threadOf } from "./slack-addressed.js";
 import {
   followUpPrompt,
   managerFollowUpPrompt,
   slackLine,
-  startPrompt,
   threadLine,
 } from "./slack-agent-prompts.js";
 import type { SlackSpeaker, SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
@@ -341,115 +333,6 @@ const slackCause = (addressed: SlackAddressed, organizationId: string, userId: s
     ),
     (origins): WorkCause => ({ origins }),
   );
-
-const slackTaskOf = Effect.fnUntraced(function* (
-  addressed: SlackAddressed,
-  organizationId: string,
-  userId: string,
-) {
-  const id = calledId(userId, addressed.messageKey);
-
-  const written = Effect.gen(function* () {
-    const made =
-      Option.isNone(yield* readTask(yield* memberDb(userId), id)) &&
-      Option.isSome(
-        yield* createTaskOnce(yield* memberDb(userId), {
-          id,
-          organizationId,
-          status: TASK_STATUS.IN_PROGRESS,
-          assigneeId: userId,
-          text: "",
-        }),
-      );
-
-    const cause = yield* slackCause(addressed, organizationId, userId);
-    yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
-
-    return { taskId: id, cause, made };
-  });
-
-  const { made, ...task } = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(written),
-  );
-
-  if (made) yield* taskCreateReported(userId, organizationId, SERVER_TASK_SOURCE.SLACK);
-
-  return task;
-});
-
-export const startFromSlack = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
-  heard: SlackAddressed,
-  organizationId: string,
-  userId: string,
-) {
-  const thread = threadOf(heard);
-
-  const messages =
-    heard.threadTs === undefined ? [] : yield* bot.threadMessages(heard.channel, thread);
-
-  const earlier = earlierInThread(messages, heard);
-  const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
-  const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
-  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
-  const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
-  const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId));
-
-  if (Result.isFailure(made)) {
-    yield* Effect.logWarning("a Slack message's task was not made", {
-      failure: failureKind(made.failure),
-    });
-    yield* told(
-      bot,
-      addressed.channel,
-      thread,
-      refusalReply("start an agent", { error: HOSTED_API_ERROR.UNAVAILABLE }),
-    );
-
-    return;
-  }
-
-  const started = yield* Effect.result(
-    startAgent(routedSessions(userId), userId, {
-      taskId: made.success.taskId,
-      cause: made.success.cause,
-      idempotencyKey: addressed.messageKey,
-      choice: undefined,
-      prompt: startPrompt(addressed, earlierLines, permalink),
-      attachments,
-      keptFiles: keptSharedFiles(bot, stored),
-      carried: slackLine(
-        addressed,
-        permalink,
-        earlier.some((message) => message.bot || message.user !== addressed.slackUserId),
-      ),
-      serverWords: addressed.text,
-    }),
-  );
-
-  if (Result.isFailure(started)) {
-    yield* told(bot, addressed.channel, thread, refusalReply("start an agent", started.failure));
-
-    return;
-  }
-
-  yield* memberMessaged(userId);
-  const agentId = started.success.agent.id;
-  yield* heardBy(addressed, {
-    organizationId,
-    userId,
-    agentId,
-    chatId: null,
-  });
-  yield* recordSlackAgentThread({
-    organizationId,
-    channelId: addressed.channel,
-    threadTs: thread,
-    agentId,
-    userId,
-    origin: SLACK_THREAD_ORIGIN.START,
-  });
-});
 
 const replyAnswers = Effect.fnUntraced(function* (
   addressed: SlackAddressed,

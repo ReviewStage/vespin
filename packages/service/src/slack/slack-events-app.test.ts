@@ -35,7 +35,6 @@ import {
   installSlackManagerApp,
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
-import { readTask } from "@repo/database/models/task-store";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { memberPresence } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -66,7 +65,6 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MANAGER_CHAT_AUTHOR, SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { m4aBytes, mp4Bytes } from "@repo/wire/testing";
@@ -103,11 +101,7 @@ import {
 } from "../agents/memory-provenance.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import {
-  recordingProductAnalytics,
-  SERVER_EVENT,
-  SERVER_TASK_SOURCE,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { editInboxMessage, postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
@@ -120,7 +114,6 @@ import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeAgentSessions } from "../testing/agents-app-support.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import {
-  connectWorkspaceGitHub,
   githubReaching,
   type InstallationFixture,
   openGithubUser,
@@ -367,8 +360,6 @@ const BEACON_INSTALLATION: InstallationFixture = {
   repositories: [{ owner: "Acme", name: "Beacon" }],
 };
 
-const ANALYTICS = recordingProductAnalytics();
-
 const routeServices = (
   bot: Layer.Layer<SlackBot>,
   after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
@@ -392,7 +383,7 @@ const routeServices = (
         },
       ]),
       HARNESS.layer,
-      ANALYTICS.layer,
+      recordingProductAnalytics().layer,
       integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, configured: false })),
       Layer.succeed(LinearApp, linearAppService(undefined, [])),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
@@ -474,22 +465,14 @@ function press(
   );
 }
 
-function mention(slackUserId: string, eventId: string): Request {
-  const payload = {
+function toSharedBot(slackUserId: string, event: WireRecord): Request {
+  return slackEvent({
     type: "event_callback",
     team_id: "T0001",
-    event_id: eventId,
+    event_id: `Ev${randomUUID()}`,
     authorizations: [{ user_id: "UBOT" }],
-    event: {
-      type: "app_mention",
-      user: slackUserId,
-      text: "<@UBOT> find the flakiest test and fix it",
-      ts: "1700000002.000300",
-      channel: "C0001",
-    },
-  };
-
-  return slackEvent(payload);
+    event: { type: "app_mention", user: slackUserId, channel: "C0001", ...event },
+  });
 }
 
 function uninstalled(appId: string): Request {
@@ -614,23 +597,24 @@ const openPrivateManagerApp = Effect.gen(function* () {
   return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };
 });
 
-const openChiefOfStaffApp = Effect.gen(function* () {
-  const opened = yield* openAppOf((userId, workspaceId) =>
-    Effect.gen(function* () {
-      yield* ensureChiefOfStaff(
-        { userId, workspaceId },
-        {
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
-        },
-      );
-      const id = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
+const openChiefOfStaff = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    yield* ensureChiefOfStaff(
+      { userId, workspaceId },
+      {
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+      },
+    );
+    const id = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
 
-      return Option.getOrThrow(yield* readAgent(userId, id));
-    }),
-  );
+    return Option.getOrThrow(yield* readAgent(userId, id));
+  });
+
+const openChiefOfStaffApp = Effect.gen(function* () {
+  const opened = yield* openAppOf(openChiefOfStaff);
 
   yield* connectAgentApiKeys(opened.owner);
 
@@ -2237,137 +2221,109 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description and no repository, whatever the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity and, once however often Slack sends it, as a task made; one from no member starts nothing",
+    "a DM, a mention, and a mention mid-thread to @Vespin each reach the sender's own Chief of Staff and start no agent; a member with none is told to finish setting up, someone matched to no member is told so, and a coding agent keeps its thread",
     () => {
       const calls: SlackCall[] = [];
-      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+      const fake = fakeSlack(calls);
+      const at = sharedThreadAt();
+      const agentThread = at(700);
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver((method, args) =>
+          method === "conversations.replies"
+            ? Effect.succeed({
+                ok: true,
+                messages: [
+                  { ts: at(300), user: "U0ALICE", text: "checkout is failing for EU cards" },
+                  { ts: at(500), user: "U0ALICE", text: "after the tag" },
+                ],
+              })
+            : fake(method, args),
+        ),
+      );
 
       return Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const task = yield* startTask(owner, { name: "Flaky tests" });
-        yield* connectAgentApiKeys(owner);
-        yield* linkSlackInstallation({
-          organizationId: task.workspaceId,
-          teamId: "T0001",
-          teamName: "Team",
-          teamUrl: "https://team.slack.com/",
-          userId: owner,
-        });
-        yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
-        yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          descriptionSnapshot: "# Flaky tests\n",
-          prompt: null,
-          repository: "Acme/Relay",
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          payer: AGENT_PAYER.API_KEY,
-        });
+        const { owner, agent, slackUserId } = yield* openThreadAgent(agentThread);
+        const { organizationId } = agent;
+        const colleague = yield* openGithubUser();
+        const newcomer = yield* openGithubUser();
+        yield* joinWorkspace(organizationId, colleague);
+        yield* joinWorkspace(organizationId, newcomer);
+        yield* connectAgentApiKeys(colleague);
+        const ownersChief = yield* openChiefOfStaff(owner, organizationId);
+        const colleaguesChief = yield* openChiefOfStaff(colleague, organizationId);
+        const colleagueSlackId = `U-${yield* ownerEmail(colleague)}`;
+        const newcomerSlackId = `U-${yield* ownerEmail(newcomer)}`;
+        const database = yield* Database;
 
-        const [row] = yield* (yield* Database)
-          .select({ email: user.email })
-          .from(user)
-          .where(eq(user.id, owner));
+        const agentIds = database
+          .select({ id: agentTable.id })
+          .from(agentTable)
+          .where(eq(agentTable.organizationId, organizationId))
+          .orderBy(agentTable.id);
 
-        const opened = () => HARNESS.heard.filter((heard) => heard.call === "open").length;
+        const before = yield* agentIds;
 
-        const replies = () =>
-          calls.filter((call) => call.method === "chat.postMessage" && call.args.thread_ts);
+        const dm = { type: "message", channel_type: "im", text: "dm words", channel: "D0001" };
+        yield* answer(bot, toSharedBot(slackUserId, { ...dm, ts: at(100) }));
 
-        const before = opened();
-        const stranger = yield* answer(bot, mention("U-nobody@app.test", `Ev${randomUUID()}`));
-        const afterStranger = opened();
-        const eventId = `Ev${randomUUID()}`;
-        const started = yield* answer(bot, mention(`U-${row?.email}`, eventId));
+        const tag = toSharedBot(slackUserId, { text: "<@UBOT> tag words", ts: at(200) });
+        yield* answer(bot, tag.clone());
+        yield* answer(bot, tag);
 
-        const tasksCounted = () =>
-          ANALYTICS.recorded.filter(
-            (event) => event.userId === owner && event.name === SERVER_EVENT.TASK_CREATE,
+        yield* answer(
+          bot,
+          toSharedBot(colleagueSlackId, {
+            text: "<@UBOT> mid-thread words",
+            ts: at(400),
+            thread_ts: at(300),
+          }),
+        );
+
+        const posts = () =>
+          calls.flatMap(({ method, args }) =>
+            method === "chat.postMessage" ? [[args.thread_ts, args.text]] : [],
           );
 
-        const counted = [
-          {
-            name: SERVER_EVENT.TASK_CREATE,
-            userId: owner,
-            workspaceId: task.workspaceId,
-            properties: { source: SERVER_TASK_SOURCE.SLACK },
-          },
-        ];
+        assert.deepEqual(posts(), []);
 
-        expect(tasksCounted()).toEqual(counted);
+        yield* answer(bot, toSharedBot(newcomerSlackId, { text: "<@UBOT> hello", ts: at(600) }));
+        yield* answer(bot, toSharedBot("U-nobody@app.test", { text: "<@UBOT> hi", ts: at(650) }));
+        assert.deepEqual(posts(), [
+          [at(600), "Open Vespin to finish setting up, then write to me again."],
+          [
+            at(650),
+            "I couldn't find you in a Vespin workspace connected to this Slack. Connect your Slack account in Vespin's Settings › Integrations, then write to me again.",
+          ],
+        ]);
 
-        assert.equal(stranger.status, HOSTED_HTTP_STATUS.OK);
-        assert.equal(afterStranger, before);
-        assert.equal(started.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(HARNESS.heard.at(-1), { call: "open", account: owner });
-        const [refused, ...others] = replies();
-        assert.match(refused?.args.text ?? "", /couldn't find you/u);
-
-        const [startedAgent] = yield* (yield* Database)
-          .select({
-            agentId: agentTable.id,
-            taskId: agentTable.taskId,
-            prompt: agentTable.prompt,
-            repository: agentTable.repository,
-            source: agentTable.source,
-            metadata: messages.metadata,
-          })
-          .from(slackAgentThread)
-          .innerJoin(agentTable, eq(agentTable.id, slackAgentThread.agentId))
-          .innerJoin(messages, eq(messages.conversationId, agentTable.conversationId))
-          .where(eq(slackAgentThread.userId, owner));
-
-        assert.equal(startedAgent?.repository, null);
-        assert.deepEqual(others, []);
-
-        const made = Option.getOrThrow(
-          yield* readTask(yield* memberDb(owner), startedAgent?.taskId ?? ""),
+        yield* answer(
+          bot,
+          toSharedBot(slackUserId, {
+            text: "<@UBOT> agent words",
+            ts: at(800),
+            thread_ts: agentThread,
+          }),
         );
 
-        assert.deepEqual(
-          {
-            name: made.task.name,
-            assignee: made.task.assignee?.userId,
-            repository: made.repository,
-            status: made.task.status,
-            plan: made.text,
-          },
-          {
-            name: UNTITLED_TASK_NAME,
-            assignee: owner,
-            repository: null,
-            status: TASK_STATUS.IN_PROGRESS,
-            plan: "",
-          },
-          "the agent works on a task the message made, left for its title to name and assigned to its writer",
-        );
-        assert.ok(
-          startedAgent?.prompt?.startsWith(
-            "[@Vespin](mention://slack-user/UBOT) find the flakiest test and fix it",
-          ),
-          "the message is the agent's prompt",
-        );
-        assert.ok(
-          startedAgent?.prompt?.includes("channel `C0001`, message `1700000002.000300`"),
-          "the prompt names the message as react_slack takes it",
-        );
-        assert.deepEqual(startedAgent?.source, {
-          kind: "slack",
-          url: "https://team.slack.com/archives/C0001/p1700000002000300",
-        });
-        assert.deepEqual(startedAgent?.metadata, {
-          channel: "slack",
-          words: "[@Vespin](mention://slack-user/UBOT) find the flakiest test and fix it",
-          url: "https://team.slack.com/archives/C0001/p1700000002000300",
-        });
+        assert.deepEqual(yield* agentIds, before);
+
+        const owners = yield* conversationWords(ownersChief.conversationId);
+        assert.equal(owners.length, 2);
+        assert.match(owners[0] ?? "", /dm words/u);
+        assert.match(owners[1] ?? "", /tag words/u);
+
+        const colleagues = yield* conversationWords(colleaguesChief.conversationId);
+        assert.equal(colleagues.length, 1);
+        assert.match(colleagues[0] ?? "", /mid-thread words/u);
+        assert.match(colleagues[0] ?? "", /checkout is failing for EU cards/u);
+        assert.doesNotMatch(colleagues[0] ?? "", /after the tag/u);
+
+        assert.match((yield* conversationWords(agent.conversationId)).join(), /agent words/u);
         expect(yield* messagedAt(owner)).toEqual([
           { at: new Date(yield* Clock.currentTimeMillis) },
         ]);
-
-        yield* answer(bot, mention(`U-${row?.email}`, eventId));
-        expect(tasksCounted()).toEqual(counted);
       });
     },
   );
