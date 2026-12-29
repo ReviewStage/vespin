@@ -5,6 +5,7 @@ import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
   listAgentsOfLeaver,
+  listForks,
   readReachedAgent,
 } from "@repo/database/models/agent-store";
 import {
@@ -134,8 +135,8 @@ export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function*
   return yield* answerOf(managerId, members.value);
 });
 
-const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Agent) {
-  const { userId, conversationId } = manager;
+const agentSessionEnded = Effect.fn("web/agentSessionEnded")(function* (agent: Agent) {
+  const { userId, conversationId } = agent;
 
   const sessionId = yield* hostedStoreOrUnavailable(
     recordedRuntimeSession({ userId, conversationId }),
@@ -155,6 +156,11 @@ const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Ag
       settleRunnerLostTurns(writer, conversationId, now, TURN_FAILURE.MODEL),
     ),
   );
+});
+
+const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Agent) {
+  const forks = yield* hostedStoreOrUnavailable(listForks(manager));
+  yield* Effect.forEach([manager, ...forks], agentSessionEnded, { discard: true });
 });
 
 const ownerLeaving = Effect.fn("web/managerOwnerLeaving")(function* (manager: Agent) {

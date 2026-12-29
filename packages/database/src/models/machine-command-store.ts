@@ -467,6 +467,7 @@ const findForeignLine = SqlSchema.findOneOption({
     ),
 });
 
+const callingAgent = alias(agentTable, "calling_agent");
 const ownAgent = alias(agentTable, "own_agent");
 
 const findMacOwner = SqlSchema.findOneOption({
@@ -501,8 +502,12 @@ const findMacOwner = SqlSchema.findOneOption({
         .from(conversations)
         .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
         .innerJoin(
+          callingAgent,
+          eq(callingAgent.conversationId, sql`coalesce(${parent.id}, ${conversations.id})`),
+        )
+        .innerJoin(
           ownAgent,
-          eq(ownAgent.conversationId, sql`coalesce(${parent.id}, ${conversations.id})`),
+          eq(ownAgent.id, sql`coalesce(${callingAgent.forkOf}, ${callingAgent.id})`),
         )
         .leftJoin(task, eq(task.id, ownAgent.taskId))
         .leftJoin(

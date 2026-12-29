@@ -22,6 +22,7 @@
     "./origin-vocabulary": "./src/origin-vocabulary.js",
     "./models/creating-calls": "./src/models/creating-calls.js",
     "./models/abandoned-turns": "./src/models/abandoned-turns.js",
+    "./models/agent-forks": "./src/models/agent-forks.js",
     "./models/turn-standing": "./src/models/turn-standing.js",
     "./models/turn-state": "./src/models/turn-state.js",
     "./models/tool-result-purge": "./src/models/tool-result-purge.js",

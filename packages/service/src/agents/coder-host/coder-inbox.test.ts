@@ -4,6 +4,7 @@ import { posix } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -30,6 +31,7 @@ import {
   INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
+  INBOX_TOOL,
 } from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
@@ -60,6 +62,7 @@ import {
   readThread,
   type ThreadPoster,
 } from "./inbox.js";
+import { type InboxCall, runAgentInbox } from "./inbox-door.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { KEPT_PICTURE_REFUSAL } from "./inbox-kept-picture.js";
 
@@ -786,5 +789,37 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
 
         assert.equal(refusalOf(refused), INBOX_REFUSAL.NO_AGENT);
       }),
+  );
+
+  it.effect("a thread a Manager's fork posts is the Manager's", () =>
+    Effect.gen(function* () {
+      const userId = yield* openUser;
+      const manager = yield* openManagerAgent(userId);
+      const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+
+      const asked = (agent: typeof manager, call: InboxCall) =>
+        runAgentInbox(
+          {
+            caller: userId,
+            target: { userId, conversationId: agent.conversationId },
+            runtimeSessionId: undefined,
+            timeZone: undefined,
+          },
+          call,
+        );
+
+      yield* asked(fork, {
+        tool: INBOX_TOOL.POST,
+        input: input({ to: person(userId), ...QUEUE }),
+        sandbox: noSandbox,
+      });
+
+      const listed = yield* asked(manager, {
+        tool: INBOX_TOOL.LIST,
+        input: input({ of: { agentId: manager.id } }),
+      });
+
+      expect(JSON.stringify(listed)).toContain(QUEUE.key);
+    }),
   );
 });

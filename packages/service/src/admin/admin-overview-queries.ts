@@ -45,6 +45,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   max,
   ne,
@@ -120,7 +121,7 @@ function agentsStartedRows(
       at: atOf(agentTable.createdAt),
     })
     .from(agentTable)
-    .where(and(within(agentTable.createdAt, since, until), ...filters));
+    .where(and(isNull(agentTable.forkOf), within(agentTable.createdAt, since, until), ...filters));
 }
 
 export function dailyCountRows(since: Date, until?: Date) {
@@ -201,7 +202,7 @@ function reachRows(since: Date) {
     queryBuilder
       .select({ tag: tag(REACH_FEATURE.AGENTS), userId: userIdOf(agentTable.userId) })
       .from(agentTable)
-      .where(gte(agentTable.createdAt, since)),
+      .where(and(isNull(agentTable.forkOf), gte(agentTable.createdAt, since))),
     queryBuilder
       .select({ tag: tag(REACH_FEATURE.INBOX), userId: userIdOf(inboxItem.answeredBy) })
       .from(inboxItem)
@@ -364,7 +365,10 @@ const findFunnel = SqlSchema.findOneOption({
             queryBuilder.select({ one }).from(task).where(eq(task.userId, user.id)),
           ),
           [FUNNEL_STEP.STARTED_AGENT]: everDid(
-            queryBuilder.select({ one }).from(agentTable).where(agentOf),
+            queryBuilder
+              .select({ one })
+              .from(agentTable)
+              .where(and(isNull(agentTable.forkOf), agentOf)),
           ),
           [FUNNEL_STEP.OPENED_PR]: everDid(
             queryBuilder
@@ -469,6 +473,7 @@ const findAgentsBy = SqlSchema.findAll({
         .from(agentTable)
         .where(
           and(
+            isNull(agentTable.forkOf),
             inArray(agentTable.userId, request.userIds),
             gte(agentTable.createdAt, request.since),
           ),

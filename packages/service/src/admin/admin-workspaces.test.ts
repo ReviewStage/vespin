@@ -1,5 +1,7 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { forkUnder } from "@repo/database/models/agent-forks";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { task } from "@repo/database/schemas/task";
@@ -8,12 +10,13 @@ import {
   getTestDB,
   joinWorkspace,
   openAccount,
+  openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
 import { ADMIN_METRICS_SCOPE, ADMIN_WORKSPACES_KIND } from "@repo/features/admin-wire";
 import { DESCRIPTION_ACTOR, type DescriptionActor } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import { USER_ROLE } from "./admin-access.js";
 import { readAdminWorkspaceSource, readAdminWorkspacesSource } from "./admin-workspaces-queries.js";
@@ -47,6 +50,24 @@ it.layer(getTestDB())("admin workspaces", (it) => {
         { id: owner, name: "Test User", email: `${owner}@app.test`, image: null, admin: false },
         { id: admin, name: "Test User", email: `${admin}@app.test`, image, admin: true },
       ]);
+    }),
+  );
+
+  it.effect("counts no workspace as active for a fork its Manager opened", () =>
+    Effect.gen(function* () {
+      const [ada, grace] = [yield* openAccount, yield* openAccount];
+      const organizationId = yield* openWorkspace(ada);
+      yield* joinWorkspace(organizationId, grace);
+      const manager = yield* openManagerAgent(ada, organizationId);
+      const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+
+      const started = (id: string, createdAt: Date) =>
+        Database.use((db) => db.update(agentTable).set({ createdAt }).where(eq(agentTable.id, id)));
+
+      yield* started(manager.id, BEFORE_WINDOW);
+      yield* started(fork.id, EDITED_AT);
+
+      expect(yield* activeSharedWorkspaces).toBe(0);
     }),
   );
 

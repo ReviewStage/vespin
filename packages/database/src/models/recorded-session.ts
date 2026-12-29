@@ -18,7 +18,7 @@ import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations } from "../schemas/storage.js";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "../storage-vocabulary.js";
-import { agentReachableBy } from "./workspace-store.js";
+import { agentRunBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
 const StandingSessionSchema = Schema.Struct({
@@ -67,7 +67,7 @@ function namedByReachableWork(userId: string, conversationId: SQLWrapper): SQL {
     queryBuilder
       .select({ one: agentTable.id })
       .from(agentTable)
-      .where(and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId))),
+      .where(and(eq(agentTable.conversationId, conversationId), agentRunBy({ userId }))),
   );
 }
 

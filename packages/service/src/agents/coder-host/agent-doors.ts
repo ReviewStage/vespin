@@ -1,11 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import {
-  type Agent,
-  readAgentOfConversation,
-  readVisibleAgent,
-} from "@repo/database/models/agent-store";
+import { actingAgentOf } from "@repo/database/models/agent-forks";
+import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readCommentThreadHolder } from "@repo/database/models/comment-threads";
 import { readPictureChatThread } from "@repo/database/models/manager-chat-messages";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -92,10 +89,7 @@ function foundOrRefused<A>(found: Option.Option<A>) {
 }
 
 function agentOfConversation(admitted: AdmittedConversation) {
-  return Effect.map(
-    readAgentOfConversation(admitted.target.userId, admitted.target.conversationId),
-    foundOrRefused,
-  );
+  return Effect.map(actingAgentOf(admitted.target), foundOrRefused);
 }
 
 function agentTaskOf(

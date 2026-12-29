@@ -151,7 +151,7 @@ import { startedTurn } from "./turn-standing.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
-  agentReachableBy,
+  agentRunBy,
   agentVisibleTo,
   isWorkspaceMember,
   reachableTask,
@@ -310,6 +310,7 @@ const AGENT_COLUMNS = {
   startedFrom: agentTable.startedFrom,
   source: agentTable.source,
   startedByAgentId: agentTable.startedByAgentId,
+  forkOf: agentTable.forkOf,
   conversationId: agentTable.conversationId,
   model: agentTable.model,
   effort: agentTable.effort,
@@ -472,6 +473,7 @@ const AGENT_ROW_DECODERS = {
 type AgentRow = SelectedRow<typeof AGENT_COLUMNS, typeof AGENT_ROW_DECODERS>;
 
 type AgentOptionalColumn =
+  | "forkOf"
   | "source"
   | "face"
   | "managerRole"
@@ -522,7 +524,7 @@ function ownedAgent(agentId: string): SQL | undefined {
 }
 
 function reachableAgent(userId: string, agentId: string): SQL | undefined {
-  return and(ownedAgent(agentId), agentReachableBy(userId));
+  return and(ownedAgent(agentId), agentRunBy({ userId }));
 }
 
 const lockReachableTask = SqlSchema.findOneOption({
@@ -879,7 +881,7 @@ const lockAgentMentionedServers = SqlSchema.findOneOption({
       db
         .select({ id: agentTable.id, mentionedServers: agentTable.mentionedServers })
         .from(agentTable)
-        .where(and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)))
+        .where(and(eq(agentTable.conversationId, conversationId), agentRunBy({ userId })))
         .limit(1)
         .for("update"),
     ),
@@ -2323,11 +2325,16 @@ const findReachedAgent = findRowOption({
   execute: ({ db, agentId }) => db.selectAgents(AGENT_COLUMNS, ownedAgent(agentId)).limit(1),
 });
 
-const findReachedForks = findRows({
-  Request: ReachedAgentKeySchema,
+const findForks = findRows({
+  Request: Schema.String,
   decode: AGENT_ROW_DECODERS,
-  execute: ({ db, agentId }) =>
-    db.selectAgents(AGENT_COLUMNS, and(eq(agentTable.forkOf, agentId), AGENT_OWNED)),
+  execute: (managerId) =>
+    Database.use((db) =>
+      db
+        .select(AGENT_COLUMNS)
+        .from(agentTable)
+        .where(and(eq(agentTable.forkOf, managerId), AGENT_OWNED)),
+    ),
 });
 
 const findShownAgent = findRowOption({
@@ -2588,7 +2595,7 @@ const findAgentHeaderOfConversation = findRowOption({
         .select(AGENT_HEADER_COLUMNS)
         .from(agentTable)
         .where(
-          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentReachableBy(userId)),
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentRunBy({ userId })),
         ),
     ),
 });
@@ -2602,7 +2609,7 @@ const findAgentOfConversation = findRowOption({
         .select(AGENT_COLUMNS)
         .from(agentTable)
         .where(
-          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentReachableBy(userId)),
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentRunBy({ userId })),
         )
         .limit(1),
     ),
@@ -2638,7 +2645,7 @@ const deleteReachedAgentRow = SqlSchema.findAll({
   Result: Schema.Struct({ conversationId: Schema.String, txid: Schema.String }),
   execute: ({ db, agentId }) =>
     db
-      .deleteAgents(sql`(${agentTable.id} = ${agentId} or ${agentTable.forkOf} = ${agentId})`)
+      .deleteAgents(eq(agentTable.id, agentId))
       .returning({ conversationId: agentTable.conversationId, txid: CURRENT_TXID }),
 });
 
@@ -2801,11 +2808,8 @@ export interface AgentDeleteGuard<R> {
   ) => Effect.Effect<void, StoreFailure, R>;
 }
 
-export function listForks(
-  db: MemberDatabase,
-  manager: Pick<Agent, "id">,
-): AgentStoreEffect<readonly Agent[]> {
-  return findReachedForks({ db, agentId: manager.id });
+export function listForks(manager: Pick<Agent, "id">): AgentStoreEffect<readonly Agent[]> {
+  return findForks(manager.id);
 }
 
 export function deleteAgent<R = never>(
@@ -2832,7 +2836,7 @@ export function deleteAgent<R = never>(
 
       if (Option.isNone(agent)) return Option.none();
 
-      const forks = yield* findReachedForks({ db, agentId });
+      const forks = yield* listForks(agent.value);
       yield* Effect.forEach(forks, lockAgentConversation, { discard: true });
       const agents = [agent.value, ...forks];
 
@@ -2841,11 +2845,11 @@ export function deleteAgent<R = never>(
       }
 
       yield* guard.beforeDelete(agents.map((each) => each.conversationId));
-      const rows = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
-      const [deleted] = rows;
+      yield* deleteConversations(forks.map((fork) => fork.conversationId));
+      const [deleted] = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
 
       if (deleted === undefined) return Option.none();
-      yield* deleteConversations(rows.map((row) => row.conversationId));
+      yield* deleteConversations([deleted.conversationId]);
 
       return Option.some({ txid: deleted.txid, agents });
     }),
