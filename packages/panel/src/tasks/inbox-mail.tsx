@@ -76,7 +76,7 @@ import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { Time } from "../time.js";
-import { agentName } from "./agent-model.js";
+import { managerDisplayName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
@@ -160,13 +160,15 @@ function senderName(
   agents: readonly AgentSummary[] | undefined,
   models: AgentsControl["models"],
 ): string {
+  if (listed !== undefined) return managerDisplayName(listed, models);
+
   if (card.kind === FEED_ENTRY.MANAGER_THREAD) {
     return card.thread.managerTitle ?? card.thread.root.authorName;
   }
 
-  if (listed !== undefined) return agentName(listed, models);
+  const held = agents?.find((each) => each.id === card.item.agentId);
 
-  return agents?.find((each) => each.id === card.item.agentId)?.title ?? holderName(card.holder);
+  return held === undefined ? holderName(card.holder) : managerDisplayName(held, models);
 }
 
 function SenderFace({

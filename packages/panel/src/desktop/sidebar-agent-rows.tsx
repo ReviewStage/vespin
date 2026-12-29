@@ -12,6 +12,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { PendingManagerRow } from "../entities/pending-manager-row.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { managerDisplayName } from "../tasks/agent-model.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
 import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
@@ -162,6 +163,8 @@ function SidebarManagerRow({
   const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
 
+  const name = managerDisplayName(agent, agents.models);
+
   const fold = useMemo(
     (): ListRowFold | undefined =>
       holds
@@ -171,10 +174,10 @@ function SidebarManagerRow({
               if (asked === folded) toggle();
             },
             onOpenAll: openAll,
-            label: `${AGENTS_OF} ${agent.title ?? agent.model}`,
+            label: `${AGENTS_OF} ${name}`,
           }
         : undefined,
-    [holds, folded, toggle, openAll, agent.title, agent.model],
+    [holds, folded, toggle, openAll, name],
   );
 
   return (

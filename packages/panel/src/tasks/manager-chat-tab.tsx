@@ -138,9 +138,9 @@ import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
-  agentName,
   type ConnectFailure,
   macOwnerOf,
+  managerDisplayName,
   providerOf,
   SENT_LINE_STATE,
   type SentLine,
@@ -1293,7 +1293,7 @@ function useManagerChatBox({
 
   const standing = tabTurnOf(agent, composer);
   const running = standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined;
-  const name = agentName(agent, control.models);
+  const name = managerDisplayName(agent, control.models);
 
   const manager = useMemo(
     () => ({ agentId: agent.id, name, face: agent.face }),

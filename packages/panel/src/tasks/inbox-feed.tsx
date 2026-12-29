@@ -212,7 +212,7 @@ import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
 import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
-import { agentName, providerOf } from "./agent-model.js";
+import { managerDisplayName, providerOf } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
@@ -1142,7 +1142,7 @@ function TaskThreadBody({
 
   const writer: ItemWriter = {
     subject: agentRow === undefined ? undefined : listedSubject(agentRow, agents.models, readerId),
-    name: agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models),
+    name: agentRow === undefined ? holderName(holder) : managerDisplayName(agentRow, agents.models),
     face: "agent" in holder ? holder.agent.face : undefined,
     models: agents.models,
     onOpen: () =>
@@ -1743,7 +1743,7 @@ function ThreadMessageLine({
     ? {
         kind: FEED_WRITER.AGENT,
         subject: manager === undefined ? undefined : listedSubject(manager, models, readerId),
-        name: message.authorName,
+        name: manager === undefined ? message.authorName : managerDisplayName(manager, models),
         face: thread.managerFace ?? undefined,
         models,
         onOpen: onOpenManager,
@@ -1773,7 +1773,10 @@ function ThreadMessageLine({
             message={message}
             manager={{
               agentId: thread.agentId,
-              name: manager === undefined ? thread.root.authorName : agentName(manager, models),
+              name:
+                manager === undefined
+                  ? thread.root.authorName
+                  : managerDisplayName(manager, models),
             }}
             readerId={readerId}
           />
@@ -2014,7 +2017,7 @@ function ManagerThreadCard({
   };
 
   const managerName =
-    manager === undefined ? thread.root.authorName : agentName(manager, agents.models);
+    manager === undefined ? thread.root.authorName : managerDisplayName(manager, agents.models);
 
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
@@ -2241,7 +2244,9 @@ function ManagerThreadCard({
   );
 
   const place =
-    thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
+    manager === undefined
+      ? (thread.managerTitle ?? "")
+      : managerDisplayName(manager, agents.models);
 
   usePlaceName(entry.key, place);
 
@@ -2309,7 +2314,7 @@ function LimitedAgentMessage({
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
-  const label = agentName(agent, agents.models);
+  const label = managerDisplayName(agent, agents.models);
 
   const open = () => {
     readEntry(entry, acts);
@@ -2403,7 +2408,7 @@ function AgentFailedCard({
   const { agent } = entry;
   const current = useCurrentCard(entry.key);
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
-  const label = agentName(agent, agents.models);
+  const label = managerDisplayName(agent, agents.models);
   usePlaceName(entry.key, task?.name ?? label);
 
   const open = () => {
@@ -3171,6 +3176,7 @@ function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
   models: AgentsControl["models"],
+  managerOf: (agentId: string) => ListedAgent | undefined,
 ): FindRow {
   const words = (() => {
     switch (entry.kind) {
@@ -3178,17 +3184,18 @@ function feedFindRow(
         return [itemFindWords(entry.holder, entry.item, whole.get(entry.item.id))];
 
       case FEED_ENTRY.MANAGER_THREAD: {
-        const { root, replies, managerTitle } = entry.thread;
+        const { agentId, root, replies, managerTitle } = entry.thread;
+        const manager = managerOf(agentId);
 
         return [
-          managerTitle ?? "",
+          manager === undefined ? (managerTitle ?? "") : managerDisplayName(manager, models),
           feedEntryTitle(entry) ?? "",
           ...[root, ...replies].map((each) => each.text),
         ];
       }
 
       case FEED_ENTRY.AGENT_FAILED:
-        return [agentName(entry.agent, models), FEED_WORDS.AGENT_FAILED];
+        return [managerDisplayName(entry.agent, models), FEED_WORDS.AGENT_FAILED];
       default:
         return absurd<readonly string[]>(entry);
     }
@@ -3408,6 +3415,7 @@ function OpenedFeed({
 }: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
+  const { agents: listed } = useTaskListCollections();
 
   const [laying, setLaying] = useState(() => feedLaying(layings, session, focus, session.place));
 
@@ -3559,10 +3567,10 @@ function OpenedFeed({
     () =>
       finding && findable
         ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) =>
-            feedFindRow(entry, whole, agents.models),
+            feedFindRow(entry, whole, agents.models, (agentId) => listed.get(agentId)),
           )
         : NO_FIND_ROWS,
-    [finding, findable, laidOut, whole, agents.models],
+    [finding, findable, laidOut, whole, agents.models, listed],
   );
 
   useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable });

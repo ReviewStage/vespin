@@ -1,5 +1,6 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { managerDisplayName } from "@repo/features/model-label";
 import {
   LIST_DENSITY,
   LIST_ROW_INK,
@@ -26,7 +27,7 @@ export function PendingManagerRow({
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
 }): React.JSX.Element {
-  const name = agent.title ?? "";
+  const name = managerDisplayName(agent);
 
   return (
     <ListRow

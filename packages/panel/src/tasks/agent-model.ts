@@ -49,7 +49,7 @@ import {
   windowLabel,
   windowOf,
 } from "@repo/features/model-effort";
-import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { agentName, managerDisplayName, modelLabel, providerOf } from "@repo/features/model-label";
 import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
@@ -371,7 +371,7 @@ export function closesComposer(failure: AgentCallFailure): boolean {
   );
 }
 
-export { agentName, modelLabel, providerOf };
+export { agentName, managerDisplayName, modelLabel, providerOf };
 
 export const MODELS_READ_FAILED = readFailedWords("the models");
 

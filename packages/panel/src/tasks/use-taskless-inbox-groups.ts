@@ -10,7 +10,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { sameManagerFace } from "@repo/features/manager-face";
-import { agentName } from "@repo/features/model-label";
+import { managerDisplayName } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxWithOlder } from "@repo/host/app-state-reads";
@@ -29,7 +29,7 @@ type NamedSource = Pick<
   ListedAgent,
   "id" | "workspaceId" | "repository" | "face" | "isPrivate" | "managerRole"
 > &
-  Parameters<typeof agentName>[0];
+  Parameters<typeof managerDisplayName>[0];
 
 const NO_LISTED: readonly NamedSource[] = [];
 
@@ -40,6 +40,7 @@ function sameSource(a: NamedSource, b: NamedSource | undefined): boolean {
     a.workspaceId === b.workspaceId &&
     a.repository === b.repository &&
     a.title === b.title &&
+    a.personalName === b.personalName &&
     a.model === b.model &&
     a.automationName === b.automationName &&
     a.isPrivate === b.isPrivate &&
@@ -76,6 +77,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
             workspaceId,
             repository,
             title,
+            personalName,
             model,
             face,
             isPrivate,
@@ -88,6 +90,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
             workspaceId,
             repository,
             title,
+            personalName,
             model,
             ...(face === undefined ? undefined : { face }),
             ...(isPrivate === true ? { isPrivate } : undefined),
@@ -202,7 +205,7 @@ export function useTasklessInboxGroups(
 
         const named: InboxHolderAgent = {
           id: agentId,
-          name: agentName(source, models),
+          name: managerDisplayName(source, models),
           model: source.model,
           workspaceId: source.workspaceId,
           repository: source.repository,

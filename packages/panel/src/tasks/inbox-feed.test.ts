@@ -854,6 +854,49 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   expect(mail()?.textContent, "J opens the thread below it").toContain("2 of 2");
 });
 
+test.each([
+  { personalName: "Alex", shown: "Alex", hidden: "Release manager" },
+  { personalName: null, shown: "Release manager", hidden: "Alex" },
+])(
+  "a Manager whose personal name is $personalName reads $shown in the sidebar, its chat, and the Inbox",
+  async ({ personalName, shown, hidden }) => {
+    const manager = {
+      ...MANAGER,
+      personalName,
+      taskId: null,
+      startedBy: { userId: READER, name: "Dana Reyes" },
+    };
+
+    const thread = managerThread(1, "Cut the release tonight?", APART);
+
+    handInbox([], [thread], true, { ...TASKS, listed: true, taskAgents: [AGENT, manager] }, [
+      thread.root,
+    ]);
+
+    await prefetchAgentPlaces();
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+    await settleWindow();
+
+    const sidebar = document.querySelector('nav[aria-label="Managers"]')?.textContent;
+    expect(sidebar).toContain(shown);
+    expect(sidebar).not.toContain(hidden);
+    expect(document.querySelector(".ui-toolbar h1")?.textContent).toBe(shown);
+
+    const message = document.querySelector(`[data-message-id="${thread.root.id}"]`)?.textContent;
+    expect(message).toContain(shown);
+    expect(message).not.toContain(hidden);
+
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled("Cut the release tonight?").textContent;
+    expect(card).toContain(shown);
+    expect(card).not.toContain(hidden);
+  },
+);
+
 test("a Manager's Inbox tab offers the Inbox views over its own items, and the view chosen there is the Inbox's", async () => {
   const manager = {
     ...MANAGER,

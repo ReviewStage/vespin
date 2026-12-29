@@ -18,7 +18,7 @@ import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useCopyLink } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { agentName } from "../tasks/agent-model.js";
+import { managerDisplayName } from "../tasks/agent-model.js";
 import { deckCardLater } from "../tasks/inbox-deck-done.js";
 import {
   type FeedTasks,
@@ -152,14 +152,16 @@ function ManagerHead({
 }: EntryHeadProps<FeedManagerThread<InboxAnyHolder, InboxRow>>): React.JSX.Element {
   const { agentId, rootId, managerTitle } = entry.thread;
   const manager = useTaskListRow(useTaskListCollections().agents, agentId);
-  const named = manager === undefined ? "" : agentName(manager, agents.models);
+
+  const place =
+    manager === undefined ? (managerTitle ?? "") : managerDisplayName(manager, agents.models);
 
   return (
     <EntryHead
       entry={entry}
       settle={settle}
       back={back}
-      place={managerTitle ?? named}
+      place={place}
       mark={<ThreadSlackMark agentId={agentId} root={rootId} />}
       open={openAgent(tasks, agentId)}
       link={{ kind: LINK_DESTINATION.MESSAGE, agentId, messageId: rootId }}

@@ -96,7 +96,7 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
-import { agentName } from "../tasks/agent-model.js";
+import { managerDisplayName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { ListedAgentCallButton } from "../tasks/agent-talk.js";
 import { useChiefAsks } from "../tasks/chief-composer.js";
@@ -485,7 +485,7 @@ function OwnAgentHead({
 }
 
 function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
-  const name = agentName(agent, agents.models);
+  const name = managerDisplayName(agent, agents.models);
   const { id, model, workspaceId, repository, face, isPrivate, managerRole } = agent;
 
   return useMemo(() => {
@@ -660,7 +660,7 @@ function OwnAgentPage({
   });
 
   const views = useTabViews();
-  const label = agentName(agent, agents.models);
+  const label = managerDisplayName(agent, agents.models);
 
   const instructions = useRef<(() => void) | undefined>(undefined);
   const editInstructions = useCallback(() => instructions.current?.(), []);

@@ -16,7 +16,13 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, type ActorSize } from "../actor-ref.js";
 import type { HeldTranscripts } from "../desktop/strip-tabs.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { agentActor, agentActorState, agentName, archivedByReading } from "./agent-model.js";
+import {
+  agentActor,
+  agentActorState,
+  agentName,
+  archivedByReading,
+  managerDisplayName,
+} from "./agent-model.js";
 import {
   AgentTabCard,
   CARD_CORNER,
@@ -103,7 +109,7 @@ export function lineSubject(
   readerId: string | undefined,
 ): AgentSubject {
   const writing = agentAtWork(line.status);
-  const name = agentName(line, models);
+  const name = managerDisplayName(line, models);
   const at = agentMovedAt(line);
 
   const reading: CardReading = {
@@ -133,7 +139,7 @@ export function listedRowSubject(
   at: number,
   agents: Pick<AgentsControl, "models" | "me" | "pullRequests">,
 ): AgentSubject {
-  const name = agentName(agent, agents.models);
+  const name = managerDisplayName(agent, agents.models);
   const base = agentCardReading(agent, name, NOTHING_HELD, false, agents);
   const writing = agentAtWork(agent.status);
 
