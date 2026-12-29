@@ -18,6 +18,7 @@ export interface ComposerThumbnailItem {
   readonly id: string;
   readonly name: string;
   readonly address?: string | undefined;
+  readonly video?: string | undefined;
 }
 
 export interface WrittenThumbnail {
@@ -98,6 +99,19 @@ export function composerThumbnails(input: {
   }
 
   return thumbnails;
+}
+
+export function composerVideos(
+  attached: readonly ComposerThumbnailItem[],
+  written: ReadonlyMap<string, WrittenThumbnail>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    attached.flatMap(({ id, name, video }) => {
+      const held = written.get(id);
+
+      return video !== undefined && held?.address === video ? [[name, held.file] as const] : [];
+    }),
+  );
 }
 
 export interface ChipPictures {

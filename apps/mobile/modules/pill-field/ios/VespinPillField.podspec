@@ -12,6 +12,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'SDWebImage', '~> 5.21.0'
+  s.frameworks = 'AVFoundation'
 
   s.source_files = '*.swift'
   s.pod_target_xcconfig = {
