@@ -7,8 +7,8 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import type { MenuAction } from "./action-menu.js";
 import { type ManagerSettingsPage, useManagerSettingsPage } from "./manager-settings-page.js";
 import {
+  MANAGER_SETTINGS,
   MANAGER_SETTINGS_SECTION,
-  MANAGER_SETTINGS_UNNAMED,
   type ManagerSettingsSection,
   managerSettingsSections,
 } from "./manager-settings-section.js";
@@ -56,8 +56,8 @@ export function useManagerSettingsDialog(
   const dialog = (
     <SettingsDialog
       open={open && shown}
-      title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
-      titleReplayMasked={agent.title !== undefined}
+      title={MANAGER_SETTINGS}
+      subject={agent.title ?? undefined}
       sections={managerSettingsSections(agent)}
       current={section}
       onChoose={setSection}

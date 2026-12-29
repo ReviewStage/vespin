@@ -592,6 +592,36 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     expect(manager).not.toContain("manager-backend");
   });
 
+  it.effect("a Manager is told its personal name beside its role only when it has one", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const opened = yield* openManagerAgent(userId, yield* openWorkspace(userId));
+      const manager = { ...opened, title: "Performance" };
+      const standing = yield* standingOfAgent(Option.some(manager));
+
+      const told = (personalName: string | null, title: string | null = manager.title) =>
+        agentCoderInstructions(
+          { ...manager, personalName, title },
+          {
+            authorship: undefined,
+            workspace: "acme",
+            developerName: undefined,
+            standing,
+            harness: RUNNER_HARNESS.CLAUDE_CODE,
+          },
+        );
+
+      const unnamed = "You are a Manager in this workspace. Never do work yourself";
+
+      const named =
+        "You are Alex, the Performance Manager in this workspace. Never do work yourself";
+
+      expect(told(null)).toContain(unnamed);
+      expect(told("Alex")).toBe(told(null).replace(unnamed, named));
+      expect(told("Alex", null)).toContain("You are Alex, a Manager in this workspace.");
+    }),
+  );
+
   it("private Manager instructions omit public-only delegation, create_manager, and propose guidance", () => {
     const privateManager = managerInstructions({ name: "Finance", privateSide: true }, true);
     expect(privateManager).toContain("hand all of it to a coding agent");

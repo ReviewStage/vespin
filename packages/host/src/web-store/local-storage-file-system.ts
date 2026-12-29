@@ -73,12 +73,18 @@ function within(path: string, folder: string): boolean {
 
 export function localStorageFileSystem(
   storage: Storage = tabStorage(),
+  landed?: () => Promise<void>,
 ): Layer.Layer<FileSystem.FileSystem> {
   const write = (method: string, path: string, change: (files: Files) => Files) =>
-    Effect.try({
-      try: () => storage.setItem(FILES_KEY, JSON.stringify(change(readFiles(storage)))),
-      catch: (cause) => refused(method, path, cause),
-    });
+    Effect.andThen(
+      Effect.try({
+        try: () => storage.setItem(FILES_KEY, JSON.stringify(change(readFiles(storage)))),
+        catch: (cause) => refused(method, path, cause),
+      }),
+      landed === undefined
+        ? Effect.void
+        : Effect.tryPromise({ try: landed, catch: (cause) => refused(method, path, cause) }),
+    );
 
   return FileSystem.layerNoop({
     exists: (path) => Effect.sync(() => Object.hasOwn(readFiles(storage), path)),

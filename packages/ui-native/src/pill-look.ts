@@ -203,6 +203,11 @@ function pillLook(
   };
 }
 
+export interface PillStill {
+  readonly thumbnail?: string | undefined;
+  readonly video?: string | undefined;
+}
+
 export function nativePillLook(
   pill: Pill,
   reading: MarkdownReading,
@@ -210,7 +215,7 @@ export function nativePillLook(
   dark: boolean,
   markOf: ChipMarkOf | undefined,
   linkStanding: LinkStandingOf,
-  thumbnail?: string | undefined,
+  still?: PillStill | undefined,
 ): NativePill {
   const {
     tone: markTone,
@@ -232,7 +237,7 @@ export function nativePillLook(
   return {
     markdown: pill.markdown,
     ...look,
-    ...(thumbnail === undefined ? undefined : { thumbnail }),
+    ...still,
     ...(tint === undefined ? undefined : { tint }),
     ...(dotTone === undefined ? undefined : { dot: tone(dotTone) }),
   };

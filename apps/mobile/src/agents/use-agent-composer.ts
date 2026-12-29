@@ -156,7 +156,6 @@ export interface AgentComposer {
   readonly dropPictures: TakeDroppedPictures | undefined;
   readonly pasteText: ((words: string) => boolean) | undefined;
   readonly stop: (() => void) | undefined;
-  readonly stopping: boolean;
   readonly queued: readonly QueuedLine[];
   readonly paused: string | undefined;
   readonly steer: ((id: string) => void) | undefined;
@@ -275,7 +274,7 @@ export function useAgentComposer(
   const stashed = editing ?? rewriting;
 
   const pictures = useAttachedPictures(setNote, undefined, undefined, {
-    held: keptPictures(agentId, draftAs),
+    held: keptPictures(agentId, draftAs, heldPictureOf),
     keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
   });
 
@@ -283,19 +282,18 @@ export function useAgentComposer(
 
   useEffect(
     () =>
-      heardAgentDraft(agentId, draftAs, (keptWords, keptHeld) => {
+      heardAgentDraft(agentId, draftAs, (keptWords) => {
+        const keptHeld = keptPictures(agentId, draftAs, heldPictureOf);
+
         if (editingNow.current === undefined && rewritingNow.current === undefined) {
           setWords(keptWords);
-
-          if (keptHeld !== undefined) replacePictures(keptHeld);
+          replacePictures(keptHeld);
 
           return;
         }
 
         const laid = <Stash extends EditStash | Rewriting>(stash: Stash | undefined) =>
-          stash === undefined
-            ? stash
-            : { ...stash, words: keptWords, pictures: keptHeld ?? stash.pictures };
+          stash === undefined ? stash : { ...stash, words: keptWords, pictures: keptHeld };
 
         setEditing(laid);
         setRewriting(laid);
@@ -329,7 +327,6 @@ export function useAgentComposer(
     () => setFocusAsk((count) => count + 1),
   );
 
-  const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentAtWork(status);
   const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
   const steers = standing !== undefined && turnUnderWay(standing);
@@ -355,7 +352,6 @@ export function useAgentComposer(
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
 
-  const [clearing, setClearing] = useState(false);
   const editingLine = editing !== undefined || rewriting !== undefined;
   const teammate = teammateStarter(agent?.startedBy, readerId) !== undefined;
 
@@ -373,8 +369,7 @@ export function useAgentComposer(
 
         if (name !== SLASH_COMMAND.CLEAR && name !== SLASH_COMMAND.NEW) return;
         setNote(undefined);
-        setClearing(true);
-        write(() => acts[ACT_KIND.AGENTS_CLEAR]({ agentId }).finally(() => setClearing(false)), {
+        write(() => acts[ACT_KIND.AGENTS_CLEAR]({ agentId }), {
           went: BUZZ.SUCCESS,
           refused: (answer) =>
             "failure" in answer ? messageFailureWords(answer.failure) : undefined,
@@ -447,10 +442,6 @@ export function useAgentComposer(
     heldSends.letGo(agentId, lineId, now === undefined ? undefined : (now.lines ?? []));
   };
 
-  useEffect(() => {
-    if (!writing) setStopping(false);
-  }, [writing]);
-
   const handBack = (sent: Sent, refusal: string | undefined) => {
     setNote(refusal);
 
@@ -472,8 +463,6 @@ export function useAgentComposer(
 
   const send = (typed: string): boolean => {
     if (editing !== undefined) return sendEdit(QUEUE_EDIT_SEND.SAVE, typed);
-
-    if (clearing) return false;
 
     if (rewriting === undefined && ranTypedCommand(typed, commands)) return true;
 
@@ -796,13 +785,11 @@ export function useAgentComposer(
   const editAsk = editSendAsk(rewriting?.line.takes, rewriting?.line.cuts ?? true);
 
   const stop = () => {
-    setStopping(true);
     setNote(undefined);
     write(
       () =>
         acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
           if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
-            setStopping(false);
             setNote(STOP_NOTHING_YET);
           }
 
@@ -811,10 +798,7 @@ export function useAgentComposer(
       {
         refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
         unanswered: STOP_FAILED,
-        inPlace: (words) => {
-          setStopping(false);
-          setNote(words);
-        },
+        inPlace: setNote,
       },
     );
   };
@@ -946,11 +930,12 @@ export function useAgentComposer(
       setWords(typed);
       setNote(undefined);
     },
-    sendable: (pictures.files !== undefined || rewriting?.line.answer !== undefined) && !clearing,
+    sendable: pictures.files !== undefined || rewriting?.line.answer !== undefined,
     sendHeld:
-      rewriting?.line.answer !== undefined &&
-      rewriting.draft !== undefined &&
-      !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
+      pictures.reading ||
+      (rewriting?.line.answer !== undefined &&
+        rewriting.draft !== undefined &&
+        !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim())),
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
@@ -959,7 +944,6 @@ export function useAgentComposer(
       !manager && standing !== undefined && offersStop(standing) && thread === undefined
         ? stop
         : undefined,
-    stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
     steer:

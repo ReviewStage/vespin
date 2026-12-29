@@ -15,6 +15,7 @@ import {
   type NewAgent,
   pinAgentCommitted,
   renameAgentCommitted,
+  updateManagerPersonalNameCommitted,
 } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
@@ -1270,6 +1271,39 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           [null, null, null],
         );
         assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
+      }),
+  );
+
+  it.effect(
+    "carry a Manager's personal name to its workspace's members alone, and none once it is cleared",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const stranger = yield* openUser;
+        const plan = yield* startTask(owner, { name: "Release notes" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        yield* startTask(stranger, { name: "Billing export" });
+        const manager = yield* openManagerAgent(owner, plan.workspaceId);
+        const db = yield* memberDb(owner);
+
+        const named = (personalName: string | null) =>
+          updateManagerPersonalNameCommitted({ db, agentId: manager.id, personalName });
+
+        const seenBy = (userId: string) =>
+          Effect.map(liveRowsOf(userId), ({ agents }) =>
+            agents
+              .filter(({ id }) => id === manager.id)
+              .map((row) => [row.personalName, listedAgentOf(row, false, undefined).personalName]),
+          );
+
+        yield* named("Ada");
+        assert.deepEqual(yield* seenBy(owner), [["Ada", "Ada"]]);
+        assert.deepEqual(yield* seenBy(teammate), [["Ada", "Ada"]]);
+        assert.deepEqual(yield* seenBy(stranger), []);
+
+        yield* named(null);
+        assert.deepEqual(yield* seenBy(owner), [[null, undefined]]);
       }),
   );
 

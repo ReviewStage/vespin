@@ -2,7 +2,6 @@
 
 import assert from "node:assert/strict";
 import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -42,7 +41,6 @@ test.each([
   {
     first: "the list the device kept",
     drawnBy: HELD_STANDING.KEPT,
-    applied: true,
     attributes: {
       source: SURFACE_SOURCE.LOCAL,
       switched: true,
@@ -51,20 +49,16 @@ test.each([
   {
     first: "the service's answer, with nothing kept",
     drawnBy: HELD_STANDING.LIVE,
-    applied: false,
     attributes: {
       source: SURFACE_SOURCE.NETWORK,
-      switched: false,
+      switched: true,
     },
   },
 ])(
   "a sidebar first drawn from $first times its open once, saying where its rows came from",
-  async ({ drawnBy, applied, attributes }) => {
+  async ({ drawnBy, attributes }) => {
     const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
-    writeAppState({
-      ...signedInAs(ACCOUNT),
-      syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
-    });
+    writeAppState(signedInAs(ACCOUNT));
     const waiting: HeldStanding = HELD_STANDING.NEVER;
     await draw({ subject: WORKSPACE, shown: true, standing: waiting, rows: 0 });
     await draw({ subject: WORKSPACE, shown: true, standing: drawnBy, rows: 4 });

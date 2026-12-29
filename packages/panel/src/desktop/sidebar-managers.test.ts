@@ -8,10 +8,12 @@ import {
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_STATUS,
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -34,6 +36,8 @@ import {
 } from "@repo/settings/settings-views";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -369,6 +373,98 @@ test("the Chief of Staff holds only its own agents, and the other Managers stand
   expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
 });
 
+function menuWords(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.querySelector(".ui-menu-item-label")?.textContent ?? item.textContent ?? "",
+  );
+}
+
+function topBarTitle(agent: ListedAgent): Element | undefined {
+  return [...document.querySelectorAll(".ui-toolbar h1")].find(
+    (each) => each.textContent === agent.title,
+  );
+}
+
+async function rightClickMenu(target: Element | null | undefined): Promise<readonly string[]> {
+  if (target == null) throw new Error("Nothing to right-click.");
+  act(() => {
+    target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const words = menuWords();
+
+  act(() => {
+    document
+      .querySelector('[role="menu"]')
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  await settleWindow();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+
+  return words;
+}
+
+test.each([
+  {
+    agent: CHIEF,
+    group: "Chief of Staff",
+    offered: ["Manager settings…"],
+    refused: ["Rename", "Change face", "Archive", "Pin"],
+  },
+  {
+    agent: RELEASE,
+    group: "Managers",
+    offered: ["Manager settings…", "Pin", "Move to"],
+    refused: ["Rename", "Change face"],
+  },
+])("a right-click on $agent.title in the top bar opens its sidebar row's menu", async (row) => {
+  const { agent, group, offered, refused } = row;
+  const rows = await drawSidebar(WITH_CHIEF, `/${ACME.slug}/agent/${agent.id}`, group);
+
+  const pressed = [...rows.querySelectorAll("li button")].find((each) =>
+    each.textContent?.includes(agent.title ?? ""),
+  );
+
+  const fromRow = await rightClickMenu(pressed);
+  const fromTitle = await rightClickMenu(topBarTitle(agent)?.querySelector("button"));
+
+  expect(fromTitle).toEqual(fromRow);
+  expect(fromTitle).toEqual(expect.arrayContaining(offered));
+
+  for (const label of refused) expect(fromTitle).not.toContain(label);
+});
+
+test("the top bar's actions menu offers Rename and Show terminal for a coding agent on this Mac", async () => {
+  const mac = { deviceId: "mac-studio", name: "Studio" };
+  const [coder] = CODERS;
+
+  if (coder === undefined) throw new Error("No coding agent.");
+  const local: ListedAgent = { ...coder, machine: AGENT_MACHINE.DEVICE, mac };
+
+  await drawSidebar(
+    { ...WITH_CHIEF, taskAgents: [RELEASE, local] },
+    `/${ACME.slug}/agent/${local.id}`,
+    "Managers",
+    {
+      [LIVE_READ.THIS_MAC_HOST]: { [READER.id]: { rows: { deviceId: mac.deviceId }, kept: true } },
+    },
+  );
+
+  const more = topBarTitle(local)
+    ?.closest(".ui-toolbar")
+    ?.querySelector<HTMLElement>('[aria-label="Agent actions"]');
+
+  if (more == null) throw new Error("No actions button in the top bar.");
+  await click(more);
+
+  expect(menuWords()).toEqual(
+    expect.arrayContaining(["Copy transcript", "Rename", "Show terminal"]),
+  );
+});
+
 test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {
   await drawSidebar(
     {
@@ -390,81 +486,122 @@ test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned
   expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff"]);
 });
 
-test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create", async () => {
-  const sent: AnyAct[] = [];
+test.each([
+  { flag: "off", personalNames: false },
+  { flag: "on", personalNames: true },
+])(
+  "a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create, its own name beside its title only with the personal-name flag on (flag $flag)",
+  async ({ personalNames }) => {
+    onTestFinished(
+      installFlagClient(
+        fixtureFlagClient(personalNames ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : []),
+      ),
+    );
+    const sent: AnyAct[] = [];
 
-  const managers = await drawSidebar(
-    { ...LISTED, taskAgents: [] },
-    `/${ACME.slug}`,
-    "Managers",
-    {
-      [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
-      [LIVE_READ.ACCOUNT_PREFERENCES]: {
-        [READER.id]: {
-          [ACME.id]: { rows: PREFERENCES },
+    const managers = await drawSidebar(
+      { ...LISTED, taskAgents: [] },
+      `/${ACME.slug}`,
+      "Managers",
+      {
+        [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
+        [LIVE_READ.ACCOUNT_PREFERENCES]: {
+          [READER.id]: {
+            [ACME.id]: { rows: PREFERENCES },
+          },
         },
       },
-    },
-    (request) => {
-      sent.push(request);
+      (request) => {
+        sent.push(request);
 
-      return request.kind === ACT_KIND.AGENTS_CREATE_MANAGER
-        ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: RELEASE } })
-        : Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-    },
-  );
+        return request.kind === ACT_KIND.AGENTS_CREATE_MANAGER
+          ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: RELEASE } })
+          : Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      },
+    );
 
-  const [row] = managers.querySelectorAll<HTMLElement>("button");
+    const [row] = managers.querySelectorAll<HTMLElement>("button");
 
-  if (row === undefined) throw new Error("No New Manager row.");
-  await click(row);
+    if (row === undefined) throw new Error("No New Manager row.");
+    await click(row);
 
-  const everyone = "Everyone at Acme";
-  const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
+    const everyone = "Everyone in Acme";
 
-  const access = () =>
-    [...document.querySelectorAll(".ui-tag__chip")].map((chip) => chip.getAttribute("title"));
+    const search = () =>
+      document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
 
-  const removal = (name: string) => {
-    const button = document.querySelector<HTMLElement>(`button[aria-label="Remove ${name}"]`);
+    const access = () =>
+      [...document.querySelectorAll(".ui-tag__chip")].map((chip) => chip.getAttribute("title"));
 
-    if (button === null) throw new Error(`${name} can't be removed.`);
+    const removal = (name: string) => {
+      const button = document.querySelector<HTMLElement>(`button[aria-label="Remove ${name}"]`);
 
-    return button;
-  };
+      if (button === null) throw new Error(`${name} can't be removed.`);
 
-  expect(access()).toEqual([everyone]);
-  await click(removal(everyone));
-  expect(access()).toEqual(["You"]);
-  expect(document.querySelector('button[aria-label="Remove You"]')).toBeNull();
+      return button;
+    };
 
-  await pickPerson(search(), everyone);
-  expect(access()).toEqual([everyone]);
-  await pickPerson(search(), RAJ.name);
-  expect(access()).toEqual(["You", RAJ.name]);
+    expect(access()).toEqual([everyone]);
+    await click(removal(everyone));
+    expect(access()).toEqual(["You"]);
+    expect(document.querySelector('button[aria-label="Remove You"]')).toBeNull();
 
-  const template = document.querySelector<HTMLElement>(`button[data-value="backend"]`);
+    await pickPerson(search(), everyone);
+    expect(access()).toEqual([everyone]);
+    await pickPerson(search(), RAJ.name);
+    expect(access()).toEqual(["You", RAJ.name]);
 
-  if (template === null) throw new Error("No Backend Engineer template.");
-  await click(template);
+    const template = document.querySelector<HTMLElement>(`button[data-value="backend"]`);
 
-  const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (each) => each.textContent?.trim() === "Create",
-  );
+    if (template === null) throw new Error("No Backend Engineer template.");
+    await click(template);
 
-  if (create === undefined) throw new Error("No Create button.");
-  await click(create);
+    const inputLabeled = (label: string) => {
+      const control = [...document.querySelectorAll("label")].find(
+        (each) => each.textContent === label,
+      )?.control;
 
-  await vi.waitFor(() =>
-    expect(sent).toContainEqual(
-      expect.objectContaining({
-        kind: ACT_KIND.AGENTS_CREATE_MANAGER,
-        payload: expect.objectContaining({ privateTo: [RAJ.userId] }),
-      }),
-    ),
-  );
-  expect(sent.map((each) => each.kind)).not.toContain(ACT_KIND.AGENTS_ADD_MEMBER);
-});
+      return control instanceof HTMLInputElement ? control : undefined;
+    };
+
+    if (personalNames) {
+      const name = inputLabeled("Name");
+      expect(inputLabeled("Title")?.value).toBe("Backend Engineer");
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(async () => {
+        setter?.call(name, " Robin ");
+        name?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    } else {
+      expect(inputLabeled("Name")?.value).toBe("Backend Engineer");
+      expect(inputLabeled("Title")).toBeUndefined();
+    }
+
+    const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (each) => each.textContent?.trim() === "Create",
+    );
+
+    if (create === undefined) throw new Error("No Create button.");
+    await click(create);
+
+    await vi.waitFor(() =>
+      expect(sent).toContainEqual(
+        expect.objectContaining({
+          kind: ACT_KIND.AGENTS_CREATE_MANAGER,
+          payload: expect.objectContaining({
+            name: "Backend Engineer",
+            privateTo: [RAJ.userId],
+          }),
+        }),
+      ),
+    );
+    const created = sent.find((each) => each.kind === ACT_KIND.AGENTS_CREATE_MANAGER);
+
+    if (personalNames) expect(created?.payload).toHaveProperty("personalName", "Robin");
+    else expect(created?.payload).not.toHaveProperty("personalName");
+    expect(sent.map((each) => each.kind)).not.toContain(ACT_KIND.AGENTS_ADD_MEMBER);
+  },
+);
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
   const managers = await drawSidebar();

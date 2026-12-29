@@ -1,6 +1,7 @@
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
+import { ASK_NOTE_ID } from "./ask-note.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
 import { NativeText } from "./native-text.js";
@@ -19,7 +20,7 @@ export function NativeAskNote({ words }: { readonly words: string }) {
   useAnnounced(words, true);
 
   return (
-    <View style={styles.note} accessible accessibilityLabel={words}>
+    <View style={styles.note} accessible accessibilityLabel={words} testID={ASK_NOTE_ID}>
       <SymbolView
         name={glyphSymbol(GLYPH.FAILED)}
         size={glyphBox(GLYPH.FAILED, size)}

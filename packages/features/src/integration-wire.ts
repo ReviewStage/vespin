@@ -1,10 +1,13 @@
 import { WireValueSchema } from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import {
+  type GitHubSignInStanding,
   INTEGRATION_ADD_ACCOUNT,
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_QUERY,
+  INTEGRATION_STATUS,
+  type IntegrationAccount,
   type IntegrationProvider,
   integrationConnectionNameSchema,
   integrationConnectionOf,
@@ -14,6 +17,7 @@ import { Schema as EffectSchema } from "effect";
 export { agentServerNamed, agentServerNameSchema } from "@repo/wire/agents";
 
 export {
+  type GitHubSignInStanding,
   INTEGRATION_ADD_ACCOUNT,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_PROVIDER,
@@ -288,6 +292,17 @@ export function integrationAccountNames(
   }
 
   return new Map(called);
+}
+
+export function githubSignInAccounts({
+  status,
+  login,
+}: GitHubSignInStanding): readonly IntegrationAccount[] {
+  const provider = INTEGRATION_PROVIDER.GITHUB;
+
+  return status === INTEGRATION_STATUS.CONNECTED && login !== undefined
+    ? [{ provider, connection: provider, label: login, status }]
+    : [];
 }
 
 export function callAccountNames(

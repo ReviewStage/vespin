@@ -50,6 +50,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     choice: { model: request.model, effort: request.effort },
     runsOn: request.runsOn,
     title: request.name,
+    personalName: request.personalName,
     kind: AGENT_KIND.MANAGER,
     face: request.face,
     managerTemplate: matchedTemplate,

@@ -17,6 +17,7 @@ import {
   type TextLinkCurrent,
 } from "@repo/ui";
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
+import { GUIDES_PATH } from "./guides";
 import { SiteBarPages } from "./landing/landing-page";
 import { SiteFootLinks } from "./landing/site-foot";
 
@@ -35,6 +36,7 @@ export const SITE_PAGE = {
   HOME: "/",
   ABOUT: "/about",
   CHANGELOG: "/changelog",
+  LLM_INFO: "/llm-info",
   PRIVACY: "/privacy",
 } as const;
 
@@ -148,6 +150,7 @@ export function SiteFooterLinks({ current }: ChromeProps): React.JSX.Element {
       links={[
         { label: "About", href: SITE_PAGE.ABOUT, current: currentOf(SITE_PAGE.ABOUT, current) },
         { label: "Docs", href: DOCS_URL },
+        { label: "Guides", href: GUIDES_PATH },
         {
           label: "Changelog",
           href: SITE_PAGE.CHANGELOG,

@@ -81,6 +81,7 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
+  FROM_MESSAGE_INPUT,
   modelChoiceRefusalWords,
   orStoreRefusal,
 } from "./agent-tools.js";
@@ -97,7 +98,7 @@ import { calledId } from "./called-id.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { acceptedAgentChoice } from "./coder-host/start.js";
-import { PROPOSE_INPUT, proposalCardPosted } from "./proposal-cards.js";
+import { PROPOSE_INPUT, proposalAddresseeOf, proposalCardPosted } from "./proposal-cards.js";
 import { workspaceAgent } from "./workspace-agents.js";
 
 const RUNS_READ = 10;
@@ -173,11 +174,11 @@ export const AUTOMATION_TOOL_REFUSAL = {
     "here may fire on Sentry's events; use a schedule or a GitHub event instead.",
   SENTRY_NOT_INSTALLED:
     `Not run: the workspace has not installed ${PRODUCT_NAME}'s Sentry integration, so no Sentry event ` +
-    "would fire it. A workspace owner or admin installs it in Workspace settings › " +
+    "would fire it. A workspace owner or admin installs it in Settings › " +
     "Integrations › Sentry; make it once that is done.",
   SLACK_TRIGGER_NOT_CONNECTED:
     `Not run: the workspace has not connected ${PRODUCT_NAME}'s Slack bot, so no Slack message ` +
-    "would fire it. A workspace owner or admin connects it in Workspace settings; make it once " +
+    "would fire it. A workspace owner or admin connects it in Settings › Integrations › Slack; make it once " +
     "that is done.",
   NO_AGENT:
     "Not run: no agent of your workspace has that agentId to hand each run to; " +
@@ -421,7 +422,9 @@ const SAME_AGENT_CREATE_REQUIRED = [
 
 const readListAsked = Schema.decodeUnknownResult(LIST_AUTOMATIONS_INPUT);
 const readCreateAsked = Schema.decodeUnknownResult(CREATE_AUTOMATION_INPUT);
-const readProposeAsked = Schema.decodeUnknownResult(Schema.Struct({ propose: PROPOSE_INPUT }));
+const PROPOSE_FIELDS = { propose: PROPOSE_INPUT, fromMessage: FROM_MESSAGE_INPUT } as const;
+
+const readProposeAsked = Schema.decodeUnknownResult(Schema.Struct(PROPOSE_FIELDS));
 
 const readSaveAsked = Schema.decodeUnknownResult(
   Schema.Struct({ automationId: SAVE_AUTOMATION_INPUT.fields.automationId }),
@@ -467,7 +470,7 @@ export const SAVE_AUTOMATION_TOOL = {
     "pass propose: true, which sends them a card to approve it or edit it first. Read " +
     `${AGENT_TOOL.LIST_AUTOMATIONS} first so you make none they already have. The answer's ` +
     "created says whether it made one.",
-  inputSchema: Schema.Struct({ ...SAVE_AUTOMATION_INPUT.fields, propose: PROPOSE_INPUT }),
+  inputSchema: Schema.Struct({ ...SAVE_AUTOMATION_INPUT.fields, ...PROPOSE_FIELDS }),
 } as const;
 
 export const DELETE_AUTOMATION_TOOL = {
@@ -1108,7 +1111,10 @@ function runCreateOrProposeAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = callerUserId(call.caller);
+      const addressed = yield* proposalAddresseeOf(call, propose.success.fromMessage);
+
+      if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
+      const { userId } = addressed.success;
       const db = yield* memberDb(userId);
       const planned = yield* automationPlanned(call, made, workspace.value, userId);
 
@@ -1122,8 +1128,8 @@ function runCreateOrProposeAutomation(
 
       if (Result.isFailure(checked)) return writeRefused(checked.failure, made);
 
-      return yield* proposalCardPosted(call, sandbox, {
-        subject: calledId(userId, call.clientKey),
+      return yield* proposalCardPosted(call, addressed.success, sandbox, {
+        subject: calledId(callerUserId(call.caller), call.clientKey),
         name: request.name,
         detail: automationTriggerText(
           request.trigger,

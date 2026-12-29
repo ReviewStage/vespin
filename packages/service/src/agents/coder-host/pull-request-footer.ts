@@ -109,9 +109,10 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
     const manager = yield* readAgent(readerId, managerId);
 
     if (Option.isNone(manager)) return Option.none<string>();
-    const bot = yield* slackReaderOf(manager.value);
+    const { channelId, threadTs } = thread.value;
+    const bot = yield* slackReaderOf(manager.value, { channelId, ts: threadTs });
 
-    return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
+    return yield* bot.permalink(channelId, threadTs);
   });
 
 const chatLineOf = (

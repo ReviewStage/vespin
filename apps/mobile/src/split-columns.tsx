@@ -25,6 +25,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -147,7 +148,7 @@ const PLACE_ROOT_SEGMENTS = 2;
 
 type TabPlace = { readonly group: string; readonly path: string };
 
-export function useShowPushedPage(): void {
+export function PushedPageKeeper(): null {
   const inTab = tabSegmentsOf(useSegments());
   const pathname = usePathname();
   const group = inTab[0];
@@ -163,6 +164,8 @@ export function useShowPushedPage(): void {
 
     if (pushed) showPickedPage();
   }, [group, pathname, pushed]);
+
+  return null;
 }
 
 const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
@@ -304,7 +307,10 @@ function feedAloneMetrics(sidebar: ColumnWidth, floored: boolean): SplitColumnMe
 function useRootColumnWidth(base: ColumnWidth): ColumnWidth {
   const { width, fontScale } = useWindowDimensions();
 
-  return listColumnWidth(base, fontScale, width, Dimensions.get("screen"));
+  return useMemo(
+    () => listColumnWidth(base, fontScale, width, Dimensions.get("screen")),
+    [base, fontScale, width],
+  );
 }
 
 export function useColumnWidths(feedAlone: boolean) {
@@ -317,9 +323,10 @@ export function useColumnWidths(feedAlone: boolean) {
     if (widened) setFloored(true);
   }, [widened]);
 
-  if (feedAlone) return feedAloneMetrics(sidebar, floored);
-
-  return columnMetrics(sidebar, list, floored);
+  return useMemo(
+    () => (feedAlone ? feedAloneMetrics(sidebar, floored) : columnMetrics(sidebar, list, floored)),
+    [feedAlone, sidebar, list, floored],
+  );
 }
 
 function openingMode(): string {

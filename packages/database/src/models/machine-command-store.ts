@@ -288,6 +288,21 @@ const writeResult = SqlSchema.findAll({
       .returning({ id: machineCommand.id }),
 });
 
+const writeAgentResults = SqlSchema.void({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    result: machineCommandResultSchema,
+    now: Schema.Date,
+  }),
+  execute: ({ agentId, result, now }) =>
+    Database.use((db) =>
+      db
+        .update(machineCommand)
+        .set({ result, claimedAt: sql`coalesce(${machineCommand.claimedAt}, ${now})` })
+        .where(and(eq(machineCommand.agentId, agentId), isNull(machineCommand.result))),
+    ),
+});
+
 const writeRecording = SqlSchema.findAll({
   Request: Schema.Struct({ ...OwnCommandKeySchema.fields, recording: Schema.Uint8Array }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -724,6 +739,15 @@ export function settleMachineCommand(
   result: MachineCommandResult,
 ): TaskStoreEffect<boolean> {
   return Effect.map(writeResult({ db, id, result }), (rows) => rows.length > 0);
+}
+
+export function settleAgentMachineCommands(
+  agent: { readonly id: string },
+  result: MachineCommandResult,
+): TaskStoreEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    writeAgentResults({ agentId: agent.id, result, now }),
+  );
 }
 
 export function keepMachineCommandRecording(

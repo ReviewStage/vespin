@@ -36,7 +36,7 @@ export const AUTOMATION_SAVE_REFUSAL_WORDS = {
     "Only its creator, or the workspace's owners and admins, can change it.",
   [AUTOMATION_CALL_FAILURE.TRIGGER_UNAVAILABLE]: `${PRODUCT_NAME} cannot receive this trigger's events here. Choose another trigger.`,
   [AUTOMATION_CALL_FAILURE.TRIGGER_NOT_CONNECTED]:
-    "This workspace has not connected the integration its trigger uses. Connect it in Workspace settings, or choose another trigger.",
+    "This workspace has not connected the integration its trigger uses. Connect it in Settings, or choose another trigger.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_RUN_REFUSAL_WORDS = {

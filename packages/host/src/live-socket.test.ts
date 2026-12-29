@@ -14,6 +14,7 @@ import {
   Effect,
   Fiber,
   Latch,
+  PubSub,
   Queue,
   Schema,
   Stream,
@@ -109,6 +110,7 @@ function scriptedHttp() {
 const subject = Effect.gen(function* () {
   const relay = yield* scriptedRelay;
   const http = scriptedHttp();
+  const stale = yield* PubSub.unbounded<void>();
 
   const client = yield* liveSocketClient({
     http: http.client,
@@ -116,6 +118,7 @@ const subject = Effect.gen(function* () {
     credential: fixedBearer("token-1"),
     serviceBaseUrl: SERVICE,
     client: { platform: CLIENT_PLATFORM.DESKTOP, version: "0.30.0" },
+    stale: Stream.fromSubscription(yield* PubSub.subscribe(stale)),
   });
 
   const poll = Effect.forkChild(
@@ -124,7 +127,7 @@ const subject = Effect.gen(function* () {
     ),
   );
 
-  return { relay, http, client, poll };
+  return { relay, http, client, poll, stale: PubSub.publish(stale, undefined) };
 });
 
 it.effect(
@@ -213,4 +216,58 @@ it.effect(
         expect(yield* Fiber.join(yield* poll)).toStrictEqual({ status: 200, text: HTTP_BODY });
       }),
     ),
+);
+
+it.effect(
+  "a socket the device's sleep may have cut is closed at once: its held read is asked over HTTP and the next goes over a new socket",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, http, poll, stale } = yield* subject;
+
+        yield* Fiber.join(yield* poll);
+        const first = yield* relay.opened;
+        yield* first.reading;
+        const held = yield* poll;
+        yield* first.asked;
+
+        yield* stale;
+        expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: HTTP_BODY });
+        yield* first.closed;
+        expect(http.asked.length).toBe(2);
+
+        const second = yield* relay.opened;
+        yield* second.reading;
+        const polled = yield* poll;
+        const ask = yield* second.asked;
+        yield* second.answer(ask.id, 200, "{}");
+        expect(yield* Fiber.join(polled)).toStrictEqual({ status: 200, text: "{}" });
+      }),
+    ),
+);
+
+it.effect("a socket still opening when it goes stale is closed as it opens, and never asked", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { relay, poll, stale } = yield* subject;
+
+      yield* relay.gate.close;
+      yield* Fiber.join(yield* poll);
+      yield* stale;
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      yield* relay.gate.open;
+
+      const sockets = [yield* relay.opened, yield* relay.opened];
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      expect(sockets.map((socket) => socket.state.closed).toSorted()).toEqual([false, true]);
+
+      const polled = yield* poll;
+      const standing = sockets.find((socket) => !socket.state.closed);
+
+      if (standing === undefined) throw new Error("no socket stands");
+      const ask = yield* standing.asked;
+      yield* standing.answer(ask.id, 200, "{}");
+      expect(yield* Fiber.join(polled)).toStrictEqual({ status: 200, text: "{}" });
+    }),
+  ),
 );

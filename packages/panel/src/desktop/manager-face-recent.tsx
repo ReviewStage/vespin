@@ -4,7 +4,6 @@ import { VIEW_CHOICE_KEY, VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-ch
 import { Schema } from "effect";
 import type { ComponentProps } from "react";
 import {
-  ManagerFaceMenuPanel,
   ManagerFacePicker,
   type ManagerFaceRecent,
   ManagerFaceWell,
@@ -49,18 +48,6 @@ export function RecentManagerFaceWell(
 ): React.JSX.Element {
   return (
     <ManagerFaceWell {...props} recent={useRecentManagerFaces()} toneMemory={useToneMemory()} />
-  );
-}
-
-export function RecentManagerFaceMenuPanel(
-  props: Omit<ComponentProps<typeof ManagerFaceMenuPanel>, "recent" | "toneMemory">,
-): React.JSX.Element {
-  return (
-    <ManagerFaceMenuPanel
-      {...props}
-      recent={useRecentManagerFaces()}
-      toneMemory={useToneMemory()}
-    />
   );
 }
 

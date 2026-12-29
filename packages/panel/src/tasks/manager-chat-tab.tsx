@@ -141,7 +141,6 @@ import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
-  agentName,
   type ConnectFailure,
   macOwnerOf,
   providerOf,
@@ -225,6 +224,7 @@ import {
   useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
+import { useManagerNameOf } from "./manager-name.js";
 import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
@@ -1199,6 +1199,8 @@ function useManagerChatBox({
   cards: DelegationDoors["cards"];
   thread: string | undefined;
 }) {
+  const nameOf = useManagerNameOf();
+
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId: agent.id }), [agent.id]),
     shown,
@@ -1365,7 +1367,7 @@ function useManagerChatBox({
 
   const standing = tabTurnOf(agent, composer);
   const running = standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined;
-  const name = agentName(agent, control.models);
+  const name = nameOf(agent, control.models);
 
   const manager = useMemo(
     () => ({ agentId: agent.id, name, face: agent.face }),
@@ -2011,6 +2013,7 @@ function ManagerChatTabBody({
                 count={standingOf(line).count}
                 managerName={name}
                 asks={chat?.asks}
+                grouped={lines.length > 1}
                 open={opener?.open === line.message.id}
                 onOpen={() => openRoot?.(line.message.id)}
                 onReopen={() => resolved.reopen(line.message.id)}
@@ -2527,6 +2530,17 @@ function ManagerThreadTabBody({
     threadFailure === undefined &&
     (rootLine?.message.thread?.count ?? 0) > 0;
 
+  const trailing = (
+    <>
+      {repliesLoading ? (
+        <div className="flex justify-center py-ui-8">
+          <Spinner label={THREAD_WORDS.READING} />
+        </div>
+      ) : null}
+      {chatBeside ? null : turnLine}
+    </>
+  );
+
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
@@ -2564,15 +2578,14 @@ function ManagerThreadTabBody({
             {(at) => {
               const row = rows[at];
 
-              return row === undefined ? null : drawRow(row);
+              return row === undefined ? null : (
+                <>
+                  {drawRow(row)}
+                  {at === rows.length - 1 ? trailing : null}
+                </>
+              );
             }}
           </ConversationRows>
-          {repliesLoading ? (
-            <div className="flex justify-center py-ui-8">
-              <Spinner label={THREAD_WORDS.READING} />
-            </div>
-          ) : null}
-          {chatBeside ? null : turnLine}
           <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />

@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
+import { readCreatingCall } from "@repo/database/models/creating-calls";
 import { childConversationId } from "@repo/database/models/ids";
 import { readInboxMessageVersions } from "@repo/database/models/inbox-message-versions";
 import {
@@ -784,6 +785,27 @@ const chatSentProcedure = handle(
   },
 );
 
+const chatCreatingCallProcedure = handle(
+  hostedOperations["messages.chatCreatingCall"],
+  function* ({ input, db }) {
+    const { agent } = yield* shownAgentById(db, input.id);
+    const named = input.message;
+
+    const call = yield* hostedStoreOrUnavailable(
+      readCreatingCall(db, {
+        agentId: agent.id,
+        messageId: named,
+        rowId: isRowId(named) ? named : null,
+      }),
+    );
+
+    return Option.match(call, {
+      onNone: () => ({ uncalled: true }) as const,
+      onSome: (made) => ({ call: made }),
+    });
+  },
+);
+
 const previewProcedure = handle(
   hostedOperations["messages.preview"],
   function* ({ input, userId }) {
@@ -1178,6 +1200,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       chatSuggest: chatSuggestProcedure,
       chatVersions: chatVersionsProcedure,
       chatSent: chatSentProcedure,
+      chatCreatingCall: chatCreatingCallProcedure,
       preview: previewProcedure,
       chatThreadDelete: chatThreadDeleteProcedure(writer),
       recordVoiceLine: recordVoiceLineProcedure(writer),

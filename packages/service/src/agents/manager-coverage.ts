@@ -415,6 +415,7 @@ export const MANAGER_EXCLUSIONS = {
     chatEdit: MEMBER_ONLY,
     chatVersions: SCREEN_ONLY,
     chatSent: SCREEN_ONLY,
+    chatCreatingCall: SCREEN_ONLY,
     chatThreadDelete: MEMBER_ONLY,
     preview: SCREEN_ONLY,
     recordVoiceLine: SCREEN_ONLY,

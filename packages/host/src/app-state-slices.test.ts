@@ -3,8 +3,8 @@ import type { AppStateSnapshot } from "./app-state.js";
 import { appStateStore } from "./app-state-slices.js";
 
 const at = (version: number, updateNeeded = false): AppStateSnapshot =>
-  // SAFETY: the store and these selections read only the version and the network.
-  ({ version, network: { updateNeeded } }) as AppStateSnapshot;
+  // SAFETY: the store and these selections read only the version, the run, and the network.
+  ({ version, run: { fixtureMode: false }, network: { updateNeeded } }) as AppStateSnapshot;
 
 const selectVersion = (state: AppStateSnapshot) => state.version;
 const selectNetwork = (state: AppStateSnapshot) => ({ needed: state.network.updateNeeded });
@@ -111,4 +111,52 @@ it("wakes every reader when one selection throws, and throws it to that selectio
   expect(heardOther).toHaveBeenCalledTimes(1);
   expect(heardFailing).toHaveBeenCalledTimes(1);
   expect(() => failing.now()).toThrow("no such version");
+});
+
+it("cuts a slice again only when an entry its selection read has moved", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+  const select = vi.fn(selectNetwork);
+  const slice = state.slice(select);
+  slice.subscribe(vi.fn<() => void>());
+  expect(select).toHaveBeenCalledTimes(1);
+
+  state.write(at(2));
+  tell();
+  expect(select).toHaveBeenCalledTimes(1);
+
+  state.write(at(3, true));
+  tell();
+  expect(select).toHaveBeenCalledTimes(2);
+  expect(slice.now()).toEqual({ needed: true });
+});
+
+it("cuts a fixture run's slice again at each write, for a selection that reads the stage", () => {
+  const { state, tell } = store();
+  const staged = { name: "first" };
+
+  const fixture = (version: number): AppStateSnapshot => ({
+    ...at(version),
+    run: { ...at(version).run, fixtureMode: true },
+  });
+
+  state.write(fixture(1));
+  const slice = state.slice((read) => (read.run.fixtureMode ? staged.name : undefined));
+  slice.subscribe(vi.fn<() => void>());
+  staged.name = "second";
+  state.write(fixture(2));
+  tell();
+  expect(slice.now()).toBe("second");
+});
+
+it("cuts a slice again at each write, for a selection that read nothing of the document it was handed", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+  const slice = state.slice(() => state.now()?.version);
+  const heard = vi.fn<() => void>();
+  slice.subscribe(heard);
+  state.write(at(2));
+  tell();
+  expect(slice.now()).toBe(2);
+  expect(heard).toHaveBeenCalledTimes(1);
 });

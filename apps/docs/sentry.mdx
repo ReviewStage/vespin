@@ -5,7 +5,7 @@ description: "Install the integration and start an automation on each alert"
 
 The Vespin integration for Sentry sends your Sentry organization's alerts and new issues to Vespin, where each one can start an agent. The agent gets the issue's details from Sentry and works on a fix in its own branch.
 
-<Frame caption="A simulated walkthrough on a demo workspace: the Vespin screens are real, while Sentry's side and the agent's run are staged."><video controls alt="Connecting Sentry in Settings › Workspace, setting up an automation for Sentry alerts, and an alert starting an agent that opens a pull request" aria-label="Connecting Sentry in Settings › Workspace, setting up an automation for Sentry alerts, and an alert starting an agent that opens a pull request" src="/videos/sentry-integration.mp4" /></Frame>
+<Frame caption="A simulated walkthrough on a demo workspace: the Vespin screens are real, while Sentry's side and the agent's run are staged."><video controls alt="Connecting Sentry in Settings, setting up an automation for Sentry alerts, and an alert starting an agent that opens a pull request" aria-label="Connecting Sentry in Settings, setting up an automation for Sentry alerts, and an alert starting an agent that opens a pull request" src="/videos/sentry-integration.mp4" /></Frame>
 
 ## Install
 
@@ -13,13 +13,13 @@ An owner or admin of the Vespin workspace installs the integration together with
 
 <Steps>
   <Step title="Connect from Vespin">
-    Open **Settings › Workspace** and click **Connect** on the **Sentry** row under **Connections**. **Install Sentry** on a Sentry automation's trigger does the same.
+    In **Settings › Integrations**, open **Sentry**. Under **Workspace**, click **Connect** on the **Sentry organization** row. **Install Sentry** on a Sentry automation's trigger does the same.
   </Step>
   <Step title="Approve in Sentry">
     Sentry opens its install page. Pick the Sentry organization and approve the [permissions](#permissions).
   </Step>
   <Step title="Return to Vespin">
-    Sentry sends you back to Vespin. Open the **Sentry** row to see the connected organization.
+    Sentry sends you back to Vespin. The connected organization shows under **Workspace**.
   </Step>
 </Steps>
 
@@ -56,6 +56,6 @@ It subscribes to Sentry's **Issue** webhooks and offers an alert rule action. Ve
 
 ## Uninstall
 
-To stop a Sentry organization from starting automations, an owner or admin clicks **Disconnect** on the **Sentry** page in **Settings › Workspace**. The integration stays installed in Sentry.
+To stop a Sentry organization from starting automations, an owner or admin opens **Settings › Integrations › Sentry** and chooses **Disconnect** from the organization's **⋯** menu. The integration stays installed in Sentry.
 
 To remove it from Sentry, open **Settings › Integrations** in Sentry, find **Vespin**, and uninstall it. Sentry tells Vespin, which disconnects the installation. Automations with a Sentry trigger stay, but don't fire until you install again.

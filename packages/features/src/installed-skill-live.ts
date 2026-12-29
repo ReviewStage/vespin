@@ -52,7 +52,9 @@ export const INSTALLED_SKILLS_READ = liveRead({
 
 export type InstalledSkillsLiveAnswer = LiveReadAnswer<typeof INSTALLED_SKILLS_READ>;
 
-export type InstalledSkillLiveRow = LiveRowOf<typeof INSTALLED_SKILLS_READ.parts.skills>;
+export type InstalledSkillLiveRow = LiveRowOf<typeof INSTALLED_SKILLS_READ.parts.skills> & {
+  readonly pending?: true;
+};
 
 export function installedSkillSummaryOf({
   workspaceId,

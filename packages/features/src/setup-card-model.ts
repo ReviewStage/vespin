@@ -21,6 +21,7 @@ import {
   integrationProviderFromWire,
 } from "./integration-wire.js";
 import type { ManagerFace } from "./manager-face.js";
+import { MANAGER_SHARING_WORDS } from "./manager-members-view.js";
 import {
   PROPOSAL_SETUP_KEY,
   SETUP_PROPOSAL_KIND,
@@ -242,11 +243,13 @@ export function setupManagerFace(
   );
 }
 
-export function setupManagerPrivate(card: SetupCardView): boolean {
-  return (
-    card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER &&
-    card.proposal.request.privateTo !== undefined
-  );
+export function setupManagerLock(card: SetupCardView): string | undefined {
+  if (card.proposal?.kind !== SETUP_PROPOSAL_KIND.MANAGER) return undefined;
+  const { privateTo } = card.proposal.request;
+
+  if (privateTo === undefined) return undefined;
+
+  return privateTo.length === 0 ? MANAGER_SHARING_WORDS.ONLY_YOU : MANAGER_SHARING_WORDS.LIMITED;
 }
 
 function namedOf(facts: SetupCardFacts): SetupNamed | undefined {

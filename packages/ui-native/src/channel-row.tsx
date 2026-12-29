@@ -1,8 +1,9 @@
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { CHAT_THREAD_WORDS, threadButtonWords } from "@repo/features/manager-chat-view";
+import { Image as Photo } from "expo-image";
 import { SymbolView } from "expo-symbols";
-import { Image as Photo, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { CALL_GLYPH, glyphSymbol } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
@@ -154,7 +155,8 @@ export function SlackThreadMark({ onOpen }: { readonly onOpen?: (() => void) | u
       <Photo
         source={{ uri: INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.SLACK] }}
         style={{ width: size, height: size }}
-        resizeMode="contain"
+        contentFit="contain"
+        accessible={false}
         accessibilityElementsHidden
       />
       <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>

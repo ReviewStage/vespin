@@ -2,7 +2,6 @@
 
 import assert from "node:assert/strict";
 import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -126,7 +125,7 @@ test.each([
   "a person page first drawn from $first times its open once, saying where its rows came from",
   async ({ steps, attributes, rows = 4 }) => {
     const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
-    writeAppState({ ...signedInAs(ACCOUNT), syncApplied: [SYNC_FAMILY.TASKS.switch] });
+    writeAppState(signedInAs(ACCOUNT));
 
     for (const step of [...steps, page(DANA, LIVE, 5)]) await draw(step);
 

@@ -154,6 +154,7 @@ export {
   type SlackMessage,
   type SlackMessageContent,
   type SlackSendFailure,
+  type SlackSpeaker,
   type SlackTeammate,
   type SlackThreadMessage,
   type SlackUpload,

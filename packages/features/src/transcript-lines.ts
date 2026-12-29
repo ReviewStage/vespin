@@ -41,6 +41,7 @@ import {
   GITHUB_PAGE,
   gitHubPageLink,
   LINK_DESTINATION,
+  markdownLink,
   readLink,
   readMarkdownLink,
 } from "./link-grammar.js";
@@ -185,7 +186,20 @@ export function commentLineOf(message: AgentTranscriptMessage): CommentLineMetad
 
 export interface MediaCommentReplyLine {
   readonly line: CommentLineMetadata & { readonly media_id: string };
+  readonly name: string;
   readonly words: string;
+}
+
+export function mediaCommentReplyText({
+  href,
+  quote,
+  words,
+}: {
+  readonly href: string;
+  readonly quote: string;
+  readonly words: string;
+}): string {
+  return `${markdownLink(commentedMediaName({ quote }) ?? PICTURE_WORDS, href)}\n\n${words}`;
 }
 
 export function mediaCommentReplyOf(text: string): MediaCommentReplyLine | undefined {
@@ -211,6 +225,7 @@ export function mediaCommentReplyOf(text: string): MediaCommentReplyLine | undef
       ...("agentId" in place ? { agent_id: place.agentId } : undefined),
       words,
     },
+    name: lead.label,
     words,
   };
 }

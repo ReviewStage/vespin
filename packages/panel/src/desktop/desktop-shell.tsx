@@ -1074,6 +1074,61 @@ export function DesktopShell({
     [room, away],
   );
 
+  const watched = lookedAt?.id;
+
+  const places = useMemo<ShellPlacesInput>(
+    () => ({
+      tab,
+      onTabChange,
+      tasks,
+      history,
+      sidebar,
+      room,
+      settingsStep,
+      settings,
+      shell,
+      keepOverlay,
+      looks,
+      watched,
+      mentionedAgents,
+      chipCards,
+      phoneBack,
+      away,
+      descriptionToggle,
+      taskDrawn,
+      inboxKept,
+      tasksPagesHeld,
+      adminAccess,
+      setToggleRoom,
+      focusHolder,
+    }),
+    [
+      tab,
+      onTabChange,
+      tasks,
+      history,
+      sidebar,
+      room,
+      settingsStep,
+      settings,
+      shell,
+      keepOverlay,
+      looks,
+      watched,
+      mentionedAgents,
+      chipCards,
+      phoneBack,
+      away,
+      descriptionToggle,
+      taskDrawn,
+      inboxKept,
+      tasksPagesHeld,
+      adminAccess,
+      setToggleRoom,
+      focusHolder,
+    ],
+  );
+
   if (!updateNeeded && setup !== SETUP_GATE.NONE && signedInId !== undefined) {
     return (
       <ScrollArea>
@@ -1145,32 +1200,6 @@ export function DesktopShell({
       </ScrollArea>
     );
   }
-
-  const places: ShellPlacesInput = {
-    tab,
-    onTabChange,
-    tasks,
-    history,
-    sidebar,
-    room,
-    settingsStep,
-    settings,
-    shell,
-    keepOverlay,
-    looks,
-    watched: lookedAt?.id,
-    mentionedAgents,
-    chipCards,
-    phoneBack,
-    away,
-    descriptionToggle,
-    taskDrawn,
-    inboxKept,
-    tasksPagesHeld,
-    adminAccess,
-    setToggleRoom,
-    focusHolder,
-  };
 
   return (
     <NewWorkspaceOpener value={newWorkspace.onOpen}>

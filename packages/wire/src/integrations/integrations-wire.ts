@@ -134,6 +134,13 @@ export const integrationStatusAnswerSchema = EffectSchema.Struct({
   txid: writtenTxid,
 });
 
+export const githubSignInAnswerSchema = EffectSchema.Struct({
+  status: integrationStatusSchema,
+  login: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type GitHubSignInStanding = typeof githubSignInAnswerSchema.Type;
+
 export const INTEGRATION_TOOLS_PROBLEM = {
   REFUSED: "refused",
   REJECTED: "rejected",

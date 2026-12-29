@@ -8,23 +8,10 @@ import {
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
 
-describe("agentPayerParts", () => {
-  it("prices a plan-paid agent at API prices, and leaves an unpriced one unpriced", () => {
-    const plan = (costUsd: number | undefined) =>
-      agentPayerParts(AGENT_PAYER.CLAUDE_SUBSCRIPTION, MODEL_PROVIDER.ANTHROPIC, costUsd);
-
-    expect(plan(1234.5)).toMatchObject({ words: "Claude plan", cost: "$1,235 at API prices" });
-    expect(plan(undefined)).toMatchObject({ words: "Claude plan", cost: undefined });
-    expect(agentPayerParts(AGENT_PAYER.API_KEY, MODEL_PROVIDER.ANTHROPIC, 4.12)?.cost).toBe(
-      "$4.12 so far",
-    );
-  });
-});
-
 describe("payerWords", () => {
   it("says whose plan or key pays, and names no holder for the app's own key", () => {
     const words = (payer: AgentPayer, teammate?: string) => {
-      const parts = agentPayerParts(payer, MODEL_PROVIDER.ANTHROPIC, undefined);
+      const parts = agentPayerParts(payer, MODEL_PROVIDER.ANTHROPIC);
 
       return parts && payerWords(parts, teammate);
     };

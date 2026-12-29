@@ -114,9 +114,9 @@ it.each<{ readonly applied: readonly SyncSwitch[]; readonly switched: boolean }>
   async ({ applied, switched }) => {
     const client = new QueryClient();
 
-    // SAFETY: the hook reads only the applied switches of the document.
+    // SAFETY: the store and the hook read only the run and the applied switches of the document.
     const applies = (syncApplied: readonly SyncSwitch[]) =>
-      appState.write({ syncApplied } as AppStateSnapshot);
+      appState.write({ run: { fixtureMode: false }, syncApplied } as AppStateSnapshot);
 
     applies([]);
     const screen = screenOn(client);

@@ -51,7 +51,7 @@ import {
   AGENT_PAYER,
   type AgentPayer,
 } from "@repo/features/agent-wire";
-import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -79,6 +79,8 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
+import { KEY_REACH } from "../../accounts/own-api-key.js";
 import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -93,7 +95,8 @@ import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
-import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
+import { RIG_ENVIRONMENT, rigKeyRing } from "../../testing/runner-rig.js";
+import { nextTurnPayerOf } from "../coder-host/agent-runtime-choice.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../coder-host/carry-on.js";
 import { coderInstructionsWith } from "../coder-host/native-agent-sessions.js";
@@ -559,6 +562,7 @@ it.layer(SUITE)("the runner events route", (it) => {
             {
               outcome: SERVER_TURN_OUTCOME.COMPLETED,
               duration: SERVER_TURN_DURATION.UNDER_1M,
+              duration_ms: 0,
               agent_kind: AGENT_KIND.CODER,
             },
           ],
@@ -1168,6 +1172,92 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           .where(eq(turns.conversationId, agent.target.conversationId));
 
         assert.deepEqual(written, [{ status: TURN_STATUS.FAILED, waitsUntil: null }]);
+      }),
+  );
+
+  it.effect.each([
+    "⚠ Verification Required",
+    "⚠ Verification required. Verify your account to continue.",
+    "⚠ Verify your account to continue.",
+  ])(
+    "a Gemini plan Google refuses with %j is marked refused and opens no issue, and the next turn runs on the member's other plan",
+    (detail) =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const savePlan = (refreshToken: string) =>
+          saveProviderKey({
+            userId: agent.userId,
+            workspaceId: agent.workspaceId,
+            provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+            kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+            sealed: sealGeminiPlan(
+              rigKeyRing(),
+              agent.userId,
+              { token: JSON.stringify({ refresh_token: refreshToken }), authState: undefined },
+              "1.6.1",
+            ),
+            hint: "Google AI",
+            fastAccess: null,
+            now: new Date(0),
+            placement: { add: true },
+          });
+
+        const refused = yield* savePlan("fixture-refused");
+        const other = yield* savePlan("fixture-other");
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, refused);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              { type: GEMINI_EVENT.SESSION, sessionId: "agy-session", made: true, modelId: "m" },
+              { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        const next = yield* nextTurnPayerOf(
+          agent.userId,
+          agent.workspaceId,
+          MODEL_PROVIDER.GOOGLE,
+          KEY_REACH.CLOUD,
+        ).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(noNetwork),
+        );
+
+        expect({
+          statuses: Object.fromEntries(rows.map((row) => [row.id, row.status])),
+          next,
+          reported,
+        }).toEqual({
+          statuses: {
+            [refused]: PROVIDER_KEY_STATUS.INVALID,
+            [other]: PROVIDER_KEY_STATUS.UNVERIFIED,
+          },
+          next: { payer: AGENT_PAYER.GEMINI_SUBSCRIPTION, subscriptionId: other },
+          reported: [],
+        });
       }),
   );
 

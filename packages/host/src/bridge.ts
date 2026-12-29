@@ -7,7 +7,12 @@ import {
   type TaskListRowsWanted,
   taskListRowsWantedSchema,
 } from "./app-state.js";
-import { BRIDGE_CHANNEL, type BridgeMethod, type PRELOAD_OWN_METHODS } from "./bridge-channels.js";
+import {
+  BRIDGE_CHANNEL,
+  type BridgeMethod,
+  type PRELOAD_OWN_METHODS,
+  type WindowLineMethod,
+} from "./bridge-channels.js";
 import type { PUSH_METHOD, PushMethod, PushPayload } from "./contract/pushes.js";
 import { DROPPED_FILES_MOST, isDroppedFileBytes } from "./dropped-files.js";
 
@@ -128,8 +133,10 @@ type InvokeMethod = {
 export type UncheckedBridge = Omit<PreloadBridge, InvokeMethod> & {
   readonly [Method in InvokeMethod]: (
     ...args: ArgumentsOf<Bridge[Method]>
-  ) => Promise<UnparsedWireValue>;
+  ) => Promise<UnparsedWireValue | ResultOf<Bridge[Method]>>;
 };
+
+export type MainBridge = Omit<UncheckedBridge, WindowLineMethod>;
 
 export function checkedBridge(bridge: UncheckedBridge): PreloadBridge {
   return {

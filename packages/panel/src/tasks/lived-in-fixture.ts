@@ -472,7 +472,7 @@ export function livedInActAnswer(
     return {
       answer: {
         agents: playedAgents(LIVED_IN_AGENTS).filter((agent) =>
-          (agent.title ?? "").toLowerCase().includes(sought),
+          `${agent.personalName ?? ""} ${agent.title ?? ""}`.toLowerCase().includes(sought),
         ),
       },
     };

@@ -1,3 +1,5 @@
+import { type Holding, inOneTurn } from "@repo/host/account-sql";
+import { accountStoreOver } from "@repo/host/account-store";
 import {
   IOS_COLLECTIONS_BUDGET_BYTES,
   keptCollectionsOver,
@@ -6,6 +8,7 @@ import {
   type SqliteRow,
 } from "@repo/host/kept-sqlite";
 import {
+  type AccountDatabase,
   type AwayChanges,
   KEPT_KINDS,
   type KeptCollectionsDatabase,
@@ -23,6 +26,8 @@ import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 const IOS_HELD_ROWS = 10_000;
 
 const WRITER_PRAGMAS = "PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;";
+
+const ACCOUNT_PRAGMAS = `${WRITER_PRAGMAS} PRAGMA temp_store = MEMORY;`;
 
 const READER_PRAGMAS = "PRAGMA busy_timeout = 50; PRAGMA query_only = ON;";
 
@@ -123,23 +128,24 @@ async function openedWith(
 async function connectionsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   { name, folder }: PlacedFile,
+  pragmas = WRITER_PRAGMAS,
 ): Promise<KeptConnections> {
-  const writer = await openedWith(
-    openDatabaseAsync(name, undefined, folder),
-    `${WRITER_PRAGMAS} PRAGMA user_version;`,
-  );
+  const [writer, reader] = await Promise.allSettled([
+    openedWith(openDatabaseAsync(name, undefined, folder), `${pragmas} PRAGMA user_version;`),
+    openedWith(openDatabaseAsync(name, OWN_CONNECTION, folder), READER_PRAGMAS),
+  ]);
 
-  try {
-    const reader = await openedWith(
-      openDatabaseAsync(name, OWN_CONNECTION, folder),
-      READER_PRAGMAS,
-    );
-
-    return { writer, reader };
-  } catch (cause) {
-    await writer.closeAsync();
-    throw cause;
+  if (writer.status === "rejected") {
+    if (reader.status === "fulfilled") await reader.value.closeAsync();
+    throw writer.reason;
   }
+
+  if (reader.status === "rejected") {
+    await writer.value.closeAsync();
+    throw reader.reason;
+  }
+
+  return { writer: writer.value, reader: reader.value };
 }
 
 async function connectionsClosed(connections: KeptConnections): Promise<void> {
@@ -153,19 +159,21 @@ async function connectionsClosed(connections: KeptConnections): Promise<void> {
   await writer.closeAsync();
 }
 
-function asyncPrimitives(database: Parked<KeptConnections>): SqlitePrimitives {
-  const over = (open: ExpoAsyncDatabase): SqlitePrimitives => ({
+function primitivesOver(open: ExpoAsyncDatabase): SqlitePrimitives {
+  return {
     exec: (sql) => open.execAsync(sql),
     all: (sql, params) => open.getAllAsync<SqliteRow>(sql, bindValues(params)),
     run: async (sql, params) => {
       await open.runAsync(sql, bindValues(params));
     },
-    close: database.close,
-  });
+    close: () => open.closeAsync(),
+  };
+}
 
-  const held = <A>(step: (primitives: SqlitePrimitives) => Promise<A>) =>
-    database.use(({ writer }) => step(over(writer)));
-
+function asyncPrimitives(
+  database: Pick<Parked<KeptConnections>, "close">,
+  held: Holding,
+): SqlitePrimitives {
   return {
     exec: (sql) => held((open) => open.exec(sql)),
     all: (sql, params) => held((open) => open.all(sql, params)),
@@ -184,7 +192,9 @@ async function collectionsAt(
   const opened = await opening();
   const database = parked(opened, opening, connectionsClosed);
 
-  const store = await keptSqliteStore(asyncPrimitives(database), {
+  const held: Holding = (step) => database.use(({ writer }) => step(primitivesOver(writer)));
+
+  const store = await keptSqliteStore(asyncPrimitives(database, held), {
     budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES,
   });
 
@@ -197,31 +207,71 @@ async function collectionsAt(
   };
 }
 
+interface AccountConnections extends KeptConnections {
+  readonly inTurn: Holding;
+}
+
+async function accountAt(
+  openDatabaseAsync: OpenDatabaseAsync,
+  file: string,
+): Promise<AccountDatabase> {
+  const place = placed(file);
+
+  const opening = async (): Promise<AccountConnections> => {
+    const connections = await connectionsAt(openDatabaseAsync, place, ACCOUNT_PRAGMAS);
+
+    return { ...connections, inTurn: inOneTurn(primitivesOver(connections.writer)) };
+  };
+
+  const database = parked(await opening(), opening, connectionsClosed);
+  const inFront: Holding = (step) => database.use(({ inTurn }) => inTurn(step));
+  const evenAway: Holding = (step) => database.usedAway(({ inTurn }) => inTurn(step));
+
+  const account = await accountStoreOver(
+    asyncPrimitives(database, inFront),
+    { budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES },
+    inFront,
+    evenAway,
+  );
+
+  noteLaunchPhase(LAUNCH_PHASE.LOCAL);
+
+  return {
+    sql: account.sql,
+    collections: async () => {
+      const store = await account.store();
+      noteLaunchPhase(LAUNCH_PHASE.KEPT);
+
+      return {
+        ...keptCollectionsOver(store),
+        readNow: (sql, parameters) =>
+          database.now()?.reader?.getAllSync(sql, bindValues(parameters)),
+        parking: database,
+      };
+    },
+    close: account.close,
+  };
+}
+
 async function wordsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   file: string,
 ): Promise<KeptWordsDatabase> {
   const { name, folder } = placed(file);
 
-  const database = await openedWith(
-    openDatabaseAsync(name, undefined, folder),
-    `${WRITER_PRAGMAS} PRAGMA journal_mode = WAL;`,
+  return primitivesOver(
+    await openedWith(
+      openDatabaseAsync(name, undefined, folder),
+      `${WRITER_PRAGMAS} PRAGMA journal_mode = WAL;`,
+    ),
   );
-
-  return {
-    exec: (sql) => database.execAsync(sql),
-    run: async (sql, params) => {
-      await database.runAsync(sql, [...params]);
-    },
-    all: (sql, params) => database.getAllAsync<LocalDatabaseRow>(sql, [...params]),
-    close: () => database.closeAsync(),
-  };
 }
 
 export function expoSqliteDriver(
   openDatabase: OpenDatabase,
   openDatabaseAsync: OpenDatabaseAsync,
   away?: AwayChanges,
+  accountChosen: () => Promise<boolean> = () => Promise.resolve(false),
 ): LocalDatabaseDriverSeam {
   return {
     open: (file) => openAt(openDatabase, file),
@@ -232,5 +282,6 @@ export function expoSqliteDriver(
     },
     words: (file) => wordsAt(openDatabaseAsync, file),
     away,
+    account: { chosen: accountChosen, open: (file) => accountAt(openDatabaseAsync, file) },
   };
 }

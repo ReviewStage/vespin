@@ -5,6 +5,7 @@ export interface Parking {
 
 export interface Parked<Database> extends Parking {
   readonly use: <A>(step: (database: Database) => Promise<A>) => Promise<A>;
+  readonly usedAway: <A>(step: (database: Database) => Promise<A>) => Promise<A>;
   readonly now: () => Database | undefined;
   readonly close: () => Promise<void>;
 }
@@ -135,6 +136,40 @@ export function parked<Database>(
     }
   };
 
+  const usedAway = async <A>(step: (database: Database) => Promise<A>): Promise<A> => {
+    const standing = current;
+
+    if (standing !== undefined) {
+      using += 1;
+
+      try {
+        return await step(standing);
+      } finally {
+        letGo();
+      }
+    }
+
+    const turn = turns.then(async () => {
+      if (current !== undefined) return usedAway(step);
+
+      if (ended) throw new KeptStoreClosed();
+      const briefly = await reopen();
+
+      try {
+        return await step(briefly);
+      } finally {
+        await closed(briefly);
+      }
+    });
+
+    turns = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    return turn;
+  };
+
   const park = () => {
     away = true;
 
@@ -179,5 +214,5 @@ export function parked<Database>(
       if (standing !== undefined) await shut(standing).catch(() => undefined);
     });
 
-  return { use, now: () => current, park, resume, close };
+  return { use, usedAway, now: () => current, park, resume, close };
 }

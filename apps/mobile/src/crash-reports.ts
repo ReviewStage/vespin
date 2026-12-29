@@ -17,7 +17,6 @@ import {
   addBreadcrumb,
   addIntegration,
   captureException,
-  captureMessage,
   close,
   expoRouterIntegration,
   extendAppStart,
@@ -36,7 +35,6 @@ import {
   setUser,
   spanToJSON,
   startInactiveSpan,
-  withScope,
   withTouchEventBoundary,
 } from "@sentry/react-native";
 
@@ -46,7 +44,6 @@ import * as Updates from "expo-updates";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
-import { type HomeTurn, type HomeTurnLook, homeTurnEnd } from "./home-turn-model.js";
 import {
   LAUNCH_SENTRY_TEST,
   launchFixtureProfile,
@@ -345,32 +342,6 @@ export function reportHostFailure(cause: unknown): void {
 
 export function reportReplayFailure(cause: unknown): void {
   captureException(cause, { mechanism: MECHANISM.REPLAY });
-}
-
-function lookExtra({ views, ...sizes }: HomeTurnLook) {
-  return {
-    ...sizes,
-    views: views.map(({ name, x, y, width, height }) => `${name} ${x},${y} ${width}x${height}`),
-  };
-}
-
-export function reportHomeTurn(turn: HomeTurn): void {
-  const end = homeTurnEnd(turn);
-
-  withScope((scope) => {
-    scope.addEventProcessor((event) => ({ ...event, breadcrumbs: [] }));
-    captureMessage("A turn left Home at its old size", {
-      level: "warning",
-      fingerprint: ["ios.home_turn", end],
-      tags: { home_turn_end: end },
-      extra: {
-        first: lookExtra(turn.first),
-        later: turn.later && lookExtra(turn.later),
-        turned_away: turn.turnedAway,
-        app_build: INSTALLED_BUILD_NUMBER,
-      },
-    });
-  });
 }
 
 export function keepHostLine(message: string): void {

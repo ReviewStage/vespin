@@ -132,6 +132,7 @@ import {
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
+  removedOver,
   renamedOver,
   reorderedOver,
   type SavedMemories,
@@ -726,6 +727,9 @@ function providerAccountsSaved(
     ...(saved.subscriptions === undefined
       ? undefined
       : { subscriptions: saved.subscriptions.map(accountSettled) }),
+    ...(saved.workspaceKeys === undefined
+      ? undefined
+      : { workspaceKeys: saved.workspaceKeys.map(accountSettled) }),
   };
 }
 
@@ -736,6 +740,8 @@ function providerAccountsAfter(
   switch (act.kind) {
     case ACT_KIND.PROVIDER_KEYS_SAVE:
       return providerAccountsSaved(accounts, act.payload);
+    case ACT_KIND.PROVIDER_KEYS_REMOVE:
+      return removedOver(act.payload)(accounts);
     case ACT_KIND.SUBSCRIPTION_RENAME:
       return renamedOver(act.payload)(accounts);
     case ACT_KIND.SUBSCRIPTIONS_REORDER:

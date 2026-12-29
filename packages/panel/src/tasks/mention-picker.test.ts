@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 
 import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, onTestFinished, test } from "vitest";
 import type { MentionNode } from "../description-editor/contract.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import {
@@ -61,7 +65,7 @@ function OpenPicker({
 }: {
   source: MentionSource;
   onChoose: (mention: MentionNode) => void;
-}): null {
+}): React.ReactNode {
   const room = useRef<HTMLElement | null>(null);
 
   picker = useMentionPicker({
@@ -76,42 +80,62 @@ function OpenPicker({
 
   useEffect(() => onTrigger(AT_TYPED), [onTrigger]);
 
-  return null;
+  return picker.menu;
 }
 
-test("Enter on a bare @ picks the first Manager once the workspace's agents arrive", async () => {
-  quiet = fakeAppPlatform(QUIET_PANEL);
-  const agentsRead = Promise.withResolvers<readonly MentionableAgent[]>();
-  const chosen: MentionNode[] = [];
-
-  const source: MentionSource = {
-    holder: { taskId: TASK_ID },
-    taskName: "Teammate invitations",
-    workspace: "stage",
-    repository: null,
-    text: () => "",
-    agents: [mentionableAgent(TASK_AGENT, new Map(), undefined)],
-    readAgents: () => agentsRead.promise,
-  };
-
-  root = createRoot(document.createElement("div"));
-  await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(OpenPicker, { source, onChoose: (mention) => chosen.push(mention) }),
-      ),
+test.each([
+  ["its title", null, true, "Release manager"],
+  ["its personal name alone", "Alex", true, "Alex"],
+  ["its title while personal names are off", "Alex", false, "Release manager"],
+])(
+  "Enter on a bare @ picks the first Manager by %s once the workspace's agents arrive",
+  async (_, personalName, on, name) => {
+    onTestFinished(
+      installFlagClient(fixtureFlagClient(on ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : [])),
     );
-  });
-  await settleQueries();
+    quiet = fakeAppPlatform(QUIET_PANEL);
+    const agentsRead = Promise.withResolvers<readonly MentionableAgent[]>();
+    const chosen: MentionNode[] = [];
 
-  await act(async () =>
-    agentsRead.resolve([mentionableAgent(RELEASE_MANAGER, new Map(), undefined)]),
-  );
-  await settleQueries();
+    const source: MentionSource = {
+      holder: { taskId: TASK_ID },
+      taskName: "Teammate invitations",
+      workspace: "stage",
+      repository: null,
+      text: () => "",
+      agents: [mentionableAgent(TASK_AGENT, new Map(), undefined)],
+      readAgents: () => agentsRead.promise,
+    };
 
-  act(() => {
-    picker?.onKey(new KeyboardEvent("keydown", { key: "Enter" }));
-  });
+    const host = document.createElement("div");
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(
+        withQueryClient(
+          createElement(OpenPicker, { source, onChoose: (mention) => chosen.push(mention) }),
+        ),
+      );
+    });
+    await settleQueries();
 
-  expect(chosen.map((mention) => mention.name)).toEqual(["Release manager"]);
-});
+    await act(async () =>
+      agentsRead.resolve([
+        mentionableAgent({ ...RELEASE_MANAGER, personalName }, new Map(), undefined),
+      ]),
+    );
+    await settleQueries();
+
+    const label = [...host.querySelectorAll(".ui-combobox-option-label")].find(
+      (each) => each.textContent === name,
+    );
+
+    expect(label).toBeDefined();
+    expect(label?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+
+    act(() => {
+      picker?.onKey(new KeyboardEvent("keydown", { key: "Enter" }));
+    });
+
+    expect(chosen.map((mention) => mention.name)).toEqual([name]);
+  },
+);

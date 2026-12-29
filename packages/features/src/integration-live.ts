@@ -1,6 +1,8 @@
 import { itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import {
+  type GitHubSignInStanding,
+  githubSignInAccounts,
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
@@ -100,14 +102,14 @@ export function integrationStatusesOfLive(
   rows: readonly IntegrationLiveRow[],
   offered: readonly string[],
   multiple: readonly string[],
-  github: IntegrationStatus,
+  github: GitHubSignInStanding,
 ): IntegrationStatusesAnswer {
   const offeredProviders = providersOf(offered);
   const multipleProviders = providersOf(multiple);
 
   const standings = INTEGRATION_PROVIDER_LIST.map((provider) => {
     if (INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN) {
-      return { provider, status: github, accounts: [] };
+      return { provider, status: github.status, accounts: githubSignInAccounts(github) };
     }
 
     if (!offeredProviders.has(provider)) {

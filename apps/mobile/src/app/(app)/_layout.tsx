@@ -17,7 +17,6 @@ import { Stack, useIsFocused } from "expo-router";
 import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
-import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
@@ -49,7 +48,7 @@ import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../.
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
-import { useSessionReplay } from "../../session-replay.js";
+import { SessionReplayKeeper } from "../../session-replay.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
@@ -146,7 +145,6 @@ function RootKept({
   useInboxWidget(signedIn);
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
-  useComposerDraftsSignOut(signedIn);
   useInboxDraftsSignOut(signedIn);
   useSplitPicksSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
@@ -159,7 +157,6 @@ function RootKept({
   useHandedTaskSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
-  useSessionReplay();
   useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
@@ -342,6 +339,7 @@ export default function GuardedScreens() {
         </Stack.Protected>
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
+      <SessionReplayKeeper />
     </>
   );
 }

@@ -66,6 +66,7 @@ import {
   type AllowedCommandsAnswerView,
   type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
+  type ChatCreatingCallAnswerView,
   type ChatGptDeviceLoginParams,
   type ChatGptDevicePollAnswerView,
   type ChatGptDeviceStartAnswerView,
@@ -1262,6 +1263,13 @@ export class HostedAgentClient {
     messageId: string,
   ): Effect.Effect<ChatSentAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.messages.chatSent, { id: agentId, message: messageId });
+  }
+
+  chatCreatingCall(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<ChatCreatingCallAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.chatCreatingCall, { id: agentId, message: messageId });
   }
 
   chatSuggest(

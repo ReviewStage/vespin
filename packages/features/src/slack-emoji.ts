@@ -1,5 +1,10 @@
 import { Struct } from "effect";
-import { EMOJI_SKIN_TONE, type EmojiDataGroup, type EmojiTones } from "./emoji-model.js";
+import {
+  EMOJI_SKIN_TONE,
+  type EmojiDataGroup,
+  type EmojiTones,
+  type EmojiVariant,
+} from "./emoji-model.js";
 
 export interface SlackEmoji {
   readonly emoji: string;
@@ -26,6 +31,10 @@ const SLACK_TONE_SUFFIX = {
   [EMOJI_SKIN_TONE.MEDIUM_DARK]: "::skin-tone-5",
   [EMOJI_SKIN_TONE.DARK]: "::skin-tone-6",
 } as const satisfies EmojiTones;
+
+export function slackTonedName(name: string, tone: EmojiVariant["tone"]): string {
+  return tone === EMOJI_SKIN_TONE.DEFAULT ? name : `${name}${SLACK_TONE_SUFFIX[tone]}`;
+}
 
 export interface SlackNameParts {
   readonly base: string;

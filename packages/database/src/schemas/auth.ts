@@ -58,6 +58,7 @@ export const account = pgTable(
   {
     id: text("id").primaryKey(),
     accountId: text("account_id").notNull(),
+    login: text("login"),
     providerId: text("provider_id").notNull(),
     userId: text("user_id")
       .notNull()

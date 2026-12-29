@@ -1,30 +1,18 @@
-import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { selectAccountId } from "@repo/host/app-state-reads";
 
 import { Option, Schema } from "effect";
 import { Directory, File, Paths } from "expo-file-system";
-import {
-  clearAgentDrafts,
-  restoreKeptDraft,
-  restoreKeptPictures,
-} from "./agents/composer-drafts.js";
+import { followDraftsAccount, forgetDraftsAccount } from "./agents/composer-drafts.js";
 import { useAppState } from "./host/use-app-state.js";
-import { restoreKeptInboxDraft, restoreKeptInboxFiles } from "./inbox/inbox-answers.js";
 import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
 import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
 import {
   type DraftStores,
-  draftStores,
-  type KeptDraftFiles,
-  type KeptDraftWords,
   type KeptStore,
-  keepDraftsIn,
   keptDraftFilesSchema,
   keptDraftWordsSchema,
   keptUndeliveredFilesSchema,
-  NO_DRAFT_STORES,
 } from "./kept-draft-files.js";
-import { heldPictureOf } from "./use-attached-pictures.js";
 
 const ROOT = {
   WORDS: "draft-words",
@@ -133,54 +121,28 @@ function moveCachedDraftFiles(): void {
   }
 }
 
-function restoreWords(kept: KeptDraftWords): void {
-  if (kept.place.kind === COMPOSER_DRAFT_PLACE.INBOX)
-    restoreKeptInboxDraft(kept.place, kept, heldPictureOf);
-  else restoreKeptDraft(kept.place, kept);
-}
-
-function restoreFiles({ place, files, updatedAt }: KeptDraftFiles): void {
-  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX)
-    restoreKeptInboxFiles(place, files, updatedAt, heldPictureOf);
-  else restoreKeptPictures(place.agentId, place.thread, files.map(heldPictureOf), updatedAt);
-}
-
 let keptFor: string | undefined;
 
-function keepDraftsOf(owner: string | undefined, signedIn: boolean): void {
-  if (owner === keptFor) return;
+function keepDraftsOf(accountId: string): void {
+  if (accountId === keptFor) return;
 
-  if (keptFor !== undefined && !signedIn) {
-    const { words, files, undelivered } = draftStores();
-    words.forget();
-    files.forget();
-    undelivered.forget();
-  }
-
-  if (keptFor !== undefined && owner !== undefined) {
-    clearAgentDrafts();
-    clearInboxDrafts();
-  }
-
-  keptFor = owner;
-
-  if (owner === undefined) {
-    keepDraftsIn(NO_DRAFT_STORES);
-
-    return;
-  }
-
+  if (keptFor !== undefined) clearInboxDrafts();
+  keptFor = accountId;
   moveCachedDraftFiles();
-  const stores = deviceDraftStores(owner);
-  keepDraftsIn(stores);
+  const stores = deviceDraftStores(accountId);
+  followDraftsAccount(accountId, stores);
+  restoreUndeliveredFiles(accountId, stores.undelivered.read());
+}
 
-  for (const kept of stores.words.read()) restoreWords(kept);
-
-  for (const kept of stores.files.read()) restoreFiles(kept);
-  restoreUndeliveredFiles(owner, stores.undelivered.read());
+function forgetDraftsOf(): void {
+  if (keptFor === undefined) return;
+  keptFor = undefined;
+  forgetDraftsAccount();
 }
 
 export function useKeptDrafts(signedIn: boolean): void {
   const accountId = useAppState(selectAccountId);
-  keepDraftsOf(signedIn ? accountId : undefined, signedIn);
+
+  if (!signedIn) forgetDraftsOf();
+  else if (accountId !== undefined) keepDraftsOf(accountId);
 }

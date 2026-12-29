@@ -19,7 +19,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActVariables } from "../act.js";
 import { GitHubRepositoriesEditor } from "../settings/github-repositories-editor.js";
-import { WorkspaceIntegrationPage } from "../settings/workspace-integrations.js";
+import { WorkspaceConnectionGroup } from "../settings/workspace-integrations.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -290,9 +290,9 @@ test("Settings opens the checklist from Edit, Cancel drops the selection, and Sa
 
   mountDrawn(
     { installed: true, repositories: [RELAY], unchecked: [LEDGER] },
-    createElement(WorkspaceIntegrationPage, {
+    createElement(WorkspaceConnectionGroup, {
       workspace,
-      service: INTEGRATION_PROVIDER.GITHUB,
+      provider: INTEGRATION_PROVIDER.GITHUB,
     }),
   );
   await vi.waitFor(() => expect(document.body.textContent).toContain("1 repository"));
@@ -438,7 +438,25 @@ function mountWorkspaces(workspaces: readonly Workspace[], page: React.ReactElem
   return root;
 }
 
-test("GitHub settings stop offering moves from unrelated workspaces once connected", async () => {
+test("GitHub settings move an account here once confirmed, and stop offering it once connected", async () => {
+  const sent: unknown[] = [];
+  const answer = Promise.withResolvers<void>();
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_GITHUB_MOVE]: (payload) => {
+      sent.push(payload);
+
+      return answer.promise;
+    },
+  });
+
+  const press = (words: string) =>
+    act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === words)
+        ?.click(),
+    );
+
   const source = {
     id: "personal",
     name: "Personal",
@@ -449,15 +467,37 @@ test("GitHub settings stop offering moves from unrelated workspaces once connect
   const target = { id: WORKSPACE_ID, name: "Acme", role: WORKSPACE_ROLE.OWNER, github: null };
 
   const settings = (workspace: Workspace) =>
-    createElement(WorkspaceIntegrationPage, { workspace, service: INTEGRATION_PROVIDER.GITHUB });
+    createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB });
 
   const root = mountWorkspaces([source, target], settings(target));
-  await vi.waitFor(() => expect(document.body.textContent).toContain("Move from Personal"));
+  await vi.waitFor(() =>
+    expect(document.querySelector('button[aria-haspopup="menu"]')?.textContent).toBe("Connect"),
+  );
+  await press("Connect");
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+    ).toEqual(["Move ada hereFrom Personal", "Connect another account"]),
+  );
+  await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')?.click());
+  expect(document.body.textContent).toContain("Personal workspace loses its repositories.");
+  expect(sent).toEqual([]);
+  await press("Move");
+  await vi.waitFor(() =>
+    expect(sent).toEqual([{ workspaceId: WORKSPACE_ID, sourceWorkspaceId: "personal" }]),
+  );
+  expect(document.body.textContent).toContain("Move ada to Acme?");
+  await press("Move");
+  expect(sent).toHaveLength(1);
+  await act(async () => answer.resolve());
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain("Move ada to Acme?"));
 
   const connected = { ...target, github: { login: "acme-org", active: true } };
   await act(async () => root.render(withQueryClient(settings(connected))));
   expect(document.body.textContent).toContain("Manage on GitHub");
-  expect(document.body.textContent).not.toContain("Move from Personal");
+  expect(
+    [...document.querySelectorAll("button")].map((button) => button.textContent),
+  ).not.toContain("Connect");
 });
 
 test("the account card names both workspaces and moves the connection in one click", async () => {
@@ -496,7 +536,7 @@ test("the account card names both workspaces and moves the connection in one cli
 
   await vi.waitFor(() => expect(document.body.textContent).toContain("acme-org"));
   expect(document.body.textContent).toContain("From Ada Lovelace");
-  expect(document.body.textContent).toContain("Repositories and webhooks move to Acme.");
+  expect(document.body.textContent).toContain("Repositories move to Acme.");
 
   const buttons = [...document.body.querySelectorAll("button")];
   const moveButton = buttons.find((one) => one.textContent === "Move here");

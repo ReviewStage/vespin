@@ -584,6 +584,7 @@ const viewCommand = Command.make("view", { agent: agentArgument }, ({ agent: id 
         `${agent.title ?? agent.model}`,
         ...columns([
           ["Status", agent.status],
+          ...(agent.personalName == null ? [] : [["Personal name", agent.personalName]]),
           ...(closedToSome(agent) ? [["Access", "limited access"]] : []),
           ["Model", `${agent.model} (${agent.effort})`],
           ["Repository", agent.repository ?? "none"],
@@ -1354,6 +1355,7 @@ const tabsCommand = Command.make("tabs", { agent: agentArgument }, ({ agent: id 
 
 const AGENT_CHANGE = {
   TITLE: "title",
+  PERSONAL_NAME: "personal-name",
   CHOICE: "choice",
   PIN: "pin",
   ARCHIVE: "archive",
@@ -1364,6 +1366,7 @@ type AgentChange = (typeof AGENT_CHANGE)[keyof typeof AGENT_CHANGE];
 
 const AGENT_CHANGE_FLAGS: Record<AgentChange, string> = {
   [AGENT_CHANGE.TITLE]: "--title",
+  [AGENT_CHANGE.PERSONAL_NAME]: "--personal-name",
   [AGENT_CHANGE.CHOICE]: "--model with --effort",
   [AGENT_CHANGE.PIN]: "--pin or --unpin",
   [AGENT_CHANGE.ARCHIVE]: "--archive or --unarchive",
@@ -1372,6 +1375,7 @@ const AGENT_CHANGE_FLAGS: Record<AgentChange, string> = {
 
 interface AgentUpdateFlags {
   readonly title: Option.Option<string>;
+  readonly personalName: Option.Option<string>;
   readonly model: Option.Option<string>;
   readonly effort: Option.Option<string>;
   readonly pin: boolean;
@@ -1386,6 +1390,7 @@ function agentChangeOf(flags: AgentUpdateFlags) {
   return Effect.gen(function* () {
     const named: Record<AgentChange, boolean> = {
       [AGENT_CHANGE.TITLE]: Option.isSome(flags.title),
+      [AGENT_CHANGE.PERSONAL_NAME]: Option.isSome(flags.personalName),
       [AGENT_CHANGE.CHOICE]: Option.isSome(flags.model) || Option.isSome(flags.effort),
       [AGENT_CHANGE.PIN]: flags.pin || flags.unpin,
       [AGENT_CHANGE.ARCHIVE]: flags.archive || flags.unarchive,
@@ -1412,6 +1417,10 @@ function agentChangeOf(flags: AgentUpdateFlags) {
     }
 
     if (Option.isSome(flags.title)) return { change, body: { title: flags.title.value } };
+
+    if (Option.isSome(flags.personalName)) {
+      return { change, body: { personalName: flags.personalName.value } };
+    }
 
     if (Option.isSome(flags.model) && Option.isSome(flags.effort)) {
       return { change, body: { model: flags.model.value, effort: flags.effort.value } };
@@ -1446,6 +1455,14 @@ function updatedLines(change: AgentChange, agent: AgentSummary): string[] {
 
   if (change === AGENT_CHANGE.TITLE) return [`Renamed agent ${agent.id} to ${name}.`];
 
+  if (change === AGENT_CHANGE.PERSONAL_NAME) {
+    return [
+      agent.personalName == null
+        ? `Cleared the personal name of Manager ${agent.id}.`
+        : `Manager ${agent.id} has the personal name ${agent.personalName}.`,
+    ];
+  }
+
   if (change === AGENT_CHANGE.CHOICE) {
     return [`Agent ${agent.id} runs on ${agent.model} (${agent.effort}) from its next step.`];
   }
@@ -1474,6 +1491,10 @@ const updateCommand = Command.make(
     title: Flag.String("title").pipe(
       Flag.optional,
       Flag.withDescription("Rename it; empty clears the title, so the model's name shows"),
+    ),
+    personalName: Flag.String("personal-name").pipe(
+      Flag.optional,
+      Flag.withDescription("Set a Manager's personal name; empty clears it"),
     ),
     model: modelFlag.pipe(
       Flag.withDescription("Move it to this model from its next step, with --effort"),
@@ -1522,10 +1543,14 @@ const updateCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Change an agent, one change a call: rename it, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off",
+    "Change an agent, one change a call: rename it, set a Manager's personal name, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off",
   ),
   Command.withExamples([
     { command: 'vespin agent update <id> --title "Fix the login"', description: "Rename it" },
+    {
+      command: "vespin agent update <id> --personal-name Ada",
+      description: "Give a Manager a personal name",
+    },
     {
       command: "vespin agent update <id> --model anthropic/claude-opus-5.6 --effort high",
       description: "Move it to another model from its next step",

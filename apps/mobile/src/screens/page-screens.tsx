@@ -24,7 +24,8 @@ import { useCallback, useMemo, useState } from "react";
 import { PAGE_NEWEST, usePageHtml } from "../agents/use-agent.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollowsOf } from "../host/live-follow.js";
-import { useAppState, useWorkspaces } from "../host/use-app-state.js";
+import { useWorkspaces } from "../host/use-app-state.js";
+import { useKeptFirst } from "../host/use-held.js";
 import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -141,12 +142,13 @@ function useVersionOf(place: PagePlace | undefined, pageId: string, named: numbe
     acts[ACT_KIND.TASKS_PAGES_FOLLOW](at),
   );
 
-  const held = useAppState(
+  const held = useKeptFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         follows === undefined ? undefined : heldPagesAt(state, follows),
       [follows],
     ),
+    follows === undefined ? undefined : { kind: ACT_KIND.TASKS_PAGES_FOLLOW, key: follows },
   );
 
   if (named !== undefined) return { version: named, missing: false };

@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type Ref,
   useContext,
+  useMemo,
   useRef,
 } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
@@ -38,12 +39,8 @@ export function pictureUri(source: PictureSource): string {
   return Predicate.isString(source) ? source : source.uri;
 }
 
-function loaderSource(source: PictureSource): ImageSource {
-  if (Predicate.isString(source)) return { uri: source };
-
-  return source.headers === undefined
-    ? { uri: source.uri }
-    : { uri: source.uri, headers: { ...source.headers } };
+function loaderSource(uri: string, headers: RemotePicture["headers"]): ImageSource {
+  return headers === undefined ? { uri } : { uri, headers: { ...headers } };
 }
 
 export function PictureEventsProvider({
@@ -86,6 +83,8 @@ export function LoaderImage({
 }) {
   const events = usePictureEvents();
   const uri = pictureUri(source);
+  const headers = Predicate.isString(source) ? undefined : source.headers;
+  const loading = useMemo(() => loaderSource(uri, headers), [uri, headers]);
 
   const loaded = useRef<{ readonly cache: PictureCache; readonly at: number } | undefined>(
     undefined,
@@ -94,7 +93,7 @@ export function LoaderImage({
   return (
     <View ref={drawn} collapsable={false} style={[styles.box, style]}>
       <Image
-        source={loaderSource(source)}
+        source={loading}
         cachePolicy={uri.startsWith(DATA_ADDRESS) ? "memory" : "memory-disk"}
         recyclingKey={uri}
         contentFit={fit}

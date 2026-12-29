@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { agyPath } from "@repo/agent-runner/agy-install";
 import { AGENT_USER, AGY_PIN } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -56,10 +55,11 @@ import { type CredentialFolder, withCredentialFolder } from "../agents/credentia
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import {
+  AGY_BOX_ENV,
   AGY_HOME,
   AGY_INSTALLED,
-  agyBoxEnv,
   agyFilesIn,
+  agyRun,
   planBoxClaimed,
   planBoxDeleted,
   planBoxDeletedLater,
@@ -190,11 +190,11 @@ function readFilesScript(folder: CredentialFolder): string {
     .join("\n");
 }
 
-function loginScript(): string {
+function loginScript(folder: CredentialFolder): string {
   return [
     `exec > ${shellQuoted(LOGIN_OUTPUT)} 2>&1`,
     `${AGY_INSTALLED} || exit`,
-    `exec ${shellQuoted(agyPath())} acp --login`,
+    agyRun(folder, ["acp", "--login"]),
   ].join("\n");
 }
 
@@ -304,9 +304,9 @@ const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentB
         withCredentialFolder(api, (folder) => ({
           user: AGENT_USER,
           command: "sh",
-          args: ["-c", loginScript()],
+          args: ["-c", loginScript(folder)],
           cwd: AGY_HOME,
-          env: agyBoxEnv(folder),
+          env: AGY_BOX_ENV,
           stdin: true,
         })),
       )

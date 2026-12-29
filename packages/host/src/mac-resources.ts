@@ -49,8 +49,9 @@ export function appProcesses(input: {
   readonly main: number;
   readonly host: number | undefined;
   readonly electron: ReadonlyMap<number, ElectronProcessName>;
+  readonly commands: ReadonlySet<number>;
 }): MacProcess[] {
-  const { table, main, host, electron } = input;
+  const { table, main, host, electron, commands } = input;
   const byPid = new Map(table.map((row) => [row.pid, row]));
   const children = new Map<number, ProcessTableRow[]>();
 
@@ -83,7 +84,14 @@ export function appProcesses(input: {
       const helper = electron.get(child.pid);
 
       if (helper !== undefined) walk(child, undefined, helper.kind);
-      else walk(child, row.pid, MAC_PROCESS_KIND.CHILD);
+      else if (commands.has(child.pid)) walk(child, undefined, MAC_PROCESS_KIND.COMMAND);
+      else {
+        walk(
+          child,
+          row.pid,
+          kind === MAC_PROCESS_KIND.COMMAND ? MAC_PROCESS_KIND.COMMAND : MAC_PROCESS_KIND.CHILD,
+        );
+      }
     }
   };
 

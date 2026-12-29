@@ -28,6 +28,7 @@ import {
   DialogActions,
   ErrorLine,
   Inline,
+  SETTINGS_ROW_CONTROLS,
   SettingsRow,
   TEXT_FIELD_AUTO_COMPLETE,
   TextField,
@@ -43,6 +44,7 @@ import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
@@ -81,6 +83,15 @@ const INSTALL_POLL_LIMIT_MS = 120_000;
 
 function listQueryKey(workspaceId: string) {
   return [ACT_KIND.SLACK_MANAGER_APP_LIST, workspaceId] as const;
+}
+
+export function slackManagerAppsQuery(workspaceId: string) {
+  return {
+    queryKey: listQueryKey(workspaceId),
+    queryFn: (): Promise<SlackManagerAppListRead> =>
+      askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
+    refetchOnWindowFocus: "always" as const,
+  };
 }
 
 function clashingChannel(
@@ -218,7 +229,30 @@ function ConnectSlackRow({
   );
 }
 
-function OwnAppRow({ onOwnApp }: { onOwnApp: () => void }): React.JSX.Element {
+export interface SlackManagerIdentity {
+  readonly name: string;
+  readonly mark: React.JSX.Element;
+}
+
+function OwnAppRow({
+  manager,
+  onOwnApp,
+}: {
+  manager: SlackManagerIdentity | undefined;
+  onOwnApp: () => void;
+}): React.JSX.Element {
+  if (manager !== undefined) {
+    return (
+      <SettingsRow leading={manager.mark} label={<ReplayPrivate>{manager.name}</ReplayPrivate>}>
+        {() => (
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOwnApp}>
+            {WORDS.CREATE}
+          </Button>
+        )}
+      </SettingsRow>
+    );
+  }
+
   return (
     <SettingsRow leading={SLACK_MARK} label={WORDS.SLACK}>
       {() => (
@@ -233,10 +267,12 @@ function OwnAppRow({ onOwnApp }: { onOwnApp: () => void }): React.JSX.Element {
 function TokenRow({
   workspaceId,
   teamName,
+  manager,
   refused,
   onSaved,
 }: {
   workspaceId: string;
+  manager: SlackManagerIdentity | undefined;
   teamName: string;
   refused: boolean;
   onSaved: () => void;
@@ -245,8 +281,8 @@ function TokenRow({
 
   return (
     <SettingsRow
-      leading={SLACK_MARK}
-      label={WORDS.LABEL}
+      leading={manager?.mark ?? SLACK_MARK}
+      label={manager === undefined ? WORDS.LABEL : <ReplayPrivate>{manager.name}</ReplayPrivate>}
       description={form.description}
       error={form.error}
       below={form.below}
@@ -279,10 +315,7 @@ export function useManagerSlackSetup(workspaceId: string, agentId: string) {
       : undefined;
 
   const read = useQuery({
-    queryKey: key,
-    queryFn: (): Promise<SlackManagerAppListRead> =>
-      askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
-    refetchOnWindowFocus: "always",
+    ...slackManagerAppsQuery(workspaceId),
     refetchIntervalInBackground: true,
     refetchInterval: (query) => {
       if (waitingSince === undefined || Date.now() - waitingSince >= INSTALL_POLL_LIMIT_MS) {
@@ -402,13 +435,16 @@ export function ManagerSlackAppRow({
 
 export function ManagerSlackSetupRow({
   setup,
+  manager,
 }: {
   setup: ManagerSlackSetup;
+  manager?: SlackManagerIdentity | undefined;
 }): React.JSX.Element | null {
   const { workspaceId, agentId, slack, standing, installed, installing, problem, read } = setup;
   const { unmade, tokenRefusal, nameRefused, install, clearProblem } = setup;
   const [typed, setTyped] = useState<string>();
   const openLink = useOpenLink();
+  const phone = usePhoneRoom();
   const failed = readFailed(read);
 
   const rename = useRenameDialog({
@@ -428,7 +464,9 @@ export function ManagerSlackSetupRow({
     return <ConnectSlackRow manages={setup.manages} installing={setup.connectingWorkspace} />;
   }
 
-  if (unmade && !setup.ownAppAsked) return <OwnAppRow onOwnApp={setup.askOwnApp} />;
+  if (unmade && !setup.ownAppAsked) {
+    return <OwnAppRow manager={manager} onOwnApp={setup.askOwnApp} />;
+  }
 
   const team = slack?.team;
 
@@ -437,6 +475,7 @@ export function ManagerSlackSetupRow({
       <TokenRow
         workspaceId={workspaceId}
         teamName={team.name}
+        manager={manager}
         refused={tokenRefusal === SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED}
         onSaved={setup.tokensSaved}
       />
@@ -463,10 +502,11 @@ export function ManagerSlackSetupRow({
       : `${installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS} ${named}`;
 
   const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
-  const description = <ReplayPrivate>{unmade ? handleWords : standingWords}</ReplayPrivate>;
+  const shownWords = manager === undefined ? standingWords : undefined;
+  const description = unmade ? handleWords : shownWords;
 
   const renameAction =
-    named === undefined
+    named === undefined || (manager !== undefined && !installed)
       ? []
       : [
           {
@@ -504,7 +544,7 @@ export function ManagerSlackSetupRow({
   const actions = [[...openAction, ...renameAction], reinstallAction];
 
   const control = unmade ? (
-    <Inline wrap={false}>
+    <Inline wrap={phone} growFirst={phone}>
       <ReplayPrivate>
         <TextField
           label={WORDS.HANDLE}
@@ -534,21 +574,24 @@ export function ManagerSlackSetupRow({
       busyLabel={WORDS.OPENING}
       onClick={() => install(undefined)}
     >
-      {WORDS.INSTALL}
+      {manager === undefined ? WORDS.INSTALL : WORDS.CREATE}
     </Button>
   ) : undefined;
 
   return (
     <>
       <MenuRow
-        thing={WORDS.LABEL}
+        thing={manager?.name ?? WORDS.LABEL}
         actions={actions}
         row={{
-          leading: SLACK_MARK,
-          label: WORDS.LABEL,
-          description,
+          leading: manager?.mark ?? SLACK_MARK,
+          label:
+            manager === undefined ? WORDS.LABEL : <ReplayPrivate>{manager.name}</ReplayPrivate>,
+          description:
+            description === undefined ? undefined : <ReplayPrivate>{description}</ReplayPrivate>,
           error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
           control,
+          controls: unmade ? SETTINGS_ROW_CONTROLS.DROP : SETTINGS_ROW_CONTROLS.BESIDE,
         }}
       />
       {rename.dialog}

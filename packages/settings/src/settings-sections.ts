@@ -13,8 +13,8 @@ import {
   SETTINGS_SCOPE_HEADING,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
+  type SettingsSubPage,
   type SettingsView,
-  WORKSPACE_CONNECTIONS_HEADING,
 } from "@repo/settings/settings-views";
 import {
   CHAPTERS_GROUP_TITLE,
@@ -26,6 +26,7 @@ export interface SettingsSearchEntry {
   id: string;
   label: string;
   page: SettingsView;
+  sub?: SettingsSubPage;
   haystack: readonly string[];
 }
 
@@ -103,9 +104,11 @@ function accountDrawn(input: SettingsSectionInput): boolean {
 
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
-  WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
+  SLACK_TOKEN_STEPS: "slack-token-steps",
+  SLACK_MANAGERS_IN: "slack-managers-in",
+  SLACK_MANAGERS_OUT: "slack-managers-out",
   YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
@@ -182,13 +185,6 @@ export const SETTINGS_SECTIONS = {
     words: "people team remove role",
     drawn: workspaceShown,
   },
-  [SECTION.WORKSPACE_CONNECTIONS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.WORKSPACE,
-    head: WORKSPACE_CONNECTIONS_HEADING,
-    words: "integrations GitHub repositories connect choose manage disconnect organization",
-    drawn: workspaceShown,
-  },
   [SECTION.GITHUB_ACCOUNTS]: {
     found: SECTION_FOUND.PAGE,
     head: "Repositories",
@@ -196,6 +192,18 @@ export const SETTINGS_SECTIONS = {
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
     head: "Configuration",
+  },
+  [SECTION.SLACK_TOKEN_STEPS]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Add Managers to Slack",
+  },
+  [SECTION.SLACK_MANAGERS_IN]: {
+    found: SECTION_FOUND.PAGE,
+    head: "In Slack",
+  },
+  [SECTION.SLACK_MANAGERS_OUT]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Not in Slack",
   },
   [SECTION.YOUR_SLACK]: {
     found: SECTION_FOUND.PAGE,

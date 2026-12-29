@@ -86,12 +86,14 @@ import {
 import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
+  memo,
   type ReactNode,
   startTransition,
   useCallback,
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -309,7 +311,7 @@ function useOpenPicked(
   const onTab = useOnTabHeld();
   const heldRoute = useHeldRoute();
 
-  return (id) => {
+  const open = (id: string) => {
     lowerKeyboard();
     const route = routes.get(id);
 
@@ -327,6 +329,13 @@ function useOpenPicked(
     leave();
     router.push(onTab(route));
   };
+
+  const opens = useRef(open);
+  useLayoutEffect(() => {
+    opens.current = open;
+  });
+
+  return useCallback((id) => opens.current(id), []);
 }
 
 function useGoTo(leave: (() => void) | undefined) {
@@ -431,14 +440,14 @@ function scopeUnread(
   }
 }
 
-function FoundAutomationRow({
+const FoundAutomationRow = memo(function FoundAutomationRow({
   automation,
   beside,
   onOpen,
 }: {
   readonly automation: AutomationSummary;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   const now = useMinute();
 
@@ -451,12 +460,16 @@ function FoundAutomationRow({
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}
       faded={!automation.enabled}
-      onPress={onOpen}
+      onPress={() => onOpen(automation.id)}
     />
   );
-}
+});
 
-function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
+const FoundSettingsRow = memo(function FoundSettingsRow({
+  view,
+}: {
+  readonly view: DeviceSettingsRow;
+}) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -472,9 +485,9 @@ function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
       }}
     />
   );
-}
+});
 
-function FoundPersonRow({
+const FoundPersonRow = memo(function FoundPersonRow({
   member,
   readerId,
   beside,
@@ -483,7 +496,7 @@ function FoundPersonRow({
   readonly member: WorkspaceMember;
   readonly readerId: string | undefined;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   return (
     <MemberRow
@@ -491,10 +504,10 @@ function FoundPersonRow({
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
-      onOpen={onOpen}
+      onOpen={() => onOpen(member.userId)}
     />
   );
-}
+});
 
 type FoundHere = SearchFound & {
   readonly settings: readonly DeviceSettingsRow[];
@@ -662,7 +675,7 @@ function FoundList({
                 key={automation.id}
                 automation={automation}
                 beside={picked !== undefined}
-                onOpen={() => onOpen(automation.id)}
+                onOpen={onOpen}
               />
             ))}
           </ListSection>
@@ -690,7 +703,7 @@ function FoundList({
                 member={member}
                 readerId={found.readerId}
                 beside={picked !== undefined}
-                onOpen={() => onOpen(member.userId)}
+                onOpen={onOpen}
               />
             ))}
           </ListSection>

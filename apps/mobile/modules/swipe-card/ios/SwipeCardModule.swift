@@ -195,6 +195,10 @@ final class AxisPan: UIGestureRecognizer {
       if state == .possible { state = .failed }
       return
     }
+    guard !scrollsSideways(under: touch) else {
+      state = .failed
+      return
+    }
     tracked = touch
     start = touch.location(in: view)
     samples = [(touch.timestamp, start.x)]
@@ -264,6 +268,18 @@ final class AxisPan: UIGestureRecognizer {
 
   override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool {
     other is UIScreenEdgePanGestureRecognizer
+  }
+
+  private func scrollsSideways(under touch: UITouch) -> Bool {
+    var inner = touch.view
+    while let current = inner, current !== view {
+      if let scroller = current as? UIScrollView, scroller.isScrollEnabled,
+        scroller.contentSize.width > scroller.bounds.width + 1 {
+        return true
+      }
+      inner = current.superview
+    }
+    return false
   }
 
   private func inside(_ other: UIGestureRecognizer) -> Bool {

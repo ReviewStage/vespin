@@ -29,7 +29,7 @@ import {
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
-import { SETTINGS_SECTION, type SettingsSubPage } from "@repo/settings/settings-views";
+import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
   Button,
@@ -51,7 +51,6 @@ import {
   PhotoPick,
   PlusIcon,
   RenamableName,
-  SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsActionRow,
   SettingsRow,
@@ -109,11 +108,6 @@ import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-import {
-  WORKSPACE_SERVICE_COUNT,
-  WorkspaceConnectionRows,
-  WorkspaceIntegrationPage,
-} from "./workspace-integrations.js";
 
 const INVITE_LINK_COPIED = "Invite link copied";
 
@@ -167,15 +161,6 @@ const WORKSPACE_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
     ],
   },
   { headed: true, rows: [MEMBER_ROW_SKELETON] },
-  {
-    headed: true,
-    rows: Array.from({ length: WORKSPACE_SERVICE_COUNT }, () => ({
-      described: true,
-      mark: SETTINGS_ROW_MARK_WIDTH,
-      controls: [],
-      end: [SETTINGS_SKELETON_CONTROL.MORE],
-    })),
-  },
 ];
 
 type ListRead<Item> =
@@ -1101,13 +1086,9 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
 export function WorkspacePage({
   control,
   readerId,
-  sub,
-  onSubChange,
 }: {
   control: WorkspaceSettingsControl;
   readerId: string | undefined;
-  sub?: SettingsSubPage | undefined;
-  onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
   const workspace = shownWorkspace(control);
 
@@ -1129,16 +1110,12 @@ export function WorkspacePage({
     );
   }
 
-  if (sub !== undefined)
-    return <WorkspaceIntegrationPage key={workspace.id} workspace={workspace} service={sub} />;
-
   return (
     <ShownWorkspace
       key={workspace.id}
       control={control}
       workspace={workspace}
       readerId={readerId}
-      onOpen={(service) => onSubChange?.(service)}
     />
   );
 }
@@ -1147,12 +1124,10 @@ function ShownWorkspace({
   control,
   workspace,
   readerId,
-  onOpen,
 }: {
   control: WorkspaceSettingsControl;
   workspace: Workspace;
   readerId: string | undefined;
-  onOpen: (service: SettingsSubPage) => void;
 }): React.JSX.Element {
   const members = useMembersRead(workspace);
   const ownName = control.workspaces.find((each) => each.personal === true)?.name;
@@ -1173,9 +1148,6 @@ function ShownWorkspace({
           onRetry={members.retry}
         />
         {managesWorkspace(workspace) ? <Invitations workspaceId={workspace.id} /> : null}
-      </SettingsSection>
-      <SettingsSection {...settingsSectionHead(SECTION_HEAD.WORKSPACE_CONNECTIONS)}>
-        <WorkspaceConnectionRows workspace={workspace} onOpen={onOpen} />
       </SettingsSection>
       <LeaveGroup
         workspace={workspace}

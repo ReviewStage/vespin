@@ -17,6 +17,7 @@ import { AskNote } from "./ask-note.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { replayPrivate } from "./interactions.js";
 import {
   Avatar,
   AvatarPhoto,
@@ -47,6 +48,7 @@ export type AttachedPicture = {
   readonly id: string;
   readonly name: string;
   readonly address?: string | undefined;
+  readonly video?: string | undefined;
   readonly detail?: string | undefined;
 };
 
@@ -272,7 +274,7 @@ function SuggestionRow({
         ]}
       >
         <SuggestionMark glyph={glyph} mark={mark} />
-        <VStack alignment="leading" spacing={0}>
+        <VStack alignment="leading" spacing={0} modifiers={[replayPrivate()]}>
           <HStack spacing={SPACE.S1}>
             {owner === undefined ? null : <SuggestionMark glyph={GLYPH.PERSON} mark={owner} />}
             <Text

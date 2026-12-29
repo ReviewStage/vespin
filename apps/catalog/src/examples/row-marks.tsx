@@ -43,9 +43,9 @@ function RowMarks(): React.JSX.Element {
           <DeveloperMark />
         </div>
       </CatalogSection>
-      <CatalogSection id="row-mark-private" title="Private">
+      <CatalogSection id="row-mark-private" title="Limited access">
         <div className="catalog-frame">
-          <PrivateMark />
+          <PrivateMark label="Only you" />
         </div>
       </CatalogSection>
       <CatalogSection id="row-mark-unread" title="Unread, and read">

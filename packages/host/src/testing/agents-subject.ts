@@ -54,6 +54,7 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
+import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchHit } from "@repo/features/message-search-live";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -118,7 +119,7 @@ export const AGENT: AgentSummary = {
   turnId: "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32",
 };
 
-const PAGE: AgentPage = {
+export const PAGE: AgentPage = {
   ...AGENT,
   automationId: "5a0c4d2e-8f1b-4c3a-9e7d-2b6f1a8c9d04",
   origin: { prompt: "Triage the overnight alerts.", body: '{"alert":"disk full"}' },
@@ -242,6 +243,7 @@ function fakeService() {
     ]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
+    machineAsks: polledLive(["asks"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -457,6 +459,8 @@ function fakeService() {
             return answered(live.origin);
           case LATER_READ.name:
             return answered(live.later);
+          case MACHINE_ASKS_READ.name:
+            return answered(live.machineAsks);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -608,7 +612,18 @@ function fakeService() {
     chatReact: unasked,
     chatEdit: unasked,
     chatVersions: unasked,
-    chatSent: unasked,
+    chatSent: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatSent:${agentId}:${messageId}`);
+
+        return { unsent: true } as const;
+      }),
+    chatCreatingCall: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatCreatingCall:${agentId}:${messageId}`);
+
+        return { uncalled: true } as const;
+      }),
     chatSuggest: unasked,
     messagePreview: unasked,
     chatThreadDelete: unasked,
@@ -1342,6 +1357,7 @@ export function subject(
     agentListed?: (
       agentId: string,
     ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
+    agentsListed?: AgentsDependencies["agentsListed"];
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     reaches?: Reaches;
     itemHome?: (row: PlacedInboxItem) => string | undefined;
@@ -1421,6 +1437,7 @@ export function subject(
       },
       listed: options.listed ?? (() => Effect.void),
       agentListed: options.agentListed ?? (() => undefined),
+      agentsListed: options.agentsListed ?? (() => []),
       tasksListed: options.tasksListed ?? (() => []),
       reaches: options.reaches ?? REACHES_ALL,
       itemHome: options.itemHome ?? (() => undefined),
@@ -1509,7 +1526,9 @@ export function subject(
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       memories: () => toldLive(LIVE_READ.MEMORIES),
+      shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
       later: () => toldLive(LIVE_READ.LATER),
+      machineAsks: () => toldLive(LIVE_READ.MACHINE_ASKS),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       transcriptReads: () =>

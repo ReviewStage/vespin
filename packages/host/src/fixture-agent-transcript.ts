@@ -738,7 +738,30 @@ export function fixtureManagerTranscript(
       caughtUp: true,
       payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
       payerSubscriptionId: MANAGER_PLAN_ID,
-      usage: { inputTokens: 5_310_000, outputTokens: 62_400, costUsd: 12.4 },
+      usage: {
+        inputTokens: 5_310_000,
+        outputTokens: 62_400,
+        cachedInputTokens: 4_890_000,
+        costUsd: 12.4,
+        shares: [
+          {
+            model: "anthropic/claude-opus-5.6",
+            payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+            inputTokens: 3_840_000,
+            outputTokens: 45_300,
+            cachedInputTokens: 3_610_000,
+            costUsd: 9.15,
+          },
+          {
+            model: "openai/gpt-6.1-sol",
+            payer: AGENT_PAYER.API_KEY,
+            inputTokens: 1_470_000,
+            outputTokens: 17_100,
+            cachedInputTokens: 1_280_000,
+            costUsd: 3.25,
+          },
+        ],
+      },
       context: {
         windowTokens: 200_000,
         compactionThresholdTokens: 160_000,

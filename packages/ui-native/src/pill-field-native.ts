@@ -8,6 +8,7 @@ export interface NativePill {
   readonly glyph: string;
   readonly heard: string;
   readonly thumbnail?: string | undefined;
+  readonly video?: string | undefined;
   readonly emoji?: string | undefined;
   readonly emojiFill?: string | undefined;
   readonly emojiFillDark?: string | undefined;
@@ -90,6 +91,7 @@ interface NativePillFieldProps {
   readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly accessibilityElementsHidden: boolean;
   readonly pastesPictures?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onWords: (event: NativeSyntheticEvent<NativeWords>) => void;

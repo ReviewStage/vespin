@@ -7,7 +7,7 @@ import { Effect, Stream } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "./feature-flags";
 
-const FLAG = FEATURE_FLAG.DESKTOP_RENDERER_CLIENT;
+const FLAG = FEATURE_FLAG.DESKTOP_HOST_PROCESS;
 
 const config = {
   appVersion: "1.2.3",

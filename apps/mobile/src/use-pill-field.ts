@@ -2,6 +2,7 @@ import { fileMarker } from "@repo/features/file-marker";
 import {
   chipMoves,
   composerThumbnails,
+  composerVideos,
   localFileAddress,
   NO_CHIPS_SEEN,
   type PendingPicture,
@@ -15,10 +16,11 @@ import {
   type ComposerPills,
   type PillFieldHandle,
   usePicturesView,
+  VIEWED_KIND,
 } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cachedPicture } from "./cached-media.js";
+import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { type AttachedPictures, deleteSaved } from "./use-attached-pictures.js";
 import type { MentionPills } from "./use-mention-offer.js";
 
@@ -30,12 +32,12 @@ function useHeldPictureFiles(
   attached: readonly AttachedPicture[],
   pending: readonly PendingPicture[] | undefined,
   keptThumbnails: ReadonlyMap<string, string> | undefined,
-): ReadonlyMap<string, string> {
+): Pick<ComposerPills, "thumbnails" | "videos"> {
   const [written, setWritten] = useState<ReadonlyMap<string, WrittenThumbnail>>(new Map());
   const writing = useRef(new Map<string, string>());
 
   useEffect(() => {
-    const held = new Map(attached.map((picture) => [picture.id, picture.address]));
+    const held = new Map(attached.map((picture) => [picture.id, picture.address ?? picture.video]));
 
     const stale = [...written].filter(([id, file]) => held.get(id) !== file.address);
 
@@ -46,7 +48,9 @@ function useHeldPictureFiles(
       return;
     }
 
-    for (const { id, address } of attached) {
+    for (const { id, address: picture, video } of attached) {
+      const address = picture ?? video;
+
       if (address === undefined || localFileAddress(address) !== undefined) continue;
       const read = DATA_ADDRESS.exec(address);
 
@@ -57,7 +61,9 @@ function useHeldPictureFiles(
       const [, mediaType = "", base64 = ""] = read;
       writing.current.set(id, address);
 
-      void cachedPicture(HELD_PICTURE_PREFIX, randomUUID(), mediaType, base64)
+      const cached = picture === undefined ? cachedPlayed : cachedPicture;
+
+      void cached(HELD_PICTURE_PREFIX, randomUUID(), mediaType, base64)
         .then((file) => {
           if (file === undefined || writing.current.get(id) !== address) return;
           setWritten((now) => new Map(now).set(id, { address, file }));
@@ -69,10 +75,14 @@ function useHeldPictureFiles(
     }
   }, [attached, written]);
 
-  return useMemo(
+  const thumbnails = useMemo(
     () => composerThumbnails({ attached, pending, written, kept: keptThumbnails }),
     [attached, pending, written, keptThumbnails],
   );
+
+  const videos = useMemo(() => composerVideos(attached, written), [attached, written]);
+
+  return { thumbnails, videos };
 }
 
 export interface PillFieldHeld {
@@ -105,7 +115,7 @@ export function usePillField(
   );
 
   const seen = useRef(NO_CHIPS_SEEN);
-  const thumbnails = useHeldPictureFiles(attached, pending, keptThumbnails);
+  const { thumbnails, videos } = useHeldPictureFiles(attached, pending, keptThumbnails);
   const view = usePicturesView();
 
   useEffect(() => {
@@ -131,11 +141,16 @@ export function usePillField(
       files: held,
       onFocusChange: setFocused,
       thumbnails,
+      videos,
       onPicturePress: (name) => {
-        const source = thumbnails.get(name) ?? attached.find((each) => each.name === name)?.address;
+        const video = videos?.get(name);
+        const kind = video === undefined ? VIEWED_KIND.PICTURE : VIEWED_KIND.VIDEO;
+
+        const source =
+          video ?? thumbnails?.get(name) ?? attached.find((each) => each.name === name)?.address;
 
         if (source !== undefined)
-          view?.([{ source, title: name, subtitle: undefined, caption: undefined }], 0);
+          view?.([{ kind, source, title: name, subtitle: undefined, caption: undefined }], 0);
       },
     },
     mentions: {

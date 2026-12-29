@@ -36,7 +36,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   messageSearchActAnswerSchema,
-  messageSearchParamsSchema,
+  messageSearchActParamsSchema,
 } from "@repo/features/message-search-live";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
@@ -150,7 +150,7 @@ export const AGENT_INBOX_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   AGENTS_MESSAGE_SEARCH: hostAct({
-    input: messageSearchParamsSchema,
+    input: messageSearchActParamsSchema,
     output: messageSearchActAnswerSchema,
     refusal: "Could not search your messages on this system.",
     panelOnly: true,

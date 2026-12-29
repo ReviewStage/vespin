@@ -11,6 +11,7 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_CHAT_INTRO } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -184,13 +185,23 @@ async function mountManagerPage(
   agent: ListedAgent = MANAGER,
   room: ShellRoom = SHELL_ROOM.WIDE,
   away?: TaskHeadBack,
+  people: readonly string[] = [],
 ) {
   fakeActs({
     act: ({ kind }) =>
       Promise.resolve(
-        kind === ACT_KIND.POOL_ROWS_OLDER
-          ? { status: FAKE_ANSWER.DONE, value: { more: false } }
-          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+        kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: {
+                agentId: agent.id,
+                members: people.map((userId, at) => ({ userId, owner: at === 0 })),
+                taskCount: 0,
+              },
+            }
+          : kind === ACT_KIND.POOL_ROWS_OLDER
+            ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+            : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
       ),
   });
 
@@ -402,18 +413,48 @@ test.each([
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, isPrivate: true },
-    tagged: true,
+    people: [],
+    tag: "Only you",
   },
-  { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },
-  { whose: "a public Manager's", agent: {}, tagged: false },
-])("$whose page header says Private: $tagged", async ({ agent, tagged }) => {
-  const { container } = await mountManagerPage(true, undefined, false, undefined, {
-    ...MANAGER,
-    ...agent,
-  });
+  {
+    whose: "a private Manager's with one member",
+    agent: { isPrivate: true },
+    people: ["a"],
+    tag: "Only you",
+  },
+  {
+    whose: "a private Manager's with two members",
+    agent: { isPrivate: true },
+    people: ["a", "b"],
+    tag: "2 people",
+  },
+  {
+    whose: "a private Manager's whose members can't be read",
+    agent: { isPrivate: true },
+    people: [],
+    tag: undefined,
+    lock: "Limited access",
+  },
+  { whose: "a public Manager's", agent: {}, people: ["a", "b"], tag: undefined },
+])("$whose page header says who has access: $tag $lock", async ({ agent, people, tag, lock }) => {
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    { ...MANAGER, ...agent },
+    SHELL_ROOM.WIDE,
+    undefined,
+    people,
+  );
+
+  await settleQueries();
 
   expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
-  expect(container.textContent?.includes("Private")).toBe(tagged);
+  expect(container.querySelector(".ui-badge-label")?.textContent).toBe(tag);
+  expect(container.querySelector('[role="img"].private-mark')?.getAttribute("aria-label")).toBe(
+    lock,
+  );
 });
 
 const HOME: TaskHeadBack = { label: "Home", onPress: () => undefined };
@@ -435,12 +476,19 @@ test.each([
   {
     whose: "a Manager's",
     agent: {},
-    words: ["Settings…", "Pin", "Usage", "Copy link", "Archive", "Permanently delete"],
+    words: [
+      "Manager settings…",
+      "Pin",
+      "Usage & Cost",
+      "Copy link",
+      "Archive",
+      "Permanently delete",
+    ],
   },
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
-    words: ["Settings…", "Usage", "Copy link"],
+    words: ["Manager settings…", "Usage & Cost", "Copy link"],
   },
 ])("on a phone, $whose title opens its menu, and the bar holds no other", async (row) => {
   const { container } = await mountOnPhone({ ...MANAGER, ...row.agent });
@@ -458,27 +506,45 @@ test.each([
   expect(title?.getAttribute("aria-expanded")).toBe("true");
   expect(menuWords()).toEqual(row.words);
 
-  await press(menuItems().find((item) => item.textContent === "Usage"));
+  await press(menuItems().find((item) => item.textContent === "Usage & Cost"));
 
   expect(document.body.textContent).toContain("Context 42% full");
 });
 
-test("off a phone, a Manager's title is no button, and its bar keeps the actions menu", async () => {
-  const { container } = await mountManagerPage();
+test("off a phone, a Manager's face and name are one button that opens its settings, and its bar holds the actions menu and no gear", async () => {
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE };
 
-  expect(container.querySelector("h1 button")).toBeNull();
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    face,
+  });
+
   expect(container.querySelector('[aria-label="Details"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Settings"]')).toBeNull();
 
   await press(container.querySelector<HTMLElement>('[aria-label="Agent actions"]'));
 
   expect(menuWords()).toEqual([
     "Copy link",
     "Copy transcript",
-    "Rename",
-    "Change face",
+    "Manager settings…",
     "Archive",
+    "Pin",
+    "Move to",
     "Permanently delete",
   ]);
+
+  await press(menuItems().find((item) => item.textContent === "Manager settings…"));
+
+  const settings = () => document.querySelector('[role="dialog"]');
+  expect(settings()?.textContent).toContain("Manager settings");
+
+  await press(settings()?.querySelector<HTMLElement>('[aria-label="Close"]'));
+  await vi.waitFor(() => expect(settings()).toBeNull());
+
+  expect(container.querySelectorAll(".ui-toolbar .ui-manager-face")).toHaveLength(1);
+  await press(container.querySelector<HTMLElement>("h1 button .ui-manager-face"));
+  expect(settings()?.textContent).toContain(MANAGER.title);
 });
 
 test("on a phone, a Manager's Details menu opens its Overview and Inbox as pages that go back to the chat", async () => {
@@ -753,6 +819,7 @@ test("a Manager's thread on its own ends on the Manager's working line, and one 
 
   expect(threadLines()).toHaveLength(1);
   expect(threadLines()[0]?.textContent).toContain("is working…");
+  expect(threadLines()[0]?.closest(".agent-log-row")?.textContent).toContain(THREAD_REPLY.text);
 
   act(() => container.querySelector<HTMLElement>('[aria-label="Collapse thread"]')?.click());
   await settleFrames();

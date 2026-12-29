@@ -20,7 +20,7 @@ import {
   startTask,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { AGENT_CREDENTIAL_SOURCE, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_CREDENTIAL_SOURCE, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -420,6 +420,59 @@ it.layer(SUITE)("the workspace agents list", (it) => {
           status: 404,
           ids: { error: "not-found" },
         });
+      }),
+  );
+});
+
+it.layer(SUITE)("a Manager's personal name", (it) => {
+  it.effect(
+    "is set, changed, and cleared by whoever reaches the Manager, at most 80 characters, and no stranger reads or changes it, nor does a coding agent take one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const member = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer member", member],
+            ["Bearer stranger", stranger],
+          ]),
+          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
+        );
+
+        const named = (agentId: string, bearer: string, personalName: string | null) =>
+          Effect.map(
+            call(`/api/agents/${agentId}`, bearer, { method: "PATCH", body: { personalName } }),
+            ({ status, body }) => [status, body.agent?.personalName],
+          );
+
+        const read = (bearer: string) =>
+          Effect.map(call(`/api/agents/${manager.id}`, bearer), ({ status, body }) => [
+            status,
+            body.agent?.personalName,
+          ]);
+
+        const longest = "a".repeat(AGENT_BOUNDS.MAX_TITLE_CHARS);
+
+        expect(yield* read("Bearer owner")).toEqual([200, undefined]);
+        expect(yield* named(manager.id, "Bearer owner", "  Ada ")).toEqual([200, "Ada"]);
+        expect(yield* named(manager.id, "Bearer stranger", "Taken")).toEqual([404, undefined]);
+        expect(yield* named(manager.id, "Bearer stranger", null)).toEqual([404, undefined]);
+        expect(yield* read("Bearer stranger")).toEqual([404, undefined]);
+        expect(yield* named(manager.id, "Bearer owner", `${longest}a`)).toEqual([400, undefined]);
+        expect(yield* read("Bearer member")).toEqual([200, "Ada"]);
+        expect(yield* named(manager.id, "Bearer member", longest)).toEqual([200, longest]);
+        expect(yield* named(manager.id, "Bearer owner", null)).toEqual([200, undefined]);
+        expect(yield* named(manager.id, "Bearer owner", "Grace")).toEqual([200, "Grace"]);
+        expect(yield* named(manager.id, "Bearer owner", "   ")).toEqual([200, undefined]);
+        expect(yield* read("Bearer owner")).toEqual([200, undefined]);
+        expect(yield* named(coder, "Bearer owner", "Ada")).toEqual([400, undefined]);
       }),
   );
 });

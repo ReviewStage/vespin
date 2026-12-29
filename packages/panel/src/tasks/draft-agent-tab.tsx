@@ -10,6 +10,7 @@ import { useAsyncAction } from "@repo/ui/use-async-action";
 import type { Store } from "@tanstack/react-store";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
+import { useNewAgentDraftWords } from "../composer-drafts.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { CallWhenStarted } from "../voice-call.js";
@@ -24,12 +25,14 @@ import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { ForkChip } from "./fork-action.js";
 import { NewTaskRunsOnChip, useStartRunsOn } from "./runs-on.js";
 import type { AgentComposerControl, ComposerNote } from "./use-agent-composer.js";
-import type { AgentDraft, AgentsControl } from "./use-agents.js";
+import type { AgentDraft, AgentsControl, StandingDraft } from "./use-agents.js";
 import { WorkingLine } from "./working-time.js";
 
 const NONE_OFF: readonly string[] = [];
 
 const NOTHING_TO_STOP = () => Promise.resolve(false);
+
+const NO_FILES: AgentDraft["attachments"] = [];
 
 const NO_DEVICES: readonly MacOffer[] = [];
 
@@ -251,5 +254,21 @@ export function DraftAgentTab({
         />
       </AgentTabFoot>
     </AgentTabFrame>
+  );
+}
+
+export function StandingDraftTab({
+  draft,
+  ...tab
+}: Omit<React.ComponentProps<typeof DraftAgentTab>, "draft"> & {
+  draft: StandingDraft;
+}): React.JSX.Element {
+  const words = useNewAgentDraftWords(draft.id);
+
+  return (
+    <DraftAgentTab
+      {...tab}
+      draft={{ ...draft, prompt: words?.text ?? "", attachments: words?.attachments ?? NO_FILES }}
+    />
   );
 }

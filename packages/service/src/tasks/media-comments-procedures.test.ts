@@ -192,6 +192,29 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
           "Cropped.",
         ]);
 
+        const entry = thread.entries[0]?.id ?? "";
+
+        const press = (kind: string, reacted: boolean) =>
+          act(teammate, thread.id, {
+            action: DESCRIPTION_COMMENT_ACTION.REACT,
+            entry,
+            kind,
+            reacted,
+          });
+
+        const given = {
+          kind: "thumbsup::skin-tone-4",
+          emoji: "👍🏽",
+          by: expect.objectContaining({ userId: teammate }),
+        };
+
+        expect(threadIn(yield* press("+1::skin-tone-4", true)).entries[0]?.reactions).toEqual([
+          given,
+        ]);
+        expect(threadIn(yield* press(given.kind, true)).entries[0]?.reactions).toEqual([given]);
+        expect(threadIn(yield* press(given.kind, false)).entries[0]?.reactions).toBeUndefined();
+        expect((yield* press("no-such-emoji", true)).status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
         const counted = yield* asked(
           teammate,
           HTTP_METHOD.POST,
@@ -251,6 +274,14 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
               action: DESCRIPTION_COMMENT_ACTION.REPLY,
               clientKey: randomUUID(),
               words: "Hello?",
+            })).status,
+          ).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+          expect(
+            (yield* act(stranger, thread.id, {
+              action: DESCRIPTION_COMMENT_ACTION.REACT,
+              entry: thread.entries[0]?.id ?? "",
+              kind: "eyes",
+              reacted: true,
             })).status,
           ).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
           expect(

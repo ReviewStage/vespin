@@ -333,7 +333,7 @@ it.effect(
       ]);
       assert.deepEqual((yield* service.connection(ada.userId)).body, {
         connected: true,
-        login: null,
+        login: "octocat",
       });
       assert.deepEqual((yield* service.connection(bob.userId)).body, {
         connected: false,
@@ -368,7 +368,7 @@ it.effect(
         status: HOSTED_HTTP_STATUS.OK,
         body: { connected: false, login: null },
       });
-      assert.deepEqual(adaAfterBob, { connected: true, login: null });
+      assert.deepEqual(adaAfterBob, { connected: true, login: "octocat" });
       assert.deepEqual(byAda, {
         status: HOSTED_HTTP_STATUS.OK,
         body: { connected: false, login: null },

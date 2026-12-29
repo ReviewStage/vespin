@@ -1,26 +1,6 @@
 import ExpoModulesCore
 import UIKit
 
-struct TableRunRecord: Record {
-  @Field var text: String = ""
-  @Field var marks: [String] = []
-  @Field var link: String? = nil
-}
-
-struct TableCellRecord: Record {
-  @Field var runs: [TableRunRecord] = []
-}
-
-struct TableRowRecord: Record {
-  @Field var cells: [TableCellRecord] = []
-}
-
-struct TableRecord: Record {
-  @Field var source: String = ""
-  @Field var align: [String] = []
-  @Field var rows: [TableRowRecord] = []
-}
-
 private enum TableSpace {
   static let leastColumn: CGFloat = 48
   static let mostColumn: CGFloat = 260
@@ -37,6 +17,12 @@ struct TableRun: Equatable {
   let text: String
   let marks: [String]
   let link: String?
+
+  init(_ run: [String: Any]) {
+    text = run["text"] as? String ?? ""
+    marks = run["marks"] as? [String] ?? []
+    link = run["link"] as? String
+  }
 }
 
 struct TableModel: Equatable {
@@ -44,11 +30,13 @@ struct TableModel: Equatable {
   let align: [String]
   let rows: [[[TableRun]]]
 
-  init(_ record: TableRecord) {
-    source = record.source
-    align = record.align
-    rows = record.rows.map { row in
-      row.cells.map { cell in cell.runs.map { TableRun(text: $0.text, marks: $0.marks, link: $0.link) } }
+  init(_ table: [String: Any]) {
+    source = table["source"] as? String ?? ""
+    align = table["align"] as? [String] ?? []
+    rows = (table["rows"] as? [[String: Any]] ?? []).map { row in
+      (row["cells"] as? [[String: Any]] ?? []).map { cell in
+        (cell["runs"] as? [[String: Any]] ?? []).map(TableRun.init)
+      }
     }
   }
 }

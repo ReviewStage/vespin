@@ -15,6 +15,18 @@ public final class KeyboardDockModule: Module {
       Prop("dismissPadding") { (view: KeyboardDockView, value: Double?) in
         view.keyboardLayoutGuide.keyboardDismissPadding = CGFloat(value ?? 0)
       }
+
+      Prop("riseDuration") { (view: KeyboardDockView, value: Double?) in
+        view.riseDuration = value ?? 0
+      }
+
+      Prop("riseBounce") { (view: KeyboardDockView, value: Double?) in
+        view.riseBounce = CGFloat(value ?? 0)
+      }
+
+      Prop("rise") { (view: KeyboardDockView, value: Double?) in
+        view.rise = CGFloat(value ?? 0)
+      }
     }
 
     View(KeyboardDockScrollView.self) {
@@ -38,6 +50,10 @@ public final class KeyboardDockModule: Module {
 
       Prop("active") { (view: KeyboardDeckView, active: Bool?) in
         view.active = active ?? true
+      }
+
+      Prop("dismissPadding") { (view: KeyboardDeckView, value: Double?) in
+        view.keyboardLayoutGuide.keyboardDismissPadding = CGFloat(value ?? 0)
       }
 
       Prop("restingTop") { (view: KeyboardDeckView, value: Double?) in
@@ -108,6 +124,23 @@ final class KeyboardDockView: ExpoView {
   private weak var watchedBar: UIView?
 
   private var lastLift: CGFloat = 0
+
+  var riseDuration: TimeInterval = 0
+
+  var riseBounce: CGFloat = 0
+
+  var rise: CGFloat = 0 {
+    didSet {
+      guard rise != oldValue else { return }
+      guard window != nil, lifted != nil, !UIAccessibility.isReduceMotionEnabled else {
+        follow()
+        return
+      }
+      UIView.animate(
+        springDuration: riseDuration, bounce: riseBounce, options: [.allowUserInteraction, .beginFromCurrentState],
+        animations: { self.follow() })
+    }
+  }
 
   var bottomEdge = true {
     didSet {
@@ -354,10 +387,11 @@ final class KeyboardDockView: ExpoView {
 
     if let bar = mounted.last, mounted.count > 1 {
       if bar !== lifted { setDown() }
-      bar.transform = lift > 0 ? CGAffineTransform(translationX: 0, y: -lift) : .identity
+      let raised = lift + rise
+      bar.transform = raised > 0 ? CGAffineTransform(translationX: 0, y: -raised) : .identity
       lifted = bar
     }
-    lastLift = lift
+    lastLift = lift + rise
     roomScroll()
 
     if follower.tracking { keepEdge() } else { standAsEdge() }
