@@ -84,7 +84,11 @@ const ROTATED = { ...DEVICE, deviceSecret: `lkd_${"b".repeat(43)}` } as const;
 
 const FRA_01_MACHINE = { machineId: "e".repeat(64) } as const;
 
-const FRA_01: HostOs = { ...LINUX_HOST, deviceName: () => "fra-01", machine: () => FRA_01_MACHINE };
+const FRA_01: HostOs = {
+  ...LINUX_HOST,
+  deviceName: Effect.succeed("fra-01"),
+  machine: Effect.succeed(FRA_01_MACHINE),
+};
 
 const platformOn = (os: HostOs, stateRoot: string, uid = 990) =>
   hostPlatform({
@@ -217,7 +221,7 @@ describe("a host's daemon", () => {
           pid: process.pid,
           device: DEVICE,
           version: VERSION,
-          platform: platformOn(FRA_01, stateRoot),
+          platform: yield* Effect.provide(platformOn(FRA_01, stateRoot), layer),
           vms: Effect.succeed({
             unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
             serve: Stream.empty,
@@ -260,7 +264,7 @@ describe("a host's daemon", () => {
           pid: process.pid,
           device: DEVICE,
           version: VERSION,
-          platform: platformOn(FRA_01, stateRoot),
+          platform: yield* Effect.provide(platformOn(FRA_01, stateRoot), layer),
           vms: Effect.succeed({
             unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
             serve: Stream.empty,
@@ -334,7 +338,7 @@ describe("a host's daemon", () => {
         pid: process.pid,
         device: DEVICE,
         version: VERSION,
-        platform: platformOn(FRA_01, stateRoot),
+        platform: yield* Effect.provide(platformOn(FRA_01, stateRoot), layer),
         vms: Effect.succeed({
           socket: places.socket,
           decider: ENV_KEPT_DECIDER,

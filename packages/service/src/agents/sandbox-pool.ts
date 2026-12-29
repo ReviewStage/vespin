@@ -26,7 +26,11 @@ import { AgentImage } from "./coder-host/agent-image.js";
 import { homeOf } from "./sandbox-home.js";
 import { leftBehindRecorded } from "./sandbox-left-behind.js";
 
-const POOL_SIZE_CONFIG = "SANDBOX_POOL_SIZE";
+const POOL_SIZE_CONFIG = { BASE: "SANDBOX_POOL_SIZE", SEED: "SANDBOX_SEEDED_POOL_SIZE" } as const;
+
+export const POOL_OF = { BASE: "base", SEED: "seed" } as const;
+
+type PoolOf = (typeof POOL_OF)[keyof typeof POOL_OF];
 
 const PRODUCTION_POOL_SIZE = 5;
 
@@ -36,12 +40,14 @@ const POOL_TAGS = { purpose: "sandbox-pool" } as const;
 
 const BUILDING_LIMIT = Duration.minutes(3);
 
+const SEEDED_KEPT = Duration.hours(4);
+
 const IMAGE_UNREAD = "the agents' image could not be read";
 
 class PoolSlotLost extends Data.TaggedError("PoolSlotLost") {}
 
-const poolSize = Config.all({
-  asked: Config.option(Config.Int(POOL_SIZE_CONFIG)),
+const basePoolSize = Config.all({
+  asked: Config.option(Config.Int(POOL_SIZE_CONFIG.BASE)),
   deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
 }).pipe(
   Effect.map(({ asked, deployment }) =>
@@ -50,9 +56,21 @@ const poolSize = Config.all({
     ),
   ),
   Effect.catch((failure) =>
-    Effect.as(Effect.logError(`${POOL_SIZE_CONFIG} was not read: ${failure.message}`), 0),
+    Effect.as(Effect.logError(`${POOL_SIZE_CONFIG.BASE} was not read: ${failure.message}`), 0),
   ),
 );
+
+const seededPoolSize = Config.Int(POOL_SIZE_CONFIG.SEED).pipe(
+  Config.withDefault(0),
+  Effect.catch((failure) =>
+    Effect.as(Effect.logError(`${POOL_SIZE_CONFIG.SEED} was not read: ${failure.message}`), 0),
+  ),
+);
+
+const POOL_SIZE = {
+  [POOL_OF.BASE]: basePoolSize,
+  [POOL_OF.SEED]: seededPoolSize,
+} satisfies Record<PoolOf, Effect.Effect<number>>;
 
 const pooledDeleted = (api: SandboxService, name: string) =>
   api.delete(name).pipe(
@@ -163,8 +181,9 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   api: SandboxService,
   snapshotId: string,
   coldCreate: Effect.Effect<OpenedSandbox, E, R>,
+  of: PoolOf = POOL_OF.BASE,
 ): Effect.fn.Return<OpenedSandbox, E | SandboxUnavailable, R | DatabaseServices> {
-  const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* poolSize : 0;
+  const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* POOL_SIZE[of] : 0;
 
   if (size <= 0) return yield* coldCreate;
   const pool = { ...homeOf(api), snapshotId };
@@ -187,9 +206,8 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
 
 export const reconcileSandboxPool = Effect.fnUntraced(function* () {
   const registry = yield* SandboxRegistry;
-  const size = yield* poolSize;
 
-  if (size <= 0 || !registry.cloudProviders.includes(SANDBOX_PROVIDER.INSTABOX)) return 0;
+  if (!registry.cloudProviders.includes(SANDBOX_PROVIDER.INSTABOX)) return 0;
   const api = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
 
   const { hash } = yield* Effect.flatMap(AgentImage, (image) => image.provision).pipe(
@@ -202,21 +220,26 @@ export const reconcileSandboxPool = Effect.fnUntraced(function* () {
     vcpus: api.defaultVcpus,
   });
 
-  if (Option.isNone(base)) return 0;
-  const pool = { ...homeOf(api), snapshotId: base.value.snapshotId };
-  const now = yield* DateTime.nowAsDate;
+  const baseSnapshotId = Option.getOrUndefined(base)?.snapshotId;
+  const now = yield* DateTime.now;
 
-  const dropped = yield* dropStaleSandboxesInPool(
-    pool,
-    new Date(now.getTime() - Duration.toMillis(BUILDING_LIMIT)),
-  );
+  const dropped = yield* dropStaleSandboxesInPool(homeOf(api), {
+    baseSnapshotId,
+    buildingBefore: DateTime.toDateUtc(DateTime.subtractDuration(now, BUILDING_LIMIT)),
+    seededBefore: DateTime.toDateUtc(DateTime.subtractDuration(now, SEEDED_KEPT)),
+  });
 
   yield* Effect.forEach(
     dropped.filter((name) => name !== null),
     (name) => pooledDeleted(api, name),
     { discard: true },
   );
-  yield* afterResponse("a sandbox pool's fill", filled(api, pool, size));
+  const size = yield* basePoolSize;
+
+  if (size > 0 && baseSnapshotId !== undefined) {
+    const pool = { ...homeOf(api), snapshotId: baseSnapshotId };
+    yield* afterResponse("a sandbox pool's fill", filled(api, pool, size));
+  }
 
   return dropped.length;
 });

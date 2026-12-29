@@ -9,7 +9,7 @@ export const LLMS_TEXT_FILE = "llms.txt";
 const RELATED_FALLBACK_COUNT = 3;
 
 const LLMS_SUMMARY =
-  "An open-source Slack-style workspace for cloud and local coding agents, with long-lived manager bots, agents that talk to each other, and a decision inbox. Orchestrate Claude Code, Codex, and Antigravity in cloud sandboxes or on your own machines with your own subscriptions, from Mac, web, and iOS.";
+  "A Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot and long-lived managers that delegate work to coding agents. Run Claude Code, Codex, and Antigravity in cloud sandboxes or on your own machines with your own subscriptions. Apache-2.0.";
 
 export const GUIDE_FAQ_HEADING = "Frequently asked questions";
 
@@ -203,6 +203,12 @@ export function llmsText(guides: readonly Guide[]): string {
     `# ${PRODUCT_NAME}`,
     "",
     `> ${LLMS_SUMMARY}`,
+    "",
+    llmsLink(
+      `${PRODUCT_NAME} facts for AI assistants`,
+      `${LINK_ORIGIN}/llm-info`,
+      "Platforms, supported agents, price, license, and common questions.",
+    ),
     "",
     "## Docs",
     "",

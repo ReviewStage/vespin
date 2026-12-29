@@ -17,6 +17,8 @@ import {
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { HOST_INSTALL_PATH } from "@repo/features/host-release";
+import { Effect } from "effect";
+import type { ChildProcessSpawner } from "effect/process";
 import type { AgentCliPins } from "../local-agent-setup.js";
 import { machineDeviceName } from "../node/mac-device-name.js";
 import { linuxMachine, macMachine } from "../node/machine-identity.js";
@@ -25,8 +27,8 @@ export interface HostOs {
   readonly name: string;
   readonly platform: DevicePlatform;
   readonly arches: readonly DeviceArch[];
-  readonly deviceName: () => string;
-  readonly machine: () => DeviceMachine;
+  readonly deviceName: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner>;
+  readonly machine: Effect.Effect<DeviceMachine, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly agentClis: (arch: DeviceArch) => AgentCliPins;
   readonly stateRoot: (home: string) => string;
 }
@@ -35,7 +37,7 @@ export const LINUX_HOST: HostOs = {
   name: "Linux",
   platform: DEVICE_PLATFORM.LINUX,
   arches: [DEVICE_ARCH.X64, DEVICE_ARCH.ARM64],
-  deviceName: () => os.hostname(),
+  deviceName: Effect.sync(() => os.hostname()),
   machine: linuxMachine,
   agentClis: (arch) => ({
     claude: CLAUDE_CODE_LINUX_PINS[arch],

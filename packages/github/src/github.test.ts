@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import Bottleneck from "bottleneck";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Option, Predicate, Redacted, Tracer } from "effect";
 import { GitHub } from "./github.js";
 import { GitHubHoldStore } from "./github-hold-store.js";
 
@@ -54,4 +54,52 @@ describe("GitHub", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("traces each call's wait in the queue, from joining it to leaving it", () => {
+    const waits: Tracer.NativeSpan[] = [];
+
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+
+        if (span.name === "github.queue") waits.push(span);
+
+        return span;
+      },
+    });
+
+    const waitedAtSend: number[] = [];
+
+    const layer = layerAnswering(() => {
+      waitedAtSend.push(waits.filter((wait) => Predicate.isTagged(wait.status, "Ended")).length);
+
+      return Response.json({ name: "main" });
+    });
+
+    return Effect.gen(function* () {
+      const github = yield* GitHub;
+      const member = github.asMember(Redacted.make("gho_member"));
+
+      const read = member.request("GET /repos/{owner}/{repo}", REPOSITORY);
+
+      yield* Effect.all([read, read, read], { concurrency: "unbounded" }).pipe(
+        Effect.withSpan("asking"),
+        Effect.withTracer(tracer),
+      );
+
+      assert.deepStrictEqual(waitedAtSend, [1, 2, 3]);
+      assert.deepStrictEqual(
+        waits.map((wait) => Object.fromEntries(wait.attributes)),
+        [0, 1, 2].map(() => ({ "github.identity": "member" })),
+      );
+      assert.ok(
+        waits.every((wait) =>
+          Option.exists(
+            wait.parent,
+            (parent) => Predicate.isTagged(parent, "Span") && parent.name === "asking",
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layer));
+  });
 });

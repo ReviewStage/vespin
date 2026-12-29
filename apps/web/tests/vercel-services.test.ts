@@ -242,6 +242,11 @@ test("a changelog or email image URL redirects to the same path on the public Ve
   expect(servedFile("/changelog/rss.xml")).toBeUndefined();
 });
 
+test("/llm-info serves its own page rather than opening as a workspace", () => {
+  expect(servedFile("/llm-info")).toBe("/llm-info.html");
+  expect(servedBy("/llm-info/")).toEqual({ status: 308, location: "/llm-info" });
+});
+
 test("/discord redirects to the Discord invite rather than opening as a workspace", () => {
   for (const path of ["/discord", "/discord/"]) {
     expect(servedBy(path), path).toEqual({

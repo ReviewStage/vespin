@@ -43,6 +43,7 @@ export const PORT_PROXY = {
   BEARER_MODE: 0o600,
   BEARER_INFO: "vespin port-proxy bearer v1",
   WAIT_TENTHS: 50,
+  KEEP_ALIVE: Duration.seconds(30),
   BEARER_BYTES: 32,
   OPEN_TIMEOUT: Duration.seconds(10),
 } as const;
@@ -98,7 +99,8 @@ const forwarded = (headers, port) => {
 };
 const MARKED = { "${PORT_PROXY.MARK_HEADER}": mark };
 const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\n${PORT_PROXY.MARK_HEADER}: " + mark + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
-const server = http.createServer((request, response) => {
+// Note that a paused sandbox wakes with its connections open and nobody at their far end, so the kernel probes a quiet one to learn that it is gone.
+const server = http.createServer({ keepAlive: true, keepAliveInitialDelay: ${Duration.toMillis(PORT_PROXY.KEEP_ALIVE)} }, (request, response) => {
   const port = targetOf(request.headers);
   if (!admitted(request.headers)) return void response.writeHead(401, MARKED).end();
   if (port === undefined) return void response.writeHead(400, MARKED).end();

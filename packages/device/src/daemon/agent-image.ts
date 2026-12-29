@@ -4,7 +4,7 @@ import { DEVICE_ARCH, type DeviceArch } from "@repo/features/device-agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
 import { Reporter } from "@repo/host/seams";
-import { Duration, Effect, Fiber, Option, Schema, type Scope, Stream } from "effect";
+import { Duration, Effect, Fiber, Option, Schema, type Scope, Semaphore, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -39,6 +39,8 @@ const STALLED_AFTER = Duration.minutes(1);
 
 const ARCHIVE = { EXTENSION: ".tar", MANIFEST: "manifest.json", KEPT: 2 } as const;
 
+const BLOBS = "blobs";
+
 const PARTIAL = ".partial";
 
 const digestSchema = Schema.String.check(Schema.isPattern(/^sha256:[0-9a-f]{64}$/u));
@@ -66,6 +68,16 @@ const decodeIndex = Schema.decodeUnknownEffect(
 
 const decodeManifest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ config: blobSchema, layers: Schema.Array(blobSchema) })),
+);
+
+const archiveManifestSchema = Schema.fromJsonString(
+  Schema.Tuple([
+    Schema.Struct({
+      Config: Schema.String,
+      RepoTags: Schema.Array(Schema.String),
+      Layers: Schema.Array(Schema.String),
+    }),
+  ]),
 );
 
 export const AGENT_IMAGE = {
@@ -178,7 +190,11 @@ const blobSaved = Effect.fnUntraced(function* (blob: Blob, folder: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const saved = path.join(folder, nameOf(blob.digest));
 
-  if (yield* fileSystem.exists(saved)) return;
+  if (yield* fileSystem.exists(saved)) {
+    if ((yield* fileDigest(saved)) === blob.digest) return;
+    yield* fileSystem.remove(saved);
+  }
+
   const partial = `${saved}${PARTIAL}`;
 
   const appended: Effect.Effect<
@@ -199,20 +215,53 @@ const blobSaved = Effect.fnUntraced(function* (blob: Blob, folder: string) {
   yield* fileSystem.rename(partial, saved);
 });
 
-const olderImagesRemoved = Effect.fnUntraced(function* (folder: string) {
+const newestImages = Effect.fnUntraced(function* (folder: string) {
   const fileSystem = yield* FileSystem.FileSystem;
 
-  const images = yield* Effect.forEach(yield* fileSystem.readDirectory(folder), (name) => {
-    const image = path.join(folder, name);
+  const archives = (yield* fileSystem.readDirectory(folder)).filter(
+    (name) => path.extname(name) === ARCHIVE.EXTENSION,
+  );
 
-    return Effect.map(fileSystem.stat(image), ({ mtime }) => ({
-      image,
+  const images = yield* Effect.forEach(archives, (archive) =>
+    Effect.map(fileSystem.stat(path.join(folder, archive)), ({ mtime }) => ({
+      name: path.basename(archive, ARCHIVE.EXTENSION),
       at: Option.match(mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
-    }));
-  });
+    })),
+  );
 
-  for (const { image } of images.sort((a, b) => b.at - a.at).slice(ARCHIVE.KEPT)) {
-    yield* fileSystem.remove(image, { recursive: true });
+  return images.sort((a, b) => b.at - a.at).map(({ name }) => name);
+});
+
+const olderImagesRemoved = Effect.fnUntraced(function* (folder: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const images = (yield* newestImages(folder)).slice(0, ARCHIVE.KEPT);
+
+  const kept = new Set([
+    BLOBS,
+    ...images.flatMap((image) => [image, `${image}${ARCHIVE.EXTENSION}`]),
+  ]);
+
+  for (const name of yield* fileSystem.readDirectory(folder)) {
+    if (!kept.has(name)) yield* fileSystem.remove(path.join(folder, name), { recursive: true });
+  }
+});
+
+const imageBlobs = Effect.fnUntraced(
+  function* (image: string) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const text = yield* fileSystem.readFileString(path.join(image, ARCHIVE.MANIFEST));
+    const [{ Config, Layers }] = yield* Schema.decodeEffect(archiveManifestSchema)(text);
+
+    return [Config, ...Layers];
+  },
+  Effect.orElseSucceed((): readonly string[] => []),
+);
+
+const otherBlobsRemoved = Effect.fnUntraced(function* (blobs: string, kept: ReadonlySet<string>) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  for (const name of yield* fileSystem.readDirectory(blobs)) {
+    if (!kept.has(path.basename(name, PARTIAL))) yield* fileSystem.remove(path.join(blobs, name));
   }
 });
 
@@ -222,8 +271,6 @@ const imageSaved = Effect.fnUntraced(function* (
   { folder, arch }: AgentImagesOptions,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const blobs = path.join(folder, nameOf(digest));
-  yield* fileSystem.makeDirectory(blobs, { recursive: true });
   const { manifests } = yield* decodeIndex(yield* manifestText(digest));
 
   const built = manifests.find(
@@ -232,11 +279,22 @@ const imageSaved = Effect.fnUntraced(function* (
 
   if (built === undefined) return yield* Effect.fail(`${digest} has no build for ${arch}`);
   const { config, layers } = yield* decodeManifest(yield* manifestText(built.digest));
-  yield* Effect.forEach([config, ...layers], (blob) => blobSaved(blob, blobs), { discard: true });
+  const members = new Map([config, ...layers].map((blob) => [nameOf(blob.digest), blob]));
+
+  const blobs = path.join(folder, BLOBS);
+  yield* fileSystem.makeDirectory(blobs, { recursive: true });
+  const [previous] = yield* newestImages(folder);
+  const reusable = previous === undefined ? [] : yield* imageBlobs(path.join(folder, previous));
+  yield* otherBlobsRemoved(blobs, new Set([...members.keys(), ...reusable]));
+  yield* Effect.forEach(members.values(), (blob) => blobSaved(blob, blobs), { discard: true });
+
+  const image = path.join(folder, nameOf(digest));
+  yield* fileSystem.remove(image, { recursive: true, force: true });
+  yield* fileSystem.makeDirectory(image);
 
   yield* fileSystem.writeFileString(
-    path.join(blobs, ARCHIVE.MANIFEST),
-    JSON.stringify([
+    path.join(image, ARCHIVE.MANIFEST),
+    yield* Schema.encodeEffect(archiveManifestSchema)([
       {
         Config: nameOf(config.digest),
         RepoTags: [],
@@ -245,11 +303,12 @@ const imageSaved = Effect.fnUntraced(function* (
     ]),
   );
 
-  const members = new Set([config, ...layers].map((blob) => nameOf(blob.digest)));
   const partial = `${archive}${PARTIAL}`;
-  yield* packedArchive(partial, blobs, [ARCHIVE.MANIFEST, ...members]);
+  yield* packedArchive(partial, [
+    { from: image, members: [ARCHIVE.MANIFEST] },
+    { from: blobs, members: [...members.keys()] },
+  ]);
   yield* fileSystem.rename(partial, archive);
-  yield* fileSystem.remove(blobs, { recursive: true });
   yield* olderImagesRemoved(folder);
 });
 
@@ -258,9 +317,11 @@ export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOpti
   const { report } = yield* Reporter;
   const services = yield* Effect.context<AgentImagesServices | Scope.Scope>();
   const downloads = new Map<string, Fiber.Fiber<boolean>>();
+  const oneAtATime = (yield* Semaphore.make(1)).withPermits(1);
 
   const downloaded = (digest: string, archive: string) =>
     imageSaved(digest, archive, options).pipe(
+      oneAtATime,
       Effect.as(true),
       Effect.catch((failure) =>
         Effect.sync(() => {

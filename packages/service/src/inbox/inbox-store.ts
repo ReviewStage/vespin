@@ -446,6 +446,8 @@ const OWN = {
   markedUnread: sql`own_mark.marked_unread`,
 };
 
+const KEPT_FROM_FLATTENING_TO_A_JOIN = sql`limit 1`;
+
 function ownMark(readerId: string): SQL {
   return sql`(
     select
@@ -454,10 +456,15 @@ function ownMark(readerId: string): SQL {
       coalesce(${THREAD_MARK.markedUnread}, ${READ.markedUnread}, false) as marked_unread
     from (select 1) as item
     left join ${FROM_ASKED} on ${IS_ASKED}
-    left join ${threadRead} on ${THREAD_MARK.userId} = ${readerId}
-      and ${THREAD_MARK.agentId} = ${ASKED.agentId}
-      and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
-      and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+    left join lateral (
+      select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
+      from ${threadRead}
+      where ${THREAD_MARK.userId} = ${readerId}
+        and ${THREAD_MARK.agentId} = ${ASKED.agentId}
+        and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
+        and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+      ${KEPT_FROM_FLATTENING_TO_A_JOIN}
+    ) as ${threadRead} on true
     left join ${inboxItemRead} on ${ASKED.id} is null
       and ${READ.itemId} = ${ITEM_ID}
       and ${READ.userId} = ${readerId}

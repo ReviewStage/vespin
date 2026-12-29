@@ -36,6 +36,7 @@ export const SITE_PAGE = {
   HOME: "/",
   ABOUT: "/about",
   CHANGELOG: "/changelog",
+  LLM_INFO: "/llm-info",
   PRIVACY: "/privacy",
 } as const;
 

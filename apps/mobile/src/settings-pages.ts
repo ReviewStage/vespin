@@ -45,7 +45,6 @@ import {
   TOUCH_ABOUT_FIELDS,
   TOUCH_GIT_FIELDS,
   TOUCH_PREFERENCE_FIELDS,
-  WORKSPACE_CONNECTIONS_HEADING,
   WORKSPACE_KEYS_ROW,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
@@ -106,14 +105,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.WORKSPACE]: {
     route: SETTINGS_ROUTE.WORKSPACE,
     symbol: GLYPH.PEOPLE,
-    words: [
-      "Invitations",
-      "Slack",
-      "Sentry",
-      "Linear",
-      WORKSPACE_CONNECTIONS_HEADING,
-      "integrations GitHub repositories connect choose manage disconnect organization",
-    ],
+    words: ["Invitations"],
     testId: "settings-workspace",
   },
   [SETTINGS_VIEW.BILLING]: {
@@ -156,7 +148,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
     route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
-    words: [],
+    words: ["GitHub", "Repositories", "Slack", "Sentry", "Linear"],
   },
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,
