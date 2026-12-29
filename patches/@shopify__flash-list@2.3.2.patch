@@ -1,5 +1,5 @@
 diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
-index 6799c8a61bff4607633196097da35c7a6975f0b6..d9d1c3b2a6c7e18161b3ddb70f29d01ea4595088 100644
+index 6799c8a61bff4607633196097da35c7a6975f0b6..cb15c9c7af87853817a9a307700df76d12678fb8 100644
 --- a/dist/recyclerview/RecyclerView.js
 +++ b/dist/recyclerview/RecyclerView.js
 @@ -67,6 +67,22 @@ const RecyclerViewComponent = (props, ref) => {
@@ -82,6 +82,21 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..d9d1c3b2a6c7e18161b3ddb70f29d01e
      const parentRecyclerViewContext = useRecyclerViewContext();
      const recyclerViewId = useId();
      // Create context for child components
+@@ -320,12 +352,12 @@ const RecyclerViewComponent = (props, ref) => {
+         ((_e = maintainVisibleContentPosition === null || maintainVisibleContentPosition === void 0 ? void 0 : maintainVisibleContentPosition.startRenderingFromBottom) !== null && _e !== void 0 ? _e : false);
+     // Create view for measuring bounded size
+     const viewToMeasureBoundedSize = useMemo(() => {
++        // Note that the offset headers stick at adds no margin above the first item, since the scroll view already insets its content by the bar they stick under: added, it was counted twice.
+         return (React.createElement(CompatView, { style: {
+-                marginTop: horizontal ? undefined : stickyHeaderOffset,
+                 height: horizontal ? undefined : 0,
+                 width: horizontal ? 0 : undefined,
+             }, ref: firstChildViewRef }));
+-    }, [horizontal, stickyHeaderOffset]);
++    }, [horizontal]);
+     const scrollAnchor = useMemo(() => {
+         if (shouldMaintainVisibleContentPosition) {
+             return (React.createElement(ScrollAnchor, { horizontal: Boolean(horizontal), scrollAnchorRef: scrollAnchorRef }));
 @@ -360,18 +392,8 @@ const RecyclerViewComponent = (props, ref) => {
                  renderHeader,
                  !isHorizontalRTL && viewToMeasureBoundedSize,
@@ -184,6 +199,26 @@ index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..add95ebe3792700d42af21f48e896f44
      }
      restoreIfNeeded() {
          if (this._isDisposed) {
+diff --git a/dist/recyclerview/components/StickyHeaders.js b/dist/recyclerview/components/StickyHeaders.js
+index c60f6737d7ea55a7dad6101667cd04cca1d84943..d8f25f85e97bab38ac6d4bfd235efaeca8a7a1b5 100644
+--- a/dist/recyclerview/components/StickyHeaders.js
++++ b/dist/recyclerview/components/StickyHeaders.js
+@@ -41,12 +41,13 @@ export const StickyHeaders = ({ stickyHeaderIndices, stickyHeaderOffset, renderI
+                 recyclerViewManager.firstItemOffset;
+         const newCurrentStickyHeight = (_f = (_e = recyclerViewManager.tryGetLayout(newStickyIndex)) === null || _e === void 0 ? void 0 : _e.height) !== null && _f !== void 0 ? _f : 0;
+         // Push should start when the next header reaches the bottom of the current sticky header
+-        const newPushStartsAt = newNextStickyY - newCurrentStickyHeight;
++        // Note that it is compared as it is stored, less the offset: compared without it, the two never matched and every scroll event drew the header again.
++        const newPushStartsAt = newNextStickyY - newCurrentStickyHeight - stickyHeaderOffset;
+         if (newStickyIndex !== currentStickyIndex ||
+             newPushStartsAt !== pushStartsAt) {
+             setStickyHeaderState({
+                 currentStickyIndex: newStickyIndex,
+-                pushStartsAt: newPushStartsAt - stickyHeaderOffset,
++                pushStartsAt: newPushStartsAt,
+             });
+         }
+         if (newStickyIndex !== currentStickyIndex) {
 diff --git a/dist/recyclerview/hooks/useBoundDetection.js b/dist/recyclerview/hooks/useBoundDetection.js
 index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e11b1ea3a0 100644
 --- a/dist/recyclerview/hooks/useBoundDetection.js

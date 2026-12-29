@@ -12,7 +12,7 @@ import { NativeText } from "./native-text.js";
 import type { PageFollowing, StandingMenus } from "./page-header.js";
 import { RowListScrollContext } from "./row-open.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 type TaskHeadProps = {
@@ -29,9 +29,9 @@ const styles = StyleSheet.create({
   head: {
     alignItems: "flex-start",
     gap: SPACE_OFF_GRID.S2_5,
-    paddingHorizontal: SPACE.S4,
-    paddingTop: SPACE.S1,
-    paddingBottom: SPACE_OFF_GRID.S2_5,
+    paddingHorizontal: LAYOUT_SIZE.CARD_HEAD.HORIZONTAL,
+    paddingTop: LAYOUT_SIZE.CARD_HEAD.TOP,
+    paddingBottom: LAYOUT_SIZE.CARD_HEAD.BOTTOM,
   },
   title: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
   chips: { flexDirection: "row", maxWidth: "100%", gap: SPACE.S2 },
@@ -76,7 +76,7 @@ export function TaskHead({
   const line = [styles.chips, stacked ? styles.stacked : undefined];
 
   return (
-    <View style={styles.head} onLayout={onLayout}>
+    <View style={[styles.head, { backgroundColor: colors.RAISED }]} onLayout={onLayout}>
       <NativeText accessibilityRole="header" style={[styles.title, { color: colors.TEXT }]}>
         {name}
       </NativeText>

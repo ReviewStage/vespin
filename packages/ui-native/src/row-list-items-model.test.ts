@@ -1,6 +1,11 @@
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { type ListedSection, type RowListItem, rowListItems } from "./row-list-items-model.js";
+import {
+  type ListedSection,
+  ROW_LIST_ITEM,
+  type RowListItem,
+  rowListItems,
+} from "./row-list-items-model.js";
 
 const NOTHING = () => null;
 
@@ -30,7 +35,7 @@ const PARTS = { section: Section, run: Run, parted: Parted, home: Home };
 const items = (
   children: ReactNode,
   foldedOf: (key: string, props: ListedSection) => boolean = (_key, props) => props.folded === true,
-) => rowListItems(children, PARTS, foldedOf);
+) => rowListItems(children, PARTS, foldedOf, () => false);
 
 const row = (name: string) => createElement(NOTHING, { key: name });
 
@@ -94,7 +99,7 @@ describe("rowListItems", () => {
     expect(asked([other, kept])[1]).toBe(asked([kept])[0]);
   });
 
-  it("sees through fragments, and parts every section past the first", () => {
+  it("sees through fragments, and parts every section past the first of its own run", () => {
     const list = items(
       createElement(
         Parted,
@@ -109,7 +114,28 @@ describe("rowListItems", () => {
     expect(list.map(({ section, parted }) => [section?.props.title, parted])).toEqual([
       ["One", false],
       ["Two", true],
-      ["Three", true],
+      ["Three", false],
+    ]);
+  });
+
+  it("opens a gap over the headed sections that take one", () => {
+    const list = rowListItems(
+      [
+        createElement(Section, { key: "one", title: "One" }, row("a")),
+        createElement(Section, { key: "two", title: "Two" }),
+        createElement(Section, { key: "bare" }, row("b")),
+      ],
+      PARTS,
+      () => false,
+      ({ title }) => title !== "Two",
+    );
+
+    expect(list.map(({ kind }) => kind)).toEqual([
+      ROW_LIST_ITEM.GAP,
+      ROW_LIST_ITEM.HEAD,
+      ROW_LIST_ITEM.ROW,
+      ROW_LIST_ITEM.HEAD,
+      ROW_LIST_ITEM.ROW,
     ]);
   });
 

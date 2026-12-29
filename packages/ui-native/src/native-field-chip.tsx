@@ -4,11 +4,12 @@ import { useAccessibilitySize } from "./accessibility.js";
 import type { FieldMenu } from "./button.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeAvatar } from "./message-row.js";
+import { borderedFill } from "./native-button.js";
 import { RowWords } from "./native-row-parts.js";
 import type { PageFollowing } from "./page-header.js";
 import { Press } from "./press.js";
 import { type MenuGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
-import { useColors } from "./tokens/colors.js";
+import { useBarScheme, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LAYOUT_SIZE,
@@ -47,12 +48,26 @@ function fieldMenuGroups(menu: FieldMenu): readonly MenuGroup[] {
   ];
 }
 
-function ChipWords({ mark, label }: { readonly mark?: ReactNode; readonly label: string }) {
+function ChipWords({
+  mark,
+  label,
+  pressable = true,
+}: {
+  readonly mark?: ReactNode;
+  readonly label: string;
+  readonly pressable?: boolean | undefined;
+}) {
   const colors = useColors();
+  const scheme = useBarScheme();
   const stacked = useAccessibilitySize();
 
   return (
-    <View style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}>
+    <View
+      style={[
+        styles.chip,
+        { backgroundColor: pressable ? borderedFill(colors, scheme) : colors.FILL_STRONG },
+      ]}
+    >
       {mark}
       <RowWords weight="500" ink={colors.TEXT_BODY} lines={stacked ? undefined : 1} figures>
         {label}
@@ -70,7 +85,7 @@ export function NativeFieldChip({
   readonly mark: ReactNode;
   readonly menu?: FieldMenu | undefined;
 }) {
-  const words = <ChipWords mark={mark} label={label} />;
+  const words = <ChipWords mark={mark} label={label} pressable={menu !== undefined} />;
 
   if (menu === undefined) {
     return (

@@ -25,6 +25,7 @@ import { previewTree } from "./row-preview-model.js";
 import { SwipeRow } from "./swipe-row.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
   RADIUS,
@@ -38,7 +39,7 @@ const NO_ACTS: LongPressGroup = [];
 const styles = StyleSheet.create({
   row: { justifyContent: "center" },
   fill: { position: "absolute" },
-  rule: { position: "absolute", right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
+  rule: { position: "absolute", bottom: 0, height: CARD_SIZE.EDGE },
 });
 
 export interface RowPlace {
@@ -110,6 +111,7 @@ export function RowGround({
             styles.rule,
             {
               left: (grouped ? inset.cardText : inset.text) + indent,
+              right: grouped ? ROW_INSET.CARD_HORIZONTAL : inset.margin,
               backgroundColor: colors.CHIP_EDGE,
             },
           ]}

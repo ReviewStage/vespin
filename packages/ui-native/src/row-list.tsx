@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import {
+  Keyboard,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   RefreshControl,
@@ -153,6 +154,21 @@ function useRefresh(onRefresh: (() => Promise<void>) | undefined) {
   );
 }
 
+function useKeyboardCover(): number {
+  const { height } = useWindowDimensions();
+  const [covered, setCovered] = useState(() => Keyboard.metrics());
+
+  useEffect(() => {
+    const frame = Keyboard.addListener("keyboardWillChangeFrame", ({ endCoordinates }) =>
+      setCovered(endCoordinates),
+    );
+
+    return () => frame.remove();
+  }, []);
+
+  return !covered || covered.height === 0 ? 0 : Math.max(0, height - covered.screenY);
+}
+
 function EmptyRow({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
   const { height } = useWindowDimensions();
@@ -223,6 +239,7 @@ export function RowList({
   const hosted = useHostedPage();
   const top = hosted ? 0 : (bar ?? insets.top);
   const dock = useDockRoom();
+  const keyboard = useKeyboardCover();
   const inset = useRowInset();
   const { height: viewport } = useWindowDimensions();
   const [width, setWidth] = useState(0);
@@ -231,7 +248,7 @@ export function RowList({
   const refresher = useRefresh(onRefresh);
   const openSwipe = useRef<(() => void) | undefined>(undefined);
   const [placed, setPlaced] = useState(false);
-  const { items, onFold } = useSectionItems(children);
+  const { items, onFold } = useSectionItems(children, look === LIST_LOOK.PLAIN);
   const grouped = look === LIST_LOOK.DETAIL;
   const column = Math.min(width, READING_WIDTH);
   const ground = grouped ? colors.GROUPED : colors.GROUND;
@@ -302,7 +319,7 @@ export function RowList({
   };
 
   const draw = useCallback(
-    ({ item, target }: ListRenderItemInfo<Item>) => (
+    ({ item, index, target }: ListRenderItemInfo<Item>) => (
       <RecycledRow value={item.key}>
         <View
           style={[
@@ -310,7 +327,7 @@ export function RowList({
             target === "StickyHeader" ? { backgroundColor: ground } : undefined,
           ]}
         >
-          <SectionItemView item={item} onFold={onFold} />
+          <SectionItemView item={item} leads={index === 0} onFold={onFold} />
         </View>
       </RecycledRow>
     ),
@@ -366,7 +383,9 @@ export function RowList({
                     ]}
                     contentInsetAdjustmentBehavior="automatic"
                     maintainVisibleContentPosition={holds ? HOLDING_PLACE : AT_TOP}
-                    automaticallyAdjustKeyboardInsets
+                    scrollToOverflowEnabled
+                    contentInset={{ bottom: keyboard }}
+                    scrollIndicatorInsets={{ bottom: keyboard }}
                     keyboardDismissMode="interactive"
                     keyboardShouldPersistTaps="handled"
                     refreshControl={refresher}

@@ -8,6 +8,7 @@ import {
 } from "react";
 
 export const ROW_LIST_ITEM = {
+  GAP: "gap",
   HEAD: "head",
   ROW: "row",
   FOOT: "foot",
@@ -116,6 +117,7 @@ export function rowListItems<Section extends ListedSection>(
   children: ReactNode,
   parts: RowListParts<Section>,
   foldedOf: (sectionKey: string, props: Section) => boolean,
+  gapOver: (props: Section) => boolean,
 ): readonly RowListItem<Section>[] {
   const sectionItems = (props: Section, around: Around): readonly RowListItem<Section>[] => {
     const { key, parted, home } = around;
@@ -128,6 +130,17 @@ export function rowListItems<Section extends ListedSection>(
       ...(props.title === undefined
         ? []
         : [
+            ...(gapOver(props)
+              ? [
+                  {
+                    ...shared,
+                    ...lone,
+                    kind: ROW_LIST_ITEM.GAP,
+                    pool: ROW_LIST_ITEM.GAP,
+                    key: keyIn(key, ROW_LIST_ITEM.GAP),
+                  },
+                ]
+              : []),
             {
               ...shared,
               ...lone,
@@ -170,7 +183,7 @@ export function rowListItems<Section extends ListedSection>(
           const home = around.home || child.type === parts.home;
 
           return Children.toArray(propsOf<ListedParts>(child).children).flatMap((part, at) =>
-            walk(part, { key, home, parted: around.parted || at > 0 }),
+            walk(part, { key, home, parted: at > 0 }),
           );
         }
 

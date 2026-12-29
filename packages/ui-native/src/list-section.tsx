@@ -45,6 +45,7 @@ import {
 } from "./section-look.js";
 import { useColors } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
@@ -84,6 +85,8 @@ const styles = StyleSheet.create({
   end: { alignItems: "flex-end", justifyContent: "center" },
   target: { minWidth: PRESS_SIZE, minHeight: PRESS_SIZE },
   spacer: { flexGrow: 1 },
+  overlaid: { height: 0 },
+  headGap: { height: LAYOUT_SIZE.SECTION_PART.HEAD_GAP },
   divider: { height: StyleSheet.hairlineWidth },
   card: { overflow: "hidden" },
   foot: { gap: SPACE.S2 },
@@ -325,7 +328,7 @@ function SectionHead({
   const lead = useScaledSize(leadColumn?.width ?? 0);
 
   const start = grouped
-    ? inset.margin + ROW_INSET.CARD_HORIZONTAL
+    ? inset.margin + SPACE.S5
     : leadColumn !== undefined
       ? inset.margin + leadColumn.gutter
       : home
@@ -342,9 +345,19 @@ function SectionHead({
   const caret = foldable ? <NativeFoldCaret folded={folded} /> : null;
   const ending = home ? null : caret;
 
+  const trailing = (
+    <>
+      {figures}
+      <View style={styles.spacer} />
+      {ending}
+    </>
+  );
+
+  const loneAdd = words === undefined && options === undefined;
+
   const ends =
     words === undefined && options === undefined && add === undefined ? null : (
-      <View style={styles.line}>
+      <View style={[styles.line, loneAdd && !stacked ? styles.overlaid : undefined]}>
         {words === undefined ? null : <HeadWords act={words} />}
         {options === undefined ? null : <HeadOptions options={options} />}
         {add === undefined ? null : <HeadAdd add={add} />}
@@ -371,20 +384,19 @@ function SectionHead({
         ]}
       >
         <HeadTitle {...section} title={title} look={look} caret={home ? caret : null} />
-        {stacked && figures === null && ending === null ? null : (
+        {!stacked ? (
+          trailing
+        ) : figures === null && ending === null ? null : (
           <View
             style={[
               styles.line,
-              styles.spacer,
               {
                 gap: GLYPH_GAP.REGULAR,
-                paddingLeft: stacked && leadColumn !== undefined ? lead + LEAD_GAP[look] : 0,
+                paddingLeft: leadColumn === undefined ? 0 : lead + LEAD_GAP[look],
               },
             ]}
           >
-            {figures}
-            <View style={styles.spacer} />
-            {ending}
+            {trailing}
           </View>
         )}
       </View>
@@ -394,7 +406,7 @@ function SectionHead({
   const divided = parted && look === SECTION_LOOK.GROUP;
 
   const above = grouped
-    ? SPACE.S3
+    ? SPACE_OFF_GRID.S1_5
     : divided
       ? SPACE_OFF_GRID.S5_5
       : parted && home && !system
@@ -473,7 +485,7 @@ function SectionFoot({ section }: { readonly section: ListSectionProps }) {
   return (
     <View
       style={{
-        paddingLeft: grouped ? inset.margin + ROW_INSET.CARD_HORIZONTAL : inset.lead,
+        paddingLeft: grouped ? inset.margin + SPACE.S5 : inset.lead,
         paddingRight: inset.margin,
         paddingVertical: SPACE.S2,
       }}
@@ -518,7 +530,7 @@ function RunEnd({
 
 type SectionItem = RowListItem<ListSectionProps>;
 
-function SectionRow({ item }: { readonly item: SectionItem }) {
+function SectionRow({ item, leads }: { readonly item: SectionItem; readonly leads: boolean }) {
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
   const { section, first, last, parted, onAtEnd } = item;
@@ -546,7 +558,7 @@ function SectionRow({ item }: { readonly item: SectionItem }) {
       style={[
         styles.card,
         {
-          marginTop: unheaded ? SPACE.S4 : 0,
+          marginTop: !unheaded ? 0 : leads ? LAYOUT_SIZE.SECTION_PART.FIRST_CARD_GAP : SPACE.S3,
           marginHorizontal: inset.margin,
           borderTopLeftRadius: top,
           borderTopRightRadius: top,
@@ -555,7 +567,7 @@ function SectionRow({ item }: { readonly item: SectionItem }) {
         },
       ]}
     >
-      <View style={{ marginBottom: last ? -StyleSheet.hairlineWidth : 0 }}>{row}</View>
+      <View style={{ marginBottom: last ? -CARD_SIZE.EDGE : 0 }}>{row}</View>
     </View>
   );
 }
@@ -564,9 +576,11 @@ const SectionPartedContext = createContext(false);
 
 export function SectionItemView({
   item,
+  leads = false,
   onFold,
 }: {
   readonly item: SectionItem;
+  readonly leads?: boolean | undefined;
   readonly onFold: (key: string, folded: boolean) => void;
 }) {
   const around = useContext(TaskRowLookContext);
@@ -574,7 +588,9 @@ export function SectionItemView({
 
   const drawn =
     item.kind === ROW_LIST_ITEM.ROW || section === undefined ? (
-      <SectionRow item={item} />
+      <SectionRow item={item} leads={leads} />
+    ) : item.kind === ROW_LIST_ITEM.GAP ? (
+      <View style={styles.headGap} />
     ) : item.kind === ROW_LIST_ITEM.HEAD ? (
       <SectionHead
         section={section.props}
@@ -596,7 +612,7 @@ export function SectionItemView({
   );
 }
 
-export function useSectionItems(children: ReactNode) {
+export function useSectionItems(children: ReactNode, plain: boolean) {
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(NO_FOLDS);
 
   const items = useMemo(
@@ -605,8 +621,9 @@ export function useSectionItems(children: ReactNode) {
         children,
         PARTS,
         (key, { foldable = false, folded }) => foldable && (folded ?? folds.get(key) ?? false),
+        ({ look }) => plain && look !== SECTION_LOOK.HOME,
       ),
-    [children, folds],
+    [children, folds, plain],
   );
 
   const onFold = useCallback(
@@ -621,7 +638,9 @@ const NO_FOLDS: ReadonlyMap<string, boolean> = new Map();
 
 function StandingSection(props: ListSectionProps) {
   const parted = useContext(SectionPartedContext);
-  const { items, onFold } = useSectionItems(<ListSection {...props} />);
+  const grouped = useContext(RowGroupedContext);
+  const system = useContext(RowSystemLookContext);
+  const { items, onFold } = useSectionItems(<ListSection {...props} />, !grouped && !system);
 
   return items.map((item) => (
     <SectionItemView key={item.key} item={{ ...item, parted }} onFold={onFold} />
@@ -639,12 +658,10 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
 }
 
 export function PartedSections({ children }: { readonly children: ReactNode }) {
-  const parted = useContext(SectionPartedContext);
-
   return Children.toArray(children).map((section, index) => (
     <SectionPartedContext
       key={isValidElement(section) && section.key !== null ? section.key : index}
-      value={parted || index > 0}
+      value={index > 0}
     >
       {section}
     </SectionPartedContext>
