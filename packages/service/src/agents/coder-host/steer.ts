@@ -109,6 +109,7 @@ import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import type { ForkKey } from "./fork-key.js";
+import { wakeHeardBy } from "./fork-routing.js";
 import { chatOfLine } from "./manager-chat-line.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
@@ -196,6 +197,7 @@ const opensUnclaimed = (agent: Agent) =>
   Effect.map(
     Clock.currentTimeMillis,
     (now) =>
+      isFork(agent) ||
       (agent.descriptionSnapshot === null && agent.prompt === null) ||
       now - agent.createdAt.getTime() > STARTING_GRACE_MILLIS,
   );
@@ -533,9 +535,11 @@ export const steerAgent = (
   agent: Agent,
   line: Wake,
 ) =>
-  Effect.map(
-    steerAgentWritten(agentSessions, writer, userId, agent, line),
-    (written) => written.outcome,
+  wakeHeardBy(userId, agent, line).pipe(
+    Effect.flatMap(({ hearer, wake }) =>
+      steerAgentWritten(agentSessions, writer, userId, hearer, wake),
+    ),
+    Effect.map((written) => written.outcome),
   );
 
 export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(function* (
@@ -1205,9 +1209,14 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
 ) {
   const agentSessions = yield* routedSessions(userId);
 
+  const { hearer, wake } = yield* wakeHeardBy(userId, agent, {
+    ...line,
+    sender: yield* memberSenderOf(userId),
+  });
+
   if (
     retry &&
-    (yield* resendLostLines(agentSessions, writer, userId, agent)).includes(
+    (yield* resendLostLines(agentSessions, writer, userId, hearer)).includes(
       sentLineId(line.adopts?.at(-1) ?? line.clientKey),
     )
   ) {
@@ -1216,13 +1225,10 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
     return sent;
   }
 
-  const written = yield* steerAgentWritten(agentSessions, writer, userId, agent, {
-    ...line,
-    sender: yield* memberSenderOf(userId),
-  });
+  const written = yield* steerAgentWritten(agentSessions, writer, userId, hearer, wake);
 
   if (written.outcome === STEER_OUTCOME.REPEATED) {
-    if (!retry) yield* resentOnRepeat(agentSessions, writer, userId, agent);
+    if (!retry) yield* resentOnRepeat(agentSessions, writer, userId, hearer);
 
     return written;
   }

@@ -21,7 +21,7 @@ type BranchedFacts = Pick<
 
 const FACTS = {
   [RUNNER_HARNESS.CLAUDE_CODE]: {
-    sessions: { onDisk: true, inPlace: false, cut: true },
+    sessions: { onDisk: true, inPlace: false, cut: true, forked: false },
     shell: "Bash",
     instructionsGo: "Appended to Claude Code's own system prompt, which isn't shown.",
     upfrontTools: { ours: UPFRONT_TOOLS.LOADED_FIRST, gateway: true },
@@ -31,7 +31,7 @@ const FACTS = {
     missingOnMac: LOCAL_AGENT_REFUSAL.NO_HARNESS,
   },
   [RUNNER_HARNESS.CODEX]: {
-    sessions: { onDisk: true, inPlace: false, cut: true },
+    sessions: { onDisk: true, inPlace: false, cut: true, forked: false },
     shell: "your shell",
     instructionsGo: "Given to Codex as its developer instructions.",
     upfrontTools: { ours: UPFRONT_TOOLS.NONE, gateway: false },
@@ -41,7 +41,7 @@ const FACTS = {
     missingOnMac: LOCAL_AGENT_REFUSAL.CODEX,
   },
   [RUNNER_HARNESS.CURSOR]: {
-    sessions: { onDisk: false, inPlace: false, cut: true },
+    sessions: { onDisk: false, inPlace: false, cut: true, forked: false },
     shell: "your shell",
     instructionsGo: "Put before the session's first message, inside <coder_instructions>.",
     upfrontTools: { ours: UPFRONT_TOOLS.EVERY, gateway: true },
@@ -51,7 +51,7 @@ const FACTS = {
     missingOnMac: LOCAL_AGENT_REFUSAL.CURSOR,
   },
   [RUNNER_HARNESS.GEMINI]: {
-    sessions: { onDisk: true, inPlace: true, cut: false },
+    sessions: { onDisk: true, inPlace: true, cut: false, forked: true },
     shell: "your shell",
     instructionsGo: "Put before the session's first message, inside <coder_instructions>.",
     upfrontTools: { ours: UPFRONT_TOOLS.AGY_EAGER, gateway: false },
