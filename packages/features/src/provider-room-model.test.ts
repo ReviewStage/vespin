@@ -8,6 +8,7 @@ import {
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
 import {
+  keysBeside,
   nextPayer,
   outOfRoomWords,
   providerOutOfRoomWords,
@@ -123,6 +124,23 @@ describe("nextPayer", () => {
     );
     expect(nextPayer({ keys: [spent], subscriptions: [ROOMY] }, ANTHROPIC, NOW)?.plan).toBe(ROOMY);
     expect(providerOutOfRoomWords({ keys: [spent] }, ANTHROPIC, NOW)).toBe("At its limit");
+  });
+});
+
+describe("keysBeside", () => {
+  it("shows no usage for a provider the machine's own sign-in pays, and keeps the rest", () => {
+    const answer = keysBeside(
+      {
+        keys: [key({ provider: OPENAI })],
+        subscriptions: [FULL_SOON],
+        workspaceKeys: [key({ id: "shared" })],
+      },
+      [ANTHROPIC],
+    );
+
+    expect(providerUsage(answer, ANTHROPIC, NOW)).toBeUndefined();
+    expect(providerOutOfRoomWords(answer, ANTHROPIC, NOW)).toBeUndefined();
+    expect(providerUsage(answer, OPENAI, NOW)?.words).toBe("API key");
   });
 });
 

@@ -115,6 +115,21 @@ export function providerOutOfRoomWords(
   return rows.some((row) => atLimit(row, now)) ? CREDENTIAL_WORDS.AT_LIMIT : ROOM_WORDS.AT_CAP;
 }
 
+export function keysBeside(
+  answer: ProviderKeysAnswer,
+  machine: readonly CredentialProvider[],
+): ProviderKeysAnswer {
+  const besides = ({ provider }: { readonly provider: CredentialProvider }) =>
+    !machine.includes(provider);
+
+  return {
+    ...answer,
+    keys: answer.keys.filter(besides),
+    subscriptions: (answer.subscriptions ?? []).filter(besides),
+    workspaceKeys: (answer.workspaceKeys ?? []).filter(besides),
+  };
+}
+
 export interface NextPayer {
   readonly payer: AgentPayer;
   readonly plan: SubscriptionKeySummary | undefined;

@@ -20,7 +20,7 @@ import {
 import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ProviderKeysAnswer, SubscriptionKeySummary } from "@repo/features/provider-key-wire";
-import { type NextPayer, nextPayer } from "@repo/features/provider-room-model";
+import { keysBeside, type NextPayer, nextPayer } from "@repo/features/provider-room-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui-native";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
@@ -92,15 +92,16 @@ export function useStartPaying(
 ): ModelPaying {
   const answer = keysPaying(useAgentKeys(true, workspaceId).answer, kind);
   const now = useMinute();
+  const keys = answer === undefined ? undefined : keysBeside(answer, device?.providers ?? []);
 
   if (provider !== undefined && device?.providers.includes(provider) === true) {
-    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys: undefined };
+    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys };
   }
 
   const next =
-    answer === undefined || provider === undefined ? undefined : nextPayer(answer, provider, now);
+    keys === undefined || provider === undefined ? undefined : nextPayer(keys, provider, now);
 
-  return { ...nextShown(next, provider, answer), own: true, keys: answer };
+  return { ...nextShown(next, provider, keys), own: true, keys };
 }
 
 export function useAgentPaying(agentId: string, agent: ListedAgent | undefined): AgentPaying {
