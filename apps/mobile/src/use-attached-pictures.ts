@@ -43,11 +43,11 @@ import {
 } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { cameraAvailable, type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
-import { type RefusedFile, readPickedVideo } from "./picked-video.js";
+import { type RefusedFile, readPickedBytes, readPickedVideo } from "./picked-file.js";
 
 const PICTURE_QUALITY = 0.8;
 
-const LIBRARY_VIDEO_PRESET = VideoExportPreset.H264_960x540;
+const LIBRARY_VIDEO_PRESET = VideoExportPreset.H264_640x480;
 
 const PICKER_FAILED = "Photos couldn't be opened. Try again.";
 const CAMERA_FAILED = "The camera couldn't be opened. Try again.";
@@ -77,7 +77,7 @@ export interface HeldPicture {
   readonly address?: string | undefined;
 }
 
-export interface ReadPicture {
+interface ReadPicture {
   readonly data: string;
   readonly mediaType: AgentAttachmentType;
   readonly previewUri?: string | undefined;
@@ -279,20 +279,19 @@ async function readPickedFile(picked: PickedNativeFile, bounds: PictureBounds): 
       return converted === undefined ? undefined : { ...converted, name: jpgNameOf(picked.name) };
     }
 
-    if (size > maxBytesFor(mediaType, bounds)) {
-      return { refusal: ATTACHMENT_REFUSAL.TOO_LARGE(picked.name) };
-    }
+    const read = await readPickedBytes(
+      { name: picked.name, size, base64: () => file.base64() },
+      maxBytesFor(mediaType, bounds),
+    );
 
-    const data = await file.base64().catch(() => undefined);
-
-    if (data === undefined || data.length === 0) return undefined;
+    if ("refusal" in read) return read;
 
     const resolvedType =
       mediaType === AGENT_ATTACHMENT_TYPE.TEXT && !spellsText(await file.bytes())
         ? AGENT_ATTACHMENT_TYPE.OTHER
         : mediaType;
 
-    return { data, mediaType: resolvedType, name: picked.name };
+    return { data: read.data, mediaType: resolvedType, name: picked.name };
   } finally {
     deleteSaved(picked.uri);
   }

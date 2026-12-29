@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { type PickedVideo, readPickedVideo } from "./picked-video.js";
+import { type PickedVideo, readPickedBytes, readPickedVideo } from "./picked-file.js";
 
 const MAX_BYTES = 3_000_000;
 
@@ -47,6 +47,14 @@ it("refuses a video over the limit by name without reading its bytes", async () 
   expect(base64).not.toHaveBeenCalled();
 });
 
+it("refuses a chosen file over the limit by name", async () => {
+  const chosen = { name: "Report.pdf", size: MAX_BYTES + 1, base64: async () => btoa("%PDF-") };
+
+  expect(await readPickedBytes(chosen, MAX_BYTES)).toEqual({
+    refusal: "Report.pdf is too large to attach.",
+  });
+});
+
 it("says a video couldn't be read when its file is empty or its read fails", async () => {
   const reported = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const lost = new Error("The file is gone.");
@@ -58,6 +66,6 @@ it("says a video couldn't be read when its file is empty or its read fails", asy
   expect(await readPickedVideo(failing, MAX_BYTES)).toEqual({
     refusal: "The video couldn't be read.",
   });
-  expect(reported).toHaveBeenCalledWith("A picked video was not read.", lost);
+  expect(reported).toHaveBeenCalledWith("A picked file was not read.", lost);
   reported.mockRestore();
 });
