@@ -885,6 +885,24 @@ it.effect("the model list is read in each workspace shown and held apart per wor
   }),
 );
 
+it.effect("a model list the service refuses is held failed with why", () =>
+  Effect.gen(function* () {
+    const { acts, client, models } = yield* subject();
+    const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 426 } as const;
+
+    vi.spyOn(client, "models").mockReturnValue(
+      Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED, cause }),
+    );
+
+    yield* acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+    yield* settled;
+
+    expect(models().at(-1)).toEqual({
+      "user-dana": { [KEYS_WORKSPACE]: { failed: true, cause } },
+    });
+  }),
+);
+
 it.effect(
   "an answered ask is decided on the press, holds what the service took, and waits again where refused",
   () =>
