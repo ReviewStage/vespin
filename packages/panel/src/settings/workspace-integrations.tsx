@@ -37,6 +37,7 @@ import {
   SettingsGroup,
   SettingsRow,
   SettingsSection,
+  useConfirmDialog,
   useMenu,
 } from "@repo/ui";
 import { ExternalLinkIcon, GLYPH } from "@repo/ui/icons";
@@ -45,9 +46,9 @@ import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAct, useConfirmAtOnce } from "../confirm-act.js";
 import { ActionMenu } from "../desktop/action-menu.js";
-import { refusedShown } from "../failure-report.js";
+import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
@@ -125,20 +126,20 @@ function GitHubConnectMenu({
   movable: readonly GitHubHeldElsewhere[];
   opening: Connect;
 }): React.JSX.Element {
-  const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
+  const { mutateAsync, ...moving } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
   const menu = useMenu(true);
   const [asked, setAsked] = useState<GitHubHeldElsewhere>();
 
-  const move = useConfirmAtOnce(
-    {
-      send: async () => {
-        if (asked === undefined) return;
-        await mutateAsync({ workspaceId: workspace.id, sourceWorkspaceId: asked.workspaceId });
-      },
-      failed: refusedWith,
+  const moveAct = useConfirmAct(moving, {
+    send: async () => {
+      if (asked === undefined) return;
+      await mutateAsync({ workspaceId: workspace.id, sourceWorkspaceId: asked.workspaceId });
     },
-    { surface: FAILURE_SURFACE.WORKSPACE_GITHUB, answered: () => ANSWER_ACCEPTED },
-  );
+    answered: () => ANSWER_ACCEPTED,
+    failed: refusedWith,
+  });
+
+  const move = useConfirmDialog(moveAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_GITHUB));
 
   const moves = movable.map((held) => ({
     label: `Move ${andList(held.logins)} here`,

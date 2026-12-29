@@ -440,12 +440,13 @@ function mountWorkspaces(workspaces: readonly Workspace[], page: React.ReactElem
 
 test("GitHub settings move an account here once confirmed, and stop offering it once connected", async () => {
   const sent: unknown[] = [];
+  const answer = Promise.withResolvers<void>();
 
   fakeActPort({
     [ACT_KIND.WORKSPACE_GITHUB_MOVE]: (payload) => {
       sent.push(payload);
 
-      return Promise.resolve();
+      return answer.promise;
     },
   });
 
@@ -485,6 +486,11 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
   await vi.waitFor(() =>
     expect(sent).toEqual([{ workspaceId: WORKSPACE_ID, sourceWorkspaceId: "personal" }]),
   );
+  expect(document.body.textContent).toContain("Move ada to Acme?");
+  await press("Move");
+  expect(sent).toHaveLength(1);
+  await act(async () => answer.resolve());
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain("Move ada to Acme?"));
 
   const connected = { ...target, github: { login: "acme-org", active: true } };
   await act(async () => root.render(withQueryClient(settings(connected))));
