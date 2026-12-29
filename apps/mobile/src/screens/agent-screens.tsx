@@ -1147,7 +1147,7 @@ const AgentConversation = memo(function AgentConversation({
             readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title, shown.managerRole)
+                ? managerGreeting(shown)
                 : undefined,
           })
         : undefined,
@@ -1746,7 +1746,11 @@ const AgentConversation = memo(function AgentConversation({
         openModels={box.openModels}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
-        firstAsk={chat ? managerAsk(shown?.title ?? "your Manager") : undefined}
+        firstAsk={
+          chat
+            ? managerAsk(shown === undefined ? "your Manager" : managerDisplayName(shown))
+            : undefined
+        }
       />
     </LinkWorkspace>
   );
