@@ -140,9 +140,14 @@ function builtSource(
   };
 }
 
-function readAhead(view: PictureSourceView): void {
+function readAhead(acts: ReturnType<typeof useHostActs>, view: PictureSourceView): void {
   if ("failure" in view || view.headers === undefined) return;
-  void readPictureAhead(view);
+
+  void readPictureAhead(view.uri, async () => {
+    const live = await acts[ACT_KIND.ACCOUNT_PICTURE_HEADER]({ unexpired: true });
+
+    return "failure" in live ? undefined : live.headers;
+  });
 }
 
 interface PicturesHeld {
@@ -323,13 +328,16 @@ export function useOwnersPictures(
             const built = builtSource(header, { owner, ownerId }, pictureId);
 
             if (built !== undefined) {
-              readAhead(built);
+              readAhead(acts, built);
               continue;
             }
 
             void client
               .fetchQuery(sourceQuery(acts, accountId, { owner, ownerId }, pictureId))
-              .then(readAhead, () => undefined);
+              .then(
+                (view) => readAhead(acts, view),
+                () => undefined,
+              );
           }
         }
       },

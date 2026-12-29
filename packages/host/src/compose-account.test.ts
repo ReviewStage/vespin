@@ -8,8 +8,9 @@ import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { PICTURE_OWNER, PICTURE_SOURCE_FAILURE } from "@repo/features/picture-source-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse } from "@repo/wire/testing";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Duration, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { composeAccount } from "./compose-account.js";
 import { composeSettings } from "./compose-settings.js";
@@ -274,6 +275,98 @@ it.effect(
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
       Effect.provideService(FetchHttpClient.Fetch, accountService),
+      Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+    ),
+);
+
+const PICTURE_PASSES = 1_000;
+
+const HOUR_SECONDS = 60 * 60;
+
+const headerOf = (accessToken: string) => ({
+  origin: SERVICE_BASE_URL,
+  headers: { authorization: `Bearer ${accessToken}`, accept: "video/mp4" },
+});
+
+it.effect(
+  "pictures read ahead try one renewal between them for each expired token, and are never answered an expired header as a live one",
+  () =>
+    Effect.gen(function* () {
+      const granted = (token: string) =>
+        jsonResponse({ access_token: token, refresh_token: "refresh", expires_in: HOUR_SECONDS });
+
+      const refused = () => jsonResponse({ error: "temporarily_unavailable" }, 400);
+
+      const grants = [
+        () => granted("first"),
+        refused,
+        () => granted("second"),
+        () => granted("third"),
+      ];
+
+      let renewals = 0;
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        if (!new Request(input, init).url.endsWith("/oauth2/token")) {
+          return accountService(input, init);
+        }
+
+        renewals += 1;
+
+        return (grants[renewals - 1] ?? refused)();
+      });
+
+      const phone = yield* signedInAccount({
+        kernel: kernelIn(yield* temporaryDirectoryScoped("account-picture-expired-")),
+        machine: Layer.succeed(AppIdentity, {
+          appVersion: "0.0.0-test",
+          packaged: false,
+          platform: PRODUCT_PLATFORM.IOS,
+        }),
+        screensInProcess: true,
+      });
+
+      const passes = Effect.map(
+        Effect.all(
+          Array.from({ length: PICTURE_PASSES }, () =>
+            phone.acts.ACCOUNT_PICTURE_HEADER({ unexpired: true }),
+          ),
+          { concurrency: 5 },
+        ),
+        (answers) => [...new Set(answers.map((answer) => JSON.stringify(answer)))],
+      );
+
+      yield* phone.session.token.refreshAccount();
+      assert.deepEqual(yield* passes, [JSON.stringify(headerOf("first"))]);
+      assert.equal(renewals, 1);
+
+      yield* TestClock.adjust(Duration.seconds(HOUR_SECONDS));
+
+      assert.deepEqual(yield* passes, [
+        JSON.stringify({ failure: PICTURE_SOURCE_FAILURE.UNRENEWED }),
+      ]);
+      assert.equal(renewals, 2);
+      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), headerOf("first"));
+
+      yield* phone.session.token.refreshAccount();
+      assert.deepEqual(yield* passes, [JSON.stringify(headerOf("second"))]);
+      assert.equal(renewals, 3);
+
+      yield* TestClock.adjust(Duration.seconds(HOUR_SECONDS));
+      assert.deepEqual(yield* passes, [JSON.stringify(headerOf("third"))]);
+      assert.equal(renewals, 4);
+
+      const drawn = yield* phone.acts.ACCOUNT_PICTURE_SOURCE({
+        owner: PICTURE_OWNER.AGENT,
+        agentId: "agent-1",
+        pictureId: "picture-1",
+        renew: true,
+      });
+
+      assert.equal(renewals, 5);
+      assert.deepEqual("headers" in drawn && drawn.headers, headerOf("third").headers);
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
       Effect.provide([NodeFileSystem.layer, NodePath.layer]),
     ),
 );

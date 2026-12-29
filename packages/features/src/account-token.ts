@@ -6,6 +6,7 @@ export class AccountRefreshFailed extends Data.TaggedError("AccountRefreshFailed
 
 export interface AccountToken {
   readAccessToken: () => Effect.Effect<string | undefined>;
+  readAccessTokenExpiry?: (() => Effect.Effect<number | undefined>) | undefined;
   refreshAccount: () => Effect.Effect<void, AccountRefreshFailed>;
   readAccountKey?: (() => Effect.Effect<string | undefined>) | undefined;
 }

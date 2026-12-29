@@ -111,6 +111,8 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
       runMode.sendsNetwork
         ? Effect.map(readStoredAccount(), (account) => account?.accessToken)
         : Effect.succeed(undefined),
+    readAccessTokenExpiry: () =>
+      Effect.map(readStoredAccount(), (account) => account?.accessTokenExpiresAt),
     refreshAccount: session.renewOnce,
     readAccountKey: () => Effect.map(readStoredAccount(), (account) => account?.email),
   };

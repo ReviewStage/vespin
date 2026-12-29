@@ -41,6 +41,7 @@ const SILENCE_BEFORE_UNREACHABLE = Duration.seconds(45);
 
 export interface CallCredential {
   authorization?: () => Effect.Effect<string | undefined>;
+  expiresAt?: (() => Effect.Effect<number | undefined>) | undefined;
   renew?: () => Effect.Effect<void, AccountRefreshFailed>;
   holder?: (() => Effect.Effect<string | undefined>) | undefined;
   resolve?: (() => Effect.Effect<CallCredential>) | undefined;
@@ -373,6 +374,7 @@ export function accountBearer(token: AccountToken): CallCredential {
       Effect.map(token.readAccessToken(), (accessToken) =>
         accessToken ? bearer(accessToken) : undefined,
       ),
+    expiresAt: token.readAccessTokenExpiry,
     renew: token.refreshAccount,
     holder: token.readAccountKey,
   };

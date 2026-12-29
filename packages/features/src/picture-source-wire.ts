@@ -54,6 +54,12 @@ export const pictureSourceViewSchema = EffectSchema.Union([
 
 export type PictureSourceView = typeof pictureSourceViewSchema.Type;
 
+export const pictureHeaderParamsSchema = EffectSchema.UndefinedOr(
+  EffectSchema.Struct({ unexpired: EffectSchema.Literal(true) }),
+);
+
+export type PictureHeaderParams = typeof pictureHeaderParamsSchema.Type;
+
 export const pictureHeaderViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
     origin: EffectSchema.String,

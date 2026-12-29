@@ -1,10 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
-import { createKeptPictures } from "./kept-pictures.js";
+import { createKeptPictures, type LiveHeaders } from "./kept-pictures.js";
 
-const PICTURES = Array.from({ length: 5 }, (_, at) => ({
-  uri: `https://vespin.test/picture-${at}`,
-  headers: { authorization: "Bearer test" },
-}));
+const PICTURES = Array.from({ length: 5 }, (_, at) => `https://vespin.test/picture-${at}`);
+
+const LIVE_HEADERS = { authorization: "Bearer live" };
 
 const ROW_MOVES = 50;
 
@@ -35,8 +34,8 @@ function createPhone() {
     files,
     pictures,
     downloads: () => downloads,
-    moveRows: async () => {
-      for (const picture of PICTURES) void pictures.readAhead(picture);
+    moveRows: async (headers: LiveHeaders = () => Promise.resolve(LIVE_HEADERS)) => {
+      for (const picture of PICTURES) void pictures.readAhead(picture, headers);
       await turn();
     },
     settle: async (landed: boolean) => {
@@ -103,7 +102,27 @@ it("keeps no path from a download that lands after the pictures were forgotten",
   phone.pictures.forget();
   await phone.settle(true);
 
-  expect(PICTURES.map(({ uri }) => phone.pictures.known(uri))).toEqual(
-    PICTURES.map(() => undefined),
-  );
+  expect(PICTURES.map((uri) => phone.pictures.known(uri))).toEqual(PICTURES.map(() => undefined));
+});
+
+it("sends no download while the account has no live header, and one each once it has", async () => {
+  for (let move = 0; move < ROW_MOVES; move += 1) await phone.moveRows(async () => undefined);
+  expect(phone.downloads()).toBe(0);
+
+  await phone.moveRows();
+  expect(phone.downloads()).toBe(PICTURES.length);
+});
+
+it("asks for no header for a picture on disk", async () => {
+  await phone.moveRows();
+  await phone.settle(true);
+  let asked = 0;
+
+  await phone.moveRows(async () => {
+    asked += 1;
+
+    return LIVE_HEADERS;
+  });
+
+  expect(asked).toBe(0);
 });
