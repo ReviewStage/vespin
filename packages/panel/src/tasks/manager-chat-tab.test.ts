@@ -3218,6 +3218,9 @@ test("resolving a thread folds it to one line, neighbors fold together across da
       (button) => button.textContent === name || button.getAttribute("aria-label") === name,
     );
 
+  const checks = () =>
+    container.querySelectorAll(".ui-resolved-thread[data-message-id] svg").length;
+
   const drawn = (check: () => void) =>
     vi.waitFor(async () => {
       await settle();
@@ -3252,6 +3255,7 @@ test("resolving a thread folds it to one line, neighbors fold together across da
   );
   await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
   assert.ok(container.textContent?.includes("First thread."));
+  assert.equal(checks(), 1);
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
   const fold = buttons(resolvedThreadsWords(2))[0];
@@ -3260,6 +3264,7 @@ test("resolving a thread folds it to one line, neighbors fold together across da
   await press(fold);
   assert.ok(container.textContent?.includes("First thread."));
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
+  assert.equal(checks(), 0);
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT)[1]);
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
@@ -3302,8 +3307,6 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
     mentionsUnread: true,
   };
 
-  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
-
   const holding = (thread: readonly Message[]) => ({
     syncApplied: [SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
@@ -3315,7 +3318,7 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
     [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: thread } } },
   });
 
-  handState(experiments, holding([reply, root]));
+  handState({}, holding([reply, root]));
 
   const waiting: InboxItem = {
     id: ASKED_ITEM_ID,
@@ -3409,7 +3412,7 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
     updatedAt: 2_000,
   });
 
-  await act(async () => writeExperiments(experiments, holding([asking, reply, root])));
+  await act(async () => writeExperiments({}, holding([asking, reply, root])));
   await settle();
   assert.equal(offered(), false);
 });
@@ -3418,7 +3421,6 @@ test("a link to a reply in a folded thread unfolds the threads folded with it", 
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const control = agentsControl({ agents: [manager], me: "user-dana" });
-  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
   const onOpen = vi.fn();
   const sought = "r-sought";
 
@@ -3449,8 +3451,8 @@ test("a link to a reply in a folded thread unfolds the threads folded with it", 
     [LIVE_READ.POOL_THREAD]: { [MANAGER]: { [sought]: { rows: [reply, one] } } },
   };
 
-  handState(experiments, patch);
-  writeExperiments(experiments, patch);
+  handState({}, patch);
+  writeExperiments({}, patch);
   pushedTranscripts(() => [
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
   ]);

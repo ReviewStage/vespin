@@ -2013,6 +2013,7 @@ function ManagerChatTabBody({
                 count={standingOf(line).count}
                 managerName={name}
                 asks={chat?.asks}
+                grouped={lines.length > 1}
                 open={opener?.open === line.message.id}
                 onOpen={() => openRoot?.(line.message.id)}
                 onReopen={() => resolved.reopen(line.message.id)}
