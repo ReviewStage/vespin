@@ -55,7 +55,7 @@ const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
   INTEGRATION_PROVIDER.SLACK,
 ]);
 
-export function connectWords(provider: IntegrationProvider): string {
+function connectWords(provider: IntegrationProvider): string {
   return WORKSPACE_APPS.has(provider) ? "Connect account" : "Connect";
 }
 
@@ -172,6 +172,7 @@ export function IntegrationProviderPage({
               </Button>
             )}
           </SettingsRow>
+          {apart}
         </SettingsSection>
       </div>
     );

@@ -1,4 +1,4 @@
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@repo/features/slack-member-token-view";
 import { WORKSPACE_SERVICE_OPENING } from "@repo/features/workspace-services";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUTTON_VARIANT, Button, RetryButton } from "@repo/ui";
+import { AccountWords, BUTTON_VARIANT, Button, RetryButton, SETTINGS_ROW_CONTROLS } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
@@ -18,8 +18,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
+import { useConnectSize } from "./integration-provider-page.js";
 import { MenuRow } from "./menu-row.js";
 import { useSignedInAccountId } from "./slack-config-token.js";
+
+const SLACK_ACCOUNT = `${INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]} account`;
 
 function slackMemberTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
@@ -72,12 +75,15 @@ export function SlackMemberTokenRow({
   workspaceId,
   teamName,
   member,
+  onlyAccount = false,
 }: {
   workspaceId: string;
   teamName: string;
   member: SlackMemberConnect;
+  onlyAccount?: boolean;
 }): React.JSX.Element {
   const { connected, throughAgents, line, failed, opening, connect, reread } = member;
+  const size = useConnectSize();
   const leaving = useAsyncAction(rejectionWords);
 
   const { mutateAsync: sendDisconnect } = useMutation({
@@ -95,7 +101,7 @@ export function SlackMemberTokenRow({
 
   return (
     <MenuRow
-      thing={teamName}
+      thing={onlyAccount ? SLACK_ACCOUNT : teamName}
       actions={
         connected === true && !throughAgents
           ? [
@@ -110,8 +116,15 @@ export function SlackMemberTokenRow({
           : []
       }
       row={{
-        label: <ReplayPrivate>{teamName}</ReplayPrivate>,
-        description: line,
+        controls: SETTINGS_ROW_CONTROLS.BESIDE,
+        label: onlyAccount ? SLACK_ACCOUNT : <ReplayPrivate>{teamName}</ReplayPrivate>,
+        adornment:
+          onlyAccount && connected === true ? (
+            <AccountWords words={teamName}>
+              <ReplayPrivate>{teamName}</ReplayPrivate>
+            </AccountWords>
+          ) : undefined,
+        description: onlyAccount && !failed ? undefined : line,
         error: refusedShown(
           opening.refusal ?? leaving.refusal,
           FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN,
@@ -121,6 +134,7 @@ export function SlackMemberTokenRow({
         ) : connected === false ? (
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
+            size={size}
             busy={opening.running}
             busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SLACK]}
             onClick={connect}

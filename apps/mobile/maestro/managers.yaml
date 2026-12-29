@@ -253,16 +253,18 @@ env:
 - assertNotVisible: "MCP servers"
 - assertNotVisible: "Copy transcript"
 - assertNotVisible: "Change face…"
-- assertVisible: "Usage, 86% of 5-hour limit"
+- assertVisible: "Usage & Cost"
 - takeScreenshot: managers-title-menu
-- tapOn: "Usage, 86% of 5-hour limit"
+- tapOn: "Usage & Cost"
 - extendedWaitUntil:
-    visible: "Your Claude plan \\(Team\\)"
+    visible: "Context 42% full.*"
     timeout: 10000
-- assertVisible: "5-hour"
-- assertVisible: "Weekly"
-- assertVisible: "This Manager's cost.*"
-- assertVisible: "Context 42% full.*"
+- assertVisible: "Estimated API cost.*"
+- assertVisible: "Opus 5\\.6.*"
+- assertVisible: "GPT 6\\.1 Sol.*"
+- assertNotVisible: "5-hour"
+- tapOn: "Context 42% full.*"
+- assertVisible: "System prompt.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-usage
@@ -279,13 +281,15 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Settings…"
 - extendedWaitUntil:
-    visible:
-      id: "manager-instructions"
+    visible: "Your Claude plan \\(Team\\)"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
-- assertVisible: "Permissions"
+- scrollUntilVisible:
+    element: "Permissions"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Full access"
 - extendedWaitUntil:
     visible: "Approve for me"
@@ -300,7 +304,9 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-permissions-picked
-- assertVisible: "Counts against your plans and keys\\."
+- scrollUntilVisible:
+    element: "Counts against your plans and keys\\."
+    direction: DOWN
 - tapOn: "(Usage, )?You"
 - tapOn: "Workspace"
 - extendedWaitUntil:
@@ -309,6 +315,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-usage-workspace
+- scrollUntilVisible:
+    element:
+      id: "manager-face"
+    direction: UP
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:

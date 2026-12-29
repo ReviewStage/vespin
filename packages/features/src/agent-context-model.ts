@@ -1,7 +1,7 @@
-import { contextPercent } from "@repo/features/agent-usage-model";
-import { AGENT_BRIEF, type AgentBrief, type AgentContext } from "@repo/features/agent-wire";
-import { formatCompact } from "@repo/features/number-format";
-import { agoText } from "@repo/features/time-format";
+import { contextPercent } from "./agent-usage-model.js";
+import { AGENT_BRIEF, type AgentBrief, type AgentContext } from "./agent-wire.js";
+import { formatCompact } from "./number-format.js";
+import { agoText } from "./time-format.js";
 
 export const CONTEXT_LEVEL = {
   ROOM: "room",

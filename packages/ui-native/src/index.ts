@@ -462,9 +462,11 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type ProviderStanding,
   type SpeedChoice,
   SpeedRow,
   type SpeedRowChoice,
+  STANDING_TONE,
 } from "./model-choice-sheet.js";
 
 export { MarksInFront } from "./native-marks.js";
@@ -938,6 +940,8 @@ export { TranscriptWarmup } from "./transcript-warmup.js";
 export { NativeUndeliveredReply, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
 export type { UndeliveredLine } from "./undelivered-menu-model.js";
+
+export { ContextRows, ModelCostRow } from "./usage-rows.js";
 
 export {
   ASYNC_ACTION_STAGE,
