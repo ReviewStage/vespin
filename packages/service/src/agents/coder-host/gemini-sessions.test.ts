@@ -7,24 +7,29 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_HARNESS,
+  RUNNER_TRANSCRIPTS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import {
   type Agent,
   archiveAgentCommitted,
   createAgent,
   latestTurnOf,
+  readAgent,
   readAgentRouting,
   recordAgentNativeSession,
   runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
+import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
 import {
   deviceAgentLinesWaiting,
   settleDeviceAgentLine,
 } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { publishForkCheckpoint } from "@repo/database/models/fork-checkpoints";
 import {
   type KeyRing,
   parseKeyRing,
@@ -37,12 +42,19 @@ import {
 } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { turns } from "@repo/database/schemas/storage";
+import { managerEveryone } from "@repo/database/schemas/manager-everyone";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_MACHINE, AGENT_PAYER, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  LOCAL_AGENT_REFUSAL,
+} from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -54,7 +66,7 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
@@ -911,5 +923,64 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           localAgentRefused(LOCAL_AGENT_REFUSAL.NO_HARNESS),
         );
       }),
+  );
+
+  it.effect("a fork opens on its Manager's checkpoint, with only what finished since", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openAgent();
+      const db = yield* Database;
+      yield* db
+        .update(agentTable)
+        .set({ kind: AGENT_KIND.MANAGER })
+        .where(eq(agentTable.id, agent.id));
+      yield* db.insert(managerEveryone).values({ agentId: agent.id });
+      const manager = Option.getOrThrow(yield* readAgent(userId, agent.id));
+      yield* db.insert(messages).values({
+        userId,
+        conversationId: manager.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [{ type: "text", text: "The invitations ship on Friday." }],
+        metadata: { author: MESSAGE_AUTHOR.MODEL },
+        placedAt: new Date(0),
+        finishedAt: new Date(0),
+      });
+      const api = runnerSandboxApi();
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const launchedFor = (forkKey: string, text: string) =>
+        Effect.gen(function* () {
+          const fork = Option.getOrThrow(yield* forkUnder(manager, forkKey));
+          const opened = yield* sessions.open(yield* writtenLine(fork, text));
+          assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+          yield* sessions.deliverTurn(opened.sessionId, fork.conversationId);
+          yield* turnsSettled(fork.conversationId);
+
+          return (yield* launchRead(api.commands.at(-1), readGeminiConfig)).config;
+        });
+
+      const first = yield* launchedFor("thread:a", "Who is invited?");
+      assert.ok(first.saveAs !== undefined);
+      expect(first).toMatchObject({ appended: expect.stringContaining("ship on Friday") });
+      expect(first.transcriptsUrl).toContain("/api/agents/runner-transcripts");
+      expect([first.session, first.restoreFrom]).toEqual([undefined, undefined]);
+
+      yield* appendSessionEntries(
+        userId,
+        manager.conversationId,
+        { projectKey: RUNNER_TRANSCRIPTS.AGY_PROJECT, sessionId: first.saveAs },
+        [{ entry: { type: "base64" }, blobKeys: [], blobBytes: 0 }],
+      );
+      const saved = { version: first.saveAs, session: AGY_SESSION };
+      assert.ok(yield* publishForkCheckpoint(manager, saved));
+
+      const second = yield* launchedFor("thread:b", "When do they ship?");
+      expect(second).toMatchObject({ session: AGY_SESSION, restoreFrom: first.saveAs });
+      expect(second.appended).toContain('<other_thread about="thread:a">');
+      expect(second.appended).not.toContain("ship on Friday");
+
+      assert.ok(second.saveAs !== undefined && second.saveAs !== first.saveAs);
+    }),
   );
 });
