@@ -14,6 +14,10 @@ export function chooseHostInWorker(
   storage: Pick<Storage, "setItem" | "removeItem">,
   on: boolean,
 ): void {
-  if (on) storage.setItem(HOST_THREAD_KEY, WORKER);
-  else storage.removeItem(HOST_THREAD_KEY);
+  try {
+    if (on) storage.setItem(HOST_THREAD_KEY, WORKER);
+    else storage.removeItem(HOST_THREAD_KEY);
+  } catch (error) {
+    console.warn("The browser refused to keep where this tab's host runs.", error);
+  }
 }

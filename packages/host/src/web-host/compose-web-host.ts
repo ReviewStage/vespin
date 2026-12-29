@@ -229,12 +229,18 @@ function portDependencies(
   };
 }
 
-function noticeDoors(page: HostPage): AgentNoticeDoorsSurface {
+function noticeDoors({
+  page,
+  report,
+}: Pick<WebHostOptions, "page" | "report">): AgentNoticeDoorsSurface {
   return {
     post: ({ title, body, onClick }) => {
-      void page.notice({ title, body }).then((clicked) => {
-        if (clicked) onClick();
-      });
+      void page.notice({ title, body }).then(
+        (clicked) => {
+          if (clicked) onClick();
+        },
+        (cause: Error) => report(`the notice's post door failed: ${cause.message}`),
+      );
     },
     badge: (badge) => void page.badge(badge),
     waitingCount: () => undefined,
@@ -327,7 +333,7 @@ const webClientLayer = (options: WebHostOptions) =>
         onPanelFocusChanged: heard.shown.onTold,
         report,
         remindsLater: true,
-      }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors(page)));
+      }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors(options)));
 
       const reporter = crypto.randomUUID();
 

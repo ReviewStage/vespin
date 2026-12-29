@@ -46,6 +46,7 @@ it("keeps the host on the page where the browser refuses to read its storage", (
   };
 
   expect(hostRunsInWorker({ getItem: refuses })).toBe(false);
+  expect(() => chooseHostInWorker({ setItem: refuses, removeItem: refuses }, true)).not.toThrow();
 });
 
 it.live("stands the host on the page, and ends the worker, where the worker does not load", () =>

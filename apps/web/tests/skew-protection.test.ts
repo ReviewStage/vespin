@@ -52,6 +52,12 @@ test("a worker's lazy chunk retries from the deployment that built it", async ()
     return built.output.flatMap((file) => (file.type === "chunk" && file.isEntry ? file.code : []));
   };
 
-  expect((await workerOf("dpl_test")).join()).toContain("?dpl=dpl_test");
-  expect((await workerOf(undefined)).join()).not.toContain("dpl");
+  const retried = /import\([^)]*lazy[^)]*\)\.catch\(/u;
+  const pinned = (await workerOf("dpl_test")).join();
+  const unpinned = (await workerOf(undefined)).join();
+
+  expect(pinned).toContain("?dpl=dpl_test");
+  expect(pinned).toMatch(retried);
+  expect(unpinned).not.toContain("dpl");
+  expect(unpinned).not.toMatch(retried);
 });
