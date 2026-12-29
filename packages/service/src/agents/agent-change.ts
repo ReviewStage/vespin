@@ -57,7 +57,7 @@ import {
 } from "../push/live-activities.js";
 import { resumedWithQueue } from "./coder-host/agent-queue.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
-import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
+import { everyStoppedForGood, idleStandingAgents, withLiveForks } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
 import { queuedTurnRepublished } from "./coder-host/turn-delivery.js";
 import {
@@ -328,7 +328,7 @@ export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   if (archived && isChiefOfStaff(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (archived) yield* stoppedForGood(writer, db.userId, agent);
+  if (archived) yield* everyStoppedForGood(writer, db.userId, yield* withLiveForks(agent));
 
   const written: Option.Option<AgentArchiveCommitted> = yield* hostedStoreOrUnavailable(
     archiveAgentCommitted(db, agent.id, archived, archivedBy),

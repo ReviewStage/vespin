@@ -162,6 +162,12 @@ export const stoppedTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* canceledTurn(routedSessions(account), writer, agent, stop);
 });
 
+export const withLiveForks = (agent: Agent) =>
+  Effect.map(hostedStoreOrUnavailable(listForks(agent)), (forks) => [
+    agent,
+    ...forks.filter(({ archivedAt }) => archivedAt === null),
+  ]);
+
 export const stoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   account: string,
@@ -172,8 +178,7 @@ export const stoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
-  const forks = yield* hostedStoreOrUnavailable(listForks(agent));
-  const heard = [agent, ...forks.filter(({ archivedAt }) => archivedAt === null)];
+  const heard = yield* withLiveForks(agent);
   const stops = yield* everySettled(heard, (each) => stoppedTurn(writer, account, each, stop));
   const stopped = stops.includes(true);
 
@@ -279,7 +284,7 @@ const unhandedCanceled = /* @__PURE__ */ Effect.fnUntraced(function* (
   return true;
 });
 
-export const stoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
+const stoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   account: string,
   agent: Agent,

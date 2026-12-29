@@ -19,7 +19,13 @@ import {
 } from "../../testing/index.js";
 import { actingAgentOf, asManager, forkHearing, forkUnder, runnerAgentOf } from "../agent-forks.js";
 import type { Agent } from "../agent-store.js";
-import { deleteAgent, listForks, readAgent, readVisibleAgent } from "../agent-store.js";
+import {
+  archiveAgentCommitted,
+  deleteAgent,
+  listForks,
+  readAgent,
+  readVisibleAgent,
+} from "../agent-store.js";
 import { addManagerMember, handOverManager, managersOwnedBy } from "../manager-member-store.js";
 import { agentReachableBy, visibleManagerIds } from "../workspace-store.js";
 
@@ -61,6 +67,33 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
         db.update(agentTable).set({ archivedAt: new Date() }).where(eq(agentTable.id, first.id)),
       );
       expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(first.id);
+    }),
+  );
+
+  it.effect("archiving a Manager archives its forks, and it opens none until it is back", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManagerAgent(yield* openAccount);
+      const other = yield* openManagerAgent(manager.userId);
+
+      const [first, kept] = yield* Effect.forEach([manager, other], (each) =>
+        Effect.map(forkUnder(each, THREAD), Option.getOrThrow),
+      );
+
+      const db = yield* memberDb(manager.userId);
+      yield* archiveAgentCommitted(db, manager.id, true);
+
+      const archivedAt = (fork: Agent | undefined) =>
+        Effect.map(
+          readAgent(manager.userId, fork?.id ?? ""),
+          (read) => Option.getOrThrow(read).archivedAt,
+        );
+
+      expect(yield* archivedAt(first)).not.toBeNull();
+      expect(yield* archivedAt(kept)).toBeNull();
+      expect(Option.isNone(yield* forkUnder(manager, THREAD))).toBe(true);
+
+      yield* archiveAgentCommitted(db, manager.id, false);
+      expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(first?.id);
     }),
   );
 

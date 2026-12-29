@@ -1103,6 +1103,21 @@ const updateAgentArchived = findRowOption({
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
+const archiveLiveForks = SqlSchema.void({
+  Request: Schema.Struct({
+    managerId: Schema.String,
+    archivedAt: Schema.Date,
+    archivedBy: ArchivedByColumnSchema,
+  }),
+  execute: ({ managerId, archivedAt, archivedBy }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ archivedAt, archivedBy })
+        .where(and(eq(agentTable.forkOf, managerId), isNull(agentTable.archivedAt))),
+    ),
+});
+
 const fillAgentTitleRows = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, title: Schema.String }),
   Result: IdRowSchema,
@@ -3556,7 +3571,11 @@ export function archiveAgentCommitted(
 
         if (Option.isNone(written)) return Option.none();
 
-        if (archived) yield* settleAgentInboxItems([agentId], now);
+        if (archived) {
+          yield* archiveLiveForks({ managerId: agentId, archivedAt: now, archivedBy });
+          yield* settleAgentInboxItems([agentId], now);
+        }
+
         const { txid, ...agent } = written.value;
         yield* writeReceiptKept;
 
