@@ -16,6 +16,7 @@ import {
   type AgentSummary,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
@@ -38,9 +39,11 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
@@ -240,6 +243,76 @@ test("a Manager's name in General renames on Enter and is left alone on Escape",
   await typeName("Ship lead", "Enter");
   expect(renameField()).toBeNull();
   expect(sent).toHaveBeenCalledOnce();
+});
+
+const NAME = 'input[aria-label="Name"]';
+
+function personalNamesOn(): void {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_PERSONAL_NAME])));
+}
+
+test.each([
+  { flag: "off", client: fixtureFlagClient() },
+  { flag: "not answered yet", client: undefined },
+])("with the personal-name flag $flag, General has no Name row", ({ client }) => {
+  if (client !== undefined) onTestFinished(installFlagClient(client));
+  drawBody({ agent: { ...MANAGER, personalName: "Robin" } });
+
+  expect(document.querySelector(NAME)).toBeNull();
+  expect(document.body.textContent).not.toContain("Robin");
+  expect(buttonNamed("Release manager")).toBeDefined();
+});
+
+function personalNameField(): HTMLInputElement {
+  const field = document.querySelector<HTMLInputElement>(NAME);
+
+  if (field === null) throw new Error("Name field not found");
+
+  return field;
+}
+
+async function keyOnPersonalName(key: string): Promise<void> {
+  await act(async () => {
+    personalNameField().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+test("a Manager's name in General saves trimmed on Enter and clears when emptied, its title still shown", async () => {
+  personalNamesOn();
+  const onPersonalName = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const agents = { ...AGENTS, onPersonalName };
+  drawBody({ agents });
+  expect(personalNameField().value).toBe("");
+
+  await type(NAME, "  Robin ");
+  await keyOnPersonalName("Enter");
+  expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, "Robin");
+
+  drawBody({ agents, agent: { ...MANAGER, personalName: "Robin" } });
+  expect(personalNameField().value).toBe("Robin");
+  expect(buttonNamed("Release manager")).toBeDefined();
+
+  await type(NAME, "Sam");
+  await keyOnPersonalName("Escape");
+  expect(personalNameField().value).toBe("Robin");
+
+  await type(NAME, " ");
+  await act(async () => {
+    personalNameField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, null);
+  expect(onPersonalName).toHaveBeenCalledTimes(2);
+});
+
+test("a name that was not saved says so and keeps what was typed", async () => {
+  personalNamesOn();
+  drawBody({});
+
+  await type(NAME, "Robin");
+  await keyOnPersonalName("Enter");
+
+  expect(document.body.textContent).toContain("The name was not saved.");
+  expect(personalNameField().value).toBe("Robin");
 });
 
 test("a Manager's face in General opens the face picker, and a pick is saved and closes it", async () => {
