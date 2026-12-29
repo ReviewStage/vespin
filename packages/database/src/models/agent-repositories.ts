@@ -12,7 +12,7 @@ import {
   PublishedColumnSchema,
   pullRequestOfBranch,
 } from "./agent-store.js";
-import { agentReachableBy } from "./workspace-store.js";
+import { agentRunBy } from "./workspace-store.js";
 
 export interface AgentRepositoryEntry extends AgentRepository {
   readonly pullRequest: StoredPullRequest | null;
@@ -36,7 +36,7 @@ const findAgentRepositories = findRows({
         })
         .from(agentRepository)
         .innerJoin(agentTable, eq(agentTable.id, agentRepository.agentId))
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .where(and(eq(agentTable.id, agentId), agentRunBy({ userId })))
         .orderBy(asc(agentRepository.position)),
     ),
 });
@@ -69,7 +69,7 @@ const lockReachableAgent = SqlSchema.findOneOption({
       db
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .where(and(eq(agentTable.id, agentId), agentRunBy({ userId })))
         .for("update", { of: agentTable }),
     ),
 });

@@ -804,7 +804,7 @@ export function agentReadableBy(
   userId: string | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)} or (${agent.forkOf} is not null and ${agent.userId} = ${userId}))`;
+  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
 
   const taskReadable = exists(
     queryBuilder
@@ -813,7 +813,7 @@ export function agentReadableBy(
       .where(and(eq(task.id, agent.taskId), taskReadableBy(userId))),
   );
 
-  return sql`(${ownReadable} and (${agent.taskId} is null or ${taskReadable}))`;
+  return sql`(${agent.forkOf} is null and ${ownReadable} and (${agent.taskId} is null or ${taskReadable}))`;
 }
 
 function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
@@ -824,8 +824,14 @@ export function agentReachableBy(userId: string, agent: AgentReachColumns = agen
   return sql`(${workspaceReachableBy(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
 }
 
+export function agentRunBy({ userId }: { readonly userId: string }): SQL {
+  const ownFork = sql`(${agentTable.forkOf} is not null and ${agentTable.userId} = ${userId} and ${workspaceReachableBy(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)})`;
+
+  return sql`(${agentReachableBy(userId)} or ${ownFork})`;
+}
+
 export function agentVisibleTo(userId: string): SQL {
-  return sql`(${isNull(agentTable.forkOf)} and ${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
+  return sql`(${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
 }
 
 function agentTaskReachedBy(userId: string): SQL {

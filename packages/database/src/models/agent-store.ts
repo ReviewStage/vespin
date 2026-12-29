@@ -151,7 +151,7 @@ import { startedTurn } from "./turn-standing.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
-  agentReachableBy,
+  agentRunBy,
   agentVisibleTo,
   isWorkspaceMember,
   reachableTask,
@@ -524,7 +524,7 @@ function ownedAgent(agentId: string): SQL | undefined {
 }
 
 function reachableAgent(userId: string, agentId: string): SQL | undefined {
-  return and(ownedAgent(agentId), agentReachableBy(userId));
+  return and(ownedAgent(agentId), agentRunBy({ userId }));
 }
 
 const lockReachableTask = SqlSchema.findOneOption({
@@ -881,7 +881,7 @@ const lockAgentMentionedServers = SqlSchema.findOneOption({
       db
         .select({ id: agentTable.id, mentionedServers: agentTable.mentionedServers })
         .from(agentTable)
-        .where(and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)))
+        .where(and(eq(agentTable.conversationId, conversationId), agentRunBy({ userId })))
         .limit(1)
         .for("update"),
     ),
@@ -2595,7 +2595,7 @@ const findAgentHeaderOfConversation = findRowOption({
         .select(AGENT_HEADER_COLUMNS)
         .from(agentTable)
         .where(
-          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentReachableBy(userId)),
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentRunBy({ userId })),
         ),
     ),
 });
@@ -2609,7 +2609,7 @@ const findAgentOfConversation = findRowOption({
         .select(AGENT_COLUMNS)
         .from(agentTable)
         .where(
-          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentReachableBy(userId)),
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentRunBy({ userId })),
         )
         .limit(1),
     ),

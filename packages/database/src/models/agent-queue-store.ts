@@ -15,7 +15,7 @@ import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import type { HandedFile } from "./attached-file-parts.js";
 import { StoredAttachmentSchema } from "./attachment-body.js";
 import { LineSenderSchema } from "./line-sender.js";
-import { agentReachableBy } from "./workspace-store.js";
+import { agentRunBy } from "./workspace-store.js";
 
 type AgentQueueEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -129,7 +129,7 @@ const findReached = SqlSchema.findAll({
       db
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId))),
+        .where(and(eq(agentTable.id, agentId), agentRunBy({ userId }))),
     ),
 });
 

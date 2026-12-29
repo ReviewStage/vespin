@@ -18,7 +18,7 @@ import {
 import { actingAgentOf, forkUnder } from "../agent-forks.js";
 import { deleteAgent, listForks, readAgent, readVisibleAgent } from "../agent-store.js";
 import { managersOwnedBy } from "../manager-member-store.js";
-import { visibleManagerIds } from "../workspace-store.js";
+import { agentReachableBy, visibleManagerIds } from "../workspace-store.js";
 
 const THREAD = "thread:a";
 
@@ -27,7 +27,14 @@ const shownTo = (userId: string) =>
     const db = yield* memberDb(userId);
     const scoped = yield* db.selectAgents({ id: agentTable.id });
 
-    return new Set([...scoped.map(({ id }) => id), ...(yield* visibleManagerIds(userId))]);
+    const reached = yield* Database.use((all) =>
+      all.select({ id: agentTable.id }).from(agentTable).where(agentReachableBy(userId)),
+    );
+
+    return new Set([
+      ...[...scoped, ...reached].map(({ id }) => id),
+      ...(yield* visibleManagerIds(userId)),
+    ]);
   });
 
 it.layer(getTestDB())("a Manager's forks", (it) => {

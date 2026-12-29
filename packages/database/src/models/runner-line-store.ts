@@ -27,7 +27,7 @@ import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
 import { startedTurn } from "./turn-standing.js";
-import { agentReachableBy } from "./workspace-store.js";
+import { agentRunBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -533,7 +533,7 @@ const lockRetiringConversation = SqlSchema.findOneOption({
         .select({ id: conversations.id })
         .from(conversations)
         .innerJoin(agentTable, eq(agentTable.conversationId, conversations.id))
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .where(and(eq(agentTable.id, agentId), agentRunBy({ userId })))
         .for("update", { of: conversations }),
     ),
 });
@@ -545,7 +545,7 @@ const lockRetiringAgent = SqlSchema.void({
       db
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .where(and(eq(agentTable.id, agentId), agentRunBy({ userId })))
         .for("update", { noWait: true }),
     ),
 });
@@ -564,7 +564,7 @@ const findRetireHolds = SqlSchema.findOneOption({
           lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
         })
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId))),
+        .where(and(eq(agentTable.id, agentId), agentRunBy({ userId }))),
     ),
 });
 
@@ -583,7 +583,7 @@ const clearIdleRunnerToken = SqlSchema.findOneOption({
           and(
             eq(agentBefore.id, agentTable.id),
             eq(agentTable.id, agentId),
-            agentReachableBy(userId),
+            agentRunBy({ userId }),
             not(agentTurnAtWork()),
             not(agentLineWaiting(userId, agentId)),
           ),

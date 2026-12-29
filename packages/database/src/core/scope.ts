@@ -20,6 +20,7 @@ import {
   AGENT_PRIVATE_MANAGER_ID,
   type AgentReachColumns,
   agentReachableBy,
+  agentRunBy,
   itemVisibleTo,
   pageReadableBy,
   TASK_IS_PRIVATE,
@@ -213,22 +214,18 @@ export function taskScope(viewer: Viewer): SQL {
   return scopeOf(viewer, taskReachableBy, taskAnswered);
 }
 
-function shownAgentReachedBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return sql`(${isNull(agent.forkOf)} and ${agentReachableBy(userId, agent)})`;
-}
-
 export function agentScope(viewer: Viewer): SQL {
-  return scopeOf(viewer, (userId) => shownAgentReachedBy(userId), agentAnswered, {
+  return scopeOf(viewer, (userId) => agentReachableBy(userId), agentAnswered, {
     runner: ({ conversationId, userId }) =>
-      and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)),
-    device: ({ userId }) => and(eq(agentTable.userId, userId), agentReachableBy(userId)),
+      and(eq(agentTable.conversationId, conversationId), agentRunBy({ userId })),
+    device: ({ userId }) => and(eq(agentTable.userId, userId), agentRunBy({ userId })),
   });
 }
 
 export function joinedAgentScope(viewer: Viewer, agent: AgentReachColumns): SQL {
   return scopeOf(
     viewer,
-    (userId) => shownAgentReachedBy(userId, agent),
+    (userId) => agentReachableBy(userId, agent),
     () => REACHES_NOTHING,
   );
 }
