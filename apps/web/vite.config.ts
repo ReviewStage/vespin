@@ -78,6 +78,7 @@ export default defineConfig({
       input: {
         main: resolveEntry("./index.html"),
         about: resolveEntry("./about.html"),
+        "llm-info": resolveEntry("./llm-info.html"),
         privacy: resolveEntry("./privacy.html"),
         changelog: resolveEntry("./changelog.html"),
         guides: resolveEntry("./guides.html"),
