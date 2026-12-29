@@ -3,7 +3,6 @@ import type { SlackConfigTokenAnswer } from "./slack-config-token-wire.js";
 
 export const SLACK_CONFIG_TOKEN_WORDS = {
   LABEL: "App configuration tokens",
-  NEEDED: "Needed for adding your Managers to Slack.",
   REFUSED: "Slack refused your tokens.",
   STEPS: { LEAD: "Generate a configuration token for ", AT: " at " },
   OPEN: "api.slack.com/apps",
@@ -32,10 +31,4 @@ export function slackConfigTokenSaved(answer: SlackConfigTokenRead | undefined):
 
 export function slackConfigTokenMissing(answer: SlackConfigTokenRead | undefined): boolean {
   return answer !== undefined && !("failure" in answer) && !answer.saved;
-}
-
-export function slackConfigTokenSteps(teamName: string): string {
-  const { LEAD, AT } = SLACK_CONFIG_TOKEN_WORDS.STEPS;
-
-  return `${LEAD}${teamName}${AT}${SLACK_CONFIG_TOKEN_WORDS.OPEN}.`;
 }

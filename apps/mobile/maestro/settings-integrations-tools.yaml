@@ -8,10 +8,10 @@ tags: [integrations]
 - waitForAnimationToEnd
 - tapOn: "Notion"
 - waitForAnimationToEnd
-- assertVisible: "Notion accounts"
+- assertVisible: "Accounts"
 - assertVisible: "Couldn't load the tools."
 - assertVisible: "Try again"
-- assertVisible: "Add another account"
+- assertVisible: "Add account"
 - takeScreenshot: settings-integrations-tools
 - tapOn:
     text: "More"
