@@ -30,6 +30,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE.S1,
     borderRadius: RADIUS.PILL,
   },
+  bounded: { maxWidth: "100%" },
   faces: { flexDirection: "row", alignItems: "center" },
   overlaps: { marginLeft: -SPACE.S1 },
   more: { paddingLeft: SPACE_OFF_GRID.S1_5 },
@@ -89,14 +90,18 @@ export function NativeFieldChip({
 
   if (menu === undefined) {
     return (
-      <View accessible accessibilityLabel={label}>
+      <View accessible accessibilityLabel={label} style={styles.bounded}>
         {words}
       </View>
     );
   }
 
   return (
-    <MenuButton label={`${menu.label}, ${label}`} groups={fieldMenuGroups(menu)}>
+    <MenuButton
+      label={`${menu.label}, ${label}`}
+      groups={fieldMenuGroups(menu)}
+      style={styles.bounded}
+    >
       {words}
     </MenuButton>
   );
@@ -114,6 +119,7 @@ export function NativeFollowingChip({ label, faces, more, hint, heard, onPress }
       accessibilityValue={{ text: heard }}
       accessibilityHint={hint}
       testID="following-chip"
+      style={styles.bounded}
     >
       <ChipWords
         label={label}

@@ -36,7 +36,7 @@ const styles = StyleSheet.create({
   title: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
   chips: { flexDirection: "row", maxWidth: "100%", gap: SPACE.S2 },
   stacked: { flexDirection: "column", alignItems: "flex-start" },
-  shrinks: { flexShrink: 1 },
+  shrinks: { flexShrink: 1, maxWidth: "100%" },
 });
 
 function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
