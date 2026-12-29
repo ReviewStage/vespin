@@ -1219,8 +1219,10 @@ export function runComputerTool(
     if (Result.isFailure(parsed)) return Effect.succeed(machineCommandNotRun(parsed.failure));
 
     return Effect.gen(function* () {
-      if (yield* heardSlackTeammateOrUnread(target)) {
-        return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL);
+      const teammate = yield* heardSlackTeammateOrUnread(target);
+
+      if (teammate !== undefined) {
+        return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL[teammate]);
       }
 
       const added = yield* appendRecordingMark(
@@ -1247,8 +1249,10 @@ export function runComputerTool(
   const { caption, machine } = read.success;
 
   return Effect.gen(function* () {
-    if (yield* heardSlackTeammateOrUnread(target)) {
-      return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL);
+    const teammate = yield* heardSlackTeammateOrUnread(target);
+
+    if (teammate !== undefined) {
+      return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL[teammate]);
     }
 
     const route = yield* Effect.result(
