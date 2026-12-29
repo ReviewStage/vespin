@@ -104,7 +104,7 @@ export function githubMoveHere({ logins, name }: GitHubHeldElsewhere) {
 export function githubMoveQuestion(held: GitHubHeldElsewhere, workspaceName: string) {
   return {
     title: `Move ${andList(held.logins)} to ${workspaceName}?`,
-    body: `Its repositories and webhooks move from ${held.name}.`,
+    body: `${held.name} loses its repositories.`,
     verb: "Move",
   } as const;
 }

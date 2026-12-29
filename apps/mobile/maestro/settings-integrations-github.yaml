@@ -108,6 +108,7 @@ tags: [settings, integrations]
 - tapOn: "GitHub(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "GitHub App"
+- takeScreenshot: settings-integration-github-unconnected
 - tapOn: "Connect"
 - waitForAnimationToEnd
 - assertVisible: "Move .* here.*"
@@ -117,6 +118,7 @@ tags: [settings, integrations]
     text: "Move .* here.*"
     index: 0
 - assertVisible: "Move .* to Bramble.*"
+- assertVisible: "Stage loses its repositories."
 - waitForAnimationToEnd
 - takeScreenshot: settings-integration-github-move
 - runFlow:

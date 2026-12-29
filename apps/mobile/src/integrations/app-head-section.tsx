@@ -1,11 +1,7 @@
-import {
-  INTEGRATION_NAME,
-  INTEGRATION_PURPOSE,
-  type IntegrationProvider,
-} from "@repo/features/integration-wire";
+import { INTEGRATION_PURPOSE, type IntegrationProvider } from "@repo/features/integration-wire";
 import {
   ActionRow,
-  ConnectionRow,
+  AppPurposeRow,
   footerToneOf,
   INTEGRATION_MARK_ASSET,
   ListSection,
@@ -28,10 +24,9 @@ export function AppHeadSection({
 }) {
   return (
     <ListSection footer={refusal} footerTone={footerToneOf(refusal)}>
-      <ConnectionRow
-        name={INTEGRATION_NAME[provider]}
+      <AppPurposeRow
         mark={INTEGRATION_MARK_ASSET[provider]}
-        lines={[{ text: INTEGRATION_PURPOSE[provider] }]}
+        purpose={INTEGRATION_PURPOSE[provider]}
       />
       {act === undefined ? null : (
         <ActionRow label={act.label} disabled={act.disabled} onPress={act.onPress} />

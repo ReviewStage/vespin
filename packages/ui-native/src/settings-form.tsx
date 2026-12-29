@@ -1785,7 +1785,7 @@ function ConnectionBody({
   fillsWords = false,
 }: {
   readonly lead: ReactNode;
-  readonly name: string;
+  readonly name?: string | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly end: ReactNode;
   readonly fillsWords?: boolean | undefined;
@@ -1800,7 +1800,7 @@ function ConnectionBody({
         fillsWords ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })] : []
       }
     >
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
+      {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
       {lines.map((line) =>
         line.problem === true ? (
           <ProblemLine key={line.text} text={line.text} />
@@ -1833,6 +1833,26 @@ function ConnectionBody({
       ) : (
         <WordsAndEnd words={words} end={end} />
       )}
+    </HStack>
+  );
+}
+
+export function AppPurposeRow({
+  mark,
+  purpose,
+}: {
+  readonly mark: IntegrationMarkAsset;
+  readonly purpose: string;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack modifiers={rowGround(ROW_GROUND.RAISED, colors)}>
+      <ConnectionBody
+        lead={<ConnectionMark mark={mark} />}
+        lines={[{ text: purpose }]}
+        end={null}
+      />
     </HStack>
   );
 }

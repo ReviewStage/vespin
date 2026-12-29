@@ -87,7 +87,7 @@ it("offers a move by the account's name and the workspace it leaves", () => {
   expect(githubMoveHere(held)).toEqual({ label: "Move acme-org here", detail: "From Personal" });
   expect(githubMoveQuestion(held, "Team")).toEqual({
     title: "Move acme-org to Team?",
-    body: "Its repositories and webhooks move from Personal.",
+    body: "Personal loses its repositories.",
     verb: "Move",
   });
 });
