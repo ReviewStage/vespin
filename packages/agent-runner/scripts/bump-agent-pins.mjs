@@ -28,12 +28,12 @@ const repositoryRoot = path.resolve(packageRoot, "..", "..");
 const PINS_FILE = path.join(packageRoot, "src", "pins.ts");
 const PACKAGE_FILE = path.join(packageRoot, "package.json");
 
-const PROVISION_COMMON = path.join(
+const PROVISION_HARNESSES = path.join(
   repositoryRoot,
   "apps",
   "web",
   "agent-image",
-  "provision-common.sh",
+  "provision-harnesses.sh",
 );
 
 const MACH_O = {
@@ -551,9 +551,9 @@ async function bump(tool, to) {
     ),
   );
 
-  rewrite(PROVISION_COMMON, (text) =>
+  rewrite(PROVISION_HARNESSES, (text) =>
     edits.image.reduce(
-      (next, [old, now]) => replaceOnce(next, old, now, "provision-common.sh"),
+      (next, [old, now]) => replaceOnce(next, old, now, "provision-harnesses.sh"),
       text,
     ),
   );
