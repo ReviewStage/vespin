@@ -16,7 +16,7 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Dean Stratakos"
-- assertVisible: "Personal"
+- assertVisible: "You"
 - takeScreenshot: settings
 - runFlow:
     when:
