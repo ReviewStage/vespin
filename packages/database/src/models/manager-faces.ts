@@ -9,6 +9,7 @@ import {
   type ManagerFaceColor,
   managerFaceSchema,
 } from "@repo/features/manager-face";
+import { glyphKey } from "@repo/features/section-icon-model";
 import { TASK_SECTION_GLYPH } from "@repo/features/task-section-wire";
 import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -42,11 +43,19 @@ function drawnColor(color: ManagerFaceColor): ManagerFaceColor {
   return color === MANAGER_FACE_COLOR.PEACH ? MANAGER_FACE_COLOR.ORANGE : color;
 }
 
+function sameGlyph(one: ManagerFace, other: ManagerFace): boolean {
+  return (
+    one.glyph !== undefined &&
+    other.glyph !== undefined &&
+    glyphKey(one.glyph) === glyphKey(other.glyph)
+  );
+}
+
 function faceFor(agentId: string, worn: readonly ManagerFace[]): ManagerFace {
   const seed = seedOf(agentId);
 
   const free = (face: ManagerFace) =>
-    !worn.some((other) => other.glyph === face.glyph && drawnColor(other.color) === face.color);
+    !worn.some((other) => sameGlyph(other, face) && drawnColor(other.color) === face.color);
 
   const walk = [...FACES.slice(seed), ...FACES.slice(0, seed)];
   const picked = walk.find(free) ?? walk[0];
