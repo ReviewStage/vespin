@@ -12,6 +12,7 @@ import {
 } from "@repo/panel/session-replay";
 import { scrubStoredFirstVisit } from "../analytics";
 import { onProduction } from "../web-deployment";
+import { chooseHostInWorker } from "./host-choice";
 
 type SessionReplayBootstrap = Parameters<AppPlatform["applySessionReplay"]>[0];
 
@@ -64,8 +65,10 @@ const recording = sessionReplay({
   namesOwnAddress: namesAddress,
   importRecorder: importSessionRecorder,
   consentName: APP_CONSENT,
-  flagsLoaded: (flags) =>
-    chooseAccountDatabase(localStorage, flags.includes(FEATURE_FLAG.ACCOUNT_DATABASE)),
+  flagsLoaded: (flags) => {
+    chooseAccountDatabase(localStorage, flags.includes(FEATURE_FLAG.ACCOUNT_DATABASE));
+    chooseHostInWorker(localStorage, flags.includes(FEATURE_FLAG.WEB_WORKER_HOST));
+  },
   loaded: scrubStoredFirstVisit,
 });
 

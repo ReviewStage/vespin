@@ -19,6 +19,7 @@ import { attachment, descriptionComment, descriptionCommentThread } from "../sch
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
@@ -714,6 +715,22 @@ export const descriptionCommentSync = defineSyncTable(descriptionComment, {
   log: LOG.EVERY,
 });
 
+export const descriptionCommentReactionSync = defineSyncTable(descriptionCommentReaction, {
+  topics: [
+    {
+      through: descriptionCommentThread,
+      key: descriptionCommentThread.id,
+      by: descriptionCommentReaction.threadId,
+      topics: [
+        { kind: TOPIC.TASK, column: descriptionCommentThread.taskId },
+        { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+        { kind: TOPIC.PAGE, column: descriptionCommentThread.pageId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const inboxItemSync = defineSyncTable(inboxItem, {
   topics: [
     { kind: TOPIC.TASK, column: inboxItem.taskId },
@@ -1115,6 +1132,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   sandboxRequestSync,
   descriptionCommentThreadSync,
   descriptionCommentSync,
+  descriptionCommentReactionSync,
   inboxItemSync,
   inboxMessageSync,
   inboxItemReadSync,

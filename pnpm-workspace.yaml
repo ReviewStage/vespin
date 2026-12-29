@@ -60,6 +60,7 @@ catalog:
   ai: 7.1.7
   better-auth: 1.7.30
   bottleneck: 2.19.5
+  comlink: 4.4.2
   computesdk: 4.1.29
   diff: 9.0.0
   drizzle-kit: 1.0.0-rc.4

@@ -188,6 +188,8 @@ function surfaceOf(action: DescriptionCommentActionRequest["action"]): FailureSu
       return FAILURE_SURFACE.DESCRIPTION_THREAD_RESOLVE;
     case DESCRIPTION_COMMENT_ACTION.REOPEN:
       return FAILURE_SURFACE.DESCRIPTION_THREAD_REOPEN;
+    case DESCRIPTION_COMMENT_ACTION.REACT:
+      return FAILURE_SURFACE.DESCRIPTION_COMMENT_REACT;
   }
 }
 
@@ -263,13 +265,20 @@ export function useDescriptionComments(
   );
 
   const act = useCallback(
-    async (threadId: string, action: DescriptionCommentActionRequest): Promise<boolean> => {
+    async (
+      threadId: string,
+      action: DescriptionCommentActionRequest,
+      emoji?: string,
+    ): Promise<boolean> => {
       if (home === undefined) return false;
       note(threadId, undefined);
 
-      const answer = await sendCommentAct(
-        taskId === undefined ? { threadId, action } : { taskId, threadId, action },
-      ).catch((): TasksCommentAnswer => UNANSWERED);
+      const answer = await sendCommentAct({
+        ...(taskId === undefined ? undefined : { taskId }),
+        threadId,
+        action,
+        ...(emoji === undefined ? undefined : { emoji }),
+      }).catch((): TasksCommentAnswer => UNANSWERED);
 
       if ("thread" in answer || "deleted" in answer) {
         note(threadId, unsentWords(answer));

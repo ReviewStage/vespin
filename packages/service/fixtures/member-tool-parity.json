@@ -1071,7 +1071,9 @@
         "body.held",
         "body.along",
         "body.entry",
-        "body.keep"
+        "body.keep",
+        "body.kind",
+        "body.reacted"
       ],
       "changedInputs": []
     },

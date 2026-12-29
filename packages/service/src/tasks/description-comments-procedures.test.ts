@@ -17,6 +17,7 @@ import {
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_REFUSAL,
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentActionRequest,
   type DescriptionCommentStart,
@@ -28,6 +29,7 @@ import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Clock, Context, Duration, Effect, Layer, Queue, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { syncHub } from "../sync/hub.js";
@@ -318,6 +320,54 @@ it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) 
 
           const outsiderCounts = yield* hub.mediaCounts(outsider, taskId);
           expect(outsiderCounts.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a member gives and takes back only their own reaction to a comment, and nobody outside the workspace reads or changes one",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const hub = yield* onHub;
+          const { owner, teammate, taskId } = yield* openSharedDescription;
+          const outsider = yield* openAccount;
+          yield* started(owner, taskId);
+          const [thread] = readIn(yield* hub.read(owner, taskId)).threads;
+          const entry = thread?.entries[0]?.id ?? "";
+
+          const press = (userId: string, reacted: boolean, on = entry) =>
+            hub.post(userId, `/api/tasks/${taskId}/comments/${thread?.id}`, {
+              action: DESCRIPTION_COMMENT_ACTION.REACT,
+              entry: on,
+              kind: "wave::skin-tone-6",
+              reacted,
+            });
+
+          const givers = Effect.map(hub.read(owner, taskId), (answered) =>
+            (readIn(answered).threads[0]?.entries[0]?.reactions ?? []).map(({ emoji, by }) => [
+              emoji,
+              by.userId,
+            ]),
+          );
+
+          yield* press(owner, true);
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* press(teammate, true);
+          expect(yield* givers).toEqual([
+            ["👋🏿", owner],
+            ["👋🏿", teammate],
+          ]);
+
+          expect((yield* press(outsider, true)).status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+          expect((yield* press(outsider, false)).status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+          expect((yield* hub.read(outsider, taskId)).status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+          expect(JSON.parse((yield* press(owner, true, randomUUID())).body)).toEqual({
+            refused: DESCRIPTION_COMMENT_REFUSAL.NO_ENTRY,
+          });
+
+          yield* press(teammate, false);
+          expect(yield* givers).toEqual([["👋🏿", owner]]);
         }),
       ),
   );

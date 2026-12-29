@@ -418,7 +418,7 @@ const pictureShownBy = (worker: Agent) =>
   });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
-  it.effect("a picture keeps the place in the words it was written at", () =>
+  it.effect("a picture keeps its caption and the place in the words it was written at", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
 
@@ -426,7 +426,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         callOf(manager, randomUUID()),
         unparsedWire({
           ...NEW_QUIET,
-          text: `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.`,
+          text: `Before.\n\n![The form](${SCREENSHOT_PATH} "After: \\"merge\\" filters")\n\nAfter.`,
         }),
         sandboxWithScreenshot,
       ).pipe(Effect.provideService(SlackBot, NO_SLACK));
@@ -440,8 +440,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
       assert.equal(line?.text, "Before.\n\n\n\nAfter.");
 
       assert.deepEqual(
-        line?.attachments.map((file) => ("at" in file ? file.at : undefined)),
-        [9],
+        line?.attachments.map((file) => ("id" in file ? [file.caption, file.at] : undefined)),
+        [['After: "merge" filters', 9]],
       );
     }),
   );

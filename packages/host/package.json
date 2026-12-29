@@ -89,6 +89,7 @@
     "./window-focus": "./src/window-focus.js",
     "./device-concerns": "./src/device-concerns.js",
     "./shell-client": "./src/shell-client/index.js",
+    "./web-host": "./src/web-host/index.js",
     "./web-store": "./src/web-store/index.js",
     "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js"
   },
@@ -118,6 +119,7 @@
     "@tanstack/db": "catalog:",
     "@tanstack/db-sqlite-persistence-core": "catalog:",
     "@tanstack/store": "catalog:",
+    "comlink": "catalog:",
     "effect": "catalog:",
     "shiki": "4.8.2"
   },
