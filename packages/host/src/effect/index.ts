@@ -63,6 +63,7 @@ export {
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
+  PlatformSuspends,
   PlatformTokenVault,
   type ReportAttributes,
   RunMode,

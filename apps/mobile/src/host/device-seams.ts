@@ -1,6 +1,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import { type AccountRenewalWindow, renewalHeldBy } from "@repo/credentials";
 import { PRODUCT_LAUNCHED_IN } from "@repo/features/analytics";
+import { readerZone } from "@repo/features/date-mention";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { Duration, Effect } from "effect";
 import { randomUUID } from "expo-crypto";
@@ -15,8 +16,10 @@ import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { captureAppEvent, flagEnabledAtLaunch } from "../session-replay.js";
+import { onAppActiveChanged } from "./app-active.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
+import { deviceZone } from "./device-zone.js";
 import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
 import { keptFilesProtected } from "./file-protection.js";
@@ -33,14 +36,6 @@ const REFUSED_HOLD = 0;
 
 export function hostStateRoot(): string {
   return hostStateRootIn(Paths.document.uri);
-}
-
-export function onAppActiveChanged(listener: (active: boolean) => void): () => void {
-  const subscription = AppState.addEventListener("change", (state) => {
-    listener(state === "active");
-  });
-
-  return () => subscription.remove();
 }
 
 function onMemoryWarning(listener: () => void): () => void {
@@ -109,6 +104,7 @@ export function deviceSeams(): DeviceSeams {
     fileSystem: expoFileSystem({ File, Directory }),
     captureEvent: captureAppEvent,
     createId: () => randomUUID(),
+    deviceZone: () => deviceZone() ?? readerZone(),
     openExternal: async (url, landing) => {
       if (landing === undefined) {
         await openURL(url);

@@ -322,7 +322,7 @@ const standingHost = Effect.fnUntraced(function* (opening: Opening) {
         void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));
       }
 
-      void run(operator.host.tasksResync());
+      void run(slept ? operator.host.tasksRegained() : operator.host.tasksResync());
     },
     drawn: () => {
       Deferred.doneUnsafe(drawn, Exit.void);
