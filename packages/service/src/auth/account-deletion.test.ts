@@ -99,6 +99,7 @@ const openAuthRoute = (client: Awaited<ReturnType<typeof openMigratedPglite>>) =
         keep: () => Effect.void,
         forget: () => Effect.void,
         publish: () => Effect.void,
+        fireDue: Effect.succeed(0),
       }),
     );
 

@@ -2,6 +2,7 @@ import {
   type Automation,
   advanceAutomationSchedule,
   automationRunToAct,
+  automationsDueBy,
   pauseSpentAutomation,
 } from "@repo/database/models/automation-store";
 import { nextScheduledRun, onceInstant } from "@repo/features/automation-schedule";
@@ -13,15 +14,31 @@ import {
 } from "@repo/features/automation-wire";
 import { causeKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
-import { Clock, type Context, Effect, Option, Schema } from "effect";
+import {
+  Clock,
+  Config,
+  ConfigProvider,
+  type Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { StartServices } from "../agents/coder-host/start.js";
 import { checkInFiringSkipped } from "../agents/idle-check-ins.js";
+import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { deliveredInProcess } from "../queues/in-process-delivery.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import {
+  AutomationCadence,
+  type AutomationCadenceService,
   type AutomationFiringMessage,
   automationFiringMessageSchema,
+  RECORDED_ONLY,
   recordFiring,
+  VERCEL_CADENCE,
 } from "./automation-cadence.js";
 import { AUTOMATION_RUNS } from "./automation-run-bounds.js";
 import { actOnAutomationRun, type SessionsForAccount } from "./automation-runs.js";
@@ -56,6 +73,48 @@ function spentAt(automation: Automation, dueAt: number): string | undefined {
   return instant !== undefined && instant.getTime() <= dueAt ? trigger.at : undefined;
 }
 
+const consumeFiring = /* @__PURE__ */ Effect.fn("web/consumeAutomationFiring")(function* (
+  sessionsFor: SessionsForAccount,
+  firing: AutomationFiringMessage,
+): Effect.fn.Return<void, unknown, StartServices> {
+  const now = yield* Clock.currentTimeMillis;
+
+  if (
+    firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
+    (yield* checkInFiringSkipped(firing.automationId))
+  ) {
+    return;
+  }
+
+  const automation = yield* recordFiring(firing);
+
+  if (Option.isNone(automation)) return;
+  const { trigger } = automation.value;
+
+  if (
+    firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
+    trigger.kind === AUTOMATION_TRIGGER.SCHEDULE
+  ) {
+    yield* advanceAutomationSchedule(
+      firing.automationId,
+      nextScheduledRun(trigger, new Date(now)) ?? null,
+    );
+  }
+
+  const run = yield* automationRunToAct(firing.automationId, firing.dedupeKey);
+
+  if (Option.isSome(run) && run.value.status === AUTOMATION_RUN_STATUS.QUEUED) {
+    yield* actOnAutomationRun(sessionsFor, run.value);
+  }
+
+  const spent =
+    firing.firing.kind === AUTOMATION_FIRING.SCHEDULE
+      ? spentAt(automation.value, firing.firing.dueAt)
+      : undefined;
+
+  if (spent !== undefined) yield* pauseSpentAutomation(firing.automationId, spent);
+});
+
 const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutomationRunMessage")(
   function* (
     sessionsFor: SessionsForAccount,
@@ -68,44 +127,71 @@ const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutoma
       return yield* Effect.logError("an automation-runs message did not decode; it is dropped");
     }
 
-    const firing =
-      "executionId" in delivered.value ? scheduledFiring(delivered.value, now) : delivered.value;
-
-    if (
-      firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
-      (yield* checkInFiringSkipped(firing.automationId))
-    ) {
-      return;
-    }
-
-    const automation = yield* recordFiring(firing);
-
-    if (Option.isNone(automation)) return;
-    const { trigger } = automation.value;
-
-    if (
-      firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
-      trigger.kind === AUTOMATION_TRIGGER.SCHEDULE
-    ) {
-      yield* advanceAutomationSchedule(
-        firing.automationId,
-        nextScheduledRun(trigger, new Date(now)) ?? null,
-      );
-    }
-
-    const run = yield* automationRunToAct(firing.automationId, firing.dedupeKey);
-
-    if (Option.isSome(run) && run.value.status === AUTOMATION_RUN_STATUS.QUEUED) {
-      yield* actOnAutomationRun(sessionsFor, run.value);
-    }
-
-    const spent =
-      firing.firing.kind === AUTOMATION_FIRING.SCHEDULE
-        ? spentAt(automation.value, firing.firing.dueAt)
-        : undefined;
-
-    if (spent !== undefined) yield* pauseSpentAutomation(firing.automationId, spent);
+    yield* consumeFiring(
+      sessionsFor,
+      "executionId" in delivered.value ? scheduledFiring(delivered.value, now) : delivered.value,
+    );
   },
+);
+
+function inProcessCadence(services: Context.Context<StartServices>): AutomationCadenceService {
+  const publish = (firing: AutomationFiringMessage, delay = Duration.zero) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      deliveredInProcess({
+        job: AUTOMATION_RUNS.TOPIC,
+        consume: () => consumeFiring(routedSessions, firing),
+        delay,
+        until: now + Duration.toMillis(Duration.sum(delay, AUTOMATION_RUNS.RETAINED_PAST_DUE)),
+        again: AUTOMATION_RUNS.FAILED_AGAIN,
+        label: "an automation run",
+      }),
+    ).pipe(Effect.provideContext(services), Effect.provideService(AutomationCadence, cadence));
+
+  const cadence: AutomationCadenceService = {
+    keep: () => Effect.void,
+    forget: () => Effect.void,
+    publish,
+    fireDue: Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const due = yield* automationsDueBy(new Date(now), AUTOMATION_RUNS.DUE_PER_SWEEP);
+
+      yield* Effect.forEach(
+        due,
+        ({ id, dueAt }) =>
+          publish({
+            automationId: id,
+            dedupeKey: JSON.stringify(["schedule", dueAt.getTime()]),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: dueAt.getTime() },
+            firedAt: now,
+          }),
+        { discard: true },
+      );
+
+      return due.length;
+    }),
+  };
+
+  return cadence;
+}
+
+export const automationCadenceFromEnvironment = Layer.effect(
+  AutomationCadence,
+  Effect.gen(function* () {
+    const deployment = Option.getOrUndefined(
+      yield* Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)).pipe(
+        Effect.provideServiceEffect(
+          ConfigProvider.ConfigProvider,
+          Effect.sync(() => ConfigProvider.fromEnv()),
+        ),
+      ),
+    );
+
+    if (deployment === DEPLOYMENT_ENVIRONMENT.PRODUCTION) return VERCEL_CADENCE;
+
+    if (deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW) return RECORDED_ONLY;
+
+    return inProcessCadence(yield* Effect.context<StartServices>());
+  }),
 );
 
 export function automationRunsHandler(

@@ -48,6 +48,7 @@ const refusingCadence = (asked: Deferred.Deferred<void>) => ({
     ),
   forget: () => Effect.void,
   publish: () => Effect.void,
+  fireDue: Effect.succeed(0),
 });
 
 const madeChief = Effect.gen(function* () {
