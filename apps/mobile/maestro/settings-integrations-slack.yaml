@@ -63,7 +63,7 @@ tags: [settings, integrations]
 - takeScreenshot: settings-integration-slack-handle
 - tapOn:
     text: "Add to Slack"
-    below: "Slack handle"
+    above: "Slack account"
 - waitForAnimationToEnd
 - tapOn: "More for Slack tokens"
 - tapOn: "Remove your Slack tokens"
