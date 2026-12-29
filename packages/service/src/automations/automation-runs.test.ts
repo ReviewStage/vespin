@@ -1057,8 +1057,8 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const paused = yield* booked({ enabled: false });
         const early = yield* booked({ nextRunAt: later });
 
-        yield* cadence.fireDue;
-        yield* cadence.fireDue;
+        expect(yield* cadence.fireDue).toBeGreaterThanOrEqual(2);
+        expect(yield* cadence.fireDue).toBe(0);
 
         const runs = [
           {

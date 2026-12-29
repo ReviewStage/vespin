@@ -135,6 +135,8 @@ const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutoma
 );
 
 function inProcessCadence(services: Context.Context<StartServices>): AutomationCadenceService {
+  const kept = new Map<string, number>();
+
   const publish = (firing: AutomationFiringMessage, delay = Duration.zero) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       deliveredInProcess({
@@ -155,19 +157,25 @@ function inProcessCadence(services: Context.Context<StartServices>): AutomationC
       const now = yield* Clock.currentTimeMillis;
       const due = yield* automationsDueBy(new Date(now), AUTOMATION_RUNS.DUE_PER_SWEEP);
 
-      yield* Effect.forEach(
-        due,
-        ({ id, dueAt }) =>
-          publish({
-            automationId: id,
-            dedupeKey: JSON.stringify(["schedule", dueAt.getTime()]),
-            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: dueAt.getTime() },
-            firedAt: now,
-          }),
-        { discard: true },
-      );
+      let fired = 0;
 
-      return due.length;
+      for (const [key, until] of kept) if (until <= now) kept.delete(key);
+
+      for (const { id, dueAt } of due) {
+        const key = JSON.stringify([id, dueAt.getTime()]);
+
+        if (kept.has(key)) continue;
+        kept.set(key, now + Duration.toMillis(AUTOMATION_RUNS.RETAINED_PAST_DUE));
+        yield* publish({
+          automationId: id,
+          dedupeKey: JSON.stringify(["schedule", dueAt.getTime()]),
+          firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: dueAt.getTime() },
+          firedAt: now,
+        });
+        fired += 1;
+      }
+
+      return fired;
     }),
   };
 
