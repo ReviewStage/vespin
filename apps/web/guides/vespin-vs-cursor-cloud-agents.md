@@ -1,6 +1,6 @@
 ---
 title: Vespin vs Cursor Cloud Agents
-description: Cursor Cloud Agents, now part of Grok Build, run Cursor's agent in its cloud. Vespin runs Claude Code, Codex, and Antigravity on your own plans. Here's how they compare.
+description: Cursor Cloud Agents (now Grok Build) run Cursor's own agent on its cloud VMs. Vespin runs Claude Code, Codex, and Antigravity on your own plans, with managers and a decision inbox.
 published: 2026-12-29
 updated: 2026-12-29
 related: [run-coding-agents-in-parallel, run-claude-code-in-the-cloud, run-codex-in-the-cloud]
@@ -15,9 +15,9 @@ faq:
     a: Yes. Vespin runs Grok Build agents in the cloud with an API key from a paid Grok Build plan. It can't use the plan's sign-in the way it does for Claude, ChatGPT, and Google AI plans.
 ---
 
-Cursor Cloud Agents run Cursor's own agent on cloud VMs, billed through your Cursor plan. Vespin is a Slack-style workspace and decision inbox that runs Claude Code, Codex, and Antigravity on the plans you already pay for. Pick Cursor if you want an editor and cloud agents from one vendor. Pick Vespin if you want agents from several vendors in one place, with managers that hand out the work.
+Cursor Cloud Agents run Cursor's own agent on cloud VMs, billed through a Cursor plan. Vespin is an open-source, Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates work to Claude Code, Codex, and Antigravity on the plans you already pay for.
 
-We build Vespin. We checked the Cursor facts below against its own pages on December 29, 2026. Cursor became [Grok Build](https://grok.com/news/cursor-is-now-grok-build) in November, so most of those pages now live on grok.com. We say Cursor here because that's what most people still call it.
+We build Vespin. Every Cursor fact below was checked against its docs on December 29, 2026. Cursor was renamed [Grok Build](https://grok.com/news/cursor-is-now-grok-build) in November, so most of those links point to grok.com; we still say Cursor here since most people do.
 
 ## Side by side
 
@@ -35,15 +35,15 @@ We build Vespin. We checked the Cursor facts below against its own pages on Dece
 
 ## Whose agent you get
 
-Cursor gives you many models but one agent. Pick Claude Opus in a cloud agent and you get Cursor's agent calling Opus, not Claude Code.
+Cursor gives you many models, but one agent. Pick Claude Opus in a cloud agent and you get Cursor's agent calling Opus, not Claude Code.
 
-Vespin runs the vendors' agents themselves. A Claude Code agent and a Codex agent can work on the same task, and one can review the other's pull request. The catch is that you need a plan or key for each vendor you use.
+Vespin runs the native Claude Code, Codex, and Antigravity harnesses directly. Claude Code and Codex can work on the same task, and one can review the other's pull request. The trade-off is that you need a plan or API key for each vendor you use.
 
 ## What you pay
 
 Cloud agents start on Cursor's Premium plan at [$30 a month](https://grok.com/pricing). Free and Plus don't include them. Teams pay [$30, $100, or $200 per seat](https://docs.grok.com/build/agents-window/account/teams/pricing). Each paid plan has a weekly pool for Grok and Composer. Claude, GPT, and Gemini aren't in the pool, so you pay API list price for them from the first request.
 
-Cursor's desktop app takes [your own API key](https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys). Its cloud agents didn't when [Cursor answered the question on its forum](https://forum.cursor.com/t/why-is-byok-not-available-on-cloud-agents/167358) in August 2026.
+Cursor's desktop app takes [your own API key](https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys). Its cloud agents didn't, per an [August 2026 Cursor forum reply](https://forum.cursor.com/t/why-is-byok-not-available-on-cloud-agents/167358).
 
 Vespin's hosted version is free for now. You [connect a Claude, ChatGPT, or Google AI plan, or paste an API key](/docs/install), and the vendor bills you for the model. If you already pay for Claude Max, your cloud agents use that. If you don't pay for any of them, Cursor's single bill is simpler.
 
@@ -51,28 +51,24 @@ Vespin's hosted version is free for now. You [connect a Claude, ChatGPT, or Goog
 
 Cursor is no longer tied to its editor. You can run cloud agents from a browser, your phone, or Slack without opening it. [Projects](https://docs.grok.com/build/agents-window/agent/projects) give you a coordinator that plans work, starts agents, and keeps shared context for months. Teammates can join a Project, and each gets their own chat and coordinator.
 
-Vespin is built around two things: managers and an inbox. Your Chief of Staff takes a request, splits it into tasks, and starts agents on them. [Managers](/docs/managers) are long-lived agents that each own an area, such as iOS or infra, and remember it between tasks. A Project is scoped to a body of work. A manager is scoped to a part of your codebase or team, and stays until you archive it.
+Vespin splits orchestration between [managers](/docs/managers) and a decision [inbox](/docs/inbox). You message your Chief of Staff, which breaks the request into tasks and delegates them to long-lived managers (one for iOS, one for infra, and so on) that keep context across tasks. A Cursor Project is scoped to one body of work. A Vespin manager owns part of your codebase or team until you archive it.
 
-When an agent needs you, it posts a decision, a to-do, or a question to your [inbox](/docs/inbox). You answer there and the agent continues. You don't have to open its transcript to find out what it wants.
+When an agent is blocked or needs sign-off, it sends a decision, to-do, or question to your inbox. You reply there and it keeps going without you digging through transcripts.
 
 ## Running on your own machines
 
 Both let you use a Mac or a Linux server. With Cursor, the checkout and local credentials stay on your machine, while planning and inference run in its cloud. The worker [sends up what the agent needs](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted#what-leaves-your-network), such as file contents and terminal output. Teams can also put machines in a shared [pool](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/pool), which Vespin doesn't have.
 
-With Vespin, the agent runs on your machine and talks to its model from there. The conversation still syncs to Vespin so you can read it elsewhere. An Apple silicon Mac, or a Linux server with KVM, gives each agent its own VM. Other machines give each agent a folder with its own worktree. Grok Build agents don't run on Linux machines you add.
+With Vespin, the agent runs on your machine and talks to its model from there. Transcripts still sync to Vespin so you can steer from web or iOS. An Apple silicon Mac, or a Linux server with KVM, gives each agent its own VM. Other machines give each agent a folder with its own worktree. Grok Build agents don't run on Linux machines you add.
 
 ## When Cursor fits better
 
-Use Cursor if you want to write code in the same app that runs your agents. Vespin isn't an editor.
+Cursor makes more sense if you want your editor and cloud agents in one app (Vespin isn't an editor), or if your repos live on GitLab, Bitbucket, or Azure DevOps (Vespin only opens pull requests on GitHub).
 
-Use it if your code is on GitLab, Bitbucket, or Azure DevOps. Vespin's agents open pull requests on GitHub only.
-
-Use it if you need hosted macOS or Windows machines (both in beta), an Android app, or [domain allowlists for agents](https://docs.grok.com/build/agents-window/cloud-agent/security-network). Vespin's cloud sandboxes run Linux with open internet access. For Xcode, you'd add your own Mac.
-
-Use it if you mostly run Grok or Composer. They're included in the plan, and in Vespin you'd pay for them with an API key.
+It also fits better if you need hosted macOS or Windows machines (both in beta), an Android app, or [domain allowlists](https://docs.grok.com/build/agents-window/cloud-agent/security-network). Vespin's cloud sandboxes are Linux with open internet access, so Xcode builds require your own Mac. And if you mostly run Grok or Composer, Cursor includes them in the plan, while Vespin requires an API key.
 
 ## When Vespin fits better
 
-Use Vespin if you already pay for Claude or ChatGPT and want cloud agents on that plan. Use it if you want Claude Code and Codex on the same work, or if you're running enough agents that you'd rather answer an inbox than check chats. And use it if you want the code to be open source.
+Vespin fits better if you already pay for Claude or ChatGPT and want cloud agents running on those plans, or if you want Claude Code and Codex working together on the same codebase. It's built for people running enough agents in parallel that an inbox and managers beat babysitting separate chats, and for teams that want Apache-2.0 source they can read or fork.
 
-If you run one or two agents at a time and like Cursor, stay there. You don't need another app for that.
+If you run one or two agents at a time and like Cursor, stay there.
