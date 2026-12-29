@@ -596,7 +596,7 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask" | "thread"> & 
 
 const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
   Effect.gen(function* () {
-    const root = yield* readRunningTurnCallThread(yield* memberDb(manager.userId), manager.id);
+    const root = yield* readRunningTurnCallThread(yield* memberDb(manager.userId), manager);
 
     if (Option.isNone(root)) return undefined;
 

@@ -426,14 +426,19 @@ const findCallOn = SqlSchema.findAll({
 });
 
 const findRunningTurnOpener = SqlSchema.findAll({
-  Request: ChatKeySchema,
+  Request: Schema.Struct({ ...ChatKeySchema.fields, conversationId: Schema.String }),
   Result: Schema.Struct({ callId: Schema.NullOr(Schema.String) }),
-  execute: ({ db, agentId }) =>
+  execute: ({ db, agentId, conversationId }) =>
     Database.use((store) => {
       const running = db
         .selectAgents(
           { id: turns.id },
-          and(eq(agentTable.id, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER), startedTurn()),
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.conversationId, conversationId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            startedTurn(),
+          ),
         )
         .innerJoin(turns, eq(agentTable.conversationId, turns.conversationId))
         .orderBy(desc(turns.startedAt))
@@ -1152,10 +1157,11 @@ export function readManagerChatMessageByKey(
 
 export function readRunningTurnCallThread(
   db: MemberDatabase,
-  agentId: string,
+  manager: { readonly id: string; readonly conversationId: string },
 ): AgentStoreEffect<Option.Option<string>> {
   return Effect.gen(function* () {
-    const [opener] = yield* findRunningTurnOpener({ db, agentId });
+    const { id: agentId, conversationId } = manager;
+    const [opener] = yield* findRunningTurnOpener({ db, agentId, conversationId });
 
     if (opener === undefined || opener.callId === null) return Option.none();
 
