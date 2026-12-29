@@ -28,6 +28,7 @@ import {
   DialogActions,
   ErrorLine,
   Inline,
+  SETTINGS_ROW_CONTROLS,
   SettingsRow,
   TEXT_FIELD_AUTO_COMPLETE,
   TextField,
@@ -43,6 +44,7 @@ import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
@@ -409,6 +411,7 @@ export function ManagerSlackSetupRow({
   const { unmade, tokenRefusal, nameRefused, install, clearProblem } = setup;
   const [typed, setTyped] = useState<string>();
   const openLink = useOpenLink();
+  const phone = usePhoneRoom();
   const failed = readFailed(read);
 
   const rename = useRenameDialog({
@@ -504,7 +507,7 @@ export function ManagerSlackSetupRow({
   const actions = [[...openAction, ...renameAction], reinstallAction];
 
   const control = unmade ? (
-    <Inline wrap={false}>
+    <Inline wrap={phone} growFirst={phone}>
       <ReplayPrivate>
         <TextField
           label={WORDS.HANDLE}
@@ -549,6 +552,7 @@ export function ManagerSlackSetupRow({
           description,
           error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
           control,
+          controls: unmade ? SETTINGS_ROW_CONTROLS.DROP : SETTINGS_ROW_CONTROLS.BESIDE,
         }}
       />
       {rename.dialog}
