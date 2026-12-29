@@ -100,6 +100,16 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
       expect((yield* heardBy(manager, "thread:b", toFork)).id).toBe(fork.id);
       expect((yield* heardBy(manager, "thread:b", toManager)).id).toBe(manager.id);
 
+      const withdrawn = randomUUID();
+      yield* holds(sibling, withdrawn);
+      yield* Database.use((db) =>
+        db
+          .update(messages)
+          .set({ withdrawnAt: new Date(0) })
+          .where(eq(messages.clientId, withdrawn)),
+      );
+      expect((yield* heardBy(sibling, THREAD, withdrawn)).forkOf).toBe(sibling.id);
+
       const next = yield* heardBy(manager, THREAD, randomUUID());
       expect(next).toMatchObject({ forkOf: manager.id, archivedAt: null });
       expect((yield* heardBy(sibling, THREAD, toFork)).forkOf).toBe(sibling.id);

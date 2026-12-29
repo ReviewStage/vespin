@@ -6,7 +6,7 @@ import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
-import { conversations, messages } from "../schemas/storage.js";
+import { conversations, messages, standingLine } from "../schemas/storage.js";
 import {
   type Agent,
   type AgentStoreEffect,
@@ -147,6 +147,7 @@ export function forkHearing(
           eq(agentTable.userId, manager.userId),
           or(eq(agentTable.id, manager.id), eq(agentTable.forkOf, manager.id)),
           eq(messages.clientId, line.clientId),
+          standingLine(messages),
         ),
       )
       .limit(1);
