@@ -12,7 +12,7 @@ import {
 import { INBOX_ASK, type InboxItem, type InboxMessage, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
-import { managerDisplayName, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import {
   chatMessageIn,
   messageNamesPage,
@@ -34,6 +34,7 @@ import {
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useShownAgent } from "../agents/use-agent.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
@@ -238,6 +239,7 @@ function PageAskTrayLoaded({
 }) {
   const [open, setOpen] = useState(false);
   const { item } = listed;
+  const managerNames = useManagerNames();
   const agent = useShownAgent(item.agentId);
   const chatId = managerAskMessage(item, agent?.kind);
   const managerThreads = useManagerThreads(chatId !== undefined);
@@ -256,7 +258,7 @@ function PageAskTrayLoaded({
     return null;
   }
 
-  const asker = agent === undefined ? UNLISTED_AGENT : managerDisplayName(agent);
+  const asker = agent === undefined ? UNLISTED_AGENT : managerNames.nameOf(agent);
 
   const face =
     agent?.face ?? ("agent" in listed.holder ? listed.holder.agent.face : undefined) ?? undefined;

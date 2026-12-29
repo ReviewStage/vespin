@@ -56,7 +56,7 @@ import {
   chatMessageLanding,
   managerChatView,
 } from "@repo/features/manager-chat-view";
-import { managerAsk, managerGreeting } from "@repo/features/manager-greeting";
+import { managerAsk } from "@repo/features/manager-greeting";
 import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   MANAGER_VIEW,
@@ -66,7 +66,7 @@ import {
   shownManagerView,
 } from "@repo/features/manager-overview-model";
 import { messageReactionsOf } from "@repo/features/message-reactions";
-import { managerDisplayName, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
@@ -201,6 +201,7 @@ import {
   useOpenManagerSettings,
   useOpenManagerUsage,
 } from "../agents/manager-menu.js";
+import type { ManagerNames } from "../agents/manager-names.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { undeliveredLine } from "../agents/undelivered-line.js";
@@ -242,6 +243,7 @@ import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatWindow } from "../agents/use-chat-window.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useManagerPins } from "../agents/use-manager-pins.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
@@ -407,6 +409,7 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
+  readonly managerNames: ManagerNames;
 };
 
 function agentFirstBar(
@@ -415,7 +418,7 @@ function agentFirstBar(
 ): NativeStackNavigationOptions {
   const id = params?.id ?? "";
   const agent = id === "" ? undefined : reads.agentOf(id);
-  const words = agent === undefined ? (params?.brief ?? "") : managerDisplayName(agent);
+  const words = agent === undefined ? (params?.brief ?? "") : reads.managerNames.nameOf(agent);
 
   const look: AgentBarLook =
     agent === undefined
@@ -708,8 +711,9 @@ function AgentComposerArea({
 
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
+  const managerNames = useManagerNames();
 
-  return useMemo(() => ({ agentOf }), [agentOf]);
+  return useMemo(() => ({ agentOf, managerNames }), [agentOf, managerNames]);
 }
 
 function runMenuAction(offered: OfferedRunAction): BarMenuAction {
@@ -1003,6 +1007,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const chatMark = useManagerChatLooks(readOnly ? undefined : shown);
+  const managerNames = useManagerNames();
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const heldPage = heldValue(chatHeld);
@@ -1147,7 +1152,7 @@ const AgentConversation = memo(function AgentConversation({
             readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown)
+                ? managerNames.greetingOf(shown)
                 : undefined,
           })
         : undefined,
@@ -1167,6 +1172,7 @@ const AgentConversation = memo(function AgentConversation({
       waitingCalls,
       askDrawing.askingThreads,
       shown,
+      managerNames,
       chatFaces,
       chatMark.newAfter,
       chatMark.newOverOwn,
@@ -1408,7 +1414,7 @@ const AgentConversation = memo(function AgentConversation({
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
   const barWords =
-    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : managerDisplayName(shown);
+    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : managerNames.nameOf(shown);
 
   const title =
     cardTitle(barWords, useTitleLinkNames(barWords)) || (composerStands ? UNLISTED_AGENT : "");
@@ -1748,7 +1754,7 @@ const AgentConversation = memo(function AgentConversation({
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
         firstAsk={
           chat
-            ? managerAsk(shown === undefined ? "your Manager" : managerDisplayName(shown))
+            ? managerAsk(shown === undefined ? "your Manager" : managerNames.nameOf(shown))
             : undefined
         }
       />
