@@ -67,6 +67,7 @@ import {
 import { slackMentionNaming, slackMentionsNamed } from "./slack-mention-names.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
 import { slackReaderOf } from "./slack-reach.js";
+import { slackThreadBot } from "./slack-thread-bot.js";
 import { withSlackMentions } from "./slack-written-mentions.js";
 
 const NOTIFICATION_CHARS = 2_500;
@@ -297,7 +298,7 @@ export function managerWordsNamed(
 ): Effect.Effect<string, StoreFailure, SlackBot | DatabaseServices> {
   return slackMentionsNamed(
     Effect.gen(function* () {
-      const bot = yield* slackReaderOf(manager);
+      const bot = yield* slackReaderOf(manager, undefined);
       const installation = yield* workspaceSlackInstallation(manager.organizationId);
       const teamId = Option.getOrUndefined(installation)?.teamId;
 
@@ -507,7 +508,8 @@ export function postChatReplyToSlack(
 
     if (Option.isNone(thread) || (text.trim() === "" && !shares)) return false;
     const { organizationId, channelId, threadTs } = thread.value;
-    const bot = yield* (yield* SlackBot).forAgent(manager);
+
+    const { bot } = yield* slackThreadBot(yield* SlackBot, manager, { channelId, ts: threadTs });
 
     if (!bot.connected) {
       yield* markSlackUnsent({
@@ -639,7 +641,7 @@ export function mirrorChatReactionToSlack(
 
     if (Option.isNone(place)) return false;
     const { channelId, ts } = place.value;
-    const bot = yield* slack.value.forAgent(manager);
+    const { bot } = yield* slackThreadBot(slack.value, manager, { channelId, ts });
 
     if (!bot.connected) return false;
 
@@ -665,7 +667,7 @@ function updateChatReplyInSlack(
 
     if (Option.isNone(post)) return false;
     const { organizationId, channelId, ts, direct, postedAt } = post.value;
-    const bot = yield* (yield* SlackBot).forAgent(manager);
+    const { bot } = yield* slackThreadBot(yield* SlackBot, manager, { channelId, ts });
 
     if (!bot.connected) return false;
 
@@ -743,7 +745,7 @@ export function editMemberMessageInSlack(
     if (Option.isNone(post) || !post.value.asMember || authorUserId === null) return;
     const { organizationId, channelId, ts } = post.value;
 
-    const bot = yield* slack.value.forAgent(manager);
+    const { bot } = yield* slackThreadBot(slack.value, manager, { channelId, ts });
 
     if (!bot.connected) return;
 
