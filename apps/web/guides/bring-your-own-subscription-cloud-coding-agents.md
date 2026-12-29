@@ -1,37 +1,37 @@
 ---
 title: Cloud coding agents that run on your own subscription
-description: Which cloud coding agents run on a Claude, ChatGPT, or Antigravity plan you already pay for, and what each one charges for the machine.
+description: Which cloud coding agents run on a Claude, ChatGPT, or Google AI plan you already pay for, and what each charges for the machine.
 published: 2026-12-29
 updated: 2026-12-29
 related: [run-claude-code-in-the-cloud, run-codex-in-the-cloud, run-coding-agents-in-parallel]
 faq:
   - q: Can I use my Claude plan with a cloud coding agent?
-    a: Yes. Claude Code on the web runs on it with no separate charge for the VM. Capy, Cloudroom, Conductor Cloud, Jiro, Replicas, Talyn, Tembo, and Vespin also connect to a Claude plan. Devin doesn't.
+    a: Yes. Claude Code on the web runs on it with no separate VM charge. Capy, Cloudroom, Conductor Cloud, Jiro, Replicas, Talyn, Tembo, and Vespin also connect to a Claude plan. Devin doesn't.
   - q: Can I use my ChatGPT plan with a cloud coding agent?
-    a: Yes. Codex cloud needs a ChatGPT plan, and every multi-agent tool on this page connects to one. Devin takes Go, Plus, Pro, and Business plans, but not Free or Enterprise.
+    a: Yes. Codex cloud requires a ChatGPT plan, and every multi-agent tool on this page connects to one. Devin takes Go, Plus, Pro, and Business plans, not Free or Enterprise.
   - q: Can I use my Google AI plan?
-    a: Yes. Antigravity's Remote Agents run on it, and Cloudroom, Jiro, Replicas, Tembo, and Vespin connect to it. In Conductor's cloud workspaces, Antigravity needs a Gemini API key.
+    a: Yes. Antigravity Remote Agents run on it, and Cloudroom, Jiro, Replicas, Tembo, and Vespin connect to it. In Conductor's cloud workspaces, Antigravity needs a Gemini API key.
   - q: Is a subscription cheaper than an API key?
-    a: It depends on how much you run. A subscription has a flat price and usage limits. An API key bills every token and has no weekly plan limit. Scheduled jobs that run all day can use up the limits you need for your own work.
+    a: Depends on how much you run. A subscription is a flat monthly fee with usage caps. An API key bills per token with no weekly cap. Background jobs running all day can burn through the allowance you need for interactive work.
   - q: Can my team share one subscription?
-    a: Give each person their own. Google's Antigravity terms bar sharing or pooling a personal plan, and Anthropic says its Pro, Max, and Ultra limits assume ordinary, individual use. For shared automations, use an API key.
+    a: No, give each person their own. Google's Antigravity terms bar sharing or pooling a personal plan, and Anthropic says Pro, Max, and Ultra limits are for ordinary individual use. Use an API key for shared automations.
 ---
 
-Claude Code on the web, Codex cloud, and Antigravity's Remote Agents each run on their own vendor's plan. To run more than one vendor's agent on plans you already have, look at Capy, Cloudroom, Conductor Cloud, Jiro, Replicas, Talyn, Tembo, or Vespin. Devin accepts a ChatGPT plan for its GPT models only.
+Claude Code on the web, Codex cloud, and Antigravity Remote Agents each run on their own vendor's plan. If you want more than one vendor's agent on plans you already pay for, your options are Capy, Cloudroom, Conductor Cloud, Jiro, Replicas, Talyn, Tembo, and Vespin. Devin takes a ChatGPT plan for its GPT models only.
 
-Your plan pays for the model. Most of these tools charge separately for the machine the agent runs on. We make Vespin, so the tools below are in alphabetical order, and each price links to the vendor's own page. We checked them all on December 29, 2026.
+Your subscription pays for the model; most third-party tools still charge for the cloud machine. We build Vespin, so the tools below are listed alphabetically and every price links to the vendor's page. Everything here was checked on December 29, 2026.
 
 ## If you only use one agent
 
-Use its vendor's cloud. There's no second account to set up.
+Use the vendor's own cloud. There is no second account to set up.
 
-| | Plan it runs on | Lowest plan with cloud agents | Repositories |
+| Agent | Plan it runs on | Lowest plan with cloud agents | Repositories |
 | --- | --- | --- | --- |
 | [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) | Claude Pro, Max, Ultra, Team, some Enterprise seats | [$20/mo](https://claude.com/pricing) | GitHub |
 | [Codex cloud](https://learn.chatgpt.com/docs/environments/cloud-environments) | ChatGPT Plus, Pro, Business, Enterprise, Edu | [$20/mo](https://learn.chatgpt.com/docs/pricing) | GitHub, GitLab in beta |
 | [Antigravity Remote Agents](https://antigravity.google/docs/remote-agents) | Any personal Google plan, some work plans | [Free](https://antigravity.google/pricing) | GitHub, on personal accounts |
 
-Cloud work counts against the same limits as work on your laptop. Anthropic says there's [no separate charge for the VM](https://code.claude.com/docs/en/claude-code-on-the-web). OpenAI says a cloud task [may use more of your allowance](https://learn.chatgpt.com/docs/pricing) than a local message. An OpenAI API key doesn't get you Codex cloud. Antigravity's scheduled cloud automations need Google AI Pro or higher on a personal account.
+Cloud sessions draw from the same plan limits as your laptop. Anthropic charges [nothing extra for the VM](https://code.claude.com/docs/en/claude-code-on-the-web). OpenAI notes that a cloud task [may use more of your allowance](https://learn.chatgpt.com/docs/pricing) than a local message, and an OpenAI API key doesn't include Codex cloud. Antigravity's scheduled cloud automations require Google AI Pro or higher on a personal account.
 
 ## If you use more than one
 
@@ -47,23 +47,21 @@ Cloud work counts against the same limits as work on your laptop. Anthropic says
 | [Tembo](https://docs.tembo.io/features/models) | Yes | Yes | Yes | Yes | [$60/mo, with $90 of usage](https://docs.tembo.io/resources/pricing) |
 | [Vespin](https://vespin.dev/docs/install) | Yes | Yes | Yes | Yes | Free for now |
 
-A few of those cells need more than a word.
+Devin still charges its own quota for machine time and any non-GPT model. Without Devin quota or credits, a cloud session won't start even when ChatGPT covers the model.
 
-Devin still charges its own quota for machine time and for any model that isn't GPT. A cloud session won't start without Devin quota or credits, even when ChatGPT is paying for the model.
+Capy doesn't use your subscription for code reviews; those draw from Capy's review credits, then its usage rates.
 
-Capy won't use your subscription for code reviews. Those draw on Capy's review credits, then its usage rates.
+Conductor's cloud workspaces are GitHub-only, and Antigravity in them [needs a Gemini API key](https://www.conductor.build/docs/reference/harnesses). Conductor plans to add usage-based compute pricing later.
 
-Conductor's cloud workspaces support GitHub only, and Antigravity in them [needs a Gemini API key](https://www.conductor.build/docs/reference/harnesses). It says it plans to add usage-based pricing for cloud compute.
+Talyn workspaces are single-user. Shared workspaces and SSO [aren't built yet](https://www.talyn.dev/pricing).
 
-Talyn gives each person their own workspaces. Shared workspaces and SSO [aren't built yet](https://www.talyn.dev/pricing).
+For GitLab repos, Devin, Replicas, and Tembo support them; Vespin doesn't.
 
-If your code is on GitLab, Devin, Replicas, and Tembo support it. Vespin doesn't.
-
-[Warp](https://docs.warp.dev/factories/harnesses/) runs Claude Code and Codex in its cloud too, but its factory agents don't accept a ChatGPT or Claude sign-in. They need an API key, a team endpoint, or Warp's own billing. [OpenHands](https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents) is open source, and on a server you run it can use the Claude Code or Codex login already there.
+Two related tools that don't fit the table: [Warp](https://docs.warp.dev/factories/harnesses/) runs Claude Code and Codex in its cloud, but its factory agents don't take a Claude or ChatGPT login (they need an API key, a team endpoint, or Warp billing). [OpenHands](https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents) is open source and can use an existing Claude Code or Codex login on a server you host yourself.
 
 ## What 100 hours of machine time costs
 
-Every vendor meters differently, so here's one workload priced with their published rates: one person, 100 hours of a running 4 vCPU machine in a month, with the model on your own plan.
+Every tool meters compute differently. Here is the same workload across their published rates: one person running a 4 vCPU machine for 100 hours in a month, using their own model plan.
 
 | Tool | Memory | What 100 hours uses | Plan that covers it |
 | --- | --- | --- | --- |
@@ -72,11 +70,11 @@ Every vendor meters differently, so here's one workload priced with their publis
 | Talyn | 8 GB | 125 of 200 box-hours | Pro, $40 |
 | Tembo | 8 GB | $26.02 of $90 included | Pro, $60 |
 
-Cloudroom charges by how hard the machine works. It estimates [100 credits for a typical hour](https://www.cloudroom.dev/docs/cloud-credits), so 100 hours is about 10,000 credits, or $10 at its top-up price. Heavy builds can use 500 or more an hour. Jiro charges per machine, so the hours don't change the bill. Conductor charges no compute fee on top of its Pro plan today, and Vespin doesn't charge for compute. Devin's docs don't give an hourly machine rate we could use.
+Cloudroom bills by actual CPU and memory load. It estimates [100 credits for a typical hour](https://www.cloudroom.dev/docs/cloud-credits), which puts 100 hours around 10,000 credits ($10 at top-up rates), though heavy builds can burn 500 or more credits an hour. Jiro bills per machine, so hours don't change the price. Conductor adds no compute fee on top of its Pro plan today, and Vespin doesn't charge for compute. Devin's docs don't publish an hourly machine rate.
 
 ## What happens when your plan runs out
 
-This matters more than the price if you run agents overnight.
+If you run agents overnight, fallback behavior matters more than machine pricing.
 
 | Tool | At the limit |
 | --- | --- |
@@ -87,7 +85,7 @@ This matters more than the price if you run agents overnight.
 | Tembo | [Stops, or falls back](https://www.tembo.io/blog/agent-agnostic-cloud-agents) to your API key or Tembo credits |
 | Vespin | A new turn [starts on the next plan or key](https://vespin.dev/docs/install) in your list with room left |
 
-If an API key is next in line, you'll pay for those tokens. Check the order before you leave a job running.
+If an API key is next in your fallback order, you'll pay per token once the plan hits its cap. Check the order before leaving a long job running.
 
 ## Read the vendor's terms
 
@@ -103,8 +101,8 @@ Ask any tool on this page, ours included, where it keeps your login and whether 
 
 ## Where Vespin fits
 
-Vespin is an open-source, Slack-style workspace and decision inbox. A Chief of Staff bot delegates your work to Claude Code, Codex, and Antigravity agents, each in its own cloud sandbox or on your own machine. You can set a cap on a Claude or Codex plan so agents leave some of it for you.
+Vespin is an open-source (Apache-2.0), Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates work to Claude Code, Codex, and Antigravity agents in cloud sandboxes or on your own machine. You can cap how much of your Claude or Codex plan agents can use so they leave room for your own work.
 
-It works with GitHub only, and cloud sandboxes have 4 vCPUs and 8 GB of memory by default. The hosted version is free for now.
+Trade-offs: GitHub only, 4 vCPU / 8 GB cloud sandboxes by default, and hosted compute is free for now.
 
-If you use one agent, its vendor's cloud is simpler. If you need GitLab or bigger machines, pick one of the others.
+If you only run one agent, its vendor's cloud is simpler. If you need GitLab or larger machines, use one of the other tools above.
