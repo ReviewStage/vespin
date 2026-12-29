@@ -93,6 +93,7 @@ const findConversations = SqlSchema.findAll({
         .where(
           or(
             inArray(agentTable.id, managerIds),
+            inArray(agentTable.forkOf, managerIds),
             inArray(agentTable.taskId, taskIds),
             and(
               eq(conversations.userId, userId),

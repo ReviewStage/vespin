@@ -125,7 +125,7 @@ export const agentTable = pgTable(
     startedByAgentId: uuid("started_by_agent_id").references((): AnyPgColumn => agentTable.id, {
       onDelete: "set null",
     }),
-    forkOf: uuid("fork_of").references((): AnyPgColumn => agentTable.id, { onDelete: "cascade" }),
+    forkOf: uuid("fork_of").references((): AnyPgColumn => agentTable.id, { onDelete: "no action" }),
     forkKey: text("fork_key"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")

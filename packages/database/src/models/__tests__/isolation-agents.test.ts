@@ -17,7 +17,7 @@ import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -913,6 +913,50 @@ it.layer(getTestDB())(
               assert.ok(
                 Option.isNone(yield* deleteAgent(yield* memberDb(starter), agentId, guard(true))),
               );
+            }),
+        );
+      });
+      describe("the coding-agent store's delete of a Manager with forks", () => {
+        it.effect(
+          "waits for every fork to stand stopped, then takes them all and their conversations",
+          () =>
+            Effect.gen(function* () {
+              const db = yield* Database;
+              const owner = yield* openAccount;
+              const manager = yield* openManagerAgent(owner);
+              const fork = yield* openManagerAgent(owner, manager.organizationId);
+              yield* db
+                .update(agentTable)
+                .set({ forkOf: manager.id, forkKey: "thread:a" })
+                .where(eq(agentTable.id, fork.id));
+              const all = [manager.conversationId, fork.conversationId];
+              const retired: string[][] = [];
+
+              const guard = (forkStopped: boolean) => ({
+                standsStopped: ({ id }: { readonly id: string }) =>
+                  Effect.succeed(id !== fork.id || forkStopped),
+                beforeDelete: (ids: readonly string[]) =>
+                  Effect.sync(() => void retired.push([...ids])),
+              });
+
+              const refused = yield* Effect.result(
+                deleteAgent(yield* memberDb(owner), manager.id, guard(false)),
+              );
+
+              assert.equal(Result.isFailure(refused) && refused.failure._tag, "TaskAgentUnstopped");
+              assert.deepEqual(retired, []);
+
+              const deleted = yield* deleteAgent(yield* memberDb(owner), manager.id, guard(true));
+              assert.ok(Option.isSome(deleted));
+              assert.deepEqual(retired, [all]);
+              assert.ok(Option.isNone(yield* readAgent(owner, fork.id)));
+
+              const left = yield* db
+                .select({ id: conversations.id })
+                .from(conversations)
+                .where(inArray(conversations.id, all));
+
+              assert.deepEqual(left, []);
             }),
         );
       });

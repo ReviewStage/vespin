@@ -2323,6 +2323,13 @@ const findReachedAgent = findRowOption({
   execute: ({ db, agentId }) => db.selectAgents(AGENT_COLUMNS, ownedAgent(agentId)).limit(1),
 });
 
+const findReachedForks = findRows({
+  Request: ReachedAgentKeySchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ db, agentId }) =>
+    db.selectAgents(AGENT_COLUMNS, and(eq(agentTable.forkOf, agentId), AGENT_OWNED)),
+});
+
 const findShownAgent = findRowOption({
   Request: ReachedAgentKeySchema,
   decode: SHOWN_AGENT_ROW_DECODERS,
@@ -2631,7 +2638,7 @@ const deleteReachedAgentRow = SqlSchema.findAll({
   Result: Schema.Struct({ conversationId: Schema.String, txid: Schema.String }),
   execute: ({ db, agentId }) =>
     db
-      .deleteAgents(eq(agentTable.id, agentId))
+      .deleteAgents(sql`(${agentTable.id} = ${agentId} or ${agentTable.forkOf} = ${agentId})`)
       .returning({ conversationId: agentTable.conversationId, txid: CURRENT_TXID }),
 });
 
@@ -2818,12 +2825,19 @@ export function deleteAgent<R = never>(
 
       if (Option.isNone(agent)) return Option.none();
 
-      if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
-      yield* guard.beforeDelete([agent.value.conversationId]);
-      const [deleted] = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
+      const forks = yield* findReachedForks({ db, agentId });
+      yield* Effect.forEach(forks, lockAgentConversation, { discard: true });
+
+      for (const each of [agent.value, ...forks]) {
+        if (!(yield* guard.standsStopped(each))) return yield* new TaskAgentUnstopped();
+      }
+
+      yield* guard.beforeDelete([agent.value, ...forks].map((each) => each.conversationId));
+      const rows = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
+      const [deleted] = rows;
 
       if (deleted === undefined) return Option.none();
-      yield* deleteConversations([deleted.conversationId]);
+      yield* deleteConversations(rows.map((row) => row.conversationId));
 
       return Option.some({ txid: deleted.txid });
     }),
