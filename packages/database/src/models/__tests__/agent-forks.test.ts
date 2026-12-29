@@ -86,6 +86,9 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
         isPrivate: chief.isPrivate,
       });
       expect(asManager(runs)).toEqual({ ...runs, id: chief.id });
+
+      const stranger = { userId: yield* openAccount, conversationId: fork.conversationId };
+      expect(Option.isNone(yield* runnerAgentOf(stranger))).toBe(true);
       expect(asManager(chief)).toEqual(chief);
     }),
   );
