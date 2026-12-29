@@ -25,7 +25,7 @@ import {
   saveSlackBotToken,
   saveSlackMemberToken,
   slackMemberTokenSaved,
-  touchSlackAgentThread,
+  slackThreadOfLine,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import {
@@ -2135,17 +2135,26 @@ it.layer(SUITE)("our Slack route", (it) => {
           origin: SLACK_THREAD_ORIGIN.START,
         });
         yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
-        const elsewhere = notices();
-        yield* TestClock.adjust("1 minute");
-        yield* touchSlackAgentThread({
-          organizationId: workspaceId,
-          channelId: "C0001",
-          threadTs: "1700000003.000100",
-        });
-        yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
 
-        assert.deepEqual(elsewhere, [], "no word of it in the other member's thread");
-        assert.deepEqual(notices(), [["C0001", "1700000003.000100"]], "said in its own");
+        assert.deepEqual(
+          notices(),
+          [["C0001", "1700000003.000100"]],
+          "said in the older thread that opened the turn, not in the newest",
+        );
+
+        const [line] = yield* database
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.conversationId, manager.conversationId));
+
+        const { agent: stranger } = yield* openThreadAgent("1700000006.000200");
+        const lineId = line?.id ?? "";
+
+        assert.ok(Option.isSome(yield* slackThreadOfLine({ agentId: manager.id, lineId })));
+        assert.ok(
+          Option.isNone(yield* slackThreadOfLine({ agentId: stranger.id, lineId })),
+          "another member's agent finds no thread by that line",
+        );
       });
     },
   );

@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   currentSlackThread,
+  holdsSlackThreadIn,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -83,7 +84,7 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
   );
 
   if (Option.isNone(team)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const thread = yield* currentSlackThread(agent.id);
+  const thread = manager ? Option.none<SlackThread>() : yield* currentSlackThread(agent.id);
 
   return Result.succeed({
     bot,
@@ -99,24 +100,39 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   named: string,
   use: SlackUse,
   threadTs?: string,
-): Effect.fn.Return<Result.Result<ReachedChannel, SlackReachRefusal>, never, DatabaseServices> {
-  const current = Option.getOrUndefined(reach.thread);
+): Effect.fn.Return<
+  Result.Result<ReachedChannel, SlackReachRefusal>,
+  StoreFailure,
+  DatabaseServices
+> {
+  const place = { agentId: reach.agent.id, channelId: named };
 
-  const inCurrent =
-    current !== undefined &&
-    current.channelId === named &&
-    (use !== SLACK_USE.READ || threadTs === current.threadTs);
+  const throughSharedBot = reach.agent.kind === AGENT_KIND.MANAGER && !reach.ownApp;
 
-  if (inCurrent) return Result.succeed({ id: named });
+  const held =
+    use === SLACK_USE.READ
+      ? threadTs !== undefined &&
+        !throughSharedBot &&
+        (yield* holdsSlackThreadIn({ ...place, threadTs }))
+      : yield* holdsSlackThreadIn({ ...place, threadTs: null });
+
+  const mayJoin = use === SLACK_USE.POST && reach.ownApp;
+
+  if (held && !mayJoin) return Result.succeed({ id: named });
   const listed = yield* reachedChannels(reach.bot);
 
-  if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const channel = slackChannelNamed(listed.value, named);
+  const channel = slackChannelNamed(
+    Option.getOrElse(listed, () => []),
+    named,
+  );
 
-  const joins = use === SLACK_USE.POST && reach.ownApp && channel?.private === false;
+  if (held && channel === undefined) return Result.succeed({ id: named });
+
+  if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
 
   const inChannel =
-    channel !== undefined && (channel.member || (joins && (yield* reach.bot.join(channel.id))));
+    channel !== undefined &&
+    (channel.member || (mayJoin && !channel.private && (yield* reach.bot.join(channel.id))));
 
   if (!inChannel)
     return Result.fail(

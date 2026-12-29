@@ -2,11 +2,13 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
 import {
   claimSlackThreadTurn,
+  currentSlackThread,
   recordSlackAgentThread,
   type SlackThread,
   slackAgentThreadAt,
   slackMessagePostedAs,
   slackTeamWorkspaces,
+  slackThreadOfLine,
 } from "@repo/database/models/slack-installation-store";
 import { type SettledAgentTurn, turnOpeningLine } from "@repo/database/models/writer";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -361,31 +363,22 @@ function turnNotice(turn: SettledAgentTurn): Option.Option<SlackMessageContent> 
   return Option.none();
 }
 
-const PERMALINK_MESSAGE = /^p(\d+)(\d{6})$/u;
-
-function permalinkIn(url: string, thread: SlackThread): boolean {
-  const parsed = URL.parse(url);
-  const [, archives, channel, message] = parsed?.pathname.split("/") ?? [];
-
-  if (parsed === null || archives !== "archives" || channel !== thread.channelId) return false;
-  const digits = PERMALINK_MESSAGE.exec(message ?? "");
-  const own = digits === null ? undefined : `${digits[1]}.${digits[2]}`;
-
-  return (parsed.searchParams.get("thread_ts") ?? own) === thread.threadTs;
-}
-
-const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
-  Effect.map(
-    turnOpeningLine({ userId: turn.userId, conversationId: turn.conversationId }, turn.turnId),
-    Option.exists(
-      (line) =>
-        line.metadata !== null &&
-        "channel" in line.metadata &&
-        line.metadata.channel === MESSAGE_CHANNEL.SLACK &&
-        line.metadata.url !== undefined &&
-        permalinkIn(line.metadata.url, thread),
-    ),
+const threadOpening = Effect.fnUntraced(function* (manager: Agent, turn: SettledAgentTurn) {
+  const line = yield* turnOpeningLine(
+    { userId: turn.userId, conversationId: turn.conversationId },
+    turn.turnId,
   );
+
+  const fromSlack = Option.filter(
+    line,
+    ({ metadata }) =>
+      metadata !== null && "channel" in metadata && metadata.channel === MESSAGE_CHANNEL.SLACK,
+  );
+
+  return Option.isNone(fromSlack)
+    ? Option.none<SlackThread>()
+    : yield* slackThreadOfLine({ agentId: manager.id, lineId: fromSlack.value.id });
+});
 
 export function postTurnToSlack(
   turn: SettledAgentTurn,
@@ -397,27 +390,35 @@ export function postTurnToSlack(
     if (!slack.configured) return;
 
     if (Option.isNone(agent)) return;
+    const notice = turnNotice(turn);
+
+    if (Option.isNone(notice)) return;
     const bot = yield* slack.forAgent(agent.value);
 
     if (!bot.connected) return;
-    const thread = yield* claimSlackThreadTurn(agent.value.id, turn.turnId);
+
+    const thread =
+      agent.value.kind === AGENT_KIND.MANAGER
+        ? yield* threadOpening(agent.value, turn)
+        : yield* currentSlackThread(agent.value.id);
 
     if (Option.isNone(thread)) return;
 
+    const claimed = yield* claimSlackThreadTurn({
+      ...thread.value,
+      agentId: agent.value.id,
+      turnId: turn.turnId,
+    });
+
+    if (Option.isNone(claimed)) return;
+
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const { channelId, threadTs } = thread.value;
+    const { channelId, threadTs } = claimed.value;
 
-    const notice =
-      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, thread.value))
-        ? Option.none()
-        : turnNotice(turn);
-
-    if (Option.isSome(notice)) {
-      yield* bot.reply(channelId, threadTs, {
-        text: notice.value.text,
-        blocks: [...notice.value.blocks, slackOpenInBlock(link)],
-      });
-    }
+    yield* bot.reply(channelId, threadTs, {
+      text: notice.value.text,
+      blocks: [...notice.value.blocks, slackOpenInBlock(link)],
+    });
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("an agent's turn was not posted in Slack", { failure: causeKind(cause) }),
