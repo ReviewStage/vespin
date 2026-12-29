@@ -580,6 +580,10 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   } satisfies AcpHarness;
 });
 
+function agyHomeOf({ env, config }: SessionContext): string | undefined {
+  return runsOnHost(env) ? join(dirname(config.cwd), AGY_HOST_HOME) : env.HOME;
+}
+
 const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: SessionContext) {
   const { env, config } = context;
 
@@ -598,8 +602,7 @@ const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: Sessio
 
   if (machineHome === undefined || machineHome === "") return refused(NO_HOME);
 
-  const home =
-    login.kind === GEMINI_LOGIN.MACHINE ? join(dirname(config.cwd), AGY_HOST_HOME) : machineHome;
+  const home = agyHomeOf(context) ?? machineHome;
 
   const plan = agyToolPlanFor(mcpServersOf(config), config.toolLists);
 
@@ -654,22 +657,24 @@ const restored = Effect.fn("agent-runner/gemini/restored")(function* (
   context: SessionContext,
   version: string,
 ) {
-  const { config, env } = context;
+  const { config } = context;
   const store = transcriptsOf(context);
+  const home = agyHomeOf(context);
 
-  if (store === undefined || config.session === undefined || env.HOME === undefined) {
+  if (store === undefined || config.session === undefined || home === undefined) {
     return yield* new AgySessionUnkept({ detail: "the launch names no saved conversation" });
   }
 
-  yield* restoreAgySession(store, { session: config.session, version }, env.HOME);
+  yield* restoreAgySession(store, { session: config.session, version }, home);
 });
 
 const saved = Effect.fn("agent-runner/gemini/saved")(
   function* (context: SessionContext, session: string, version: string) {
     const store = transcriptsOf(context);
+    const home = agyHomeOf(context);
 
-    if (store === undefined || context.env.HOME === undefined) return;
-    const files = yield* readAgySession(context.env.HOME, session);
+    if (store === undefined || home === undefined) return;
+    const files = yield* readAgySession(home, session);
     yield* saveAgySession(store, version, files);
   },
   Effect.catchTag("AgySessionUnkept", ({ detail }) =>

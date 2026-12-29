@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
@@ -8,7 +8,7 @@ import { AGY_FOLDER } from "./pins.js";
 import { RUNNER_TRANSCRIPTS } from "./protocol.js";
 import type { transcriptStore } from "./transcripts.js";
 
-type TranscriptStore = Pick<ReturnType<typeof transcriptStore>, "append" | "load">;
+type TranscriptStore = Pick<ReturnType<typeof transcriptStore>, "append" | "delete" | "load">;
 
 interface AgyCheckpoint {
   readonly session: string;
@@ -77,6 +77,12 @@ export const readAgySession = Effect.fn("agent-runner/gemini/readAgySession")(fu
         }
       }
 
+      const whole = AGY_FOLDER.SESSIONS.every((folder) =>
+        Object.keys(files).some((path) => path.startsWith(`${folder}/`)),
+      );
+
+      if (!whole) throw new Error("agy kept no whole conversation");
+
       return files;
     },
     catch: unkept,
@@ -92,6 +98,7 @@ export const saveAgySession = Effect.fn("agent-runner/gemini/saveAgySession")(fu
     try: async () => {
       const text = (await zipped(JSON.stringify(files))).toString("base64");
       const parts = Math.ceil(text.length / PART_CHARS);
+      await store.delete(keyOf(version));
 
       for (let part = 0; part < parts; part += 1) {
         const data = text.slice(part * PART_CHARS, (part + 1) * PART_CHARS);
@@ -123,11 +130,23 @@ export const restoreAgySession = Effect.fn("agent-runner/gemini/restoreAgySessio
       const files = decodeFiles((await unzipped(Buffer.from(text, "base64"))).toString("utf8"));
       const root = sessionFolder(home);
 
-      for (const [path, contents] of Object.entries(files)) {
-        if (!isOfSession(path, checkpoint.session)) {
-          throw new Error("the saved conversation names a file outside its own");
-        }
+      if (!Object.keys(files).every((path) => isOfSession(path, checkpoint.session))) {
+        throw new Error("the saved conversation names a file outside its own");
+      }
 
+      for (const folder of AGY_FOLDER.SESSIONS) {
+        await mkdir(join(root, folder), { recursive: true, mode: 0o700 });
+
+        for (const name of await readdir(join(root, folder))) {
+          const path = join(folder, name);
+
+          if (isOfSession(path, checkpoint.session)) {
+            await rm(join(root, path), { recursive: true });
+          }
+        }
+      }
+
+      for (const [path, contents] of Object.entries(files)) {
         const to = join(root, path);
         await mkdir(dirname(to), { recursive: true, mode: 0o700 });
         await writeFile(to, Buffer.from(contents, "base64"), { mode: 0o600 });

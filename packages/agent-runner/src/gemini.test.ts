@@ -1744,6 +1744,12 @@ function serviceKeeping(kept: Map<string, unknown[]>) {
     const { call, key, entries } = JSON.parse(String(init?.body));
     const held = kept.get(key.sessionId) ?? [];
 
+    if (call === RUNNER_TRANSCRIPTS.CALL.DELETE) {
+      kept.delete(key.sessionId);
+
+      return Response.json({});
+    }
+
     if (call !== RUNNER_TRANSCRIPTS.CALL.APPEND) {
       return Response.json({ entries: held, next: null });
     }
@@ -1760,7 +1766,7 @@ it.effect(
   "saves the conversation it added text to, and another machine restores that conversation alone",
   () =>
     Effect.gen(function* () {
-      const kept = new Map<string, unknown[]>();
+      const kept = new Map<string, unknown[]>([[VERSION.TO, ["half a save"]]]);
       const first = sandboxEnv();
       const other = `conversations/${randomUUID()}.db`;
       writeSession(first.HOME, { ...SESSION_FILES, [other]: "another conversation" });
@@ -1774,6 +1780,8 @@ it.effect(
       assert.deepEqual([...kept.keys()], [VERSION.TO]);
 
       const second = sandboxEnv();
+      const stale = `conversations/${FAKE_SESSION}.db-wal`;
+      writeSession(second.HOME, { [stale]: "writes of an older copy" });
       const restoring = yield* launch([script], serviceKeeping(kept), second);
       yield* restoring.write({ ...shared, restoreFrom: VERSION.TO });
       yield* restoring.write(message("Go on.", LINE.FIRST));
@@ -1786,6 +1794,7 @@ it.effect(
       }
 
       assert.ok(!existsSync(join(folder, other)));
+      assert.ok(!existsSync(join(folder, stale)));
     }),
 );
 
