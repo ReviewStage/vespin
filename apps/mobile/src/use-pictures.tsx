@@ -36,6 +36,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useBuiltPicture } from "./built-picture.js";
 import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
@@ -170,10 +171,6 @@ function headersNow(view: PictureHeaderView | undefined): PictureHeaders | undef
   return view.expiresAt === undefined || view.expiresAt > Date.now() ? view.headers : undefined;
 }
 
-function uriOf(view: PictureSourceView | undefined): string | undefined {
-  return view === undefined || "failure" in view ? undefined : view.uri;
-}
-
 function addressOf(scope: PictureScope, pictureId: string): string {
   return `${PICTURE_ORIGIN}${picturePathOf(paramsOf(scope, pictureId))}`;
 }
@@ -224,14 +221,13 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
     return onDisk === true ? { uri } : undefined;
   }, [uri, headers, onDisk]);
 
-  const [built, setBuilt] = useState(fresh);
-
-  if (uriOf(fresh) !== uriOf(built)) setBuilt(fresh);
-
   const own = useQuery({
     ...sourceQuery(acts, accountId, scope, pictureId ?? ""),
     enabled: reads && unoffered,
   });
+
+  const failed = own.isError || (own.data !== undefined && "failure" in own.data);
+  const built = useBuiltPicture({ uri, fresh, failed });
 
   const refused = header.data !== undefined && "failure" in header.data ? header.data : undefined;
   const view = own.data ?? built ?? (onDisk === false ? refused : undefined);
@@ -407,18 +403,15 @@ export function useOwnersPictures(
           const { queryKey } = headerQuery(acts, accountId);
           const header = client.getQueryData<PictureHeaderView>(queryKey);
 
-          if (isUnrenewed(view) || isUnrenewed(header)) {
-            void client
-              .fetchQuery({
-                ...sourceQuery(acts, accountId, scope, pictureId, true),
-                staleTime: 0,
-              })
-              .then(() => client.invalidateQueries({ queryKey }));
+          const again =
+            isUnrenewed(view) || isUnrenewed(header)
+              ? client.fetchQuery({
+                  ...sourceQuery(acts, accountId, scope, pictureId, true),
+                  staleTime: 0,
+                })
+              : client.resetQueries({ queryKey: query.queryKey });
 
-            return;
-          }
-
-          void client.resetQueries({ queryKey: query.queryKey });
+          void again.then(() => client.invalidateQueries({ queryKey }));
         },
       };
     },
