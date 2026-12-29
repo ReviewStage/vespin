@@ -335,7 +335,7 @@ export class PanelManager {
   }
 
   #keepPlacement(window: BrowserWindow): void {
-    if (this.#placementPath === undefined) return;
+    if (this.#placementPath === undefined || !this.#settled) return;
     writeWindowPlacement(
       this.#placementPath,
       placementOf({

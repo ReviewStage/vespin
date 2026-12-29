@@ -74,6 +74,15 @@ function electronWindows(t: TestContext) {
     isFullScreen() {
       return fullScreen.has(this);
     }
+    isMaximized() {
+      return false;
+    }
+    getBounds() {
+      return { x: 0, y: 0, width: 800, height: 600 };
+    }
+    getNormalBounds() {
+      return this.getBounds();
+    }
     setFullScreen(_flag: boolean) {
       fullScreen.add(this);
     }
@@ -163,6 +172,8 @@ test("a window opened before the host stands stays hidden until its settings are
   panels.focusExpanded();
   expect(panel.isVisible()).toBe(false);
   expect(panel.isFullScreen()).toBe(false);
+  panel.emit("close", { preventDefault() {} });
+  expect(JSON.parse(fs.readFileSync(placementPath, "utf8")).fullScreen).toBe(true);
   panels.reconcile();
   expect(panels.windows()).toEqual([panel]);
   expect(panel.isFullScreen()).toBe(true);
