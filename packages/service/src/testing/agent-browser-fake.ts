@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { recordedSessionSandbox } from "@repo/database/testing";
 import {
   type CommandAsk,
@@ -177,8 +178,6 @@ interface FakeSandboxScenario {
 
 const FAKE_SANDBOX = {
   RECORDED_NAME: "agent-sandbox-browser-fixture",
-  RUNNING_SESSION: "sbs_running",
-  RESUMED_SESSION: "sbs_resumed",
 } as const;
 
 export const FAKE_IMAGE: AgentImageService = fixtureAgentImage();
@@ -200,7 +199,7 @@ export const recordedFakeSandbox = (userId: string, sessionId: string) =>
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   const ran: { readonly sandboxSessionId: string; readonly ask: CommandAsk }[] = [];
   let status: SandboxStatus = scenario.status;
-  let current: string = FAKE_SANDBOX.RUNNING_SESSION;
+  let current = `sbs_${randomUUID()}`;
   let browserUp = false;
   let name: string = FAKE_SANDBOX.RECORDED_NAME;
 
@@ -218,7 +217,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
     Effect.sync(() => {
       if (status === SANDBOX_STATUS.RUNNING) return listed();
       status = SANDBOX_STATUS.RUNNING;
-      current = FAKE_SANDBOX.RESUMED_SESSION;
+      current = `sbs_${randomUUID()}`;
       browserUp = false;
 
       return listed();
