@@ -7,6 +7,7 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -15,10 +16,13 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HTTP_STATUS } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -33,16 +37,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { AgentRoutePage } from "../desktop/desktop-agent-page.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
+import { installShownFailureReporter } from "../failure-report.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, signedInAs } from "../testing/app-state.js";
 import {
   editorBundleLanded,
   installEditorLayout,
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settle, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
 import {
@@ -125,7 +130,10 @@ const ASKED: InboxItem = {
 
 const roots: Root[] = [];
 
-async function openChief(asks: readonly InboxItem[] = []) {
+async function openChief(
+  asks: readonly InboxItem[] = [],
+  patch: Parameters<typeof handState>[1] = {},
+) {
   const sent: string[] = [];
 
   fakeActs({
@@ -144,6 +152,7 @@ async function openChief(asks: readonly InboxItem[] = []) {
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF] },
+      ...patch,
       ...stagedChatReads({
         chats: { [CHIEF.id]: { rows: { messages: [SAID], before: 1, asks } } },
       }),
@@ -223,6 +232,45 @@ test("the reader's Chief of Staff, where the models' read failed with none liste
   await settle();
 
   assert.deepEqual(sent, []);
+});
+
+test("a models read the service refused as too old an app is reported by its cause, not raised as an issue", async () => {
+  const warned: string[] = [];
+  const issues: string[] = [];
+
+  const sentry: ShownFailureSentry = {
+    captureException: (error) => {
+      issues.push(error.name);
+
+      return "";
+    },
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({ getPropagationContext: () => ({ traceId: "" }) }),
+    logger: { warn: (line) => warned.push(line), error: () => undefined },
+  };
+
+  const cause = {
+    _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+    status: HTTP_STATUS.UPGRADE_REQUIRED,
+    code: "host-upgrade-needed",
+  } as const;
+
+  const uninstall = installShownFailureReporter(
+    (report) => sendShownFailure(sentry, report),
+    testQueryClientNow(),
+  );
+
+  const { container } = await openChief([], {
+    account: signedInAs({ id: READER.userId, email: "dana@example.com", name: READER.name })
+      .account,
+    tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF], workspaces: [ACME] },
+    [LIVE_READ.MODELS]: { [READER.userId]: { [ACME.id]: { failed: true, cause } } },
+  });
+
+  uninstall();
+  assert.match(container.textContent ?? "", /Couldn't load the models/u);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(warned, ["A failure was shown on models.read: host-upgrade-needed"]);
 });
 
 test("a Chief of Staff's message asking the reader, with no reply yet, says Needs you under it", async () => {
