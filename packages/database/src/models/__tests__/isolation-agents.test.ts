@@ -947,7 +947,10 @@ it.layer(getTestDB())(
               assert.deepEqual(retired, []);
 
               const deleted = yield* deleteAgent(yield* memberDb(owner), manager.id, guard(true));
-              assert.ok(Option.isSome(deleted));
+              assert.deepEqual(
+                Option.getOrThrow(deleted).agents.map(({ id }) => id),
+                [manager.id, fork.id],
+              );
               assert.deepEqual(retired, [all]);
               assert.ok(Option.isNone(yield* readAgent(owner, fork.id)));
 

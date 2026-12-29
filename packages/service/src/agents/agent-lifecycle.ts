@@ -102,7 +102,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  yield* hostVmsDeletedWithAgents([agent]);
+  yield* hostVmsDeletedWithAgents(deleted.value.agents);
 
   return { deleted: true as const, txid: deleted.value.txid };
 });

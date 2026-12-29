@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "1a86acc5-fd10-459a-8d3a-902c09711572",
+  "id": "2ea8b541-d49a-49d9-9a83-25f47cb6faa4",
   "prevIds": ["bde2b3a1-cd70-4a88-a08e-17de473c8dd7", "d3613173-5e00-44a8-8181-e3deb106913f"],
   "ddl": [
     {
@@ -29360,7 +29360,7 @@
       "tableTo": "agent",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
+      "onDelete": "RESTRICT",
       "name": "agent_fork_of_agent_id_fkey",
       "entityType": "fks",
       "schema": "public",

@@ -2806,7 +2806,7 @@ export function deleteAgent<R = never>(
   agentId: string,
   guard: AgentDeleteGuard<R>,
 ): Effect.Effect<
-  Option.Option<{ readonly txid: string }>,
+  Option.Option<{ readonly txid: string; readonly agents: readonly Agent[] }>,
   StoreFailure | TaskAgentUnstopped,
   DatabaseServices | R
 > {
@@ -2827,19 +2827,20 @@ export function deleteAgent<R = never>(
 
       const forks = yield* findReachedForks({ db, agentId });
       yield* Effect.forEach(forks, lockAgentConversation, { discard: true });
+      const agents = [agent.value, ...forks];
 
-      for (const each of [agent.value, ...forks]) {
+      for (const each of agents) {
         if (!(yield* guard.standsStopped(each))) return yield* new TaskAgentUnstopped();
       }
 
-      yield* guard.beforeDelete([agent.value, ...forks].map((each) => each.conversationId));
+      yield* guard.beforeDelete(agents.map((each) => each.conversationId));
       const rows = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
       const [deleted] = rows;
 
       if (deleted === undefined) return Option.none();
       yield* deleteConversations(rows.map((row) => row.conversationId));
 
-      return Option.some({ txid: deleted.txid });
+      return Option.some({ txid: deleted.txid, agents });
     }),
   );
 }
