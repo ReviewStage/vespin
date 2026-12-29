@@ -180,7 +180,11 @@ export function NativeUndeliveredReply({
 
   return (
     <View style={styles.reply}>
-      <NativeText numberOfLines={1} style={[styles.replyWords, { color: colors.TEXT_MUTED }]}>
+      <NativeText
+        dynamicTypeRamp={TYPE_ROLE.ROW_LINE}
+        numberOfLines={1}
+        style={[styles.replyWords, { color: colors.TEXT_MUTED }]}
+      >
         {words}
       </NativeText>
       <NativeUndeliveredMark line={line} />

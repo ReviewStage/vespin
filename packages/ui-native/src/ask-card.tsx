@@ -10,7 +10,7 @@ import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import { Fragment, type ReactNode, useState } from "react";
 import { PlatformColor, StyleSheet, TextInput, View } from "react-native";
-import { useBoldText, useTextScale } from "./accessibility.js";
+import { useBoldText } from "./accessibility.js";
 import { NativeRecommendedTag } from "./ask-recommended-tag.js";
 import { RowDivider, TickMark } from "./ask-rows.js";
 import { BUTTON_LOOK } from "./button.js";
@@ -24,15 +24,18 @@ import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
-import { LINE_HEIGHT_SCALE, ROLE_SIZE, TEXT_FONT, TEXT_SIZE } from "./tokens/type.js";
+import { ROLE_SIZE, TEXT_FONT, TEXT_SIZE, TYPE_ROLE } from "./tokens/type.js";
 
-const HEAD_SIZE = TEXT_SIZE.HEADLINE;
+const HEAD = { SIZE: TEXT_SIZE.HEADLINE, LINE_HEIGHT: 22 } as const;
+
+const LINE_TALL = "\u200B";
 
 const styles = StyleSheet.create({
   acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2 },
   head: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.ROW },
-  headGlyph: { justifyContent: "center" },
-  headWords: { flexGrow: 1, flexShrink: 1, fontSize: HEAD_SIZE, fontWeight: "600" },
+  headGlyph: { flexDirection: "row", alignItems: "center" },
+  headType: { fontSize: HEAD.SIZE, lineHeight: HEAD.LINE_HEIGHT, fontWeight: "600" },
+  headWords: { flexGrow: 1, flexShrink: 1 },
   fields: { gap: SPACE.S5, marginBottom: -ROW_INSET.VERTICAL },
   typed: { gap: SPACE.S1, paddingVertical: ROW_INSET.VERTICAL },
   input: { padding: 0, fontFamily: TEXT_FONT, fontSize: ROLE_SIZE.ROW_TITLE, fontWeight: "400" },
@@ -113,14 +116,22 @@ export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
 
 function AskHeadWords({ glyph, words }: { readonly glyph: Glyph; readonly words: string }) {
   const colors = useColors();
-  const line = HEAD_SIZE * LINE_HEIGHT_SCALE * useTextScale();
 
   return (
     <View style={styles.head}>
-      <View style={[styles.headGlyph, { height: line }]}>
+      <View style={styles.headGlyph}>
+        <Text dynamicTypeRamp={TYPE_ROLE.ROW_LEAD} style={styles.headType} accessible={false}>
+          {LINE_TALL}
+        </Text>
         <NativeGlyph glyph={glyph} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
       </View>
-      <Text style={[styles.headWords, { color: colors.TEXT }]}>{words}</Text>
+      <Text
+        dynamicTypeRamp={TYPE_ROLE.ROW_LEAD}
+        lineBreakStrategyIOS="standard"
+        style={[styles.headType, styles.headWords, { color: colors.TEXT }]}
+      >
+        {words}
+      </Text>
     </View>
   );
 }
@@ -183,7 +194,7 @@ function FieldLabel({ label, optional }: { readonly label: string; readonly opti
   const colors = useColors();
 
   return (
-    <Text style={[styles.label, { color: colors.TEXT_MUTED }]}>
+    <Text dynamicTypeRamp={TYPE_ROLE.ROW_LINE} style={[styles.label, { color: colors.TEXT_MUTED }]}>
       {label}
       {optional ? <Text style={styles.optional}>{`  ${FIELD_WORDS.OPTIONAL}`}</Text> : null}
     </Text>
@@ -242,7 +253,12 @@ function SelectOptionRow({
     >
       <TickMark all={picked ? ALL_STEPS.ALL : ALL_STEPS.NONE} />
       <View style={styles.optionBody}>
-        <Text style={[styles.optionWords, { color: colors.TEXT }]}>{option}</Text>
+        <Text
+          dynamicTypeRamp={TYPE_ROLE.ROW_TITLE}
+          style={[styles.optionWords, { color: colors.TEXT }]}
+        >
+          {option}
+        </Text>
         {recommended ? <NativeRecommendedTag /> : null}
       </View>
     </Press>
