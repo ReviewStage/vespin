@@ -24,6 +24,7 @@ export const SETTINGS_ROUTE = {
   ACCOUNT: "/settings/account",
   AGENTS: "/settings/agents",
   PLANS_AND_KEYS: "/settings/plans-and-keys",
+  WORKSPACE_API_KEYS: "/settings/workspace-api-keys",
   BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   SCRIPT: "/settings/script",

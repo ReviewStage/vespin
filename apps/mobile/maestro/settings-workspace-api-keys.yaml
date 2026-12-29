@@ -17,18 +17,19 @@ tags: [settings, account, workspace]
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
+- assertVisible: "You"
+- takeScreenshot: settings-agents-you
 - scrollUntilVisible:
     element:
-      id: "settings-plans-and-keys"
-    centerElement: true
-- tapOn:
-    id: "settings-plans-and-keys"
+      id: "settings-workspace-api-keys"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      id: "add-api-key-cursor"
-- scrollUntilVisible:
-    element: "Shared with everyone in Stage\\. Fallback for coding agents.*"
+- assertVisible: "Workspace"
+- takeScreenshot: settings-agents-workspace
+- tapOn:
+    id: "settings-workspace-api-keys"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Shared with everyone in Stage\\. Fallback for coding agents.*"
 - assertVisible: "(?i)Workspace API keys"
 - assertVisible: "gateway.example.com"
 - assertVisible: "Grok Build rejected this key\\."
@@ -99,16 +100,12 @@ tags: [settings, account, workspace]
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-plans-and-keys"
-    centerElement: true
+      id: "settings-workspace-api-keys"
 - tapOn:
-    id: "settings-plans-and-keys"
+    id: "settings-workspace-api-keys"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      id: "add-api-key-cursor"
-- scrollUntilVisible:
-    element: "Shared with everyone in Relay\\. Managed by workspace admins\\."
+- assertVisible:
+    text: "Shared with everyone in Relay\\. Managed by workspace admins\\."
 - assertVisible: "gateway.example.com"
 - assertNotVisible:
     id: "add-workspace-api-key"

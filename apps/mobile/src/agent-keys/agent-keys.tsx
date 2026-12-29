@@ -36,7 +36,6 @@ import {
   usageNeverRead,
   workspaceKeyName,
   workspaceKeysCaption,
-  workspaceKeysShown,
 } from "@repo/features/agent-credentials-model";
 import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import type { ProviderKeysAnswerView } from "@repo/features/agent-view";
@@ -65,7 +64,6 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
-import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ActionMenuRow,
   ActionRow,
@@ -794,15 +792,12 @@ function WorkspaceKeysSection({
   const workspace = useTasksWorkspace();
   const keys = answer.workspaceKeys ?? [];
 
-  if (workspace === undefined || !workspaceKeysShown(workspace, keys)) return null;
+  if (workspace === undefined) return null;
   const manages = managesWorkspace(workspace);
   const unkeyed = providersWithoutKey(keys);
 
   return (
-    <ListSection
-      title={SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].label}
-      footer={workspaceKeysCaption(workspace)}
-    >
+    <ListSection footer={workspaceKeysCaption(workspace)}>
       {HARNESSES_DRAWN.flatMap((provider) =>
         keys
           .filter((key) => key.provider === provider)
@@ -849,11 +844,9 @@ function WorkspaceKeysSection({
 function CredentialsPage({
   providers,
   titled,
-  workspaceKeys,
 }: {
   readonly providers: readonly CredentialProvider[];
   readonly titled: boolean;
-  readonly workspaceKeys: boolean;
 }) {
   const removal = useAgentKeyRemoval();
   const resets = useResetCreditSpend();
@@ -863,23 +856,18 @@ function CredentialsPage({
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
-            {(answer) => (
-              <>
-                {providers.map((provider) => (
-                  <ProviderSections
-                    key={provider}
-                    provider={provider}
-                    title={titled ? HARNESS_INFO[provider].name : undefined}
-                    answer={answer}
-                    offerReset={resets.offer}
-                    onRemove={removal.remove}
-                  />
-                ))}
-                {workspaceKeys ? (
-                  <WorkspaceKeysSection answer={answer} onRemove={removal.remove} />
-                ) : null}
-              </>
-            )}
+            {(answer) =>
+              providers.map((provider) => (
+                <ProviderSections
+                  key={provider}
+                  provider={provider}
+                  title={titled ? HARNESS_INFO[provider].name : undefined}
+                  answer={answer}
+                  offerReset={resets.offer}
+                  onRemove={removal.remove}
+                />
+              ))
+            }
           </KeysRead>
         </SettingsForm>
       </Screen>
@@ -890,7 +878,24 @@ function CredentialsPage({
 }
 
 export function PlansAndKeysScreen() {
-  return <CredentialsPage providers={HARNESSES_DRAWN} titled workspaceKeys />;
+  return <CredentialsPage providers={HARNESSES_DRAWN} titled />;
+}
+
+export function WorkspaceKeysScreen() {
+  const removal = useAgentKeyRemoval();
+
+  return (
+    <>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent>
+          <KeysRead>
+            {(answer) => <WorkspaceKeysSection answer={answer} onRemove={removal.remove} />}
+          </KeysRead>
+        </SettingsForm>
+      </Screen>
+      {removal.ask}
+    </>
+  );
 }
 
 export function SetupProviderScreen() {
@@ -914,7 +919,7 @@ export function SetupProviderScreen() {
           ),
         }}
       />
-      <CredentialsPage providers={[provider]} titled={false} workspaceKeys={false} />
+      <CredentialsPage providers={[provider]} titled={false} />
     </>
   );
 }

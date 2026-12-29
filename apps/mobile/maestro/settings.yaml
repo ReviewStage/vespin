@@ -449,6 +449,13 @@ env:
     id: "settings-agents"
 - takeScreenshot: settings-search-plans-and-keys
 - eraseText
+- inputText: "gateway"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-workspace-api-keys"
+- assertNotVisible:
+    id: "settings-plans-and-keys"
+- eraseText
 - inputText: "feedback"
 - waitForAnimationToEnd
 - assertVisible:
