@@ -17,7 +17,6 @@ import { Stack, useIsFocused } from "expo-router";
 import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
-import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
@@ -146,7 +145,6 @@ function RootKept({
   useInboxWidget(signedIn);
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
-  useComposerDraftsSignOut(signedIn);
   useInboxDraftsSignOut(signedIn);
   useSplitPicksSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
