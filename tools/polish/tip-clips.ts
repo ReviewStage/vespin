@@ -37,6 +37,7 @@ import { WIDE_FRAME } from "./viewport.ts";
 
 const LEAD_MS = 900;
 const TAIL_MS = 1_200;
+const POSTER_HOLD_MS = 400;
 const FADE_SECONDS = 0.6;
 const TYPE_DELAY_MS = 90;
 const ASPECT = TIP_CLIP.WIDTH / TIP_CLIP.HEIGHT;
@@ -191,7 +192,11 @@ async function record(
       posterSeconds = stepsAt;
 
       for (const [index, step] of steps.entries()) {
-        if (index === steps.length - 1) posterSeconds = since();
+        if (index === steps.length - 1) {
+          await page.waitForTimeout(POSTER_HOLD_MS);
+          posterSeconds = since() - POSTER_HOLD_MS / 2000;
+        }
+
         const problem = await runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
 
         if (problem !== undefined) throw new Error(`${recipe.id} (${theme}): ${problem}`);

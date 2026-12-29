@@ -33,6 +33,14 @@ describe("parseStep", () => {
       role: "menuitem",
       name: "New thread",
     });
+
+    expect(parseStep('click button:"Release manager" within main')).toEqual({
+      kind: STEP.CLICK,
+      role: "button",
+      name: "Release manager",
+      exact: true,
+      within: { role: "main" },
+    });
   });
 
   test("parses press, type, wait-for-text, and scroll steps", () => {

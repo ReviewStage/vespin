@@ -19,43 +19,43 @@ function cdnClip(srcFile: string, posterFile: string): SidebarCardClip {
 export const TIP_CLIP: Readonly<Partial<Record<Tip, ThemedTipClip>>> = {
   [TIP.COMMAND_PALETTE]: {
     light: cdnClip(
-      "command-palette.light.71b671296478.mp4",
-      "command-palette.light.7b4ba41785fd.webp",
+      "command-palette.light.eb8fb4760a3e.mp4",
+      "command-palette.light.641a38379958.webp",
     ),
     dark: cdnClip(
-      "command-palette.dark.7bc71963ae64.mp4",
-      "command-palette.dark.7bf538e6ab31.webp",
+      "command-palette.dark.d7c847504d06.mp4",
+      "command-palette.dark.baa659e06527.webp",
     ),
   },
   [TIP.CHIEF_OF_STAFF]: {
     light: cdnClip(
-      "chief-of-staff.light.952f0878f3f4.mp4",
-      "chief-of-staff.light.6911f463a253.webp",
+      "chief-of-staff.light.9a351ddbbcda.mp4",
+      "chief-of-staff.light.6463f7ff782c.webp",
     ),
-    dark: cdnClip("chief-of-staff.dark.4f9914b482b0.mp4", "chief-of-staff.dark.c13815603f6b.webp"),
+    dark: cdnClip("chief-of-staff.dark.65c19ddfaad9.mp4", "chief-of-staff.dark.28a92e6db96c.webp"),
   },
   [TIP.INBOX_KEYS]: {
-    light: cdnClip("inbox-keys.light.21993284b937.mp4", "inbox-keys.light.340896e3c80d.webp"),
-    dark: cdnClip("inbox-keys.dark.9518dcea6a30.mp4", "inbox-keys.dark.8ae68f3337da.webp"),
+    light: cdnClip("inbox-keys.light.ad7f8f5f32e5.mp4", "inbox-keys.light.8835a7a251f2.webp"),
+    dark: cdnClip("inbox-keys.dark.b31419b97487.mp4", "inbox-keys.dark.3fd422c82fb5.webp"),
   },
   [TIP.MENTIONS]: {
-    light: cdnClip("mentions.light.e7551a1a8d12.mp4", "mentions.light.ba5ef2142502.webp"),
-    dark: cdnClip("mentions.dark.408157f98314.mp4", "mentions.dark.29504df11b5a.webp"),
+    light: cdnClip("mentions.light.dcf0e5502648.mp4", "mentions.light.afca9029c512.webp"),
+    dark: cdnClip("mentions.dark.7c980abafe1d.mp4", "mentions.dark.ca8ea150d2f3.webp"),
   },
   [TIP.WORKING_STYLE]: {
-    light: cdnClip("working-style.light.b67b9fe485c4.mp4", "working-style.light.6bbccdfbc608.webp"),
-    dark: cdnClip("working-style.dark.a2a19c361f4c.mp4", "working-style.dark.bbd9c011044f.webp"),
+    light: cdnClip("working-style.light.b5300e946b7d.mp4", "working-style.light.3e03fc96cf32.webp"),
+    dark: cdnClip("working-style.dark.43c05d884add.mp4", "working-style.dark.4b596785c5c6.webp"),
   },
   [TIP.AUTOMATIONS]: {
-    light: cdnClip("automations.light.340fd5a55fed.mp4", "automations.light.91b4beffe000.webp"),
-    dark: cdnClip("automations.dark.6898ffac2021.mp4", "automations.dark.a59f7ae95a12.webp"),
+    light: cdnClip("automations.light.7309da0dc2e4.mp4", "automations.light.1bc899bf82c6.webp"),
+    dark: cdnClip("automations.dark.11715236deb3.mp4", "automations.dark.21802a04fdea.webp"),
   },
   [TIP.SLACK_MANAGERS]: {
     light: cdnClip(
-      "slack-managers.light.e837cd953f0d.mp4",
-      "slack-managers.light.9a3ece109ad4.webp",
+      "slack-managers.light.8e6021548f5f.mp4",
+      "slack-managers.light.fa745fd1a982.webp",
     ),
-    dark: cdnClip("slack-managers.dark.f83dcd6c2307.mp4", "slack-managers.dark.61ecbd9596fa.webp"),
+    dark: cdnClip("slack-managers.dark.2185f141354c.mp4", "slack-managers.dark.45b51caad5cb.webp"),
   },
 };
 
