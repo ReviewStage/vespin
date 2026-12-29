@@ -45,6 +45,8 @@ export const SLACK_USE = { POST: "post", REACT: "react", READ: "read" } as const
 
 type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
 
+const SLACK_CHANNEL_ID = /^[CDG][A-Z0-9]+$/u;
+
 export const slackReaderOf = Effect.fn("web/slackReaderOf")(function* (
   agent: Agent,
   place: SlackPlace | undefined,
@@ -58,15 +60,25 @@ export const slackReaderOf = Effect.fn("web/slackReaderOf")(function* (
 export const reachSlack = Effect.fn("web/reachSlack")(function* (
   agent: Agent,
   use: SlackUse,
-  ts?: string,
+  named?: { readonly channel?: string | undefined; readonly ts: string | undefined },
 ): Effect.fn.Return<
   Result.Result<SlackReach, SlackReachRefusal>,
   StoreFailure,
   SlackBot | DatabaseServices
 > {
   const slack = yield* SlackBot;
-  const place = ts === undefined ? undefined : { ts };
-  const { bot: speaking, sharedThread } = yield* slackThreadBot(slack, agent, place);
+
+  const { bot: speaking, sharedThread } = yield* slackThreadBot(
+    slack,
+    agent,
+    named?.ts === undefined
+      ? undefined
+      : {
+          channelId: SLACK_CHANNEL_ID.test(named.channel ?? "") ? named.channel : undefined,
+          ts: named.ts,
+        },
+  );
+
   const manager = agent.kind === AGENT_KIND.MANAGER;
 
   const bot =

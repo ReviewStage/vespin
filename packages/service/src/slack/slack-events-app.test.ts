@@ -1042,6 +1042,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.ok(redrawn.includes(`chat.update ${posted}`));
         assert.deepEqual(yield* opened.askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
         assert.deepEqual(opened.ownCalls, []);
+
+        const sharedBefore = sharedCalls.length;
+        yield* runReactSlack(
+          { caller },
+          unparsedWire({ channel: "C0002", message: root, emoji: "eyes" }),
+        ).pipe(Effect.provide(bot));
+        assert.equal(sharedCalls.length, sharedBefore);
+        assert.ok(opened.ownCalls.length > 0);
       }),
   );
 

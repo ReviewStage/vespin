@@ -608,7 +608,10 @@ export function runSendSlackMessage(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent, SLACK_USE.POST, repliedUnder(read.success));
+      const reached = yield* reachSlack(agent, SLACK_USE.POST, {
+        channel: read.success.channel,
+        ts: repliedUnder(read.success),
+      });
 
       if (Result.isFailure(reached)) {
         return reached.failure === SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED
