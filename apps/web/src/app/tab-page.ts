@@ -26,23 +26,9 @@ import {
   webPlatform,
 } from "./web-platform";
 
-const SIGN_IN_LEFT_KEY = "app.host.signInLeft";
-
-function keepSignInLeft(): void {
-  try {
-    window.sessionStorage.setItem(SIGN_IN_LEFT_KEY, "1");
-  } catch {}
-}
-
-function takeSignInLeft(): boolean {
-  try {
-    const left = window.sessionStorage.getItem(SIGN_IN_LEFT_KEY) !== null;
-    window.sessionStorage.removeItem(SIGN_IN_LEFT_KEY);
-
-    return left;
-  } catch {
-    return false;
-  }
+export interface SignInLeft {
+  readonly keep: () => void;
+  readonly take: () => boolean;
 }
 
 export interface HostTold extends Omit<PageTells, "filesChanged"> {
@@ -53,6 +39,7 @@ export interface TabPageOptions {
   readonly history: RouterHistory;
   readonly storage: Storage;
   readonly tells: HostTold;
+  readonly signInLeft: SignInLeft;
   readonly linkPlatform?: LinkPlatform | undefined;
 }
 
@@ -111,7 +98,7 @@ const told = Effect.fnUntraced(function* (tells: HostTold, storage: Storage) {
 });
 
 function tabHostPage(
-  { history, tells }: TabPageOptions,
+  { history, tells, signInLeft }: TabPageOptions,
   leaves: PageLeave,
   tabs: ConnectTabs,
   doors: WebNoticeDoors,
@@ -122,10 +109,10 @@ function tabHostPage(
     currentAddress: () => history.location.href,
     leaveFor: (url, signingIn) =>
       leaves.leave(() => {
-        if (signingIn) keepSignInLeft();
+        if (signingIn) signInLeft.keep();
         location.assign(url);
       }),
-    takeSignInLeft,
+    takeSignInLeft: signInLeft.take,
     open: tabs.open,
     openMail: (url) => location.assign(url),
     reload: () => location.reload(),

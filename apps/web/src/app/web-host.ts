@@ -16,7 +16,7 @@ import { openStagedBrowserLive } from "@repo/panel/staged-browser-live";
 import type { RouterHistory } from "@tanstack/react-router";
 import { Context, Effect, Layer } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { type TabPage, tabPage } from "./tab-page";
+import { type SignInLeft, type TabPage, tabPage } from "./tab-page";
 import type { WebFixture } from "./web-fixture";
 import { webDeploymentCommit } from "./web-sentry";
 
@@ -36,6 +36,27 @@ export interface WebHostOptions {
   readonly history: RouterHistory;
   readonly fixture?: WebFixture | undefined;
 }
+
+const SIGN_IN_LEFT_KEY = "app.host.signInLeft";
+
+function keepSignInLeft(): void {
+  try {
+    window.sessionStorage.setItem(SIGN_IN_LEFT_KEY, "1");
+  } catch {}
+}
+
+function takeSignInLeft(): boolean {
+  try {
+    const left = window.sessionStorage.getItem(SIGN_IN_LEFT_KEY) !== null;
+    window.sessionStorage.removeItem(SIGN_IN_LEFT_KEY);
+
+    return left;
+  } catch {
+    return false;
+  }
+}
+
+export const signInLeft: SignInLeft = { keep: keepSignInLeft, take: takeSignInLeft };
 
 const report = (message: string): void => {
   console.warn(message);
@@ -74,6 +95,7 @@ export function composeWeb(
         history,
         storage,
         linkPlatform,
+        signInLeft,
         tells: { ...tells, storedElsewhere: filesChanged },
       });
 

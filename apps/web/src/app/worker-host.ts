@@ -17,7 +17,7 @@ import { expose, type Remote, transfer, wrap } from "comlink";
 import { Effect, Exit, Layer, Scope } from "effect";
 import { EARLY_SESSION, fetchTakingEarlySession } from "./early-session";
 import { tabPage } from "./tab-page";
-import { composeWeb, type WebHost, type WebHostOptions, WebHostTag } from "./web-host";
+import { composeWeb, signInLeft, type WebHost, type WebHostOptions, WebHostTag } from "./web-host";
 import { type WebSentryReports, webDeploymentCommit } from "./web-sentry";
 
 export interface WorkerHostOptions extends WebHostOptions {
@@ -66,7 +66,7 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
   const worker = yield* openedWorker;
   // SAFETY: the worker exposes both; a told method answers nothing, so its caller drops the promise `Remote` adds.
   const host = wrap<HostWorker>(worker) as Remote<HostWorker> & HostWorkerTold;
-  const tab = yield* tabPage({ history, storage, linkPlatform, tells: host });
+  const tab = yield* tabPage({ history, storage, linkPlatform, signInLeft, tells: host });
 
   const answered: HostPage & WorkerTells = {
     ...tab.page,
