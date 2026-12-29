@@ -430,7 +430,6 @@
       "generatedInputs": [
         "id",
         "idempotencyKey",
-        "personalName",
         "repositories",
         "runsOn",
         "proposal",
@@ -438,6 +437,7 @@
       ],
       "changedInputs": [
         "name",
+        "personalName",
         "face",
         "instructions",
         "model",
@@ -557,6 +557,7 @@
         "contextWindow",
         "pinned",
         "disabledServers",
+        "personalName",
         "face",
         "instructions",
         "archived",

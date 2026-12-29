@@ -148,6 +148,7 @@ export {
   managerChangeRequestSchema,
   managerInstructionsSchema,
   managerNoticeSchema,
+  managerPersonalNameSchema,
   messageAttachmentsSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
