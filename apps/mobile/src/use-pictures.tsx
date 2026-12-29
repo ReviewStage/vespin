@@ -45,11 +45,16 @@ import {
   readPictureAhead,
   warmPictureFile,
 } from "./picture-files.js";
+import { PICTURE_ORIGIN } from "./picture-origin.js";
 import { usePictureShownCount } from "./picture-shown.js";
 
 const PICTURE_QUERY = "picture-source";
 
 const PICTURE_HEADER_QUERY = "picture-header";
+
+const HEADER_ASKED_AGAIN_MS = 5_000;
+
+type PictureHeaders = Readonly<Record<string, string>>;
 
 const PLAYED_PREFIX = "played";
 
@@ -83,6 +88,11 @@ async function playableView(
   const base64 = view.uri.slice(played[0].length);
 
   return { uri: await cachedPlayed(PLAYED_PREFIX, pictureId, played[1], base64) };
+}
+
+interface HeaderRead {
+  readonly data: PictureHeaderView | undefined;
+  readonly dataUpdatedAt: number;
 }
 
 interface PictureScope {
@@ -123,31 +133,57 @@ function headerQuery(acts: ReturnType<typeof useHostActs>, accountId: string | u
   return {
     queryKey: [PICTURE_HEADER_QUERY, accountId] as const,
     queryFn: () => acts[ACT_KIND.ACCOUNT_PICTURE_HEADER](undefined),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: ({ state }: { readonly state: HeaderRead }) =>
+      headerFreshFor(state.data, state.dataUpdatedAt),
   };
 }
 
-function builtSource(
-  header: PictureHeaderView | undefined,
-  scope: PictureScope,
-  pictureId: string,
-): Extract<PictureSourceView, { readonly uri: string }> | undefined {
-  if (header === undefined || "failure" in header) return undefined;
+function useOnDisk(uri: string | undefined): boolean | undefined {
+  const [asked, setAsked] = useState<{ readonly uri: string; readonly kept: boolean }>();
 
-  return {
-    uri: `${header.origin}${picturePathOf(paramsOf(scope, pictureId))}`,
-    headers: header.headers,
-  };
+  useEffect(() => {
+    if (uri === undefined) return;
+    let live = true;
+    void warmPictureFile(uri).then((file) => {
+      if (live) setAsked({ uri, kept: file !== undefined });
+    });
+
+    return () => {
+      live = false;
+    };
+  }, [uri]);
+
+  return asked?.uri === uri ? asked?.kept : undefined;
 }
 
-function readAhead(acts: ReturnType<typeof useHostActs>, view: PictureSourceView): void {
-  if ("failure" in view || view.headers === undefined) return;
+function headerFreshFor(view: PictureHeaderView | undefined, readAt: number): number {
+  if (view === undefined) return 0;
 
-  void readPictureAhead(view.uri, async () => {
-    const live = await acts[ACT_KIND.ACCOUNT_PICTURE_HEADER]({ unexpired: true });
+  if ("failure" in view) return HEADER_ASKED_AGAIN_MS;
 
-    return "failure" in live ? undefined : live.headers;
-  });
+  return view.expiresAt === undefined ? 0 : Math.max(0, view.expiresAt - readAt);
+}
+
+function headersNow(view: PictureHeaderView | undefined): PictureHeaders | undefined {
+  if (view === undefined || "failure" in view) return undefined;
+
+  return view.expiresAt === undefined || view.expiresAt > Date.now() ? view.headers : undefined;
+}
+
+function uriOf(view: PictureSourceView | undefined): string | undefined {
+  return view === undefined || "failure" in view ? undefined : view.uri;
+}
+
+function addressOf(scope: PictureScope, pictureId: string): string {
+  return `${PICTURE_ORIGIN}${picturePathOf(paramsOf(scope, pictureId))}`;
+}
+
+function isUnoffered(header: PictureHeaderView | undefined): boolean {
+  return (
+    header !== undefined &&
+    "failure" in header &&
+    header.failure === PICTURE_SOURCE_FAILURE.UNOFFERED
+  );
 }
 
 interface PicturesHeld {
@@ -174,22 +210,31 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
   const scope = held?.scope ?? NO_SCOPE;
   const reads = held !== undefined && pictureId !== undefined && accountId !== undefined;
   const header = useQuery({ ...headerQuery(acts, accountId), enabled: reads });
+  const unoffered = header.isError || isUnoffered(header.data);
+  const uri = reads && !unoffered ? addressOf(scope, pictureId) : undefined;
+  const headers = headersNow(header.data);
 
-  const fresh = useMemo(
-    () => (pictureId === undefined ? undefined : builtSource(header.data, scope, pictureId)),
-    [header.data, scope, pictureId],
-  );
+  const onDisk = useOnDisk(headers === undefined ? uri : undefined);
+
+  const fresh = useMemo((): PictureSourceView | undefined => {
+    if (uri === undefined) return undefined;
+
+    if (headers !== undefined) return { uri, headers };
+
+    return onDisk === true ? { uri } : undefined;
+  }, [uri, headers, onDisk]);
 
   const [built, setBuilt] = useState(fresh);
 
-  if (fresh?.uri !== built?.uri) setBuilt(fresh);
+  if (uriOf(fresh) !== uriOf(built)) setBuilt(fresh);
 
   const own = useQuery({
     ...sourceQuery(acts, accountId, scope, pictureId ?? ""),
-    enabled: reads && (header.isError || (header.data !== undefined && built === undefined)),
+    enabled: reads && unoffered,
   });
 
-  const view = own.data ?? built;
+  const refused = header.data !== undefined && "failure" in header.data ? header.data : undefined;
+  const view = own.data ?? built ?? (onDisk === false ? refused : undefined);
 
   useEffect(() => {
     if (held === undefined || pictureId === undefined) return;
@@ -284,6 +329,10 @@ export function PicturesProvider({
   );
 }
 
+function isUnrenewed(view: PictureSourceView | PictureHeaderView | undefined): boolean {
+  return view !== undefined && "failure" in view && view.failure === UNRENEWED;
+}
+
 interface Pictures {
   readonly refOf: (pictureId: string) => PictureById;
   readonly retry: (pictureId: string) => void;
@@ -301,8 +350,12 @@ function peekOf(
   );
 
   const header = client.getQueryData<PictureHeaderView>(headerQuery(acts, accountId).queryKey);
+  const uri = addressOf(scope, pictureId);
+  const headers = headersNow(header);
+  const address = headers === undefined ? { uri } : { uri, headers };
+  const built = isUnoffered(header) ? undefined : address;
 
-  return drawnFrom(state?.data ?? builtSource(header, scope, pictureId), state?.status === "error");
+  return drawnFrom(state?.data ?? built, state?.status === "error");
 }
 
 export interface OwnedPictures {
@@ -321,28 +374,21 @@ export function useOwnersPictures(
   useEffect(() => {
     if (accountId === undefined) return;
 
-    void client.fetchQuery(headerQuery(acts, accountId)).then(
-      (header) => {
-        for (const { ownerId, ids } of owned) {
-          for (const pictureId of ids) {
-            const built = builtSource(header, { owner, ownerId }, pictureId);
+    for (const { ownerId, ids } of owned) {
+      for (const pictureId of ids) {
+        const scope: PictureScope = { owner, ownerId };
 
-            if (built !== undefined) {
-              readAhead(acts, built);
-              continue;
-            }
+        void readPictureAhead(addressOf(scope, pictureId), async () => {
+          const header = await client.fetchQuery(headerQuery(acts, accountId));
 
-            void client
-              .fetchQuery(sourceQuery(acts, accountId, { owner, ownerId }, pictureId))
-              .then(
-                (view) => readAhead(acts, view),
-                () => undefined,
-              );
+          if (isUnoffered(header)) {
+            void client.prefetchQuery(sourceQuery(acts, accountId, scope, pictureId));
           }
-        }
-      },
-      () => undefined,
-    );
+
+          return headersNow(header);
+        });
+      }
+    }
   }, [acts, accountId, client, owned, owner]);
 
   return useCallback(
@@ -358,11 +404,16 @@ export function useOwnersPictures(
           const query = sourceQuery(acts, accountId, scope, pictureId);
           const view = client.getQueryData<PictureSourceView>(query.queryKey);
 
-          if (view !== undefined && "failure" in view && view.failure === UNRENEWED) {
-            void client.fetchQuery({
-              ...sourceQuery(acts, accountId, scope, pictureId, true),
-              staleTime: 0,
-            });
+          const { queryKey } = headerQuery(acts, accountId);
+          const header = client.getQueryData<PictureHeaderView>(queryKey);
+
+          if (isUnrenewed(view) || isUnrenewed(header)) {
+            void client
+              .fetchQuery({
+                ...sourceQuery(acts, accountId, scope, pictureId, true),
+                staleTime: 0,
+              })
+              .then(() => client.invalidateQueries({ queryKey }));
 
             return;
           }

@@ -5,7 +5,6 @@ import {
 } from "@repo/credentials/snapshot";
 import { supportAccessAnswerSchema } from "@repo/features/account-wire";
 import {
-  pictureHeaderParamsSchema,
   pictureHeaderViewSchema,
   pictureSourceParamsSchema,
   pictureSourceViewSchema,
@@ -67,7 +66,7 @@ export const ACCOUNT_ACTS = declaredActs({
     door: ACT.READ,
   }),
   ACCOUNT_PICTURE_HEADER: hostAct({
-    input: pictureHeaderParamsSchema,
+    input: EffectSchema.Undefined,
     output: EffectSchema.toType(pictureHeaderViewSchema),
     refusal: "Could not read where pictures stand on this system.",
     panelOnly: true,

@@ -39,9 +39,14 @@ const JSON_CONTENT_TYPE = "application/json";
 
 const SILENCE_BEFORE_UNREACHABLE = Duration.seconds(45);
 
+export interface StandingAuthorization {
+  readonly authorization: string;
+  readonly expiresAt: number | undefined;
+}
+
 export interface CallCredential {
   authorization?: () => Effect.Effect<string | undefined>;
-  expiresAt?: (() => Effect.Effect<number | undefined>) | undefined;
+  standing?: (() => Effect.Effect<StandingAuthorization | undefined>) | undefined;
   renew?: () => Effect.Effect<void, AccountRefreshFailed>;
   holder?: (() => Effect.Effect<string | undefined>) | undefined;
   resolve?: (() => Effect.Effect<CallCredential>) | undefined;
@@ -369,12 +374,25 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
 }
 
 export function accountBearer(token: AccountToken): CallCredential {
+  const { readStanding } = token;
+
   return {
     authorization: () =>
       Effect.map(token.readAccessToken(), (accessToken) =>
         accessToken ? bearer(accessToken) : undefined,
       ),
-    expiresAt: token.readAccessTokenExpiry,
+    standing:
+      readStanding === undefined
+        ? undefined
+        : () =>
+            Effect.map(
+              readStanding(),
+              (standing) =>
+                standing && {
+                  authorization: bearer(standing.accessToken),
+                  expiresAt: standing.expiresAt,
+                },
+            ),
     renew: token.refreshAccount,
     holder: token.readAccountKey,
   };

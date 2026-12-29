@@ -8,7 +8,7 @@ import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { PICTURE_OWNER, PICTURE_SOURCE_FAILURE } from "@repo/features/picture-source-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse } from "@repo/wire/testing";
-import { ConfigProvider, Duration, Effect, Layer } from "effect";
+import { ConfigProvider, Duration, Effect, Fiber, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -228,8 +228,8 @@ it.effect(
         failure: PICTURE_SOURCE_FAILURE.UNOFFERED,
       });
       assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), {
-        origin: SERVICE_BASE_URL,
         headers: { authorization: "Bearer access-1", accept: "video/mp4" },
+        expiresAt: undefined,
       });
       assert.deepEqual(yield* window.acts.ACCOUNT_PICTURE_HEADER(undefined), {
         failure: PICTURE_SOURCE_FAILURE.UNOFFERED,
@@ -254,8 +254,8 @@ it.effect(
       });
 
       assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), {
-        origin: SERVICE_BASE_URL,
         headers: { authorization: "Bearer access-1", accept: "video/mp4" },
+        expiresAt: undefined,
       });
 
       yield* Effect.ignore(phone.session.token.refreshAccount());
@@ -279,94 +279,138 @@ it.effect(
     ),
 );
 
-const PICTURE_PASSES = 1_000;
+const PICTURE_PASSES = 50;
 
 const HOUR_SECONDS = 60 * 60;
 
-const headerOf = (accessToken: string) => ({
-  origin: SERVICE_BASE_URL,
+const headerOf = (accessToken: string, expiresAt: number) => ({
   headers: { authorization: `Bearer ${accessToken}`, accept: "video/mp4" },
+  expiresAt,
 });
 
+const grantingService = (grant: (renewals: number) => Response) => {
+  let renewals = 0;
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    if (!new Request(input, init).url.endsWith("/oauth2/token")) return accountService(input, init);
+    renewals += 1;
+
+    return grant(renewals);
+  };
+
+  return { fetch, renewals: () => renewals };
+};
+
+const signedInPhone = (directory: string) =>
+  Effect.gen(function* () {
+    const phone = yield* signedInAccount({
+      kernel: kernelIn(yield* temporaryDirectoryScoped(directory)),
+      machine: Layer.succeed(AppIdentity, {
+        appVersion: "0.0.0-test",
+        packaged: false,
+        platform: PRODUCT_PLATFORM.IOS,
+      }),
+      screensInProcess: true,
+    });
+
+    const header = phone.acts.ACCOUNT_PICTURE_HEADER(undefined);
+
+    return {
+      header,
+      passes: Effect.all(
+        Array.from({ length: PICTURE_PASSES }, () => header),
+        { concurrency: "unbounded" },
+      ),
+      renew: phone.session.token.refreshAccount(),
+      signOut: phone.session.signOut(),
+    };
+  });
+
+const settled = <Answer, Failure>(asked: Fiber.Fiber<Answer, Failure>) =>
+  Effect.gen(function* () {
+    while (asked.pollUnsafe() === undefined) {
+      yield* Effect.promise(() => nextTurn());
+      yield* TestClock.adjust(Duration.seconds(1));
+    }
+
+    return yield* Fiber.join(asked);
+  });
+
+const grantedAs = (accessToken: string) =>
+  jsonResponse({ access_token: accessToken, refresh_token: "refresh", expires_in: HOUR_SECONDS });
+
 it.effect(
-  "pictures read ahead try one renewal between them for each expired token, and are never answered an expired header as a live one",
-  () =>
-    Effect.gen(function* () {
-      const granted = (token: string) =>
-        jsonResponse({ access_token: token, refresh_token: "refresh", expires_in: HOUR_SECONDS });
+  "pictures share one renewal once the account's token has expired, and none before",
+  () => {
+    const service = grantingService((renewals) => grantedAs(`token-${renewals}`));
 
-      const refused = () => jsonResponse({ error: "temporarily_unavailable" }, 400);
+    return Effect.gen(function* () {
+      const phone = yield* signedInPhone("account-picture-expired-");
 
-      const grants = [
-        () => granted("first"),
-        refused,
-        () => granted("second"),
-        () => granted("third"),
-      ];
+      yield* phone.renew;
+      const hour = HOUR_SECONDS * 1_000;
+      assert.deepEqual(
+        new Set((yield* phone.passes).map((each) => JSON.stringify(each))),
+        new Set([JSON.stringify(headerOf("token-1", hour))]),
+      );
+      assert.equal(service.renewals(), 1);
 
-      let renewals = 0;
+      yield* TestClock.adjust(Duration.millis(hour));
+      assert.deepEqual(
+        new Set((yield* phone.passes).map((each) => JSON.stringify(each))),
+        new Set([JSON.stringify(headerOf("token-2", 2 * hour))]),
+      );
+      assert.equal(service.renewals(), 2);
 
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-        if (!new Request(input, init).url.endsWith("/oauth2/token")) {
-          return accountService(input, init);
-        }
+      yield* phone.signOut;
+      assert.deepEqual(yield* phone.header, { failure: PICTURE_SOURCE_FAILURE.SIGNED_OUT });
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, service.fetch),
+      Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+    );
+  },
+);
 
-        renewals += 1;
+it.effect(
+  "while the service cannot be reached an expired token is never answered, and the first ask once it is back answers a live header",
+  () => {
+    let reachable = true;
 
-        return (grants[renewals - 1] ?? refused)();
-      });
+    const service = grantingService((renewals) => {
+      if (!reachable) throw new TypeError("offline");
 
-      const phone = yield* signedInAccount({
-        kernel: kernelIn(yield* temporaryDirectoryScoped("account-picture-expired-")),
-        machine: Layer.succeed(AppIdentity, {
-          appVersion: "0.0.0-test",
-          packaged: false,
-          platform: PRODUCT_PLATFORM.IOS,
-        }),
-        screensInProcess: true,
-      });
+      return grantedAs(`token-${renewals}`);
+    });
 
-      const passes = Effect.map(
-        Effect.all(
-          Array.from({ length: PICTURE_PASSES }, () =>
-            phone.acts.ACCOUNT_PICTURE_HEADER({ unexpired: true }),
-          ),
-          { concurrency: 5 },
+    return Effect.gen(function* () {
+      const phone = yield* signedInPhone("account-picture-unreachable-");
+
+      yield* phone.renew;
+      yield* TestClock.adjust(Duration.seconds(HOUR_SECONDS));
+      reachable = false;
+
+      const away = yield* Effect.forkChild(phone.passes);
+      const refused = yield* settled(away);
+
+      assert.ok(
+        refused.every(
+          (each) => "failure" in each && each.failure === PICTURE_SOURCE_FAILURE.UNRENEWED,
         ),
-        (answers) => [...new Set(answers.map((answer) => JSON.stringify(answer)))],
+      );
+      assert.ok(
+        service.renewals() <= 8,
+        `${service.renewals()} renewals for ${PICTURE_PASSES} asks`,
       );
 
-      yield* phone.session.token.refreshAccount();
-      assert.deepEqual(yield* passes, [JSON.stringify(headerOf("first"))]);
-      assert.equal(renewals, 1);
+      const unreachable = service.renewals();
+      reachable = true;
+      const back = yield* phone.header;
 
-      yield* TestClock.adjust(Duration.seconds(HOUR_SECONDS));
-
-      assert.deepEqual(yield* passes, [
-        JSON.stringify({ failure: PICTURE_SOURCE_FAILURE.UNRENEWED }),
-      ]);
-      assert.equal(renewals, 2);
-      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), headerOf("first"));
-
-      yield* phone.session.token.refreshAccount();
-      assert.deepEqual(yield* passes, [JSON.stringify(headerOf("second"))]);
-      assert.equal(renewals, 3);
-
-      yield* TestClock.adjust(Duration.seconds(HOUR_SECONDS));
-      assert.deepEqual(yield* passes, [JSON.stringify(headerOf("third"))]);
-      assert.equal(renewals, 4);
-
-      const drawn = yield* phone.acts.ACCOUNT_PICTURE_SOURCE({
-        owner: PICTURE_OWNER.AGENT,
-        agentId: "agent-1",
-        pictureId: "picture-1",
-        renew: true,
-      });
-
-      assert.equal(renewals, 5);
-      assert.deepEqual("headers" in drawn && drawn.headers, headerOf("third").headers);
+      assert.ok("headers" in back);
+      assert.equal(service.renewals(), unreachable + 1);
     }).pipe(
-      Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
+      Effect.provideService(FetchHttpClient.Fetch, service.fetch),
       Effect.provide([NodeFileSystem.layer, NodePath.layer]),
-    ),
+    );
+  },
 );

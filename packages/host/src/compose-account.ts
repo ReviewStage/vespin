@@ -4,12 +4,16 @@ import {
   type AccountSnapshot,
   signedInAccountId,
 } from "@repo/credentials/snapshot";
-import { type AccountToken, type CallCredential, resolvedCredential } from "@repo/features";
+import {
+  type AccountToken,
+  type CallCredential,
+  resolvedCredential,
+  type StandingAuthorization,
+} from "@repo/features";
 import { PRODUCT_ACCOUNT_ACTION, PRODUCT_EVENT } from "@repo/features/analytics";
 import { layerNamedOnService } from "@repo/features/client-identity";
 import {
   PICTURE_SOURCE_FAILURE,
-  type PictureHeaderParams,
   type PictureHeaderView,
   type PictureSourceParams,
   type PictureSourceView,
@@ -39,11 +43,6 @@ const SIGN_IN_REFUSED = "the sign-in did not finish";
 const SIGN_OUT_REFUSED = "the sign-out did not finish";
 const DELETE_REFUSED = "the account was not deleted";
 const SUPPORT_ACCESS_REFUSED = "support access was not changed";
-
-interface ExpiredRenewal {
-  readonly authorization: string;
-  readonly renewed: Effect.Effect<void>;
-}
 
 interface AccountLinks {
   readonly startCapabilities: Effect.Effect<void>;
@@ -129,7 +128,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
 
   const answeredPictures = new Map<string, string>();
   let answeredHeader: string | undefined;
-  let expiredRenewal: ExpiredRenewal | undefined;
 
   const onAccountChange = /* @__PURE__ */ Effect.fnUntraced(function* (
     next: AccountSnapshot,
@@ -155,7 +153,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     if (!signedIn) {
       answeredPictures.clear();
       answeredHeader = undefined;
-      expiredRenewal = undefined;
     }
 
     if (previousAccountKey !== nextAccountKey) settings.forgetAccountPreferenceHydration();
@@ -272,41 +269,29 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       };
     });
 
-  const renewedOncePerToken = (current: CallCredential, authorization: string) =>
-    Effect.gen(function* () {
-      if (expiredRenewal?.authorization !== authorization) {
-        const renewed = yield* Effect.cached(Effect.ignore(current.renew?.() ?? Effect.void));
-        expiredRenewal = { authorization, renewed };
-      }
+  const pictureHeader: Effect.Effect<PictureHeaderView> = Effect.gen(function* () {
+    const current = yield* resolvedCredential(session.credential);
+    const read = current.standing ?? (() => Effect.succeed(undefined));
+    const now = yield* Clock.currentTimeMillis;
 
-      yield* expiredRenewal.renewed;
-    });
+    const isExpired = ({ expiresAt }: StandingAuthorization) =>
+      expiresAt !== undefined && expiresAt <= now;
 
-  const pictureHeader = (params: PictureHeaderParams): Effect.Effect<PictureHeaderView> =>
-    Effect.gen(function* () {
-      const current = yield* resolvedCredential(session.credential);
-      const read = current.authorization ?? (() => Effect.succeed(undefined));
-      const standing = yield* read();
+    let standing = yield* read();
 
-      if (standing === undefined) return PICTURE_SOURCE_SIGNED_OUT;
-      const expiresAt = yield* current.expiresAt?.() ?? Effect.succeed(undefined);
+    if (standing !== undefined && isExpired(standing)) {
+      yield* Effect.ignore(current.renew?.() ?? Effect.void);
+      standing = yield* read();
+    }
 
-      const expired =
-        params?.unexpired === true &&
-        expiresAt !== undefined &&
-        expiresAt <= (yield* Clock.currentTimeMillis);
+    if (standing === undefined) return PICTURE_SOURCE_SIGNED_OUT;
 
-      if (expired) yield* renewedOncePerToken(current, standing);
-      const authorization = expired ? yield* read() : standing;
+    if (isExpired(standing)) return PICTURE_SOURCE_UNRENEWED;
+    const { authorization, expiresAt } = standing;
+    answeredHeader = authorization;
 
-      if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
-
-      if (expired && authorization === standing) return PICTURE_SOURCE_UNRENEWED;
-
-      if (params === undefined) answeredHeader = authorization;
-
-      return { origin: serviceOrigin, headers: { authorization, accept: MP4_TYPE } };
-    });
+    return { headers: { authorization, accept: MP4_TYPE }, expiresAt };
+  });
 
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () => Effect.succeed({ account: session.snapshot() }),
@@ -382,8 +367,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       }),
     ACCOUNT_PICTURE_SOURCE: (picture) =>
       screensInProcess ? pictureSource(picture) : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
-    ACCOUNT_PICTURE_HEADER: (params) =>
-      screensInProcess ? pictureHeader(params) : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
+    ACCOUNT_PICTURE_HEADER: () =>
+      screensInProcess ? pictureHeader : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
   };
 
   return {
