@@ -161,6 +161,22 @@ describe("providerUsage", () => {
     expect(usage([CAPPED])).toEqual({ words: "At cap · 1h", usedPercent: 85, attention: true });
   });
 
+  it("reads a window past its reset as empty", () => {
+    expect(usage([plan("reset", used(100, NOW - 1))])).toEqual({
+      words: "0%",
+      usedPercent: 0,
+      attention: false,
+    });
+  });
+
+  it("says a plan with no reading yet is connected", () => {
+    expect(usage([plan("new", { usageWindows: [] })])).toEqual({
+      words: "Connected",
+      usedPercent: undefined,
+      attention: false,
+    });
+  });
+
   it("names a key without a percentage, and nothing where nothing pays", () => {
     expect(usage([FULL_SOON], [key()])).toEqual({
       words: "API key",

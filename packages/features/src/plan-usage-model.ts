@@ -75,10 +75,12 @@ function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
   return plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
 }
 
-export function fullestPercent(plan: SubscriptionKeySummary): number | undefined {
-  const used = planWindows(plan).flatMap((window) =>
-    window.model === undefined ? [window.usedPercent] : [],
-  );
+export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
+  const used = planWindows(plan).flatMap(({ model, resetsAt, usedPercent }) => {
+    if (model !== undefined) return [];
+
+    return [resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent];
+  });
 
   return used.length === 0 ? undefined : Math.max(...used);
 }

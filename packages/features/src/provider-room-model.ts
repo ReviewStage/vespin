@@ -187,7 +187,7 @@ export function providerUsage(
 
     return {
       words: left === undefined ? words : `${words}${ROOM_WORDS.JOINED}${left}`,
-      usedPercent: plan === undefined ? undefined : fullestPercent(plan),
+      usedPercent: plan === undefined ? undefined : fullestPercent(plan, now),
       attention: true,
     };
   }
@@ -200,9 +200,11 @@ export function providerUsage(
     return { words: CREDENTIAL_WORDS.API_KEY, usedPercent: undefined, attention: false };
   }
 
-  const usedPercent = fullestPercent(next.plan);
+  const usedPercent = fullestPercent(next.plan, now);
 
-  if (usedPercent === undefined) return undefined;
+  if (usedPercent === undefined) {
+    return { words: CREDENTIAL_WORDS.ACCEPTED, usedPercent, attention: false };
+  }
 
   return {
     words: percentWords(usedPercent),
