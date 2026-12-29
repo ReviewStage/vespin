@@ -85,7 +85,7 @@ tags: [settings, integrations]
 - assertVisible: ".*GitHub approval requested.*"
 - takeScreenshot: settings-integration-github-approval
 - launchApp:
-    stopApp: true
+    clearState: true
     arguments:
       fixture: "inbox"
 - extendedWaitUntil:

@@ -57,7 +57,7 @@ tags: [settings, integrations]
 - takeScreenshot: settings-integration-slack-managers
 - tapOn:
     text: "Add to Slack"
-    rightOf: "Docs manager"
+    index: 1
 - assertVisible: "Slack handle"
 - waitForAnimationToEnd
 - takeScreenshot: settings-integration-slack-handle
