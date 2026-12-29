@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import { type Agent, deleteAgent } from "@repo/database/models/agent-store";
+import { type Agent, deleteAgent, listForks } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
@@ -23,7 +23,7 @@ import { rewoundAgent } from "./coder-host/rewind.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { runnerWarmed } from "./coder-host/runtime-sessions.js";
 import { startedBlank } from "./coder-host/status.js";
-import { standsStopped, statusOf, stoppedForGood, summaryOf } from "./coder-host/stop.js";
+import { everyStoppedForGood, standsStopped, statusOf, summaryOf } from "./coder-host/stop.js";
 import { hostVmsDeletedWithAgents } from "./device-discard.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import { type Retiring, retiredBeforeDelete, retiringReach } from "./retire-sessions.js";
@@ -64,7 +64,8 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const { userId, agent } = yield* deletableAgentById(db, id);
   const retiring = yield* retiringReach(userId);
-  yield* stoppedForGood(writer, userId, agent);
+  const forks = yield* hostedStoreOrUnavailable(listForks(db, agent));
+  yield* everyStoppedForGood(writer, userId, [agent, ...forks]);
 
   return yield* deletedStopped(db, agent, retiring);
 });

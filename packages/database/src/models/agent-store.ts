@@ -2801,6 +2801,13 @@ export interface AgentDeleteGuard<R> {
   ) => Effect.Effect<void, StoreFailure, R>;
 }
 
+export function listForks(
+  db: MemberDatabase,
+  manager: Pick<Agent, "id">,
+): AgentStoreEffect<readonly Agent[]> {
+  return findReachedForks({ db, agentId: manager.id });
+}
+
 export function deleteAgent<R = never>(
   db: MemberDatabase,
   agentId: string,
