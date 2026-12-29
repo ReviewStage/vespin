@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_TRANSCRIPTS, type RunnerTranscriptCall } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { forkUnder } from "@repo/database/models/agent-forks";
 import type { Agent } from "@repo/database/models/agent-store";
+import { beginForkCheckpoint, currentForkCheckpoint } from "@repo/database/models/fork-checkpoints";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openManagerAgent } from "@repo/database/testing";
 import { eq } from "drizzle-orm";
@@ -81,6 +83,29 @@ it.layer(getTestDB())("a runner's saved sessions", (it) => {
       assert.deepEqual(yield* ask(loading, { call: CALL.LOAD, key: shared }), { entries });
       assert.deepEqual(yield* ask(loading, { call: CALL.LOAD, key: own }), { entries: null });
       assert.deepEqual(yield* ask(saving, { call: CALL.LOAD, key: own }), { entries });
+    }),
+  );
+
+  it.effect("a save a fork finished becomes its Manager's checkpoint, and no one else's can", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManagerAgent(yield* openAccount);
+      const stranger = yield* openManagerAgent(yield* openAccount);
+      const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+      const ask = yield* standing;
+      const version = randomUUID();
+      const key = { projectKey: AGY_PROJECT, sessionId: version };
+      const saved = { call: CALL.SAVED, key, session: "agy-session" };
+      yield* beginForkCheckpoint(manager, { version, follows: null, turnIds: [] });
+      yield* ask(fork, { call: CALL.APPEND, key, entries: [{ type: "base64", data: "" }] });
+
+      yield* ask(stranger, saved);
+      assert.ok(Option.isNone(yield* currentForkCheckpoint(manager)));
+
+      yield* ask(fork, saved);
+      assert.deepEqual(Option.getOrThrow(yield* currentForkCheckpoint(manager)), {
+        version,
+        session: "agy-session",
+      });
     }),
   );
 });

@@ -374,6 +374,7 @@ export const RUNNER_TRANSCRIPTS = {
     LIST_SESSIONS: "listSessions",
     DELETE: "delete",
     LIST_SUBKEYS: "listSubkeys",
+    SAVED: "saved",
   },
   CODEX_PROJECT: "codex",
   CURSOR_PROJECT: "cursor",
@@ -444,6 +445,14 @@ export const RunnerTranscriptCallSchema = Schema.Union([
   Schema.Struct({
     call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.LIST_SUBKEYS),
     key: Schema.Struct({ projectKey: Schema.String, sessionId: Schema.String }),
+  }),
+  Schema.Struct({
+    call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.SAVED),
+    key: Schema.Struct({
+      projectKey: Schema.Literal(RUNNER_TRANSCRIPTS.AGY_PROJECT),
+      sessionId: Schema.String.check(Schema.isUUID()),
+    }),
+    session: Schema.String,
   }),
 ]);
 

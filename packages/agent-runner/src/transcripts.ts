@@ -28,12 +28,19 @@ function keyOf(key: SessionKey): SessionKey {
   return subpath === undefined ? { projectKey, sessionId } : { projectKey, sessionId, subpath };
 }
 
+export interface TranscriptStore
+  extends Required<
+    Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">
+  > {
+  readonly saved: (version: string, session: string) => Promise<void>;
+}
+
 export function transcriptStore(
   url: string,
   bearer: Redacted.Redacted,
   traceHeaders: Readonly<Record<string, string>>,
   options: { readonly fromLatestCompaction?: boolean } = {},
-): Required<Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">> {
+): TranscriptStore {
   const post = async (
     call: RunnerTranscriptCall,
     signal = AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS),
@@ -116,6 +123,13 @@ export function transcriptStore(
     },
     delete: async (key) => {
       await post({ call: RUNNER_TRANSCRIPTS.CALL.DELETE, key: keyOf(key) });
+    },
+    saved: async (version, session) => {
+      await post({
+        call: RUNNER_TRANSCRIPTS.CALL.SAVED,
+        key: { projectKey: RUNNER_TRANSCRIPTS.AGY_PROJECT, sessionId: version },
+        session,
+      });
     },
     listSubkeys: async (key) => {
       const answer = decodeSubkeys(
