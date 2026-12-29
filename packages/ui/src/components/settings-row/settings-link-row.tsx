@@ -8,6 +8,7 @@ import {
   SETTINGS_ROW_CONTROLS,
   SettingsRow,
   type SettingsRowControl,
+  type SettingsRowControls,
   type SettingsRowDensity,
   type SettingsRowIndent,
   type SettingsRowLead,
@@ -46,6 +47,7 @@ export function SettingsLinkRow({
   lead,
   onOpen,
   press,
+  controls = SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
   control,
 }: {
   label: ReactNode;
@@ -58,6 +60,7 @@ export function SettingsLinkRow({
   lead?: SettingsRowLead | undefined;
   onOpen?: (() => void) | undefined;
   press?: SettingsLinkRowPress | undefined;
+  controls?: SettingsRowControls | undefined;
   control?: ((control: SettingsRowControl) => ReactNode) | undefined;
 }): React.JSX.Element {
   return (
@@ -70,7 +73,7 @@ export function SettingsLinkRow({
       indent={indent}
       density={density}
       lead={lead}
-      controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+      controls={controls}
       press={(ids) => (
         <CardPress
           {...press}
