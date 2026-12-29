@@ -50,7 +50,10 @@ env:
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
-      - tapOn: "Agents of Release manager"
+      - tapOn:
+          text: "Release manager"
+          id: "task-row"
+          point: "94%, 50%"
       - runFlow:
           file: subflows/tree-row.yaml
           env:

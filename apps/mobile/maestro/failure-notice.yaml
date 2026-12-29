@@ -40,9 +40,10 @@ env:
     env:
       ROW: Weekly digest email
 - tapOn:
-    text: "Status"
+    text: "Weekly digest email"
     id: "task-row"
     index: 0
+    point: "7%, 50%"
 - tapOn: "Done"
 - tapOn: "Stop agent"
 - extendedWaitUntil:
