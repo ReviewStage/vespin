@@ -62,6 +62,13 @@ interface MentionedAgent extends NamedAgent {
   readonly personalName?: string | null | undefined;
 }
 
+export function managerDisplayName(
+  agent: MentionedAgent,
+  models?: readonly CatalogModel[],
+): string {
+  return agent.personalName?.trim() || agentName(agent, models);
+}
+
 export interface MentionedAgentNames {
   readonly name: string;
   readonly role: string | undefined;
@@ -71,18 +78,10 @@ export function mentionedAgentNames(
   agent: MentionedAgent,
   models?: readonly CatalogModel[],
 ): MentionedAgentNames {
-  const role = agentName(agent, models);
-
-  return agent.personalName == null
-    ? { name: role, role: undefined }
-    : { name: agent.personalName, role };
-}
-
-export function mentionedAgentName(
-  agent: MentionedAgent,
-  models?: readonly CatalogModel[],
-): string {
-  return mentionedAgentNames(agent, models).name;
+  return {
+    name: managerDisplayName(agent, models),
+    role: agent.personalName?.trim() ? agentName(agent, models) : undefined,
+  };
 }
 
 interface AutomationStarted extends Pick<NamedAgent, "automationName" | "automationOrigin"> {

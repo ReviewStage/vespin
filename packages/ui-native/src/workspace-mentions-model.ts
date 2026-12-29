@@ -19,7 +19,7 @@ import {
   taskCandidate,
   threadCandidate,
 } from "@repo/features/mention-offer";
-import { mentionedAgentName, mentionedAgentNames } from "@repo/features/model-label";
+import { managerDisplayName, mentionedAgentNames } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
@@ -134,7 +134,7 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
   );
 
   const agentNames = new Map(
-    ownAgents.map((agent) => [agent.id, mentionedAgentName(agent, reads.models)]),
+    ownAgents.map((agent) => [agent.id, managerDisplayName(agent, reads.models)]),
   );
 
   const keptAgents = reused?.agents ?? new WeakMap<ListedAgent, KeptAgent>();

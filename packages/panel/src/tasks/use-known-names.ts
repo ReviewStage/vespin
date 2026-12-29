@@ -4,7 +4,7 @@ import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import { mentionedAgentName, modelLabel } from "@repo/features/model-label";
+import { managerDisplayName, modelLabel } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
@@ -253,7 +253,7 @@ function agentNamesOf(agents: Collection<ListedAgent, string>) {
         const automations = new Map<string, string>();
 
         for (const agent of rows) {
-          named.set(agent.id, mentionedAgentName(agent));
+          named.set(agent.id, managerDisplayName(agent));
           agentModels.set(agent.id, agent.model);
 
           if (agent.automationId !== undefined && agent.automationName !== undefined) {
@@ -269,7 +269,7 @@ function agentNamesOf(agents: Collection<ListedAgent, string>) {
         const was = change.previousValue;
 
         return (
-          held.agents.get(change.key) !== mentionedAgentName(agent) ||
+          held.agents.get(change.key) !== managerDisplayName(agent) ||
           held.agentModels.get(change.key) !== agent.model ||
           (was !== undefined &&
             (was.automationId !== agent.automationId ||
@@ -549,7 +549,7 @@ export function useNamesOf(named: Entity | LinkDestination): KnownNames {
       ...place,
       tasks: task === undefined ? NO_NAMES : new Map([[task.id, task.name]]),
       agents:
-        agent === undefined ? NO_NAMES : new Map([[agent.id, mentionedAgentName(agent, models)]]),
+        agent === undefined ? NO_NAMES : new Map([[agent.id, managerDisplayName(agent, models)]]),
       agentModels: agent === undefined ? NO_NAMES : new Map([[agent.id, agent.model]]),
       people,
       automations,
