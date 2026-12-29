@@ -450,6 +450,8 @@ export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-
 
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 
+export { MessageQuoteCard, MessageQuoteCardSkeleton } from "./message-quote-card.js";
+
 export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
