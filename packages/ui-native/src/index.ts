@@ -103,13 +103,14 @@ export {
   chatMessageMenu,
 } from "./chat-message-menu-model.js";
 
+export { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+
 export {
   type ChatReact,
   type ChatReactionPicking,
-  ChatReactionPickSheet,
   chatReactionGroups,
   chatReactionPills,
-} from "./chat-reaction-offers.js";
+} from "./chat-reaction-offers-model.js";
 
 export {
   AppIconAskProvider,

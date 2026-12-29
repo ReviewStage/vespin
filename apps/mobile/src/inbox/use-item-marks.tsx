@@ -2,18 +2,11 @@ import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { type ItemMarked, selectItemMarks, selectSyncApplied } from "@repo/host/app-state-reads";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import {
-  type ChatReactionPicking,
-  ChatReactionPickSheet,
-  chatReactionGroups,
-  chatReactionPills,
-  type LongPressGroup,
-  type ReactionPill,
-  useEmojiTones,
-} from "@repo/ui-native";
+import type { ChatReactionPicking } from "@repo/ui-native";
 
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useChatReact } from "../agents/use-chat-react.js";
+import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
@@ -65,45 +58,9 @@ export function useItemMarks(itemIds: readonly string[], agentId: string): ItemM
   return useMemo(() => ({ marksOf, react: reacting.react }), [marksOf, reacting.react]);
 }
 
-interface ItemReactionOffers {
-  readonly reactions: readonly ReactionPill[] | undefined;
-  readonly groups: readonly LongPressGroup[];
-}
-
-const NO_OFFERS: ItemReactionOffers = { reactions: undefined, groups: [] };
-
-export interface ItemReactions {
-  readonly offersOf: (messageId: string) => ItemReactionOffers;
-  readonly sheet: ReactNode;
-}
-
-export function useItemReactions(itemId: string, agentId: string): ItemReactions {
+export function useItemReactions(itemId: string, agentId: string): ReactionOffering {
   const itemIds = useMemo(() => [itemId], [itemId]);
   const { marksOf, react } = useItemMarks(itemIds, agentId);
-  const { tones } = useEmojiTones();
-  const [picking, setPicking] = useState<string | undefined>(undefined);
-  const [opened, setOpened] = useState(false);
-  const picked = picking === undefined ? undefined : marksOf(picking);
 
-  if (picked !== undefined && !opened) setOpened(true);
-
-  const offersOf = useCallback(
-    (messageId: string): ItemReactionOffers => {
-      const marked = marksOf(messageId);
-
-      return marked === undefined
-        ? NO_OFFERS
-        : {
-            reactions: chatReactionPills(marked, react),
-            groups: chatReactionGroups(marked, react, tones, () => setPicking(messageId)),
-          };
-    },
-    [marksOf, react, tones],
-  );
-
-  const sheet = opened ? (
-    <ChatReactionPickSheet picking={picked} react={react} onDone={() => setPicking(undefined)} />
-  ) : null;
-
-  return { offersOf, sheet };
+  return useReactionOffers(marksOf, react);
 }

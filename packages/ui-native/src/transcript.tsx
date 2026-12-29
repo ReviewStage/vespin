@@ -67,7 +67,8 @@ import {
   chatRunOf,
 } from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
-import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
+import { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+import { chatReactionGroups } from "./chat-reaction-offers-model.js";
 import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import {
