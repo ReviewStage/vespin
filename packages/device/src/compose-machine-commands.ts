@@ -1120,7 +1120,7 @@ export function composeMachineCommands(
           return;
         }
 
-        const machine = yield* device.machine;
+        const machine = yield* Effect.provideContext(device.machine, services);
 
         const joinAs = (deviceId: string) =>
           Effect.map(asked(client.join({ deviceId, ...machine, settings: here })), (answer) => ({
