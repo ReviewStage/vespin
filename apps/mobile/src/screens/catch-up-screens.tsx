@@ -126,8 +126,6 @@ const CARD_STYLE = { flex: 1 } as const;
 
 const BEHIND_FALLBACK_MS = 450;
 
-const BACK_FROM_EDGE = { end: 60 } as const;
-
 const COMPOSER_TEST_IDS = {
   field: "catch-up-composer-field",
   add: "catch-up-composer-add",
@@ -753,7 +751,7 @@ export function CatchUpScreen() {
       title: remaining > 0 ? catchUpLeftWords(remaining) : CATCH_UP_WORDS.TITLE,
       headerBackVisible: !closes,
       headerLargeTitleEnabled: false,
-      gestureResponseDistance: caughtUp ? undefined : BACK_FROM_EDGE,
+      gestureEnabled: caughtUp,
     }),
     [remaining, closes, caughtUp],
   );

@@ -162,7 +162,6 @@ final class AxisPan: UIGestureRecognizer {
   static let defaultHorizontalSlope: CGFloat = 1.75
   static let velocityWindow: TimeInterval = 0.05
   static let restBeforeLift: TimeInterval = 0.05
-  static let edgeGutter: CGFloat = 30
 
   var horizontalActivation: CGFloat = AxisPan.defaultHorizontalActivation
   var verticalFail: CGFloat = AxisPan.defaultVerticalFail
@@ -196,7 +195,7 @@ final class AxisPan: UIGestureRecognizer {
       if state == .possible { state = .failed }
       return
     }
-    guard touch.location(in: nil).x >= AxisPan.edgeGutter, !scrollsSideways(under: touch) else {
+    guard !scrollsSideways(under: touch) else {
       state = .failed
       return
     }
@@ -268,20 +267,7 @@ final class AxisPan: UIGestureRecognizer {
   }
 
   override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool {
-    other is UIScreenEdgePanGestureRecognizer || popsBack(other)
-  }
-
-  private func popsBack(_ other: UIGestureRecognizer) -> Bool {
-    var responder: UIResponder? = view
-    while let current = responder {
-      if let navigation = current as? UINavigationController,
-        other === navigation.interactivePopGestureRecognizer
-          || other === navigation.interactiveContentPopGestureRecognizer {
-        return true
-      }
-      responder = current.next
-    }
-    return false
+    other is UIScreenEdgePanGestureRecognizer
   }
 
   private func scrollsSideways(under touch: UITouch) -> Bool {

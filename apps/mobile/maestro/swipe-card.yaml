@@ -32,10 +32,6 @@ env:
       - assertVisible: "Ledger total"
       - assertVisible: "Swipe the card"
       - takeScreenshot: swipe-card-table-scrolled
-      - swipe:
-          start: 5%, 45%
-          end: 95%, 45%
-      - assertVisible: "Swipe the card"
 - swipe:
     start: 50%, 40%
     end: 50%, 15%
