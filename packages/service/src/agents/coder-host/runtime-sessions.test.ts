@@ -78,6 +78,7 @@ import {
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
 import { macOffers, THIS_MAC, teammateMacOffers } from "./agent-runtime-choice.js";
 import { FORK_KEY } from "./fork-key.js";
+import { chatOfLine } from "./manager-chat-line.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -530,22 +531,25 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         );
         const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
 
+        const line = {
+          forkKey: FORK_KEY.OWN_THREAD,
+          text: "Who is invited?",
+          clientKey: randomUUID(),
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+        } as const;
+
         const sent = yield* steerAgent(
           sessions,
           storeWriter({ tools: CODER_TOOL_SET }),
           owner,
           fork,
-          {
-            forkKey: FORK_KEY.OWN_THREAD,
-            text: "Who is invited?",
-            clientKey: randomUUID(),
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
-          },
+          line,
         );
 
         expect(sent).toBe(STEER_OUTCOME.SENT);
         const chat = yield* readManagerChatPage(yield* memberDb(owner), manager.id, { limit: 5 });
         expect(chat.map(({ text }) => text)).toEqual(["Who is invited?"]);
+        expect((yield* chatOfLine(owner, manager, line))?.id).toBe(chat[0]?.id);
         expect(claudeCode.messages.map(({ conversationId }) => conversationId)).toEqual([
           fork.conversationId,
         ]);

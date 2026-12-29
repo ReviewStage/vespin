@@ -583,7 +583,8 @@ const chatSendProcedure = (writer: Effect.Effect<StoreWriter>) =>
 
     if (id !== undefined) yield* chatIdHeldByNoOther(db, agent.id, id);
 
-    const chat = yield* chatOfLine(userId, agent, { sender }, threadRoot, id);
+    const { clientKey } = words;
+    const chat = yield* chatOfLine(userId, agent, { clientKey, sender }, threadRoot, id);
 
     if (chat === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

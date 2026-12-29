@@ -650,11 +650,21 @@ function threadReplyRefusalWords(refusal: HostedRefusal): string {
     : messageRefusalWords(refusal);
 }
 
-const threadReplyChat = (userId: string, agent: Agent, threadRoot: string | undefined) =>
+const threadReplyChat = (
+  userId: string,
+  agent: Agent,
+  clientKey: string,
+  threadRoot: string | undefined,
+) =>
   threadRoot === undefined
     ? Effect.succeed(Result.succeed(undefined))
     : Effect.result(
-        chatOfLine(userId, agent, { sender: { kind: MESSAGE_SENDER.MEMBER, userId } }, threadRoot),
+        chatOfLine(
+          userId,
+          agent,
+          { clientKey, sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+          threadRoot,
+        ),
       );
 
 const MANAGER_QUEUE_NOTE = {
@@ -737,7 +747,7 @@ const memberMessage = (
 
       if (queue && agent.kind !== AGENT_KIND.MANAGER)
         return yield* memberQueue(call, userId, agent, text);
-      const reply = yield* threadReplyChat(userId, agent, threadRoot);
+      const reply = yield* threadReplyChat(userId, agent, call.clientKey, threadRoot);
 
       if (Result.isFailure(reply)) return agentToolRejected(threadReplyRefusalWords(reply.failure));
       const chat = reply.success;
