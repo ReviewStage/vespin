@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { FEEDBACK_KIND } from "@repo/features/feedback";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { mount } from "@repo/ui/testing/mount";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
@@ -47,4 +48,7 @@ test("an attached image opens in the viewer, and its remove button only removes 
 
   act(() => button("Open second.png")?.click());
   expect(document.querySelector('.attachment-viewer img[alt="second.png"]')).not.toBeNull();
+  expect(document.querySelector(`.attachment-viewer-title .${REPLAY_PRIVATE}`)?.textContent).toBe(
+    "second.png",
+  );
 });

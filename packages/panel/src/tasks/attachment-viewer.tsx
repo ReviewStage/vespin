@@ -738,7 +738,7 @@ function FileCard({
     >
       <FileTypeIcon name={file.name} className="size-12" />
       <p className="mx-0 mt-item-gap mb-0 max-w-full text-section font-ui-semibold wrap-anywhere">
-        {file.name}
+        <ReplayPrivate>{file.name}</ReplayPrivate>
       </p>
       <p className="mx-0 mt-0 mb-block-gap text-caption text-muted-foreground">
         {sizeLabel(base64)}
@@ -1119,7 +1119,9 @@ export function AttachmentViewer({
                         id={titleId}
                         className={`ui-toolbar-title max-w-full ${TITLE_CLASS}`}
                       >
-                        <OneLine>{file.name}</OneLine>
+                        <OneLine>
+                          <ReplayPrivate>{file.name}</ReplayPrivate>
+                        </OneLine>
                       </Text>
                       <span className="flex min-w-0 max-w-full">
                         {mediaComments === undefined ? null : commentButtons}
@@ -1179,7 +1181,9 @@ export function AttachmentViewer({
                     id={titleId}
                     className={TITLE_CLASS}
                   >
-                    <OneLine>{file.name}</OneLine>
+                    <OneLine>
+                      <ReplayPrivate>{file.name}</ReplayPrivate>
+                    </OneLine>
                   </Text>
                   <span className={`my-0 mr-auto ml-tight-gap ${SIZE_CLASS}`}>
                     {held ? sizeLabel(base64) : null}

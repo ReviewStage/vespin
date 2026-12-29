@@ -113,7 +113,7 @@ function FileChipOf({
         glyph={
           thumbnail ? <img className="rounded-ui-6 object-cover" src={file.url} alt="" /> : icon
         }
-        name={file.name}
+        name={<ReplayPrivate>{file.name}</ReplayPrivate>}
         sub={size}
       />
       {text === undefined ? null : (
