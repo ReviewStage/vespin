@@ -123,6 +123,7 @@ export function IntegrationProviderPage({
           error={statuses.readError}
           onRetry={() => void statuses.read()}
         />
+        {apart}
       </SettingsSection>
     );
   }
@@ -172,6 +173,7 @@ export function IntegrationProviderPage({
               </Button>
             )}
           </SettingsRow>
+          {apart}
         </SettingsSection>
       </div>
     );

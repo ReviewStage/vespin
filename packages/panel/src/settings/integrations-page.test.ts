@@ -14,6 +14,8 @@ import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wi
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
+import { GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { SETTINGS_ROWS_LOOK, SettingsPageColumn, SettingsRowsLookProvider } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
@@ -636,7 +638,8 @@ function mountApp(
   {
     role = WORKSPACE_ROLE.ADMIN,
     unoffered,
-  }: { role?: Workspace["role"]; unoffered?: boolean } = {},
+    github = INTEGRATION_STATUS.DISCONNECTED,
+  }: { role?: Workspace["role"]; unoffered?: boolean; github?: IntegrationStatus } = {},
   acts: Parameters<typeof fakeActPort>[0] = {},
 ) {
   handState({}, { [LIVE_READ.WORKSPACE_INTEGRATIONS]: { [WORKSPACE_ID]: { rows: TEAM_READS } } });
@@ -644,6 +647,7 @@ function mountApp(
     rows: {
       integrations: {
         ...offeredWithoutSlack(),
+        [INTEGRATION_PROVIDER.GITHUB]: github,
         ...(unoffered && {
           [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.UNAVAILABLE,
           [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.UNAVAILABLE,
@@ -688,6 +692,24 @@ test("GitHub, Linear, and Sentry show You, then Workspace, each connected from i
       "You",
       "Workspace",
     ]);
+  }
+});
+
+test("GitHub's token stands under You whether the GitHub account is connected, not connected, or not offered", async () => {
+  for (const github of [
+    INTEGRATION_STATUS.CONNECTED,
+    INTEGRATION_STATUS.DISCONNECTED,
+    INTEGRATION_STATUS.UNAVAILABLE,
+  ]) {
+    const container = mountApp(INTEGRATION_PROVIDER.GITHUB, { github });
+
+    await vi.waitFor(() =>
+      expect(
+        sectionTitled(container, "You")?.querySelector(
+          `[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${GITHUB_TOKEN_LINK.section}"]`,
+        )?.textContent,
+      ).toContain("GitHub personal access token"),
+    );
   }
 });
 

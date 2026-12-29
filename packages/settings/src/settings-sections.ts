@@ -13,6 +13,7 @@ import {
   SETTINGS_SCOPE_HEADING,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
+  type SettingsSubPage,
   type SettingsView,
 } from "@repo/settings/settings-views";
 import {
@@ -25,6 +26,7 @@ export interface SettingsSearchEntry {
   id: string;
   label: string;
   page: SettingsView;
+  sub?: SettingsSubPage;
   haystack: readonly string[];
 }
 
