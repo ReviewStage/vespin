@@ -214,10 +214,10 @@ function FaceRow({
 }
 
 function PersonalNameSection({
-  initial,
+  words,
   onWords,
 }: {
-  readonly initial: string | null | undefined;
+  readonly words: string;
   readonly onWords: (words: string) => void;
 }) {
   return (
@@ -226,7 +226,7 @@ function PersonalNameSection({
         look={WORDS_LOOK.LINE}
         label={WORDS.PERSONAL_NAME}
         placeholder={FIELD_WORDS.OPTIONAL}
-        initialWords={initial ?? undefined}
+        words={words}
         onWords={onWords}
         maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
         testId={PERSONAL_NAME_FIELD_ID}
@@ -434,7 +434,7 @@ function NewManagerForm({
             />
           </ListSection>
           <PersonalNameSection
-            initial={asked?.personalName}
+            words={personalName}
             onWords={(words) => {
               setPersonalName(words);
               changed();
@@ -635,7 +635,10 @@ export function ManagerSettingsScreen() {
                   testId={NAME_FIELD_ID}
                 />
               </ListSection>
-              <PersonalNameSection initial={agent.personalName} onWords={setPersonalName} />
+              <PersonalNameSection
+                words={personalName ?? agent.personalName ?? ""}
+                onWords={setPersonalName}
+              />
               <ListSection footer={actions.note} footerTone={FOOTER_TONE.FAILURE}>
                 <FaceRow
                   face={agent.face}
