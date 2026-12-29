@@ -138,7 +138,7 @@ function skillPreviewQueryOptions(workspaceId: string, text: string | undefined)
 function offeredOf(text: string, view: InstalledSkillPreviewView): Offered {
   if ("failure" in view) return { kind: OFFERED.LINE, line: failureLine(view) };
 
-  if (view.kind !== SKILL_PASTE_KIND.SOURCE) {
+  if (!("kind" in view) || view.kind !== SKILL_PASTE_KIND.SOURCE) {
     return { kind: OFFERED.LINE, line: SKILLS_LINE.LINK_ONLY };
   }
 

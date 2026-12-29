@@ -177,9 +177,6 @@ const IOS = {
     "Every client disconnects a GitHub account on GitHub, from Manage on GitHub",
   ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
-  SKILL_LINKS: notYet(
-    "Skills are linked from a repository on the desktop and the web first; iOS lists and removes linked ones",
-  ),
   SLACK_CHANNELS: notYet(
     "A Slack trigger's channels are picked from a list on the desktop and the web first; iOS takes their names as text",
   ),
@@ -485,8 +482,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.INSTALLED_SKILLS_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_UPDATE]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_INSTALL]: EVERYWHERE,
-  [PORT_ACT_KIND.INSTALLED_SKILLS_DISCOVER]: panel(IOS.SKILL_LINKS),
-  [PORT_ACT_KIND.INSTALLED_SKILLS_LINK]: panel(IOS.SKILL_LINKS),
   [PORT_ACT_KIND.INSTALLED_SKILLS_REMOVE]: EVERYWHERE,
 
   [PORT_ACT_KIND.INTEGRATIONS_FOLLOW]: EVERYWHERE,

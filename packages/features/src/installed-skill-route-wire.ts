@@ -12,6 +12,7 @@ export {
   type InstalledSkillSummary,
   installedSkillContentSchema,
   installedSkillCreateRequestSchema,
+  installedSkillDiscoverAnswerSchema,
   installedSkillDiscoverRequestSchema,
   installedSkillDraftRequestSchema,
   installedSkillDraftSchema,

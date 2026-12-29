@@ -32,11 +32,15 @@ import {
   SKILL_PASTE_KIND,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
+import {
+  INSTALLED_SKILL_CALL_FAILURE,
+  type InstalledSkillLinkParams,
+} from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_LINK,
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
+  type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_PROVIDER,
@@ -638,11 +642,28 @@ function holdSkills(rows: readonly InstalledSkillSummary[]): void {
   fixtureMoved();
 }
 
-function linkSkills({
-  scope,
-  repository,
-  skills: asked,
-}: PortActPayload<typeof ACT_KIND.INSTALLED_SKILLS_LINK>) {
+function repositorySkills(repository: string) {
+  return {
+    repository,
+    branch: "main",
+    sha: LINKED_SHA,
+    skills: repository === SKILLS_REPOSITORY ? [...REPOSITORY_SKILLS] : [],
+  };
+}
+
+function installSkills(named: readonly string[] = [], scope: InstalledSkillScope) {
+  return {
+    skills: SOURCE_SKILLS.flatMap((found, at) => {
+      const written = named.includes(found.name)
+        ? writtenSkill(skillId(20 + at), found.name, found.description, scope)
+        : undefined;
+
+      return written === undefined || !("skill" in written) ? [] : [written.skill];
+    }),
+  };
+}
+
+function linkSkills({ scope, repository, skills: asked }: InstalledSkillLinkParams) {
   const held = heldSkills();
 
   const taken = asked.find((each) =>
@@ -1763,23 +1784,10 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
-  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreview(text),
-  [ACT_KIND.INSTALLED_SKILLS_INSTALL]: ({ skills: named = [], scope }) => ({
-    skills: SOURCE_SKILLS.flatMap((found, at) => {
-      const written = named.includes(found.name)
-        ? writtenSkill(skillId(20 + at), found.name, found.description, scope)
-        : undefined;
-
-      return written === undefined || !("skill" in written) ? [] : [written.skill];
-    }),
-  }),
-  [ACT_KIND.INSTALLED_SKILLS_DISCOVER]: ({ repository }) => ({
-    repository,
-    branch: "main",
-    sha: LINKED_SHA,
-    skills: repository === SKILLS_REPOSITORY ? [...REPOSITORY_SKILLS] : [],
-  }),
-  [ACT_KIND.INSTALLED_SKILLS_LINK]: linkSkills,
+  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: (from) =>
+    "repository" in from ? repositorySkills(from.repository) : skillPreview(from.text),
+  [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (request) =>
+    "repository" in request ? linkSkills(request) : installSkills(request.skills, request.scope),
   [ACT_KIND.INSTALLED_SKILLS_REMOVE]: ({ skillId: id }) => {
     holdSkills(heldSkills().filter((skill) => skill.id !== id));
 

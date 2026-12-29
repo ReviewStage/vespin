@@ -3,7 +3,7 @@
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
-  type InstalledSkillLinkParams,
+  type InstalledSkillInstallParams,
 } from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_LINK,
@@ -100,12 +100,18 @@ function mountSkills(
   );
   fakeActPort({
     ...fakeActPortCalls(),
-    [ACT_KIND.INSTALLED_SKILLS_DISCOVER]: async ({ repository }) => ({
-      repository,
-      branch: "main",
-      sha: SHA,
-      skills: repository === "acme/app" ? [found("deploy"), found("lint"), found("review")] : [],
-    }),
+    [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: async (from) =>
+      "repository" in from
+        ? {
+            repository: from.repository,
+            branch: "main",
+            sha: SHA,
+            skills:
+              from.repository === "acme/app"
+                ? [found("deploy"), found("lint"), found("review")]
+                : [],
+          }
+        : { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED },
     ...acts,
   });
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -188,8 +194,8 @@ test("a linked skill shows its repository, branch and short commit, and is unlin
 });
 
 test("skills picked in a repository are linked by their paths, and one already added can't be picked", async () => {
-  const linked = vi.fn(async (_asked: InstalledSkillLinkParams) => ({ skills: [] }));
-  mountSkills({ [ACT_KIND.INSTALLED_SKILLS_LINK]: linked });
+  const linked = vi.fn(async (_asked: InstalledSkillInstallParams) => ({ skills: [] }));
+  mountSkills({ [ACT_KIND.INSTALLED_SKILLS_INSTALL]: linked });
 
   await openRepository("app");
   await vi.waitFor(() => expect(page()).toContain("Already added"));
@@ -207,9 +213,19 @@ test("skills picked in a repository are linked by their paths, and one already a
   });
 });
 
+test("going back to the repositories drops the picks, so nothing can be linked", async () => {
+  mountSkills();
+  await openRepository("app");
+  await press("lint");
+  await vi.waitFor(() => expect(control("Link skill")?.matches(":disabled")).toBe(false));
+  await press("Repository: acme/app");
+
+  await vi.waitFor(() => expect(control("Link skill")?.matches(":disabled")).toBe(true));
+});
+
 test("a link refused for a taken name says which skill and that nothing was linked", async () => {
   mountSkills({
-    [ACT_KIND.INSTALLED_SKILLS_LINK]: async () => ({
+    [ACT_KIND.INSTALLED_SKILLS_INSTALL]: async () => ({
       failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN,
       skillName: "lint",
     }),
@@ -238,7 +254,7 @@ test("a repository GitHub can't reach says so and is asked again on Try again", 
     failure: INSTALLED_SKILL_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
   }));
 
-  mountSkills({ [ACT_KIND.INSTALLED_SKILLS_DISCOVER]: discover });
+  mountSkills({ [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: discover });
   await openRepository("app");
   await vi.waitFor(() => expect(page()).toContain("could not be reached on GitHub"));
   await press("Try again");

@@ -333,7 +333,7 @@ for (const refuses of [false, true]) {
         service.refuses = refuses;
 
         const linking = yield* Effect.forkChild(
-          acts.INSTALLED_SKILLS_LINK({
+          acts.INSTALLED_SKILLS_INSTALL({
             workspaceId: ACME,
             scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
             repository: "acme/app",

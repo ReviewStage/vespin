@@ -7398,7 +7398,10 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INTEGRATIONS_RENAME]: ({ provider, connection, label }) => ({
     account: { provider, connection, label, status: INTEGRATION_STATUS.CONNECTED },
   }),
-  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
+  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: (from) =>
+    "repository" in from
+      ? { repository: from.repository, branch: "main", sha: "", skills: [] }
+      : skillPreviewOf(from.text),
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope, workspaceId }) => ({
     skill: {
@@ -7412,14 +7415,16 @@ const ANSWERS: StagedAnswers = {
   }),
   [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (request) => ({
     skills:
-      request.skills === undefined
-        ? [installedSkill(request.name ?? "", request.description ?? "")]
-        : request.skills.map((name) =>
-            installedSkill(
-              name,
-              SOURCE_SKILLS.find((each) => each.name === name)?.description ?? "",
+      "repository" in request
+        ? request.skills.map(({ name }) => installedSkill(name, ""))
+        : request.skills === undefined
+          ? [installedSkill(request.name ?? "", request.description ?? "")]
+          : request.skills.map((name) =>
+              installedSkill(
+                name,
+                SOURCE_SKILLS.find((each) => each.name === name)?.description ?? "",
+              ),
             ),
-          ),
   }),
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId }) => {
     const read = INSTALLED_SKILL_FILES.get(skillId);

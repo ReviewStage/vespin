@@ -9,7 +9,6 @@ import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillContentView,
   type InstalledSkillInstallParams,
-  type InstalledSkillLinkParams,
 } from "@repo/features/installed-skill-view";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import {
@@ -104,6 +103,12 @@ function contentOver(
 
 function madeSkills(view: InstalledSkillsMade | Unmade): view is InstalledSkillsMade {
   return "skills" in view;
+}
+
+function namesAsked(request: InstalledSkillInstallParams): readonly string[] {
+  return "repository" in request
+    ? request.skills.map((skill) => skill.name)
+    : (request.skills ?? []);
 }
 
 function wroteSkill(view: InstalledSkillWritten | Unmade): view is InstalledSkillWritten {
@@ -204,16 +209,17 @@ function composed(
     (view) => (wroteSkill(view) ? { skills: [view.skill], txid: view.txid } : undefined),
   );
 
+  const installing = (request: InstalledSkillInstallParams) => {
+    if (!("repository" in request)) return client.install(request);
+
+    const { skills: picked, ...place } = request;
+
+    return client.link({ ...place, paths: picked.map((skill) => skill.path) });
+  };
+
   const installed = skillsAsked(
     pool,
-    (request: InstalledSkillInstallParams) => asked(client.install(request)),
-    (view) => (madeSkills(view) ? view : undefined),
-  );
-
-  const linked = skillsAsked(
-    pool,
-    ({ skills: picked, ...place }: InstalledSkillLinkParams) =>
-      asked(client.link({ ...place, paths: picked.map((skill) => skill.path) })),
+    (request: InstalledSkillInstallParams) => asked(installing(request)),
     (view) => (madeSkills(view) ? view : undefined),
   );
 
@@ -223,7 +229,10 @@ function composed(
 
   const acts: InstalledSkillsComposer["acts"] = {
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
-    INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
+    INSTALLED_SKILLS_PREVIEW: (from) =>
+      "repository" in from
+        ? asked(client.discover(from))
+        : asked(client.preview(from.workspaceId, from.text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
     INSTALLED_SKILLS_CREATE: declaredWrite(pool, created, {
       read: (request) =>
@@ -248,17 +257,7 @@ function composed(
       read: (request) =>
         Effect.sync(() => ({
           request,
-          drawn: (request.skills ?? []).map((name) =>
-            pendingSkill(request, { name, description: "", userInvocable: true }),
-          ),
-        })),
-    }),
-    INSTALLED_SKILLS_DISCOVER: (place) => asked(client.discover(place)),
-    INSTALLED_SKILLS_LINK: declaredWrite(pool, linked, {
-      read: (request) =>
-        Effect.sync(() => ({
-          request,
-          drawn: request.skills.map(({ name }) =>
+          drawn: namesAsked(request).map((name) =>
             pendingSkill(request, { name, description: "", userInvocable: true }),
           ),
         })),

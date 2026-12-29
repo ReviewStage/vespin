@@ -7,13 +7,10 @@ import type {
   InstalledSkillDiscoverRequest,
   InstalledSkillDraftRequest,
   InstalledSkillLinkRequest,
+  installedSkillInstallRequestSchema,
   installedSkillRefusedDataSchema,
 } from "./installed-skill-route-wire.js";
-import {
-  INSTALLED_SKILL_CALL_FAILURE,
-  INSTALLED_SKILL_RENAMES,
-  type InstalledSkillInstallParams,
-} from "./installed-skill-view.js";
+import { INSTALLED_SKILL_CALL_FAILURE, INSTALLED_SKILL_RENAMES } from "./installed-skill-view.js";
 import type { InstalledSkillRefusal } from "./installed-skill-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
@@ -110,7 +107,7 @@ export class HostedInstalledSkillClient {
     );
   }
 
-  install(params: InstalledSkillInstallParams) {
+  install(params: typeof installedSkillInstallRequestSchema.Type) {
     return Effect.map(
       hostedCall(this.#hosted.installedSkills.install, params, {
         as: INSTALLED_SKILL_RENAMES,

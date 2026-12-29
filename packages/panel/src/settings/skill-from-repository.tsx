@@ -73,10 +73,10 @@ export function useFromRepository({
   onWritten: (skill: InstalledSkillSummary) => void;
   onClose: () => void;
 }): RepositorySkillsFrom {
-  const { mutateAsync: sendLink } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_LINK));
+  const { mutateAsync: sendLink } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_INSTALL));
 
   const { mutate: sendDiscover, ...found } = useMutation(
-    actMutation(ACT_KIND.INSTALLED_SKILLS_DISCOVER),
+    actMutation(ACT_KIND.INSTALLED_SKILLS_PREVIEW),
   );
 
   const addAtOnce = useAddSkillsAtOnce({ onWritten, onClose });
@@ -90,9 +90,9 @@ export function useFromRepository({
   );
 
   const skills =
-    found.data === undefined || "failure" in found.data
-      ? []
-      : found.data.skills.map((skill) => ({ ...skill, added: added.has(skill.name) }));
+    found.data !== undefined && "branch" in found.data
+      ? found.data.skills.map((skill) => ({ ...skill, added: added.has(skill.name) }))
+      : [];
 
   const picked = skills.filter((skill) => !skill.added && ticked.includes(skill.name));
   const linkable = picked.length > 0 && picked.length <= INSTALLED_SKILL_BOUNDS.MAX_LINKED_AT_ONCE;
@@ -120,7 +120,10 @@ export function useFromRepository({
       setTicked(NONE_TICKED);
       lookIn(next, scope);
     },
-    leave: () => setRepository(null),
+    leave: () => {
+      setRepository(null);
+      setTicked(NONE_TICKED);
+    },
     look: (readFor) => {
       if (repository !== null) lookIn(repository, readFor);
     },

@@ -4,6 +4,7 @@ import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
   installedSkillCreateRequestSchema,
+  installedSkillDiscoverAnswerSchema,
   installedSkillDiscoverRequestSchema,
   installedSkillDraftRequestSchema,
   installedSkillDraftSchema,
@@ -46,15 +47,12 @@ export const installedSkillFollowParamsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
 });
 
-export const installedSkillPreviewParamsSchema = installedSkillPreviewRequestSchema;
+export const installedSkillPreviewParamsSchema = EffectSchema.Union([
+  installedSkillPreviewRequestSchema,
+  installedSkillDiscoverRequestSchema,
+]);
 
-export const installedSkillInstallParamsSchema = installedSkillInstallRequestSchema;
-
-export type InstalledSkillInstallParams = typeof installedSkillInstallParamsSchema.Type;
-
-export const installedSkillDiscoverParamsSchema = installedSkillDiscoverRequestSchema;
-
-export const installedSkillLinkParamsSchema = EffectSchema.Struct({
+const installedSkillLinkParamsSchema = EffectSchema.Struct({
   ...installedSkillDiscoverRequestSchema.fields,
   skills: EffectSchema.Array(
     EffectSchema.Struct({ name: EffectSchema.String, path: EffectSchema.String }),
@@ -62,6 +60,13 @@ export const installedSkillLinkParamsSchema = EffectSchema.Struct({
 });
 
 export type InstalledSkillLinkParams = typeof installedSkillLinkParamsSchema.Type;
+
+export const installedSkillInstallParamsSchema = EffectSchema.Union([
+  installedSkillInstallRequestSchema,
+  installedSkillLinkParamsSchema,
+]);
+
+export type InstalledSkillInstallParams = typeof installedSkillInstallParamsSchema.Type;
 
 export const installedSkillDraftParamsSchema = installedSkillDraftRequestSchema;
 
@@ -89,17 +94,11 @@ export type InstalledSkillContentView = typeof installedSkillContentViewSchema.T
 
 export const installedSkillPreviewViewSchema = EffectSchema.Union([
   installedSkillPreviewSchema,
+  installedSkillDiscoverAnswerSchema,
   pasteFailed,
 ]);
 
 export type InstalledSkillPreviewView = typeof installedSkillPreviewViewSchema.Type;
-
-export const installedSkillDiscoverViewSchema = answerView(
-  operationsContract.installedSkills.discover,
-  { as: INSTALLED_SKILL_RENAMES },
-);
-
-export type InstalledSkillDiscoverView = typeof installedSkillDiscoverViewSchema.Type;
 
 export const installedSkillInstallViewSchema = EffectSchema.Union([
   installedSkillInstallAnswerSchema,
