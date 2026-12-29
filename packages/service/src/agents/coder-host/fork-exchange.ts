@@ -147,8 +147,10 @@ export const forkExchangesSince = (
   Effect.gen(function* () {
     const settled = yield* forkTurnsSettledSince(manager, heard);
 
+    const settledTimes = settled.map((turn) => turn.settledAt?.getTime() ?? 0);
+
     return {
-      until: settled.at(-1)?.settledAt ?? heard.until,
+      until: new Date(Math.max(heard.until.getTime(), ...settledTimes)),
       exchanges: yield* exchangesIn(manager.userId, settled),
     };
   });

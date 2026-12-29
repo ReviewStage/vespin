@@ -21,7 +21,7 @@ import { type StoredUIMessage, TOOL_PART_STATE, toolPartType } from "@repo/wire/
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
-import { forkExchangesOf } from "./fork-exchange.js";
+import { forkExchangesOf, forkExchangesSince } from "./fork-exchange.js";
 import { FORK_KEY, type ForkKey } from "./fork-key.js";
 import { handedAfterCompaction, type TurnHanded } from "./turn-context.js";
 import { coderTurnMessage } from "./turn-message.js";
@@ -187,12 +187,20 @@ it.layer(getTestDB())("the exchanges a Manager's forks finished", (it) => {
       const opening = yield* told(live, {}, 20, true);
       expect(opening.text).not.toContain("<other_thread");
 
-      yield* said(other, 30, "Merge it");
+      const stopped = yield* said(other, 30, "Merge it");
+      yield* Database.use((db) =>
+        db
+          .update(turns)
+          .set({ cancelRequestedAt: new Date(36) })
+          .where(eq(turns.id, stopped)),
+      );
+      yield* said(other, 33, "Then deploy it");
       yield* said(fork, 31, "Its own words");
       yield* said(elsewhere, 32, "Another Manager's");
       const next = yield* told(live, handedAfterCompaction(opening.handed), 40);
-      expect(next.text?.match(/<other_thread/g)).toHaveLength(1);
+      expect(next.text?.match(/<other_thread/g)).toHaveLength(2);
       expect(next.text).toContain("Merge it");
+      expect(next.text).toContain("Then deploy it");
 
       expect((yield* told(live, next.handed, 50)).text).not.toContain("<other_thread");
       expect((yield* told(manager, opening.handed, 50)).text).not.toContain("<other_thread");
@@ -209,6 +217,14 @@ it.layer(getTestDB())("the exchanges a Manager's forks finished", (it) => {
 
       expect(yield* forkExchangesOf(sibling, [])).toEqual([]);
       expect(yield* forkExchangesOf({ id: manager.id, userId: stranger }, [])).toEqual([]);
+
+      const heard = { conversationId: manager.conversationId, until: new Date(0) };
+
+      const sinceFor = (userId: string) =>
+        Effect.map(forkExchangesSince({ id: manager.id, userId }, heard), (read) => read.exchanges);
+
+      expect(yield* sinceFor(stranger)).toEqual([]);
+      expect(yield* sinceFor(manager.userId)).toHaveLength(1);
       expect(yield* forkExchangesOf(manager, [])).toHaveLength(1);
     }),
   );
