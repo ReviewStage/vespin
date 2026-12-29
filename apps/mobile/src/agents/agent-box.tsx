@@ -89,6 +89,7 @@ function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): M
     effort: pick.effort,
     onEffort: pick.pickEffort,
     speed: pick.speed,
+    context: pick.context,
     note: pick.note,
     mode:
       mode === undefined

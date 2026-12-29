@@ -10,10 +10,11 @@ import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-
 import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
+import type { ContextChoice, ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import {
+  contextRead,
   effortOptions,
   modelOptions,
   useCatalogElsewhere,
@@ -34,6 +35,7 @@ export interface AgentModelPick {
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
   readonly speed: SpeedRowChoice | undefined;
+  readonly context: ContextChoice | undefined;
   readonly paying: AgentPaying;
 }
 
@@ -153,6 +155,8 @@ export function useAgentModelPick(
       ? undefined
       : speedRead(offered, agent.model);
 
+  const context = agent === undefined ? undefined : contextRead(offered, agent);
+
   const chooseAt = (id: string) => {
     if (agent === undefined || id === agent.model) return;
     const next = choiceAtModel(offered, id, agent);
@@ -194,6 +198,15 @@ export function useAgentModelPick(
             speeds: speeds.speeds,
             picked: speeds.speed,
             onPick: (speed) => chooseAt(speeds.idAt(speed)),
+          },
+    context:
+      context === undefined
+        ? undefined
+        : {
+            ...context,
+            onPick: (window) => {
+              if (window !== context.picked) choose(context.choiceAt(window));
+            },
           },
     paying,
   };

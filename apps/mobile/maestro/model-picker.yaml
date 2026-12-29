@@ -52,9 +52,17 @@ tags: [agents, managers, account]
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
-      ELEMENT: "Speed"
+      ELEMENT: "On 1M, prompts over 272K tokens cost .*"
+- assertVisible: "Speed"
+- assertVisible: "Context"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
+- tapOn: "1M"
+- waitForAnimationToEnd
+- tapOn: "272K"
+- waitForAnimationToEnd
+- assertVisible: "272K"
+- takeScreenshot: model-picker-context
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
