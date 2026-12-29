@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
   end: { alignItems: "flex-end", justifyContent: "center" },
   target: { minWidth: PRESS_SIZE, minHeight: PRESS_SIZE },
   spacer: { flexGrow: 1 },
-  overlaid: { height: 0 },
+  overlaid: { marginVertical: -SPACE_OFF_GRID.S5_5 },
   headGap: { height: LAYOUT_SIZE.SECTION_PART.HEAD_GAP },
   divider: { height: StyleSheet.hairlineWidth },
   card: { overflow: "hidden" },

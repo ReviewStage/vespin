@@ -21,13 +21,14 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaListener, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
 import type { ListScopes } from "./button.js";
 import { FeedRowsContext, OUT_OF_SIGHT, useFeedSight } from "./feed-rows.js";
 import { useDockRoom } from "./glass-bar.js";
 import { useHostedPage } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
+import { keyboardInset } from "./keyboard-inset-model.js";
 import { useRowInset } from "./layout-margin.js";
 import { type ListFilters, ListScopeRows } from "./list-scopes.js";
 import { SectionItemView, useSectionItems } from "./list-section.js";
@@ -72,7 +73,6 @@ export type ListLook = (typeof LIST_LOOK)[keyof typeof LIST_LOOK];
 const NO_GROUND = "transparent";
 
 const styles = StyleSheet.create({
-  list: { flex: 1 },
   content: { flexGrow: 1 },
   column: { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" },
   pill: { position: "absolute", left: 0, right: 0, alignItems: "center" },
@@ -154,19 +154,29 @@ function useRefresh(onRefresh: (() => Promise<void>) | undefined) {
   );
 }
 
-function useKeyboardCover(): number {
-  const { height } = useWindowDimensions();
-  const [covered, setCovered] = useState(() => Keyboard.metrics());
+function shownKeyboardTop(): number | undefined {
+  const metrics = Keyboard.metrics();
+
+  return !metrics || metrics.height === 0 ? undefined : metrics.screenY;
+}
+
+function useKeyboardTop(): number | undefined {
+  const [top, setTop] = useState(shownKeyboardTop);
 
   useEffect(() => {
-    const frame = Keyboard.addListener("keyboardWillChangeFrame", ({ endCoordinates }) =>
-      setCovered(endCoordinates),
+    const moved = Keyboard.addListener("keyboardWillChangeFrame", ({ endCoordinates }) =>
+      setTop(endCoordinates.height === 0 ? undefined : endCoordinates.screenY),
     );
 
-    return () => frame.remove();
+    const gone = Keyboard.addListener("keyboardDidHide", () => setTop(undefined));
+
+    return () => {
+      moved.remove();
+      gone.remove();
+    };
   }, []);
 
-  return !covered || covered.height === 0 ? 0 : Math.max(0, height - covered.screenY);
+  return top;
 }
 
 function EmptyRow({ children }: { readonly children: ReactNode }) {
@@ -239,9 +249,10 @@ export function RowList({
   const hosted = useHostedPage();
   const top = hosted ? 0 : (bar ?? insets.top);
   const dock = useDockRoom();
-  const keyboard = useKeyboardCover();
   const inset = useRowInset();
   const { height: viewport } = useWindowDimensions();
+  const [insetAlready, setInsetAlready] = useState(insets.bottom);
+  const keyboard = keyboardInset(useKeyboardTop(), viewport, insetAlready);
   const [width, setWidth] = useState(0);
   const list = useRef<FlashListRef<Item>>(null);
   const scroll = useListScroll();
@@ -337,8 +348,9 @@ export function RowList({
   const holds = holdsRows || (newAbove !== undefined && away);
 
   return (
-    <View
-      style={[styles.list, { backgroundColor: clear ? NO_GROUND : ground }]}
+    <SafeAreaListener
+      style={{ backgroundColor: clear ? NO_GROUND : ground }}
+      onChange={({ insets: { bottom } }) => setInsetAlready(bottom)}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       {width === 0 ? null : (
@@ -425,7 +437,7 @@ export function RowList({
           </InlineHost>
         </View>
       )}
-    </View>
+    </SafeAreaListener>
   );
 }
 

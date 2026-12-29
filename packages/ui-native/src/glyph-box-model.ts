@@ -22,6 +22,10 @@ export function glyphBox(glyph: Glyph, fontSize: number): number {
   return fontSize * (BOX_PER_FONT_SIZE.get(glyph) ?? usual);
 }
 
+export function glyphHeight(glyph: Glyph, fontSize: number): number {
+  return glyph === GLYPH.FOLLOW ? fontSize : glyphBox(glyph, fontSize);
+}
+
 export function glyphRoom(glyph: Glyph, fontSize: number): number {
   return inCatalog(glyph) ? fontSize * CATALOG_WIDTH_PER_FONT_SIZE : glyphBox(glyph, fontSize);
 }

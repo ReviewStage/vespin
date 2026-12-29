@@ -1,6 +1,6 @@
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { type Glyph, glyphSymbol } from "./glyph.js";
-import { glyphBox, glyphRoom } from "./glyph-box-model.js";
+import { glyphBox, glyphHeight, glyphRoom } from "./glyph-box-model.js";
 
 export function NativeGlyph({
   glyph,
@@ -21,7 +21,10 @@ export function NativeGlyph({
       size={box}
       tintColor={color}
       {...(weight === undefined ? {} : { weight })}
-      style={{ marginHorizontal: (glyphRoom(glyph, size) - box) / 2 }}
+      style={{
+        marginHorizontal: (glyphRoom(glyph, size) - box) / 2,
+        marginVertical: (glyphHeight(glyph, size) - box) / 2,
+      }}
       accessibilityElementsHidden
     />
   );
