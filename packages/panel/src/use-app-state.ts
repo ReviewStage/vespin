@@ -7,6 +7,7 @@ import {
   shareAppState,
 } from "@repo/host/app-state-reads";
 import {
+  CODE_UNIT_INDEX,
   type TaskListAsks,
   type TaskListCollections,
   taskListFollowing,
@@ -203,6 +204,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
   let following = true;
   let staging: Promise<void> | undefined;
   const taskList = taskListFollowing(taskListAsks());
+  taskList.collections.agents.createIndex((agent) => agent.createdAt, CODE_UNIT_INDEX);
   let fixtureRun: boolean | undefined;
   let rowsHeard: TaskListDelivery[] = [];
 
