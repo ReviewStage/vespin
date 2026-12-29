@@ -113,16 +113,15 @@ export const deleteUnusedForkCheckpoints = Effect.fnUntraced(function* (
   );
 
   const unused = yield* db
-    .select({ version: forkCheckpointTable.version })
-    .from(forkCheckpointTable)
+    .delete(forkCheckpointTable)
     .where(
       and(
         eq(forkCheckpointTable.managerId, manager.id),
         or(lt(forkCheckpointTable.endedAt, before), unpublished),
       ),
-    );
+    )
+    .returning({ version: forkCheckpointTable.version });
 
-  if (unused.length === 0) return;
   yield* Effect.forEach(
     unused,
     ({ version }) =>
@@ -131,12 +130,6 @@ export const deleteUnusedForkCheckpoints = Effect.fnUntraced(function* (
         sessionId: version,
       }),
     { discard: true },
-  );
-  yield* db.delete(forkCheckpointTable).where(
-    inArray(
-      forkCheckpointTable.version,
-      unused.map(({ version }) => version),
-    ),
   );
 });
 
@@ -166,8 +159,10 @@ export function publishForkCheckpoint(
               eq(forkCheckpointTable.version, version),
               eq(forkCheckpointTable.managerId, manager.id),
               isNull(forkCheckpointTable.publishedAt),
+              sessionKept,
             ),
-          );
+          )
+          .for("update");
 
         const current = Option.getOrUndefined(yield* currentForkCheckpoint(manager));
 
@@ -186,7 +181,19 @@ export function publishForkCheckpoint(
           yield* db
             .update(turns)
             .set({ checkpointed: true })
-            .where(and(inArray(turns.id, begun.turnIds), eq(turns.userId, manager.userId)));
+            .where(
+              and(
+                inArray(turns.id, begun.turnIds),
+                eq(turns.userId, manager.userId),
+                inArray(
+                  turns.conversationId,
+                  db
+                    .select({ id: agentTable.conversationId })
+                    .from(agentTable)
+                    .where(eq(agentTable.forkOf, manager.id)),
+                ),
+              ),
+            );
         }
 
         return true;

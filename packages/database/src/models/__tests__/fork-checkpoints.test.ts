@@ -128,6 +128,14 @@ it.layer(getTestDB())("a Manager's checkpoints", (it) => {
         expect(Option.isNone(yield* currentForkCheckpoint(manager))).toBe(true);
         expect((yield* settledForkTurnsOf(manager, [])).map(({ id }) => id)).toEqual([turn]);
 
+        const unsaved = { version: randomUUID(), session: SESSION };
+        yield* beginForkCheckpoint(manager, {
+          version: unsaved.version,
+          follows: null,
+          turnIds: [turn],
+        });
+        expect(yield* publishForkCheckpoint(manager, unsaved)).toBe(false);
+
         const rebuilt = yield* saved(manager, null, [turn]);
         expect(yield* publishForkCheckpoint(manager, rebuilt)).toBe(true);
         expect(Option.getOrThrow(yield* currentForkCheckpoint(manager))).toEqual(rebuilt);
@@ -138,11 +146,18 @@ it.layer(getTestDB())("a Manager's checkpoints", (it) => {
     Effect.gen(function* () {
       const manager = yield* openManagerAgent(yield* openAccount);
       const stranger = yield* openManagerAgent(yield* openAccount);
-      const begun = yield* saved(manager, null, []);
+      const sibling = yield* openManagerAgent(manager.userId);
+      const siblingFork = Option.getOrThrow(yield* forkUnder(sibling, "thread:a"));
+      const siblingTurn = yield* settledTurn(siblingFork);
+      const begun = yield* saved(manager, null, [siblingTurn]);
 
       expect(yield* publishForkCheckpoint(stranger, begun)).toBe(false);
       expect(yield* publishForkCheckpoint(manager, begun)).toBe(true);
       expect(Option.isNone(yield* currentForkCheckpoint(stranger))).toBe(true);
+
+      const siblingFirst = yield* saved(sibling, null, []);
+      expect(yield* publishForkCheckpoint(sibling, siblingFirst)).toBe(true);
+      expect((yield* settledForkTurnsOf(sibling, [])).map(({ id }) => id)).toEqual([siblingTurn]);
     }),
   );
 });
