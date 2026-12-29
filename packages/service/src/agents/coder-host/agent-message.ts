@@ -41,6 +41,7 @@ import { agentViewer, PUBLIC_READ_ONLY, privateToAnother, writesAgent } from "..
 import { keepForwardedCopies } from "../message-quotes.js";
 import { workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
+import { FORK_KEY } from "./fork-key.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,
@@ -298,6 +299,7 @@ const steerAgentMessage = (
         clientKey: call.clientKey,
         attachments,
         sender: agentLineSender(sender),
+        forkKey: FORK_KEY.agent(sender.id),
         metadata: {
           channel: MESSAGE_CHANNEL.AGENT_MESSAGE,
           ...(cause.origins.length === 0

@@ -13,6 +13,7 @@ import {
 import { agentName } from "@repo/features/model-label";
 import { cutLine } from "@repo/features/plain-words";
 import { Effect, Option } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { steerMemberWords } from "../agents/coder-host/steer.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import {
@@ -108,6 +109,7 @@ export const handOffAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* steerMemberWords(writer, db.userId, chief.value, {
     text: handOffMessage(before, askerName),
     clientKey,
+    forkKey: FORK_KEY.inboxItem(itemId),
   }).pipe(
     Effect.onError(() =>
       retried

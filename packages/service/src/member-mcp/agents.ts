@@ -77,6 +77,7 @@ import {
   runReadAgentTranscript,
 } from "../agents/agent-transcript-tool.js";
 import { MESSAGE_AGENT_REFUSAL, messageRefusalWords } from "../agents/coder-host/agent-message.js";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { chatOfLine } from "../agents/coder-host/manager-chat-line.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../agents/coder-host/manager-create.js";
 import { changedAgentQueue } from "../agents/coder-host/queue-change.js";
@@ -745,9 +746,12 @@ const memberMessage = (
       const before = yield* waitCursorAnswerBefore(call, agentId);
       const line = { text, clientKey: call.clientKey };
 
-      const sent = yield* Effect.result(
-        steerMemberWords(call.writer, userId, agent, chat === undefined ? line : { ...line, chat }),
-      );
+      const wake =
+        chat === undefined
+          ? { ...line, forkKey: FORK_KEY.OWN_THREAD }
+          : { ...line, chat, forkKey: FORK_KEY.thread(chat) };
+
+      const sent = yield* Effect.result(steerMemberWords(call.writer, userId, agent, wake));
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
       const { outcome } = sent.success;

@@ -28,6 +28,7 @@ import {
 import { setupAnsweredWords } from "@repo/features/setup-card-model";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -171,6 +172,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       sender: message.sender ?? heardFrom?.sender ?? (yield* memberSenderOf(db.userId)),
       pressedBy: message.pressedBy,
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
+      forkKey: heard.chat === undefined ? FORK_KEY.inboxItem(itemId) : FORK_KEY.thread(heard.chat),
     });
   });
 
@@ -378,11 +380,11 @@ export const heardAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (chat !== undefined && asChat !== undefined) return { text: asChat.said, chat };
 
-  if (line.askKey === undefined) return { text: line.text };
+  if (line.askKey === undefined) return { text: line.text, chat: undefined };
 
   const note = yield* chatThreadNote(agent, line.askKey);
 
-  return { text: threadLineNoted(line.text, line.askKey, note) };
+  return { text: threadLineNoted(line.text, line.askKey, note), chat: undefined };
 });
 
 export function replyChatOf(

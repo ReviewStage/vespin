@@ -27,7 +27,8 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import type { ChatAnswer, WithdrawChat } from "../../inbox/inbox-store.js";
-import type { SteerChat, SteerLine } from "./steer.js";
+import { FORK_KEY } from "./fork-key.js";
+import type { SteerChat, SteerLine, Wake } from "./steer.js";
 
 const TYPED: AwaitingLineMetadata = { channel: MESSAGE_CHANNEL.TYPED };
 
@@ -71,6 +72,7 @@ interface MessageSnapshot {
 }
 
 interface InboxMessageEditShown {
+  readonly itemId: string;
   readonly name: string;
   readonly title: string;
   readonly key: string;
@@ -136,10 +138,14 @@ function inboxEditWords(edit: InboxMessageEditShown): string {
 export function inboxEditLine(
   edit: InboxMessageEditShown,
   clientKey: string,
-): Omit<SteerLine, "sender"> {
+): Omit<Wake, "sender"> {
   return {
     text: inboxEditWords(edit),
     clientKey,
+    forkKey:
+      edit.chatId === null
+        ? FORK_KEY.inboxItem(edit.itemId)
+        : FORK_KEY.thread({ id: edit.chatId, threadRoot: edit.threadRoot }),
     metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
   };
 }
@@ -148,10 +154,11 @@ export function chatEditLine(
   message: ManagerChatMessage,
   after: string,
   clientKey: string,
-): Omit<SteerLine, "sender"> {
+): Omit<Wake, "sender"> {
   return {
     text: chatEditWords(message, after),
     clientKey,
+    forkKey: FORK_KEY.thread(message),
     metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
   };
 }
@@ -173,10 +180,11 @@ function chatThreadDeleteWords(root: ManagerChatMessage): string {
 export function chatThreadDeleteLine(
   root: ManagerChatMessage,
   clientKey: string,
-): Omit<SteerLine, "sender"> {
+): Omit<Wake, "sender"> {
   return {
     text: chatThreadDeleteWords(root),
     clientKey,
+    forkKey: FORK_KEY.thread(root),
     metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
     serverWords: "",
     mentionWords: "",

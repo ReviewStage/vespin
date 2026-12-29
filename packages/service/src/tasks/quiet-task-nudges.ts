@@ -20,6 +20,7 @@ import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Duration, Effect, Option } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -95,6 +96,7 @@ const told = (message: QuietTaskMessage) =>
       {
         text: message.text,
         clientKey: message.clientKey,
+        forkKey: FORK_KEY.task(message.taskId),
         ...APP_LINE,
       },
     ).pipe(

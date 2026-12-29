@@ -105,6 +105,7 @@ import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { shownAgentById } from "./agent-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
+import { FORK_KEY } from "./coder-host/fork-key.js";
 import {
   chatEditLine,
   chatOfLine,
@@ -520,7 +521,16 @@ const sendProcedure = (writer: Effect.Effect<StoreWriter>) =>
     const spoken = metadata === undefined ? said : { ...said, metadata };
     const line = lines === undefined ? spoken : { ...spoken, adopts: lines };
 
-    const { txid, outcome } = yield* steerMemberWords(writer, userId, agent, line, retry === true);
+    const { txid, outcome } = yield* steerMemberWords(
+      writer,
+      userId,
+      agent,
+      {
+        ...line,
+        forkKey: comment === undefined ? FORK_KEY.OWN_THREAD : FORK_KEY.comment(words.clientKey),
+      },
+      retry === true,
+    );
 
     const summary = yield* summaryOf(db, agent);
 
@@ -581,7 +591,7 @@ const chatSendProcedure = (writer: Effect.Effect<StoreWriter>) =>
       writer,
       userId,
       agent,
-      { ...words, chat },
+      { ...words, chat, forkKey: FORK_KEY.thread(chat) },
       retry === true,
     );
 

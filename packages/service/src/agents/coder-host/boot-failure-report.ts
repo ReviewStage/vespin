@@ -12,6 +12,7 @@ import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
+import { FORK_KEY } from "./fork-key.js";
 import type { QueueSessions } from "./runtime-sessions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -49,6 +50,7 @@ export function reportBootFailureToStarter(
         text,
         mentionWords: withoutMemberLinks(text),
         clientKey: `boot-failed:${agent.id}:${boot.attempt}`,
+        forkKey: FORK_KEY.agent(agent.id),
         sender: agentLineSender(agent),
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
       },

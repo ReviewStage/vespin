@@ -14,6 +14,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { COMMENT_LINE_BOUNDS, type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -304,6 +305,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     serverWords: words,
     clientKey,
     sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+    forkKey: FORK_KEY.comment(threadId),
     metadata: commentLineMetadata({
       threadId,
       taskId: line.taskId,

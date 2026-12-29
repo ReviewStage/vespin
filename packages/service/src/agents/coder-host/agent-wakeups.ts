@@ -15,6 +15,7 @@ import {
 } from "../../due-checks/due-check-handler.js";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
+import { FORK_KEY } from "./fork-key.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -68,6 +69,7 @@ const wakeupDelivered = (wakeupId: string) =>
       {
         text: prompt,
         clientKey: `agent-wakeup:${wakeupId}`,
+        forkKey: FORK_KEY.agent(agentId),
         sender: agentLineSender(agent.value),
         metadata: APP_LINE_METADATA,
         failsAtOpenLimit: true,

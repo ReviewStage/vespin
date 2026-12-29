@@ -43,6 +43,7 @@ import {
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import { settleMachineCommandsAsks, settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { FORK_KEY } from "./coder-host/fork-key.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
@@ -107,6 +108,7 @@ const toldToTryAgain = (
     yield* steerMemberWords(writer, db.userId, agent, {
       text: lateAllowedWords(late.subject),
       clientKey: askId,
+      forkKey: FORK_KEY.OWN_THREAD,
       metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
     });
   }).pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore);

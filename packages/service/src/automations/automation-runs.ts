@@ -57,6 +57,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
 import { resolvedChiefOfStaffCheckInPrompt } from "../agents/chief-of-staff.js";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -406,6 +407,7 @@ const steerClaimed = Effect.fnUntraced(function* (
           name: automation.name,
         },
         metadata: automationLineMetadata(run.firing, ownOrigin),
+        forkKey: FORK_KEY.automation(automation.id),
       },
     ),
   );

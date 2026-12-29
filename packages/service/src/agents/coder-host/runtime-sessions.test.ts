@@ -74,6 +74,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
 import { macOffers, THIS_MAC, teammateMacOffers } from "./agent-runtime-choice.js";
+import { FORK_KEY } from "./fork-key.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -429,6 +430,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             text: "Also the emails.",
             clientKey: "key-teammate",
             sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate } as const,
+            forkKey: FORK_KEY.OWN_THREAD,
           };
 
           assert.equal(
@@ -497,6 +499,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
 
               expect(
                 yield* steerAgent(sessions, writer, userId, agent, {
+                  forkKey: FORK_KEY.OWN_THREAD,
                   text,
                   clientKey: randomUUID(),
                   sender: { kind: MESSAGE_SENDER.MEMBER, userId },
@@ -531,6 +534,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             teammate,
             onIt,
             {
+              forkKey: FORK_KEY.OWN_THREAD,
               text: "Also the emails.",
               clientKey: randomUUID(),
               sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate },
@@ -572,6 +576,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             owner,
             picked,
             {
+              forkKey: FORK_KEY.OWN_THREAD,
               text: "Which model are you on now?",
               clientKey: randomUUID(),
               sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
