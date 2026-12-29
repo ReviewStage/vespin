@@ -27,6 +27,7 @@ import {
   type PortActResult,
   PULL_REQUEST_ACT_KIND,
   TASKS_ACT_KIND,
+  VIEW_ACT_KIND,
   WORKSPACE_ACT_KIND,
 } from "@repo/host/contract";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -201,6 +202,7 @@ export function fakeActPort(procedures: Partial<FakeActPort>): void {
     [INTEGRATION_ACT_KIND.INTEGRATIONS_RETRY]: () => Promise.resolve(),
     [AUTOMATION_ACT_KIND.AUTOMATIONS_RETRY]: () => Promise.resolve(),
     [TASKS_ACT_KIND.TASKS_REPOSITORIES_RETRY]: () => Promise.resolve(),
+    [VIEW_ACT_KIND.VIEW_WARM]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.MEMORIES_RETRY]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_RETRY]: () => Promise.resolve(),
     [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_RETRY]: () => Promise.resolve(),
