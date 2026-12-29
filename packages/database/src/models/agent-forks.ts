@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, messages } from "../schemas/storage.js";
 import {
   type Agent,
   type AgentStoreEffect,
@@ -129,6 +129,31 @@ export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Opt
       }),
     ),
   );
+}
+
+export function forkHearing(
+  manager: Agent,
+  line: { readonly forkKey: string; readonly clientId: string },
+): AgentStoreEffect<Option.Option<Agent>> {
+  return Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [holder] = yield* db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .innerJoin(messages, eq(messages.conversationId, agentTable.conversationId))
+      .where(
+        and(
+          or(eq(agentTable.id, manager.id), eq(agentTable.forkOf, manager.id)),
+          eq(messages.clientId, line.clientId),
+        ),
+      )
+      .limit(1);
+
+    return holder === undefined
+      ? yield* forkUnder(manager, line.forkKey)
+      : yield* readAgent(manager.userId, holder.id);
+  });
 }
 
 export function isFork<Forked extends Pick<Agent, "forkOf">>(
