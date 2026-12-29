@@ -73,7 +73,7 @@ It [only works with GitHub.com](https://docs.capy.ai/integrations/github). No Gi
 
 ## OpenHands
 
-[OpenHands](https://github.com/OpenHands/OpenHands) is MIT licensed and runs on your laptop or a server. It has its own agent and also runs [Claude Code, Codex, and others](https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents). Bring a model key, or use the Claude Code or Codex login already on that machine. Run it in Docker, because the plain install gives the agent your whole filesystem.
+[OpenHands](https://github.com/OpenHands/OpenHands) is MIT licensed and runs on your laptop or a server. It has its own agent and also runs [Claude Code, Codex, and others](https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents). Bring a model key, or use the Claude Code or Codex login already on that machine. OpenHands also provides a [Docker setup](https://docs.openhands.dev/openhands/usage/agent-canvas/backend-setup/docker) if you want the backend sandboxed in a container instead of running directly on your host.
 
 The free version has one shared identity. Separate users, roles, and SSO require the [Teams plan](https://openhands.dev/pricing), which is still self-hosted and costs $500 a month for 10 people, then $50 for each extra person. There's also a hosted [OpenHands Cloud](https://docs.openhands.dev/openhands/usage/cloud/openhands-cloud), with no public price listed.
 
