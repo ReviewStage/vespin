@@ -524,7 +524,7 @@ function MessageBlock({
   readonly drawing: Drawing;
 }) {
   const { quoteHolder, openLink } = drawing;
-  const { target, alone } = block;
+  const { target, alone, wholeParagraph } = block;
 
   if (quoteHolder === undefined) return null;
 
@@ -534,7 +534,7 @@ function MessageBlock({
       quoteHolder={quoteHolder}
       gapAbove={alone === undefined ? PROSE_SIZE * NESTED_GAP * drawing.fontScale : 0}
       fallback={
-        alone === undefined ? null : drawing.loneCards ? (
+        alone === undefined ? null : drawing.loneCards && wholeParagraph ? (
           <MentionCard chip={alone} drawing={drawing} />
         ) : (
           <Line runs={[{ kind: MARKDOWN_RUN.CHIP, chip: alone }]} drawing={drawing} />

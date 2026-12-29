@@ -208,6 +208,7 @@ export type MarkdownBlock =
       readonly kind: typeof MARKDOWN_BLOCK.MESSAGE;
       readonly target: string;
       readonly alone: MarkdownChip | undefined;
+      readonly wholeParagraph: boolean;
     }
   | {
       readonly kind: typeof MARKDOWN_BLOCK.LIST;

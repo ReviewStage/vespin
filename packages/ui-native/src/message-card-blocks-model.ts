@@ -1,6 +1,7 @@
 import { linkedMessageOf, MESSAGE_PREVIEW_BOUNDS } from "@repo/features/message-preview-wire";
 import {
   LINK_TARGET,
+  lineLinkCard,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
   type MarkdownBlock,
@@ -65,8 +66,12 @@ function loneLink(line: readonly MarkdownRun[]): MessageLink | undefined {
   return only === undefined || more.length > 0 ? undefined : messageLinkOf(only);
 }
 
-function cardBlock(target: string, alone: MarkdownChip | undefined): MarkdownBlock {
-  return { kind: MARKDOWN_BLOCK.MESSAGE, target, alone };
+function cardBlock(
+  target: string,
+  alone: MarkdownChip | undefined,
+  wholeParagraph: boolean,
+): MarkdownBlock {
+  return { kind: MARKDOWN_BLOCK.MESSAGE, target, alone, wholeParagraph };
 }
 
 function paragraphCarded(
@@ -85,7 +90,7 @@ function paragraphCarded(
   const withCards = (words: MarkdownBlock, runs: readonly MarkdownRun[]) => [
     words,
     ...linksIn(runs).flatMap(({ target }) =>
-      !lone.has(target) && targets.delete(target) ? [cardBlock(target, undefined)] : [],
+      !lone.has(target) && targets.delete(target) ? [cardBlock(target, undefined, false)] : [],
     ),
   ];
 
@@ -93,6 +98,7 @@ function paragraphCarded(
     return withCards(block, block.runs);
   }
 
+  const wholeParagraph = lineLinkCard(block.runs) !== undefined;
   const blocks: MarkdownBlock[] = [];
   let prose: MarkdownRun[] = [];
 
@@ -107,7 +113,7 @@ function paragraphCarded(
   for (const { runs, lone: link } of lines) {
     if (link !== undefined && targets.delete(link.target)) {
       endProse();
-      blocks.push(cardBlock(link.target, link.chip));
+      blocks.push(cardBlock(link.target, link.chip, wholeParagraph));
     } else {
       if (prose.length > 0) prose.push({ kind: MARKDOWN_RUN.BREAK });
       prose.push(...runs);
