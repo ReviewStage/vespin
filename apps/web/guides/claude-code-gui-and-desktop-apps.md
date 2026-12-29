@@ -25,12 +25,12 @@ Full disclosure: we build Vespin. This isn't a ranking, and we checked every app
 
 | App | Desktop app for | Agents | Sessions run on | Price | Open source |
 | --- | --- | --- | --- | --- | --- |
-| [Claude desktop](https://code.claude.com/docs/en/desktop) | Mac, Windows, Linux (beta) | Claude Code | Your computer, SSH, Anthropic's cloud | Paid Claude plan, from [$20/mo](https://claude.com/pricing) | No |
+| [Claude desktop](https://code.claude.com/docs/en/desktop) | Mac, Windows, Linux (beta) | Claude Code | Your computer, SSH, Anthropic's cloud | Paid Claude plan ([$20/mo](https://claude.com/pricing), $17/mo annual) | No |
 | [Conductor](https://www.conductor.build) | Mac | Claude Code, Codex, OpenCode, Antigravity, more | Your Mac, Conductor Cloud | Free app; cloud needs Pro or higher | No |
 | [Orca](https://orca.dev) | Mac, Windows, Linux | Claude Code, Codex, any CLI agent | Your computer, SSH, your own cloud VMs | Free | MIT |
 | [Paseo](https://paseo.sh) | Mac, Windows, Linux | Claude Code, Codex, OpenCode, Antigravity, more | Any machine running its server | Free | Apache-2.0 |
 | [T3 Code](https://t3.codes) | Mac, Windows, Linux | Claude Code, Codex, OpenCode, Antigravity, more | Any machine running its server | Free | MIT |
-| [Vespin](https://vespin.dev) | Mac (Apple silicon) | Claude Code, Codex, Antigravity, Grok Build | Vespin's cloud, your Mac, your Linux server | Free | Apache-2.0 |
+| [Vespin](https://vespin.dev) | Mac (Apple silicon) | Claude Code, Codex, Antigravity, Grok Build | Vespin's cloud, your Mac, your Linux server | Free (hosted beta) | Apache-2.0 |
 
 You bring your own subscriptions or API keys for all of these (the Claude desktop app uses your Claude plan).
 
@@ -48,7 +48,7 @@ It only runs Claude Code, and it requires a paid Claude plan.
 
 The Mac app is free, and there's an [iPhone app](https://apps.apple.com/us/app/conductor-build/id6791228564). [Conductor Cloud](https://www.conductor.build/docs/cloud/faq) runs agents in a sandbox after you close your laptop, though it requires a Pro, Team, or Enterprise plan and a GitHub repo (Team is invite-only).
 
-There's no Windows or Linux app yet, and it's closed source. Conductor is [part of Meta](https://www.conductor.build/announcement) now and still actively shipping.
+There's no Windows or Linux app yet, and it's not open source. Conductor is [part of Meta](https://www.conductor.build/announcement) now and still actively shipping.
 
 ## Orca
 
@@ -78,9 +78,9 @@ It's a bigger shift from the terminal than the other five. You need a Vespin acc
 
 ## Other GUIs
 
-[Nimbalyst](https://github.com/nimbalyst/nimbalyst) runs Claude Code and Codex next to visual editors for Markdown, mockups, and diagrams. It's free, MIT licensed, and runs on Mac, Windows, and Linux.
+[Nimbalyst](https://github.com/nimbalyst/nimbalyst) runs Claude Code, Codex, and OpenCode next to visual editors for Markdown, mockups, and diagrams. It's free, MIT licensed, and runs on Mac, Windows, and Linux.
 
-[Emdash Classic](https://github.com/generalaction/emdash) runs agents in worktrees on your machine or over SSH. It still gets fixes, but [new development has moved to Emdash 2.0](https://emdash.com), which is in early access.
+[Emdash Classic](https://github.com/generalaction/emdash) is an Apache-2.0 desktop app for Mac, Windows, and Linux that runs agents in worktrees locally or over SSH. The team is also building a hosted cloud version at [emdash.com](https://emdash.com) (in early access).
 
 [opcode](https://github.com/winfunc/opcode) is a GUI for Claude Code only. Its latest release is from August 2025.
 
