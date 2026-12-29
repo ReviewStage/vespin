@@ -7,8 +7,8 @@ import {
   feedCardMessageWords,
   feedCardSlice,
   feedPlaceHeld,
+  feedReturn,
   feedRowsDrawn,
-  offsetBackAtEnd,
   offsetClearOfKeyboard,
 } from "./feed-card-model.js";
 
@@ -273,15 +273,35 @@ describe("a feed as the keyboard leaves", () => {
   const seen = { height: 800, top: 116, bottom: 34 };
 
   it("comes back to its end when the keyboard's room had let it past", () => {
-    expect(offsetBackAtEnd({ ...seen, content: 2000, offset: 1500 })).toBe(1234);
+    expect(feedReturn().begin({ ...seen, content: 2000, offset: 1500 })).toBe(1234);
   });
 
   it("comes back to its top when its cards are shorter than the screen", () => {
-    expect(offsetBackAtEnd({ ...seen, content: 400, offset: 0 })).toBe(-116);
+    expect(feedReturn().begin({ ...seen, content: 400, offset: 0 })).toBe(-116);
   });
 
   it("stays where it is anywhere before its end", () => {
-    expect(offsetBackAtEnd({ ...seen, content: 2000, offset: 1234 })).toBeUndefined();
-    expect(offsetBackAtEnd({ ...seen, content: 400, offset: -116 })).toBeUndefined();
+    expect(feedReturn().begin({ ...seen, content: 2000, offset: 1234 })).toBeUndefined();
+    expect(feedReturn().begin({ ...seen, content: 400, offset: -116 })).toBeUndefined();
+  });
+
+  it("follows its end when a sent reply changes its cards on the way", () => {
+    const back = feedReturn();
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+
+    expect(back.resized({ ...seen, content: 2026 })).toBe(1260);
+    expect(back.resized({ ...seen, content: 2026 })).toBeUndefined();
+  });
+
+  it("leaves the reader alone once it is back, or where it never left", () => {
+    const back = feedReturn();
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+    back.over();
+
+    expect(back.resized({ ...seen, content: 2300 })).toBeUndefined();
+
+    back.begin({ ...seen, content: 2000, offset: 900 });
+
+    expect(back.resized({ ...seen, content: 2300 })).toBeUndefined();
   });
 });

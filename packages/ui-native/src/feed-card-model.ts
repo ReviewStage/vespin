@@ -197,20 +197,42 @@ export function offsetClearOfKeyboard({
   return keyboard <= 0 || covered <= 0 ? undefined : offset + covered;
 }
 
-export function offsetBackAtEnd({
-  offset,
-  height,
-  content,
-  top,
-  bottom,
-}: {
-  readonly offset: number;
+interface FeedReach {
   readonly height: number;
   readonly content: number;
   readonly top: number;
   readonly bottom: number;
-}): number | undefined {
-  const end = Math.max(-top, content + bottom - height);
+}
 
-  return offset > end ? end : undefined;
+export interface FeedReturn {
+  readonly begin: (at: FeedReach & { readonly offset: number }) => number | undefined;
+  readonly resized: (at: FeedReach) => number | undefined;
+  readonly over: () => void;
+}
+
+export function feedReturn(): FeedReturn {
+  let end: number | undefined;
+
+  const endOf = ({ height, content, top, bottom }: FeedReach) =>
+    Math.max(-top, content + bottom - height);
+
+  return {
+    begin: ({ offset, ...reach }) => {
+      const now = endOf(reach);
+      end = offset > now ? now : undefined;
+
+      return end;
+    },
+    resized: (reach) => {
+      const now = endOf(reach);
+
+      if (end === undefined || end === now) return undefined;
+      end = now;
+
+      return end;
+    },
+    over: () => {
+      end = undefined;
+    },
+  };
 }
