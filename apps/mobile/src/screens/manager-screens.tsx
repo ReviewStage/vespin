@@ -11,7 +11,7 @@ import {
   managerOverview,
   managerOverviewStanding,
 } from "@repo/features/manager-overview-model";
-import { agentName } from "@repo/features/model-label";
+import { managerDisplayName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import {
   loadingWords,
@@ -358,7 +358,7 @@ export function ManagerOverviewScreen() {
       <Stack.Screen
         options={{
           title: OVERVIEW_WORDS.TITLE,
-          ...(manager === undefined ? undefined : { headerBackTitle: agentName(manager) }),
+          ...(manager === undefined ? undefined : { headerBackTitle: managerDisplayName(manager) }),
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />

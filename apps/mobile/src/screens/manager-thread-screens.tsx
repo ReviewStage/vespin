@@ -26,7 +26,7 @@ import {
 } from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { messageReactionsOf } from "@repo/features/message-reactions";
-import { agentName as agentNameOf } from "@repo/features/model-label";
+import { managerDisplayName } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
@@ -345,7 +345,10 @@ export function ManagerThread({
   const readerId = useAppState(selectInboxReader);
   const kept = heldValue(useManagerChat(id, true));
   const chatFaces = useChatFaces(shown, readerId);
-  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
+
+  const managerName =
+    chatFaces?.managerName ?? (shown === undefined ? "" : managerDisplayName(shown));
+
   const askMessage = askNamed ?? message;
   const askId = askMessage ?? named;
   const askRow = useManagerAskRows(id).get(askId);
