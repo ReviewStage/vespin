@@ -127,7 +127,7 @@ const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 23 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 24 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,

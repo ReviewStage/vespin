@@ -5,17 +5,12 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace,
 } from "@repo/features/manager-face";
+import { BugIcon, RocketIcon } from "@repo/ui/icons";
 import { mount } from "@repo/ui/testing/mount";
 import { act, createElement } from "react";
-import { expect, test, vi } from "vitest";
-import { settle, withQueryClient } from "../testing/copy-feedback.js";
+import { beforeEach, expect, test, vi } from "vitest";
+import { settle, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { ManagerFacePicker, ManagerFaceWell } from "./manager-face-picker.js";
-
-vi.mock("lucide-react", async (importOriginal) => {
-  const lucide = await importOriginal<typeof import("lucide-react")>();
-
-  return { ...lucide, icons: { Bug: lucide.icons.Bug, Rocket: lucide.icons.Rocket } };
-});
 
 const CAT: ManagerFace = {
   character: MANAGER_FACE_CHARACTER.CAT,
@@ -25,6 +20,10 @@ const CAT: ManagerFace = {
 const ROCKET: ManagerFace = { ...CAT, glyph: "rocket" };
 
 const TONE_MEMORY = { kept: [], keep: vi.fn() };
+
+beforeEach(() => {
+  testQueryClientNow().setQueryData(["icon-picker-glyphs"], { Bug: BugIcon, Rocket: RocketIcon });
+});
 
 function tabs(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
