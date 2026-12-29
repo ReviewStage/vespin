@@ -114,7 +114,7 @@ function messageOf(row: RowOf<typeof findMessages>): QueuedMessageRow {
   };
 }
 
-function unclaimedAt(now: Date) {
+export function unclaimedAt(now: Date) {
   return or(
     isNull(queuedMessage.claimedAt),
     lte(queuedMessage.claimedAt, new Date(now.getTime() - AGENT_QUEUE_BOUNDS.CLAIM_MS)),

@@ -6,6 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { forkUnder } from "@repo/database/models/agent-forks";
 import {
+  type Agent,
   createAgent,
   latestTurnsOfReached,
   readAgent,
@@ -22,7 +23,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { turnStarted, turnUnstarted } from "@repo/database/models/turn-standing";
 import { storeWriter } from "@repo/database/models/writer";
-import { messages } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   createTask,
@@ -48,9 +49,9 @@ import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { SANDBOX_PROVIDER } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Array as Arr, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -81,6 +82,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
+import { queueAfterSettle } from "./agent-queue.js";
 import { macOffers, THIS_MAC, teammateMacOffers } from "./agent-runtime-choice.js";
 import { FORK_KEY } from "./fork-key.js";
 import { chatOfLine } from "./manager-chat-line.js";
@@ -665,6 +667,69 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         expect(yield* stop).toBe(true);
         expect(yield* turnsNow).toEqual([false, false]);
         expect(yield* stop).toBe(false);
+      }),
+    );
+
+    it.effect("past ten forks at work, a thread waits, and the longest waiting goes first", () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openTeam;
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const { claudeCode, native } = runtimes();
+        const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
+
+        const forkOf = (thread: number) =>
+          Effect.map(forkUnder(manager, `thread:${thread}`), Option.getOrThrow);
+
+        const sentTo = (fork: Agent, text: string) =>
+          steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), owner, fork, {
+            forkKey: FORK_KEY.OWN_THREAD,
+            text,
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          });
+
+        const endedTurns = (...forks: readonly [Agent, ...Agent[]]) =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.SETTLED, settledAt: new Date(0) })
+              .where(
+                inArray(
+                  turns.conversationId,
+                  forks.map(({ conversationId }) => conversationId),
+                ),
+              );
+            yield* queueAfterSettle(forks[0], Effect.succeed).pipe(Effect.provide(native));
+          });
+
+        const [first, second, third, ...others] = yield* Effect.forEach(Arr.range(1, 10), forkOf);
+        assert.ok(first !== undefined && second !== undefined && third !== undefined);
+        const atWork = [first, second, third, ...others];
+
+        expect(yield* Effect.forEach(atWork, (fork) => sentTo(fork, "Start."))).toEqual(
+          atWork.map(() => STEER_OUTCOME.SENT),
+        );
+
+        const longest = yield* forkOf(11);
+        const newest = yield* forkOf(12);
+        expect(yield* sentTo(longest, "Waited longest.")).toBe(STEER_OUTCOME.QUEUED);
+        yield* TestClock.adjust("1 second");
+        expect(yield* sentTo(newest, "Waited less.")).toBe(STEER_OUTCOME.QUEUED);
+        expect(yield* sentTo(second, "And this.")).toBe(STEER_OUTCOME.SENT);
+
+        const heardLast = () => claudeCode.messages.slice(11).map((each) => each.conversationId);
+        expect(heardLast()).toEqual([]);
+        yield* endedTurns(first);
+        expect(heardLast()).toEqual([longest.conversationId]);
+
+        yield* TestClock.adjust("1 second");
+        const another = yield* forkOf(13);
+        expect(yield* sentTo(another, "Waited least.")).toBe(STEER_OUTCOME.QUEUED);
+        yield* endedTurns(second, third);
+        expect(heardLast()).toEqual(
+          [longest, newest, another].map(({ conversationId }) => conversationId),
+        );
       }),
     );
 
