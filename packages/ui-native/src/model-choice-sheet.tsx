@@ -18,7 +18,6 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
-  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   background,
@@ -31,7 +30,6 @@ import {
   monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
-  opacity,
   padding,
   presentationBackground,
   presentationDetents,
@@ -42,7 +40,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
-import { CONTEXT_WORD, FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
+import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
@@ -70,6 +68,7 @@ const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 const CHOICE_WORDS = {
   MODEL: "Model",
   EFFORT: "Effort",
+  OPTIONS: "Options",
   DONE: "Done",
   JOINED: " · ",
 } as const;
@@ -112,13 +111,6 @@ type FastResting = {
 
 export type SpeedRowChoice = SpeedChoice | FastResting;
 
-export type ContextChoice = {
-  readonly options: readonly PickOption[];
-  readonly picked: string;
-  readonly onPick: (window: string) => void;
-  readonly note: string;
-};
-
 export const STANDING_TONE = {
   NOTE: "note",
   ATTENTION: "attention",
@@ -140,7 +132,6 @@ export type ModelChoices = {
   readonly effort: string | undefined;
   readonly onEffort: (effort: string) => void;
   readonly speed?: SpeedRowChoice | undefined;
-  readonly context?: ContextChoice | undefined;
   readonly standingOf?: ((provider: ModelProvider) => ProviderStanding | undefined) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
@@ -166,14 +157,6 @@ function modeFooter(mode: ModeChoice) {
   if (mode.footer === undefined) return undefined;
 
   return <SectionFooter words={mode.footer} tone={FOOTER_TONE.NOTE} />;
-}
-
-function choiceFooter(note: string | undefined, context: ContextChoice | undefined) {
-  if (note !== undefined) return <SectionFooter words={note} tone={FOOTER_TONE.FAILURE} />;
-
-  if (context === undefined) return undefined;
-
-  return <SectionFooter words={context.note} tone={FOOTER_TONE.NOTE} />;
 }
 
 function chosenHint(
@@ -286,12 +269,10 @@ function UsageBar({ share, attention }: { readonly share: number; readonly atten
 function HarnessHead({
   title,
   standing,
-  slot,
   testId,
 }: {
   readonly title: string;
   readonly standing: ProviderStanding;
-  readonly slot: readonly string[];
   readonly testId: string;
 }) {
   const colors = useColors();
@@ -310,8 +291,6 @@ function HarnessHead({
     fixedSize(),
   ];
 
-  const label = <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>;
-
   const row = (
     <HStack
       spacing={SPACE.S2}
@@ -322,23 +301,12 @@ function HarnessHead({
     >
       <Text modifiers={[lineLimit(1)]}>{title}</Text>
       <Spacer />
-      {usedPercent === undefined ? (
-        label
-      ) : (
-        <>
-          <UsageBar
-            share={Math.min(usedPercent / 100, 1)}
-            attention={tone === STANDING_TONE.ATTENTION}
-          />
-          <ZStack alignment="trailing">
-            {slot.map((each) => (
-              <Text key={each} modifiers={[...type, opacity(0), accessibilityHidden()]}>
-                {each}
-              </Text>
-            ))}
-            {label}
-          </ZStack>
-        </>
+      <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>
+      {usedPercent === undefined ? null : (
+        <UsageBar
+          share={Math.min(usedPercent / 100, 1)}
+          attention={tone === STANDING_TONE.ATTENTION}
+        />
       )}
       {onPress === undefined ? null : (
         <Image
@@ -371,12 +339,10 @@ function HarnessHead({
 function HarnessSection({
   provider,
   standing,
-  slot,
   children,
 }: {
   readonly provider: ModelProvider;
   readonly standing: ProviderStanding | undefined;
-  readonly slot: readonly string[];
   readonly children: ReactNode;
 }) {
   const title = HARNESS_SPEC[harnessOfProvider(provider)].shortName;
@@ -386,32 +352,12 @@ function HarnessSection({
   return (
     <Section
       header={
-        <HarnessHead
-          title={title}
-          standing={standing}
-          slot={slot}
-          testId={`model-provider-${provider}`}
-        />
+        <HarnessHead title={title} standing={standing} testId={`model-provider-${provider}`} />
       }
     >
       {children}
     </Section>
   );
-}
-
-function usageSlot(
-  models: readonly ModelOption[],
-  standingOf: ModelChoices["standingOf"],
-): readonly string[] {
-  const words = new Set<string>();
-
-  for (const provider of new Set(models.map((model) => model.provider))) {
-    const standing = standingOf?.(provider);
-
-    if (standing?.usedPercent !== undefined) words.add(standing.words);
-  }
-
-  return [...words];
 }
 
 export function ModelChoiceSheet(props: ModelChoiceSheetProps) {
@@ -456,7 +402,7 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
 }
 
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { models, model, onModel, efforts, effort, onEffort, context, onDone } = props;
+  const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
   const colors = useColors();
   const field = useNativeState("");
   const [query, setQuery] = useState("");
@@ -469,7 +415,6 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   );
 
   const groups = byHarness(models, query);
-  const slot = usageSlot(models, props.standingOf);
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
@@ -490,28 +435,9 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             }),
           ]}
         >
-          {!choosesEffort &&
-          props.speed === undefined &&
-          context === undefined &&
-          props.note === undefined ? null : (
-            <Section footer={choiceFooter(props.note, context)}>
-              {choosesEffort ? (
-                <MenuPickRow
-                  label={CHOICE_WORDS.EFFORT}
-                  options={efforts}
-                  picked={effort}
-                  onPick={onEffort}
-                />
-              ) : null}
-              {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
-              {context === undefined ? null : (
-                <MenuPickRow
-                  label={CONTEXT_WORD}
-                  options={context.options}
-                  picked={context.picked}
-                  onPick={context.onPick}
-                />
-              )}
+          {props.note === undefined ? null : (
+            <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
+              {null}
             </Section>
           )}
           {groups.length === 0 && models.length > 0 ? (
@@ -524,11 +450,23 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                 key={group.provider}
                 provider={group.provider}
                 standing={props.standingOf?.(group.provider)}
-                slot={slot}
               >
                 <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
               </HarnessSection>
             ))
+          )}
+          {!choosesEffort && props.speed === undefined ? null : (
+            <Section title={CHOICE_WORDS.OPTIONS}>
+              {choosesEffort ? (
+                <MenuPickRow
+                  label={CHOICE_WORDS.EFFORT}
+                  options={efforts}
+                  picked={effort}
+                  onPick={onEffort}
+                />
+              ) : null}
+              {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
+            </Section>
           )}
           {props.mode === undefined ? null : (
             <Section title={props.mode.title} footer={modeFooter(props.mode)}>

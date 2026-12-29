@@ -22,67 +22,51 @@ tags: [agents, managers, account]
 - assertVisible: "Ask to make changes"
 - waitForAnimationToEnd
 - tapOn: "Opus 5\\.6.*"
-- assertVisible: "Effort"
 - assertVisible: "Claude, \\d+%"
-- assertNotVisible: "Your Claude plan 1"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-open
 - runFlow:
     when:
       visible: "Done"
     file: subflows/raise-sheet.yaml
-- assertVisible: "Effort"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-full
-- repeat:
-    times: 20
-    while:
-      notVisible: "Codex, At limit · \\d+[mhd]"
-    commands:
-      - swipe:
-          start: "85%, 64%"
-          end: "85%, 48%"
-          duration: 1200
-      - waitForAnimationToEnd
-- assertVisible: "Codex, At limit · \\d+[mhd]"
-- repeat:
-    times: 20
-    while:
-      notVisible: ".*GPT-6.1 Sol"
-    commands:
-      - swipe:
-          start: "85%, 64%"
-          end: "85%, 48%"
-          duration: 1200
-      - waitForAnimationToEnd
-- assertVisible: ".*GPT-6.1 Sol"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Codex, At limit · \\d+[mhd]"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Grok Build, Connect"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Effort"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-options
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: ".*GPT-6.1 Sol"
+      DIRECTION: "UP"
 - tapOn: ".*GPT-6.1 Sol"
-- repeat:
-    times: 20
-    while:
-      notVisible: "Context"
-    commands:
-      - swipe:
-          start: "85%, 48%"
-          end: "85%, 64%"
-          duration: 1200
-      - waitForAnimationToEnd
-- assertVisible: "Context"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Speed"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
-- repeat:
-    times: 20
-    while:
-      notVisible: "Grok Build, Connect"
-    commands:
-      - swipe:
-          start: "85%, 64%"
-          end: "85%, 48%"
-          duration: 1200
-      - waitForAnimationToEnd
-- assertVisible: "Grok Build, Connect"
+- tapOn: "Search models"
+- inputText: "GPT"
+- assertVisible: ".*GPT-6.1 Sol"
+- assertVisible: "Codex, At limit.*"
+- assertNotVisible: "Claude, \\d+%"
 - waitForAnimationToEnd
-- takeScreenshot: model-picker-unconnected
+- takeScreenshot: model-picker-search
+- eraseText
+- inputText: "Composer"
+- assertVisible: "Grok Build, Connect"
 - tapOn: "Grok Build, Connect"
 - extendedWaitUntil:
     visible: "Plans & API keys"
