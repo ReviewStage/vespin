@@ -49,6 +49,10 @@ export function connectAccountWords(provider: IntegrationProvider): string {
   return WORKSPACE_APPS.has(provider) ? "Connect account" : INTEGRATION_ROW_WORDS.CONNECT;
 }
 
+export function yourAccountWords(provider: IntegrationProvider): string {
+  return `${INTEGRATION_NAME[provider]} account`;
+}
+
 export const INTEGRATION_REFUSED = {
   CONNECT: (name: string) => `${name} could not be connected. Try again.`,
   DISCONNECT: (name: string) => `${name} could not be disconnected. Try again.`,

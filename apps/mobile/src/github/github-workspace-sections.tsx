@@ -1,19 +1,29 @@
 import { githubUserAvatarUrl } from "@repo/features/account-picture";
-import { activeGitHubAccounts, githubApprovalLine } from "@repo/features/github-held-elsewhere";
+import {
+  activeGitHubAccounts,
+  GITHUB_MOVE_HERE,
+  type GitHubHeldElsewhere,
+  githubApprovalLine,
+  githubConnectedTo,
+  githubHeldElsewhere,
+  githubMoveQuestion,
+} from "@repo/features/github-held-elsewhere";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   listedGitHubAccounts,
   REPOSITORY_CHOICE_WORDS,
   tokenRepositoryOwners,
 } from "@repo/features/github-repository-choice";
-import { countWords, noneYetWords, TERM } from "@repo/features/words";
+import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
+import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
+  ConfirmAsk,
   ConnectionRow,
   EmptyState,
-  footerToneOf,
   GLYPH,
   ListSection,
   LoadingRow,
@@ -23,52 +33,117 @@ import {
 } from "@repo/ui-native";
 
 import { useRouter } from "expo-router";
+import { useHostActs } from "../host/host-provider.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import { GITHUB_WORDS, HeldElsewhereSections, useGitHubConnection } from "./github-connection.js";
+import { useWrite } from "../use-write.js";
+import { GITHUB_WORDS, useGitHubConnection } from "./github-connection.js";
 import {
   useGitHubListing,
   useHoldsGitHubToken,
   useTokenRepositories,
 } from "./github-repositories.js";
 
-export function GitHubWorkspaceSections({ workspace }: { readonly workspace: Workspace }) {
-  const { install, opening, refusal } = useGitHubConnection(workspace.id);
-  const connected = activeGitHubAccounts(workspace).length > 0;
-  const manages = managesWorkspace(workspace);
-  const approval = githubApprovalLine(workspace);
-
+export function GitHubWorkspaceSections({
+  workspace,
+  onMove,
+}: {
+  readonly workspace: Workspace;
+  readonly onMove: (held: GitHubHeldElsewhere) => void;
+}) {
   return (
     <>
-      <ListSection
-        title={SETTINGS_SCOPE_HEADING.WORKSPACE}
-        footer={refusal}
-        footerTone={footerToneOf(refusal)}
-      >
-        <ConnectionRow
-          name={GITHUB_WORDS.APP}
-          lines={approval === undefined ? [] : [{ text: approval }]}
-          act={
-            manages && !connected
-              ? {
-                  label: opening ? GITHUB_WORDS.OPENING : GITHUB_WORDS.CONNECT,
-                  disabled: opening,
-                  onPress: install,
-                }
-              : undefined
-          }
-        />
-        {manages && connected ? (
-          <PushRow
-            label={GITHUB_WORDS.MANAGE}
-            detail={opening ? GITHUB_WORDS.OPENING : undefined}
-            goes={PUSH_ROW_GOES.OUT}
-            onPress={install}
-          />
-        ) : null}
-      </ListSection>
-      {connected ? null : <HeldElsewhereSections workspaceId={workspace.id} />}
+      <GitHubAppSection workspace={workspace} onMove={onMove} />
       <GitHubRepositoriesSection workspace={workspace} />
     </>
+  );
+}
+
+const TITLE = SETTINGS_SCOPE_HEADING.WORKSPACE;
+
+function GitHubAppSection({
+  workspace,
+  onMove,
+}: {
+  readonly workspace: Workspace;
+  readonly onMove: (held: GitHubHeldElsewhere) => void;
+}) {
+  const { install, opening, refusal } = useGitHubConnection(workspace.id);
+  const workspaces = useWorkspaces();
+  const connected = activeGitHubAccounts(workspace).length > 0;
+  const approval = githubApprovalLine(workspace);
+
+  if (!managesWorkspace(workspace)) {
+    return connected ? null : (
+      <ListSection title={TITLE} footer={approval ?? NO_ACCOUNT_WORDS}>
+        {null}
+      </ListSection>
+    );
+  }
+
+  const elsewhere = connected ? [] : githubHeldElsewhere(workspaces, workspace.id);
+
+  return (
+    <ListSection title={TITLE}>
+      <ConnectionRow
+        name={GITHUB_WORDS.APP}
+        lines={[
+          ...(approval === undefined ? [] : [{ text: approval }]),
+          ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
+        ]}
+        act={{
+          label: opening
+            ? GITHUB_WORDS.OPENING
+            : connected
+              ? GITHUB_WORDS.MANAGE
+              : GITHUB_WORDS.CONNECT,
+          disabled: opening,
+          onPress: install,
+        }}
+      />
+      {elsewhere.map((held) => (
+        <ConnectionRow
+          key={held.workspaceId}
+          name={andList(held.logins)}
+          lines={[{ text: githubConnectedTo(held) }]}
+          act={held.canMove ? { label: GITHUB_MOVE_HERE, onPress: () => onMove(held) } : undefined}
+        />
+      ))}
+    </ListSection>
+  );
+}
+
+export function GitHubMoveAsk({
+  workspace,
+  held,
+  onDismiss,
+}: {
+  readonly workspace: Workspace;
+  readonly held: GitHubHeldElsewhere | undefined;
+  readonly onDismiss: () => void;
+}) {
+  const acts = useHostActs();
+  const write = useWrite();
+  const question = held === undefined ? undefined : githubMoveQuestion(held, workspace.name);
+
+  return (
+    <ConfirmAsk
+      title={question?.title ?? ""}
+      message={question?.body}
+      act={question?.verb ?? ""}
+      presented={held !== undefined}
+      onDismiss={onDismiss}
+      onAct={() => {
+        if (held === undefined) return;
+        onDismiss();
+        void write(() =>
+          acts[ACT_KIND.WORKSPACE_GITHUB_MOVE]({
+            workspaceId: workspace.id,
+            sourceWorkspaceId: held.workspaceId,
+          }),
+        );
+      }}
+    />
   );
 }
 
@@ -88,7 +163,9 @@ function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspac
   const listingFailed = connected && listing.failed;
   const failed = listingFailed || tokens.failed;
   const reading = !failed && ((connected && listing.answer === undefined) || !tokens.read);
-  const owned = connected || !tokens.read || tokens.listed.length > 0;
+  const owned = connected || tokens.failed || tokens.listed.length > 0;
+
+  if (!owned && !edits) return null;
 
   const open = (access: GitHubAccess, login: string) =>
     router.push({ pathname: SETTINGS_ROUTE.GITHUB_ACCOUNT, params: { access, login } });
@@ -96,7 +173,7 @@ function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspac
   return (
     <ListSection
       title={GITHUB_WORDS.REPOSITORIES}
-      footer={owned ? undefined : noneYetWords(TERM.REPOSITORY)}
+      footer={owned || reading ? undefined : noneYetWords(TERM.REPOSITORY)}
     >
       {connected && listing.answer !== undefined
         ? listedGitHubAccounts(listing.answer, accounts).map(({ key, login, repositories }) => (

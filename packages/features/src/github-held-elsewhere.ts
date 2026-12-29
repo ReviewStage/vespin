@@ -94,3 +94,17 @@ export function githubHeldWords(held: GitHubHeldElsewhere) {
     line: `${HELD_LINE.LEAD}${held.name}${HELD_LINE.TAIL}`,
   };
 }
+
+export const GITHUB_MOVE_HERE = "Move here";
+
+export function githubConnectedTo({ name }: GitHubHeldElsewhere): string {
+  return `Connected to ${name}`;
+}
+
+export function githubMoveQuestion(held: GitHubHeldElsewhere, workspaceName: string) {
+  return {
+    title: `Move ${andList(held.logins)} to ${workspaceName}?`,
+    body: `Its repositories and webhooks move from ${held.name}.`,
+    verb: "Move",
+  } as const;
+}

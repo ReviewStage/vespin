@@ -10,11 +10,11 @@ tags: [settings, integrations]
     element: "Slack"
 - tapOn: "Slack"
 - waitForAnimationToEnd
-- assertVisible: "Connect account"
 - assertVisible: "Workspace"
 - assertVisible: "Vespin Slack bot"
 - assertVisible: "You"
-- assertVisible: "No account connected"
+- assertVisible: "Slack account"
+- assertVisible: "Connect"
 - takeScreenshot: settings-integration-slack
 - tapOn: "More"
 - tapOn: "Disconnect"

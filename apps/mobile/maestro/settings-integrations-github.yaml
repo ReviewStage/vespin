@@ -18,6 +18,7 @@ tags: [settings, integrations]
 - tapOn: "GitHub"
 - waitForAnimationToEnd
 - assertVisible: "You"
+- assertVisible: "GitHub account"
 - assertVisible: "GitHub App"
 - assertVisible: "Manage on GitHub"
 - assertVisible: "ReviewStage(, .*)?"
@@ -82,5 +83,39 @@ tags: [settings, integrations]
 - tapOn: "GitHub(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: ".*GitHub approval requested.*"
-- assertVisible: "No repositories yet"
 - takeScreenshot: settings-integration-github-approval
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Bramble.*"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "GitHub(, .*)?"
+- tapOn: "GitHub(, .*)?"
+- waitForAnimationToEnd
+- assertVisible: "GitHub App"
+- assertVisible: "Connected to .*"
+- takeScreenshot: settings-integration-github-elsewhere
+- tapOn:
+    text: "Move here"
+    index: 0
+- assertVisible: "Move .* to Bramble.*"
+- waitForAnimationToEnd
+- takeScreenshot: settings-integration-github-move
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Move .* to Bramble.*"

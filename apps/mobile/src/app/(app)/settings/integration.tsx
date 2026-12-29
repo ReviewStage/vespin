@@ -1,3 +1,4 @@
+import type { GitHubHeldElsewhere } from "@repo/features/github-held-elsewhere";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
@@ -13,12 +14,14 @@ import {
   workspaceServiceFromWire,
 } from "@repo/features/workspace-services";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import { ConfirmAsk, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { GitHubWorkspaceSections } from "../../../github/github-workspace-sections.js";
+import {
+  GitHubMoveAsk,
+  GitHubWorkspaceSections,
+} from "../../../github/github-workspace-sections.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
 import { SlackManagersSections } from "../../../integrations/slack-managers.js";
 import { disconnectAsked, useIntegrations } from "../../../integrations/use-integrations-page.js";
@@ -34,8 +37,6 @@ import {
 } from "../../../workspace-services.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
-
-const ACCOUNTS = "Accounts";
 
 type IntegrationsView = ReturnType<typeof useIntegrations>;
 
@@ -87,20 +88,41 @@ function AppPage({
     );
   }
 
-  const inWorkspace = workspace !== undefined && provider === INTEGRATION_PROVIDER.GITHUB;
+  if (workspace !== undefined && provider === INTEGRATION_PROVIDER.GITHUB) {
+    return <GitHubPage key={workspace.id} workspace={workspace} view={view} />;
+  }
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       <SettingsForm privateContent>
-        <AccountsHead provider={provider} view={view} />
-        <AccountsSection
-          title={inWorkspace ? SETTINGS_SCOPE_HEADING.YOU : ACCOUNTS}
-          provider={provider}
-          view={view}
-        />
-        {inWorkspace ? <GitHubWorkspaceSections key={workspace.id} workspace={workspace} /> : null}
+        <AccountsHead provider={provider} view={view} underYou={false} />
+        <AccountsSection provider={provider} view={view} underYou={false} />
       </SettingsForm>
     </Screen>
+  );
+}
+
+function GitHubPage({
+  workspace,
+  view,
+}: {
+  readonly workspace: Workspace;
+  readonly view: IntegrationsView;
+}) {
+  const [moving, setMoving] = useState<GitHubHeldElsewhere | undefined>(undefined);
+  const provider = INTEGRATION_PROVIDER.GITHUB;
+
+  return (
+    <>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent>
+          <AccountsHead provider={provider} view={view} underYou />
+          <AccountsSection provider={provider} view={view} underYou />
+          <GitHubWorkspaceSections workspace={workspace} onMove={setMoving} />
+        </SettingsForm>
+      </Screen>
+      <GitHubMoveAsk workspace={workspace} held={moving} onDismiss={() => setMoving(undefined)} />
+    </>
   );
 }
 
@@ -145,8 +167,8 @@ function ServicePage({
             />
           ) : (
             <>
-              <AccountsHead provider={service} view={view} />
-              <AccountsSection title={SETTINGS_SCOPE_HEADING.YOU} provider={service} view={view} />
+              <AccountsHead provider={service} view={view} underYou />
+              <AccountsSection provider={service} view={view} underYou />
               {shared}
             </>
           )}
@@ -203,18 +225,14 @@ function SlackSections({
 
   return (
     <>
-      <AccountsHead
-        provider={SLACK}
-        view={view}
-        replies={team === undefined ? undefined : replies}
-      />
+      <AccountsHead provider={SLACK} view={view} underYou />
       {shared}
       <AccountsSection
-        title={SETTINGS_SCOPE_HEADING.YOU}
         provider={SLACK}
         view={view}
+        underYou
+        replies={team === undefined ? undefined : replies}
         apart={apart}
-        offeredApart={team !== undefined}
       />
       {slack?.configured === true ? (
         <SlackManagersSections

@@ -9,10 +9,13 @@ import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
+  WORKSPACE_SERVICE_LABEL,
   WORKSPACE_SERVICE_OPENING,
   WORKSPACE_SERVICE_WORDS,
   type WorkspaceService,
+  type WorkspaceServiceAccount,
   workspaceServiceAccounts,
+  workspaceServiceManage,
   workspaceServiceOffered,
 } from "@repo/features/workspace-services";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
@@ -26,6 +29,7 @@ import {
   GLYPH,
   ListSection,
   LoadingRow,
+  type MemberRowAct,
   ReadFailedSection,
   useAsyncAction,
 } from "@repo/ui-native";
@@ -33,6 +37,7 @@ import { useCallback } from "react";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useHeld } from "./host/use-held.js";
+import { openInSafari } from "./open-link.js";
 import { refusalOf, useWrite } from "./use-write.js";
 
 export interface WorkspaceIntegrationsHeld {
@@ -123,31 +128,36 @@ export function WorkspaceServiceSection({
   const manages = managesWorkspace(workspace);
   const accounts = workspaceServiceAccounts(service, integrations);
 
-  const menuOf = (accountId: string) =>
-    manages
-      ? [
-          {
-            label: WORKSPACE_SERVICE_WORDS.DISCONNECT,
-            symbol: GLYPH.DISCONNECT,
-            destructive: true,
-            onPress: () => onDisconnect(accountId),
-          },
-        ]
-      : [];
+  const slack = service === INTEGRATION_PROVIDER.SLACK;
 
-  if (accounts.length === 0) {
-    return manages ? (
-      <ListSection title={TITLE}>
-        <ServiceConnectRow workspace={workspace} service={service} />
-      </ListSection>
-    ) : (
+  const menuOf = (account: WorkspaceServiceAccount): readonly MemberRowAct[] => {
+    if (!manages) return [];
+    const manage = workspaceServiceManage(service, account);
+
+    return [
+      ...(manage === undefined
+        ? []
+        : [
+            {
+              label: manage.label,
+              symbol: GLYPH.OPEN_EXTERNALLY,
+              onPress: () => openInSafari(manage.url),
+            },
+          ]),
+      {
+        label: WORKSPACE_SERVICE_WORDS.DISCONNECT,
+        symbol: GLYPH.DISCONNECT,
+        destructive: true,
+        onPress: () => onDisconnect(account.id),
+      },
+    ];
+  };
+
+  if (accounts.length === 0 && !manages) {
+    return (
       <ListSection
         title={TITLE}
-        footer={
-          service === INTEGRATION_PROVIDER.SLACK
-            ? SLACK_APP_PAGE_WORDS.ASK_TO_CONNECT
-            : NO_ACCOUNT_WORDS
-        }
+        footer={slack ? SLACK_APP_PAGE_WORDS.ASK_TO_CONNECT : NO_ACCOUNT_WORDS}
       >
         {null}
       </ListSection>
@@ -156,25 +166,20 @@ export function WorkspaceServiceSection({
 
   return (
     <ListSection title={TITLE}>
-      {accounts.map((account) =>
-        service === INTEGRATION_PROVIDER.SLACK ? (
+      {accounts.length === 0 ? (
+        <ServiceConnectRow workspace={workspace} service={service} />
+      ) : (
+        accounts.map((account) => (
           <ConnectionRow
             key={account.id}
-            name={SLACK_APP_PAGE_WORDS.BOT_NAME}
+            name={WORKSPACE_SERVICE_LABEL[service]}
             lines={[
               ...(account.name === undefined ? [] : [{ text: account.name }]),
-              { text: SLACK_APP_PAGE_WORDS.BOT_USE },
+              ...(slack ? [{ text: SLACK_APP_PAGE_WORDS.BOT_USE }] : []),
             ]}
-            menu={menuOf(account.id)}
+            menu={menuOf(account)}
           />
-        ) : (
-          <ConnectionRow
-            key={account.id}
-            name={account.name ?? name}
-            lines={[]}
-            menu={menuOf(account.id)}
-          />
-        ),
+        ))
       )}
     </ListSection>
   );
@@ -194,7 +199,7 @@ function ServiceConnectRow({
 
   return (
     <ConnectionRow
-      name={slack ? SLACK_APP_PAGE_WORDS.BOT_NAME : INTEGRATION_NAME[service]}
+      name={WORKSPACE_SERVICE_LABEL[service]}
       lines={[
         ...(slack ? [{ text: SLACK_APP_PAGE_WORDS.BOT_USE }] : []),
         ...(opening.refusal === undefined ? [] : [{ text: opening.refusal, problem: true }]),

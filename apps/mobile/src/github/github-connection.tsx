@@ -127,7 +127,7 @@ function HeldElsewhereSection({
   );
 }
 
-export function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
+function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
   const workspaces = useWorkspaces();
 
   return githubHeldElsewhere(workspaces, workspaceId).map((held) => (

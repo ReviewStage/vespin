@@ -1,20 +1,31 @@
 import {
   connectAccountWords,
+  INTEGRATION_ROW_WORDS,
   INTEGRATIONS_PAGE_WORDS,
   NO_ACCOUNT_WORDS,
+  yourAccountWords,
 } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
   INTEGRATION_STATUS,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
-import { loadingWords } from "@repo/features/words";
-import { ConnectionRow, ListSection, LoadingRow, ReadFailedSection } from "@repo/ui-native";
+import { loadingWords, readFailedWords } from "@repo/features/words";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
+import {
+  type ConnectionLine,
+  ConnectionRow,
+  ListSection,
+  LoadingRow,
+  ReadFailedSection,
+} from "@repo/ui-native";
 import type { ReactNode } from "react";
 import { AppHeadSection } from "./app-head-section.js";
 import { heldRows, rowLines } from "./integration-lines.js";
 import type { useIntegrations } from "./use-integrations-page.js";
 import type { useSlackReplies } from "./your-slack-section.js";
+
+const ACCOUNTS = "Accounts";
 
 const READING = loadingWords("the integrations");
 
@@ -34,68 +45,53 @@ function shownAccounts({ statuses, rows }: IntegrationsView, provider: Integrati
 export function AccountsHead({
   provider,
   view,
-  replies,
+  underYou,
 }: {
   readonly provider: IntegrationProvider;
   readonly view: IntegrationsView;
-  readonly replies?: ReturnType<typeof useSlackReplies> | undefined;
+  readonly underYou: boolean;
 }) {
   const { page, statuses } = view;
   const { own, shown } = shownAccounts(view, provider);
-  const first = own[0];
-
-  if (statuses.statusOf(provider) === INTEGRATION_STATUS.UNAVAILABLE) {
-    const act =
-      replies?.connected === false
-        ? {
-            label: connectAccountWords(provider),
-            disabled: replies.moving.running,
-            onPress: replies.connect,
-          }
-        : undefined;
-
-    return <AppHeadSection provider={provider} act={act} refusal={replies?.moving.refusal} />;
-  }
-
-  const connect = first === undefined || shown.length > 0 ? undefined : page.actOf(first);
+  const first = underYou || shown.length > 0 ? undefined : own[0];
+  const connect = first === undefined ? undefined : page.actOf(first);
 
   const act =
     connect === undefined
       ? page.addOf(shown)
       : { ...connect, label: connectAccountWords(provider) };
 
-  const refusal =
-    first === undefined || shown.length > 0 ? undefined : page.refusals.get(first.connection);
-
   return (
     <AppHeadSection
       provider={provider}
       act={statuses.answer === undefined ? undefined : act}
-      refusal={refusal}
+      refusal={first === undefined ? undefined : page.refusals.get(first.connection)}
     />
   );
 }
 
 export function AccountsSection({
-  title,
   provider,
   view,
+  underYou,
+  replies,
   apart,
-  offeredApart = false,
 }: {
-  readonly title: string;
   readonly provider: IntegrationProvider;
   readonly view: IntegrationsView;
+  readonly underYou: boolean;
+  readonly replies?: ReturnType<typeof useSlackReplies> | undefined;
   readonly apart?: ReactNode;
-  readonly offeredApart?: boolean | undefined;
 }) {
   const { statuses, page } = view;
+  const title = underYou ? SETTINGS_SCOPE_HEADING.YOU : ACCOUNTS;
+  const yours = yourAccountWords(provider);
 
   if (statuses.answer === undefined) {
     return statuses.readFailed ? (
       <ReadFailedSection
         title={title}
-        words={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
+        words={readFailedWords(`your ${yours}`)}
         onRetry={page.retry}
       />
     ) : (
@@ -105,28 +101,94 @@ export function AccountsSection({
     );
   }
 
-  const { shown } = shownAccounts(view, provider);
+  const { own, shown } = shownAccounts(view, provider);
+  const first = own[0];
 
-  const unoffered = statuses.statusOf(provider) === INTEGRATION_STATUS.UNAVAILABLE && !offeredApart;
+  if (shown.length > 0) {
+    return (
+      <ListSection title={title}>
+        {shown.map((row) => {
+          const lines = rowLines(row, page.refusals.get(row.connection));
+          const fixed = underYou && shown.length === 1;
 
-  const none = unoffered
-    ? INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[provider])
-    : NO_ACCOUNT_WORDS;
+          return (
+            <ConnectionRow
+              key={row.connection}
+              name={fixed ? yours : (row.accountName ?? row.name)}
+              lines={
+                fixed && row.accountName !== undefined
+                  ? [{ text: row.accountName }, ...lines]
+                  : lines
+              }
+              act={page.actOf(row)}
+              menu={page.menuOf(row)}
+            />
+          );
+        })}
+        {apart}
+      </ListSection>
+    );
+  }
 
-  const empty = shown.length === 0 && (apart === undefined || apart === null);
+  if (statuses.statusOf(provider) === INTEGRATION_STATUS.UNAVAILABLE) {
+    if (apart !== undefined) return <ListSection title={title}>{apart}</ListSection>;
+
+    if (replies?.connected === false) {
+      return (
+        <ListSection title={title}>
+          <ConnectionRow
+            name={yours}
+            lines={problemLines(replies.moving.refusal)}
+            act={{
+              label: INTEGRATION_ROW_WORDS.CONNECT,
+              disabled: replies.moving.running,
+              onPress: replies.connect,
+            }}
+          />
+        </ListSection>
+      );
+    }
+
+    return (
+      <ListSection
+        title={title}
+        footer={
+          replies === undefined
+            ? INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[provider])
+            : NO_ACCOUNT_WORDS
+        }
+      >
+        {null}
+      </ListSection>
+    );
+  }
+
+  if (!underYou || first === undefined) {
+    return (
+      <ListSection title={title} footer={NO_ACCOUNT_WORDS}>
+        {null}
+      </ListSection>
+    );
+  }
+
+  const connect = page.actOf(first);
 
   return (
-    <ListSection title={title} footer={empty ? none : undefined}>
-      {shown.map((row) => (
-        <ConnectionRow
-          key={row.connection}
-          name={row.accountName ?? row.name}
-          lines={rowLines(row, page.refusals.get(row.connection))}
-          act={page.actOf(row)}
-          menu={page.menuOf(row)}
-        />
-      ))}
+    <ListSection title={title}>
+      <ConnectionRow
+        name={yours}
+        lines={
+          connect === undefined
+            ? [{ text: NO_ACCOUNT_WORDS }]
+            : problemLines(page.refusals.get(first.connection))
+        }
+        act={connect}
+      />
       {apart}
     </ListSection>
   );
+}
+
+function problemLines(refusal: string | undefined): readonly ConnectionLine[] {
+  return refusal === undefined ? [] : [{ text: refusal, problem: true }];
 }

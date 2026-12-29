@@ -13,9 +13,11 @@ tags: [integrations]
 - tapOn: "Sentry"
 - waitForAnimationToEnd
 - assertVisible: "You"
+- assertVisible: "Sentry account"
 - assertVisible: "Sign-in expired"
 - assertVisible: "Reconnect"
 - assertVisible: "Workspace"
+- assertVisible: "Sentry organization"
 - assertVisible: "stage"
 - takeScreenshot: settings-integration-expired
 - tapOn:
@@ -25,6 +27,8 @@ tags: [integrations]
 - waitForAnimationToEnd
 - assertVisible: "Agents can read and update issues, projects, and cycles."
 - assertVisible: "Add account"
+- assertVisible: "Linear account"
+- assertVisible: "Linear workspace"
 - takeScreenshot: settings-integration-linear
 - tapOn:
     text: "More"
@@ -40,6 +44,9 @@ tags: [integrations]
 - tapOn:
     text: "More"
     index: 1
+- assertVisible: "Manage in Linear"
+- waitForAnimationToEnd
+- takeScreenshot: settings-integration-linear-manage
 - tapOn: "Disconnect"
 - assertVisible: "Disconnect Linear from .*"
 - runFlow:
