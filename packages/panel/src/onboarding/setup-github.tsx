@@ -219,7 +219,7 @@ function GitHubMoveCard({
           </Button>
         </Inline>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          Repositories and webhooks move to <ReplayPrivate>{destination}</ReplayPrivate>.
+          Repositories move to <ReplayPrivate>{destination}</ReplayPrivate>.
         </Text>
       </Stack>
     </Card>

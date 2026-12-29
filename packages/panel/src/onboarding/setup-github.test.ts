@@ -479,6 +479,7 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
     ).toEqual(["Move ada hereFrom Personal", "Connect another account"]),
   );
   await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')?.click());
+  expect(document.body.textContent).toContain("Personal loses its repositories.");
   expect(sent).toEqual([]);
   await press("Move");
   await vi.waitFor(() =>
@@ -529,7 +530,7 @@ test("the account card names both workspaces and moves the connection in one cli
 
   await vi.waitFor(() => expect(document.body.textContent).toContain("acme-org"));
   expect(document.body.textContent).toContain("From Ada Lovelace");
-  expect(document.body.textContent).toContain("Repositories and webhooks move to Acme.");
+  expect(document.body.textContent).toContain("Repositories move to Acme.");
 
   const buttons = [...document.body.querySelectorAll("button")];
   const moveButton = buttons.find((one) => one.textContent === "Move here");

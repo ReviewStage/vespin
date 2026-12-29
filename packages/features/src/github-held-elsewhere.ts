@@ -9,7 +9,7 @@ export const GITHUB_HELD_WORDS = {
     LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
     TAIL: ".",
   },
-  MOVE_LINE: "Repositories and webhooks will move to this workspace.",
+  MOVE_LINE: "Repositories will move to this workspace.",
   MOVE_PREFIX: "Move from ",
   MOVING: "Moving",
 } as const;
