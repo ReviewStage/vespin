@@ -29,9 +29,16 @@ tags: [settings, integrations]
 - waitForAnimationToEnd
 - assertVisible: "vespin(, .*)?"
 - assertVisible: "ledger(, .*)?"
+- assertVisible: "handbook(, .*)?"
+- assertVisible: "Select all"
 - takeScreenshot: settings-integration-github-account
+- tapOn: "handbook(, .*)?"
+- assertVisible: "Deselect all"
 - runFlow:
     file: subflows/back.yaml
+- waitForAnimationToEnd
+- assertVisible: "Discard changes?"
+- tapOn: "Discard changes"
 - waitForAnimationToEnd
 - tapOn: "charleslpan(, .*)?"
 - waitForAnimationToEnd
