@@ -6,6 +6,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
+import { asManager } from "@repo/database/models/agent-forks";
 import type { AgentRepositoryEntry } from "@repo/database/models/agent-repositories";
 import { type Agent, hasRepository, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
@@ -256,17 +257,17 @@ export function nativeAgentSessionsLayer(
         picturesUrl: new URL(RUNNER_PICTURES_PATH, origin).href,
         tokenUrl: new URL(RUNNER_TOKEN_PATH, origin).href,
         integrations: (agent) =>
-          nativeIntegrations(account, agent, origin).pipe(
+          nativeIntegrations(account, asManager(agent), origin).pipe(
             Effect.provideContext(context),
             Effect.withSpan("web/nativeIntegrations"),
           ),
         agyToolLists: (agent, integrations) =>
-          agyToolLists(agent, integrations).pipe(
+          agyToolLists(asManager(agent), integrations).pipe(
             Effect.provideContext(context),
             Effect.withSpan("web/agyToolLists"),
           ),
         instructions: (agent, place) =>
-          nativeCoderInstructions(account, agent, harness, place).pipe(
+          nativeCoderInstructions(account, asManager(agent), harness, place).pipe(
             Effect.provideContext(context),
             Effect.withSpan("web/nativeCoderInstructions"),
           ),

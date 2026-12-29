@@ -15,7 +15,7 @@ import {
   openPrivateManager,
   openWorkspace,
 } from "../../testing/index.js";
-import { actingAgentOf, forkUnder } from "../agent-forks.js";
+import { actingAgentOf, asManager, forkUnder, runnerAgentOf } from "../agent-forks.js";
 import { deleteAgent, listForks, readAgent, readVisibleAgent } from "../agent-store.js";
 import { addManagerMember, handOverManager, managersOwnedBy } from "../manager-member-store.js";
 import { agentReachableBy, visibleManagerIds } from "../workspace-store.js";
@@ -58,6 +58,38 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
         db.update(agentTable).set({ archivedAt: new Date() }).where(eq(agentTable.id, first.id)),
       );
       expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(first.id);
+    }),
+  );
+
+  it.effect("a fork runs on its Manager's settings as they stand, in a place of its own", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const chief = yield* openChiefOfStaff(owner, yield* openWorkspace(owner));
+      const fork = Option.getOrThrow(yield* forkUnder(chief, THREAD));
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ model: "google/gemini-4-pro", instructions: "Rank the Inbox." })
+          .where(eq(agentTable.id, chief.id)),
+      );
+
+      const runs = Option.getOrThrow(
+        yield* runnerAgentOf({ userId: owner, conversationId: fork.conversationId }),
+      );
+
+      expect(runs).toMatchObject({
+        id: fork.id,
+        conversationId: fork.conversationId,
+        model: "google/gemini-4-pro",
+        instructions: "Rank the Inbox.",
+        managerRole: chief.managerRole,
+        isPrivate: chief.isPrivate,
+      });
+      expect(asManager(runs)).toEqual({ ...runs, id: chief.id });
+
+      const stranger = { userId: yield* openAccount, conversationId: fork.conversationId };
+      expect(Option.isNone(yield* runnerAgentOf(stranger))).toBe(true);
+      expect(asManager(chief)).toEqual(chief);
     }),
   );
 

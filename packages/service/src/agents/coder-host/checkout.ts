@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
+import { managerIdOf } from "@repo/database/models/agent-forks";
 import {
   type Agent,
   hasRepository,
@@ -103,7 +104,9 @@ function requestersOf(agent: Agent, origins: readonly SubjectOrigin[]): AgentReq
 }
 
 export const agentRequesters = (agent: Agent) =>
-  Effect.map(readAgentOriginsUngated(agent.id), (origins) => requestersOf(agent, origins));
+  Effect.map(readAgentOriginsUngated(managerIdOf(agent)), (origins) =>
+    requestersOf(agent, origins),
+  );
 
 export const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
   agent: Agent,
@@ -144,7 +147,7 @@ const agentAuthor = /* @__PURE__ */ Effect.fn("web/agentAuthor")(function* (
   const read = yield* readAuthor(agent, agent.repository);
 
   if (!hasRepository(agent)) return read;
-  const settled = yield* settleAgentAuthor(target.userId, agent.id, read);
+  const settled = yield* settleAgentAuthor(target.userId, managerIdOf(agent), read);
 
   return Option.getOrElse(settled, () => read);
 });
@@ -288,7 +291,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
     if (asked === null) return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NO_REPOSITORY });
 
     const reached = yield* Effect.gen(function* () {
-      const workspace = yield* readVisibleAgentWorkspace(target.userId, agent.id);
+      const workspace = yield* readVisibleAgentWorkspace(target.userId, managerIdOf(agent));
 
       if (Option.isNone(workspace)) return Option.none();
 
@@ -532,7 +535,7 @@ export const agentRepositoryRead = /* @__PURE__ */ Effect.fn("web/agentRepositor
   target: ConversationTarget,
   agent: WithRepository<Agent>,
 ): Effect.fn.Return<AgentRepositoryRead, CheckoutRefused, CheckoutServices> {
-  const workspace = yield* readVisibleAgentWorkspace(target.userId, agent.id).pipe(
+  const workspace = yield* readVisibleAgentWorkspace(target.userId, managerIdOf(agent)).pipe(
     Effect.mapError(refusedBy),
   );
 

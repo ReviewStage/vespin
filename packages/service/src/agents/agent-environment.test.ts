@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { forkUnder, runnerAgentOf } from "@repo/database/models/agent-forks";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   getTestDB,
@@ -157,40 +158,48 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
     }),
   );
 
-  it.effect("reach its own sandbox, and no other agent's nor a workspace's script", () =>
-    Effect.gen(function* () {
-      const { owner, creator, workspace, manager } = yield* openTeam;
-      yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
-        workspaceId: workspace,
-        secret: false,
-        variables: [SHARED],
-      });
+  it.effect(
+    "reach its own sandbox and its forks', and no other agent's nor a workspace's script",
+    () =>
+      Effect.gen(function* () {
+        const { owner, creator, workspace, manager } = yield* openTeam;
+        yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
+          workspaceId: workspace,
+          secret: false,
+          variables: [SHARED],
+        });
 
-      const other = yield* openPrivateManager(creator, workspace);
-      const shared = yield* openManagerAgent(creator, workspace);
-      const task = yield* openPrivateTask(creator, workspace, manager.id, "Raise");
-      const coder = yield* openTaskAgent(creator, workspace, task.id);
-      const own = yield* agentOf(creator, manager.id);
-      const before = yield* environmentStampsOf(own, AGENT_MACHINE.VERCEL);
-      yield* saveAgentVariables(ring, yield* memberDb(creator), manager.id, {
-        secret: true,
-        variables: [SECRET],
-      });
+        const other = yield* openPrivateManager(creator, workspace);
+        const shared = yield* openManagerAgent(creator, workspace);
+        const task = yield* openPrivateTask(creator, workspace, manager.id, "Raise");
+        const coder = yield* openTaskAgent(creator, workspace, task.id);
+        const own = yield* agentOf(creator, manager.id);
+        const before = yield* environmentStampsOf(own, AGENT_MACHINE.VERCEL);
+        yield* saveAgentVariables(ring, yield* memberDb(creator), manager.id, {
+          secret: true,
+          variables: [SECRET],
+        });
 
-      expect(yield* agentEnvironmentOf(own, AGENT_MACHINE.VERCEL)).toEqual({
-        [SHARED.name]: SHARED.value,
-        [SECRET.name]: SECRET.value,
-        APP_RUNNER_SECRET_NAMES: SECRET.name,
-      });
-      expect(yield* environmentStampsOf(own, AGENT_MACHINE.VERCEL)).not.toEqual(before);
+        expect(yield* agentEnvironmentOf(own, AGENT_MACHINE.VERCEL)).toEqual({
+          [SHARED.name]: SHARED.value,
+          [SECRET.name]: SECRET.value,
+          APP_RUNNER_SECRET_NAMES: SECRET.name,
+        });
+        expect(yield* environmentStampsOf(own, AGENT_MACHINE.VERCEL)).not.toEqual(before);
 
-      const workspaceOnly = { [SHARED.name]: SHARED.value };
-      expect(yield* workspaceEnvironmentOf(own, AGENT_MACHINE.VERCEL)).toEqual(workspaceOnly);
+        const { conversationId } = Option.getOrThrow(yield* forkUnder(own, "thread:a"));
+        const fork = Option.getOrThrow(yield* runnerAgentOf({ userId: creator, conversationId }));
+        expect(yield* agentEnvironmentOf(fork, AGENT_MACHINE.VERCEL)).toEqual(
+          yield* agentEnvironmentOf(own, AGENT_MACHINE.VERCEL),
+        );
 
-      for (const id of [other.id, shared.id, coder]) {
-        const agent = yield* agentOf(creator, id);
-        expect(yield* agentEnvironmentOf(agent, AGENT_MACHINE.VERCEL)).toEqual(workspaceOnly);
-      }
-    }),
+        const workspaceOnly = { [SHARED.name]: SHARED.value };
+        expect(yield* workspaceEnvironmentOf(own, AGENT_MACHINE.VERCEL)).toEqual(workspaceOnly);
+
+        for (const id of [other.id, shared.id, coder]) {
+          const agent = yield* agentOf(creator, id);
+          expect(yield* agentEnvironmentOf(agent, AGENT_MACHINE.VERCEL)).toEqual(workspaceOnly);
+        }
+      }),
   );
 });

@@ -5,6 +5,7 @@ import {
   type OpenedAgentEnvironment,
   openAgentEnvironment,
 } from "@repo/database/models/agent-environment-store";
+import { managerIdOf } from "@repo/database/models/agent-forks";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
@@ -42,7 +43,7 @@ function sealedEnvironmentOf(agent: Agent, withOwnVariables: boolean) {
 
     const own =
       withOwnVariables && holdsVariables(agent)
-        ? yield* openAgentEnvironment(ring.success, agent.organizationId, agent.id)
+        ? yield* openAgentEnvironment(ring.success, agent.organizationId, managerIdOf(agent))
         : NO_VARIABLES;
 
     const inherited = opened.secrets.filter((name) => !Object.hasOwn(own.environment, name));
@@ -111,7 +112,7 @@ export function environmentStampsOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
     if (!takesWorkspaceSetup(agent, machine)) return [];
     const listed = yield* listWorkspaceVariables(agent.organizationId);
-    const own = holdsVariables(agent) ? yield* agentVariableStamps(agent.id) : [];
+    const own = holdsVariables(agent) ? yield* agentVariableStamps(managerIdOf(agent)) : [];
 
     return [...listed, ...own].map((each): VariableStamp => [each.name, each.updatedAt.getTime()]);
   });
