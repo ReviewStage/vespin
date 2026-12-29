@@ -1,6 +1,6 @@
 import { type AgentPayer, agentPayerSchema } from "@repo/features/agent-wire";
 import { standardModelIdOf } from "@repo/features/models-wire";
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -131,6 +131,8 @@ const FAMILY_ROW_DECODERS = {
   turn: Schema.NullOr(OwnTurnSchema),
 };
 
+const conversationWithoutKeptUsage = sql`case when ${conversationUsage.conversationId} is null then ${conversations.id} end`;
+
 const findFamily = findRows({
   Request: TargetSchema,
   decode: FAMILY_ROW_DECODERS,
@@ -178,8 +180,7 @@ const findFamily = findRows({
         .leftJoin(
           turns,
           and(
-            isNull(conversationUsage.conversationId),
-            eq(turns.conversationId, conversations.id),
+            eq(turns.conversationId, conversationWithoutKeptUsage),
             ownedBy(turns.userId, userId),
             isNotNull(turns.usage),
           ),
