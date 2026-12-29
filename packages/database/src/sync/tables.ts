@@ -44,6 +44,7 @@ import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
+import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
@@ -348,6 +349,11 @@ export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
     { kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId },
     { kind: TOPIC.AGENT, column: agentMessageReaction.reactorAgentId },
   ],
+});
+
+const messageQuoteSync = defineSyncTable(messageQuote, {
+  topics: [{ kind: TOPIC.AGENT, column: messageQuote.holderAgentId }],
+  log: LOG.EVERY,
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -1125,6 +1131,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
+  messageQuoteSync,
   managerMemberSync,
   managerEveryoneSync,
   deviceAgentLineSync,
