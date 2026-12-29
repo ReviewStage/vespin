@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import {
+  agentFeedbackName,
   FEEDBACK_IMAGE_TYPE,
   FEEDBACK_KIND,
   FEEDBACK_MEMBER_HEADER,
@@ -98,12 +99,16 @@ async function forwarded(fields: Partial<FeedbackSubmission>, headers: Record<st
 const MEMBER = "ada";
 const REPLY_TO = "ada.o'neil+vespin@mail.company.xn--fiqs8s";
 
-const SIGNED = {
-  [FEEDBACK_MEMBER_HEADER.ID]: MEMBER,
-  [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", "test")
-    .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${MEMBER}`)
-    .digest("hex"),
-};
+function signedBy(key: string) {
+  return {
+    [FEEDBACK_MEMBER_HEADER.ID]: MEMBER,
+    [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", key)
+      .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${MEMBER}`)
+      .digest("hex"),
+  };
+}
+
+const SIGNED = signedBy("test");
 
 it.each([
   { note: "an unsigned", email: "ada@vespin.local", headers: {}, without: undefined },
@@ -141,4 +146,42 @@ it.each([
 
   expect(status).toBe(400);
   expect(mail).toBeUndefined();
+});
+
+const ADA = { name: "Ada", email: "ada@mail.com" };
+const AGENT = { name: agentFeedbackName("Ada", "MCP"), email: "ada@mail.com" };
+const NAMELESS_AGENT = { name: agentFeedbackName("", "MCP"), email: "ada@mail.com" };
+const LOCAL_ACCOUNT = { name: "Ada", email: "ada@vespin.local" };
+
+it.each([
+  { from: "a signed agent", fields: AGENT, headers: SIGNED, source: "vespin.dev", by: "an agent" },
+  {
+    from: "an agent signed with another key",
+    fields: AGENT,
+    headers: signedBy("another"),
+    source: "self-hosted",
+    by: "an agent",
+  },
+  { from: "an unsigned agent", fields: AGENT, headers: {}, source: "self-hosted", by: "an agent" },
+  {
+    from: "an unsigned agent whose account has no name",
+    fields: NAMELESS_AGENT,
+    headers: {},
+    source: "self-hosted",
+    by: "an agent",
+  },
+  {
+    from: "a panel whose account cannot receive mail",
+    fields: LOCAL_ACCOUNT,
+    headers: {},
+    source: "self-hosted",
+    by: "the panel",
+  },
+  { from: "any other panel", fields: ADA, headers: {}, source: "unverified", by: "the panel" },
+])("names the source of feedback from $from as $source", async (sent) => {
+  const { mail, survey } = await forwarded(sent.fields, sent.headers);
+
+  expect(mail.text.endsWith(`\nSource: ${sent.source}\nSent from ${sent.by}.`)).toBe(true);
+  expect(mail.subject.startsWith("[self-hosted] ")).toBe(sent.source === "self-hosted");
+  expect(survey.properties.feedback_source).toBe(sent.source);
 });

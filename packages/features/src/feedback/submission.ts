@@ -52,6 +52,19 @@ export interface FeedbackSubmission {
   workspace?: FeedbackWorkspace;
 }
 
+const AGENT_MARK_PATTERN = /(?:^| )\(agent via [^()]+\)$/u;
+
+export function agentFeedbackName(name: string, door: string): string {
+  const mark = ` (agent via ${door})`;
+  const oneLine = name.replace(/\s+/g, " ").trim();
+
+  return `${oneLine.slice(0, FEEDBACK_LIMITS.NAME_MAX_LENGTH - mark.length)}${mark}`;
+}
+
+export function isAgentFeedback({ name }: Pick<FeedbackSubmission, "name">): boolean {
+  return name !== undefined && AGENT_MARK_PATTERN.test(name);
+}
+
 const EXPERIMENT_KEY_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 
 export interface FeedbackResult {
