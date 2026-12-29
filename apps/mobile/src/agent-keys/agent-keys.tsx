@@ -781,7 +781,7 @@ export function SetupProvidersSection() {
   );
 }
 
-function WorkspaceKeysSection({
+function WorkspaceKeysSections({
   answer,
   onRemove,
 }: {
@@ -794,50 +794,59 @@ function WorkspaceKeysSection({
 
   if (workspace === undefined) return null;
   const manages = managesWorkspace(workspace);
-  const unkeyed = providersWithoutKey(keys);
+  const caption = workspaceKeysCaption(workspace);
+  const unkeyed = manages ? providersWithoutKey(keys) : [];
+
+  const drawn = HARNESSES_DRAWN.flatMap((provider) =>
+    keys.filter((key) => key.provider === provider).map((key) => ({ provider, key })),
+  );
 
   return (
-    <ListSection footer={workspaceKeysCaption(workspace)}>
-      {HARNESSES_DRAWN.flatMap((provider) =>
-        keys
-          .filter((key) => key.provider === provider)
-          .map((key) => (
-            <KeyRow
-              key={key.id ?? provider}
-              provider={provider}
-              held={key}
-              name={workspaceKeyName(provider, key)}
-              scope={PROVIDER_KEY_SCOPE.WORKSPACE}
-              manages={manages}
-              onRemove={onRemove}
-            />
-          )),
-      )}
-      {keys.length === 0 && !manages ? (
-        <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+    <>
+      {drawn.map(({ provider, key }, at) => (
+        <ListSection
+          key={key.id ?? provider}
+          footer={unkeyed.length === 0 && at === drawn.length - 1 ? caption : undefined}
+        >
+          <KeyRow
+            provider={provider}
+            held={key}
+            name={workspaceKeyName(provider, key)}
+            scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+            manages={manages}
+            onRemove={onRemove}
+          />
+        </ListSection>
+      ))}
+      {drawn.length === 0 && !manages ? (
+        <ListSection footer={caption}>
+          <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+        </ListSection>
       ) : null}
-      {manages && unkeyed.length > 0 ? (
-        <ActionMenuRow
-          ground={ROW_GROUND.SYSTEM}
-          label={CREDENTIAL_WORDS.ADD_API_KEY}
-          symbol={GLYPH.ADD}
-          acts={unkeyed.map((provider) => ({
-            label: HARNESS_INFO[provider].name,
-            mark: { kind: CHOICE_MARK.HARNESS, provider },
-            onPress: () =>
-              router.push(
-                agentKeyPasteRoute(
-                  provider,
-                  PASTE_KIND.KEY,
-                  undefined,
-                  PROVIDER_KEY_SCOPE.WORKSPACE,
+      {unkeyed.length > 0 ? (
+        <ListSection footer={caption}>
+          <ActionMenuRow
+            ground={ROW_GROUND.SYSTEM}
+            label={CREDENTIAL_WORDS.ADD_API_KEY}
+            symbol={GLYPH.ADD}
+            acts={unkeyed.map((provider) => ({
+              label: HARNESS_INFO[provider].name,
+              mark: { kind: CHOICE_MARK.HARNESS, provider },
+              onPress: () =>
+                router.push(
+                  agentKeyPasteRoute(
+                    provider,
+                    PASTE_KIND.KEY,
+                    undefined,
+                    PROVIDER_KEY_SCOPE.WORKSPACE,
+                  ),
                 ),
-              ),
-          }))}
-          testId="add-workspace-api-key"
-        />
+            }))}
+            testId="add-workspace-api-key"
+          />
+        </ListSection>
       ) : null}
-    </ListSection>
+    </>
   );
 }
 
@@ -887,9 +896,9 @@ export function WorkspaceKeysScreen() {
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
-            {(answer) => <WorkspaceKeysSection answer={answer} onRemove={removal.remove} />}
+            {(answer) => <WorkspaceKeysSections answer={answer} onRemove={removal.remove} />}
           </KeysRead>
         </SettingsForm>
       </Screen>
