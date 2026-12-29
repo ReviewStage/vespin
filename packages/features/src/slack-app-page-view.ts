@@ -8,7 +8,7 @@ export const SLACK_APP_PAGE_WORDS = {
   BOT_USE: `Mention or DM @${PRODUCT_NAME} in Slack`,
   BOT_FIRST: `Connect the ${BOT_NAME} first`,
   ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
-  NO_MANAGERS: "No Managers",
+  NO_MANAGERS: "No managers",
   ADD_TO_SLACK: "Add to Slack",
   OPEN_IN_SLACK: "Open in Slack",
   REINSTALL: "Reinstall",
@@ -21,7 +21,7 @@ export const SLACK_TOKEN_STEP = {
   GENERATE: "Generate your configuration tokens for ",
   OPEN_SLACK: "Open Slack",
   PASTE: "Paste your tokens",
-  ADD: "Add your Managers",
+  ADD: "Add your managers",
 } as const;
 
 export interface SlackManagerGroups {

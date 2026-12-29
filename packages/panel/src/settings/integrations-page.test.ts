@@ -201,7 +201,7 @@ test("the token steps stand in for Managers with no Slack app until the tokens a
     [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: save,
   });
 
-  await vi.waitFor(() => expect(sectionTitled(container, "Add Managers to Slack")).toBeDefined());
+  await vi.waitFor(() => expect(sectionTitled(container, "Add managers to Slack")).toBeDefined());
   const waiting = sectionTitled(container, "Not in Slack");
   expect(waiting?.textContent).toContain("Triage");
   expect(waiting?.textContent).not.toContain("Docs");
@@ -216,7 +216,7 @@ test("the token steps stand in for Managers with no Slack app until the tokens a
     expect(sectionTitled(container, "Not in Slack")?.textContent).toContain("Docs"),
   );
   expect(save).toHaveBeenCalledOnce();
-  expect(sectionTitled(container, "Add Managers to Slack")).toBeUndefined();
+  expect(sectionTitled(container, "Add managers to Slack")).toBeUndefined();
 });
 
 test("a failed read of the tokens says so and can be tried again", async () => {
