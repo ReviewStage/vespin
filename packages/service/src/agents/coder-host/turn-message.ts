@@ -28,7 +28,7 @@ import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
-import { forkExchangesSince } from "./fork-exchange.js";
+import { forkExchangesSince, threadsAnswering } from "./fork-exchange.js";
 import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   handedAfterCompaction,
@@ -253,19 +253,29 @@ const threadsOf = (
 ) =>
   Effect.gen(function* () {
     if (!isFork(agent)) return { heardAt: undefined, text: undefined };
+    const { conversationId } = admitted.target;
 
-    if (turn.fresh === true) return { heardAt: now, text: undefined };
-    const { target } = admitted;
-    const since = handed.threadsHeardAt ?? (yield* previousTurnStart(target, turn.turnId)) ?? now;
+    const answering = threadsAnswering(agent, conversationId).pipe(
+      Effect.tapError(logStoreFailureAmong),
+      Effect.orElseSucceed(() => undefined),
+    );
+
+    if (turn.fresh === true) return { heardAt: now, text: yield* answering };
+
+    const since =
+      handed.threadsHeardAt ?? (yield* previousTurnStart(admitted.target, turn.turnId)) ?? now;
 
     const { until, exchanges } = yield* forkExchangesSince(agent, {
-      conversationId: target.conversationId,
+      conversationId,
       until: new Date(since),
     });
 
+    const parts = [...exchanges.map(({ text }) => text), yield* answering];
+    const told = parts.filter((part) => part !== undefined);
+
     return {
       heardAt: until.getTime(),
-      text: exchanges.length === 0 ? undefined : exchanges.map(({ text }) => text).join("\n\n"),
+      text: told.length === 0 ? undefined : told.join("\n\n"),
     };
   }).pipe(
     Effect.tapError(logStoreFailureAmong),
