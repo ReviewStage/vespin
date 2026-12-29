@@ -105,6 +105,7 @@ import {
 } from "./picture-source.js";
 import { OwnPresses, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { datePreview } from "./row-preview-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
@@ -223,6 +224,9 @@ const styles = StyleSheet.create({
   fade: { position: "absolute", top: 0, bottom: 0, width: EDGE_FADE, pointerEvents: "none" },
   row: { flexDirection: "row" },
   cell: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingVertical: SPACE_OFF_GRID.S1_5 },
+  chipName: {
+    flexShrink: 1,
+  },
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -473,17 +477,19 @@ function MentionChip({
           {owner === undefined ? null : (
             <ChipMarkView mark={owner} size={markSize} colors={colors} />
           )}
-          <Text
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              fontSize: size,
-              color: closed ? colors.TEXT_MUTED : colors.TEXT,
-              fontWeight: "500",
-            }}
-          >
-            {name}
-          </Text>
+          <ReplayPrivate style={styles.chipName}>
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                fontSize: size,
+                color: closed ? colors.TEXT_MUTED : colors.TEXT,
+                fontWeight: "500",
+              }}
+            >
+              {name}
+            </Text>
+          </ReplayPrivate>
         </View>
       </ContextMenu>
     </View>

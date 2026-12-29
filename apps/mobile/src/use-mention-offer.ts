@@ -9,6 +9,7 @@ import {
 import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
@@ -36,7 +37,7 @@ import {
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { mentionedAgentNames, providerOf } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -69,6 +70,7 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { allowedAppsQuery } from "./allowed-apps.js";
+import { useFeatureFlag } from "./early-access.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useAppState } from "./host/use-app-state.js";
@@ -210,6 +212,7 @@ function useFoundAgents(
   const acts = useHostActs();
   const rested = useRestedWords(words);
   const models = useModelCatalog()?.models;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
 
   const { data } = useQuery({
     queryKey: [FOUND_AGENTS_QUERY_ROOT, workspaceId, rested],
@@ -238,7 +241,7 @@ function useFoundAgents(
               ...agentCandidate(
                 {
                   id: agent.id,
-                  name: agentName(agent, models),
+                  ...mentionedAgentNames(agent, personalNames, models),
                   detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
                 },
                 step,
@@ -248,7 +251,7 @@ function useFoundAgents(
               summary: agent,
             }),
           ),
-    [words, step, data, models, tasks],
+    [words, step, data, personalNames, models, tasks],
   );
 }
 
