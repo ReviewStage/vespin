@@ -227,7 +227,10 @@ function fakeSlack(
       case "conversations.list":
         return Effect.succeed({
           ok: true,
-          channels: [{ id: "C0001", name: "feedback", is_member: true }],
+          channels: [
+            { id: "C0001", name: "feedback", is_member: true },
+            { id: "C0002", name: "ops", is_member: true },
+          ],
         });
       case "chat.postMessage":
         return Effect.succeed({ ok: true, channel: args.channel ?? "D0001", ts: postedTs });
@@ -1050,6 +1053,20 @@ it.layer(SUITE)("our Slack route", (it) => {
         ).pipe(Effect.provide(bot));
         assert.equal(sharedCalls.length, sharedBefore);
         assert.ok(opened.ownCalls.length > 0);
+
+        for (const channel of ["ops", "feedback"]) {
+          yield* runReactSlack(
+            { caller },
+            unparsedWire({ channel, message: root, emoji: "eyes" }),
+          ).pipe(Effect.provide(bot));
+        }
+
+        assert.deepEqual(
+          sharedCalls
+            .slice(sharedBefore)
+            .flatMap(({ method, args }) => (method === "reactions.add" ? [args.channel] : [])),
+          ["C0001"],
+        );
       }),
   );
 

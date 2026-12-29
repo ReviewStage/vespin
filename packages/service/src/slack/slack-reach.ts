@@ -129,9 +129,9 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   const place = { agentId: reach.agent.id, channelId: named };
   const manager = reach.agent.kind === AGENT_KIND.MANAGER;
 
-  if (manager && Option.exists(reach.thread, ({ channelId }) => channelId === named)) {
-    return Result.succeed({ id: named });
-  }
+  const sharedThread = manager ? Option.getOrUndefined(reach.thread) : undefined;
+
+  if (sharedThread?.channelId === named) return Result.succeed({ id: named });
 
   const throughSharedBot = manager && !reach.ownApp;
 
@@ -155,6 +155,12 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   if (held && channel === undefined) return Result.succeed({ id: named });
 
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
+
+  if (sharedThread !== undefined) {
+    return channel?.id === sharedThread.channelId
+      ? Result.succeed({ id: channel.id, name: channel.name })
+      : Result.fail(SLACK_REACH_REFUSAL.NOT_IN_CHANNEL);
+  }
 
   const inChannel =
     channel !== undefined &&
