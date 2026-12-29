@@ -11,6 +11,10 @@
     --ui-manager-face-side: var(--spacing-manager-face-header);
   }
 
+  .ui-manager-face[data-size="profile"] {
+    --ui-manager-face-side: var(--spacing-manager-face-profile);
+  }
+
   .ui-manager-face[data-size="words"] {
     --ui-manager-face-side: var(--spacing-words-glyph);
   }

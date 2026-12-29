@@ -19,8 +19,6 @@ import {
 } from "@repo/features/manager-face";
 import { noMatchWords } from "@repo/features/words";
 import {
-  BUTTON_SIZE,
-  type ButtonSize,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -31,6 +29,7 @@ import {
   IconPickerColors,
   IconPickerGroup,
   type IconPickerHeight,
+  POPOVER_ICON_BUTTON_LOOK,
   PopoverIconButton,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
@@ -572,7 +571,6 @@ export function ManagerFaceWell({
   open,
   onOpenChange,
   onChange,
-  size = BUTTON_SIZE.CONTROL,
   disabled,
   finalFocus,
   ref,
@@ -583,7 +581,6 @@ export function ManagerFaceWell({
   open: boolean;
   onOpenChange: (open: boolean, away: boolean) => void;
   onChange: (next: ManagerFaceValue) => void;
-  size?: ButtonSize | undefined;
   disabled?: boolean | undefined;
   finalFocus?: (() => HTMLElement | null | undefined) | undefined;
   ref?: RefObject<HTMLButtonElement | null> | undefined;
@@ -594,16 +591,16 @@ export function ManagerFaceWell({
     <PopoverIconButton
       icon={
         face === undefined ? (
-          <SmilePlusIcon className="text-muted-foreground" />
+          <SmilePlusIcon className="size-manager-face-profile text-muted-foreground" />
         ) : (
-          <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} />
+          <ManagerFace face={face} size={MANAGER_FACE_SIZE.PROFILE} />
         )
       }
       label={face === undefined ? "Pick face" : `Change face, ${managerFaceName(face)}`}
       title={MANAGER_FACE}
       open={open}
       onOpenChange={onOpenChange}
-      size={size}
+      look={POPOVER_ICON_BUTTON_LOOK.PORTRAIT}
       disabled={disabled}
       initialFocus={search}
       finalFocus={finalFocus}

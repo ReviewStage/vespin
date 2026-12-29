@@ -103,7 +103,8 @@ function LoadedDialog(): React.JSX.Element {
       </Button>
       <SettingsDialog
         open={open}
-        title="Release Manager"
+        title="Manager settings"
+        subject="Release Manager"
         sections={SECTIONS}
         current={section}
         onChoose={setSection}

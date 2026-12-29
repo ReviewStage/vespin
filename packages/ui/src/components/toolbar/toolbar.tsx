@@ -101,7 +101,7 @@ export interface ToolbarPickUp {
 }
 
 export interface ToolbarTitlePress {
-  readonly open: boolean;
+  readonly open?: boolean | undefined;
   readonly label: string;
   readonly icon?: ReactNode;
   readonly card?: ReactNode;

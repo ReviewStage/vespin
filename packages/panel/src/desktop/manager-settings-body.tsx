@@ -16,6 +16,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
+  ANNOUNCE,
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
@@ -24,20 +25,23 @@ import {
   ChoiceBar,
   EditActions,
   EmptyState,
+  ErrorLine,
   ErrorState,
   GAP,
   Inline,
   JUSTIFY,
   RenamableName,
   SavedTick,
-  SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
   SettingsRow,
   SettingsSection,
   Spinner,
   Stack,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
 } from "@repo/ui";
-import { PlusIcon } from "@repo/ui/icons";
+import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
@@ -68,7 +72,7 @@ import type {
   ManagerSettingsDoors,
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
-import { MANAGER_SETTINGS_SECTION, MANAGER_SETTINGS_UNNAMED } from "./manager-settings-section.js";
+import { MANAGER_SETTINGS, MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { ManagerSharingSection } from "./manager-sharing-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
@@ -119,7 +123,17 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
   return name === undefined || name === "" || name === standing ? undefined : name;
 }
 
-function IdentityRow({
+const PROFILE_NAME = "flex w-full justify-center px-ui-32";
+
+const PROFILE_REST = "flex min-w-0 max-w-full border border-solid border-transparent py-ui-4";
+
+const PROFILE_FIELD =
+  "w-full max-w-profile-name rounded-control border border-solid border-border-selected px-ui-12 py-ui-4 [&_input]:text-center";
+
+const PROFILE_PENCIL =
+  "absolute start-full top-1/2 ms-ui-8 flex -translate-y-1/2 text-muted-foreground [&_svg]:size-control-icon";
+
+function ManagerProfile({
   agent,
   agents,
 }: {
@@ -140,32 +154,41 @@ function IdentityRow({
   const refusal = rename.refused ? RENAME_FAILED : faceRefused ? MANAGER_FACE_FAILED : undefined;
 
   return (
-    <SettingsRow
-      lead={SETTINGS_ROW_LEAD.FACE}
-      leading={
-        <RecentManagerFaceWell
-          face={agent.face}
-          open={picking}
-          onOpenChange={setPicking}
-          onChange={pick}
-        />
-      }
-      label={
+    <div className="flex flex-col items-center gap-ui-8">
+      <RecentManagerFaceWell
+        face={agent.face}
+        open={picking}
+        onOpenChange={setPicking}
+        onChange={pick}
+      />
+      <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV} className={PROFILE_NAME}>
         <ReplayPrivate>
-          <RenamableName
-            value={rename.asked ?? name}
-            label={WORDS.NAME}
-            editing={rename.editing}
-            onBegin={rename.begin}
-            onEnd={({ value }) => rename.end(renamedTo(value, name))}
-          />
+          <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
+            <RenamableName
+              value={rename.asked ?? name}
+              label={WORDS.NAME}
+              editing={rename.editing}
+              maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+              onBegin={rename.begin}
+              onEnd={({ value }) => rename.end(renamedTo(value, name))}
+            >
+              <span className="relative min-w-0 break-words text-center">
+                {rename.asked ?? name}
+                <span className={PROFILE_PENCIL} aria-hidden="true">
+                  <GLYPH.RENAME />
+                </span>
+              </span>
+            </RenamableName>
+          </div>
         </ReplayPrivate>
-      }
-      editing={rename.editing}
-      error={replayMaskedError(
-        refusedShown(refusal, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId: agent.id }),
-      )}
-    />
+      </Text>
+      <ErrorLine
+        level={ANNOUNCE.ALERT}
+        error={replayMaskedError(
+          refusedShown(refusal, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId: agent.id }),
+        )}
+      />
+    </div>
   );
 }
 
@@ -442,8 +465,8 @@ function GeneralSection({
 
   return (
     <>
+      <ManagerProfile agent={agent} agents={agents} />
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />
@@ -632,7 +655,7 @@ export function ManagerSettingsBody({
       {section === MANAGER_SETTINGS_SECTION.SHARING && !unread ? (
         <ManagerSharingSection
           agent={manager}
-          title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+          title={agent.title ?? MANAGER_SETTINGS}
           onReread={page.retry}
           onLeft={onClose}
         />
