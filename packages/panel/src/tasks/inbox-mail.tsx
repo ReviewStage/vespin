@@ -283,7 +283,9 @@ function ThreadPreview({
 
   return (
     <span className="inline-flex items-baseline gap-tight-gap">
-      <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />
+      <span>
+        <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />
+      </span>
       {drawn}
     </span>
   );
