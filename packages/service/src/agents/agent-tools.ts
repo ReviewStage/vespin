@@ -1194,7 +1194,7 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
   model: Schema.optionalKey(
     describeWire(
       modelChoiceSchema.fields.model,
-      "The model it runs on from its next step, or from its next turn where another provider's, " +
+      "The model it runs on from its next step, or from its next turn if it is another provider's, " +
         `by its catalog id as ${AGENT_TOOL.LIST_MODELS} answers it; given with the effort or not ` +
         "at all.",
     ),
