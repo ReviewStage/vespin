@@ -648,6 +648,7 @@ export const GeminiConfigSchema = Schema.Struct({
   executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
   session: Schema.optionalKey(Schema.String),
+  appended: Schema.optionalKey(Schema.String),
   model: Schema.String,
   effort: GeminiEffortSchema,
   instructions: Schema.String,

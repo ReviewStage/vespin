@@ -18,6 +18,7 @@ import {
   Fiber,
   Option,
   Queue,
+  Result,
   Schema,
   Stream,
 } from "effect";
@@ -34,6 +35,7 @@ import { withFiledAnswers } from "../agy-answers.js";
 import { writeAgyContext } from "../agy-context.js";
 import { keepAgyChanges, linkAgyHome } from "../agy-home.js";
 import { agyInstallScript } from "../agy-install.js";
+import { GEMINI_BASE_URL, openLocalAnswers } from "../agy-local-answers.js";
 import {
   type AgyToolPlan,
   agyServersUnlisted,
@@ -50,7 +52,7 @@ import {
   permissionAnswer,
 } from "../gemini-permissions.js";
 import { runsOnHost, toolEnvOf } from "../launch.js";
-import { crashed, detailOf, refused } from "../launch-loop.js";
+import { crashed, detailOf, failed, refused } from "../launch-loop.js";
 import { mcpServersOf } from "../mcp-servers.js";
 import { AGY_FOLDER, AGY_PIN } from "../pins.js";
 import {
@@ -62,6 +64,8 @@ import {
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UNANSWERED,
   type GeminiConfig,
+  INPUT_LINE,
+  type InputLine,
   type LaunchFailure,
   MCP_SERVER,
   PERMISSION_MODE,
@@ -70,6 +74,7 @@ import {
   RUNNER_FAILURE,
   type RunnerMessage,
 } from "../protocol.js";
+import { UNTRACED } from "../trace.js";
 import { geminiCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
@@ -602,6 +607,56 @@ const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: Sessio
     : outcome;
 });
 
+const withAppended = Effect.fn("agent-runner/gemini/withAppended")(function* (
+  context: SessionContext,
+  text: string,
+) {
+  const { agentId: _, warm: __, warmForMs: ___, ...config } = context.config;
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
+  const line: InputLine = { type: INPUT_LINE.MESSAGE, content: [{ type: "text", text }] };
+  yield* Queue.offer(lines, JSON.stringify(line));
+  yield* Queue.end(lines);
+  let session = config.session;
+
+  const outcome = yield* runGemini({
+    ...context,
+    config,
+    lines,
+    env: { ...context.env, [GEMINI_BASE_URL]: yield* openLocalAnswers },
+    trace: UNTRACED,
+    sink: {
+      emit: (message) =>
+        Effect.sync(() => {
+          if ("type" in message && message.type === GEMINI_EVENT.SESSION) {
+            session = message.sessionId;
+          }
+        }),
+    },
+  });
+
+  return { outcome, session };
+}, Effect.scoped);
+
+const runWithAppended = Effect.fn("agent-runner/gemini/runWithAppended")(function* (
+  context: SessionContext,
+) {
+  const { appended, ...config } = context.config;
+
+  if (appended === undefined) return yield* runGemini(context);
+
+  const added = yield* withAppended({ ...context, config }, appended).pipe(Effect.result);
+
+  if (Result.isFailure(added)) return failed(added.failure);
+  const { outcome, session } = added.success;
+
+  if (outcome.end === RUNNER_END.FAILED) return outcome;
+
+  return yield* runGemini({
+    ...context,
+    config: { ...config, ...(session === undefined ? undefined : { session }) },
+  });
+});
+
 interface Emitted {
   readonly message: RunnerMessage;
   readonly observed: Deferred.Deferred<void>;
@@ -634,7 +689,7 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
     cutOff: Deferred.await(stopped),
   };
 
-  const running = yield* runGemini(context).pipe(
+  const running = yield* runWithAppended(context).pipe(
     Effect.tap(() => Queue.end(events)),
     Effect.forkScoped,
   );

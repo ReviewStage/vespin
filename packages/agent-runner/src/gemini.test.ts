@@ -21,6 +21,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
+import { GEMINI_BASE_URL } from "./agy-local-answers.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
@@ -1661,4 +1662,56 @@ it.effect.each([
         texts.map((text) => ({ sessionId: FAKE_SESSION, prompt: [{ type: "text", text }] })),
       );
     }),
+);
+
+it.effect(
+  "adds text to the conversation before it opens, answered on the machine and posted nowhere, then goes on in that session",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.IDLE);
+
+      const { agy, write, run } = yield* launch(
+        [
+          { sessions: [FAKE_SESSION], prompts: [{ updates: RECORDED_TURN }] },
+          { sessions: [FAKE_SESSION], prompts: [{ updates: RECORDED_TURN }] },
+        ],
+        service,
+      );
+
+      yield* write({ ...CONFIG, warm: true, session: FAKE_SESSION, appended: "Said elsewhere." });
+      yield* write(message("Go on.", LINE.FIRST));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+
+      const [adding, running] = agy.spawned;
+      assert.match(adding?.env[GEMINI_BASE_URL] ?? "", /^http:\/\/127\.0\.0\.1:\d+$/u);
+      assert.equal(running?.env[GEMINI_BASE_URL], undefined);
+
+      const [added] = promptWords(receivedParams(adding, "session/prompt"));
+      const [said] = promptWords(receivedParams(running, "session/prompt"));
+      assert.ok(added?.includes(INSTRUCTIONS) && added.includes("Said elsewhere."));
+      assert.ok(said?.includes("Go on.") && !said.includes("Said elsewhere."));
+      assert.equal(postedOf(service.applied, GEMINI_EVENT.SESSION).length, 1);
+      assert.equal(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 1);
+      assert.equal(postedOf(service.applied, RUNNER_EVENT.ACCEPTED).length, 1);
+    }),
+);
+
+it.effect("a conversation whose text could not be added is never gone on with", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const error = { code: -32603, message: "the session is broken" };
+
+    const { agy, write, run } = yield* launch(
+      [{ sessions: [FAKE_SESSION], prompts: [{ error }] }],
+      service,
+    );
+
+    yield* write({ ...CONFIG, warm: true, session: FAKE_SESSION, appended: "Said elsewhere." });
+    yield* write(message("Go on.", LINE.FIRST));
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+    assert.equal(agy.spawned.length, 1);
+  }),
 );

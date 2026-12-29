@@ -146,7 +146,7 @@ export interface LaunchTrace {
   readonly observe: (message: RunnerMessage) => Effect.Effect<void>;
 }
 
-const UNTRACED: LaunchTrace = {
+export const UNTRACED: LaunchTrace = {
   traced: (effect) => effect,
   headers: {},
   step: (_name, effect) => effect,
