@@ -1,6 +1,7 @@
 import { DOCUMENT_EDITOR_STATE, type DocumentEditor } from "@repo/features/description-edit-model";
 import { KEEP_MINE } from "@repo/features/description-edit-words";
 import { DESCRIPTION_ACTOR, TASK_BOUNDS, type Task } from "@repo/features/task-wire";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   Button,
@@ -21,6 +22,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { runAppCommand } from "../app-commands.js";
 import { usePrefetchEditorBundle, useSideBundles } from "../bundle-loader.js";
 import {
   DESCRIPTION_PLACEHOLDER,
@@ -36,7 +38,6 @@ import {
 } from "../description-editor/contract.js";
 import { descriptionFiles, offersDescriptionFiles } from "../picture-files.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { useCommentFocus } from "./comment-focus.js";
 import { openThread, useDescriptionCommentsControl } from "./description-comments-control.js";
 import { UNIT_ATTRIBUTED_CLASS } from "./description-unit-look.js";
 import { useEditorPictures } from "./editor-pictures.js";
@@ -1115,7 +1116,6 @@ export function DescriptionDocumentEditor({
     },
     [],
   );
-  const { onActive } = useCommentFocus();
   const comments = useDescriptionCommentsControl();
   const openThreads = comments === undefined ? [] : comments.threads.filter(openThread);
 
@@ -1201,7 +1201,7 @@ export function DescriptionDocumentEditor({
       onFinish={(section, how) => {
         doors.onFinish(section);
 
-        if (how === FINISH.ESCAPE) onActive(undefined);
+        if (how === FINISH.ESCAPE) runAppCommand(APP_COMMAND.CLOSE_COMMENT);
       }}
       onLeave={doors.onLeave}
       handle={handle}

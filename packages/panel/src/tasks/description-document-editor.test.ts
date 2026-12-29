@@ -8,12 +8,14 @@ import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
 import { TASK_CALL_FAILURE, type TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { NO_EXPERIMENTS } from "@repo/settings";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { DIAGRAM_DRAWING, type DiagramModule } from "@repo/ui/diagram-contract";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { Effect } from "effect";
 import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { useAppCommand } from "../app-commands.js";
 import type { SideBundles } from "../bundle-loader.js";
 import {
   type DescriptionEditorModule,
@@ -38,7 +40,6 @@ import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { letGoOfWords, WordsOwner } from "../testing/words-owner.js";
 import { ToastHost } from "../toast-host.js";
-import { CommentFocusScope, useCommentFocus } from "./comment-focus.js";
 import { DescriptionBody } from "./description-body.js";
 import {
   type DescriptionCommentsControl,
@@ -579,36 +580,33 @@ test("words the device could not keep while a save waits are kept again on the n
   }
 });
 
-test("one Escape in the description closes the comment card open beside it", () => {
-  let active: string | undefined;
+test("one Escape in the description also closes the comment card open beside it", () => {
+  const onClose = vi.fn();
 
   function OpenCard(): null {
-    active = useCommentFocus().active;
+    useAppCommand(APP_COMMAND.CLOSE_COMMENT, onClose);
 
     return null;
   }
 
   const { container, draw } = mount();
   draw(
-    createElement(CommentFocusScope, {
-      reveal: { thread: "thread-1", ask: 1 },
-      children: createElement(
-        Fragment,
-        null,
-        createElement(OpenCard),
-        createElement(DescriptionBody, {
-          task: DOCUMENT_TASK,
-          edit: descriptionEditMutation(DOCUMENT_TASK.id, () => Promise.resolve({ saved: true })),
-          onRename: () => Promise.resolve(true),
-        }),
-      ),
-    }),
+    createElement(
+      Fragment,
+      null,
+      createElement(OpenCard),
+      createElement(DescriptionBody, {
+        task: DOCUMENT_TASK,
+        edit: descriptionEditMutation(DOCUMENT_TASK.id, () => Promise.resolve({ saved: true })),
+        onRename: () => Promise.resolve(true),
+      }),
+    ),
   );
   act(() => block(container, "Goal").click());
-  expect(active).toBe("thread-1");
+  expect(onClose).not.toHaveBeenCalled();
 
   act(() => open().onFinish(0, FINISH.ESCAPE));
-  expect(active).toBeUndefined();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 test("words handed over and not yet saved are sent when the developer leaves the description", async () => {

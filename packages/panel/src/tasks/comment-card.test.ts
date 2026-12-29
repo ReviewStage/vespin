@@ -12,9 +12,11 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { NO_EXPERIMENTS } from "@repo/settings";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, type ComponentProps, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { useAppCommand } from "../app-commands.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
@@ -62,6 +64,7 @@ afterEach(() => {
   root = undefined;
   releaseMotion();
   vi.restoreAllMocks();
+  clearSelection.mockClear();
   document.body.replaceChildren();
 });
 
@@ -81,8 +84,11 @@ function controlOver(
   };
 }
 
+const clearSelection = vi.fn();
+
 function Window({ children }: { children: ReactNode }): ReactNode {
   useWindowEscape(undefined);
+  useAppCommand(APP_COMMAND.CLEAR_SELECTION, clearSelection);
 
   return children;
 }
@@ -207,7 +213,7 @@ test("Escape outside a page's card closes it, and a new comment's card keeps its
   expect(onCancel).toHaveBeenCalledOnce();
 });
 
-test("Escape outside a description's card closes it", async () => {
+test("Escape outside a description's card closes it before it clears a selection", async () => {
   const body = document.body.appendChild(document.createElement("div"));
 
   await draw(
@@ -229,6 +235,7 @@ test("Escape outside a description's card closes it", async () => {
   expect(headerNames()).toEqual(["Resolve"]);
   pressEscapeOutside();
   expect(headerNames()).toEqual([]);
+  expect(clearSelection).not.toHaveBeenCalled();
 });
 
 test("Escape outside a picture's card closes the card and leaves the viewer open", async () => {
