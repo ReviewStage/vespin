@@ -70,7 +70,7 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
     }),
   );
 
-  it.effect("no member is shown a fork, and only its owner's runner reaches it", () =>
+  it.effect("no member is shown a fork, and only who reaches its Manager can act on it", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const teammate = yield* openAccount;
@@ -89,7 +89,7 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
 
         expect(yield* shownTo(owner)).toContain(manager.id);
         expect(Option.isSome(yield* readAgent(owner, fork.id))).toBe(true);
-        expect(Option.isNone(yield* readAgent(teammate, fork.id))).toBe(true);
+        expect(Option.isSome(yield* readAgent(teammate, fork.id))).toBe(manager === open);
         expect(yield* managersOwnedBy(workspace, owner)).not.toContainEqual({ id: fork.id });
 
         const runner = scopedDb(yield* Database).for(
@@ -120,7 +120,6 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
         id: fork.id,
         userId: heir,
       });
-      expect(Option.isNone(yield* readAgent(owner, fork.id))).toBe(true);
     }),
   );
 

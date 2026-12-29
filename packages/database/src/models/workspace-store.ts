@@ -824,10 +824,17 @@ export function agentReachableBy(userId: string, agent: AgentReachColumns = agen
   return sql`(${workspaceReachableBy(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
 }
 
-export function agentRunBy({ userId }: { readonly userId: string }): SQL {
-  const ownFork = sql`(${agentTable.forkOf} is not null and ${agentTable.userId} = ${userId} and ${workspaceReachableBy(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)})`;
+const forkManager = alias(agentTable, "fork_manager");
 
-  return sql`(${agentReachableBy(userId)} or ${ownFork})`;
+export function agentRunBy({ userId }: { readonly userId: string }): SQL {
+  const managerReached = exists(
+    queryBuilder
+      .select({ one: forkManager.id })
+      .from(forkManager)
+      .where(and(eq(forkManager.id, agentTable.forkOf), agentReachableBy(userId, forkManager))),
+  );
+
+  return sql`(${agentReachableBy(userId)} or ${managerReached})`;
 }
 
 export function agentVisibleTo(userId: string): SQL {
