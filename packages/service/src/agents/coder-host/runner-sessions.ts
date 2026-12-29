@@ -1,4 +1,5 @@
 import { INPUT_LINE, type InputLine, type RunnerEnd } from "@repo/agent-runner/protocol";
+import { isFork, retireIdleFork } from "@repo/database/models/agent-forks";
 import {
   forgetAgentRunnerRecord,
   readAgentRunnerRecord,
@@ -49,6 +50,7 @@ import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { hasEnded } from "../machine/sandbox-state.js";
 import { onSessionSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { agentSandboxUsed, recordedSandboxStopped } from "../sandbox-use.js";
+import { releasedAtNextSweep } from "../session-sandboxes.js";
 import { CODER } from "./bounds.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { answerApproval, retuneRunner } from "./runner-answer.js";
@@ -247,6 +249,18 @@ const keptForChat = (machine: MachineLifecycle, unheld: UnheldSandbox, sandboxNa
     ),
   );
 
+const retiredIfIdleFork = (unheld: UnheldSandbox) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const quietSince = new Date(now - Duration.toMillis(CODER.FORK_QUIET));
+
+    if (yield* retireIdleFork(unheld, quietSince)) yield* releasedAtNextSweep(unheld.agentId, now);
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.ignore,
+    Effect.withSpan("web/retiredIfIdleFork"),
+  );
+
 const stoppedHolding = (
   machine: MachineLifecycle,
   unheld: UnheldSandbox,
@@ -361,6 +375,7 @@ const stoppedHolding = (
 
     if (!stopped) return false;
     yield* recordedSandboxStopped(sandboxName);
+    yield* retiredIfIdleFork(unheld);
 
     return true;
   });
@@ -526,17 +541,21 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
 
   if (turn === undefined || RUNNING_TURN_STATUSES.has(turn.status)) return false;
 
-  const human = yield* turnTookMemberLine(
-    { userId: target.userId, agentId, conversationId: target.conversationId },
-    turn.id,
-  );
+  const fork = isFork(agent.value);
 
-  if (!human) return false;
+  const waitsForMember =
+    fork ||
+    (yield* turnTookMemberLine(
+      { userId: target.userId, agentId, conversationId: target.conversationId },
+      turn.id,
+    ));
+
+  if (!waitsForMember) return false;
   const now = yield* Clock.currentTimeMillis;
 
   const kept = Effect.gen(function* () {
     const sandbox = yield* Sandbox;
-    const until = now + Duration.toMillis(CODER.MANAGER_WARM);
+    const until = now + Duration.toMillis(fork ? CODER.FORK_WARM : CODER.MANAGER_WARM);
     const at = new Date(until - Duration.toMillis(SANDBOX_LEASE_TTL));
     yield* sandbox.touch(sandboxName, { until });
     yield* agentSandboxUsed({ sandboxName, at, writtenBefore: at });

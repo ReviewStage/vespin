@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, Viewer } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS, Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb, scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
-import { messages } from "../../schemas/storage.js";
+import { messages, turns } from "../../schemas/storage.js";
 import {
   getTestDB,
   joinWorkspace,
@@ -17,7 +17,14 @@ import {
   openPrivateManager,
   openWorkspace,
 } from "../../testing/index.js";
-import { actingAgentOf, asManager, forkHearing, forkUnder, runnerAgentOf } from "../agent-forks.js";
+import {
+  actingAgentOf,
+  asManager,
+  forkHearing,
+  forkUnder,
+  retireIdleFork,
+  runnerAgentOf,
+} from "../agent-forks.js";
 import type { Agent } from "../agent-store.js";
 import {
   archiveAgentCommitted,
@@ -94,6 +101,33 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
 
       yield* archiveAgentCommitted(db, manager.id, false);
       expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(first?.id);
+    }),
+  );
+
+  it.effect("only an idle fork retires, and never for a stranger or as its Manager", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const stranger = yield* openAccount;
+      const manager = yield* openPrivateManager(owner, yield* openWorkspace(owner));
+      const fork = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+      const now = yield* Clock.currentTimeMillis;
+      const quiet = new Date(now + 1);
+      const own = { userId: owner, agentId: fork.id };
+
+      expect(yield* retireIdleFork(own, new Date(now - 60_000))).toBe(false);
+      expect(yield* retireIdleFork({ ...own, userId: stranger }, quiet)).toBe(false);
+      expect(yield* retireIdleFork({ ...own, agentId: manager.id }, quiet)).toBe(false);
+
+      const turn = { userId: owner, conversationId: fork.conversationId };
+      const db = yield* Database;
+      yield* db
+        .insert(turns)
+        .values({ ...turn, origin: TURN_ORIGIN.TYPED, status: TURN_STATUS.QUEUED });
+      expect(yield* retireIdleFork(own, quiet)).toBe(false);
+
+      yield* db.delete(turns).where(eq(turns.conversationId, fork.conversationId));
+      expect(yield* retireIdleFork(own, quiet)).toBe(true);
+      expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(fork.id);
     }),
   );
 

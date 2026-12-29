@@ -253,7 +253,7 @@ export const prepared = <FE, FR>(
           : (yield* agentPlacedSandbox(agent.id)).capabilities.pauseKeepsMemory
             ? Duration.toMillis(CODER.FROZEN_WARM)
             : agent.kind === AGENT_KIND.MANAGER
-              ? Duration.toMillis(CODER.MANAGER_WARM)
+              ? Duration.toMillis(isFork(agent) ? CODER.FORK_WARM : CODER.MANAGER_WARM)
               : undefined;
 
         return {
