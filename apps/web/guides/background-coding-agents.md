@@ -1,6 +1,6 @@
 ---
 title: Background coding agents, explained and compared
-description: What a background coding agent is, how it gets from a task to a pull request, and how ten of the main options differ on agents, code hosts, and price.
+description: What a background coding agent is, how it works, and how ten options compare on agents, code hosts, self-hosting, and price.
 published: 2026-12-29
 updated: 2026-12-29
 related: [run-coding-agents-in-parallel, run-claude-code-in-the-cloud, run-codex-in-the-cloud]
@@ -23,13 +23,13 @@ We build Vespin, one of the ten tools compared here. Facts about the other nine 
 
 ## How it works
 
-You write a prompt, assign an issue, or mention the agent in Slack. It starts a sandbox, clones the repo, runs your setup script, and gets to work. When it's done it pushes a branch and opens a pull request. Your review comments and failed checks go back to the agent, and it pushes fixes to the same branch.
+You write a prompt, assign an issue, or mention the agent in Slack. It starts a sandbox, clones the repo, runs your setup script, and gets to work. When it's done, it pushes a branch and opens a pull request. Your review comments and failed checks go back to the agent, and it pushes fixes to the same branch.
 
 The setup script matters most. An agent that can't install your dependencies can't run your tests, so you end up testing its code by hand. Get that script working before you hand over anything real.
 
 ## Cloud sandbox or your own machine
 
-A cloud sandbox keeps running with your laptop closed, and ten agents can work at once without touching each other's files. The cost is that your code, and any secret you add, sits on someone else's machine.
+A cloud sandbox keeps running with your laptop closed, and ten agents can work at once without touching each other's files. The catch is that your code, and any secret you add, sits on someone else's machine.
 
 Check what the sandbox can reach, too. Agents read issues, web pages, and packages written by strangers, and a malicious instruction in one of them can tell the agent to send your code somewhere. The defaults differ:
 
@@ -46,7 +46,7 @@ Self-hosted rarely means nothing leaves your network. [Grok Build](https://docs.
 
 ## Review the pull request like any other
 
-Protect your default branch and require a review. Telling an agent not to push to main is a request. A branch rule is enforced.
+Protect your default branch and require a review. Telling an agent in a prompt not to push to `main` is just a suggestion; a branch rule actually stops it.
 
 Ask for test output in the pull request, or a screenshot if the change is visual. Keep each task to one change, so a bad one is cheap to close.
 
@@ -81,25 +81,25 @@ We checked these on December 29, 2026. Prices are in US dollars, billed monthly,
 
 ## Which one to pick
 
-If you already pay for Claude or ChatGPT and only use that agent, use its own cloud. Claude Code has [no separate charge for the VM](https://code.claude.com/docs/en/claude-code-on-the-web), and Codex Cloud [shares your ChatGPT plan's allowance](https://learn.chatgpt.com/docs/pricing).
+Already paying for Claude or ChatGPT and only using that agent? Start with its own cloud. Claude Code has [no separate charge for the VM](https://code.claude.com/docs/en/claude-code-on-the-web), and Codex Cloud [shares your ChatGPT plan's allowance](https://learn.chatgpt.com/docs/pricing).
 
-If your work lives in GitHub issues, try Copilot. You assign it an issue and it opens a pull request.
+For work that lives in GitHub issues, try Copilot. You assign it an issue and it opens a pull request.
 
-If your code isn't on GitHub, that rules out Copilot, Capy, and Vespin, and Claude Code's hosted sessions [can't push back to other hosts](https://code.claude.com/docs/en/claude-code-on-the-web#limitations). Grok Build, Devin, and Warp cover the most code hosts. Codex Cloud and Replicas work with GitLab.
+Code outside GitHub rules out Copilot, Capy, and Vespin, and Claude Code's hosted sessions [can't push back to other hosts](https://code.claude.com/docs/en/claude-code-on-the-web#limitations). Grok Build, Devin, and Warp cover the most code hosts. Codex Cloud and Replicas support GitLab.
 
-If you want Claude Code and Codex in one place, look at Warp, Replicas, and Vespin. Copilot runs both in preview. Capy runs its own agent and lets you pick the model.
+To run Claude Code and Codex in one place, look at Warp, Replicas, and Vespin. Copilot runs both in preview, and Capy runs its own agent on models you pick.
 
-If commands have to run on your hardware, look at Grok Build, Devin Outposts, Capy's Org Docks, and Vespin. Claude Code's version is in beta for Team and Enterprise.
+When commands have to run on your own hardware, look at Grok Build, Devin Outposts, Capy's Org Docks, and Vespin. Claude Code's self-hosted option is in beta for Team and Enterprise.
 
-If a big team will use it a little, check how it bills. Devin Teams and Capy charge per organization. Replicas charges for workspace time. Claude, ChatGPT, and Grok team plans charge per seat.
+Watch how each tool bills if a big team will only use it lightly. Devin Teams and Capy charge per organization. Replicas charges for workspace time. Claude, ChatGPT, and Grok team plans charge per seat.
 
-Then give two of them the same three tasks from your backlog. Count the pull requests you merged and how long each took to review.
+Before committing, give two finalists the same three tasks from your backlog. Count how many pull requests you merge and how long each takes to review.
 
 ## Where Vespin fits
 
-Vespin is a Slack-style workspace and decision inbox with a Chief of Staff bot that delegates your work to a team of agents. It runs Claude Code, Codex, Antigravity, and Grok Build, each agent in its own cloud sandbox or on a Mac or Linux server you add. Apache-2.0.
+Vespin is a Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates your work to a team of agents. It runs Claude Code, Codex, Antigravity, and Grok Build, each in its own cloud sandbox or on a Mac or Linux server you add. Apache-2.0.
 
-You bring your own Claude, ChatGPT, or Google AI plan, or an API key. Grok Build needs a key. The hosted version is free for now.
+You bring your own Claude, ChatGPT, or Google AI plan, or an API key (Grok Build requires a key). The hosted version is free for now.
 
 Don't pick us if your code is on GitLab or Bitbucket, if you need to lock down what a cloud sandbox can reach, or if you want one bill that includes the model. If you only run one agent at a time, its vendor's own cloud is simpler.
 
