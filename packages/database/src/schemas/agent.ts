@@ -30,6 +30,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
+  check,
   index,
   jsonb,
   pgTable,
@@ -124,6 +125,8 @@ export const agentTable = pgTable(
     startedByAgentId: uuid("started_by_agent_id").references((): AnyPgColumn => agentTable.id, {
       onDelete: "set null",
     }),
+    forkOf: uuid("fork_of").references((): AnyPgColumn => agentTable.id, { onDelete: "restrict" }),
+    forkKey: text("fork_key"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")
       .notNull()
@@ -208,6 +211,11 @@ export const agentTable = pgTable(
     index("agent_device_live")
       .on(table.deviceId)
       .where(sql`${table.deviceId} is not null and ${table.archivedAt} is null`),
+    index("agent_fork_of").on(table.forkOf).where(sql`${table.forkOf} is not null`),
+    uniqueIndex("agent_live_fork")
+      .on(table.forkOf, table.forkKey)
+      .where(sql`${table.forkOf} is not null and ${table.archivedAt} is null`),
+    check("agent_fork_keyed", sql`(${table.forkOf} is null) = (${table.forkKey} is null)`),
     index("agent_on_branch")
       .on(sql`lower(${table.repository})`, table.branch)
       .where(sql`${table.branch} is not null`),

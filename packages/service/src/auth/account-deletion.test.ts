@@ -24,6 +24,7 @@ import {
   joinManager,
   openAgentOnOwnTask,
   openChiefOfStaff,
+  openManagerAgent,
   openMigratedPglite,
   openPrivateManager,
   openPrivateTask,
@@ -420,9 +421,16 @@ it.effect(
         const secret = yield* openPrivateTask(ada.id, shared, alone.id, "Private work");
         const secretAgent = yield* openTaskAgent(ada.id, shared, secret.id);
 
+        const fork = yield* openManagerAgent(ada.id, shared);
+        yield* db
+          .update(agentTable)
+          .set({ forkOf: alone.id, forkKey: "thread:a" })
+          .where(eq(agentTable.id, fork.id));
+
         const personal = [
           chief.conversationId,
           alone.conversationId,
+          fork.conversationId,
           yield* conversationOf(secretAgent),
         ];
 

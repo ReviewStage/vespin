@@ -232,6 +232,8 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.allowedServers,
     agentTable.runnerLaunchedAt,
     agentTable.cwd,
+    agentTable.forkOf,
+    agentTable.forkKey,
   ],
   log: LOG.EVERY,
 });
