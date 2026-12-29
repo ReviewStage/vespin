@@ -213,11 +213,11 @@ const setupPressChecked = /* @__PURE__ */ Effect.fnUntraced(function* (
   item: InboxItem,
   ask: Pick<InboxSetupAsk, "key" | "change">,
 ) {
-  const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(db.userId, item.agentId));
+  const home = yield* hostedStoreOrUnavailable(readInboxItemHome(db, item.id));
 
-  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  const { workspace } = yield* workspaceAs(db, agent.value.organizationId, WORKSPACE_ROLE.MEMBER);
+  const { workspace } = yield* workspaceAs(db, home.value.workspaceId, WORKSPACE_ROLE.MEMBER);
 
   if (!pressesSetup(item, ask, { userId: db.userId, role: workspace.role })) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
