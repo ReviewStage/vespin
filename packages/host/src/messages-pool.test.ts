@@ -55,7 +55,7 @@ import {
   type PooledMessage,
 } from "./messages-pool.js";
 import { type InboxAnswers, inboxAnswers, outboxLanded } from "./outbox-landed.js";
-import { type MessagesIndex, OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { type MessagesIndex, OLDER_PAGE, POOL_INDEX, POOL_KIND, UNSEQUENCED } from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { AGENT as AGENT_SUMMARY, ITEM } from "./testing/agents-subject.js";
 import { messageRow } from "./testing/message-row.js";
@@ -2183,7 +2183,7 @@ it.effect("a press on a message the pool does not hold yet still waits in the ou
 
 it("a send told again with a refusal equal to the one drawn changes no row", () => {
   const drawn: PooledMessage = {
-    ...messageRow("sent", 0),
+    ...messageRow("sent", UNSEQUENCED),
     files: [],
     topLevel: true,
     refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
@@ -2278,6 +2278,145 @@ it.effect("a refused Inbox reply stays drawn as refused until its own item lets 
     );
     yield* follow.close;
   }),
+);
+
+it.effect.each([
+  {
+    name: "the refusal, then the written row, then its withdrawal",
+    order: ["refusal", "row", "gone"],
+  },
+  { name: "the refusal, then the withdrawal of a row never read", order: ["refusal", "gone"] },
+  {
+    name: "the written row, then the refusal, then its withdrawal",
+    order: ["row", "refusal", "gone"],
+  },
+  {
+    name: "the written row, then its withdrawal, then the refusal",
+    order: ["row", "gone", "refusal"],
+  },
+])(
+  "an Inbox reply the service wrote, refused, and took back stays drawn as refused when the device hears $name",
+  ({ order }) =>
+    Effect.forEach(
+      [SENT_KEY, "written-under-its-own-id"],
+      (id) =>
+        Effect.gen(function* () {
+          const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+          const asked = messageRow("ask", 1, { itemId: "item-a", agentId: null });
+          const thread = yield* chatDrawn(follow, POOL_INDEX.ITEM, "item-a");
+          yield* follow.answered({ rows: [asked], next: "10" });
+          yield* thread.until((rows) => rows.length === 1);
+
+          const sending = yield* Effect.forkChild(
+            inboxReply(
+              follow,
+              thread,
+            )({
+              itemId: "item-a",
+              clientKey: SENT_KEY,
+              text: "Ship it",
+            }),
+          );
+
+          yield* thread.until(holdsSent);
+
+          const written = messageRow(id, 2, {
+            itemId: "item-a",
+            agentId: null,
+            chatId: null,
+            clientKey: SENT_KEY,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            text: "Ship it",
+          });
+
+          let at = 10;
+
+          for (const step of order) {
+            if (step === "refusal") {
+              yield* Queue.offer(thread.messaged, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+              yield* Fiber.join(sending);
+              continue;
+            }
+
+            yield* follow.answered({
+              rows: step === "row" ? [written] : [],
+              ...(step === "gone" ? { gone: [id] } : undefined),
+              past: String(at),
+              next: String(at + 1),
+            });
+            yield* follow.sealed;
+            yield* follow.said({ rows: [], past: String(at + 1), next: String(at + 2) });
+            at += 2;
+          }
+
+          yield* follow.sealed;
+
+          assert.deepEqual(
+            thread.frames.at(-1)?.map((row) => [row.id, row.seq, row.text, row.refused?.failure]),
+            [
+              [SENT_KEY, UNSEQUENCED, "Ship it", AGENT_CALL_FAILURE.NOT_FOUND],
+              ["ask", 1, asked.text, undefined],
+            ],
+          );
+          yield* follow.close;
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+);
+
+it.effect(
+  "a refused Inbox reply sent again is replaced by the row the service writes for it before it answers",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const asked = messageRow("ask", 1, { itemId: "item-a", agentId: null });
+      const thread = yield* chatDrawn(follow, POOL_INDEX.ITEM, "item-a");
+      yield* follow.answered({ rows: [asked], next: "10" });
+      yield* thread.until((rows) => rows.length === 1);
+
+      const reply = inboxReply(
+        follow,
+        thread,
+      )({
+        itemId: "item-a",
+        clientKey: SENT_KEY,
+        text: "Ship it",
+      });
+
+      yield* Queue.offer(thread.messaged, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* reply;
+      yield* thread.until((rows) => rows.some((row) => row.refused !== undefined));
+
+      const retrying = yield* Effect.forkChild(reply);
+      yield* thread.until((rows) => rows.some(({ id, refused }) => id === SENT_KEY && !refused));
+
+      yield* follow.answered({
+        rows: [
+          messageRow(SENT_KEY, 2, {
+            itemId: "item-a",
+            agentId: null,
+            chatId: null,
+            clientKey: SENT_KEY,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            text: "Ship it",
+          }),
+        ],
+        past: "10",
+        next: "11",
+      });
+      yield* thread.until((rows) => rows.some(({ id, seq }) => id === SENT_KEY && seq === 2));
+      yield* Queue.offer(thread.messaged, { item: { ...ITEM, id: "item-a", touched: TAKEN_AT } });
+      yield* Fiber.join(retrying);
+
+      assert.deepEqual(
+        thread.frames.at(-1)?.map(({ id, seq, refused }) => [id, seq, refused]),
+        [
+          [SENT_KEY, 2, undefined],
+          ["ask", 1, undefined],
+        ],
+      );
+      yield* follow.close;
+    }).pipe(Effect.scoped),
 );
 
 const REPLY_KEY = "7d2e3f4a-6b7c-4d8e-9fa0-c1d2e3f4a5b6";
