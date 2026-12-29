@@ -17,7 +17,7 @@ import {
 } from "../../testing/index.js";
 import { actingAgentOf, forkUnder } from "../agent-forks.js";
 import { deleteAgent, listForks, readAgent, readVisibleAgent } from "../agent-store.js";
-import { managersOwnedBy } from "../manager-member-store.js";
+import { addManagerMember, handOverManager, managersOwnedBy } from "../manager-member-store.js";
 import { agentReachableBy, visibleManagerIds } from "../workspace-store.js";
 
 const THREAD = "thread:a";
@@ -98,6 +98,29 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
 
         expect(yield* runner.selectAgents({ id: agentTable.id })).toEqual([{ id: fork.id }]);
       }
+    }),
+  );
+
+  it.effect("a Manager handed over takes its forks along, off the former owner's account", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const heir = yield* openAccount;
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, heir);
+      const manager = yield* openPrivateManager(owner, workspace);
+      yield* addManagerMember(yield* memberDb(owner), manager.id, heir);
+      const fork = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+
+      expect(Option.isSome(yield* handOverManager(yield* memberDb(owner), manager.id, heir))).toBe(
+        true,
+      );
+
+      const handed = Option.getOrThrow(yield* readAgent(heir, manager.id));
+      expect(Option.getOrThrow(yield* forkUnder(handed, THREAD))).toMatchObject({
+        id: fork.id,
+        userId: heir,
+      });
+      expect(Option.isNone(yield* readAgent(owner, fork.id))).toBe(true);
     }),
   );
 

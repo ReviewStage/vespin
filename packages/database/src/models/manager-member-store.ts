@@ -243,7 +243,7 @@ const updateRole = SqlSchema.void({
 
 const updateManagerAccount = SqlSchema.findAll({
   Request: MemberKeySchema,
-  Result: Schema.Struct({ conversationId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, conversationId: Schema.String }),
   execute: ({ managerId, userId }) =>
     Database.use((db) =>
       db
@@ -258,8 +258,8 @@ const updateManagerAccount = SqlSchema.findAll({
           targetDeviceId: null,
           sandboxProvider: null,
         })
-        .where(eq(agentTable.id, managerId))
-        .returning({ conversationId: agentTable.conversationId }),
+        .where(or(eq(agentTable.id, managerId), eq(agentTable.forkOf, managerId)))
+        .returning({ id: agentTable.id, conversationId: agentTable.conversationId }),
     ),
 });
 
@@ -310,8 +310,8 @@ const updateThreadsAccount = SqlSchema.void({
 
 const deleteRunnerLines = SqlSchema.void({
   Request: Schema.String,
-  execute: (managerId) =>
-    Database.use((db) => db.delete(runnerLine).where(eq(runnerLine.agentId, managerId))),
+  execute: (agentId) =>
+    Database.use((db) => db.delete(runnerLine).where(eq(runnerLine.agentId, agentId))),
 });
 
 const handedTo = Effect.fnUntraced(function* (
@@ -320,13 +320,16 @@ const handedTo = Effect.fnUntraced(function* (
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   yield* updateRole({ managerId, userId: heirId, role: MANAGER_MEMBER_ROLE.OWNER });
 
-  for (const { conversationId } of yield* updateManagerAccount({ managerId, userId: heirId })) {
+  for (const { id, conversationId } of yield* updateManagerAccount({
+    managerId,
+    userId: heirId,
+  })) {
     const tree = yield* findConversationTree(conversationId);
-    yield* updateConversationsAccount({ userId: heirId, ids: tree.map(({ id }) => id) });
+    yield* updateConversationsAccount({ userId: heirId, ids: tree.map((each) => each.id) });
+    yield* deleteRunnerLines(id);
   }
 
   yield* updateThreadsAccount({ managerId, userId: heirId });
-  yield* deleteRunnerLines(managerId);
 });
 
 function tasksUnder(managerId: string) {
