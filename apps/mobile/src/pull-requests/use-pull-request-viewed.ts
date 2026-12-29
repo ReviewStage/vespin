@@ -4,10 +4,10 @@ import { pullRequestWriteWords } from "@repo/features/pull-request-model";
 import { FILE_VIEWED_STATE, PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useMemo } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
 import { type PullRequestKey, partIn } from "./use-pull-request.js";
 
@@ -51,7 +51,7 @@ function useMarks(key: PullRequestKey): Marks {
   const reread = usePullRequestViewedRefresh(key);
   const { workspaceId, repository, number } = key;
 
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(

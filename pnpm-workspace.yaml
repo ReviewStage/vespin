@@ -37,10 +37,12 @@ catalog:
   "@tanstack/browser-db-sqlite-persistence": 1.0.0-rc.1.5
   "@tanstack/db": 1.0.0-rc.1.5
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
+  "@tanstack/pacer-lite": 0.3.0
   "@tanstack/react-db": 1.0.0-rc.1.5
   "@tanstack/react-query": 5.109.0
   "@tanstack/react-router": 1.172.1
   "@tanstack/react-store": 0.11.4
+  "@tanstack/store": 0.11.3
   "@types/hast": 3.0.5
   "@types/mdast": 4.0.4
   "@types/node": 26.6.12
@@ -148,13 +150,13 @@ overrides:
   "hono@<4.13.28": 4.13.28
   "inline-style-parser@<0.2.11": 0.2.11
   "kysely@>=0.29.0 <0.29.7": 0.29.10
-  "node-forge@<1.5.0": 1.5.0
+  "node-forge@<1.6.0": 1.6.0
   "node-gyp>undici": 6.29.2
   "parse5@>=8.0.0 <8.1.1": 8.1.1
   "plist>@xmldom/xmldom@<0.8.15": 0.8.15
   "preact-render-to-string@>=6.0.0 <6.8.1": 6.8.4
   "qs@>=6.16.0 <6.16.2": 6.16.3
-  "seroval@>=1.9.0 <1.9.11": 1.9.11
+  "seroval@>=1.9.0 <1.9.12": 1.9.12
   "seroval-plugins@>=1.9.0 <1.9.4": 1.9.4
   "smol-toml@<1.9.0": 1.9.1
   "source-map-js@>=1.0.0 <1.2.2": 1.2.2

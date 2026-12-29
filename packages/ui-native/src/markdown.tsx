@@ -6,11 +6,11 @@ import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
+import { useRecyclingState } from "@shopify/flash-list";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
-  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -22,6 +22,8 @@ import {
 } from "react";
 import {
   type AccessibilityActionEvent,
+  type HostInstance,
+  type LayoutChangeEvent,
   PixelRatio,
   ScrollView,
   type ScrollViewInstance,
@@ -55,7 +57,7 @@ import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
 import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import { PictureSetProvider, useCopyWords, usePicturesView, usePictureView } from "./held-menu.js";
-import { inlineChipDrop } from "./inline-chip-model.js";
+import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
 import {
   INLINE_CODE_PAD,
   INLINE_CODE_PAD_TRIM,
@@ -68,7 +70,9 @@ import { useLinkStanding } from "./link-standings.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
+  columnWidths,
   heardLine,
+  keptMarkdownBlocks,
   LINK_TARGET,
   type LinkTarget,
   lineLinkCard,
@@ -81,7 +85,6 @@ import {
   type MarkdownLook,
   type MarkdownRun,
   type MarkedWords,
-  markdownBlocks,
   onlyWords,
   proseType,
 } from "./markdown-model.js";
@@ -384,12 +387,14 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
 
   const date = chip.of?.kind === ENTITY_KIND.DATE ? chip.of : undefined;
   const now = useMinuteWhile(date !== undefined);
-  const zone = readerZone();
 
   const cardPreview = useHoldPreview(
     date === undefined
       ? named.card?.preview(name)
-      : datePreview({ whole: dateWhole(date, zone), distance: dateDistance(date, now, zone) }),
+      : datePreview({
+          whole: dateWhole(date, readerZone()),
+          distance: dateDistance(date, now, readerZone()),
+        }),
     onPress ?? NOTHING_OPENS,
   );
 
@@ -459,7 +464,7 @@ function MentionChip({
           style={[
             styles.chip,
             {
-              maxWidth: drawing.lineWidth,
+              maxWidth: inlineChipMaxWidth(drawing.lineWidth),
               backgroundColor: colors.FILL_STRONG,
             },
           ]}
@@ -552,7 +557,7 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
           styles.chip,
           styles.pictureChip,
           {
-            maxWidth: drawing.lineWidth,
+            maxWidth: inlineChipMaxWidth(drawing.lineWidth),
             backgroundColor: colors.FILL_STRONG,
             borderColor: colors.CHIP_EDGE,
           },
@@ -600,7 +605,9 @@ function Runs({
   readonly runs: readonly MarkdownRun[];
   readonly drawing: Drawing;
 }) {
-  return runs.map((run, at) => <RunView key={at} run={run} drawing={drawing} />);
+  return runs.map((run, at) => (
+    <RunView key={at} run={run} before={runs[at - 1]} after={runs[at + 1]} drawing={drawing} />
+  ));
 }
 
 interface MarkedLook {
@@ -622,7 +629,17 @@ function markedLook(marked: string | undefined, drawing: Drawing, struck = false
   };
 }
 
-function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing: Drawing }) {
+function RunView({
+  run,
+  before,
+  after,
+  drawing,
+}: {
+  readonly run: MarkdownRun;
+  readonly before: MarkdownRun | undefined;
+  readonly after: MarkdownRun | undefined;
+  readonly drawing: Drawing;
+}) {
   const { colors } = drawing;
 
   switch (run.kind) {
@@ -631,7 +648,7 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
 
       return (
         <Text style={[wordStyle(run), look.style]} onPress={look.onPress}>
-          {run.text}
+          {wordsBesideChips(run.text, before, after)}
         </Text>
       );
     }
@@ -1170,33 +1187,37 @@ function SidewaysScroll({
   );
 }
 
+function cellKey(row: number, column: number): string {
+  return `${row} ${column}`;
+}
+
 type TableViewProps = {
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.TABLE }>;
   readonly drawing: Drawing;
 };
 
-function RecycledTableView({ block, drawing }: TableViewProps) {
-  const row = useRecycledRow();
-
-  return (
-    <Fragment key={row}>
-      <TableView key={drawing.fontScale} block={block} drawing={drawing} />
-    </Fragment>
-  );
-}
+const NO_WIDTHS: readonly number[] = [];
 
 function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
-  const [widths, setWidths] = useState<readonly number[]>([]);
+  const cells = useRef(new Map<string, HostInstance>());
 
-  const measured = (column: number, width: number) =>
-    setWidths((held) => {
-      if ((held[column] ?? 0) >= width) return held;
-      const wider = [...held];
-      wider[column] = width;
+  const [widths, setWidths] = useRecycledRowState<readonly number[]>(NO_WIDTHS, [block, fontScale]);
 
-      return wider;
-    });
+  useLayoutEffect(() => {
+    if (widths !== NO_WIDTHS) return;
+
+    setWidths(
+      columnWidths(
+        block.rows.map((row, rowAt) =>
+          row.map(
+            (_, columnAt) =>
+              cells.current.get(cellKey(rowAt, columnAt))?.getBoundingClientRect().width ?? 0,
+          ),
+        ),
+      ),
+    );
+  }, [block, widths, setWidths]);
 
   return (
     <View style={[styles.table, { borderColor: colors.CHIP_EDGE }]}>
@@ -1215,7 +1236,13 @@ function TableView({ block, drawing }: TableViewProps) {
               {row.map((cell, columnAt) => (
                 <View
                   key={columnAt}
-                  onLayout={(event) => measured(columnAt, event.nativeEvent.layout.width)}
+                  ref={(cell: HostInstance | null) => {
+                    const key = cellKey(rowAt, columnAt);
+
+                    if (cell === null) cells.current.delete(key);
+                    else cells.current.set(key, cell);
+                  }}
+                  collapsable={false}
                   style={[
                     styles.cell,
                     {
@@ -1622,7 +1649,7 @@ function BlockView({
     case MARKDOWN_BLOCK.ALERT:
       return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
-      return <RecycledTableView block={block} drawing={drawing} />;
+      return <TableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
       return (
         <CodeView
@@ -1844,14 +1871,17 @@ export function Markdown({
   const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
-  const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
+  const row = useRecycledRow();
+
+  const [measured, setMeasured] = useRecyclingState<number | undefined>(undefined, [
+    known ?? row,
+    width,
+  ]);
 
   const blocks = useMemo(
     () =>
-      markdownBlocks(words, {
+      keptMarkdownBlocks(words, {
         repository,
-        now: Date.now(),
-        zone: readerZone(),
         typed,
         quoteLines,
         githubWords,
@@ -1908,6 +1938,12 @@ export function Markdown({
     linkCards: cards,
   };
 
+  const measure = (event: LayoutChangeEvent) => {
+    const laid = event.nativeEvent.layout.width;
+
+    if (laid > 0 && laid !== drawing.lineWidth) setMeasured(laid);
+  };
+
   const last = blocks.at(-1);
   const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
@@ -1915,11 +1951,7 @@ export function Markdown({
     <PictureSetProvider>
       <View
         style={hugged && (cards.size > 0 || !onlyWords(blocks)) ? { width: known } : undefined}
-        onLayout={(event) => {
-          const laid = event.nativeEvent.layout.width;
-
-          if (laid > 0) setMeasured(laid);
-        }}
+        onLayout={hugged && known !== undefined ? undefined : measure}
       >
         {diagrams ? (
           <DiagramRenderer>

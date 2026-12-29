@@ -216,7 +216,7 @@ import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { STAYS_PAGE } from "../split-route.js";
-import { stackBarMenu } from "../stack-bar-menu.js";
+import { StackMenuBar, stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -1193,6 +1193,19 @@ function ThreadDetail({
     />
   );
 
+  const pathInBar = appSidebar && regular;
+  const barTitle = pathInBar ? path.join(PATH_PART) : title;
+
+  const barOptions = useMemo(
+    () => ({
+      title: barTitle,
+      headerTitleStyle: pathInBar
+        ? { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED }
+        : { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    }),
+    [barTitle, pathInBar, colors],
+  );
+
   if (!inStack) {
     return withPictures(
       <>
@@ -1205,25 +1218,16 @@ function ThreadDetail({
     );
   }
 
-  const pathInBar = appSidebar && regular;
-
   return withPictures(
     <>
-      <Stack.Screen
-        options={{
-          title: pathInBar ? path.join(PATH_PART) : title,
-          headerTitleStyle: pathInBar
-            ? { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED }
-            : { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-        }}
-      />
+      <Stack.Screen options={barOptions} />
       {pathInBar ? null : (
         <StackSubtitle
           words={task === undefined ? holderName(holder) : task.name}
           leading={regular}
         />
       )}
-      {threadBar(compactMenu)}
+      <StackMenuBar menu={compactMenu} />
       <GlassDock
         bar={
           composes ? (

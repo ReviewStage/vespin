@@ -274,7 +274,7 @@ export function useAgentComposer(
   const stashed = editing ?? rewriting;
 
   const pictures = useAttachedPictures(setNote, undefined, undefined, {
-    held: keptPictures(agentId, draftAs),
+    held: keptPictures(agentId, draftAs, heldPictureOf),
     keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
   });
 
@@ -282,19 +282,18 @@ export function useAgentComposer(
 
   useEffect(
     () =>
-      heardAgentDraft(agentId, draftAs, (keptWords, keptHeld) => {
+      heardAgentDraft(agentId, draftAs, (keptWords) => {
+        const keptHeld = keptPictures(agentId, draftAs, heldPictureOf);
+
         if (editingNow.current === undefined && rewritingNow.current === undefined) {
           setWords(keptWords);
-
-          if (keptHeld !== undefined) replacePictures(keptHeld);
+          replacePictures(keptHeld);
 
           return;
         }
 
         const laid = <Stash extends EditStash | Rewriting>(stash: Stash | undefined) =>
-          stash === undefined
-            ? stash
-            : { ...stash, words: keptWords, pictures: keptHeld ?? stash.pictures };
+          stash === undefined ? stash : { ...stash, words: keptWords, pictures: keptHeld };
 
         setEditing(laid);
         setRewriting(laid);
@@ -933,9 +932,10 @@ export function useAgentComposer(
     },
     sendable: pictures.files !== undefined || rewriting?.line.answer !== undefined,
     sendHeld:
-      rewriting?.line.answer !== undefined &&
-      rewriting.draft !== undefined &&
-      !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
+      pictures.reading ||
+      (rewriting?.line.answer !== undefined &&
+        rewriting.draft !== undefined &&
+        !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim())),
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,

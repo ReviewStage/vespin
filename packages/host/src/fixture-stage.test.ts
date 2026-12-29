@@ -66,7 +66,7 @@ test("a reply linked below the apart thread's first page names that thread's roo
     0,
   );
 
-  const root = selectThreadRoot(FIXTURE_IDS.MANAGER, linked)(state);
+  const root = selectThreadRoot(FIXTURE_IDS.MANAGER, linked)(state) ?? linked;
   const thread = selectHeldChatThread(FIXTURE_IDS.MANAGER, root)(state)?.rows;
 
   expect(root).not.toBe(linked);

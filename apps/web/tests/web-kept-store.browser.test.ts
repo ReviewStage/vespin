@@ -4,27 +4,29 @@ import { Effect } from "effect";
 import { assert } from "vitest";
 import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
+const keptCollections = Effect.fnUntraced(function* (accountId: string) {
+  const disk = yield* Effect.promise(() =>
+    usableOpfsDisk(navigator.storage, localStorage, (account) =>
+      storeFreeFor(navigator.locks, account),
+    ),
+  );
+
+  const store = webLocalStore({
+    databases: indexedDB,
+    keyRange: IDBKeyRange,
+    locks: navigator.locks,
+    kept: new Set([KEPT_TURN.name]),
+    disk,
+  });
+
+  const opened = yield* store.open(accountId);
+
+  return yield* opened.collections;
+});
+
 const keptTurnsAfterOpen = (accountId: string, taken: readonly Turn[]) =>
   Effect.scoped(
-    Effect.gen(function* () {
-      const disk = yield* Effect.promise(() =>
-        usableOpfsDisk(navigator.storage, localStorage, (account) =>
-          storeFreeFor(navigator.locks, account),
-        ),
-      );
-
-      const store = webLocalStore({
-        databases: indexedDB,
-        keyRange: IDBKeyRange,
-        locks: navigator.locks,
-        kept: new Set([KEPT_TURN.name]),
-        disk,
-      });
-
-      const opened = yield* store.open(accountId);
-
-      return yield* keptTurnIds(yield* opened.collections, taken);
-    }),
+    Effect.flatMap(keptCollections(accountId), (collections) => keptTurnIds(collections, taken)),
   );
 
 it.effect("keeps an account's rows in the browser's own OPFS store across a reload", () =>
@@ -72,4 +74,26 @@ it.effect("opens while a departed tab's temporary folder is unlocked but its fil
       ["turn-1"],
     );
   }).pipe(Effect.scoped),
+);
+
+const pageHiddenThenRestored = Effect.sync(() => {
+  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+});
+
+it.effect("keeps rows written after the browser restores the page", () =>
+  Effect.gen(function* () {
+    const accountId = crypto.randomUUID();
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const collections = yield* keptCollections(accountId);
+        yield* keptTurnIds(collections, [{ id: "turn-1", text: "Ship it" }]);
+        yield* pageHiddenThenRestored;
+        yield* keptTurnIds(collections, [{ id: "turn-2", text: "Ship it again" }]);
+      }),
+    );
+
+    assert.deepEqual(yield* keptTurnsAfterOpen(accountId, []), ["turn-1", "turn-2"]);
+  }),
 );

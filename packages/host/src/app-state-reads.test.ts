@@ -434,9 +434,9 @@ it("a thread opened by one of its replies is read by its root from the device on
     },
   });
 
-  const read = selectHeldChatThread(MANAGER, root(answered))(answered)?.rows;
+  const read = selectHeldChatThread(MANAGER, "chat-root")(answered)?.rows;
 
-  assert.deepEqual([root(reading), root(answered)], ["chat-m-2", "chat-root"]);
+  assert.deepEqual([root(reading), root(answered)], [undefined, "chat-root"]);
   assert.deepEqual(
     [read?.root?.id, read?.messages.map(({ id }) => id)],
     ["chat-root", ["chat-m-2"]],

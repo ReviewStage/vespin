@@ -80,16 +80,9 @@ export {
   StatusChip,
 } from "./button.js";
 
-export {
-  CallAccessory,
-  CallCardRow,
-  type CallPresses,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "./call.js";
+export { CallDock, type DockedCall } from "./call.js";
 
-export { Card } from "./card.js";
+export { Card, NativeCard } from "./card.js";
 
 export type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 
@@ -110,13 +103,14 @@ export {
   chatMessageMenu,
 } from "./chat-message-menu-model.js";
 
+export { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+
 export {
   type ChatReact,
   type ChatReactionPicking,
-  ChatReactionPickSheet,
   chatReactionGroups,
   chatReactionPills,
-} from "./chat-reaction-offers.js";
+} from "./chat-reaction-offers-model.js";
 
 export {
   AppIconAskProvider,
@@ -207,6 +201,8 @@ export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
+export { DockGuestHost, DockGuestPage } from "./dock-guest.js";
+
 export {
   DockedPane,
   DockedTray,
@@ -279,7 +275,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
@@ -454,6 +450,8 @@ export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-
 
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 
+export { MessageQuoteCard, MessageQuoteCardSkeleton } from "./message-quote-card.js";
+
 export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -589,8 +587,6 @@ export { RemindPickSheet } from "./remind-sheet.js";
 export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
-
-export { RowHost } from "./row-host.js";
 
 export {
   FOOTER_TONE,
@@ -939,7 +935,7 @@ export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { TranscriptWarmup } from "./transcript-warmup.js";
 
-export { UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { NativeUndeliveredReply, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
 export type { UndeliveredLine } from "./undelivered-menu-model.js";
 

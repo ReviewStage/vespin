@@ -5,7 +5,7 @@ description: "Drive your workspace from Claude Code, Codex, Grok Build, or ChatG
 
 Vespin MCP is an MCP server that lets an agent outside Vespin work in your workspace as you. The agent can read and create tasks, start and message agents, answer your Inbox, review and merge pull requests, and manage automations, repositories, and your workspace. For every tool, see [MCP tools](/mcp-tools).
 
-An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask the starting agent to check on it with `read_agent`.
+An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask the starting agent to wait on it with `wait_for_agent`, then read a Manager's answer with `read_manager_chat` or a coding agent's work with `read_agent_transcript`.
 
 The server is `https://vespin.dev/api/mcp`, over streamable HTTP. It signs in with OAuth, so there's no key to paste.
 

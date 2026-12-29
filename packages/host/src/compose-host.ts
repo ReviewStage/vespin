@@ -55,6 +55,7 @@ import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -102,6 +103,7 @@ import {
   LoopbackListener,
   MirrorPlatform,
   PlatformMemoryWarnings,
+  PlatformSuspends,
   Reporter,
   TerminalSocket,
   ThisMacHost,
@@ -151,9 +153,9 @@ import {
 } from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
+import { returnWatch } from "./return-watch.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { serviceCalls } from "./service-calls.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -338,11 +340,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
     const memoryWarnings = yield* Effect.serviceOption(PlatformMemoryWarnings);
+    const suspends = yield* Effect.serviceOption(PlatformSuspends);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
     const settings = yield* composeSettings();
     const account = yield* composeAccount({ settings });
+
+    const focus = yield* windowFocus;
 
     const openSocket = platform.has(HOST_PLATFORM_CONCERN.TERMINALS)
       ? yield* TerminalSocket
@@ -365,7 +370,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             credential: account.credential,
             serviceBaseUrl: kernel.hostedServiceBaseUrl,
             client,
+            stale: yield* focus.socketsStale.heard,
           });
+
+    if (Option.isSome(suspends)) {
+      const clock = yield* Clock.Clock;
+      const returned = returnWatch(false, () => clock.currentTimeMillisUnsafe());
+
+      yield* Effect.forkScoped(
+        Stream.runForEach(suspends.value, (away) =>
+          Effect.suspend(() => (returned(away) ? focus.socketsStale.raise : Effect.void)),
+        ),
+      );
+    }
 
     const http = (yield* ServiceCallWatch)(socketAware);
 
@@ -407,7 +424,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     };
 
     const kept = yield* keptContent(KEPT_CONTENT_CHARACTERS);
-    const focus = yield* windowFocus;
 
     const offlineRefused = offlineRefusedCount((count) =>
       kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, { count }),
@@ -785,6 +801,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxAnswered,
         turns,
         agentListed,
+        agentsListed: () => tasks.agentsListed() ?? [],
       }),
     );
 
@@ -1290,9 +1307,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     };
 
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
-      POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
+      POOL_ROWS_FOLLOW: {
+        hold: poolRows.hold,
+        now: poolRows.now,
+        retry: poolRows.retry,
+      },
       POOL_ROWS_OLDER: (key) => olderAnswered(olderOf(key)),
-      POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
+      POOL_THREAD_FOLLOW: {
+        hold: poolThreads.hold,
+        now: poolThreads.now,
+        retry: poolThreads.retry,
+      },
       POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),
       POOL_TURNS_FOLLOW: { hold: poolTurns.hold, retry: poolTurns.retry },
       POOL_TURNS_OLDER: ({ agentId, call }) =>
@@ -1369,13 +1394,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));
 
         return signedInId === undefined ? 0 : yield* queuedWritesKept(backend, signedInId);
-      }),
-      callService: serviceCalls({
-        http,
-        serviceBaseUrl: kernel.hostedServiceBaseUrl,
-        credential: account.credential,
-        sessionCredential: account.sessionCredential,
-        accountId,
       }),
       shownWorkspace: settings.shownWorkspace,
       workspaceShown: settings.workspaceShown,

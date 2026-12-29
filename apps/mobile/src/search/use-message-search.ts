@@ -1,4 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { keptFirst } from "@repo/features/kept-first";
+import type { MessageSearchActAnswer } from "@repo/features/message-search-live";
 import { type OpenedMessageHit, openedMessageHits } from "@repo/features/message-search-model";
 import {
   type MessageSearchAsked,
@@ -8,10 +11,12 @@ import {
 import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+import { experimental_streamedQuery as streamedQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
+
+const UNANSWERED: MessageSearchActAnswer = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const MESSAGE_SEARCH_PAUSE_MS = 250;
 
@@ -72,7 +77,7 @@ export function useMessageSearch(
   const rested = useRestedAsked(asked);
   const asks = rested !== undefined && accountId !== undefined;
 
-  const read = useQuery({
+  const read = useQuery<MessageSearchActAnswer>({
     queryKey: [
       "messageSearch",
       accountId,
@@ -81,14 +86,25 @@ export function useMessageSearch(
       rested?.filters,
       rested?.sort,
     ],
-    queryFn: async ({ signal }) => {
-      const params = rested ?? { query: "" };
-      const answer = await acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params);
+    queryFn: streamedQuery({
+      streamFn: ({ signal }) => {
+        const params = rested ?? { query: "" };
 
-      return "replaced" in answer && !signal.aborted
-        ? acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params)
-        : answer;
-    },
+        return keptFirst({
+          kept: () => acts[ACT_KIND.AGENTS_MESSAGE_SEARCH]({ ...params, kept: true }),
+          served: async () => {
+            const answer = await acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params);
+
+            return "replaced" in answer && !signal.aborted
+              ? acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params)
+              : answer;
+          },
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
     enabled: asks,
     placeholderData: (previous, previousQuery) =>
       previousQuery !== undefined &&
@@ -97,6 +113,7 @@ export function useMessageSearch(
         ? previous
         : undefined,
     staleTime: 0,
+    retry: false,
   });
 
   const answer = asks ? read.data : undefined;

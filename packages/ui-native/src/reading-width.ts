@@ -1,6 +1,6 @@
 import type { ModifierConfig } from "@expo/ui/swift-ui/modifiers";
 import { onGeometryChange } from "@expo/ui/swift-ui/modifiers";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { sideMargins } from "./interactions.js";
 import { READING_WIDTH } from "./tokens/space.js";
 
@@ -23,11 +23,14 @@ export function useReadingColumn(): ReadingColumn {
   const [width, setWidth] = useState(0);
   const sides = readingSides(width);
 
-  return {
-    sides,
-    modifiers: [
-      onGeometryChange(({ width: next }) => setWidth(next)),
-      ...(sides > 0 ? [sideMargins(sides)] : []),
-    ],
-  };
+  return useMemo(
+    () => ({
+      sides,
+      modifiers: [
+        onGeometryChange(({ width: next }) => setWidth(next)),
+        ...(sides > 0 ? [sideMargins(sides)] : []),
+      ],
+    }),
+    [sides],
+  );
 }

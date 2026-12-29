@@ -6,7 +6,7 @@ import { type HostInstance, Image, StyleSheet, Text as SystemText, View } from "
 import { useAccessibilitySize, useBoldText, useScaledSize, useTextScale } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout, roomMoved } from "./ask-acts-fit-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
-import { useCardStyle } from "./card.js";
+import { NativeCard } from "./card.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { NativeManagerFace } from "./message-row.js";
@@ -15,9 +15,8 @@ import { NativeButton, type NativeButtonLook } from "./native-button.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const SETUP_CARD_ID = "setup-card";
@@ -30,7 +29,6 @@ const SETUP_PRESS = {
 const TITLE_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
 
 const styles = StyleSheet.create({
-  inside: { margin: -CARD_SIZE.EDGE, padding: CARD_SIZE.PADDING, gap: CARD_SIZE.GAP },
   stacked: { alignItems: "stretch", gap: SPACE.S2 },
   body: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
   natural: { flexShrink: 0 },
@@ -301,14 +299,10 @@ function SetupContent({ act, ...body }: Omit<SetupCardProps, "note">): ReactNode
 }
 
 export function SetupCard({ note, ...content }: SetupCardProps) {
-  const card = useCardStyle();
-
   return (
-    <ReplayPrivate testID={SETUP_CARD_ID} style={card}>
-      <View style={styles.inside}>
-        <SetupContent {...content} />
-        {note === undefined ? null : <NativeAskNote words={note} />}
-      </View>
-    </ReplayPrivate>
+    <NativeCard testID={SETUP_CARD_ID}>
+      <SetupContent {...content} />
+      {note === undefined ? null : <NativeAskNote words={note} />}
+    </NativeCard>
   );
 }

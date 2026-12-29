@@ -11,8 +11,6 @@ import {
   continuationsOf,
   type LineSent,
   lineSendersOf,
-  type NativeRoute,
-  nativeRouteOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   readAgentByKey,
@@ -227,6 +225,7 @@ import {
   stoppedAgent,
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
+import { movableModels } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runsOnHostVm } from "./machine/in-sandbox.js";
 import { shownReactions, transcriptReactions } from "./reactions-shown.js";
@@ -641,8 +640,9 @@ const LIST_MODELS_INPUT = Schema.Struct({
   agentId: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      `An agent of your workspace, by the id ${AGENT_TOOL.LIST_AGENTS} answered, to list what it ` +
-        `may move to with ${AGENT_TOOL.UPDATE_AGENT}; leave it out for what a start takes.`,
+      `An agent of your workspace, by the id ${AGENT_TOOL.LIST_AGENTS} answered, or your own ` +
+        `agentId, to list what it may move to with ${AGENT_TOOL.UPDATE_AGENT}; leave it out for ` +
+        "what a start takes.",
     ),
   ),
 });
@@ -1010,9 +1010,9 @@ export const LIST_MODELS_TOOL = {
     "and the member's default, with the window it runs on, which the app's own Starts and " +
     `${AGENT_TOOL.START_AGENT} without model run on. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
-    `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
-    `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
-    "context windows its harness takes.",
+    `developer asked for one or their instructions or memory name it. Name an agentId, your own included, to list instead what that agent may move to with ` +
+    `${AGENT_TOOL.UPDATE_AGENT}: any provider's its machine, permission mode, and payer allow, ` +
+    "with only the speeds and context windows each one's harness takes.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
 
@@ -1078,18 +1078,24 @@ export const READ_PAGE_TOOL = {
   inputSchema: READ_PAGE_INPUT,
 } as const;
 
+const UPDATE_CHANGES_WORDS =
+  `a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears it), a model with ` +
+  "its effort, both or neither, a contextWindow only with them, pinned, disabledServers as " +
+  "connection names, or a Manager's face or instructions";
+
 export const UPDATE_AGENT_REFUSAL = {
   UNREADABLE:
+    `Not changed: name at least one change: ${UPDATE_CHANGES_WORDS}. Leave agentId out to change ` +
+    `yourself, or name another agent by the id ${AGENT_TOOL.LIST_AGENTS} answered; archive one ` +
+    `with ${AGENT_TOOL.ARCHIVE_AGENT}.`,
+  UNREADABLE_BY_MEMBER:
     `Not changed: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered and at least one ` +
-    `change: a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears ` +
-    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, " +
-    "disabledServers as connection names, or a Manager's face or instructions; archive it with " +
-    `${AGENT_TOOL.ARCHIVE_AGENT}.`,
+    `change: ${UPDATE_CHANGES_WORDS}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
   SWITCH_BUSY:
-    "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
+    "Not changed: a goal is running, so the agent cannot move to another provider's model; try again once the goal ends.",
   SWITCH_MODE:
     "Not changed: that model's harness does not take the agent's permission mode; change its mode first.",
   SWITCH_MAC:
@@ -1167,8 +1173,17 @@ function updateNamesAChange(update: {
   return changes.some((field) => field !== undefined);
 }
 
+const SWITCH_NOTE =
+  "The switch to another provider's model takes effect on the agent's next turn; a turn under way finishes on the old model.";
+
 const UPDATE_AGENT_INPUT = Schema.Struct({
-  agentId: AGENT_ID,
+  agentId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      `The agent's id, from ${AGENT_TOOL.LIST_AGENTS} or a message from it; leave it out to ` +
+        "change yourself.",
+    ),
+  ),
   title: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
@@ -1179,8 +1194,9 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
   model: Schema.optionalKey(
     describeWire(
       modelChoiceSchema.fields.model,
-      `The model it runs on from its next step, by its catalog id as ${AGENT_TOOL.LIST_MODELS} ` +
-        "answers it; given with the effort or not at all.",
+      "The model it runs on from its next step, or from its next turn if it is another provider's, " +
+        `by its catalog id as ${AGENT_TOOL.LIST_MODELS} answers it; given with the effort or not ` +
+        "at all.",
     ),
   ),
   effort: Schema.optionalKey(
@@ -1234,9 +1250,10 @@ const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AGENT_INPUT);
 export const UPDATE_AGENT_TOOL = {
   name: AGENT_TOOL.UPDATE_AGENT,
   description:
-    "Change an agent of your workspace by its id, as the developer's own menu, model chip, and " +
-    "composer would, for the developer you work for: rename it, move it to another model, effort, " +
-    "and context window from its next step, the window named wherever the model's " +
+    "Change yourself, with agentId left out, or another agent of your workspace by its id, as the " +
+    "developer's own menu, model chip, and composer would, for the developer you work for: rename " +
+    "it, move it to another model, effort, and context window from its next step (another " +
+    "provider's model from its next turn), the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
     "switched off for it, or change a Manager's face or instructions as its Settings would " +
     `(read another Manager's standing instructions first with ${AGENT_TOOL.READ_AGENT} and ` +
@@ -1650,9 +1667,6 @@ export const callerWorkspace = (
 
     return Option.fromUndefinedOr(joined?.id);
   });
-
-const agentRouteOf = (agent: Agent) =>
-  Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
 
 const agentReachedAs = (caller: AgentCaller, agentId: string, selfId: string | undefined) =>
   Effect.gen(function* () {
@@ -3368,17 +3382,24 @@ export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment | SlackBot> {
+  const { caller } = call;
+  const self = callerAgent(caller);
+
+  const unreadable =
+    self === undefined
+      ? UPDATE_AGENT_REFUSAL.UNREADABLE_BY_MEMBER
+      : UPDATE_AGENT_REFUSAL.UNREADABLE;
+
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {
-    return Effect.succeed(agentToolRejected(UPDATE_AGENT_REFUSAL.UNREADABLE));
+    return Effect.succeed(agentToolRejected(unreadable));
   }
 
-  const { agentId, title, model, effort, contextWindow, pinned, disabledServers, face } =
-    asked.success;
+  const { title, model, effort, contextWindow, pinned, disabledServers, face } = asked.success;
+  const { agentId = self?.id, instructions } = asked.success;
 
-  const { instructions } = asked.success;
-  const { caller } = call;
+  if (agentId === undefined) return Effect.succeed(agentToolRejected(unreadable));
 
   return orStoreRefusal(
     Effect.gen(function* () {
@@ -3490,6 +3511,7 @@ export function runUpdateAgent(
             : { face: agent.face == null ? null : { ...agent.face } }),
           ...(instructions === undefined ? undefined : { instructions: agent.instructions ?? "" }),
         },
+        ...(route?.kind === CHOICE_ROUTE.SWITCH ? { note: SWITCH_NOTE } : undefined),
       };
     }),
   );
@@ -3620,10 +3642,25 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
+const startableModels = (userId: string, offered: readonly OfferedModel[]) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    const macs = pickableMacs(yield* macOffers(userId)).filter(
+      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
+    );
+
+    return offered.filter(
+      (model) =>
+        model.credentialMissing !== true ||
+        macs.some((mac) => mac.providers.includes(model.provider)),
+    );
+  });
+
 const modelsListed = (
   userId: string,
   workspaceId: string,
-  route: NativeRoute | undefined,
+  agent: Agent | undefined,
   persistent = false,
 ) =>
   Effect.gen(function* () {
@@ -3632,19 +3669,10 @@ const modelsListed = (
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const now = yield* Clock.currentTimeMillis;
 
-    const macs = pickableMacs(yield* macOffers(userId)).filter(
-      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
-    );
-
-    const runnable = offered.filter(
-      (model) =>
-        model.credentialMissing !== true ||
-        macs.some((mac) => mac.providers.includes(model.provider)),
-    );
-
-    const listed = runtimeModels(runnable, route?.runtime, route?.payer);
+    const listed = yield* agent === undefined
+      ? startableModels(userId, offered)
+      : movableModels(agent, offered);
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3683,16 +3711,16 @@ export function runListModels(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      let route: NativeRoute | undefined;
+      let agent: Agent | undefined;
 
       if (agentId !== undefined) {
         const found = yield* workspaceAgentOf(caller, agentId);
 
         if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-        route = yield* agentRouteOf(found.value.agent);
+        agent = found.value.agent;
       }
 
-      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), route, true);
+      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), agent, true);
     }),
   );
 }

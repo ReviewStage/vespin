@@ -2,6 +2,7 @@ import type { RecordSurfaceEvent } from "@repo/features/analytics";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
+import type { KeptNowRead } from "@repo/host/kept-now";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
 import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
 import {
@@ -11,7 +12,7 @@ import {
   rowKeysInGroup,
 } from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
 import { useNavigation } from "expo-router";
@@ -40,14 +41,11 @@ import {
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
-import {
-  deviceSeams,
-  hostStateRoot,
-  onAppActiveChanged,
-  onNetworkChanged,
-} from "./device-seams.js";
+import { onAppActiveChanged } from "./app-active.js";
+import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
 import { InboxRowsContext } from "./inbox-rows-context.js";
+import { KeptNowContext } from "./kept-now-context.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -61,9 +59,10 @@ import {
   type StandingMobileHost,
   startMobileHost,
 } from "./mobile-runtime.js";
-import { followQueryLifecycle } from "./query-lifecycle.js";
+import { appQueryClient, followQueryLifecycle } from "./query-lifecycle.js";
 import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
 import { appState, type FollowedAppStateInto, followAppStateInto } from "./use-app-state.js";
+import { warmIntl } from "./warm-intl.js";
 
 const UNVERSIONED = "0.0.0";
 
@@ -79,6 +78,7 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
+      readonly keptNow: KeptNowRead;
       readonly begin: () => void;
     }
   | { readonly failed: true };
@@ -301,6 +301,7 @@ function settleWhenDrawn(): void {
       LAUNCH_SETTLED.settled = true;
 
       for (const heard of LAUNCH_SETTLED.hearers) heard();
+      warmIntl();
     },
     { timeout: LAUNCH_SETTLED_IDLE_MS },
   );
@@ -412,7 +413,7 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 }
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
-  useEffect(() => followQueryLifecycle(AppState, onNetworkChanged), []);
+  useEffect(() => followQueryLifecycle(onAppActiveChanged, onNetworkChanged), []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -455,7 +456,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           if (live) failed("The account's concerns could not open.", cause);
         });
 
-        const client = new QueryClient();
+        const client = appQueryClient();
         const following = followAppStateInto(host.bridge, client);
         const stopIndexing = indexWhenAnswered(following);
 
@@ -485,6 +486,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   follow: host.follow,
                   count: host.count,
                   inboxRows: host.inboxRows,
+                  keptNow: host.keptNow,
                   begin: host.begin,
                 },
           );
@@ -521,7 +523,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
               <InboxRowsContext.Provider value={standing.inboxRows}>
-                {children}
+                <KeptNowContext.Provider value={standing.keptNow}>
+                  {children}
+                </KeptNowContext.Provider>
               </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>

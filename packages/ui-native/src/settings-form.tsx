@@ -64,6 +64,7 @@ import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -84,6 +85,7 @@ import {
   useKeptInsetSelection,
   useOnHomeColumn,
 } from "./list-row.js";
+import { LoadingGrace } from "./loading-grace.js";
 import {
   Avatar,
   ConnectAppMark,
@@ -294,6 +296,7 @@ export function SettingsForm({
       ]}
     >
       {children}
+      <DockEndRoom />
     </Form>
   );
 }
@@ -676,15 +679,17 @@ export const LOADING_ROW_LOOK = {
 
 type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 
-export function LoadingRow({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: {
+interface LoadingRowProps {
   readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
-}) {
+}
+
+function LoadingRowMark({
+  words,
+  look = LOADING_ROW_LOOK.BARE,
+  ground = ROW_GROUND.RAISED,
+}: LoadingRowProps) {
   const colors = useColors();
 
   if (look === LOADING_ROW_LOOK.LIST_END) {
@@ -719,6 +724,14 @@ export function LoadingRow({
       <ProgressView modifiers={[tint(colors.TEXT_MUTED)]} />
       <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{words}</Text>
     </HStack>
+  );
+}
+
+export function LoadingRow(props: LoadingRowProps) {
+  return (
+    <LoadingGrace>
+      <LoadingRowMark {...props} />
+    </LoadingGrace>
   );
 }
 

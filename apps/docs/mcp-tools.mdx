@@ -457,7 +457,7 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `title` | string | The agent's title as its tab shows it: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; empty clears it, so the tab shows the model's name. (up to 80 characters) |
-| `model` | string | The model it runs on from its next step, by its catalog id as list_models answers it; given with the effort or not at all. (1 to 200 characters) |
+| `model` | string | The model it runs on from its next step, or from its next turn if it is another provider's, by its catalog id as list_models answers it; given with the effort or not at all. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
 | `contextWindow` | `standard` \| `long` | The context window it runs on, standard or long, as list_models' contextWindows lists the model's; required with a model that lists two, and refused with one whose list is empty. |
 | `pinned` | boolean | Whether the member keeps it pinned in their sidebar, the pin theirs alone. |
@@ -1210,3 +1210,4 @@ Sends product feedback to the people who make Vespin, signed with your name and 
 | Input | Type | Description |
 | --- | --- | --- |
 | `feedback` | string, required | What to tell the people who make Vespin, in plain words: what you were doing, which tool it was about, what got in the way, and what would have worked better. (1 to 8000 characters) |
+| `replyTo` | string | An address the member gave for replies, when their account's email cannot receive them, such as a self-hosted `.local` one. Never guess it. (up to 254 characters) |

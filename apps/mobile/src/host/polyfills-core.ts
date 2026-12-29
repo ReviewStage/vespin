@@ -1,24 +1,6 @@
-import "@formatjs/intl-getcanonicallocales/polyfill.js";
-import "@formatjs/intl-locale/polyfill.js";
-import "@formatjs/intl-pluralrules/polyfill.js";
-import "@formatjs/intl-pluralrules/locale-data/en.js";
-import "@formatjs/intl-numberformat/polyfill.js";
-import "@formatjs/intl-numberformat/locale-data/en.js";
-import "@formatjs/intl-listformat/polyfill.js";
-import "@formatjs/intl-listformat/locale-data/en.js";
 import * as Predicate from "effect/Predicate";
 import { CryptoDigestAlgorithm, digest, getRandomValues, randomUUID } from "expo-crypto";
-
-if (!("Segmenter" in Intl)) {
-  Object.defineProperty(Intl, "Segmenter", {
-    configurable: true,
-    get: () => {
-      require("@formatjs/intl-segmenter/polyfill-force.js");
-
-      return Intl.Segmenter;
-    },
-  });
-}
+import "./polyfills-intl.js";
 
 const DIGEST_ALGORITHM: ReadonlyMap<string, CryptoDigestAlgorithm> = new Map([
   ["SHA-1", CryptoDigestAlgorithm.SHA1],
