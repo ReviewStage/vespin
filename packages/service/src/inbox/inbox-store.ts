@@ -56,6 +56,8 @@ import {
   firstTaskReader,
   isWorkspaceMember,
   itemReachableBy,
+  itemVisibleTo,
+  workspaceReachableBy,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -2116,23 +2118,34 @@ function withinWindow(reader: AccountItemsReader): SQL {
   );
 }
 
-export function accountSettledFrom(db: MemberDatabase): InboxStoreEffect<number> {
-  const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
-  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
-  const carried = unreadCarriedFor(db.userId, UNREAD_CARRIED.WAITING_ON_READER);
+const ITEM_ACTIVITY = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
 
-  const read = db
-    .selectInboxItems(
-      { key },
-      and(
-        ne(inboxItem.status, INBOX_STATUS.OPEN),
-        isNull(remindAtFor(db.userId)),
-        sql`not coalesce(${carried}, false)`,
-      ),
-    )
-    .orderBy(desc(key))
-    .offset(INBOX_RECENT.SETTLED_COUNT - 1)
-    .limit(1);
+const SETTLED_ACTIVITY = sql`${ITEM_TABLE}.activity`;
+
+const KEEPS_CHECKS_OUT_OF_SORT = sql`offset 0`;
+
+function settledSortedBeforeChecks(userId: string): SQL {
+  return sql`(select ${inboxItem}.*, ${ITEM_ACTIVITY} as activity from ${inboxItem} where ${workspaceReachableBy(userId, inboxItem.organizationId)} and ${SETTLED} order by activity desc ${KEEPS_CHECKS_OUT_OF_SORT}) as ${ITEM_TABLE}`;
+}
+
+export function accountSettledFrom({ userId }: MemberDatabase): InboxStoreEffect<number> {
+  const carried = unreadCarriedFor(userId, UNREAD_CARRIED.WAITING_ON_READER);
+
+  const read = Database.use((db) =>
+    db
+      .select({ key: sql<number>`floor(extract(epoch from ${SETTLED_ACTIVITY}) * 1000)::float8` })
+      .from(settledSortedBeforeChecks(userId))
+      .where(
+        and(
+          itemVisibleTo(userId),
+          isNull(remindAtFor(userId)),
+          sql`not coalesce(${carried}, false)`,
+        ),
+      )
+      .orderBy(desc(SETTLED_ACTIVITY))
+      .offset(INBOX_RECENT.SETTLED_COUNT - 1)
+      .limit(1),
+  );
 
   return Effect.map(read, ([row]) => row?.key ?? 0);
 }

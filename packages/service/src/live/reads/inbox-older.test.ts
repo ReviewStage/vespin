@@ -12,6 +12,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAccount,
+  planOf,
   startTask,
 } from "@repo/database/testing";
 import {
@@ -30,11 +31,12 @@ import {
   LIVE_USER_QUERY,
 } from "@repo/features/live-wire";
 import { eq, inArray } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, Effect, Layer, Option, Result, Schema, Tracer } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
+  accountSettledFrom,
   type InboxAgent,
   markInboxItemRead,
   postInboxThread,
@@ -342,7 +344,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         yield* TestClock.setTime(NOW);
         const owner = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
-        const { agent } = yield* openAgent(owner);
+        const { agent, workspaceId } = yield* openAgent(owner);
 
         const [old, oldest, unread, reminded] = yield* postAll(agent, [
           "old",
@@ -399,7 +401,63 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           },
           { live: [...newest, unread, reminded, old].toSorted(), older: [oldest] },
         );
+
+        const teammate = yield* openAccount;
+        yield* joinWorkspace(workspaceId, teammate);
+        const hidden = yield* openAgent(owner);
+        const elsewhere = yield* openAgent(yield* openAccount);
+
+        const unseen = [
+          ...(yield* postAll(hidden.agent, ["hidden"])),
+          ...(yield* postAll(elsewhere.agent, ["elsewhere"])),
+        ];
+
+        yield* settleAt(unseen, new Date(now));
+        const db = yield* Database;
+        yield* db
+          .update(taskTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(taskTable.id, hidden.agent.taskId ?? ""));
+
+        const seen = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+          yield* askRead(INBOX_ITEMS_READ.path, teammate, recent),
+        );
+
+        assert.equal(
+          seen.settledSince,
+          now - DAY - (INBOX_RECENT.SETTLED_COUNT - 2) * 60_000,
+          "newer items a teammate may not see take none of the 25 places",
+        );
       }),
+  );
+
+  it.effect("the newest 25 are found by sorting before each item's access is checked", () =>
+    Effect.gen(function* () {
+      const reader = yield* memberDb(yield* openAccount);
+      const spans: Tracer.NativeSpan[] = [];
+
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+
+          return span;
+        },
+      });
+
+      yield* accountSettledFrom(reader).pipe(Effect.withTracer(tracer));
+
+      const statements = spans.flatMap((span) => span.attributes.get("db.query.text") ?? []);
+      assert.equal(statements.length, 1);
+      const plan = yield* planOf(statements.join());
+
+      const [checks, sort] = ["Subquery Scan on inbox_item", "Sort Key"].map((node) =>
+        plan.indexOf(node),
+      );
+
+      assert.ok(checks !== undefined && sort !== undefined);
+      assert.ok(checks >= 0 && checks < sort, plan);
+    }),
   );
 
   it.effect("an account's items asked from an instant that is no number are refused", () =>
