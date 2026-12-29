@@ -34,6 +34,9 @@ import {
   ErrorLine,
   GAP,
   Inline,
+  MARK_PROVIDER,
+  NoticeCard,
+  ProviderMark,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -112,7 +115,7 @@ function useGitHubConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function HeldElsewhereRow({
+function HeldElsewhereNotice({
   workspace,
   held,
 }: {
@@ -135,22 +138,23 @@ function HeldElsewhereRow({
 
   return (
     <>
-      <SettingsRow
-        label={<ReplayPrivate>{logins}</ReplayPrivate>}
-        description={
+      <NoticeCard
+        glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+        title={
           <>
-            Connected to <ReplayPrivate>{held.name}</ReplayPrivate>
+            <ReplayPrivate>{logins}</ReplayPrivate>
+            {held.logins.length === 1 ? " is" : " are"} connected to another workspace
           </>
         }
-      >
-        {() =>
+        line={<ReplayPrivate>{held.name}</ReplayPrivate>}
+        actions={
           held.canMove ? (
             <Button variant={BUTTON_VARIANT.OUTLINE} onClick={move.ask}>
               Move here
             </Button>
-          ) : null
+          ) : undefined
         }
-      </SettingsRow>
+      />
       <ConfirmDialog
         open
         confirm={move}
@@ -215,15 +219,15 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
               )
             }
           </SettingsRow>
-          {connected
-            ? null
-            : heldElsewhere.map((held) => (
-                <HeldElsewhereRow key={held.workspaceId} workspace={workspace} held={held} />
-              ))}
         </SettingsSection>
       ) : connected ? null : (
         <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT} />
       )}
+      {manages && !connected
+        ? heldElsewhere.map((held) => (
+            <HeldElsewhereNotice key={held.workspaceId} workspace={workspace} held={held} />
+          ))
+        : null}
       {editing ? (
         <GitHubRepositoriesEditor
           workspaceId={workspace.id}

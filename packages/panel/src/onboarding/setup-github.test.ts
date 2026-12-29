@@ -469,7 +469,9 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
     createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB });
 
   const root = mountWorkspaces([source, target], settings(target));
-  await vi.waitFor(() => expect(document.body.textContent).toContain("Connected to Personal"));
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("ada is connected to another workspacePersonal"),
+  );
   await press("Move here");
   expect(sent).toEqual([]);
   await press("Move");
@@ -480,7 +482,7 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
   const connected = { ...target, github: { login: "acme-org", active: true } };
   await act(async () => root.render(withQueryClient(settings(connected))));
   expect(document.body.textContent).toContain("Manage on GitHub");
-  expect(document.body.textContent).not.toContain("Connected to Personal");
+  expect(document.body.textContent).not.toContain("connected to another workspace");
 });
 
 test("the account card names both workspaces and moves the connection in one click", async () => {
