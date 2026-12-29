@@ -12,7 +12,7 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- assertVisible: "Pinned"
+- assertVisible: "Pinned(, [0-9]+)?"
 - scrollUntilVisible:
     element:
       text: "Add task"
@@ -133,8 +133,7 @@ env:
     commands:
       - scrollUntilVisible:
           element:
-            text: "My tasks"
-            childOf: "My tasks, [0-9]+"
+            text: "My tasks, [0-9]+"
           direction: DOWN
           centerElement: true
 - runFlow:
@@ -143,15 +142,13 @@ env:
     commands:
       - scrollUntilVisible:
           element:
-            text: "My tasks"
-            childOf: "My tasks, [0-9]+"
+            text: "My tasks, [0-9]+"
           direction: DOWN
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks
 - longPressOn:
-    text: "My tasks"
-    childOf: "My tasks, [0-9]+"
+    text: "My tasks, [0-9]+"
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks-menu
@@ -164,8 +161,7 @@ env:
       TAB: Tasks
 - scrollUntilVisible:
     element:
-      text: "My tasks"
-      childOf: "My tasks, [0-9]+"
+      text: "My tasks, [0-9]+"
     direction: DOWN
     centerElement: true
 - waitForAnimationToEnd

@@ -48,8 +48,7 @@ env:
       QUESTION: "Delete Fix failing checks?"
 - assertVisible: "Fix failing checks"
 - tapOn:
-    text: "Finished"
-    childOf: "Finished, [0-9]+"
+    text: "Finished, [0-9]+"
 - extendedWaitUntil:
     visible: "Fix ledger rounding before the close"
     timeout: 10000

@@ -14,7 +14,7 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- assertVisible: "Pinned"
+- assertVisible: "Pinned(, [0-9]+)?"
 - assertVisible: "Weekly digest email"
 - scrollUntilVisible:
     element:
@@ -29,21 +29,19 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
 - scrollUntilVisible:
-    element: "Pinned"
+    element: "Pinned(, [0-9]+)?"
     direction: UP
 - runFlow:
     file: subflows/to-row.yaml
     env:
       ROW: "Launch checklist"
 - tapOn:
-    text: "Launch"
-    childOf: "Launch, [0-9]+"
+    text: "Launch, [0-9]+"
 - assertNotVisible: "Launch checklist"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list-folded
 - tapOn:
-    text: "Launch"
-    childOf: "Launch, [0-9]+"
+    text: "Launch, [0-9]+"
 - extendedWaitUntil:
     visible: "Launch checklist"
     timeout: 5000
@@ -133,7 +131,7 @@ env:
                 times: 20
                 while:
                   notVisible:
-                    text: "Unread"
+                    text: "Unread(, [0-9]+)?"
                 commands:
                   - swipe:
                       start: "50%, 40%"
@@ -246,7 +244,7 @@ env:
       ITEM: Mark as unread
 - tapOn: "Mark as unread"
 - waitForAnimationToEnd
-- assertVisible: "Unread"
+- assertVisible: "Unread(, [0-9]+)?"
 - takeScreenshot: tasks-row-unread
 - runFlow:
     file: subflows/row-menu.yaml
@@ -504,9 +502,9 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Pinned"
+          element: "Pinned(, [0-9]+)?"
           direction: UP
-- assertVisible: "Pinned"
+- assertVisible: "Pinned(, [0-9]+)?"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
 - takeScreenshot: tasks-wide
@@ -564,8 +562,7 @@ env:
       BESIDE: ${FLOATING_TABS}
 - assertNotVisible: "Fix ledger rounding"
 - tapOn:
-    text: "Archived"
-    childOf: "Archived, [0-9]+"
+    text: "Archived, [0-9]+"
 - assertVisible: "Fix ledger rounding"
 - waitForAnimationToEnd
 - takeScreenshot: task-agents-archived

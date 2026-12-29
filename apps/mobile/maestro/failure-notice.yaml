@@ -34,7 +34,7 @@ env:
 - extendedWaitUntil:
     notVisible: "Couldn't unpin the task\\..*"
     timeout: 3000
-- assertVisible: "Pinned"
+- assertVisible: "Pinned(, [0-9]+)?"
 - runFlow:
     file: subflows/to-row.yaml
     env:

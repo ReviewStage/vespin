@@ -27,7 +27,7 @@ env:
       - extendedWaitUntil:
           visible: "Weekly digest email"
           timeout: 10000
-      - assertVisible: "Pinned"
+      - assertVisible: "Pinned(, [0-9]+)?"
       - takeScreenshot: tasks-search-rested
       - runFlow:
           file: subflows/list-search.yaml
@@ -41,5 +41,5 @@ env:
       - extendedWaitUntil:
           visible: "Weekly digest email"
           timeout: 10000
-      - assertVisible: "Pinned"
+      - assertVisible: "Pinned(, [0-9]+)?"
       - takeScreenshot: tasks-search-closed

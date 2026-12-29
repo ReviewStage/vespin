@@ -83,7 +83,7 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible: "Copy link"
 - assertVisible: ".*walked the invite flow.*"
-- assertNotVisible: "Agents"
+- assertNotVisible: "Agents(, [0-9]+)?"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -139,7 +139,7 @@ env:
     text: ".*walked the invite flow.*"
     point: "4%, 20%"
 - extendedWaitUntil:
-    visible: "Agents"
+    visible: "Agents(, [0-9]+)?"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: keep-chip-opened

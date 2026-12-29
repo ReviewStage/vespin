@@ -200,10 +200,25 @@ index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..add95ebe3792700d42af21f48e896f44
      restoreIfNeeded() {
          if (this._isDisposed) {
 diff --git a/dist/recyclerview/components/StickyHeaders.js b/dist/recyclerview/components/StickyHeaders.js
-index c60f6737d7ea55a7dad6101667cd04cca1d84943..d8f25f85e97bab38ac6d4bfd235efaeca8a7a1b5 100644
+index c60f6737d7ea55a7dad6101667cd04cca1d84943..788e54fdaa0ea037306a804b1624d319839e6899 100644
 --- a/dist/recyclerview/components/StickyHeaders.js
 +++ b/dist/recyclerview/components/StickyHeaders.js
-@@ -41,12 +41,13 @@ export const StickyHeaders = ({ stickyHeaderIndices, stickyHeaderOffset, renderI
+@@ -17,12 +17,10 @@ export const StickyHeaders = ({ stickyHeaderIndices, stickyHeaderOffset, renderI
+     const sortedIndices = useMemo(() => {
+         return [...stickyHeaderIndices].sort((first, second) => first - second);
+     }, [stickyHeaderIndices]);
+-    const lengthInvalid = sortedIndices.length === 0 ||
+-        recyclerViewManager.getDataLength() <=
+-            sortedIndices[sortedIndices.length - 1];
+     const compute = useCallback(() => {
+         var _a, _b, _c, _d, _e, _f;
+-        if (lengthInvalid) {
++        // Note that the last header is looked for among the layouts read below, as they are read: the data's length is checked while rendering, and a later render that has not landed yet may already have shortened them.
++        if (recyclerViewManager.tryGetLayout(sortedIndices[sortedIndices.length - 1]) === undefined) {
+             return;
+         }
+         const adjustedScrollOffset = recyclerViewManager.getLastScrollOffset();
+@@ -41,19 +39,19 @@ export const StickyHeaders = ({ stickyHeaderIndices, stickyHeaderOffset, renderI
                  recyclerViewManager.firstItemOffset;
          const newCurrentStickyHeight = (_f = (_e = recyclerViewManager.tryGetLayout(newStickyIndex)) === null || _e === void 0 ? void 0 : _e.height) !== null && _f !== void 0 ? _f : 0;
          // Push should start when the next header reaches the bottom of the current sticky header
@@ -219,6 +234,13 @@ index c60f6737d7ea55a7dad6101667cd04cca1d84943..d8f25f85e97bab38ac6d4bfd235efaec
              });
          }
          if (newStickyIndex !== currentStickyIndex) {
+             onChangeStickyIndex === null || onChangeStickyIndex === void 0 ? void 0 : onChangeStickyIndex(newStickyIndex);
+         }
+     }, [
+-        lengthInvalid,
+         recyclerViewManager,
+         sortedIndices,
+         currentStickyIndex,
 diff --git a/dist/recyclerview/hooks/useBoundDetection.js b/dist/recyclerview/hooks/useBoundDetection.js
 index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e11b1ea3a0 100644
 --- a/dist/recyclerview/hooks/useBoundDetection.js
@@ -283,3 +305,40 @@ index 08724d1f33824ef563948cff17904d7f497739d4..f2115ab007d9b9a2fa67af8f94dab1ee
                              }, 100);
                          }
                      }
+diff --git a/dist/recyclerview/hooks/useRecyclerViewManager.js b/dist/recyclerview/hooks/useRecyclerViewManager.js
+index 9c3f94f0971b3889dd1ee9695cc0869bf3236d7e..35913c148c1b6d20d8bb0b60cc4c23ba011b9ba2 100644
+--- a/dist/recyclerview/hooks/useRecyclerViewManager.js
++++ b/dist/recyclerview/hooks/useRecyclerViewManager.js
+@@ -1,23 +1,23 @@
+-import { useEffect, useMemo, useState } from "react";
++import { useEffect, useState } from "react";
+ import { RecyclerViewManager } from "../RecyclerViewManager";
+ import { VelocityTracker } from "../helpers/VelocityTracker";
+ export const useRecyclerViewManager = (props) => {
+     const [recyclerViewManager] = useState(() => new RecyclerViewManager(props));
+     const [velocityTracker] = useState(() => new VelocityTracker());
+     const { data } = props;
+-    useMemo(() => {
++    const [applied] = useState(() => ({ props: undefined, data: undefined }));
++    // Note that what the manager last took is held beside it, not in a memo: a render React throws away still changes the manager but not a memo, so the next one took the rows of the thrown away render for its own.
++    if (applied.props !== props) {
+         recyclerViewManager.updateProps(props);
+-        // used to update props so rule can be disabled
+-        // eslint-disable-next-line react-hooks/exhaustive-deps
+-    }, [props]);
++        applied.props = props;
++    }
+     /**
+      * When data changes, we need to process the data update before the render happens
+      */
+-    useMemo(() => {
++    if (applied.data !== data) {
+         recyclerViewManager.processDataUpdate();
+-        // used to process data update so rule can be disabled
+-        // eslint-disable-next-line react-hooks/exhaustive-deps
+-    }, [data]);
++        applied.data = data;
++    }
+     useEffect(() => {
+         recyclerViewManager.restoreIfNeeded();
+         return () => {

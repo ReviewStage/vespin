@@ -14,7 +14,7 @@ env:
 - extendedWaitUntil:
     visible: "View options"
     timeout: 30000
-- assertVisible: "Pinned"
+- assertVisible: "Pinned(, [0-9]+)?"
 - tapOn: "View options"
 - assertVisible: "Show completed sub-tasks"
 - assertNotVisible: "Group by"
