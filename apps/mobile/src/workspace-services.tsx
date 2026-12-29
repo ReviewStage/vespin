@@ -173,10 +173,7 @@ export function WorkspaceServiceSection({
           <ConnectionRow
             key={account.id}
             name={WORKSPACE_SERVICE_LABEL[service]}
-            lines={[
-              ...(account.name === undefined ? [] : [{ text: account.name }]),
-              ...(slack ? [{ text: SLACK_APP_PAGE_WORDS.BOT_USE }] : []),
-            ]}
+            lines={account.name === undefined ? [] : [{ text: account.name }]}
             menu={menuOf(account)}
           />
         ))
@@ -195,15 +192,11 @@ function ServiceConnectRow({
   const acts = useHostActs();
   const write = useWrite();
   const opening = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const slack = service === INTEGRATION_PROVIDER.SLACK;
 
   return (
     <ConnectionRow
       name={WORKSPACE_SERVICE_LABEL[service]}
-      lines={[
-        ...(slack ? [{ text: SLACK_APP_PAGE_WORDS.BOT_USE }] : []),
-        ...(opening.refusal === undefined ? [] : [{ text: opening.refusal, problem: true }]),
-      ]}
+      lines={opening.refusal === undefined ? [] : [{ text: opening.refusal, problem: true }]}
       act={{
         label: opening.running
           ? WORKSPACE_SERVICE_OPENING[service]
