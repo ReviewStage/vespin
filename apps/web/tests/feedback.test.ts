@@ -144,7 +144,8 @@ it.each([
 ])("names $source as the source of feedback from $from", async ({ fields, headers, source }) => {
   const { mail, survey } = await forwarded(fields, headers);
 
-  expect(mail.text).toContain(`\nSource: ${source}\n`);
+  const sentBy = fields.name === AGENT ? "an agent" : "the panel";
+  expect(mail.text.endsWith(`\nSource: ${source}\nSent from ${sentBy}.`)).toBe(true);
   expect(mail.subject.startsWith("[self-hosted] ")).toBe(source === "self-hosted");
   expect(survey.properties.feedback_source).toBe(source);
 });
