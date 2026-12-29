@@ -133,7 +133,9 @@ export function viewWarming(acts: WarmedActs): Effect.Effect<ViewWarming, never,
       Effect.gen(function* () {
         const key = JSON.stringify(view);
 
-        if (yield* FiberMap.has(warm, key)) return;
+        const holds = holdsOf(acts, view);
+
+        if (holds.length === 0 || (yield* FiberMap.has(warm, key))) return;
         const [oldest] = [...warm].map(([each]) => each);
 
         if (oldest !== undefined && (yield* FiberMap.size(warm)) >= WARM_MOST) {
@@ -145,7 +147,7 @@ export function viewWarming(acts: WarmedActs): Effect.Effect<ViewWarming, never,
           key,
           Effect.scoped(
             Effect.andThen(
-              Effect.all(holdsOf(acts, view), { concurrency: "unbounded", discard: true }),
+              Effect.all(holds, { concurrency: "unbounded", discard: true }),
               Effect.sleep(WARM_FOR),
             ),
           ),

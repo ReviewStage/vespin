@@ -186,27 +186,39 @@ it.effect(
     }),
 );
 
-it.effect("a settings page warms its own reads, and a page with none asks nothing", () =>
-  Effect.gen(function* () {
-    const { follows, taken } = countedFollows();
-    const scope = yield* Scope.make();
-    const warming = yield* Scope.provide(viewWarming(follows), scope);
+it.effect(
+  "a settings page warms its own reads, and a page with none asks nothing and lets go of no other view",
+  () =>
+    Effect.gen(function* () {
+      const { follows, standing, taken } = countedFollows();
+      const scope = yield* Scope.make();
+      const warming = yield* Scope.provide(viewWarming(follows), scope);
 
-    const rested = (page: (typeof SETTINGS_PAGE)[keyof typeof SETTINGS_PAGE]) =>
-      Effect.andThen(
-        warming.point({ view: { kind: WARM_VIEW.SETTINGS, page, workspaceId: WORKSPACE_ID } }),
-        passes(100),
+      const rested = (page: (typeof SETTINGS_PAGE)[keyof typeof SETTINGS_PAGE]) =>
+        Effect.andThen(
+          warming.point({ view: { kind: WARM_VIEW.SETTINGS, page, workspaceId: WORKSPACE_ID } }),
+          passes(100),
+        );
+
+      yield* rested(SETTINGS_PAGE.PREFERENCES);
+      const none = [...taken];
+
+      for (const number of [1, 2, 3, 4]) {
+        yield* warming.point({ view: pullRequest(number) });
+        yield* passes(100);
+      }
+
+      yield* rested(SETTINGS_PAGE.PREFERENCES);
+      const kept = pullRequestsOf(standing);
+      taken.length = 0;
+      yield* rested(SETTINGS_PAGE.BILLING);
+      yield* Scope.close(scope, Exit.void);
+
+      assert.deepEqual(none, []);
+      assert.deepEqual(kept, [1, 2, 3, 4]);
+      assert.deepEqual(
+        taken.map((read) => read.split(" ")[0]),
+        ["billing", "billingUsage"],
       );
-
-    yield* rested(SETTINGS_PAGE.PREFERENCES);
-    const none = [...taken];
-    yield* rested(SETTINGS_PAGE.BILLING);
-    yield* Scope.close(scope, Exit.void);
-
-    assert.deepEqual(none, []);
-    assert.deepEqual(
-      taken.map((read) => read.split(" ")[0]),
-      ["billing", "billingUsage"],
-    );
-  }),
+    }),
 );
