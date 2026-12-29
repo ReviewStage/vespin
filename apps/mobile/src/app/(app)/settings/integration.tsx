@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
@@ -13,16 +14,18 @@ import {
   workspaceServiceFromWire,
 } from "@repo/features/workspace-services";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { selectAccount } from "@repo/host/app-state-reads";
 import { ConfirmAsk, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
+import { GitHubTokenDisconnectAsk, GitHubTokenRow } from "../../../github/github-token-row.js";
 import {
   GitHubMoveAsk,
   GitHubWorkspaceSections,
   useGitHubMove,
 } from "../../../github/github-workspace-sections.js";
-import { useWorkspaces } from "../../../host/use-app-state.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { SlackManagersSections } from "../../../integrations/slack-managers.js";
 import { disconnectAsked, useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { AccountsHead, AccountsSection } from "../../../integrations/your-accounts.js";
@@ -111,17 +114,33 @@ function GitHubPage({
 }) {
   const move = useGitHubMove(workspace.id);
   const provider = INTEGRATION_PROVIDER.GITHUB;
+  const account = useAppState(selectAccount);
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
+  const [disconnecting, setDisconnecting] = useState(false);
+
+  const token =
+    accountId === undefined ? undefined : (
+      <GitHubTokenRow
+        key={accountId}
+        accountId={accountId}
+        onDisconnect={() => setDisconnecting(true)}
+      />
+    );
 
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm privateContent>
           <AccountsHead provider={provider} view={view} underYou />
-          <AccountsSection provider={provider} view={view} underYou />
+          <AccountsSection provider={provider} view={view} underYou apart={token} />
           <GitHubWorkspaceSections workspace={workspace} move={move} />
         </SettingsForm>
       </Screen>
       <GitHubMoveAsk workspace={workspace} move={move} />
+      <GitHubTokenDisconnectAsk
+        presented={disconnecting}
+        onDismiss={() => setDisconnecting(false)}
+      />
     </>
   );
 }
