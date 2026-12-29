@@ -13,6 +13,7 @@ import {
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
 import { cameraRefusal } from "@repo/features/camera-refusal";
+import { isVideoType } from "@repo/features/conversation-picture-wire";
 import {
   isPictureName,
   nextPictureName,
@@ -116,8 +117,12 @@ export function attachedFiles(files: readonly AgentAttachment[]): readonly Attac
           name: file.name,
           address: attachmentPreviews.get(file) ?? `data:${file.mediaType};base64,${file.data}`,
         }
-      : { id: file.name, name: file.name, detail: fileDetail(file) },
+      : { id: file.name, name: file.name, detail: fileDetail(file), video: videoAddress(file) },
   );
+}
+
+function videoAddress({ mediaType, data }: AgentAttachment): string | undefined {
+  return isVideoType(mediaType) ? `data:${mediaType};base64,${data}` : undefined;
 }
 
 function fileDetail(file: AgentAttachment): string {
@@ -774,7 +779,7 @@ export function useAttachedPictures(
       pictures.map(({ id, file, address }) =>
         isImageType(file.mediaType)
           ? { id, name: file.name, address }
-          : { id, name: file.name, detail: fileDetail(file) },
+          : { id, name: file.name, detail: fileDetail(file), video: videoAddress(file) },
       ),
     [pictures],
   );

@@ -505,7 +505,7 @@ function useOpenRepositoryAccess(): () => void {
   return () =>
     place?.taskId === null || place?.taskId === undefined
       ? openSettings({
-          page: SETTINGS_VIEW.WORKSPACE,
+          page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
           sub: INTEGRATION_PROVIDER.GITHUB,
         })
       : openWorkspaceGitHub(place.taskId);

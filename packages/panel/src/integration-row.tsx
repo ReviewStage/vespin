@@ -408,11 +408,13 @@ export function IntegrationRow({
   health,
   statuses,
   onRetryTools,
+  fixedLabel,
 }: {
   row: ServerRow;
   health: ConnectionHealth;
   statuses: IntegrationStatuses;
   onRetryTools: () => void;
+  fixedLabel?: string | undefined;
 }): React.JSX.Element {
   const { provider, connection, name, account, accountName } = row;
   const status = statuses.statusOf(connection);
@@ -497,7 +499,13 @@ export function IntegrationRow({
         {...(bySignIn ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
         row={{
           controls: SETTINGS_ROW_CONTROLS.BESIDE,
-          label,
+          label: fixedLabel ?? label,
+          adornment:
+            fixedLabel === undefined || accountName === undefined ? undefined : (
+              <AccountWords words={accountName}>
+                <ReplayPrivate>{accountName}</ReplayPrivate>
+              </AccountWords>
+            ),
           description: line === undefined ? undefined : <RowLineText line={line} />,
           error: refusedShown(
             [rename.refused ? INTEGRATION_REFUSED.RENAME(name) : undefined, grant.rejection]

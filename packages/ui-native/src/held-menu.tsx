@@ -333,7 +333,9 @@ const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
   | ((
-      pictures: readonly Omit<ViewedPicture, "place" | "kind" | "headers">[],
+      pictures: readonly (Omit<ViewedPicture, "place" | "kind" | "headers"> & {
+        readonly kind?: ViewedKind | undefined;
+      })[],
       index: number,
     ) => void)
   | undefined {
@@ -346,7 +348,7 @@ export function usePicturesView():
     keeping.view(
       pictures.map((picture) => ({
         ...picture,
-        kind: VIEWED_KIND.PICTURE,
+        kind: picture.kind ?? VIEWED_KIND.PICTURE,
         headers: undefined,
         mark: picture.mark ?? origin?.mark,
         place: NO_PLACE,

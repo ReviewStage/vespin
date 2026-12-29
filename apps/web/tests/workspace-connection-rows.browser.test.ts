@@ -1,7 +1,8 @@
 import "../src/app/app.css";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { WorkspaceConnectionRows } from "@repo/panel/settings/workspace-integrations";
+import { WorkspaceConnectionGroup } from "@repo/panel/settings/workspace-integrations";
 import { handState } from "@repo/panel/testing/app-state";
 import { withQueryClient } from "@repo/panel/testing/copy-feedback";
 import { SETTINGS_ROWS_LOOK, SettingsRowsLookProvider } from "@repo/ui";
@@ -35,7 +36,7 @@ test("GitHub's Connect stays on its name's line on a narrow phone", () => {
         h(
           SettingsRowsLookProvider,
           { value: SETTINGS_ROWS_LOOK.PHONE },
-          h(WorkspaceConnectionRows, { workspace, onOpen: () => undefined }),
+          h(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB }),
         ),
       ),
     ),
@@ -50,5 +51,4 @@ test("GitHub's Connect stays on its name's line on a narrow phone", () => {
 
   const name = middle(".ui-settings-row-label");
   expect(middle(".ui-settings-row-controls .ui-button")).toBeCloseTo(name, 0);
-  expect(middle(".ui-settings-link-row-glyph")).toBeCloseTo(name, 0);
 });

@@ -1,15 +1,11 @@
 import type { SetupDestination } from "@repo/features/inbox-wire";
-import { INTEGRATION_PROVIDER, integrationProviderFromWire } from "@repo/features/integration-wire";
+import { integrationProviderFromWire } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { setupPlaceOf } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import {
-  isRepositorySubPage,
-  SETTINGS_SECTION,
-  SETTINGS_VIEW,
-} from "@repo/settings/settings-views";
+import { isRepositorySubPage, SETTINGS_VIEW } from "@repo/settings/settings-views";
 
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
@@ -58,20 +54,12 @@ export function useSetupSettings(): (asked: SetupDestined) => (() => void) | und
 
       const workspace = destined ?? chosen;
 
-      const repositories = place.anchor === SETTINGS_SECTION.GITHUB_REPOSITORIES;
-
       const provider =
         link.sub !== undefined && !isRepositorySubPage(link.sub)
           ? link.sub
-          : repositories
-            ? INTEGRATION_PROVIDER.GITHUB
-            : integrationProviderFromWire(key);
+          : integrationProviderFromWire(key);
 
-      const onAppPage =
-        link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS ||
-        (link.page === SETTINGS_VIEW.WORKSPACE && (link.sub !== undefined || repositories));
-
-      if (onAppPage && provider !== undefined) {
+      if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
         return () => {
           if (destined !== undefined) choose(destined.id);
           router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });

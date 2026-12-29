@@ -52,6 +52,10 @@ public final class KeyboardDockModule: Module {
         view.active = active ?? true
       }
 
+      Prop("dismissPadding") { (view: KeyboardDeckView, value: Double?) in
+        view.keyboardLayoutGuide.keyboardDismissPadding = CGFloat(value ?? 0)
+      }
+
       Prop("restingTop") { (view: KeyboardDeckView, value: Double?) in
         view.restingTop = CGFloat(value ?? 0)
       }

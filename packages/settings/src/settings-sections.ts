@@ -14,7 +14,6 @@ import {
   SETTINGS_SECTION,
   SETTINGS_VIEW,
   type SettingsView,
-  WORKSPACE_CONNECTIONS_HEADING,
 } from "@repo/settings/settings-views";
 import {
   CHAPTERS_GROUP_TITLE,
@@ -103,7 +102,6 @@ function accountDrawn(input: SettingsSectionInput): boolean {
 
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
-  WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_TOKEN_STEPS: "slack-token-steps",
   SLACK_MANAGERS_IN: "slack-managers-in",
@@ -181,13 +179,6 @@ export const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.WORKSPACE,
     head: "Members",
     words: "people team remove role",
-    drawn: workspaceShown,
-  },
-  [SECTION.WORKSPACE_CONNECTIONS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.WORKSPACE,
-    head: WORKSPACE_CONNECTIONS_HEADING,
-    words: "integrations GitHub repositories connect choose manage disconnect organization",
     drawn: workspaceShown,
   },
   [SECTION.GITHUB_ACCOUNTS]: {

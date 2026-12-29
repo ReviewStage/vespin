@@ -173,11 +173,11 @@ export const AUTOMATION_TOOL_REFUSAL = {
     "here may fire on Sentry's events; use a schedule or a GitHub event instead.",
   SENTRY_NOT_INSTALLED:
     `Not run: the workspace has not installed ${PRODUCT_NAME}'s Sentry integration, so no Sentry event ` +
-    "would fire it. A workspace owner or admin installs it in Workspace settings › " +
+    "would fire it. A workspace owner or admin installs it in Settings › " +
     "Integrations › Sentry; make it once that is done.",
   SLACK_TRIGGER_NOT_CONNECTED:
     `Not run: the workspace has not connected ${PRODUCT_NAME}'s Slack bot, so no Slack message ` +
-    "would fire it. A workspace owner or admin connects it in Workspace settings; make it once " +
+    "would fire it. A workspace owner or admin connects it in Settings › Integrations › Slack; make it once " +
     "that is done.",
   NO_AGENT:
     "Not run: no agent of your workspace has that agentId to hand each run to; " +
