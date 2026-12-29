@@ -181,3 +181,28 @@ test("a page that commits after the settings are known takes their zoom", (t) =>
   panels.primaryPanel()?.webContents.emit("did-navigate");
   expect(zooms).toEqual([1.5]);
 });
+
+test("a page drawn before the settings are known plays the introduction once they are", (t) => {
+  const { system, panelsWith } = electronWindows(t);
+  const overlay = new system.BrowserWindow({});
+
+  const panels = panelsWith({
+    placementPath: undefined,
+    introduce: () => {
+      overlay.show();
+
+      return overlay;
+    },
+  });
+
+  panels.open();
+  const panel = panels.primaryPanel();
+
+  if (!panel) throw new Error("Missing panel");
+  panels.drawn(panel.webContents);
+  expect(overlay.isVisible()).toBe(false);
+  panels.reconcile();
+  expect(overlay.isVisible()).toBe(true);
+  overlay.emit("closed");
+  expect(panel.isVisible()).toBe(true);
+});

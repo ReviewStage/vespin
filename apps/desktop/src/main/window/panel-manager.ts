@@ -241,6 +241,16 @@ export class PanelManager {
   }
 
   drawn(webContents: WebContents): void {
+    if (!this.#settled) {
+      const settle = this.#settleOpened;
+      this.#settleOpened = () => {
+        settle?.();
+        this.drawn(webContents);
+      };
+
+      return;
+    }
+
     for (const window of this.#windows.values()) {
       if (window.isDestroyed() || window.webContents !== webContents) continue;
       this.#introduceOnce(window);
