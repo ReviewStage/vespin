@@ -54,6 +54,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { Array as Arr, Clock, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { statusOfStanding } from "../agents/coder-host/status.js";
 import { STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
@@ -1336,6 +1337,7 @@ const notifyManagerOfBotReviewCap = (
           wake.pullRequest,
           sinceKey,
         ),
+        forkKey: FORK_KEY.pullRequest(wake.repository, wake.pullRequest),
         ...APP_LINE,
       },
     );
@@ -1495,6 +1497,7 @@ const notifyManagerOfRedPullRequest = (
           GITHUB_READER[manager.githubAccess],
         ),
         clientKey: redPullRequestClientKey(owned.agent.id, wake, pr.value.number),
+        forkKey: FORK_KEY.pullRequest(wake.repository, pr.value.number),
         ...APP_LINE,
       },
     ).pipe(Effect.tapError(() => release));
@@ -1709,6 +1712,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
         clientKey: wakeClientKey(wake, checks, hold.unresolvedThreads, wakeupCanceled, deliveryId),
         sender: { kind: MESSAGE_SENDER.GITHUB, login: wake.by },
         metadata: githubLine(wake, inline, checks, outside, rendering),
+        forkKey: FORK_KEY.branch(on.repository, on.branch),
       });
 
       return 1;

@@ -122,6 +122,7 @@ import { AgentImage } from "./agent-image.js";
 import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
+import { FORK_KEY } from "./fork-key.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import { sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
@@ -1277,6 +1278,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
 
     const steered = (line: Omit<SteerLine, "clientKey">) =>
       steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), agent.userId, manager, {
+        forkKey: FORK_KEY.OWN_THREAD,
         ...line,
         clientKey: randomUUID(),
       }).pipe(

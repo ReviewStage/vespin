@@ -19,6 +19,7 @@ import { failureKind } from "@repo/runtime/effect";
 import { hostMintedId } from "@repo/wire/host-ids";
 import { Effect, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { spokenLineChat } from "../agents/coder-host/manager-chat-line.js";
 import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
 import { spokenLineMetadata } from "../agents/coder-host/spoken-line.js";
@@ -313,6 +314,7 @@ const carriedOut = Effect.fnUntraced(function* (
           }),
           adopts: output.lines,
           ...(chat === undefined ? undefined : { chat }),
+          forkKey: chat === undefined ? FORK_KEY.OWN_THREAD : FORK_KEY.thread(chat),
         }),
         refused(output.delegationId),
       );

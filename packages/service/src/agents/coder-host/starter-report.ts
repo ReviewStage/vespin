@@ -46,6 +46,7 @@ import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
+import { FORK_KEY } from "./fork-key.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -167,6 +168,7 @@ const reported = (
     steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), hearer.userId, hearer, {
       ...line,
       sender: agentLineSender(agent),
+      forkKey: FORK_KEY.agent(agent.id),
       metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
       waitsOutLimit: true,
     }),

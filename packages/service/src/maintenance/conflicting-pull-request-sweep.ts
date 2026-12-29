@@ -8,6 +8,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { failureKind } from "@repo/runtime/effect";
 import { Array as Arr, Clock, Duration, Effect, Option } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
@@ -148,6 +149,7 @@ const told = (conflicting: ConflictingPullRequest) =>
       {
         text: conflictingPullRequestText(conflicting),
         clientKey: conflicting.clientKey,
+        forkKey: FORK_KEY.pullRequest(candidate.repository, candidate.number),
         ...APP_LINE,
       },
     );

@@ -11,6 +11,7 @@ import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions } from "../sessions/agent-sessions.js";
+import { FORK_KEY, MANAGER_DUTY } from "./fork-key.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -64,6 +65,7 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
       text: managerIntroduction(agent),
       clientKey: MANAGER_INTRO_KEY,
+      forkKey: FORK_KEY.duty(MANAGER_DUTY.INTRODUCTION),
       sender: agentLineSender(agent),
       metadata: APP_LINE_METADATA,
     }),

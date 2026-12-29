@@ -21,6 +21,7 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
@@ -275,6 +276,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
             : { kind: MESSAGE_SENDER.SLACK, name: teammate.name },
         metadata: line,
         chat,
+        forkKey: chat === undefined ? FORK_KEY.OWN_THREAD : FORK_KEY.thread(chat),
       },
     ),
   );

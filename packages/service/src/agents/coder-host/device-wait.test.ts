@@ -47,6 +47,7 @@ import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { FORK_KEY } from "./fork-key.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { reconciledBeforeWrite, turnDeadlineChecks } from "./reconcile.js";
 import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
@@ -121,7 +122,12 @@ const localAgent = Effect.gen(function* () {
         storeWriter({ tools: CODER_TOOL_SET }),
         userId,
         agent,
-        { text, clientKey: randomUUID(), sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+        {
+          forkKey: FORK_KEY.OWN_THREAD,
+          text,
+          clientKey: randomUUID(),
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+        },
       );
     }).pipe(Effect.provide(reached));
 

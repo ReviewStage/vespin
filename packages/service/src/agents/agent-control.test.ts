@@ -20,6 +20,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
+import { FORK_KEY } from "./coder-host/fork-key.js";
 import { agentPullRequestReach } from "./coder-host/published.js";
 import { replayOf, TAKEN_ON } from "./coder-host/replay.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -72,6 +73,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
 
         const refused = yield* Effect.flip(
           steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), tokenless, agent, {
+            forkKey: FORK_KEY.OWN_THREAD,
             text: "Carry on.",
             clientKey: randomUUID(),
             sender: { kind: MESSAGE_SENDER.MEMBER, userId: tokenless },

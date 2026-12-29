@@ -26,6 +26,7 @@ import {
   roundsTodayOf,
   roundsZoneOf,
 } from "./chief-of-staff-round-clock.js";
+import { FORK_KEY, MANAGER_DUTY } from "./coder-host/fork-key.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
 import { steerAgent } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -70,6 +71,7 @@ const steeredRound: RoundSteer = (userId, chief, line) =>
         {
           text: line.text,
           clientKey: line.clientKey,
+          forkKey: FORK_KEY.duty(MANAGER_DUTY.ROUND),
           ...APP_LINE,
         },
       );

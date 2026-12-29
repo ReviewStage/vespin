@@ -15,6 +15,7 @@ import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { FORK_KEY, MANAGER_DUTY } from "../agents/coder-host/fork-key.js";
 import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -170,6 +171,7 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
       {
         text: redPullRequestsText(claimed, at.getTime()),
         clientKey,
+        forkKey: FORK_KEY.duty(MANAGER_DUTY.RED_PULL_REQUESTS),
         ...APP_LINE,
       },
     ).pipe(

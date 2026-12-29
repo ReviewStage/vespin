@@ -5125,6 +5125,7 @@ export interface InboxMessageEdited {
   readonly outcome: typeof INBOX_MESSAGE_EDIT.CHANGED;
   readonly resolve: ResolveEdited | undefined;
   readonly messageId: string;
+  readonly itemId: string;
   readonly before: InboxMessageEdit & { readonly editedAt: Date | null };
   readonly after: InboxMessageEdit;
   readonly editedAt: Date;
@@ -5325,6 +5326,7 @@ export function editInboxMessage(
           outcome: INBOX_MESSAGE_EDIT.CHANGED,
           resolve: resolved?.resolve,
           messageId,
+          itemId: row.itemId,
           before: { ...was, editedAt: row.editedAt },
           after,
           editedAt: now,

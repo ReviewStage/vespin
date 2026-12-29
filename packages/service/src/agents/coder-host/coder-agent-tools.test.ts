@@ -235,6 +235,7 @@ import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
 import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
+import { FORK_KEY } from "./fork-key.js";
 import { FORWARD_REFUSAL } from "./forwarded-messages.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
@@ -3231,6 +3232,7 @@ test("a linked message's words are handed over only where the sender's own words
         const sessions = (yield* sessionsRouter)(owner);
 
         yield* steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), owner, receiver, {
+          forkKey: FORK_KEY.OWN_THREAD,
           text,
           clientKey: randomUUID(),
           ...line,

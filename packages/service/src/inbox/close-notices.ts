@@ -4,6 +4,7 @@ import type { AgentAttachment } from "@repo/features/agent-wire";
 import { chatClosedMessage, type InboxItem, inboxClosedMessage } from "@repo/features/inbox-wire";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import { Data, Effect, Option } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -55,6 +56,7 @@ export const closeHandedOver = /* @__PURE__ */ Effect.fnUntraced(
       clientKey,
       sender: yield* memberSenderOf(db.userId),
       metadata: threadLine(THREAD_LINE_EVENT.CLOSE, item.id),
+      forkKey: heard.chat === undefined ? FORK_KEY.inboxItem(item.id) : FORK_KEY.thread(heard.chat),
     });
   },
   Effect.catchIf(retiredRefusal, () => Effect.void),

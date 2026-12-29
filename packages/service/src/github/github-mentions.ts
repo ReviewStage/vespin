@@ -39,6 +39,7 @@ import {
 import { Effect, Option, Predicate, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { calledId } from "../agents/called-id.js";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import {
   productionSummaryModel,
   type SummaryModelOf,
@@ -337,6 +338,7 @@ const sendToHeld = Effect.fnUntraced(function* (
         clientKey: mentionKey(mention),
         sender: { kind: MESSAGE_SENDER.MEMBER, userId },
         metadata: mentionLine(mention),
+        forkKey: FORK_KEY.pullRequest(mention.repository, mention.number),
       },
     ),
   );

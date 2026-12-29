@@ -14,6 +14,7 @@ import { AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { MESSAGE_CHANNEL, SLACK_LINE_BOUNDS } from "@repo/wire";
 import { DateTime, Effect, Option, Result } from "effect";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import { chatEditLine } from "../agents/coder-host/manager-chat-line.js";
 import { agentTakingMessage, steerMemberWords } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -85,6 +86,7 @@ const applyEdit = Effect.fnUntraced(function* (heard: SlackHeard, edited: SlackE
     onNone: () => ({
       text: slackEditWords(edited),
       clientKey: edited.eventId,
+      forkKey: FORK_KEY.OWN_THREAD,
       metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true } as const,
     }),
     onSome: ({ message, words }) => chatEditLine(message, words, edited.eventId),

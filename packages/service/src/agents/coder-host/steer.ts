@@ -107,6 +107,7 @@ import {
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
+import type { ForkKey } from "./fork-key.js";
 import { chatOfLine } from "./manager-chat-line.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
@@ -137,6 +138,10 @@ export interface SteerLine {
   readonly waitsOutLimit?: true | undefined;
   readonly failsAtOpenLimit?: true | undefined;
   readonly gathers?: true | undefined;
+}
+
+export interface Wake extends SteerLine {
+  readonly forkKey: ForkKey;
 }
 
 export interface SteerChat {
@@ -525,7 +530,7 @@ export const steerAgent = (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
-  line: SteerLine,
+  line: Wake,
 ) =>
   Effect.map(
     steerAgentWritten(agentSessions, writer, userId, agent, line),
@@ -1188,7 +1193,7 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
-  line: Omit<SteerLine, "sender">,
+  line: Omit<Wake, "sender">,
   retry = false,
 ) {
   const agentSessions = yield* routedSessions(userId);

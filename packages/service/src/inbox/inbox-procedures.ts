@@ -34,6 +34,7 @@ import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
 import type { AccountResolving } from "../agents/agent-reach.js";
+import { FORK_KEY } from "../agents/coder-host/fork-key.js";
 import {
   accountInboxPast,
   agentInboxPast,
@@ -649,6 +650,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       sender: yield* memberSenderOf(db.userId),
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
       ...(chat === undefined ? undefined : { chat }),
+      forkKey: chat === undefined ? FORK_KEY.inboxItem(item.id) : FORK_KEY.thread(chat),
     });
   });
 
@@ -731,6 +733,7 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       clientKey,
       sender: yield* memberSenderOf(db.userId),
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
+      forkKey: FORK_KEY.inboxItem(item.id),
     });
   });
 
