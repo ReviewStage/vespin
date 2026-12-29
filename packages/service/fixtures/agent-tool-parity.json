@@ -515,7 +515,8 @@
       "handWrittenInputs": [],
       "generatedInputs": [],
       "changedInputs": [
-        "feedback"
+        "feedback",
+        "replyTo"
       ]
     },
     "chat_read_messages": {
