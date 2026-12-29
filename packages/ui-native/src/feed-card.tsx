@@ -39,6 +39,7 @@ import { useRecycledRow } from "./recycled-row.js";
 import { type MessageReminded, NativeReminderMark, REMINDER_MARK_TONE } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useSwipeAccessibility } from "./swipe-row.js";
+import { messageHeadHeard } from "./thread-items-model.js";
 import {
   MessageAnswer,
   MessageBody,
@@ -366,6 +367,7 @@ function FeedMessageRow({
   return (
     <MessageRow
       name={writer.name}
+      heard={messageHeadHeard(message, Date.now())}
       face={<WriterFace writer={writer} />}
       opens={message.continues !== true}
       gap={gap}
