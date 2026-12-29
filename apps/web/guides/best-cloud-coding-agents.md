@@ -17,7 +17,7 @@ faq:
     a: They're now called Grok Build cloud agents. [Cursor's site](https://cursor.com/cloud) says Cursor is now Grok Build, and its cloud agent docs have moved to docs.grok.com.
 ---
 
-If you only use Claude Code, use Claude Code on the web. If you only use Codex, use Codex cloud. Both come with the plan you already pay for. If you want to run both in one place on your own subscriptions, look at Capy, AQ, Replicas, or Vespin.
+If you only use Claude Code, use Claude Code on the web. If you only use Codex, use Codex cloud. Both come with the plan you already pay for. If you want to run both in one place on your own subscriptions, look at AQ, Replicas, or Vespin.
 
 We build Vespin. The facts about everyone else come from their own sites, checked on December 29, 2026.
 
