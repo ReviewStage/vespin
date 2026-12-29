@@ -281,6 +281,7 @@ function watchCollections(collections: MainCollections): PerformanceObserver {
 }
 
 function watchMainStalls(
+  seen: () => void,
   report: (stall: MainStall, collected: CollectedWithin) => void,
   scope: Scope.Scope,
 ): Effect.Effect<void> {
@@ -329,6 +330,7 @@ function watchMainStalls(
       }
 
       if (sleeps.sleptWithin(message.stall)) return;
+      seen();
       settleIn(message.stall, message.sampling ? STALL_NATIVE_SETTLE_MS : STALL_GC_SETTLE_MS);
     });
     worker.on("error", () => undefined);
@@ -416,6 +418,7 @@ export function createTelemetryService(
         Effect.andThen(
           config.runMode.sendsNetwork
             ? watchMainStalls(
+                () => void Effect.runFork(workingAgents),
                 (stall, collected) =>
                   reportMainStall(stall, collected, config.appVersion, agentsWorking),
                 sampling,

@@ -22,6 +22,8 @@ interface RunningHost {
   readonly kill: () => void;
 }
 
+const NOT_RUNNING: RunningHost = { post: () => undefined, kill: () => undefined };
+
 export type RunHost = (exited: (code: number) => void) => RunningHost;
 
 export function hostInMain(place: HostPlace): RunHost {
@@ -112,7 +114,7 @@ export const hostLink = Effect.fnUntraced(function* (
       stopped: ended.resolve,
     });
 
-    const running = run((code) => {
+    const exited = (code: number): void => {
       ended.resolve();
 
       if (stopping) return;
@@ -120,7 +122,20 @@ export const hostLink = Effect.fnUntraced(function* (
 
       if (standing) lose(lost);
       else stood.reject(lost);
-    });
+    };
+
+    const started = (): RunningHost => {
+      try {
+        return run(exited);
+      } catch (cause) {
+        ended.resolve();
+        stood.reject(new Error("The host process could not be started", { cause }));
+
+        return NOT_RUNNING;
+      }
+    };
+
+    const running = started();
 
     running.post({ kind: HOST_POST.OPEN, ...opening() }, [toMain.port2, toHost.port2]);
 
@@ -155,6 +170,8 @@ export const hostLink = Effect.fnUntraced(function* (
     onLost(lost);
     link.running.kill();
     await link.ended;
+
+    if (stopping) throw lost;
     run = runAtFailedLaunch;
     link = open();
 

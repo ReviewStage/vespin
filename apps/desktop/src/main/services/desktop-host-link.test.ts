@@ -10,21 +10,33 @@ import {
   type MainAnswers,
 } from "../../host/host-contract";
 import { mainChannel } from "../../testing/main-ports";
-import { hostLink, type RunHost } from "./desktop-host-link";
+import { type HostLink, hostLink, type RunHost } from "./desktop-host-link";
 
 type Opened = Extract<HostPost, { readonly kind: typeof HOST_POST.OPEN }>;
 
 const running = Effect.fnUntraced(function* (
   stands: (opened: number) => boolean,
-  recovers = false,
+  {
+    recovers = false,
+    spawns = () => true,
+    quitsWhenLost = false,
+  }: {
+    readonly recovers?: boolean;
+    readonly spawns?: (run: number) => boolean;
+    readonly quitsWhenLost?: boolean;
+  } = {},
 ) {
   const opened: Opened[] = [];
   const exits: ((code: number) => void)[] = [];
   const heard: Parameters<HostAnswers["shell"]>[0][] = [];
   const seen = { lost: 0, restarted: 0, gaveUp: 0, stopped: 0 };
+  let runs = 0;
   let microphone: string = MICROPHONE_STATUS.NOT_DETERMINED;
 
   const run: RunHost = (exited) => {
+    runs += 1;
+
+    if (!spawns(runs)) throw new Error("no process");
     let gone = false;
 
     const exit = (code: number) => {
@@ -65,7 +77,7 @@ const running = Effect.fnUntraced(function* (
     };
   };
 
-  const link = yield* hostLink({
+  const link: HostLink = yield* hostLink({
     run,
     runAtFailedLaunch: recovers ? run : undefined,
     // SAFETY: the link only posts, starts and listens on these ports, which the test's ports do.
@@ -77,6 +89,8 @@ const running = Effect.fnUntraced(function* (
     now: () => 0,
     onLost: () => {
       seen.lost += 1;
+
+      if (quitsWhenLost) void Effect.runPromise(link.stop);
     },
     onRestarted: () => {
       seen.restarted += 1;
@@ -137,10 +151,37 @@ it.live("fails the launch when the first host does not stand", () =>
 
 it.live("launches with the host main runs itself when its own process does not stand", () =>
   Effect.gen(function* () {
-    const { link, opened, seen } = yield* running((nth) => nth === 2, true);
+    const { link, opened, seen } = yield* running((nth) => nth === 2, { recovers: true });
     yield* link.stood;
     expect(opened.length).toBe(2);
     expect(seen).toMatchObject({ lost: 1, restarted: 0, gaveUp: 0 });
+  }).pipe(Effect.scoped),
+);
+
+it.live("launches with the host main runs itself when its own process cannot be spawned", () =>
+  Effect.gen(function* () {
+    const { link, opened, seen } = yield* running(() => true, {
+      recovers: true,
+      spawns: (nth) => nth === 2,
+    });
+
+    yield* link.stood;
+    expect(opened.length).toBe(1);
+    expect(seen).toMatchObject({ lost: 1, restarted: 0, gaveUp: 0 });
+  }).pipe(Effect.scoped),
+);
+
+it.live("opens no host in main when the app quits as its own process fails to stand", () =>
+  Effect.gen(function* () {
+    const { link, opened, seen } = yield* running(() => false, {
+      recovers: true,
+      quitsWhenLost: true,
+    });
+
+    const exit = yield* Effect.exit(link.stood);
+    expect(String(exit)).toContain("no store");
+    expect(seen.lost).toBe(1);
+    expect(opened.length).toBe(1);
   }).pipe(Effect.scoped),
 );
 
