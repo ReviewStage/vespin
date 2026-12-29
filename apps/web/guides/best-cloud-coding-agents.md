@@ -10,7 +10,7 @@ faq:
   - q: Which ones can use my ChatGPT plan?
     a: Codex cloud, Capy, AQ, Replicas, and Vespin. Codex cloud needs Plus or higher. Replicas and Vespin sign in with a device code, which you first turn on in ChatGPT's security settings.
   - q: Does my subscription cover the cloud machine too?
-    a: On Claude Code on the web and Codex cloud, yes. Anthropic and OpenAI don't charge extra for the VM. Capy, AQ, and Replicas bill for machine time on top of your subscription. Vespin is free for now, cloud sandboxes included.
+    a: On Claude Code on the web and Codex cloud, yes. Both include the cloud machine in your plan, though Codex cloud tasks can use more of your ChatGPT allowance than local messages. Capy, AQ, and Replicas bill for machine time on top of your subscription. Vespin is free for now, cloud sandboxes included.
   - q: Is there a free cloud coding agent?
     a: Vespin is free for now, and you bring your own plan or API key for the model. AQ's free plan includes a cloud machine for 7 days or 10 hours, whichever comes first. Replicas gives a new organization $100 of usage and asks for a card. Capy's free plan runs agents on your own computer, so cloud threads need a paid plan or credits.
   - q: What happened to Cursor Cloud Agents?
@@ -47,7 +47,7 @@ Anthropic runs Claude Code on its own machines. Start a session from the browser
 
 ## Codex cloud
 
-Same idea from OpenAI. Start a task in ChatGPT on the web, desktop, or phone, close your laptop, and come back to a diff. It works with GitHub and GitLab. It only runs Codex, and an API key alone [doesn't get you in](https://learn.chatgpt.com/docs/pricing). Here's [how to set it up](run-codex-in-the-cloud.md).
+Same idea from OpenAI. Start a task in ChatGPT on the web, desktop, or phone, close your laptop, and come back to a diff. It works with GitHub and GitLab (beta). It only runs Codex, and an API key alone [doesn't get you in](https://learn.chatgpt.com/docs/pricing). Here's [how to set it up](run-codex-in-the-cloud.md).
 
 ## Cursor Cloud Agents, now Grok Build
 
@@ -61,7 +61,7 @@ The $20 plan covers your whole organization, with $20 of model usage and [7,500 
 
 ## AQ
 
-AQ runs the most vendor agents of anything here, including Kimi Code and Devin. Your team works in the same threads as the agents, and each person's messages run on their own accounts. It also has bots for work outside code, like support email and weekly reports.
+AQ runs the most vendor agents of anything here, including Kimi Code and Devin. Your team works in the same threads as the agents, with agents signed in on your own accounts. It also has bots with scheduled or event-driven routines, triggered by a schedule, Gmail, Linear, GitHub, meetings, or webhooks.
 
 [Lite is $20 a month](https://aq.dev/pricing/) for the whole company with 75 machine hours, and Pro is $100 with 350. Running agents on your own Mac is free. Running them on your own servers takes the Enterprise plan.
 
@@ -87,7 +87,7 @@ Trade-offs: GitHub repos only, we don't sell model usage, and Grok Build needs a
 | Only Codex | Codex cloud |
 | Bitbucket or Azure DevOps | Grok Build |
 | Model usage included, no per-seat price | Capy |
-| The most vendor agents, or bots for work outside code | AQ |
+| The most vendor agents, or bots with scheduled routines | AQ |
 | Agents in your own cloud account, or started from Linear or GitLab | Replicas |
 | Open source, with a Chief of Staff and one inbox | Vespin |
 
