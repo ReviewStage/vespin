@@ -5,7 +5,7 @@ import {
   settleEndedSessionTurn,
   settleRunnerLostTurns,
 } from "@repo/database/models/abandoned-turns";
-import { actingAgentOf, isFork, managerIdOf } from "@repo/database/models/agent-forks";
+import { actingAgentOf, forksAtWork, isFork, managerIdOf } from "@repo/database/models/agent-forks";
 import {
   QUEUE_OUTCOME,
   type QueueOutcome,
@@ -107,6 +107,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
+import { CODER } from "./bounds.js";
 import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import type { ForkKey } from "./fork-key.js";
 import { wakeHeardBy } from "./fork-routing.js";
@@ -491,11 +492,13 @@ const heldWhileBooting = Effect.fnUntraced(function* (
   return yield* queuedAnswer(queued.value);
 });
 
-const heldBehindSwitch = Effect.fnUntraced(function* (
-  userId: string,
-  agent: Agent,
-  line: SteerLine,
-) {
+const waitsForOtherForks = (fork: Agent & { readonly forkOf: string }) =>
+  Effect.map(
+    hostedStoreOrUnavailable(forksAtWork(fork)),
+    (atWork) => !atWork.has(fork.id) && atWork.size >= CODER.FORKS_AT_ONCE,
+  );
+
+const heldInQueue = Effect.fnUntraced(function* (userId: string, agent: Agent, line: SteerLine) {
   return yield* queuedAnswer(
     yield* hostedStoreOrUnavailable(queueSentLine(agent.id, userId, queuedLineOf(line))),
   );
@@ -631,10 +634,14 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
     if (queued !== undefined) return queued;
 
+    if (isFork(agent) && (yield* waitsForOtherForks(agent))) {
+      return yield* heldInQueue(userId, agent, steered);
+    }
+
     const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
 
     if (pending !== null && turnExecuting(yield* Effect.fromResult(read.running))) {
-      return yield* heldBehindSwitch(userId, agent, steered);
+      return yield* heldInQueue(userId, agent, steered);
     }
   }
 

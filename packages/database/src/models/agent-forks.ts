@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
-import { TURN_UNFINISHED } from "@repo/wire";
-import { and, eq, exists, inArray, isNull, lte, notExists, or } from "drizzle-orm";
+import { TURN_OPEN, TURN_UNFINISHED, type TurnStatus } from "@repo/wire";
+import { and, asc, eq, exists, inArray, isNull, lte, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Struct } from "effect";
 import { SqlClient } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, type DatabaseClient } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { conversations, messages, standingLine, turns } from "../schemas/storage.js";
 import {
@@ -147,6 +148,66 @@ export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Opt
   );
 }
 
+const turnsIn = (db: DatabaseClient, statuses: readonly TurnStatus[]) =>
+  db
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.conversationId, agentTable.conversationId),
+        inArray(turns.status, [...statuses]),
+      ),
+    );
+
+const siblingsOf = (fork: ForkOfManager) =>
+  and(
+    eq(agentTable.userId, fork.userId),
+    eq(agentTable.forkOf, fork.forkOf),
+    isNull(agentTable.archivedAt),
+  );
+
+interface ForkOfManager {
+  readonly userId: string;
+  readonly forkOf: string;
+}
+
+export function forksAtWork(fork: ForkOfManager): AgentStoreEffect<ReadonlySet<string>> {
+  return Effect.gen(function* () {
+    const db = yield* Database;
+
+    const rows = yield* db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(and(siblingsOf(fork), exists(turnsIn(db, TURN_OPEN))));
+
+    return new Set(rows.map(({ id }) => id));
+  });
+}
+
+export function longestWaitingFork(fork: ForkOfManager): AgentStoreEffect<Option.Option<Agent>> {
+  return Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [waiting] = yield* db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .innerJoin(queuedMessage, eq(queuedMessage.agentId, agentTable.id))
+      .leftJoin(agentQueue, eq(agentQueue.agentId, agentTable.id))
+      .where(
+        and(
+          siblingsOf(fork),
+          isNull(queuedMessage.claimedAt),
+          isNull(agentQueue.pausedBecause),
+          notExists(turnsIn(db, TURN_UNFINISHED)),
+        ),
+      )
+      .orderBy(asc(queuedMessage.createdAt))
+      .limit(1);
+
+    return waiting === undefined ? Option.none() : yield* readAgent(fork.userId, waiting.id);
+  });
+}
+
 const RETIRED_REASON = "Idle";
 
 export function retireIdleFork(
@@ -189,16 +250,12 @@ export function retireIdleFork(
                     ),
                   ),
               ),
+              notExists(turnsIn(db, TURN_UNFINISHED)),
               notExists(
                 db
-                  .select({ id: turns.id })
-                  .from(turns)
-                  .where(
-                    and(
-                      eq(turns.conversationId, agentTable.conversationId),
-                      inArray(turns.status, [...TURN_UNFINISHED]),
-                    ),
-                  ),
+                  .select({ id: queuedMessage.id })
+                  .from(queuedMessage)
+                  .where(eq(queuedMessage.agentId, agentTable.id)),
               ),
             ),
           )

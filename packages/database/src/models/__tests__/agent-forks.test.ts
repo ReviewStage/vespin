@@ -7,7 +7,9 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb, scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
+import { queuedMessage } from "../../schemas/agent-queue.js";
 import { messages, turns } from "../../schemas/storage.js";
+import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   getTestDB,
   joinWorkspace,
@@ -21,10 +23,13 @@ import {
   actingAgentOf,
   asManager,
   forkHearing,
+  forksAtWork,
   forkUnder,
+  longestWaitingFork,
   retireIdleFork,
   runnerAgentOf,
 } from "../agent-forks.js";
+import { queueSentLine } from "../agent-queue-store.js";
 import type { Agent } from "../agent-store.js";
 import {
   archiveAgentCommitted,
@@ -126,8 +131,56 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
       expect(yield* retireIdleFork(own, quiet)).toBe(false);
 
       yield* db.delete(turns).where(eq(turns.conversationId, fork.conversationId));
+
+      const waiting = { id: randomUUID(), sendKey: randomUUID(), text: "Next?" };
+      const sender = { kind: MESSAGE_SENDER.MEMBER, userId: owner } as const;
+      yield* queueSentLine(fork.id, owner, { ...waiting, line: { sender } });
+      expect(yield* retireIdleFork(own, quiet)).toBe(false);
+      yield* db.delete(queuedMessage).where(eq(queuedMessage.agentId, fork.id));
       expect(yield* retireIdleFork(own, quiet)).toBe(true);
       expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(fork.id);
+    }),
+  );
+
+  it.effect("a Manager's forks at work and waiting are its own, and no stranger's to read", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const stranger = yield* openAccount;
+      const workspace = yield* openWorkspace(owner);
+      const manager = yield* openPrivateManager(owner, workspace);
+      const other = yield* openPrivateManager(owner, workspace);
+      const working = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+      const waiting = Option.getOrThrow(yield* forkUnder(manager, "thread:waiting"));
+      yield* forkUnder(other, THREAD);
+      const db = yield* Database;
+      yield* db.insert(turns).values({
+        userId: owner,
+        conversationId: working.conversationId,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.RUNNING,
+      });
+
+      for (const fork of [working, waiting]) {
+        yield* queueSentLine(fork.id, owner, {
+          id: randomUUID(),
+          sendKey: randomUUID(),
+          text: "Next?",
+          line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner } },
+        });
+      }
+
+      const read = (userId: string, forkOf: string) =>
+        Effect.all([
+          Effect.map(forksAtWork({ userId, forkOf }), (ids) => [...ids]),
+          Effect.map(
+            longestWaitingFork({ userId, forkOf }),
+            Option.map(({ id }) => id),
+          ),
+        ]);
+
+      expect(yield* read(owner, manager.id)).toEqual([[working.id], Option.some(waiting.id)]);
+      expect(yield* read(owner, other.id)).toEqual([[], Option.none()]);
+      expect(yield* read(stranger, manager.id)).toEqual([[], Option.none()]);
     }),
   );
 
