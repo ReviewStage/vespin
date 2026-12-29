@@ -1,6 +1,6 @@
 import type { FlashListRef } from "@shopify/flash-list";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import type { ScrollViewInstance } from "react-native";
+import type { NativeScrollEvent, ScrollViewInstance } from "react-native";
 import {
   dockPinsEnd,
   nextIntent,
@@ -9,6 +9,15 @@ import {
   SCROLL_INTENT,
   type ScrollEvent,
 } from "./transcript-scroll-model.js";
+
+export function scrolledFromEnd({
+  contentOffset,
+  contentSize,
+  layoutMeasurement,
+  contentInset,
+}: NativeScrollEvent): number {
+  return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
+}
 
 export function useTranscriptScroll<Item>({
   list,
@@ -101,7 +110,7 @@ export function useTranscriptScroll<Item>({
       const end = rowsEnd + restingFoot.current;
       const underBar = top - revealTopNow.current;
 
-      return { offset: Math.min(underBar, end), atEnd: underBar >= end, rowsEnd };
+      return { offset: Math.max(0, Math.min(underBar, end)), atEnd: underBar >= end, rowsEnd };
     },
     [list, rowTop, restingFoot],
   );

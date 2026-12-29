@@ -63,18 +63,16 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
 
   return (
-    <Host
+    <View
       style={[
         styles.face,
         { backgroundColor: colors.DECK_CARD, borderColor: colors.DECK_CARD_EDGE },
       ]}
-      ignoreSafeArea="all"
-      modifiers={[tint(colors.TEXT)]}
     >
       <CardSurfaceProvider fill={colors.DECK_ASK} edge={colors.DECK_ASK_EDGE}>
         <MessageWashProvider color={colors.DECK_CARD}>{children}</MessageWashProvider>
       </CardSurfaceProvider>
-    </Host>
+    </View>
   );
 }
 

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { cardNewLineOf, type NewLineMessage } from "@repo/features/new-line-model";
 import { shownHolds } from "@repo/features/shown-replies-model";
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   feedCardMessageHasMedia,
   feedCardMessageWords,
   feedCardSlice,
   feedRowsDrawn,
+  offsetClearOfKeyboard,
 } from "./feed-card-model.js";
 
 const row = (key: string) => ({ key });
@@ -233,4 +234,25 @@ test("feedCardMessageHasMedia detects media, inline word pictures, drawn media, 
       words: "Look:\n![Preview](https://vespin.dev/personal/inbox/item-1/attachments/pic-1)",
     }),
   ).toBe(true);
+});
+
+describe("a card's box held clear of the keyboard", () => {
+  const seen = { offset: 400, height: 800, keyboard: 300, gap: 8 };
+
+  it("brings the foot of a card the keyboard covers just above it", () => {
+    const offset = offsetClearOfKeyboard({ ...seen, row: { top: 700, bottom: 1100 } });
+
+    expect(offset).toBe(608);
+    expect(1100 + seen.gap - (offset ?? 0)).toBe(seen.height - seen.keyboard);
+  });
+
+  it("leaves the list where it is when the card stands clear", () => {
+    expect(offsetClearOfKeyboard({ ...seen, row: { top: 450, bottom: 800 } })).toBeUndefined();
+  });
+
+  it("moves nothing while the keyboard is down", () => {
+    expect(
+      offsetClearOfKeyboard({ ...seen, keyboard: 0, row: { top: 700, bottom: 1300 } }),
+    ).toBeUndefined();
+  });
 });

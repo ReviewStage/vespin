@@ -32,9 +32,7 @@ export {
 } from "./ask-card.js";
 
 export { AskNote } from "./ask-note.js";
-
 export { StepList } from "./ask-rows.js";
-
 export {
   ConfirmAsk,
   QUIET_ROW_QUESTION,
@@ -43,15 +41,10 @@ export {
   type RowQuestion,
   useRowAsker,
 } from "./asks.js";
-
 export { AuthPage } from "./auth-page.js";
-
 export { StackSubtitle } from "./bar-title.js";
-
 export { agentTitleMark, type TitleMark } from "./bar-title-model.js";
-
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
-
 export {
   BAR_PRESS_LOOK,
   type BarPress,
@@ -79,22 +72,16 @@ export {
   ScopePicker,
   StatusChip,
 } from "./button.js";
-
 export { CallDock, type DockedCall } from "./call.js";
-
 export { Card, NativeCard } from "./card.js";
-
 export type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
-
 export {
   CatchUpDeck,
   CatchUpEnd,
   CatchUpFace,
   CatchUpSlot,
 } from "./catch-up-deck.js";
-
 export { ChangedFileRow } from "./changed-file-row.js";
-
 export {
   type ChatMessageMenu,
   type ChatMessageMenuDoors,
@@ -102,7 +89,6 @@ export {
   chatMessageActs,
   chatMessageMenu,
 } from "./chat-message-menu-model.js";
-
 export {
   type ChatReact,
   type ChatReactionPicking,
@@ -110,14 +96,12 @@ export {
   chatReactionGroups,
   chatReactionPills,
 } from "./chat-reaction-offers.js";
-
 export {
   AppIconAskProvider,
   ChipMarkProvider,
   type UseAskedAppIcon,
   useChipMarkOf,
 } from "./chip-mark.js";
-
 export {
   automationChipMark,
   CHIP_MARK,
@@ -129,11 +113,8 @@ export {
   machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
-
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
-
 export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
-
 export {
   CHOICE_LIST_LOOK,
   type Choice,
@@ -141,13 +122,9 @@ export {
   type ChoiceListLook,
   type NoneChoice,
 } from "./choice-list.js";
-
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
-
 export { CODE_LANGUAGE } from "./code-runs.js";
-
 export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
-
 export {
   COMPOSER_LOOK,
   Composer,
@@ -162,9 +139,7 @@ export {
   DICTATION_PHASE,
   type DictationPhase,
 } from "./composer.js";
-
 export { useComposerField } from "./composer-field.js";
-
 export {
   type AttachedPicture,
   AttachedPictures,
@@ -180,52 +155,38 @@ export {
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
-
 export { stashHandBack, wordsHandedBack } from "./composer-model.js";
-
 export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
-
 export {
   ConversationEntryRow,
   type EntryStanding,
   type ThreadComment,
   ThreadRow,
 } from "./conversation-rows.js";
-
 export { combinedDictationWords } from "./dictation-wave-model.js";
-
 export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
-
 export { diffLineText } from "./diff-view-model.js";
-
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
-
 export { DockGuestHost, DockGuestPage } from "./dock-guest.js";
-
 export {
   DockedPane,
   DockedTray,
   type DockedTrayPlace,
   type DockedTrayWords,
 } from "./docked-tray.js";
-
 export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
 } from "./document-field.js";
-
 export type { DocumentComments } from "./document-field-comments.js";
-
 export { editedBlocks, type FieldLine, fieldLines } from "./document-field-model.js";
-
 export {
   DocumentPage,
   type DocumentPageMentions,
   MentionDock,
   MentionFoot,
 } from "./document-page.js";
-
 export {
   DraftRow,
   type DraftRowProps,
@@ -235,37 +196,24 @@ export {
   UnsentMessageRow,
   type UnsentMessageRowProps,
 } from "./drafts-sent-row.js";
-
 export { EditHistorySheet } from "./edit-history-sheet.js";
-
 export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
-
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
-
 export {
   createOfflineAlertGate,
   failureAlertWords,
   type OfflineAlertGate,
 } from "./failure-alert-model.js";
-
 export {
   FEED_CARD_LOOK,
-  FEED_NOTICE_TONE,
-  FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
   type FeedCardLook,
   type FeedCardMessage,
-  type FeedCatchUp,
-  FeedList,
-  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
-  type FeedReadFailure,
   FeedReplyPress,
-  type FeedSwipes,
 } from "./feed-card.js";
-
 export {
   FEED_FOOT,
   type FeedCardSlice,
@@ -273,11 +221,9 @@ export {
   feedCardSlice,
   feedFootOf,
 } from "./feed-card-model.js";
-
+export { FeedList, type FeedListSection, type FeedReadFailure } from "./feed-list.js";
 export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
-
 export { type FiringLook, firingLook } from "./firing-look.js";
-
 export {
   AttachRow,
   DATE_PICK_PART,
@@ -287,11 +233,8 @@ export {
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
-
 export { FrozenWhenHidden, useHeldWhileHidden } from "./frozen-when-hidden.js";
-
 export { GlassBar, GlassDock, useDockRoom } from "./glass-bar.js";
-
 export {
   GLYPH,
   type Glyph,
@@ -307,9 +250,7 @@ export {
   UNASSIGNED_UNDER,
   WORKING_STYLE_GLYPH,
 } from "./glyph.js";
-
 export { BUZZ, type Buzz, buzz } from "./haptics.js";
-
 export {
   HELD_ANSWER,
   HELD_OFFER,
@@ -318,7 +259,6 @@ export {
   HeldCallBanner,
   type HeldOffer,
 } from "./held-call.js";
-
 export {
   type HeldAct,
   type Keeping,
@@ -329,21 +269,14 @@ export {
   VIEWED_KIND,
   type ViewedPicture,
 } from "./held-menu.js";
-
 export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
-
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
-
 export { HostedCard } from "./hosted-views.js";
-
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-
 export { InlineHost } from "./inline-host.js";
-
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
-
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
-
+export { Island } from "./island.js";
 export {
   type HeldPicture,
   heldPicture,
@@ -355,13 +288,9 @@ export {
   PICTURE_FILE_EXTENSIONS,
   pictureExtension,
 } from "./keep-model.js";
-
 export { keptItems, keptMembers, useKept } from "./kept.js";
-
 export { type KeyField, KeyHeardContext } from "./key-heard.js";
-
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
-
 export {
   NO_WRITES,
   newestValue,
@@ -371,11 +300,8 @@ export {
   writeSent,
   writeSettled,
 } from "./latest-writes-model.js";
-
 export { changesSubtitle } from "./line-counts.js";
-
 export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
-
 export {
   ListRow,
   type LongPressGroup,
@@ -389,18 +315,14 @@ export {
   TaskRow,
   THREAD_ROW_LOOK,
 } from "./list-row.js";
-
 export { MachineAskSheet } from "./machine-ask-sheet.js";
-
 export {
   type ManagerFaceDraft,
   ManagerFaceRow,
   ManagerFaceSheet,
   useManagerFaceDraft,
 } from "./manager-face-picker.js";
-
 export { recentFaces } from "./manager-face-picker-model.js";
-
 export {
   DiffExcerpt,
   type ExcerptRow,
@@ -409,14 +331,11 @@ export {
   type MarkdownVideo,
   type MarkdownWordPicture,
 } from "./markdown.js";
-
 export {
   type MarkedWords,
   markdownShows,
 } from "./markdown-model.js";
-
 export { MarkdownPage } from "./markdown-page.js";
-
 export {
   AgentTile,
   Avatar,
@@ -430,9 +349,7 @@ export {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
-
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
-
 export {
   MENTION_PICK,
   type MentionPick,
@@ -444,15 +361,10 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
-
 export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-hit-row.js";
-
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
-
 export type { MessageFaces } from "./message-row.js";
-
 export { useMinute, useToday } from "./minute.js";
-
 export {
   type ModeChoice,
   ModelChoicePopover,
@@ -463,6 +375,7 @@ export {
   SpeedRow,
   type SpeedRowChoice,
 } from "./model-choice-sheet.js";
+export { NativeAskNote } from "./native-ask-note.js";
 
 export { MarksInFront } from "./native-marks.js";
 
@@ -789,6 +702,8 @@ export {
   swipeCardDragEnabled,
 } from "./swipe-card-model.js";
 
+export type { RowSwipes } from "./swipe-row.js";
+
 export {
   alertFailure,
   askForName,
@@ -831,17 +746,16 @@ export {
 } from "./task-rows.js";
 
 export {
-  CatchUpCard,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
-  type ThreadAsking,
   type ThreadDrawing,
   type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
-  ThreadPage,
-} from "./thread-page.js";
+} from "./thread-message.js";
+
+export { CatchUpCard, type ThreadAsking, ThreadPage } from "./thread-page.js";
 
 export { BRAND_COLOR } from "./tokens/brand-colors.js";
 

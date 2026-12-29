@@ -69,7 +69,6 @@ import {
   ASK_GLYPH,
   AskActs,
   archivedChip,
-  type BarAction,
   type BarMenu,
   CHOICE_LIST_LOOK,
   ChoiceList,
@@ -255,11 +254,7 @@ export function threadAsking(
     return {
       messageId: setup.messageId,
       head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
-      card: (
-        <HostedCard>
-          <SetupAskCard item={item} answer={forOther ? undefined : answer} />
-        </HostedCard>
-      ),
+      card: <SetupAskCard item={item} answer={forOther ? undefined : answer} />,
     };
 
   if (forOther) return undefined;
@@ -272,11 +267,7 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: (
-      <HostedCard>
-        <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />
-      </HostedCard>
-    ),
+    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
   };
 }
 
@@ -952,12 +943,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
     ],
     submenus: [doors.later],
   };
-}
-
-export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
-  return item.status === INBOX_STATUS.OPEN
-    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-    : [];
 }
 
 export function undeliveredLineOf(

@@ -40,7 +40,6 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
-  AskNote,
   type BarMenu,
   BUTTON_LOOK,
   BUZZ,
@@ -55,6 +54,7 @@ import {
   type FeedCardEarlier,
   GLYPH,
   glyphSymbol,
+  NativeAskNote,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -497,7 +497,7 @@ function DeckThreadCard({
                     card: (
                       <>
                         {thread.asking.card}
-                        <AskNote words={refusal} />
+                        <NativeAskNote words={refusal} />
                       </>
                     ),
                   }

@@ -290,7 +290,7 @@ const AGENTS_HIDDEN = "Agents hidden";
 const SUB_TASKS_SHOWN = "Sub-tasks shown";
 const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
 
-const SWIPE_FILL = {
+export const SWIPE_FILL = {
   [ROW_ACTION_TONE.NEUTRAL]: SYSTEM_COLOR.GRAY,
   [ROW_ACTION_TONE.DESTRUCTIVE]: SYSTEM_COLOR.RED,
   [ROW_ACTION_TONE.READ]: SYSTEM_COLOR.BLUE,
@@ -940,21 +940,6 @@ function swipesOf(
   const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
 
   return rowSwipes(swipes, (path) => pressAt(edges, path)?.());
-}
-
-export function useRowSwipes(
-  trailing: readonly RowSwipe[],
-  leading: readonly RowSwipe[],
-): ModifierConfig | undefined {
-  const colors = useColors();
-  const fills = useSystemColors();
-  const dark = useColorScheme() === "dark";
-
-  if (trailing.length + leading.length === 0) return undefined;
-
-  const inks = menuInks(colors, dark);
-
-  return swipesOf(trailing, leading, fills, inks);
 }
 
 export function TitleWords({

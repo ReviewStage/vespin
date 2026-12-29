@@ -48,7 +48,6 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
-import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
 import { isGithubHost } from "@repo/wire";
@@ -107,10 +106,6 @@ function QuietTag({ words }: { readonly words: string }) {
 
 function BotTag() {
   return <QuietTag words={BOT_TAG_WORDS} />;
-}
-
-export function PendingTag() {
-  return <QuietTag words={PENDING_WORD} />;
 }
 
 type Opened = {
