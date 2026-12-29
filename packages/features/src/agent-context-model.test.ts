@@ -1,6 +1,6 @@
-import { AGENT_BRIEF, type AgentContext } from "@repo/features/agent-wire";
 import { expect, it } from "vitest";
 import { contextRows } from "./agent-context-model.js";
+import { AGENT_BRIEF, type AgentContext } from "./agent-wire.js";
 
 function context(estimated: AgentContext["estimated"]): AgentContext {
   return {

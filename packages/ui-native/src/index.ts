@@ -941,6 +941,8 @@ export { NativeUndeliveredReply, UndeliveredMark, UndeliveredReply } from "./und
 
 export type { UndeliveredLine } from "./undelivered-menu-model.js";
 
+export { ContextRows, ModelCostRow } from "./usage-rows.js";
+
 export {
   ASYNC_ACTION_STAGE,
   type AsyncAction,
