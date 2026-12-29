@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   foundProviderGroups,
   namedServers,
@@ -74,7 +75,9 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField, Highlighted } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
+import { GitHubTokenRow } from "./github-token-row.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -405,6 +408,13 @@ function SearchedRows({
   );
 }
 
+function YourGitHub(): React.JSX.Element {
+  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
+  const token = <GitHubTokenRow key={accountId} accountId={accountId} />;
+
+  return <IntegrationProviderPage provider={GITHUB} underYou apart={token} />;
+}
+
 function AppPage({
   provider,
   workspace,
@@ -412,7 +422,14 @@ function AppPage({
   provider: IntegrationProvider;
   workspace: Workspace | undefined;
 }): React.JSX.Element {
-  if (workspace === undefined) return <IntegrationProviderPage provider={provider} />;
+  const yours =
+    provider === INTEGRATION_PROVIDER.GITHUB ? (
+      <YourGitHub />
+    ) : (
+      <IntegrationProviderPage provider={provider} underYou={workspace !== undefined} />
+    );
+
+  if (workspace === undefined) return yours;
 
   switch (provider) {
     case INTEGRATION_PROVIDER.SLACK:
@@ -422,9 +439,7 @@ function AppPage({
     case INTEGRATION_PROVIDER.SENTRY:
       return (
         <Fragment key={workspace.id}>
-          <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
-            <IntegrationProviderPage provider={provider} underYou />
-          </SettingsGroup>
+          <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>{yours}</SettingsGroup>
           <WorkspaceConnectionGroup workspace={workspace} provider={provider} />
         </Fragment>
       );

@@ -316,7 +316,8 @@ export interface SettingsLink {
 }
 
 export const GITHUB_TOKEN_LINK: SettingsLink = {
-  page: SETTINGS_VIEW.GIT,
+  page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+  sub: INTEGRATION_PROVIDER.GITHUB,
   section: SETTINGS_SECTION.GITHUB_TOKEN,
 };
 
