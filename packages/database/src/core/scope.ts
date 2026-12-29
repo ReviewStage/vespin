@@ -338,7 +338,12 @@ function rowIdOf({ messageId }: LinkedMessageKey): string | null {
   return isUuid(messageId) ? messageId : null;
 }
 
-function quoteHeldFor(userId: string, holder: LinkedMessageKey): SQL {
+interface HeldBy {
+  readonly message: SQL;
+  readonly line: SQL;
+}
+
+function holderReachedBy(userId: string, holder: LinkedMessageKey, held?: HeldBy): SQL {
   const { agentId, messageId } = holder;
 
   const byMessage = exists(
@@ -350,7 +355,7 @@ function quoteHeldFor(userId: string, holder: LinkedMessageKey): SQL {
       .where(
         and(
           inboxMessageReachableBy(userId, { agentId, chatId: messageId, rowId: rowIdOf(holder) }),
-          sql`${messageQuote.holderMessageId} in (${messageId}, ${inboxMessage.chatId})`,
+          held?.message,
         ),
       ),
   );
@@ -360,16 +365,29 @@ function quoteHeldFor(userId: string, holder: LinkedMessageKey): SQL {
       .select({ one: messages.id })
       .from(messages)
       .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
-      .where(
-        and(
-          eq(messageQuote.holderMessageId, messageId),
-          agentLineNamed(holder),
-          agentVisibleTo(userId),
-        ),
-      ),
+      .where(and(agentLineNamed(holder), agentVisibleTo(userId), held?.line)),
   );
 
-  return sql`(${eq(messageQuote.holderAgentId, agentId)} and (${byMessage} or ${byAgentLine}))`;
+  return sql`(${byMessage} or ${byAgentLine})`;
+}
+
+function quoteHeldFor(userId: string, holder: LinkedMessageKey): SQL {
+  const { agentId, messageId } = holder;
+
+  const reached = holderReachedBy(userId, holder, {
+    message: sql`${messageQuote.holderMessageId} in (${messageId}, ${inboxMessage.chatId})`,
+    line: eq(messageQuote.holderMessageId, messageId),
+  });
+
+  return sql`(${eq(messageQuote.holderAgentId, agentId)} and ${reached})`;
+}
+
+export function quoteHolderScope(viewer: Viewer, holder: LinkedMessageKey): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => holderReachedBy(userId, holder),
+    () => REACHES_NOTHING,
+  );
 }
 
 export function messageQuoteScope(viewer: Viewer, holder: LinkedMessageKey): SQL {

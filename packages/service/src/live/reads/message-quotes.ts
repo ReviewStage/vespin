@@ -1,6 +1,7 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { Database, queryBuilder } from "@repo/database/core/query";
-import { itemScope, messageQuoteScope } from "@repo/database/core/scope";
+import { messageQuoteScope, quoteHolderScope } from "@repo/database/core/scope";
+import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messageQuote } from "@repo/database/schemas/message-quote";
@@ -11,9 +12,10 @@ import {
   messageQuoteSync,
   messagesSync,
 } from "@repo/database/sync/tables";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { MESSAGE_QUOTES_READ } from "@repo/features/message-quotes-live";
 import { isUuid, Viewer } from "@repo/wire";
-import { and, eq, exists, ne, not, notExists, type SQL, sql } from "drizzle-orm";
+import { and, eq, ne, not, notExists, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
@@ -46,41 +48,23 @@ function holdersStatement(params: HolderParams, reached: SQL, narrowed?: SQL) {
       queryBuilder
         .select(selection)
         .from(messageQuote)
-        .where(
-          and(
-            reached,
-            messageQuoteScope(viewerOf(params), { agentId: params.id, messageId: params.message }),
-            narrowed,
-          ),
-        )
+        .where(and(reached, messageQuoteScope(viewerOf(params), holderOf(params)), narrowed))
         .groupBy(messageQuote.holderMessageId),
   );
 }
 
 function movedHolders(moved: SyncMoved): readonly string[] {
-  return [
-    ...moved.keys(messageQuoteSync, messageQuote.holderMessageId),
-    ...moved.keys(inboxMessageSync, inboxMessage.id),
-    ...moved.keys(inboxMessageSync, inboxMessage.chatId),
-  ];
+  return moved.keys(messageQuoteSync, messageQuote.holderMessageId);
 }
 
-function itemOf(message: string): SQL | undefined {
-  return and(eq(inboxMessage.itemId, inboxItem.id), eq(inboxMessage.id, message));
+function holderOf({ id, message }: HolderParams): LinkedMessageKey {
+  return { agentId: id, messageId: message };
 }
 
-function itemHidden(params: HolderParams): SQL | undefined {
-  const { message } = params;
-
-  if (!isUuid(message)) return undefined;
-
-  return exists(
-    queryBuilder
-      .select({ one: inboxItem.id })
-      .from(inboxItem)
-      .innerJoin(inboxMessage, itemOf(message))
-      .where(not(itemScope(viewerOf(params)))),
-  );
+function holderLost(params: HolderParams, moved: SyncMoved): SQL {
+  return moved.keys(inboxMessageSync, inboxMessage.id).includes(params.message)
+    ? sql`true`
+    : not(quoteHolderScope(viewerOf(params), holderOf(params)));
 }
 
 function otherHolders({ message }: HolderParams, moved: SyncMoved) {
@@ -100,23 +84,24 @@ function otherHolders({ message }: HolderParams, moved: SyncMoved) {
 }
 
 function holderTopics({ userId, id, message }: HolderParams) {
-  const own: readonly SyncTopic[] = [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ];
+  const named = isUuid(message) ? eq(inboxMessage.id, message) : sql`false`;
 
-  if (!isUuid(message)) return Effect.succeed(own);
-
-  const item = Database.use((db) =>
+  const places = Database.use((db) =>
     db
-      .select({ taskId: inboxItem.taskId })
-      .from(inboxItem)
-      .innerJoin(inboxMessage, itemOf(message)),
+      .select({ conversationId: agentTable.conversationId, taskId: inboxItem.taskId })
+      .from(agentTable)
+      .leftJoin(inboxMessage, named)
+      .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+      .where(eq(agentTable.id, id)),
   );
 
-  return Effect.map(item, (rows): readonly SyncTopic[] => [
-    ...own,
-    ...rows.flatMap(({ taskId }) => (taskId === null ? [] : [[TOPIC.TASK, taskId] as const])),
+  return Effect.map(places, (rows): readonly SyncTopic[] => [
+    [TOPIC.AGENT, id],
+    [TOPIC.ACCOUNT, userId],
+    ...rows.flatMap(({ conversationId, taskId }): readonly SyncTopic[] => [
+      ...(conversationId === null ? [] : [[TOPIC.CONVERSATION, conversationId] as const]),
+      ...(taskId === null ? [] : [[TOPIC.TASK, taskId] as const]),
+    ]),
   ]);
 }
 
@@ -124,7 +109,7 @@ export const messageQuotesRead = bindLiveRead(MESSAGE_QUOTES_READ, {
   scope: {
     of: LIVE_SCOPE.AGENT,
     id: "id",
-    alsoLost: (params) => itemHidden(params),
+    alsoLost: holderLost,
   },
   reads: [messageQuoteSync, inboxMessageSync, inboxItemSync, messagesSync],
   topics: holderTopics,
@@ -132,11 +117,7 @@ export const messageQuotesRead = bindLiveRead(MESSAGE_QUOTES_READ, {
   delta: {
     anyTopic: [],
     own: {
-      holders: [
-        { table: messageQuoteSync, column: messageQuote.holderMessageId },
-        { table: inboxMessageSync, column: inboxMessage.id },
-        { table: inboxMessageSync, column: inboxMessage.chatId },
-      ],
+      holders: [{ table: messageQuoteSync, column: messageQuote.holderMessageId }],
     },
     withheld: (params, moved) => ({ holders: otherHolders(params, moved) }),
     statements: (params, moved, reached) => ({

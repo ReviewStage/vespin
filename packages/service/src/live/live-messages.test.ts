@@ -6,6 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
 import {
   deleteDroppedManagerChat,
+  deleteOwnManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
@@ -17,6 +18,7 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { markThreadUnread } from "@repo/database/models/thread-reads";
+import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -24,10 +26,12 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerMember } from "@repo/database/schemas/manager-member";
 import { messageQuote } from "@repo/database/schemas/message-quote";
+import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import {
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
+  MESSAGE_SENDER,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import {
@@ -65,6 +69,7 @@ import {
   type MessageRow,
   THREAD_KEY,
 } from "@repo/features/messages-live";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -1689,5 +1694,112 @@ it.layer(getTestDB())("the copies kept with a message", (it) => {
         assert.deepEqual([lost.rows, lost.sync?.past], [[], undefined]);
         assert.equal(quotedIn(yield* askQuotes(dana, holder, ""), byRow), "By row");
       }),
+  );
+
+  it.effect("of a kept Inbox message leave with the chat thread they were kept in", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const { workspaceId, agentId } = yield* openChat(dana);
+      const itemId = yield* openInboxItem(dana, workspaceId, null, agentId, false);
+      const db = yield* Database;
+      const root = yield* sayInChat(dana, agentId, "The plan", null);
+      const chatId = yield* sayInChat(dana, agentId, "See this", root);
+
+      const [message] = yield* db
+        .update(inboxMessage)
+        .set({ itemId })
+        .where(eq(inboxMessage.chatId, chatId))
+        .returning({ id: inboxMessage.id });
+
+      const holder = { agentId, messageId: message?.id ?? assert.fail("no message") };
+      const linked = { agentId: randomUUID(), messageId: "e5f6a7b8" };
+      yield* keepQuote({ agentId, messageId: chatId }, linked, "By chat");
+      const kept = yield* askQuotes(dana, holder, "");
+      assert.equal(quotedIn(kept, linked), "By chat");
+
+      const deleted = yield* deleteOwnManagerChatThread(yield* memberDb(dana), agentId, root);
+      assert.ok(Option.isSome(deleted));
+      const left = yield* askQuotes(dana, holder, syncOf(kept));
+      assert.deepEqual([left.rows, left.sync?.past], [[], undefined]);
+    }),
+  );
+
+  it.effect("of an agent's line leave as the line is withdrawn", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const { agentId } = yield* openChat(dana);
+      const db = yield* Database;
+
+      const [chat] = yield* db
+        .select({ conversationId: agentTable.conversationId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId));
+
+      const holder = { agentId, messageId: "line-1" };
+
+      yield* db.insert(messages).values({
+        conversationId: chat?.conversationId ?? assert.fail("no conversation"),
+        seq: 1,
+        clientId: holder.messageId,
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: "text", text: "See this" }],
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+        sender: MESSAGE_SENDER.AGENT,
+        senderAgentId: randomUUID(),
+        placedAt: new Date("2026-12-20T10:00:00Z"),
+      });
+      const linked = { agentId: randomUUID(), messageId: "e5f6a7b8" };
+      yield* keepQuote(holder, linked, "From the line");
+      const kept = yield* askQuotes(dana, holder, "");
+      assert.equal(quotedIn(kept, linked), "From the line");
+
+      yield* db
+        .update(messages)
+        .set({ withdrawnAt: new Date("2026-12-20T11:00:00Z") })
+        .where(eq(messages.clientId, holder.messageId));
+      const left = yield* askQuotes(dana, holder, syncOf(kept));
+      assert.deepEqual([left.rows, left.sync?.past], [[], undefined]);
+    }),
+  );
+
+  it.effect("answer a hidden message's id just as an id no message has", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const eli = yield* openUser;
+      const { workspaceId, agentId } = yield* openChat(dana);
+      yield* joinWorkspace(workspaceId, eli);
+      const secret = yield* openPrivateManager(dana, workspaceId);
+      const task = yield* createTask(dana, { organizationId: workspaceId, name: "Hiring" });
+      const db = yield* Database;
+      yield* db
+        .update(taskTable)
+        .set({ managerAgentId: secret.id })
+        .where(eq(taskTable.id, task.id));
+      const itemId = yield* openInboxItem(dana, workspaceId, task.id, agentId, false);
+
+      const [message] = yield* db
+        .select({ id: inboxMessage.id })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.itemId, itemId));
+
+      const linked = { agentId: randomUUID(), messageId: "e5f6a7b8" };
+      const hidden = { agentId, messageId: message?.id ?? assert.fail("no message") };
+      yield* keepQuote(hidden, linked, "Raise at forty.");
+      const past = syncOf(yield* askQuotes(eli, hidden, ""));
+      yield* keepQuote({ agentId, messageId: "d4d4d4d4" }, linked, "Elsewhere");
+
+      const answers = yield* Effect.forEach(
+        [hidden, { agentId, messageId: randomUUID() }],
+        (holder) =>
+          Effect.map(askQuotes(eli, holder, past), ({ rows, sync, gone }) => ({
+            rows,
+            sync,
+            gone,
+          })),
+      );
+
+      assert.deepEqual(answers[0], answers[1]);
+      assert.deepEqual(answers[0]?.rows, []);
+    }),
   );
 });
