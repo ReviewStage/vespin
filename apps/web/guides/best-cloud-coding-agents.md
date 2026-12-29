@@ -6,11 +6,11 @@ updated: 2026-12-29
 related: [run-claude-code-in-the-cloud, run-codex-in-the-cloud, run-coding-agents-in-parallel]
 faq:
   - q: Which cloud coding agents can use my Claude plan?
-    a: Claude Code on the web, Capy, AQ, Replicas, and Vespin. On Capy and Replicas you can connect it with a token from `claude setup-token`, and Vespin takes that token too.
+    a: Claude Code on the web, Capy, AQ, Replicas, and Vespin. Capy and Vespin take a token from `claude setup-token`, and Replicas signs in through Claude in your browser.
   - q: Which ones can use my ChatGPT plan?
     a: Codex cloud, Capy, AQ, Replicas, and Vespin. Codex cloud needs Plus or higher. Replicas and Vespin sign in with a device code, which you first turn on in ChatGPT's security settings.
   - q: Does my subscription cover the cloud machine too?
-    a: On Claude Code on the web, yes. Anthropic has no separate charge for the VM. Capy, AQ, and Replicas charge for machine time whichever plan pays for the model. Vespin is free to use for now, cloud sandboxes included.
+    a: On Claude Code on the web and Codex cloud, yes. Anthropic and OpenAI don't charge extra for the VM. Capy, AQ, and Replicas bill for machine time on top of your subscription. Vespin is free for now, cloud sandboxes included.
   - q: Is there a free cloud coding agent?
     a: Vespin is free for now, and you bring your own plan or API key for the model. AQ's free plan includes a cloud machine for 7 days or 10 hours, whichever comes first. Replicas gives a new organization $100 of usage and asks for a card. Capy's free plan runs agents on your own computer, so cloud threads need a paid plan or credits.
   - q: What happened to Cursor Cloud Agents?
@@ -23,7 +23,7 @@ We build Vespin. The facts about everyone else come from their own sites, checke
 
 ## The tools side by side
 
-| Tool | Agents | Model runs on | Price of the tool |
+| Tool | Agents | Model runs on | Price |
 | --- | --- | --- | --- |
 | [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) | Claude Code | Your Claude plan | Included with [Pro](https://claude.com/pricing), $20/mo, and higher |
 | [Codex cloud](https://learn.chatgpt.com/docs/cloud) | Codex | Your ChatGPT plan | Included with [Plus](https://learn.chatgpt.com/docs/pricing), $20/mo, and higher |
@@ -37,13 +37,13 @@ Prices are monthly, before tax.
 
 ## Your subscription covers the model, not always the machine
 
-You pay for a cloud agent twice: once for the model and once for the machine it runs on. Your Claude or ChatGPT plan covers the model. Capy, AQ, and Replicas charge for the machine on top. Claude Code on the web [doesn't](https://code.claude.com/docs/en/claude-code-on-the-web), and neither does Vespin right now.
+Running a cloud agent has two costs: the model and the VM. Your Claude or ChatGPT plan covers the model. Claude Code on the web and Codex cloud include the VM in that plan, and Vespin doesn't charge for sandboxes right now. Capy, AQ, and Replicas bill for machine time on top.
 
-Running 5 agents at once also burns through your plan limits about 5 times as fast, wherever you run them.
+Parallel runs still come out of the same quota. Five agents running at once burn through your plan limits about five times as fast, wherever you host them.
 
 ## Claude Code on the web
 
-Anthropic runs Claude Code for you on its own machines. Start a session from the browser, your phone, or a terminal, and pull it back into your terminal with `claude --teleport`. It only runs Claude Code, and it needs GitHub to clone your repo and open pull requests. Here's [how to set it up](run-claude-code-in-the-cloud.md).
+Anthropic runs Claude Code on its own machines. Start a session from the browser, your phone, or a terminal, and pull it back locally with `claude --teleport`. It only runs Claude Code and only works with GitHub repos. Here's [how to set it up](run-claude-code-in-the-cloud.md).
 
 ## Codex cloud
 
@@ -51,7 +51,7 @@ Same idea from OpenAI. Start a task in ChatGPT on the web, desktop, or phone, cl
 
 ## Cursor Cloud Agents, now Grok Build
 
-[Cursor is now Grok Build](https://cursor.com/cloud), and its cloud agents came along. They work with GitHub, GitLab, Bitbucket, and Azure DevOps, which is more Git hosts than the two above. Agents can use a desktop and browser and send you screenshots and video of what they changed. Usage comes out of your Grok plan, and the Free and Plus plans don't include cloud agents. If you already work in that editor, stay there.
+[Cursor is now Grok Build](https://cursor.com/cloud), and its cloud agents moved with it. They support GitHub, GitLab, Bitbucket, and Azure DevOps. Agents can use a desktop and browser and send back screenshots and video of what they changed. Usage comes out of your Grok plan, and Free and Plus don't include cloud agents. If you already live in that editor, stay there.
 
 ## Capy
 
@@ -73,11 +73,11 @@ You pay by the minute, starting at $0.004, and seats are free. The cheapest plan
 
 ## Vespin
 
-Vespin is a Slack-style workspace with a decision inbox. You tell your Chief of Staff what you want, and it hands the work to Claude Code, Codex, Antigravity, or Grok Build agents. Each one runs in [its own cloud sandbox](how-vespin-isolates-coding-agents.md) or on [your own machine](where-vespin-agents-run.md). When something needs you, it shows up in [your inbox](how-the-vespin-inbox-works.md).
+Vespin is a Slack-style workspace and decision inbox (macOS, web, and iOS in [TestFlight](https://testflight.apple.com/join/GFCeHZ9K)). You tell your Chief of Staff what you want, and it delegates the work to Claude Code, Codex, Antigravity, or Grok Build agents. Each agent runs in [its own cloud sandbox](how-vespin-isolates-coding-agents.md) or on [your own machine](where-vespin-agents-run.md), and anything that needs your call lands in [your inbox](how-the-vespin-inbox-works.md).
 
-It's [Apache-2.0](https://github.com/ReviewStage/vespin) and free for now. There's a Mac app, a web app, and an iPhone app in [TestFlight](https://testflight.apple.com/join/GFCeHZ9K).
+It's [Apache-2.0](https://github.com/ReviewStage/vespin) and free for now.
 
-It only works with GitHub repos, we don't sell model usage, and Grok Build needs an API key. If you run one agent at a time, you don't need it. Your vendor's own cloud is less to set up.
+Trade-offs: GitHub repos only, we don't sell model usage, and Grok Build needs an API key. If you only run one agent at a time, skip it and use your vendor's own cloud.
 
 ## How to pick
 
