@@ -1088,6 +1088,7 @@ function PlanRow({
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
   const now = Date.now();
+  const reconnecting = open === STEPS.REPLACE && !standing(plan);
   const words = planLineWords(provider, stop.shown, now);
   const usage = standing(plan) ? planUsageMeters(stop.shown, now) : undefined;
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
@@ -1151,30 +1152,32 @@ function PlanRow({
           />
         }
         description={
-          <>
-            {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
-            {usage !== undefined ? (
-              <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
-            ) : usagePending ? (
-              <SettingsRowUsageSkeleton alignWith={alignWith} />
-            ) : null}
-            {offer === undefined ? null : (
-              <SettingsRowAction>
-                <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
-                  <Button
-                    variant={BUTTON_VARIANT.OUTLINE}
-                    size={BUTTON_SIZE.COMPACT}
-                    busy={offer.busy}
-                    busyLabel={WORDS.USING_RESET}
-                    label={`${offer.words} on ${name}`}
-                    onClick={offer.use}
-                  >
-                    {offer.words}
-                  </Button>
-                </Tooltip>
-              </SettingsRowAction>
-            )}
-          </>
+          reconnecting ? undefined : (
+            <>
+              {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
+              {usage !== undefined ? (
+                <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
+              ) : usagePending ? (
+                <SettingsRowUsageSkeleton alignWith={alignWith} />
+              ) : null}
+              {offer === undefined ? null : (
+                <SettingsRowAction>
+                  <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
+                    <Button
+                      variant={BUTTON_VARIANT.OUTLINE}
+                      size={BUTTON_SIZE.COMPACT}
+                      busy={offer.busy}
+                      busyLabel={WORDS.USING_RESET}
+                      label={`${offer.words} on ${name}`}
+                      onClick={offer.use}
+                    >
+                      {offer.words}
+                    </Button>
+                  </Tooltip>
+                </SettingsRowAction>
+              )}
+            </>
+          )
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
         end={
@@ -1366,12 +1369,14 @@ function FoldedLine({
   keys,
   credentials,
   names,
+  replacingId,
 }: {
   provider: SettingsProvider;
   plans: readonly SubscriptionKeySummary[];
   keys: readonly ProviderKeySummary[];
   credentials: readonly Credential[];
   names: ReadonlyMap<string, string>;
+  replacingId: string | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const several = credentials.length > 1;
@@ -1382,7 +1387,10 @@ function FoldedLine({
       {credentials.map((credential) => {
         const problem = credentialProblem(provider, credential, now);
 
-        if (problem === undefined) return null;
+        const reconnecting =
+          credential.id === replacingId && "plan" in credential && !standing(credential.plan);
+
+        if (problem === undefined || reconnecting) return null;
 
         return (
           <State
@@ -1640,6 +1648,7 @@ function HarnessCredentials({
                   keys={keys}
                   credentials={order.ordered}
                   names={names}
+                  replacingId={replacingId}
                 />
               ),
               end:
