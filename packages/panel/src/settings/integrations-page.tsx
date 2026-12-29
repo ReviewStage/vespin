@@ -207,7 +207,7 @@ function IntegrationRows({
   const statuses = useListedStatuses(workspaceId);
   const { held } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
 
-  const { reads, retry } = useIntegrationToolReads(
+  const { reads } = useIntegrationToolReads(
     namedServers({
       statusOf: statuses.statusOf,
       accountsOf: statuses.accountsOf,
@@ -273,7 +273,6 @@ function IntegrationRows({
             statuses={statuses}
             healthOf={healthOf}
             tokens={tokens}
-            onRetryTools={retry}
             onOpen={onOpen}
           />
         );
@@ -302,14 +301,12 @@ function ProviderRows({
   statuses,
   healthOf,
   tokens,
-  onRetryTools,
   onOpen,
 }: {
   rows: readonly ServerRow[];
   statuses: IntegrationStatuses;
   healthOf: (server: string) => ConnectionHealth;
   tokens: readonly string[];
-  onRetryTools: (server: string) => void;
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element | null {
   const first = rows[0];
@@ -325,7 +322,6 @@ function ProviderRows({
         statuses={statuses}
         healthOf={healthOf}
         tokens={tokens}
-        onRetryTools={onRetryTools}
         onOpen={() => onOpen(provider)}
       />
     </Stack>

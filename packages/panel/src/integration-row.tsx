@@ -46,7 +46,6 @@ import {
   SpinnerRing,
   Stack,
   useConfirmDialog,
-  usePhoneSettingsRows,
 } from "@repo/ui";
 import { GLYPH, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -75,6 +74,7 @@ const ROW_LINE = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   CHECKING: INTEGRATION_ROW_WORDS.CHECKING,
   TOOLS_NOT_READ: readFailedWords("the tools"),
+  CONNECTING: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.PENDING],
   NOT_OPENED: INTEGRATION_ROW_WORDS.NOT_OPENED,
   GITHUB_SIGN_IN: INTEGRATION_ROW_WORDS.GITHUB_SIGN_IN,
 } as const;
@@ -305,7 +305,6 @@ function rowControl(
   { row, status, health, signIn }: RowStanding,
   grant: RowGrantControl,
   onRetryTools: () => void,
-  { describedBy, reopens = true }: { describedBy?: string | undefined; reopens?: boolean } = {},
 ): ReactNode {
   const { name } = row;
   const connected = status === INTEGRATION_STATUS.CONNECTED;
@@ -315,18 +314,16 @@ function rowControl(
   if (waiting) {
     return (
       <>
-        {reopens ? (
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            size={BUTTON_SIZE.COMPACT}
-            busy={grant.stage === ROW_GRANT.CONNECTING}
-            busyLabel="Reopening the sign-in"
-            disabled={grant.stage === ROW_GRANT.CANCELING}
-            onClick={grant.connect}
-          >
-            {SIGN_IN_ACTION.REOPEN}
-          </Button>
-        ) : null}
+        <Button
+          variant={BUTTON_VARIANT.OUTLINE}
+          size={BUTTON_SIZE.COMPACT}
+          busy={grant.stage === ROW_GRANT.CONNECTING}
+          busyLabel="Reopening the sign-in"
+          disabled={grant.stage === ROW_GRANT.CANCELING}
+          onClick={grant.connect}
+        >
+          {SIGN_IN_ACTION.REOPEN}
+        </Button>
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
           size={BUTTON_SIZE.COMPACT}
@@ -362,7 +359,6 @@ function rowControl(
       variant={BUTTON_VARIANT.OUTLINE}
       size={BUTTON_SIZE.COMPACT}
       label={`${grantLabel(status, signIn)} ${name}`}
-      aria-describedby={describedBy}
       busy={grant.busy}
       busyLabel={`Connecting ${name}`}
       onClick={grant.connect}
@@ -538,12 +534,32 @@ function standingOf(
   };
 }
 
-function neededLine({ row, status, health, signIn }: RowStanding): RowLine | undefined {
-  const line = rowLine(row.provider, status, health, signIn);
+function linkRowLines(standings: readonly RowStanding[]) {
+  const lines = standings.flatMap(({ row, status, health, signIn }) => {
+    const line = rowLine(row.provider, status, health, signIn);
 
-  return status !== INTEGRATION_STATUS.CONNECTED || line?.state === LINE_STATE.ATTENTION
-    ? line
-    : undefined;
+    return line === undefined ? [] : [{ line, row, status }];
+  });
+
+  const warned = lines.find(({ line }) => line.state === LINE_STATE.ATTENTION);
+
+  const noted = lines.find(
+    ({ line, status }) =>
+      status !== INTEGRATION_STATUS.CONNECTED && line.state !== LINE_STATE.ATTENTION,
+  );
+
+  return {
+    warning: warned?.line.text,
+    note:
+      noted === undefined ? undefined : noted.line.state === LINE_STATE.WAITING ? (
+        ROW_LINE.CONNECTING
+      ) : (
+        <RowLineText
+          line={noted.line}
+          owner={standings.length > 1 ? noted.row.accountName : undefined}
+        />
+      ),
+  };
 }
 
 export function IntegrationLinkRow({
@@ -552,7 +568,6 @@ export function IntegrationLinkRow({
   statuses,
   healthOf,
   tokens = NO_TOKENS,
-  onRetryTools,
   onOpen,
 }: {
   provider: IntegrationProvider;
@@ -560,26 +575,14 @@ export function IntegrationLinkRow({
   statuses: IntegrationStatuses;
   healthOf: (server: string) => ConnectionHealth;
   tokens?: readonly string[];
-  onRetryTools: (server: string) => void;
   onOpen: () => void;
 }): React.JSX.Element {
-  const phone = usePhoneSettingsRows();
   const standings = rows.map((row) => standingOf(row, statuses, healthOf));
-  const held = standings.filter((standing) => heldStatus(standing.status));
-  const needing = standings.find((standing) => neededLine(standing) !== undefined);
-  const subject = needing ?? held[0] ?? standings[0];
+  const { warning, note } = linkRowLines(standings);
 
-  const grant = useRowGrant(
-    statuses,
-    subject?.row ?? { provider, connection: provider, name: INTEGRATION_NAME[provider] },
+  const names = standings.flatMap(({ row, status }) =>
+    heldStatus(status) && row.accountName !== undefined ? [row.accountName] : [],
   );
-
-  const names = held.flatMap((standing) =>
-    standing.row.accountName === undefined ? [] : [standing.row.accountName],
-  );
-
-  const needed = needing === undefined ? undefined : neededLine(needing);
-  const owner = standings.length > 1 ? needing?.row.accountName : undefined;
 
   return (
     <SettingsLinkRow
@@ -594,19 +597,9 @@ export function IntegrationLinkRow({
           </AccountWords>
         )
       }
-      description={needed === undefined ? undefined : <RowLineText line={needed} owner={owner} />}
-      error={refusedShown(grant.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
+      description={note}
+      warning={warning}
       onOpen={onOpen}
-      controls={SETTINGS_ROW_CONTROLS.BESIDE}
-      control={
-        needing === undefined
-          ? undefined
-          : (ids) =>
-              rowControl(needing, grant, () => onRetryTools(needing.row.connection), {
-                describedBy: ids["aria-describedby"],
-                reopens: !phone,
-              })
-      }
     />
   );
 }
