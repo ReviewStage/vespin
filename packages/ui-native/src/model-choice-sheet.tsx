@@ -1,22 +1,38 @@
 import {
   BottomSheet,
+  Capsule,
   Form,
   Group,
   Host,
+  HStack,
+  Image,
   NavigationStack,
   Popover,
   Section,
+  Spacer,
   Button as SwiftUIButton,
   Toolbar,
   ToolbarItem,
   useNativeState,
+  ZStack,
 } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityHidden,
+  accessibilityIdentifier,
+  accessibilityLabel,
   background,
+  buttonStyle,
+  fixedSize,
+  font,
   foregroundStyle,
   frame,
+  lineLimit,
+  monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
+  opacity,
+  padding,
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
@@ -37,15 +53,19 @@ import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features
 import { type ReactNode, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import { replayPrivate, softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
 import { FOOTER_TONE, SectionFooter } from "./row-list.js";
-import { type PickOption, PickRows, PUSH_ROW_GOES, PushRow, ToggleRow } from "./settings-form.js";
+import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, MARK_SIZE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
 const POPOVER_SIZE = LAYOUT_SIZE.MODEL_POPOVER;
+
+const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 
 const CHOICE_WORDS = {
   MODEL: "Model",
@@ -99,9 +119,17 @@ export type ContextChoice = {
   readonly note: string;
 };
 
+export const STANDING_TONE = {
+  NOTE: "note",
+  ATTENTION: "attention",
+  LINK: "link",
+} as const;
+
 export type ProviderStanding = {
-  readonly line?: string | undefined;
-  readonly connect?: { readonly label: string; readonly onPress: () => void } | undefined;
+  readonly words: string;
+  readonly tone: (typeof STANDING_TONE)[keyof typeof STANDING_TONE];
+  readonly usedPercent?: number | undefined;
+  readonly onPress?: (() => void) | undefined;
 };
 
 export type ModelChoices = {
@@ -113,8 +141,7 @@ export type ModelChoices = {
   readonly onEffort: (effort: string) => void;
   readonly speed?: SpeedRowChoice | undefined;
   readonly context?: ContextChoice | undefined;
-  readonly plan?: ReactNode;
-  readonly standingOf?: ((provider: ModelProvider) => ProviderStanding) | undefined;
+  readonly standingOf?: ((provider: ModelProvider) => ProviderStanding | undefined) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
 };
@@ -231,32 +258,160 @@ function HarnessModels({
   );
 }
 
+function UsageBar({ share, attention }: { readonly share: number; readonly attention: boolean }) {
+  const colors = useColors();
+  const filled = USAGE_BAR.WIDTH * share;
+
+  return (
+    <ZStack
+      alignment="leading"
+      modifiers={[frame({ width: USAGE_BAR.WIDTH, height: USAGE_BAR.HEIGHT })]}
+    >
+      <Capsule
+        modifiers={[
+          foregroundStyle(colors.FILL_STRONG),
+          frame({ width: USAGE_BAR.WIDTH, height: USAGE_BAR.HEIGHT }),
+        ]}
+      />
+      <Capsule
+        modifiers={[
+          foregroundStyle(attention ? colors.ATTENTION : colors.WORKING),
+          frame({ width: Math.max(filled, USAGE_BAR.HEIGHT), height: USAGE_BAR.HEIGHT }),
+        ]}
+      />
+    </ZStack>
+  );
+}
+
+function HarnessHead({
+  title,
+  standing,
+  slot,
+  testId,
+}: {
+  readonly title: string;
+  readonly standing: ProviderStanding;
+  readonly slot: readonly string[];
+  readonly testId: string;
+}) {
+  const colors = useColors();
+  const { words, tone, usedPercent, onPress } = standing;
+
+  const ink = {
+    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
+    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
+    [STANDING_TONE.LINK]: colors.WORKING,
+  }[tone];
+
+  const type = [
+    font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
+    monospacedDigit(),
+    lineLimit(1),
+    fixedSize(),
+  ];
+
+  const label = <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>;
+
+  const row = (
+    <HStack
+      spacing={SPACE.S2}
+      modifiers={[
+        padding({ vertical: SPACE.S1 }),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+      ]}
+    >
+      <Text modifiers={[lineLimit(1)]}>{title}</Text>
+      <Spacer />
+      {usedPercent === undefined ? (
+        label
+      ) : (
+        <>
+          <UsageBar
+            share={Math.min(usedPercent / 100, 1)}
+            attention={tone === STANDING_TONE.ATTENTION}
+          />
+          <ZStack alignment="trailing">
+            {slot.map((each) => (
+              <Text key={each} modifiers={[...type, opacity(0), accessibilityHidden()]}>
+                {each}
+              </Text>
+            ))}
+            {label}
+          </ZStack>
+        </>
+      )}
+      {onPress === undefined ? null : (
+        <Image
+          {...glyphImage(GLYPH.DISCLOSURE)}
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "semibold" }),
+            foregroundStyle(tone === STANDING_TONE.LINK ? ink : colors.TEXT_MUTED),
+          ]}
+        />
+      )}
+    </HStack>
+  );
+
+  if (onPress === undefined) return row;
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityLabel(`${title}, ${words}`),
+        accessibilityIdentifier(testId),
+      ]}
+    >
+      {row}
+    </SwiftUIButton>
+  );
+}
+
 function HarnessSection({
   provider,
   standing,
+  slot,
   children,
 }: {
   readonly provider: ModelProvider;
   readonly standing: ProviderStanding | undefined;
+  readonly slot: readonly string[];
   readonly children: ReactNode;
 }) {
-  const connect = standing?.connect;
+  const title = HARNESS_SPEC[harnessOfProvider(provider)].shortName;
+
+  if (standing === undefined) return <Section title={title}>{children}</Section>;
 
   return (
     <Section
-      title={HARNESS_SPEC[harnessOfProvider(provider)].shortName}
-      footer={
-        standing?.line === undefined ? undefined : (
-          <SectionFooter words={standing.line} tone={FOOTER_TONE.NOTE} />
-        )
+      header={
+        <HarnessHead
+          title={title}
+          standing={standing}
+          slot={slot}
+          testId={`model-provider-${provider}`}
+        />
       }
     >
       {children}
-      {connect === undefined ? null : (
-        <PushRow label={connect.label} goes={PUSH_ROW_GOES.PAGE} onPress={connect.onPress} />
-      )}
     </Section>
   );
+}
+
+function usageSlot(
+  models: readonly ModelOption[],
+  standingOf: ModelChoices["standingOf"],
+): readonly string[] {
+  const words = new Set<string>();
+
+  for (const provider of new Set(models.map((model) => model.provider))) {
+    const standing = standingOf?.(provider);
+
+    if (standing?.usedPercent !== undefined) words.add(standing.words);
+  }
+
+  return [...words];
 }
 
 export function ModelChoiceSheet(props: ModelChoiceSheetProps) {
@@ -314,6 +469,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   );
 
   const groups = byHarness(models, query);
+  const slot = usageSlot(models, props.standingOf);
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
@@ -358,7 +514,6 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               )}
             </Section>
           )}
-          {props.plan}
           {groups.length === 0 && models.length > 0 ? (
             <Section>
               <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
@@ -369,6 +524,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                 key={group.provider}
                 provider={group.provider}
                 standing={props.standingOf?.(group.provider)}
+                slot={slot}
               >
                 <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
               </HarnessSection>

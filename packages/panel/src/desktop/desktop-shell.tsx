@@ -28,6 +28,7 @@ import {
   SettingsPageSkeleton,
   type SettingsSectionSkeletonLayout,
   SidebarIcon,
+  SpinnerRegion,
   TOOLBAR_LOOK,
   Toolbar,
   Tooltip,
@@ -66,8 +67,7 @@ import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { useInboxView } from "../inbox-route.js";
 import { KeptPoolProvider } from "../kept-pool.js";
-import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
-import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { useSetupGate } from "../onboarding/setup-gate.js";
 import { leaveWindowSpan, notePlacePage, PANEL_SPAN, PRESS_PAGE } from "../panel-spans.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import {
@@ -109,7 +109,7 @@ import {
   AutomationsActsSkeleton,
   AutomationsToolbar,
 } from "./automation-list-frame.js";
-import { awayPlaceOf, backPlaceOf } from "./back-place.js";
+import { backPlaceOf } from "./back-place.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
@@ -117,10 +117,18 @@ import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
-import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
+import {
+  AGENT_ROUTE_PAGE,
+  agentPageLoaded,
+  NEW_WORKSPACE_STEPS,
+  newWorkspaceStepsLoaded,
+  SETUP_STEPS,
+  setupStepsLoaded,
+} from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneBack, PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
+import { SettingsClose, type SettingsLook, settingsLook } from "./settings-sheet.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
 import { type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
@@ -132,8 +140,6 @@ import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
 const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
-
-const TASKS_EXIT_PLACE = "tasks";
 
 const HISTORY_EXIT_PLACE = "description";
 
@@ -223,38 +229,31 @@ const SETTINGS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
 
 function SettingsLoading({
   onExit,
-  place,
   onList,
   hidden,
+  look,
 }: {
   onExit: () => void;
-  place: string;
   onList: () => void;
   hidden: HiddenColumns;
+  look: SettingsLook;
 }): React.JSX.Element {
   useAppCommand(APP_COMMAND.EXIT_SETTINGS, onExit);
   const narrow = hidden.list || hidden.item;
 
   return (
-    <div className={`desktop-settings ${PLACE_SPLIT}`}>
+    <div className={`desktop-settings ${look.split}`}>
       <nav
-        className={`settings-pages ${PLACE_LIST}`}
+        className={`settings-pages ${look.list}`}
         aria-label="Settings pages"
         hidden={hidden.list}
       >
         {narrow ? (
           <PhoneHead
             place="settings-pages"
-            start={
-              <BackButton
-                label="Back"
-                place={place}
-                keys={commandKeys(APP_COMMAND.EXIT_SETTINGS)}
-                onBack={onExit}
-              />
-            }
+            start={null}
             title="Settings"
-            end={null}
+            end={<SettingsClose onClose={onExit} />}
           />
         ) : (
           <div className="desktop-drag-strip" />
@@ -1075,20 +1074,81 @@ export function DesktopShell({
     [room, away],
   );
 
+  const watched = lookedAt?.id;
+
+  const places = useMemo<ShellPlacesInput>(
+    () => ({
+      tab,
+      onTabChange,
+      tasks,
+      history,
+      sidebar,
+      room,
+      settingsStep,
+      settings,
+      shell,
+      keepOverlay,
+      looks,
+      watched,
+      mentionedAgents,
+      chipCards,
+      phoneBack,
+      away,
+      descriptionToggle,
+      taskDrawn,
+      inboxKept,
+      tasksPagesHeld,
+      adminAccess,
+      setToggleRoom,
+      focusHolder,
+    }),
+    [
+      tab,
+      onTabChange,
+      tasks,
+      history,
+      sidebar,
+      room,
+      settingsStep,
+      settings,
+      shell,
+      keepOverlay,
+      looks,
+      watched,
+      mentionedAgents,
+      chipCards,
+      phoneBack,
+      away,
+      descriptionToggle,
+      taskDrawn,
+      inboxKept,
+      tasksPagesHeld,
+      adminAccess,
+      setToggleRoom,
+      focusHolder,
+    ],
+  );
+
   if (!updateNeeded && setup !== SETUP_GATE.NONE && signedInId !== undefined) {
     return (
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
           {setup === SETUP_GATE.OWED ? (
-            <SetupSteps
-              tasks={tasks}
-              accountId={signedInId}
-              onFinish={() => {
-                setFinishedHere(signedInId);
-                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
-              }}
-            />
+            <LazyBoundary
+              fallback={<SpinnerRegion delay label={loadingWords("setup")} />}
+              loaded={setupStepsLoaded}
+              landedFailure={LANDED_FAILURE.PASSED_UP}
+            >
+              <SETUP_STEPS
+                tasks={tasks}
+                accountId={signedInId}
+                onFinish={() => {
+                  setFinishedHere(signedInId);
+                  tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
+                }}
+              />
+            </LazyBoundary>
           ) : null}
         </div>
       </ScrollArea>
@@ -1129,37 +1189,17 @@ export function DesktopShell({
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
-          <NewWorkspaceSteps tasks={tasks} onClose={newWorkspace.onClose} />
+          <LazyBoundary
+            fallback={<SpinnerRegion delay label={loadingWords("setup")} />}
+            loaded={newWorkspaceStepsLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <NEW_WORKSPACE_STEPS tasks={tasks} onClose={newWorkspace.onClose} />
+          </LazyBoundary>
         </div>
       </ScrollArea>
     );
   }
-
-  const places: ShellPlacesInput = {
-    tab,
-    onTabChange,
-    tasks,
-    history,
-    sidebar,
-    room,
-    settingsStep,
-    settings,
-    shell,
-    keepOverlay,
-    looks,
-    watched: lookedAt?.id,
-    mentionedAgents,
-    chipCards,
-    phoneBack,
-    away,
-    descriptionToggle,
-    taskDrawn,
-    inboxKept,
-    tasksPagesHeld,
-    adminAccess,
-    setToggleRoom,
-    focusHolder,
-  };
 
   return (
     <NewWorkspaceOpener value={newWorkspace.onOpen}>
@@ -1539,9 +1579,9 @@ export function SettingsRouteLoading(): React.JSX.Element {
       {(exit) => (
         <SettingsLoading
           onExit={exit}
-          place={awayPlaceOf(history.away, TASKS_EXIT_PLACE)}
           onList={settingsStep.onList}
           hidden={hiddenColumns(room, settingsStep.listed)}
+          look={settingsLook(room, history.away !== undefined)}
         />
       )}
     </SettingsFrame>

@@ -6,10 +6,10 @@ import { parseArgs } from "node:util";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { Effect, Exit, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { DEVICE_KEPT_KINDS } from "../../../packages/host/src/device-stored.js";
 import { LocalDatabaseDriver } from "../../../packages/host/src/local-database.js";
 import { sqliteBackend } from "../../../packages/host/src/local-sqlite.js";
 import { nodeSqliteDriverLayer } from "../../../packages/host/src/node/index.js";
-import { DEVICE_KEPT_KINDS } from "../../../packages/host/src/sync-switches.js";
 import { HOUSEKEEPING, type Housekeeping, housekeepingOf } from "./page/housekeeping.js";
 import { filled, relaunched } from "./page/launch.js";
 

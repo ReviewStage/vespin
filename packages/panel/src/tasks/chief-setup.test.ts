@@ -15,7 +15,6 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
@@ -45,6 +44,7 @@ import {
 } from "../testing/composer.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import {
   agentsControl,
   pushedTranscripts,
@@ -144,7 +144,9 @@ async function openChief(asks: readonly InboxItem[] = []) {
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF] },
-      [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [SAID], before: 1, asks } } },
+      ...stagedChatReads({
+        chats: { [CHIEF.id]: { rows: { messages: [SAID], before: 1, asks } } },
+      }),
     },
   );
 

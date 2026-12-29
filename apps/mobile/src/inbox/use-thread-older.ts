@@ -9,11 +9,11 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { OLDER_READ, olderReads } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollowsOf } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 
 export interface ThreadOlder {
   readonly messages: readonly InboxMessage[];
@@ -60,7 +60,7 @@ export function useThreadOlder(
     [workspaceId, itemId],
   );
 
-  const pages = useQuery({ ...appStateQuery, select: pagesSelect }).data;
+  const pages = useAppState(pagesSelect);
   const [reads] = useState(() => olderReads<string>());
   useSyncExternalStore(reads.subscribe, reads.now);
   const [seen, setSeen] = useState<InboxThreadSeen>({ itemId, thread, slides: undefined });

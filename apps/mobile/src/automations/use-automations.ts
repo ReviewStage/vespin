@@ -25,13 +25,13 @@ import {
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { copyWords } from "../copy-words.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -176,7 +176,7 @@ export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrat
     [workspaceId],
   );
 
-  const rows = useQuery({ ...appStateQuery, select }).data;
+  const rows = useAppState(select);
 
   return {
     slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
@@ -270,10 +270,7 @@ export function useAutomationMaker(
   automation: AutomationSummary,
   workspaceId: string,
 ): AutomationMaker | undefined {
-  const { data: rows } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => heldMembers(workspaceId), [workspaceId]),
-  });
+  const rows = useAppState(useMemo(() => heldMembers(workspaceId), [workspaceId]));
 
   const creatorId = automation.creatorId;
 

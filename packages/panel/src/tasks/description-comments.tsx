@@ -6,6 +6,7 @@ import {
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
 import {
+  commentReactionCounts,
   threadComments,
   threadLookSends,
   threadUnread,
@@ -39,7 +40,13 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { playheadText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "@repo/features/words";
-import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import {
+  APP_COMMAND,
+  commandKeys,
+  SHORTCUT_KEY,
+  type ShortcutChord,
+  shortcutKeys,
+} from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -64,7 +71,6 @@ import {
   type CommentPinStands,
   CommentQuote,
   CommentsIcon,
-  CommentThread,
   CommentThreadFold,
   CommentThreadMessage,
   CommentThreadReplies,
@@ -139,6 +145,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -177,6 +184,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
+import { CommentCard } from "./comment-card.js";
 import { useCommentEditHistory } from "./comment-edit-history.js";
 import {
   COMMENT_CARD_LEAST,
@@ -216,6 +224,13 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import { EditedMark } from "./edit-history.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
+import {
+  AddReactionAction,
+  type ChatReact,
+  ChatReactions,
+  type ReactedMessage,
+  usePickedReaction,
+} from "./manager-chat-reactions.js";
 import { useMediaReview } from "./media-review.js";
 import { listedSubject } from "./mentioned-agent-card.js";
 import { useMentionedPlace } from "./mentioned-place.js";
@@ -681,6 +696,7 @@ function CommentEntry({
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
@@ -779,6 +795,20 @@ function CommentEntry({
     [mine, openDate, control, thread.id, entry.id],
   );
 
+  const reactedMessage: ReactedMessage = {
+    id: entry.id,
+    reactions: commentReactionCounts(entry.reactions ?? [], doors.me),
+  };
+
+  const react: ChatReact = ({ kind, reacted, emoji }) =>
+    void control.act(
+      thread.id,
+      { action: DESCRIPTION_COMMENT_ACTION.REACT, entry: entry.id, kind, reacted },
+      emoji,
+    );
+
+  const picked = usePickedReaction(reactedMessage, react);
+
   const write = (words: string) => {
     setEditing(words);
     edited.update((was) => ({
@@ -853,9 +883,10 @@ function CommentEntry({
           )
         }
         unread={unread}
-        trailingOpen={menuOpen}
+        trailingOpen={menuOpen || picking}
         trailing={
           <>
+            <AddReactionAction open={picking} onOpenChange={setPicking} onEmoji={picked} />
             <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
             <ConfirmDialog
               open
@@ -883,6 +914,9 @@ function CommentEntry({
             onCancel={() => setEditing(undefined)}
           />
         )}
+        <div className="mt-tight-gap empty:hidden">
+          <ChatReactions message={reactedMessage} react={react} />
+        </div>
       </WrittenComment>
     </div>
   );
@@ -1457,19 +1491,6 @@ function SettleThread({
   );
 }
 
-function CloseThread({ onClose }: { onClose: () => void }): React.JSX.Element {
-  return (
-    <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
-      <IconButton
-        size={BUTTON_SIZE.COMPACT}
-        icon={<GLYPH.CLOSE />}
-        label={COMMENT_WORDS.CLOSE_THREAD}
-        onClick={onClose}
-      />
-    </Tooltip>
-  );
-}
-
 function CommentsRow({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="comments-row [.comments-row+&]:mt-control-gap">{children}</div>;
 }
@@ -1512,6 +1533,7 @@ function ThreadCard({
   doors,
   onOpen,
   onClose,
+  closeHeld,
   quote = false,
   mediaSrc,
   pointed = false,
@@ -1524,6 +1546,7 @@ function ThreadCard({
   doors: ThreadDoors;
   onOpen?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
+  closeHeld?: boolean | undefined;
   quote?: boolean;
   mediaSrc?: string | undefined;
   pointed?: boolean;
@@ -1650,8 +1673,7 @@ function ThreadCard({
   }
 
   return (
-    <CommentThread
-      title={COMMENT_WORDS.COMMENT}
+    <CommentCard
       count={countWords(comments.length + heldReplies.length, TERM.MESSAGE)}
       messages={drawnEntries.length + heldReplies.length}
       context={head}
@@ -1659,12 +1681,9 @@ function ThreadCard({
       className="comment-card"
       data-open="true"
       data-thread={thread.id}
-      actions={
-        <>
-          <SettleThread thread={thread} control={doors.control} />
-          {onClose === undefined ? null : <CloseThread onClose={onClose} />}
-        </>
-      }
+      actions={<SettleThread thread={thread} control={doors.control} />}
+      onClose={onClose}
+      held={closeHeld}
       composer={
         thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
           <ReplyField
@@ -1725,7 +1744,7 @@ function ThreadCard({
               busy={review.sending}
             />
           ))}
-    </CommentThread>
+    </CommentCard>
   );
 }
 
@@ -1758,12 +1777,11 @@ export function NewCommentCard({
   toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
   return (
-    <CommentThread
-      title={COMMENT_WORDS.COMMENT}
+    <CommentCard
       className="comment-card"
       data-open="true"
       data-thread={PENDING_THREAD}
-      actions={<CloseThread onClose={onCancel} />}
+      onClose={onCancel}
       composer={
         <ReplyField
           label={COMMENT_WORDS.ADD}
@@ -1791,7 +1809,7 @@ export function NewCommentCard({
       }
     >
       {head}
-    </CommentThread>
+    </CommentCard>
   );
 }
 
@@ -3686,18 +3704,21 @@ export function PendingPageComment({
 export function HeldComments({
   held,
   review,
+  onClose,
 }: {
   held: readonly PendingComment[];
-  review: Pick<ReviewControl, "edit" | "remove" | "markEditing" | "sending">;
+  review: Pick<ReviewControl, "edit" | "remove" | "markEditing" | "sending" | "editing">;
+  onClose: () => void;
 }): React.JSX.Element {
   return (
     <div className="page-comment-float page-comment-threads">
       <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
         <div className="comment-float-cards">
-          <CommentThread
-            title={COMMENT_WORDS.COMMENT}
+          <CommentCard
             count={countWords(held.length, TERM.MESSAGE)}
             messages={held.length}
+            onClose={onClose}
+            held={review.editing}
             className="comment-card"
             data-open="true"
           >
@@ -3709,7 +3730,7 @@ export function HeldComments({
                 busy={review.sending}
               />
             ))}
-          </CommentThread>
+          </CommentCard>
         </div>
       </ScrollArea>
     </div>
@@ -3919,6 +3940,10 @@ export function PageCommentLayer({
     if (review?.editing !== true) onOpen(undefined);
   };
 
+  const closeHeld = () => {
+    if (review?.editing !== true) setHeldOpen(undefined);
+  };
+
   const postedPins = useRef(new Map<string, HTMLElement>());
   const heldPins = useRef(new Map<string, HTMLElement>());
   const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
@@ -4065,6 +4090,8 @@ export function PageCommentLayer({
                   open
                   place={THREAD_PLACE.FLOAT}
                   doors={full}
+                  onClose={closeOpened}
+                  closeHeld={review?.editing}
                   quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
                 />
               ))}
@@ -4096,12 +4123,12 @@ export function PageCommentLayer({
         }
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
-        onPressAway={() => {
-          if (review?.editing !== true) setHeldOpen(undefined);
-        }}
+        onPressAway={closeHeld}
         holds={keepsPageCardOpen}
       >
-        {review === undefined ? null : <HeldComments held={heldThere} review={review} />}
+        {review === undefined ? null : (
+          <HeldComments held={heldThere} review={review} onClose={closeHeld} />
+        )}
       </RectFloat>
       <RectFloat
         open={pending !== undefined}
@@ -4285,6 +4312,11 @@ function SelectedReply({
   );
 }
 
+const STOP_PICKING_CHORD = {
+  key: SHORTCUT_KEY.ESCAPE,
+  bare: true,
+} as const satisfies ShortcutChord;
+
 const VIDEO_TIMESTAMP_WINDOW_MS = 1_500;
 
 const MEDIA_COMMENT_WORDS = {
@@ -4447,7 +4479,6 @@ export function MediaCommentLayer({
   pending,
   open,
   pointed,
-  allRegions,
   floats,
   onBeforePick,
   onPick,
@@ -4472,7 +4503,6 @@ export function MediaCommentLayer({
   pending: PendingMediaComment | undefined;
   open: string | undefined;
   pointed: string | undefined;
-  allRegions: boolean;
   floats: boolean;
   onBeforePick?: (() => void) | undefined;
   onPick: (region: MediaRegionBox) => void;
@@ -4489,6 +4519,13 @@ export function MediaCommentLayer({
   const full = { ...doors, control, review: shownReview };
   const starting = useRef<HTMLDivElement>(null);
   const pins = useRef(new Map<string, HTMLElement>());
+  const [, followGlide] = useReducer((glides: number) => glides + 1, 0);
+
+  useEffect(() => {
+    media?.addEventListener("transitionend", followGlide);
+
+    return () => media?.removeEventListener("transitionend", followGlide);
+  }, [media]);
 
   const regionAnchor = (threadId: string, region: MediaRegionBox) =>
     (isBoxRegion(region) ? undefined : pinBox(pins.current, threadId)) ??
@@ -4640,14 +4677,6 @@ export function MediaCommentLayer({
           </div>
         )}
       </RectFloat>
-      {picking ? (
-        <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="page-comment-hint">
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-            {video ? MEDIA_COMMENT_WORDS.PICKING_VIDEO : MEDIA_COMMENT_WORDS.PICKING_IMAGE}
-          </Text>
-          <Button onClick={onStopPick}>{COMMENT_WORDS.CANCEL}</Button>
-        </MenuSurface>
-      ) : null}
     </>
   );
 
@@ -4659,7 +4688,6 @@ export function MediaCommentLayer({
         picking={picking}
         pending={pending?.region}
         regions={regions}
-        allRegions={allRegions}
         onBeforePick={onBeforePick}
         onPick={onPick}
         onRegionPress={(id) => {
@@ -4669,6 +4697,16 @@ export function MediaCommentLayer({
         }}
         onRegionHover={onPointed}
       />
+      {picking ? (
+        <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="page-comment-hint">
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+            {video ? MEDIA_COMMENT_WORDS.PICKING_VIDEO : MEDIA_COMMENT_WORDS.PICKING_IMAGE}
+          </Text>
+          <Tooltip label={COMMENT_WORDS.CANCEL} keys={shortcutKeys(STOP_PICKING_CHORD)}>
+            <Button onClick={onStopPick}>{COMMENT_WORDS.CANCEL}</Button>
+          </Tooltip>
+        </MenuSurface>
+      ) : null}
       {floatRoom === null ? floatsNode : createPortal(floatsNode, floatRoom)}
     </>
   );

@@ -24,7 +24,11 @@ import {
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
-import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import {
+  queryManagerChat,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
   listMemories,
@@ -87,6 +91,7 @@ import {
   agentMessageReplyLine,
   agentMessageWords,
   FROM_MESSAGE_HOW,
+  LISTED_AGENT_STATUS,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
@@ -101,12 +106,14 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   chiefOfStaffStarterInstructions,
   MANAGER_TEMPLATE_DRAFT,
 } from "@repo/features/manager-templates";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
+import { agentName } from "@repo/features/model-label";
 import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
@@ -147,6 +154,7 @@ import {
   TURN_TRIGGER,
   type WireRecord,
 } from "../../core.js";
+import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import {
   recordingProductAnalytics,
   SERVER_AUTOMATION_CHANGE_ACTION,
@@ -515,6 +523,7 @@ const UNREACHED = Layer.mergeAll(
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
   Layer.succeed(SlackApp, slackAppService(undefined, [])),
+  Layer.succeed(DiscordServer, discordServerOver(undefined)),
   Layer.succeed(LinearApp, linearAppService(undefined, [])),
 );
 
@@ -639,7 +648,10 @@ async function turnOn(agent: StartedAgent, ended: boolean): Promise<string> {
   return turnId;
 }
 
-async function answeredTurnOn(agent: StartedAgent, answer: AssistantMessageBuilder): Promise<void> {
+async function answeredTurnOn(
+  agent: ConversationTarget,
+  answer: AssistantMessageBuilder,
+): Promise<void> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const turnId = randomUUID();
   const turn = { conversationId: sessionKey(target.conversationId), turnId };
@@ -938,7 +950,7 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   assert.equal(agentSessions.sent.length, 0, "a read sends nothing");
 });
 
-test("list_agents and read_agent say an agent whose turn its usage limit holds is waiting, and until when, rather than plain running with no activity, and list_agents narrows to the statuses asked", async () => {
+test("list_agents and read_agent say an agent whose turn its usage limit holds is paused, and until when, rather than running, and list_agents narrows to the statuses asked", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -965,12 +977,15 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.ok(isWireArray(listed.agents), JSON.stringify(listed));
   const reading = listed.agents.find((agent) => isRecord(agent) && agent.id === teammates.id);
   assert.ok(isRecord(reading), JSON.stringify(listed));
-  assert.equal(reading.status, AGENT_STATUS.RUNNING);
+  assert.equal(reading.status, LISTED_AGENT_STATUS.PAUSED);
   assert.equal(reading.waiting, held);
   assert.equal(reading.activity, held);
 
   const byStatus = (status: readonly string[]) => call(AGENT_TOOL.LIST_AGENTS, { status });
-  assert.deepEqual(listedIds(await byStatus([AGENT_STATUS.RUNNING]), "agents"), [teammates.id]);
+  assert.deepEqual(listedIds(await byStatus([LISTED_AGENT_STATUS.PAUSED]), "agents"), [
+    teammates.id,
+  ]);
+  assert.deepEqual(listedIds(await byStatus([AGENT_STATUS.RUNNING]), "agents"), []);
   assert.deepEqual(
     listedIds(await byStatus([AGENT_STATUS.STARTING, AGENT_STATUS.FAILED]), "agents"),
     [agents.archived.id],
@@ -983,6 +998,7 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
 
   const read = await call(AGENT_TOOL.READ_AGENT, { agentId: teammates.id });
   assert.ok(isRecord(read.agent), JSON.stringify(read));
+  assert.equal(read.agent.status, LISTED_AGENT_STATUS.PAUSED);
   assert.equal(read.agent.waiting, held);
   assert.deepEqual(tailTexts(read), [held]);
 });
@@ -3273,12 +3289,124 @@ test("react_to_agent puts the receiver's reaction on the message message_agent a
     await database.run(readAgent(agents.teammates.userId, agents.teammates.id)),
   );
 
+  const wrote = new AssistantMessageBuilder();
+  wrote.stepStart();
+  wrote.toolCall(
+    { callId: "call-1", name: AGENT_TOOL.MESSAGE_AGENT, argumentsJson: "{}" },
+    unparsedWire({ agentId: agents.teammates.id, text: NOTE }),
+  );
+  wrote.toolResult("call-1", {
+    state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE,
+    output: unparsedWire({ status: ACTION_RESULT_STATUS.ACCEPTED, messageId: sent.messageId }),
+  });
+  wrote.stepStart();
+  wrote.text("Sent.");
+  await answeredTurnOn(agents.caller, wrote);
+
+  const shown = [{ name: "thumbsup", count: 1, users: [agentName(receiver)] }];
+  const senders = await react(AGENT_TOOL.READ_AGENT, { agentId: agents.caller.id });
+  const receivers = await react(AGENT_TOOL.READ_AGENT, { agentId: agents.teammates.id });
+
+  assert.deepEqual(
+    tailOf(senders).map((entry) => entry.reactions),
+    [shown, undefined],
+  );
+  assert.deepEqual(tailOf(receivers).at(-1)?.reactions, shown);
+
   const preview = agentLinePreviewOf(receiver, reacted);
 
   assert.deepEqual([preview.text, preview.authorAgentId], [NOTE, agents.caller.id]);
   assert.deepEqual(
     await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.otherWorkspaces.id, name: "eyes" }),
     { status: ACTION_RESULT_STATUS.REJECTED, reason: REACT_TO_AGENT_REFUSAL.NO_MESSAGE },
+  );
+});
+
+test("read_agent shows the reactions in a Manager's chat on the call that sent the message and the line that asked", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentId = await idOfAgent(manager);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.teammates, agentSessions.services);
+
+  await database.run(
+    writer.writeAwaitingLine(
+      manager,
+      {
+        text: "Is it out?",
+        clientKey: randomUUID(),
+        sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+      },
+      Effect.succeed(true),
+    ),
+  );
+
+  const [asked] = tailOf(await call(AGENT_TOOL.READ_AGENT, { agentId }));
+  assert.ok(asked !== undefined && isWireString(asked.lineId));
+  assert.equal("reactions" in asked, false);
+  const { lineId } = asked;
+
+  const chatted = async (chatId: string, authorKind: ManagerChatAuthor, line: string | null) => {
+    const byMember = authorKind === MANAGER_CHAT_AUTHOR.PERSON;
+
+    await database.run(
+      Effect.flatMap(memberDb(owner), (db) =>
+        writeManagerChatMessage(db, {
+          agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind,
+          authorUserId: byMember ? owner : null,
+          authorName: "Test User",
+          text: "Is it out?",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: line,
+          now: new Date(NOW),
+        }),
+      ),
+    );
+    await database.run(
+      reactManagerChat(owner, {
+        agentId,
+        messageId: chatId,
+        by: byMember ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+        kind: "eyes",
+        emoji: "👀",
+        reacted: true,
+        now: new Date(NOW),
+      }),
+    );
+  };
+
+  await chatted("b2b2b2b2", MANAGER_CHAT_AUTHOR.PERSON, lineId);
+  await chatted("c3c3c3c3", MANAGER_CHAT_AUTHOR.AGENT, null);
+
+  const answer = new AssistantMessageBuilder();
+  answer.stepStart();
+  answer.toolCall(
+    { callId: "call-send", name: AGENT_TOOL.SEND_TO_USER, argumentsJson: "{}" },
+    unparsedWire({ text: "It is." }),
+  );
+  answer.toolResult("call-send", {
+    state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE,
+    output: unparsedWire({ status: ACTION_RESULT_STATUS.ACCEPTED, message_id: "c3c3c3c3" }),
+  });
+  await answeredTurnOn(manager, answer);
+
+  const read = await call(AGENT_TOOL.READ_AGENT, { agentId });
+
+  const stored = Option.getOrThrow(await database.run(readAgent(owner, agentId)));
+
+  assert.deepEqual(
+    tailOf(read).map((entry) => entry.reactions),
+    [
+      [{ name: "eyes", count: 1, users: [agentName(stored)] }],
+      [{ name: "eyes", count: 1, users: ["Test User"] }],
+    ],
   );
 });
 
@@ -5748,7 +5876,7 @@ test("what an agent on a private task makes stays under its private Manager, and
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
 });
 
-test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none", async () => {
+test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none, and privateTo, the input's old name, limits access just the same", async () => {
   const { workspaceId, agents, alice, manager, caller } = await openSides();
   const bob = agents.teammates.userId;
   const outsider = await database.createUser();
@@ -5777,9 +5905,12 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   const both = { isPrivate: true, members: [alice, bob].sort() };
   const mention = `[@Bob](https://vespin.dev/acme/person/${bob})`;
 
-  expect(await membersOf({ privateTo: [] })).toEqual({ isPrivate: true, members: [alice] });
-  expect(await membersOf({ privateTo: [mention, alice] })).toEqual(both);
-  expect(await membersOf({ privateTo: [bob, mention] })).toEqual(both);
+  for (const input of ["sharedWith", "privateTo"]) {
+    expect(await membersOf({ [input]: [] })).toEqual({ isPrivate: true, members: [alice] });
+    expect(await membersOf({ [input]: [mention, alice] })).toEqual(both);
+    expect(await membersOf({ [input]: [bob, mention] })).toEqual(both);
+  }
+
   expect(await membersOf({})).toEqual({ isPrivate: false, members: [] });
 
   const listed = await chief(AGENT_TOOL.LIST_AGENTS, { manager: true });
@@ -5790,15 +5921,20 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   const refused = async (call: typeof chief, input: Readonly<Record<string, WireBoundaryInput>>) =>
     (await make(call, input)).reason;
 
-  expect(await refused(chief, { privateTo: [outsider] })).toBe(
+  expect(await refused(chief, { sharedWith: [outsider] })).toBe(
     CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE,
+  );
+  expect(await refused(chief, { sharedWith: [bob], privateTo: [] })).toContain(
+    "takes no `privateTo`",
   );
 
   const deputy = await caller(shared);
 
   for (const input of [
+    { sharedWith: [] },
+    { sharedWith: [bob] },
+    { sharedWith: [bob], propose: true },
     { privateTo: [] },
-    { privateTo: [bob] },
     { privateTo: [bob], propose: true },
   ]) {
     expect(await refused(deputy, input)).toBe(CREATE_MANAGER_REFUSAL.SHARED_CALLER);
@@ -5809,7 +5945,7 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
   const insider = await caller({ ...own, sessionId: session });
 
-  for (const input of [{}, { privateTo: [] }]) {
+  for (const input of [{}, { sharedWith: [] }]) {
     expect((await make(insider, input)).status).toBe(ACTION_RESULT_STATUS.REJECTED);
   }
 });

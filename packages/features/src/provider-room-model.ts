@@ -8,7 +8,7 @@ import {
 } from "./agent-credentials-model.js";
 import { AGENT_PAYER, type AgentPayer } from "./agent-wire.js";
 import { harnessOfProvider, planPayerOfHarness } from "./harness-spec.js";
-import { percentWords } from "./plan-usage-model.js";
+import { fullestPercent, percentWords } from "./plan-usage-model.js";
 import {
   CONNECTED_PROVIDER_KEY_STATUSES,
   PROVIDER_KEY_STATUS,
@@ -20,7 +20,7 @@ import {
   type SubscriptionKeySummary,
   planStanding as statusAt,
 } from "./provider-key-wire.js";
-import { dueText } from "./time-format.js";
+import { dueText, spanText } from "./time-format.js";
 
 const PAYING_STATUSES: readonly ProviderKeyStatus[] = [
   ...CONNECTED_PROVIDER_KEY_STATUSES,
@@ -28,10 +28,15 @@ const PAYING_STATUSES: readonly ProviderKeyStatus[] = [
 ];
 
 const ROOM_WORDS = {
-  ALL_AT_LIMITS: "All at their limits",
-  ALL_AT_CAPS: "All stopped at their caps",
-  ALL_OUT: "All at their limits or caps",
+  AT_CAP: "At its cap",
+  LIMIT: "At limit",
+  CAP: "At cap",
+  JOINED: " · ",
 } as const;
+
+const NEAR_PERCENT = 10;
+
+const FULL_PERCENT = 100;
 
 function rowOf(credential: Credential): StoppablePlan {
   return "plan" in credential ? credential.plan : credential.key;
@@ -88,25 +93,26 @@ export function outOfRoomWords(plan: StoppablePlan, now: number = Date.now()): s
   return backWords(words, planRoomResetsAt(plan, now), now);
 }
 
+function outRows(
+  answer: ProviderKeysAnswer,
+  provider: CredentialProvider,
+  now: number,
+): readonly StoppablePlan[] {
+  const rows = payingCredentials(answer, provider).map(rowOf);
+
+  return rows.some((row) => hasRoom(row, now)) ? [] : rows;
+}
+
 export function providerOutOfRoomWords(
   answer: ProviderKeysAnswer,
   provider: CredentialProvider,
   now: number = Date.now(),
 ): string | undefined {
-  const rows = payingCredentials(answer, provider).map(rowOf);
-  const [first] = rows;
+  const rows = outRows(answer, provider, now);
 
-  if (first === undefined || rows.some((row) => hasRoom(row, now))) return undefined;
+  if (rows.length === 0) return undefined;
 
-  if (rows.length === 1) return outOfRoomWords(first, now);
-
-  const words = rows.every((row) => atLimit(row, now))
-    ? ROOM_WORDS.ALL_AT_LIMITS
-    : rows.some((row) => atLimit(row, now))
-      ? ROOM_WORDS.ALL_OUT
-      : ROOM_WORDS.ALL_AT_CAPS;
-
-  return backWords(words, soonestBack(rows, now), now);
+  return rows.some((row) => atLimit(row, now)) ? CREDENTIAL_WORDS.AT_LIMIT : ROOM_WORDS.AT_CAP;
 }
 
 export interface NextPayer {
@@ -144,5 +150,63 @@ export function nextPayer(
     payer: AGENT_PAYER.API_KEY,
     plan: undefined,
     workspace: answer.workspaceKeys?.includes(next.key) === true,
+  };
+}
+
+export interface ProviderUsage {
+  readonly words: string;
+  readonly usedPercent: number | undefined;
+  readonly attention: boolean;
+}
+
+function soonestPlan(
+  answer: ProviderKeysAnswer,
+  provider: CredentialProvider,
+  now: number,
+): SubscriptionKeySummary | undefined {
+  const back = (plan: SubscriptionKeySummary) =>
+    planRoomResetsAt(plan, now) ?? Number.MAX_SAFE_INTEGER;
+
+  return plansOf(answer, provider)
+    .filter((plan) => PAYING_STATUSES.includes(plan.status))
+    .toSorted((a, b) => back(a) - back(b))[0];
+}
+
+export function providerUsage(
+  answer: ProviderKeysAnswer,
+  provider: CredentialProvider,
+  now: number = Date.now(),
+): ProviderUsage | undefined {
+  const out = outRows(answer, provider, now);
+
+  if (out.length > 0) {
+    const plan = soonestPlan(answer, provider, now);
+    const until = soonestBack(out, now);
+    const left = until === undefined ? undefined : spanText(until - now);
+    const words = out.some((row) => atLimit(row, now)) ? ROOM_WORDS.LIMIT : ROOM_WORDS.CAP;
+
+    return {
+      words: left === undefined ? words : `${words}${ROOM_WORDS.JOINED}${left}`,
+      usedPercent: plan === undefined ? undefined : fullestPercent(plan),
+      attention: true,
+    };
+  }
+
+  const next = nextPayer(answer, provider, now);
+
+  if (next === undefined) return undefined;
+
+  if (next.plan === undefined) {
+    return { words: CREDENTIAL_WORDS.API_KEY, usedPercent: undefined, attention: false };
+  }
+
+  const usedPercent = fullestPercent(next.plan);
+
+  if (usedPercent === undefined) return undefined;
+
+  return {
+    words: percentWords(usedPercent),
+    usedPercent,
+    attention: usedPercent >= (next.plan.stopAtPercent ?? FULL_PERCENT) - NEAR_PERCENT,
   };
 }

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { MESSAGES_PAGE, type MessageRow } from "@repo/features/messages-live";
@@ -57,7 +58,6 @@ function openedOn(file: string, readsNow?: ReadsNow) {
 
     const messages = yield* messagesPool({
       pool: opened.pool,
-      on: () => true,
       seal: () => Effect.never,
     });
 
@@ -335,4 +335,26 @@ it.effect("a task's kept pages load with no live query where the store reads at 
     expect({ loaded, reads: reads() }).toEqual({ loaded: [page], reads: 0 });
     yield* close;
   }),
+);
+
+it.effect(
+  "a chat over a store written under another version of the rows opens without them and draws the service's answer",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      yield* seeded(file);
+      const database = new DatabaseSync(file);
+      database.exec("UPDATE collection_registry SET schema_version = schema_version + 1");
+      database.close();
+
+      const opened = yield* openedOn(file, AT_ONCE);
+      const held = yield* heldIn(opened);
+      yield* held.rows.hold(CHAT);
+      expect(selectMessageSlice({ agentId: AGENT })(held.state()).items).toEqual([]);
+
+      yield* opened.laid([root, ...topLevel]);
+      yield* held.until((state) => selectMessageSlice({ agentId: AGENT })(state).items.length > 0);
+      expect(idsOf(selectMessageSlice({ agentId: AGENT })(held.state()).items)).toEqual(newestTop);
+      yield* opened.close;
+    }),
 );

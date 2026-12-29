@@ -13,12 +13,14 @@ import {
   type PopoverAlign,
   type PopoverWidth,
   SavedTick,
+  SETTINGS_ROW_REACH,
   SearchableMenu,
   SelectTrigger,
   SettingsRow,
   type SettingsRowDensity,
   type SettingsRowIndent,
   Tooltip,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
@@ -33,6 +35,10 @@ export const FIELD_WIDTH: Readonly<Record<ChipWidth, string>> = {
   [CHIP_WIDTH.FIXED]: "w-chip-field-half max-w-full",
   [CHIP_WIDTH.FILL]: "w-full",
 };
+
+export function useFieldWidth(width: ChipWidth): string {
+  return FIELD_WIDTH[usePhoneSettingsRows() ? CHIP_WIDTH.AUTO : width];
+}
 
 interface PickerProps {
   label: string;
@@ -98,6 +104,8 @@ export function Picker({
   onPick,
 }: PickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  const phone = usePhoneSettingsRows();
+  const fieldWidth = useFieldWidth(width);
   const drawn = useDisclosure(open);
   const menuId = useId();
   const row = useRef<HTMLSpanElement>(null);
@@ -137,12 +145,12 @@ export function Picker({
 
   return (
     <span
-      className={`settings-picker relative inline-flex min-w-0 items-center ${width === CHIP_WIDTH.FILL ? "w-full" : "flex-initial"}`}
+      className={`settings-picker ${phone ? "" : "relative "}inline-flex min-w-0 items-center ${width === CHIP_WIDTH.FILL ? "w-full" : "flex-initial"}`}
       ref={row}
     >
       <Tooltip label={open ? undefined : (locked ?? (iconOnly ? valueLabel : undefined))}>
         {look === CHIP_LOOK.FIELD && !iconOnly ? (
-          <SelectTrigger {...button} className={FIELD_WIDTH[width]} icon={valueIcon}>
+          <SelectTrigger {...button} className={fieldWidth} icon={valueIcon}>
             {words}
           </SelectTrigger>
         ) : (
@@ -245,6 +253,7 @@ export function PickerRow({
       adornment={<SavedTick saves={saves} />}
       description={detail}
       error={replayMaskedError(error)}
+      reach={SETTINGS_ROW_REACH.VALUE}
     >
       {(control) => (
         <>

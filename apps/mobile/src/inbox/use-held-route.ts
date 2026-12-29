@@ -24,14 +24,13 @@ import {
   heldChatThreads,
   selectAccountId,
   selectHeldChat,
-  selectManagerChatThread,
-  selectManagerThreads,
+  selectHeldChatThread,
+  selectReaderThreads,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldRead, heldValue } from "@repo/host/held-read";
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxRowsSource } from "../host/inbox-rows-context.js";
+import { appState } from "../host/use-app-state.js";
 import { useOnTab } from "../tab-route.js";
 import { useHeldAgentOf } from "../tasks/task-windows.js";
 
@@ -64,11 +63,11 @@ function heldChatAskPlace(state: AppStateSnapshot, agentId: string, message: str
   const threads =
     accountId === undefined
       ? undefined
-      : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
+      : heldValue(heldRead(selectReaderThreads(accountId)(state)))?.threads;
 
   const chat = selectHeldChat(agentId)(state)?.rows?.messages;
   const listed = listedChatRoot(threads, chat, agentId, message);
-  const sought = heldRead(selectManagerChatThread(agentId, message)(state));
+  const sought = heldRead(selectHeldChatThread(agentId, message)(state));
 
   return chatAskPlaceOf(agentId, message, listed, {
     root: rootOfThreadRead(heldValue(sought)),
@@ -84,13 +83,12 @@ export type ChatAskRouteOf = (
 ) => string | undefined;
 
 export function useChatAskRoute(): ChatAskRouteOf {
-  const client = useQueryClient();
   const agentOf = useHeldAgentOf();
   const stored = useInboxRowsSource();
 
   return useCallback(
     (itemId, focus, item) => {
-      const state = client.getQueryData(appStateQuery.queryKey);
+      const state = appState.now();
 
       if (state === undefined) return undefined;
       const held = item ?? stored.row(itemId) ?? heldItem(state, itemId);
@@ -102,7 +100,7 @@ export function useChatAskRoute(): ChatAskRouteOf {
 
       return chatAskRoute(itemId, heldChatAskPlace(state, held.agentId, message), focus);
     },
-    [client, agentOf, stored],
+    [agentOf, stored],
   );
 }
 
@@ -116,13 +114,13 @@ function heldMessageThreadRoute(
   const threads =
     accountId === undefined
       ? undefined
-      : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
+      : heldValue(heldRead(selectReaderThreads(accountId)(state)))?.threads;
 
   const chat = selectHeldChat(agentId)(state)?.rows?.messages;
   const threadReads = heldChatThreads(state, agentId).map((each) => heldValue(heldRead(each)));
 
   const soughtRoot = rootOfThreadRead(
-    heldValue(heldRead(selectManagerChatThread(agentId, messageId)(state))),
+    heldValue(heldRead(selectHeldChatThread(agentId, messageId)(state))),
   );
 
   const later =
@@ -147,13 +145,12 @@ export function heldMessageRoute(route: string, state: AppStateSnapshot | undefi
 }
 
 export function useHeldRoute(): (route: string) => string {
-  const client = useQueryClient();
   const routeOf = useChatAskRoute();
   const stored = useInboxRowsSource();
 
   return useCallback(
     (route) => {
-      const state = client.getQueryData(appStateQuery.queryKey);
+      const state = appState.now();
 
       const catchUp = heldCatchUpRoute(
         route,
@@ -169,7 +166,7 @@ export function useHeldRoute(): (route: string) => string {
 
       return heldMessageRoute(route, state);
     },
-    [client, routeOf, stored],
+    [routeOf, stored],
   );
 }
 

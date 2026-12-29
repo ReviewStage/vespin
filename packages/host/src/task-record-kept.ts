@@ -10,9 +10,9 @@ import {
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Schema, type Scope } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
 import { ownedRows, pooledOrElse, windowRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 
 const WARMED_TASK = "";
 
@@ -26,7 +26,7 @@ function recordWindow(collection: RowCollection<Task, string>, taskId: string) {
 
 export const TASK_RECORD: RowKind<Task, FieldChange<Task>> = {
   ...fieldKind<Task>((task) => task.id),
-  stored: SWITCHED_STORED.TASK_RECORD,
+  stored: DEVICE_STORED.TASK_RECORD,
   byKeys: readByField<Task>("id"),
   indexed: [{ field: (task) => task.id }],
   first: (rows) => recordWindow(rows, WARMED_TASK),

@@ -42,7 +42,7 @@ import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -64,6 +64,7 @@ import { expect } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { AfterResponse } from "../../http/after-response.js";
+import { localAgentRefused } from "../../http/http-effect.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
@@ -78,7 +79,7 @@ import {
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { discardedOrLogged } from "../device-discard.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL, RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import { geminiAdapter } from "./gemini-sessions.js";
 import { textOf } from "./runner-message.js";
@@ -88,7 +89,7 @@ import {
   runnerEnded,
   runnerSessions,
 } from "./runner-sessions.js";
-import { TURN_HANDOVER } from "./runtime-sessions.js";
+import { failedCallRefusal, TURN_HANDOVER } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
@@ -268,6 +269,75 @@ const writtenLine = (agent: Agent, text: string) =>
       lineId: sentLineId(clientKey),
     };
   });
+
+const STUDIO = {
+  name: "Studio",
+  ...DEVICE_LAYOUT,
+  capabilities: [DEVICE_CAPABILITY.DISCARD, DEVICE_CAPABILITY.PERMISSION_MODES],
+};
+
+const openDeviceAgent = Effect.gen(function* () {
+  const userId = `user-${randomUUID()}`;
+  yield* Effect.flatMap(Database, (db) =>
+    db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+  );
+  const task = yield* startTask(userId, { name: "Device discard replay" });
+  const deviceId = randomUUID();
+  yield* registerDevice(userId, { id: deviceId, ...STUDIO, agyExecutable: "/usr/local/bin/agy" });
+
+  const started = yield* createAgent(userId, {
+    taskId: task.id,
+    idempotencyKey: "device-gemini-discard",
+    model: "google/gemini-4-neon",
+    effort: "xhigh",
+    descriptionSnapshot: "# Device discard replay\n",
+    prompt: null,
+    repository: null,
+    runtime: CONVERSATION_RUNTIME.GEMINI,
+    payer: AGENT_PAYER.API_KEY,
+    permissionMode: AGENT_PERMISSION_MODE.AUTO,
+    machine: AGENT_MACHINE.DEVICE,
+    deviceId,
+  });
+
+  assert.ok(Option.isSome(started));
+  const { agent } = started.value;
+
+  const owner = {
+    userId,
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    kind: PROVIDER_KEY_KIND.API_KEY,
+  };
+
+  yield* saveProviderKey({
+    userId,
+    workspaceId: agent.organizationId,
+    provider: owner.provider,
+    kind: owner.kind,
+    sealed: sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
+    hint: "gemi…-key",
+    fastAccess: null,
+    now: new Date(0),
+  });
+
+  const api = runnerSandboxApi();
+  const envLayer = Layer.succeed(HostedEnvironment, NO_KEYS);
+  const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
+
+  const deviceServices = Layer.mergeAll(
+    http,
+    agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(
+      Layer.provide(Layer.merge(http, envLayer)),
+    ),
+    GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
+    envLayer,
+    Layer.succeed(AgentImage, { ...fixtureAgentImage() }),
+  );
+
+  const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(deviceServices));
+
+  return { userId, agent, deviceId, deviceServices, sessions };
+});
 
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   it.effect.each([
@@ -651,72 +721,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     "a Gemini device agent whose folder was discarded replays on its next message instead of resuming the deleted on-disk session",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
-        const task = yield* startTask(userId, { name: "Device discard replay" });
-        const deviceId = randomUUID();
-        yield* registerDevice(userId, {
-          id: deviceId,
-          name: "Studio",
-          ...DEVICE_LAYOUT,
-          agyExecutable: "/usr/local/bin/agy",
-          capabilities: [DEVICE_CAPABILITY.DISCARD, DEVICE_CAPABILITY.PERMISSION_MODES],
-        });
-
-        const started = yield* createAgent(userId, {
-          taskId: task.id,
-          idempotencyKey: "device-gemini-discard",
-          model: "google/gemini-4-neon",
-          effort: "xhigh",
-          descriptionSnapshot: "# Device discard replay\n",
-          prompt: null,
-          repository: null,
-          runtime: CONVERSATION_RUNTIME.GEMINI,
-          payer: AGENT_PAYER.API_KEY,
-          permissionMode: AGENT_PERMISSION_MODE.AUTO,
-          machine: AGENT_MACHINE.DEVICE,
-          deviceId,
-        });
-
-        assert.ok(Option.isSome(started));
-        const { agent } = started.value;
-
-        const owner = {
-          userId,
-          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-          kind: PROVIDER_KEY_KIND.API_KEY,
-        };
-
-        yield* saveProviderKey({
-          userId,
-          workspaceId: agent.organizationId,
-          provider: owner.provider,
-          kind: owner.kind,
-          sealed: sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
-          hint: "gemi…-key",
-          fastAccess: null,
-          now: new Date(0),
-        });
-
-        const api = runnerSandboxApi();
-        const envLayer = Layer.succeed(HostedEnvironment, NO_KEYS);
-        const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
-
-        const deviceServices = Layer.mergeAll(
-          http,
-          agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(
-            Layer.provide(Layer.merge(http, envLayer)),
-          ),
-          GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
-          envLayer,
-          Layer.succeed(AgentImage, { ...fixtureAgentImage() }),
-        );
-
-        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(deviceServices),
-        );
+        const { userId, agent, deviceId, deviceServices, sessions } = yield* openDeviceAgent;
 
         const opened = yield* sessions.open(yield* writtenLine(agent, "First device turn."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
@@ -873,6 +878,38 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.ok(body.includes("Your session was opened afresh on this same conversation"), body);
         assert.ok(body.includes("Follow-up before archive."), body);
         assert.ok(body.includes("Second device turn after discard."), body);
+      }),
+  );
+
+  it.effect(
+    "a message to a Gemini agent whose Mac no longer has agy is refused by name, as a start there is",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, deviceId, deviceServices, sessions } = yield* openDeviceAgent;
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "First device turn."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const db = yield* deviceDb(userId, deviceId);
+        const [launch] = yield* deviceAgentLinesWaiting(db);
+        assert.ok(launch !== undefined);
+        yield* claimedDeviceAgentLine(db, launch.id).pipe(Effect.provide(deviceServices));
+        yield* settleDeviceAgentLine(db, launch.id, 0);
+        yield* turnsSettled(agent.conversationId);
+
+        yield* registerDevice(userId, { id: deviceId, ...STUDIO });
+
+        const sent = yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
+
+        assert.deepEqual(sent, {
+          outcome: SESSION_SEND_OUTCOME.FAILED,
+          provider: "google",
+          status: 422,
+          runtimeRefusal: RUNTIME_REFUSAL.HARNESS_MISSING,
+        });
+        assert.deepEqual(
+          failedCallRefusal(sent),
+          localAgentRefused(LOCAL_AGENT_REFUSAL.NO_HARNESS),
+        );
       }),
   );
 });

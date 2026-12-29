@@ -98,12 +98,7 @@ import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { loadingWords, PATH_OPENS, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  INBOX_FEED,
-  type InboxFeed,
-  selectHeldChat,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { INBOX_FEED, type InboxFeed, selectHeldChat } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -147,9 +142,10 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Equal, Struct } from "effect";
-import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   type ComponentProps,
   memo,
@@ -162,12 +158,13 @@ import {
 } from "react";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
-import { useShownAgent, useSoughtThread } from "../agents/use-agent.js";
+import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { useInboxRawText } from "../agents/use-raw-text.js";
 import { AppReadyCount } from "../app-ready.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useInboxPinnedFirst, useInboxScope, useInboxWhose } from "../inbox/inbox-view-choices.js";
 import {
   carriedSize,
@@ -360,7 +357,7 @@ function InboxRowView({
   const { name: agentName, harness } = useAgentLabel(item.agentId);
   const links = useRowLinkNames(item);
   const title = storedTitle(item.title, links);
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
   const keeping = useKeeping();
 
@@ -734,7 +731,7 @@ export function useThreadDrawn(
     [messages],
   );
 
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
   const workspaceStepOf = useWorkspaceStepOf();
   const chatMade = useMessagesMade("agent" in holder ? holder.agent.id : undefined);
@@ -752,6 +749,7 @@ export function useThreadDrawn(
   const writerOpen = useWriterOpen();
   const later = useLater();
   const reacting = useItemReactions(item.id, item.agentId);
+  const rawText = useInboxRawText(item);
 
   const root = carried[0];
   const whole = listed.reading !== true && carried.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
@@ -831,6 +829,7 @@ export function useThreadDrawn(
       acts: chatMessageActs({
         markUnread: markUnread === undefined ? undefined : () => markUnread(id, at),
         resolve: id === openAskMessageId ? answer.resolve : undefined,
+        raw: rawText.rawOf?.(id),
       }),
       reactions: offered.groups,
       later: [later.messageGroup(subject, extra?.onLater)],
@@ -995,6 +994,7 @@ export function useThreadDrawn(
     later,
     laterMenu: later.threadMenu(item, extra?.onLater),
     reacting,
+    rawText,
     replies,
     opening: eventsOf(-1),
     messages: drawn,
@@ -1101,7 +1101,7 @@ function ThreadDetail({
     thread.older.load();
   }, [focusMessage, thread.messages, thread.older]);
   const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
-  const { reacting, asking, askInThread, composes, askDoors, withPictures } = thread;
+  const { reacting, rawText, asking, askInThread, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
@@ -1200,6 +1200,7 @@ function ThreadDetail({
         {page}
         {later.sheet}
         {reacting.sheet}
+        {rawText.sheet}
       </>,
     );
   }
@@ -1241,6 +1242,7 @@ function ThreadDetail({
       </GlassDock>
       {later.sheet}
       {reacting.sheet}
+      {rawText.sheet}
     </>,
   );
 }
@@ -1601,13 +1603,13 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
   const agentId = item?.agentId ?? "";
   const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
 
-  const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
+  const chatHeld = useAppState(chatSelect)?.rows?.messages;
 
   const listed =
     message === undefined ? undefined : listedChatRoot(page?.threads, chatHeld, agentId, message);
 
   const seeking = message !== undefined && listed === undefined;
-  const sought = useSoughtThread(agentId, seeking ? message : undefined);
+  const sought = useManagerChatThread(agentId, seeking ? message : undefined);
 
   if (item === undefined || message === undefined) return undefined;
 

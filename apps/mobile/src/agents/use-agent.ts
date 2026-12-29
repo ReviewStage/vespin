@@ -35,7 +35,6 @@ import {
   type ShownAgentStanding,
   shownAgentRead,
 } from "@repo/features/shown-agent-read";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { ACT_KIND } from "@repo/host/acts";
@@ -51,9 +50,7 @@ import {
   selectAccountId,
   selectHeldChat,
   selectHeldChatThread,
-  selectManagerChatThread,
-  selectSyncApplied,
-  selectThreadOnDevice,
+  selectThreadRoot,
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -71,19 +68,18 @@ import {
   type ShownFile,
   transcriptItems,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { appState, useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { sendAgentPin } from "./agent-pins-drawn.js";
 import { type OlderAsk, type PagedToStart, usePagedToStart } from "./paged-to-start.js";
 
 const AGENT_MEDIA_PREFIX = "agent";
@@ -127,7 +123,7 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
   const follow = useHostFollow();
   const listed = useAgentRow(agentId);
-  const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
+  const listStatus = useAppState(selectTasksListStatus);
   const own = listed === undefined && agentId !== "";
 
   useFocusEffect(
@@ -192,7 +188,7 @@ export function useAgentRepositories(
   checkout: string | null | undefined,
 ): readonly string[] {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const read = useQuery({
     queryKey: [AGENT_REPOSITORIES_QUERY, accountId ?? "", agentId],
@@ -224,7 +220,7 @@ export interface AgentInstructionsRead {
 
 export function useAgentInstructions(agentId: string): AgentInstructionsRead {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const read = useQuery({
     queryKey: [AGENT_INSTRUCTIONS_QUERY, accountId ?? "", agentId],
@@ -259,7 +255,7 @@ export function useKeepAgentChoice(agentId: string): () => void {
 
 export function useReadAgent(): (agentId: string) => Promise<ListedAgent | undefined> {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   return useCallback(
     (agentId: string) =>
@@ -284,7 +280,7 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
     [agentId],
   );
 
-  const messages = useQuery({ ...appStateQuery, select }).data?.rows?.messages;
+  const messages = useAppState(select)?.rows?.messages;
 
   return useMemo(() => {
     if (messages === undefined) return undefined;
@@ -316,7 +312,7 @@ export function useAgentRowActs(): {
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
-  readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
+  readonly pin: (agentId: string, pinned: boolean) => void;
 } {
   const acts = useHostActs();
   const write = useWrite();
@@ -368,9 +364,9 @@ export function useAgentRowActs(): {
           went: BUZZ.WARNING,
         });
       },
-      pin: (agentId, pinned, taskId) => {
+      pin: (agentId, pinned) => {
         const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => sendAgentPin(acts, agentId, taskId, pinned), {
+        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
           refused: (answer) => ("failure" in answer ? failed : undefined),
           unanswered: failed,
           subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },
@@ -408,22 +404,16 @@ export function useAgentTranscript(
 
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, callId)), [agentId, callId]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> | undefined {
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, undefined)), [agentId]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 const notHeld = (): undefined => undefined;
-
-const selectMessagesApplied = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
-
-function useMessagesFromDevice(): boolean {
-  return useQuery({ ...appStateQuery, select: selectMessagesApplied }).data === true;
-}
 
 function chatRowsKey(agentId: string) {
   return { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: agentId } as const;
@@ -432,18 +422,14 @@ function chatRowsKey(agentId: string) {
 function useChatFollowed(): (agentId: string) => () => void {
   const acts = useHostActs();
   const follow = useHostFollow();
-  const fromDevice = useMessagesFromDevice();
 
   return useCallback(
     (agentId: string) =>
       follow(
-        () =>
-          fromDevice
-            ? acts[ACT_KIND.POOL_ROWS_FOLLOW](chatRowsKey(agentId))
-            : acts[ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]({ agentId }),
+        () => acts[ACT_KIND.POOL_ROWS_FOLLOW](chatRowsKey(agentId)),
         () => undefined,
       ),
-    [acts, follow, fromDevice],
+    [acts, follow],
   );
 }
 
@@ -467,7 +453,7 @@ export function useOpenThreadSummary(
     [agentId, root],
   );
 
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const held = useAppState(select);
 
   return held?.kept === true ? undefined : held?.rows?.root?.thread;
 }
@@ -482,10 +468,8 @@ export function useAgentBodyHeldAtFirst(
   agentId: string,
   manager: boolean | undefined,
 ): AgentBodyAtFirst {
-  const queryClient = useQueryClient();
-
   const [body] = useState((): AgentBodyAtFirst => {
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
+    const state = appState.now();
 
     if (state === undefined)
       return { held: false, chatMessages: undefined, transcriptMessages: undefined };
@@ -513,40 +497,20 @@ export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat>
 
   const select = useMemo(() => selectHeldChat(agentId), [agentId]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 export function useManagerChatRetry(agentId: string): () => void {
   const acts = useHostActs();
-  const fromDevice = useMessagesFromDevice();
 
   return useCallback(() => {
-    const read = fromDevice
-      ? acts[ACT_KIND.POOL_ROWS_RETRY](chatRowsKey(agentId))
-      : acts[ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]({ agentId });
-
-    read.catch(logRefused("Reading the Manager's chat again"));
-  }, [acts, agentId, fromDevice]);
+    acts[ACT_KIND.POOL_ROWS_RETRY](chatRowsKey(agentId)).catch(
+      logRefused("Reading the Manager's chat again"),
+    );
+  }, [acts, agentId]);
 }
 
-function useServiceThreadFollow(agentId: string, root: string | undefined): void {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-  useFocusEffect(
-    useCallback(
-      () =>
-        root === undefined
-          ? undefined
-          : follow(
-              () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]({ agentId, root }),
-              () => undefined,
-            ),
-      [acts, follow, agentId, root],
-    ),
-  );
-}
-
-function useDeviceThreadFollow(agentId: string, root: string | undefined): void {
+function useThreadFollow(agentId: string, root: string | undefined): void {
   const acts = useHostActs();
   const follow = useHostFollow();
   useFocusEffect(
@@ -563,40 +527,22 @@ function useDeviceThreadFollow(agentId: string, root: string | undefined): void 
   );
 }
 
-function useThreadOnDevice(agentId: string, root: string | undefined): boolean {
-  const select = useMemo(
-    () => (root === undefined ? notHeld : selectThreadOnDevice(agentId, root)),
-    [agentId, root],
-  );
+export function useThreadRoot(agentId: string, message: string): string {
+  useThreadFollow(agentId, message);
 
-  return useQuery({ ...appStateQuery, select }).data === true;
+  const select = useMemo(() => selectThreadRoot(agentId, message), [agentId, message]);
+
+  return useAppState(select) ?? message;
 }
 
 export function useManagerChatThread(
   agentId: string,
-  root: string | undefined,
-): HeldRead<AppManagerChatThread> {
-  const fromDevice = useMessagesFromDevice();
-  const onDevice = useThreadOnDevice(agentId, root);
-  useDeviceThreadFollow(agentId, fromDevice ? root : undefined);
-  useServiceThreadFollow(agentId, onDevice ? undefined : root);
-
-  const select = useMemo(
-    () => (root === undefined ? notHeld : selectHeldChatThread(agentId, root)),
-    [agentId, root],
-  );
-
-  return useHeld(select);
-}
-
-export function useSoughtThread(
-  agentId: string,
   message: string | undefined,
 ): HeldRead<AppManagerChatThread> {
-  useServiceThreadFollow(agentId, message);
+  useThreadFollow(agentId, message);
 
   const select = useMemo(
-    () => (message === undefined ? notHeld : selectManagerChatThread(agentId, message)),
+    () => (message === undefined ? notHeld : selectHeldChatThread(agentId, message)),
     [agentId, message],
   );
 
@@ -610,18 +556,17 @@ export function useManagerChatThreadUnanswered(agentId: string, root: string): b
     return (state: AppStateSnapshot) => read(state)?.failed === true;
   }, [agentId, root]);
 
-  return useQuery({ ...appStateQuery, select }).data === true;
+  return useAppState(select) === true;
 }
 
 export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
   const acts = useHostActs();
-  const onDevice = useThreadOnDevice(agentId, root);
 
   return useCallback(() => {
-    const kind = onDevice ? ACT_KIND.POOL_THREAD_RETRY : ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY;
-
-    acts[kind]({ agentId, root }).catch(logRefused("Reading the thread again"));
-  }, [acts, agentId, root, onDevice]);
+    acts[ACT_KIND.POOL_THREAD_RETRY]({ agentId, root }).catch(
+      logRefused("Reading the thread again"),
+    );
+  }, [acts, agentId, root]);
 }
 
 function paused(ms: number): Promise<void> {
@@ -707,7 +652,7 @@ export function useAgentMedia(
       return { agentId, sources };
     });
 
-  const [reads, setReads] = useState<MediaReads | undefined>(undefined);
+  const reads = useRef<MediaReads | undefined>(undefined);
 
   useEffect(() => {
     const standing = mediaReads({
@@ -721,12 +666,12 @@ export function useAgentMedia(
       pause: paused,
     });
 
-    setReads(standing);
+    reads.current = standing;
 
     return () => standing.stop();
   }, [acts, agentId, pictureShown, callId]);
 
-  useEffect(() => reads?.ask(ids), [reads, ids]);
+  useEffect(() => reads.current?.ask(ids), [acts, agentId, pictureShown, callId, ids]);
 
   useEffect(() => {
     const asked = new Set(ids);
@@ -735,7 +680,7 @@ export function useAgentMedia(
 
     if (over <= 0 || loose.length === 0) return;
     const gone = loose.slice(0, over);
-    reads?.forget(gone);
+    reads.current?.forget(gone);
     setShown((held) => {
       const sources = new Map(held.sources);
 
@@ -743,11 +688,11 @@ export function useAgentMedia(
 
       return { agentId: held.agentId, sources };
     });
-  }, [ids, shown, reads]);
+  }, [ids, shown]);
 
   const retry = (pictureId: string) => {
     stand(pictureId, undefined);
-    reads?.ask([pictureId]);
+    reads.current?.ask([pictureId]);
   };
 
   return { sources: shown.agentId === agentId ? shown.sources : NO_SOURCES, retry };
@@ -1037,24 +982,13 @@ export interface ChatPaged {
 
 export function useOlderChatPages(agentId: string, held: AppManagerChat | undefined): ChatPaged {
   const acts = useHostActs();
-  const fromDevice = useMessagesFromDevice();
 
-  const device = useCallback(
+  const readOlder = useCallback(
     () => acts[ACT_KIND.POOL_ROWS_OLDER](chatRowsKey(agentId)),
     [acts, agentId],
   );
 
-  const service = useCallback(
-    (before: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]({ agentId, before }),
-    [acts, agentId],
-  );
-
-  const { read: chat, ask } = usePagedToStart(
-    agentId,
-    held,
-    fromDevice ? device : undefined,
-    service,
-  );
+  const { read: chat, ask } = usePagedToStart(agentId, held, readOlder);
 
   const older = useOlderReads(agentId, chat?.before, ask, "An older page of the Manager's chat");
 
@@ -1067,19 +1001,13 @@ export function useThreadPaged(
   held: AppManagerChatThread | undefined,
 ): PagedToStart<AppManagerChatThread> {
   const acts = useHostActs();
-  const onDevice = useThreadOnDevice(agentId, root);
 
-  const device = useCallback(
+  const readOlder = useCallback(
     () => acts[ACT_KIND.POOL_THREAD_OLDER]({ agentId, root }),
     [acts, agentId, root],
   );
 
-  const service = useCallback(
-    (before: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before }),
-    [acts, agentId, root],
-  );
-
-  return usePagedToStart(`${agentId}/${root}`, held, onDevice ? device : undefined, service);
+  return usePagedToStart(`${agentId}/${root}`, held, readOlder);
 }
 
 function useOlderReads<Before extends string | number>(
@@ -1203,18 +1131,6 @@ export function useTranscriptGaps(agentId: string, callId?: string): GapReads {
   );
 
   return useGapReads(agentId, ask, "Earlier messages of the transcript");
-}
-
-export function useChatGaps(agentId: string): GapReads {
-  const acts = useHostActs();
-
-  const ask = useCallback(
-    (before: GapCursor) =>
-      acts[ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]({ agentId, before: Number(before) }),
-    [acts, agentId],
-  );
-
-  return useGapReads(agentId, ask, "Earlier messages of the Manager's chat");
 }
 
 export function useThreadGaps(agentId: string, older: OlderAsk): GapReads {

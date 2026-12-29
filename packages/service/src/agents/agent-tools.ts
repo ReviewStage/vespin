@@ -62,7 +62,7 @@ import {
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, isChatSendTool } from "@repo/features/agent-tools";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -74,11 +74,11 @@ import {
   type AgentPullRequestAnswer,
   type AgentRunsOnRequest,
   type AgentStartFrom,
-  type AgentStatus,
   agentRunsOnRequestSchema,
   CONTEXT_WINDOW,
   contextWindowSchema,
   disabledServersSchema,
+  type ListedAgentStatus,
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
@@ -143,8 +143,12 @@ import {
   HOSTED_API_ERROR,
   isRecord,
   isStoredToolPart,
+  isWireString,
   MESSAGE_ROLE,
+  type StoredToolPart,
   type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
   type UnparsedWireValue,
   type WireRecord,
   wireUuidSchema,
@@ -213,6 +217,7 @@ import {
 import { startedByNote } from "./coder-host/starter-note.js";
 import {
   agentFailureOf,
+  listedStatusOf,
   startedBlank,
   statusClockEdge,
   statusOfStanding,
@@ -224,6 +229,7 @@ import {
 } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runsOnHostVm } from "./machine/in-sandbox.js";
+import { shownReactions, transcriptReactions } from "./reactions-shown.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -255,6 +261,7 @@ import {
   type AgentTaskReading,
   agentTaskOf,
   listedFilter,
+  PAUSED_STATUS_WORDS,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
   workspaceAgentsOf,
@@ -934,9 +941,10 @@ export const LIST_AGENTS_TOOL = {
   description:
     "List your workspace's agents, whoever started them, but you: each with its id, title, model, " +
     "effort, status and why where it failed, branch, what it last did, its task, and whether it is " +
-    "archived or private (seen only by its private Manager's members). The agent that started you " +
-    "and those you started come first, then those on your task, then the rest, newest first, " +
+    "archived or has limited access (isPrivate: not everyone in the workspace can open it). The " +
+    "agent that started you and those you started come first, then those on your task, then the rest, newest first, " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
+    `${PAUSED_STATUS_WORDS}. ` +
     "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +
     "or tell the developer. One still running long after its last activity may have lost its session; " +
     "a message refused as ended for good settles it as failed.",
@@ -1393,6 +1401,25 @@ function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | un
 interface EntryWords {
   readonly text: string;
   readonly callId?: string;
+  readonly sentId?: string | undefined;
+}
+
+function sentIdOf(part: StoredToolPart): string | undefined {
+  if (part.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE) return undefined;
+  const tool = storedToolName(part);
+  // SAFETY: a stored part's output is the JSON the row carried, and each field read from it is checked.
+  const output = part.output as UnparsedWireValue;
+
+  if (!isRecord(output)) return undefined;
+
+  const id =
+    tool === AGENT_TOOL.MESSAGE_AGENT
+      ? output.messageId
+      : isChatSendTool(tool)
+        ? output.message_id
+        : undefined;
+
+  return isWireString(id) ? id : undefined;
 }
 
 function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
@@ -1401,7 +1428,9 @@ function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
       return [{ text: `${ENTRY_WORDS.SAID}: ${part.text.trim()}` }];
     }
 
-    if (isStoredToolPart(part)) return [{ text: callEntry(part), callId: part.toolCallId }];
+    if (isStoredToolPart(part)) {
+      return [{ text: callEntry(part), callId: part.toolCallId, sentId: sentIdOf(part) }];
+    }
 
     if (part.type === USAGE_LIMIT_PART) {
       return Option.match(decodeUsageLimit(part.data), {
@@ -1439,7 +1468,7 @@ interface AgentReading {
   readonly model: string;
   readonly modelName: string;
   readonly effort: string;
-  readonly status: AgentStatus;
+  readonly status: ListedAgentStatus;
   readonly failureReason?: AgentFailure;
   readonly waiting?: string;
   readonly repository: string | null;
@@ -1465,6 +1494,7 @@ export const standingsOf = (agents: readonly Agent[]) =>
 
       return {
         status,
+        listedStatus: listedStatusOf(status, standing.turn),
         failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
         waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
       };
@@ -1491,7 +1521,7 @@ const readAgentReading = (
   agent: Agent,
   task: AgentTaskReading,
   standing: {
-    readonly status: AgentStatus;
+    readonly listedStatus: ListedAgentStatus;
     readonly failureReason: AgentFailure | undefined;
     readonly waiting: string | undefined;
   },
@@ -1518,7 +1548,7 @@ const readAgentReading = (
     model: agent.model,
     modelName: modelLabel(agent.model, offered),
     effort: agent.effort,
-    status: standing.status,
+    status: standing.listedStatus,
     ...(standing.failureReason === undefined
       ? undefined
       : { failureReason: standing.failureReason }),
@@ -1947,6 +1977,7 @@ export interface PageEntry {
   readonly lineId: string | undefined;
   readonly text: string;
   readonly callId: string | undefined;
+  readonly reactedAs: readonly string[];
 }
 
 export interface PageRead {
@@ -1969,12 +2000,18 @@ function pageEntriesOf(
   sent: LineSent | undefined,
   way: PageWay,
 ): PageEntry[] {
-  const entries = rowEntriesOf(record, sent).map(({ text, callId }, entry) => ({
+  const entries = rowEntriesOf(record, sent).map(({ text, callId, sentId }, entry) => ({
     place: { seq: record.seq, entry },
     messageId: record.message.role === MESSAGE_ROLE.ASSISTANT ? record.id : undefined,
     lineId: record.message.role === MESSAGE_ROLE.USER ? record.id : undefined,
     text: cutText(text, AGENT_TOOL_BOUNDS.AGENT_ENTRY_CHARS),
     callId,
+    reactedAs:
+      record.message.role === MESSAGE_ROLE.USER
+        ? [record.id, record.clientId]
+        : sentId === undefined
+          ? []
+          : [sentId],
   }));
 
   return way === PAGE_WAY.BACK ? entries.reverse() : entries;
@@ -2080,11 +2117,25 @@ export function pageAnswer(
   };
 }
 
-function readAgentEntry({ messageId, lineId, text }: PageEntry): WireRecord {
+const callerDb = (caller: AgentCaller) => {
+  const agent = callerAgent(caller);
+
+  return viewerDb(
+    agent === undefined
+      ? Viewer.cases.Member.make({ userId: callerUserId(caller) })
+      : agentViewer(agent),
+  );
+};
+
+function readAgentEntry(
+  { messageId, lineId, text, reactedAs }: PageEntry,
+  reactions: Effect.Success<ReturnType<typeof transcriptReactions>>,
+): WireRecord {
   return {
     ...(messageId === undefined ? undefined : { messageId }),
     ...(lineId === undefined ? undefined : { lineId }),
     text,
+    ...shownReactions(reactedAs.flatMap((id) => reactions.get(id) ?? [])),
   };
 }
 
@@ -2178,6 +2229,13 @@ export function runReadAgent(
 
       if (read === undefined) return agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TRANSCRIPT);
 
+      const reactions = yield* transcriptReactions(
+        yield* callerDb(call.caller),
+        callerUserId(call.caller),
+        agent,
+        read.entries.flatMap((entry) => entry.reactedAs),
+      );
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         agent: reading,
@@ -2193,7 +2251,7 @@ export function runReadAgent(
               },
             }),
         ...(queue === undefined ? undefined : { queue }),
-        ...pageAnswer(page, read, readAgentEntry),
+        ...pageAnswer(page, read, (entry) => readAgentEntry(entry, reactions)),
       };
     }),
   );
@@ -2248,11 +2306,12 @@ export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
       turnId: standing.turn?.id ?? null,
       newestMessageId: newest?.id ?? null,
       edge,
+      atWork: agentAtWork(status),
       reading: readAgentReading(
         agent,
         task,
         {
-          status,
+          listedStatus: listedStatusOf(status, standing.turn),
           failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
           waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
         },

@@ -7,7 +7,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";

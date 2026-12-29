@@ -163,12 +163,16 @@ export function momentText(at: number): string {
   return MOMENT.format(at);
 }
 
-export function distanceText(deltaMs: number): string {
-  const size = Math.abs(deltaMs);
-  const unit = DISTANCE_UNITS.find(([span]) => size >= span);
+export function spanText(ms: number): string | undefined {
+  const unit = DISTANCE_UNITS.find(([span]) => ms >= span);
 
-  if (unit === undefined) return NOW_WORD;
-  const count = `${Math.floor(size / unit[0])}${unit[1]}`;
+  return unit === undefined ? undefined : `${Math.floor(ms / unit[0])}${unit[1]}`;
+}
+
+export function distanceText(deltaMs: number): string {
+  const count = spanText(Math.abs(deltaMs));
+
+  if (count === undefined) return NOW_WORD;
 
   return deltaMs > 0 ? `${AHEAD_WORD}${count}` : `${count}${AGO_WORD}`;
 }

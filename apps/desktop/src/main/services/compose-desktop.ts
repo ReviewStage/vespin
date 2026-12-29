@@ -1,5 +1,8 @@
-import { init } from "@posthog/electron/main";
+import os from "node:os";
+import path from "node:path";
+import { init, type PostHog } from "@posthog/electron/main";
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { hostVmsWorking, smolvmPlaces } from "@repo/device/daemon";
 import { keptNotificationsAnswer } from "@repo/device/node";
 import { PRODUCT_EVENT, productSessionCountBucket } from "@repo/features/analytics";
 import { CLI_RELEASE } from "@repo/features/cli-release";
@@ -59,6 +62,7 @@ import { askBeforeLeaving } from "../window/quit-dialog";
 import type { DesktopConfig } from "./desktop-config";
 import { hostAssemblyLayerFor } from "./host-layer";
 import { hostedConnection } from "./hosted-connection";
+import { keptStoreProcessLayer } from "./kept-collections";
 import { createKeychainService } from "./keychain-service";
 import { createNativeNode, type NativeNode } from "./native-node";
 import { colorCodeInUtilityProcess } from "./task-code-coloring";
@@ -104,6 +108,10 @@ export interface DesktopServices {
 
 export class DesktopTag extends Context.Service<DesktopTag, DesktopServices>()(
   "@repo/desktop/Desktop",
+) {}
+
+class DesktopPostHog extends Context.Service<DesktopPostHog, PostHog | undefined>()(
+  "@repo/desktop/PostHog",
 ) {}
 
 function countSwitchHeld({ switchHeldBy, telemetry }: DesktopServices): void {
@@ -153,7 +161,16 @@ export function composeDesktop(
   quit: DesktopQuit,
 ): Layer.Layer<DesktopTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
   const keychain = createKeychainService();
-  const hostAssembly = hostAssemblyLayerFor({ config, cipher: keychain.cipher });
+
+  const hostAssembly = Layer.unwrap(
+    Effect.map(DesktopPostHog, (posthog) =>
+      hostAssemblyLayerFor({
+        config,
+        cipher: keychain.cipher,
+        accountDatabase: flagEnabledAtLaunch(posthog, FEATURE_FLAG.ACCOUNT_DATABASE, config),
+      }),
+    ),
+  );
 
   const assembly = Layer.effect(
     DesktopTag,
@@ -177,7 +194,7 @@ export function composeDesktop(
         report: config.report,
       });
 
-      const posthog = yield* openPostHog(config, init);
+      const posthog = yield* DesktopPostHog;
 
       const { client: rendererClient, heldBy: switchHeldBy } = yield* rendererClientLaunch(
         {
@@ -354,6 +371,20 @@ export function composeDesktop(
         });
       }
 
+      let vmsRunning = false;
+
+      if (updateEngine !== undefined) {
+        const { socket } = smolvmPlaces(path.join(os.homedir(), config.flavor.host.stateFolder));
+
+        yield* Effect.forkScoped(
+          Stream.runForEach(hostVmsWorking(socket), (working) =>
+            Effect.sync(() => {
+              vmsRunning = working;
+            }),
+          ),
+        );
+      }
+
       const updates = yield* createUpdateServiceHost({
         config,
         recordProductEvent: telemetry.recordProductEvent,
@@ -369,6 +400,7 @@ export function composeDesktop(
             state.snapshot().settings?.stored.installUpdates ??
             APP_SETTING_SCHEMA.installUpdates.default,
           atStake: leaveQuestion(LEAVE.RESTART, atStake()) !== undefined,
+          vmsRunning,
         }),
         state,
         showSettings: () => {
@@ -415,6 +447,8 @@ export function composeDesktop(
   return Layer.unwrap(Effect.map(DesktopTag, launchSteps)).pipe(
     Layer.provideMerge(assembly),
     Layer.provideMerge(hostAssembly),
+    Layer.provide(Layer.effect(DesktopPostHog, openPostHog(config, init))),
+    Layer.provide(keptStoreProcessLayer(config)),
     Layer.provideMerge(effectServiceLayer(keychain, config.report)),
     Layer.provideMerge(mainErrorReporting),
   );

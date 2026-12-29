@@ -16,7 +16,6 @@ import {
   type LiveFailure,
   type TxWait,
 } from "./live-follow.js";
-import { switchedKept } from "./pooled-kept.js";
 import { followTaskRecord, type RecordedDescription } from "./task-record-follow.js";
 import { pooledDescriptions } from "./task-record-kept.js";
 
@@ -89,7 +88,7 @@ export interface HeldTaskReadsDependencies {
   readonly tell: (held: AppHeldTasks) => void;
   readonly held?: HeldKeptStore | undefined;
   readonly gone?: ((taskId: string) => Effect.Effect<void>) | undefined;
-  readonly synced?: { readonly pool: EntityPool; readonly on: () => boolean } | undefined;
+  readonly pool: EntityPool;
 }
 
 export interface HeldTaskReads {
@@ -109,9 +108,8 @@ export interface HeldTaskReads {
 export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(function* (
   dependencies: HeldTaskReadsDependencies,
 ): Effect.fn.Return<HeldTaskReads, never, Scope.Scope> {
-  const { gate, synced } = dependencies;
+  const { gate } = dependencies;
   const followed = new Map<string, Followed>();
-  const syncs = () => synced?.on() === true;
 
   function beginRead(entry: Followed): number {
     entry.started += 1;
@@ -146,7 +144,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
     if (rows === undefined) return true;
 
-    if (answers.kept()) return !syncs() || (entry.recorded && !keptCurrent(rows, entry));
+    if (answers.kept()) return entry.recorded && !keptCurrent(rows, entry);
 
     if (!("task" in rows)) return entry.reachedAgain;
 
@@ -166,7 +164,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   function readWhereSaved(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     const once = Effect.gen(function* () {
       const standing = held.rowsOf(taskId);
-      const recorded = syncs() ? entry.described : undefined;
+      const recorded = entry.described;
 
       if (
         recorded !== undefined &&
@@ -183,7 +181,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         return;
       }
 
-      if (syncs() && answers.kept() && keptCurrent(standing, entry) && gate()) {
+      if (answers.kept() && keptCurrent(standing, entry) && gate()) {
         layLocally(entry);
         entry.seen = true;
         answers.answered({ task: dependencies.listed(standing.task) });
@@ -260,7 +258,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
       const sealed = yield* firstRead(seal(false));
 
       if ("failure" in sealed) {
-        if (!sealed.gone && !entry.recorded && syncs()) {
+        if (!sealed.gone && !entry.recorded) {
           entry.recorded = true;
           entry.ask();
         }
@@ -294,7 +292,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
             if (descriptionSavedAt !== undefined) entry.descriptionSavedAt = descriptionSavedAt;
 
-            if (descriptionSavedAt !== undefined || (first && syncs())) entry.ask();
+            if (descriptionSavedAt !== undefined || first) entry.ask();
           }),
       ).pipe(Effect.ignore);
 
@@ -351,9 +349,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           taskId,
           entry,
           Effect.suspend(() =>
-            entry.seen || (syncs() && answers.kept())
-              ? foundGone(taskId, entry, answers)
-              : Effect.void,
+            entry.seen || answers.kept() ? foundGone(taskId, entry, answers) : Effect.void,
           ),
         );
 
@@ -362,12 +358,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     );
   }
 
-  const legacy: HeldKeeping<string, HeldTask> = keptDescriptions(dependencies.held);
-
-  const kept =
-    synced === undefined
-      ? legacy
-      : switchedKept(syncs, yield* pooledDescriptions(synced.pool, legacy), legacy);
+  const kept = yield* pooledDescriptions(dependencies.pool, keptDescriptions(dependencies.held));
 
   const held = yield* heldSlice<typeof LIVE_READ.HELD_TASK, string>({
     empty: NO_KEYS_HELD,

@@ -99,8 +99,8 @@ const IOS = {
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
   ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
-  RAW_TEXT: byDesign(
-    "A message's Raw text is a developer tool on the desktop and the web; iOS has no developer mode",
+  RAW_TEXT_SENT: notYet(
+    "iOS's Raw text shows a message's text, ask, and earlier versions; what was sent to the model is read on the desktop and the web first",
   ),
   AGENT_TAB_DOT: byDesign(
     "An agent's unseen dot marks the desktop's and the web's tab strip, which the phone has none of; a failed run reaches the phone as a push, and a running one as its Live Activity",
@@ -133,7 +133,7 @@ const IOS = {
   INBOX_VIEWS: notYet(
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
-  SUGGESTED_REPLIES: notYet("Suggested replies are tried on the desktop and the web first"),
+  SUGGESTED_REPLIES: notYet("Suggested replies are on the desktop and the web first"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -344,17 +344,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_TRANSCRIPT_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PART]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: panel(IOS.ATTACHMENT_UPLOAD),
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
@@ -362,7 +351,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_VERSIONS]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_CHAT_SENT]: panel(IOS.RAW_TEXT),
+  [PORT_ACT_KIND.AGENTS_CHAT_SENT]: panel(IOS.RAW_TEXT_SENT),
   [PORT_ACT_KIND.AGENTS_CHAT_SUGGEST]: panel(IOS.SUGGESTED_REPLIES),
   [PORT_ACT_KIND.AGENTS_MESSAGE_PREVIEW]: panel(IOS.MESSAGE_PREVIEW),
   [PORT_ACT_KIND.AGENTS_CHAT_THREAD_DELETE]: panel(IOS.CHAT_THREAD_DELETE),
@@ -478,6 +467,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.POOL_TURNS_RETRY]: panel(IOS.POOL_ROWS),
   [PORT_ACT_KIND.POOL_TURNS_OLDER]: panel(IOS.POOL_ROWS),
   [PORT_ACT_KIND.POOL_ROWS_OLDER]: panel(IOS.POOL_ROWS),
+
+  [PORT_ACT_KIND.VIEW_WARM]: EVERYWHERE,
 
   [PORT_ACT_KIND.CLI_INSTALL]: desktopOnly(WEB.CLI, IOS.DESKTOP_ONLY),
 
@@ -707,7 +698,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE]: EVERYWHERE,
@@ -739,7 +729,6 @@ export const CLIENT_PARITY = {
 
 const IOS_FEATURE_GAP: ReadonlyMap<string, ClientGap> = new Map([
   [FEATURE_FLAG.INBOX_VIEWS, IOS.INBOX_VIEWS.gap],
-  [FEATURE_FLAG.SUGGESTED_REPLIES, IOS.SUGGESTED_REPLIES.gap],
 ]);
 
 export function iosFeatureGap(flag: string): ClientGap | undefined {

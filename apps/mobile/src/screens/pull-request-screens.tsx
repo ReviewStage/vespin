@@ -93,6 +93,7 @@ import {
   heldValue,
   taskListStanding,
 } from "@repo/host/held-read";
+import { WARM_VIEW } from "@repo/host/warm-view";
 import {
   AskNote,
   askForName,
@@ -142,13 +143,14 @@ import {
   WordsRow,
   WriteNoteRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useShownAgentRead } from "../agents/use-agent.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
+import { useViewWarmed } from "../host/view-warming.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -787,7 +789,7 @@ export function AgentPullRequestScreen() {
   const pulled = Number(number);
   const { agent, settled } = useShownAgentRead(id);
   const lines = useAgentPullRequestLines(id);
-  const { data: listStanding } = useQuery({ ...appStateQuery, select: selectListStanding });
+  const listStanding = useAppState(selectListStanding);
   const live = listStanding === HELD_STANDING.LIVE;
   const numbered = lines.filter((each) => each.number === pulled);
   const named = numbered.length === 1 || live;
@@ -843,6 +845,14 @@ function PullRequestPage({
   );
 
   const parts = usePullRequestParts(key);
+  const { workspaceId, repository, number } = key;
+
+  useViewWarmed(
+    useMemo(
+      () => ({ kind: WARM_VIEW.PULL_REQUEST, workspaceId, repository, number }),
+      [workspaceId, repository, number],
+    ),
+  );
   const retry = usePullRequestRetry(key);
   const rereadMarks = usePullRequestViewedRefresh(key);
   const writes = usePullRequestWrites(key);

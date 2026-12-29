@@ -78,12 +78,12 @@ import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native"
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { logRefused } from "../log-refused.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
@@ -148,12 +148,12 @@ export function useInboxListing(view: {
 
   const { listed: groups, whole, read } = useChosenInbox(reach, place);
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   const held = useInboxStanding(read);
   const { show, search, pinnedFirst = false, whose = MINE } = view;
   const tokens = useMemo(() => searchTokens(search), [search]);
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const stored = told?.stored === true;
   const searched = useSearchedWords(stored ? tokens : NO_TOKENS);
 
@@ -165,7 +165,7 @@ export function useInboxListing(view: {
     [place],
   );
 
-  const { data: beyond } = useQuery({ ...appStateQuery, select: beyondShown });
+  const beyond = useAppState(beyondShown);
 
   const wordsOf = useMemo(() => {
     const beyondItem = (itemId: string) => inboxOlderItem(beyond, itemId);
@@ -274,8 +274,8 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [id],
   );
 
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
-  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxHeldPastFeed });
+  const told = useAppState(selectInboxHoldings);
+  const older = useAppState(selectInboxHeldPastFeed);
   const own = useInboxGroupsRead(undefined, reach);
   const keyed = useInboxThreadRowRead(id, reach);
 
@@ -327,20 +327,14 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [sent, digest, id],
   );
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
-  const { data: answered = INBOX_FEED.READING } = useQuery({
-    ...appStateQuery,
-    select: selectInboxFeed,
-  });
+  const answered = useAppState(selectInboxFeed) ?? INBOX_FEED.READING;
 
   const holds = useCallback((state: AppStateSnapshot) => inboxFeedHolds(state, id), [id]);
-  const { data: held = false } = useQuery({ ...appStateQuery, select: holds });
+  const held = useAppState(holds) ?? false;
 
-  const { data: tasksRead = TASKS_READ.IDLE } = useQuery({
-    ...appStateQuery,
-    select: selectTaskListStatus,
-  });
+  const tasksRead = useAppState(selectTaskListStatus) ?? TASKS_READ.IDLE;
 
   const inFeed = useMemo(() => listedIn(groups, id), [groups, id]);
 
@@ -521,7 +515,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
     [taskId],
   );
 
-  const { data: read } = useQuery({ ...appStateQuery, select: heldRead });
+  const read = useAppState(heldRead);
   const task = useTaskRow(taskId);
   const rows = read?.rows;
 
@@ -583,7 +577,7 @@ export function useInboxActs(): {
   const acts = useHostActs();
   const write = useWrite();
   const settled = useSettleUndo();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   return useMemo(() => {
     const nodRead = (items: readonly InboxRow[]) => {

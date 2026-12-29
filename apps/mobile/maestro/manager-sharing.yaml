@@ -14,7 +14,7 @@ env:
 - extendedWaitUntil:
     visible: "Charles Pan"
     timeout: 10000
-- assertNotVisible: "Everyone at .*"
+- assertNotVisible: "Everyone in .*"
 - waitForAnimationToEnd
 - takeScreenshot: manager-sharing
 - tapOn: "Dean Stratakos"
@@ -39,14 +39,14 @@ env:
 - tapOn: "Search people"
 - inputText: "charles"
 - extendedWaitUntil:
-    notVisible: "Everyone at .*"
+    notVisible: "Everyone in .*"
     timeout: 10000
 - assertVisible: "Charles Pan"
 - waitForAnimationToEnd
 - takeScreenshot: manager-sharing-search
 - tapOn: "Charles Pan"
 - extendedWaitUntil:
-    notVisible: "Everyone at .*"
+    notVisible: "Everyone in .*"
     timeout: 10000
 - extendedWaitUntil:
     visible: "Charles Pan"

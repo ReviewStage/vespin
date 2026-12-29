@@ -1,0 +1,19 @@
+{
+  "apps/desktop/src/renderer/index.tsx": 2,
+  "apps/web/src/admin/admin-appearance.ts": 1,
+  "apps/web/src/analytics.ts": 2,
+  "apps/web/src/app/web-appearance.tsx": 1,
+  "apps/web/src/app/web-host.ts": 3,
+  "apps/web/src/connect-return.ts": 2,
+  "packages/panel/src/admin/prefs.ts": 1,
+  "packages/panel/src/composer-drafts.ts": 1,
+  "packages/panel/src/expired-server-toasts.ts": 1,
+  "packages/panel/src/last-sign-in.ts": 1,
+  "packages/panel/src/tasks/shown-page.tsx": 1,
+  "packages/panel/src/tasks/side-panel-session.ts": 2,
+  "packages/panel/src/tasks/terminal-held.ts": 2,
+  "packages/panel/src/tasks/use-main-tabs.ts": 1,
+  "packages/panel/src/tasks/use-side-panel.ts": 1,
+  "packages/panel/src/tips/command-log.ts": 1,
+  "packages/panel/src/update-toast.ts": 1
+}

@@ -8,8 +8,6 @@ import {
   managerEveryoneCount,
   managerEveryoneWords,
   managerHandedOverLines,
-  managerHeir,
-  managerLeaveLine,
 } from "@repo/features/manager-members-view";
 import { readerFirst } from "@repo/features/member-order";
 import { agentName } from "@repo/features/model-label";
@@ -34,12 +32,12 @@ import {
   ToggleRow,
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { useManagerMachines } from "../agents/use-manager-machines.js";
 import { type ManagerMembers, useManagerMembers } from "../agents/use-manager-members.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useWorkspaceMark } from "../workspace-switcher.js";
 import { PushedBar } from "./manager-sheets.js";
@@ -91,7 +89,7 @@ function sharingOf(
 
 function useSharing(agentId: string) {
   const read = useManagerMembers(agentId);
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
 
   return { read, sharing: sharingOf(read, workspaces) };
 }
@@ -156,7 +154,6 @@ function SharedWith({
   const markOf = useWorkspaceMark();
   const title = agentName(agent);
   const ownsManager = members.some(({ owner, userId }) => owner && userId === readerId);
-  const nextOwner = readerId === undefined ? undefined : managerHeir(members, readerId);
 
   const nameOf = (userId: string) =>
     [...people, ...(read.former ?? [])].find((person) => person.userId === userId)?.name ??
@@ -177,7 +174,7 @@ function SharedWith({
             },
           ]
         : []),
-      ...(!owner || leaves
+      ...(!owner
         ? [
             {
               label: WORDS.REMOVE,
@@ -233,10 +230,6 @@ function SharedWith({
       </SettingsForm>
       <ConfirmAsk
         title={`Leave ${title}?`}
-        message={managerLeaveLine(
-          members,
-          nextOwner === undefined ? undefined : nameOf(nextOwner.userId),
-        )}
         act={MANAGER_MEMBERS_WORDS.LEAVE}
         destructive
         presented={leaving}

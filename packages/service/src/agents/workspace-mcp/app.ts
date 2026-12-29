@@ -63,7 +63,7 @@ import {
   offeredTools,
   type WorkspaceMcpServices,
 } from "../tool-catalog/catalog.js";
-import { standingOf } from "../tool-catalog/gates.js";
+import { LISTED_GATES, standingOf } from "../tool-catalog/gates.js";
 import { admitRunnerBearer, presentedBearer } from "./bearer.js";
 import { workspaceMcpCallKey } from "./call-key.js";
 import { workspaceMcpDoorSeams } from "./door-seams.js";
@@ -309,7 +309,7 @@ function callWorkspaceTool(
 function listWorkspaceTools(
   admitted: AdmittedConversation,
 ): Effect.Effect<RpcAnswer, never, WorkspaceMcpServices> {
-  return standingOf(admitted).pipe(
+  return standingOf(admitted, LISTED_GATES).pipe(
     Effect.map((standing) => {
       const tools = offeredTools(standing).map((tool) => ({
         name: tool.name,

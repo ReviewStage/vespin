@@ -1125,17 +1125,39 @@ function isNewAgent(kept: KeptDraft): kept is KeptDraft<NewAgentPlace> {
   return kept.place.kind === DRAFT_PLACE.NEW_AGENT;
 }
 
-export function useNewAgentDraft(
+export interface NewAgentDraftStanding {
+  readonly place: NewAgentPlace;
+  readonly holdsWords: boolean;
+}
+
+export function useNewAgentDraftStanding(
   taskId: string | undefined,
   draftId: string | undefined,
-): KeptDraft<NewAgentPlace> | undefined {
-  return useSelector(draftsStore, (drafts) => {
-    const onTask = drafts.filter(isNewAgent).filter((kept) => kept.place.taskId === taskId);
+): NewAgentDraftStanding | undefined {
+  return useSelector(
+    draftsStore,
+    (drafts): NewAgentDraftStanding | undefined => {
+      const onTask = drafts.filter(isNewAgent).filter((kept) => kept.place.taskId === taskId);
 
-    return draftId === undefined
-      ? onTask.at(-1)
-      : onTask.find((kept) => kept.place.draftId === draftId);
-  });
+      const kept =
+        draftId === undefined
+          ? onTask.at(-1)
+          : onTask.find(({ place }) => place.draftId === draftId);
+
+      return kept === undefined
+        ? undefined
+        : { place: kept.place, holdsWords: kept.text !== "" || kept.attachments.length > 0 };
+    },
+    { compare: Equal.equals },
+  );
+}
+
+export function useNewAgentDraftWords(
+  draftId: string,
+): Pick<KeptDraft, "text" | "attachments"> | undefined {
+  return useSelector(draftsStore, (drafts) =>
+    drafts.filter(isNewAgent).find(({ place }) => place.draftId === draftId),
+  );
 }
 
 function isInbox(kept: KeptDraft): kept is KeptDraft<InboxPlace> {

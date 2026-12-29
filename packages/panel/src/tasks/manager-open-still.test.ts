@@ -2,15 +2,8 @@
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { INBOX_SCOPE_KIND, TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import {
-  AGENT_BRIEF,
-  AGENT_KIND,
-  AGENT_STATUS,
-  type AgentSummary,
-  type AgentTranscriptMessage,
-  type ListedAgent,
-} from "@repo/features/agent-wire";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -26,19 +19,20 @@ import {
   MANAGER_VIEW_WORDS,
   type ManagerView,
 } from "@repo/features/manager-overview-model";
-import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import type {
+  ManagerThreadsPageView,
+  ManagerThreadView,
+} from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
-import { VERB } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
+  AppHostRead,
   AppInboxRead,
   AppManagerChat,
-  AppManagerChats,
   AppManagerChatThread,
-  AppState,
 } from "@repo/host/app-state";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { selectHeldChat } from "@repo/host/app-state-reads";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -59,9 +53,9 @@ import { handState } from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
-import { agentsControl, pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
+import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { appStateQuery } from "../use-app-state.js";
-import { AgentTab } from "./agent-tab.js";
 
 const ACME: Workspace = {
   id: "workspace-acme",
@@ -175,7 +169,8 @@ function rowWords(row: Element): string {
 }
 
 function heldKeys(): ReadonlySet<string> {
-  const chat = documentNow()?.[LIVE_READ.MANAGER_CHAT][MANAGER.id]?.rows;
+  const now = documentNow();
+  const chat = now === undefined ? undefined : selectHeldChat(MANAGER.id)(now)?.rows;
 
   return new Set((chat?.messages ?? []).map((message) => message.clientKey));
 }
@@ -281,8 +276,8 @@ function documentNow() {
   return testQueryClientNow().getQueryData(appStateQuery.queryKey);
 }
 
-function chatSlice(chat: AppManagerChat, kept = false): AppManagerChats {
-  return { [MANAGER.id]: kept ? { rows: chat, kept: true } : { rows: chat } };
+function chatSlice(chat: AppManagerChat) {
+  return stagedChatReads({ chats: { [MANAGER.id]: { rows: chat } } }, documentNow());
 }
 
 function itemsSlice(asks: readonly InboxItem[], kept = false): AppInboxRead {
@@ -308,22 +303,25 @@ async function openKept(
   chat: AppManagerChat,
   asks: readonly InboxItem[],
   beside?: { readonly root: string; readonly thread?: AppManagerChatThread | undefined },
-  opened?: { readonly view: ManagerView; readonly reads: Partial<AppState> },
+  opened?: {
+    readonly view: ManagerView;
+    readonly threads: Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
+  },
 ) {
   const frames: Frame[] = [];
-  const older: number[] = [];
-  const threadOlder: number[] = [];
+  const older: string[] = [];
+  const threadOlder: string[] = [];
 
   fakeActs({
     act: (request) => {
-      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) {
-        older.push(request.payload.before);
+      if (request.kind === ACT_KIND.POOL_ROWS_OLDER) {
+        older.push(request.payload.value);
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
       }
 
-      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) {
-        threadOlder.push(request.payload.before);
+      if (request.kind === ACT_KIND.POOL_THREAD_OLDER) {
+        threadOlder.push(request.payload.root);
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
       }
@@ -340,16 +338,18 @@ async function openKept(
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
-      [LIVE_READ.MANAGER_CHAT]: chatSlice(chat, true),
+      ...stagedChatReads({
+        chats: { [MANAGER.id]: { rows: chat, kept: true } },
+        ...(opened === undefined ? undefined : { readerThreads: opened.threads }),
+        ...(beside?.thread === undefined
+          ? undefined
+          : {
+              threads: {
+                [MANAGER.id]: { [beside.root]: { rows: beside.thread, kept: true } },
+              },
+            }),
+      }),
       [LIVE_READ.INBOX_ITEMS]: itemsSlice(asks, true),
-      ...(beside?.thread === undefined
-        ? undefined
-        : {
-            [LIVE_READ.MANAGER_CHAT_THREAD]: {
-              [MANAGER.id]: { [beside.root]: { rows: beside.thread, kept: true } },
-            },
-          }),
-      ...opened?.reads,
     },
   );
 
@@ -446,13 +446,13 @@ test("a kept chat holds still as the newest page meets it, a new message's ask a
 
   await lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62)]) }));
   await lay(() => ({
-    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(62, 13), before: 13 }),
+    ...chatSlice({ messages: said_(62, 13), before: 13 }),
   }));
   await settleQueries();
 
   await lay(() => ({
     [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62), askOn(63)]),
-    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(63, 13), before: 13 }),
+    ...chatSlice({ messages: said_(63, 13), before: 13 }),
   }));
   await settleQueries();
 
@@ -465,29 +465,9 @@ test("a kept chat holds still as the newest page meets it, a new message's ask a
   );
 });
 
-test("a kept chat under a newest page standing past it holds still, the messages between a gap laid after it that reads nothing as it opens", async () => {
-  standLong();
-  const { frames, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
-
-  await lay(() => ({
-    [LIVE_READ.MANAGER_CHAT]: chatSlice({
-      messages: [...said_(200, 151), ...said_(60, 11)],
-      before: 11,
-      gaps: [{ above: 151, below: 60 }],
-    }),
-  }));
-  await settleQueries();
-
-  assertStill(frames);
-  const last = frames.at(-1)?.rows.map((row) => row.key) ?? [];
-  assert.ok(last.includes(String(60)), "the gap stands among the rows");
-  assert.ok(last.indexOf(String(60)) > last.indexOf(`key-${idOf(60)}`), "after the kept rows");
-  assert.deepEqual(older, [], "no page is read into the gap, nor above the chat, as it opens");
-});
-
 test.each([
   { name: "4,400 px", past: 4_400, wheeled: [] },
-  { name: "400 px, within a screen,", past: 400, wheeled: [11] },
+  { name: "400 px, within a screen,", past: 400, wheeled: [MANAGER.id] },
 ])(
   "a chat whose end stands $name past its top asks for no older page as it opens, and reads one as the reader turns the wheel up",
   async ({ past, wheeled }) => {
@@ -585,7 +565,7 @@ test.each([
       move(log);
     });
 
-    assert.deepEqual(older, [11], "the reader reaches the page above without a wheel");
+    assert.deepEqual(older, [MANAGER.id], "the reader reaches the page above without a wheel");
   },
 );
 
@@ -602,61 +582,6 @@ test("a chat asks for no older page as a shortcut pressed in it reflows the log 
   });
 
   assert.deepEqual(older, [], "no page is read above the drawn rows by a key that scrolls nothing");
-});
-
-test("a gap the reader's wheel read once asks for no next page as that page lands a while later, with no input of theirs", async () => {
-  const { container, older } = await openKept(
-    { messages: [...said_(152, 151), ...said_(3, 1)], gaps: [{ above: 151, below: 3 }] },
-    [],
-  );
-
-  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
-
-  await wheelUp(log);
-
-  assert.deepEqual(older, [151], "the reader's wheel reads the gap's page");
-
-  const later = Date.now() + 1_000;
-  vi.spyOn(Date, "now").mockReturnValue(later);
-  vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1_000);
-  await lay(() => ({
-    [LIVE_READ.MANAGER_CHAT]: chatSlice({
-      messages: [...said_(152, 101), ...said_(3, 1)],
-      gaps: [{ above: 101, below: 3 }],
-    }),
-  }));
-  await moved();
-
-  assert.deepEqual(
-    older,
-    [151],
-    "no next page is read above the drawn rows without the reader's input",
-  );
-});
-
-test("one wheel turn reads one page of a gap, however fast its pages land", async () => {
-  vi.spyOn(performance, "now").mockReturnValue(10_000);
-
-  const { container, older } = await openKept(
-    { messages: [...said_(152, 151), ...said_(3, 1)], gaps: [{ above: 151, below: 3 }] },
-    [],
-  );
-
-  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
-
-  await wheelUp(log);
-
-  for (const above of [101, 51, 21]) {
-    await lay(() => ({
-      [LIVE_READ.MANAGER_CHAT]: chatSlice({
-        messages: [...said_(152, above), ...said_(3, 1)],
-        gaps: [{ above, below: 3 }],
-      }),
-    }));
-    await moved();
-  }
-
-  assert.deepEqual(older, [151], "the reader's one wheel turn reads one page");
 });
 
 test("a chat asks for no older page as its own scrolls run on past the reader's moment", async () => {
@@ -716,25 +641,6 @@ test.each([
   },
 );
 
-test("the message over a gap holds its head as the reader's read closes the gap under it", async () => {
-  const { frames } = await openKept(
-    { messages: [...said_(12, 11), ...said_(3, 1)], gaps: [{ above: 11, below: 3 }] },
-    [],
-  );
-
-  const over = wordsOf(frames.at(-1), 11);
-  assert.match(
-    over ?? "",
-    /Release manager/u,
-    "the message over the gap opens its run, under the Manager's name",
-  );
-
-  await lay(() => ({ [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(12, 1) }) }));
-  await settleQueries();
-
-  assert.equal(wordsOf(frames.at(-1), 11), over, "message 11 says what it said");
-});
-
 test("a new message whose ask rides on the chat's own read is drawn with it from its first frame, and holds still as the Inbox's read lands the ask a delivery later", async () => {
   standLong();
 
@@ -743,7 +649,7 @@ test("a new message whose ask rides on the chat's own read is drawn with it from
   ]);
 
   await lay(() => ({
-    [LIVE_READ.MANAGER_CHAT]: chatSlice({
+    ...chatSlice({
       messages: said_(61, 12),
       before: 12,
       asks: [askOn(58), askOn(61)],
@@ -760,100 +666,6 @@ test("a new message whose ask rides on the chat's own read is drawn with it from
     "message 61 is drawn with its ask from its first frame",
   );
   assertStill(frames);
-});
-
-test("a gap in a log that does not scroll is read as the reader turns the wheel over it, and offers Try again where the read did not answer", async () => {
-  const { container, older } = await openKept(
-    { messages: [...said_(152, 151), ...said_(3, 1)], before: 1, gaps: [{ above: 151, below: 3 }] },
-    [],
-  );
-
-  assert.ok(!older.includes(151), "the gap is not read as the chat opens");
-  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
-
-  await wheelUp(log);
-
-  assert.ok(older.includes(151), "the gap is read below the oldest message over it");
-  assert.match(container.textContent ?? "", /Try again/u);
-});
-
-test("an agent's log with an older page out leaves the reader's wheel to the gap in view", async () => {
-  stand(400);
-
-  const coder: AgentSummary = {
-    id: "9d2b7b5a-4e3f-4a9c-9c77-7a5d8b3f4c32",
-    taskId: null,
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    title: "Fix the tile",
-    createdAt: 1_000,
-    status: AGENT_STATUS.COMPLETED,
-    turnId: null,
-    brief: AGENT_BRIEF.DESCRIPTION,
-  };
-
-  const top = "4";
-  const gap = { before: "2", below: "turn-2" };
-  const older: string[] = [];
-
-  fakeActs({
-    act: (request) => {
-      if (request.kind !== ACT_KIND.AGENTS_TRANSCRIPT_OLDER) {
-        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-      }
-
-      older.push(request.payload.before);
-
-      return request.payload.before === top
-        ? new Promise(() => undefined)
-        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
-    },
-  });
-
-  const said = (id: string): AgentTranscriptMessage => ({
-    id,
-    role: MESSAGE_ROLE.ASSISTANT,
-    parts: [{ type: "text", text: `Step ${id}.` }],
-  });
-
-  const transcripts = pushedTranscripts(() => []);
-  const container = document.body.appendChild(document.createElement("div"));
-  const drawn = createRoot(container);
-  roots.push(drawn);
-
-  await act(async () =>
-    drawn.render(
-      withQueryClient(
-        createElement(AgentTab, {
-          agent: coder,
-          control: agentsControl({ agents: [coder] }),
-          shown: true,
-          onOpenSubagent: () => undefined,
-          onOpenTarget: () => undefined,
-          onHeld: () => undefined,
-        }),
-      ),
-    ),
-  );
-  const key = { kind: TRANSCRIPT_KIND.AGENT, agentId: coder.id } as const;
-  const messages = [said("turn-1"), said("turn-2"), said("turn-3")];
-
-  act(() => transcripts.lay(key, { rows: { messages, pages: 1, before: top, cursor: "2:0" } }));
-  await settleQueries();
-  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
-
-  await wheelUp(log);
-  act(() =>
-    transcripts.lay(key, { rows: { messages, pages: 2, before: top, cursor: "2:0", gaps: [gap] } }),
-  );
-  await settleQueries();
-  await wheelUp(log);
-
-  assert.deepEqual(
-    older,
-    [top, gap.before],
-    "the second turn reads the gap, not the page already out",
-  );
 });
 
 const CHIEF_THREAD_REPLIES = [
@@ -920,7 +732,7 @@ test("a Chief of Staff's chat, read by its own messages, opens on a full screen 
   assert.deepEqual(older, [], "no page is read above the drawn rows as the chat opens");
 
   await lay(() => ({
-    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: [said(401), ...messages], before: 110 }),
+    ...chatSlice({ messages: [said(401), ...messages], before: 110 }),
   }));
   await settleQueries();
 
@@ -953,9 +765,10 @@ test("a thread never opened before, its root older than the chat's pages read, r
   });
 
   await lay(() => ({
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      [MANAGER.id]: { [root.id]: { rows: { messages: replies, root } } },
-    },
+    ...stagedChatReads(
+      { threads: { [MANAGER.id]: { [root.id]: { rows: { messages: replies, root } } } } },
+      documentNow(),
+    ),
   }));
   await settleQueries();
 
@@ -965,7 +778,12 @@ test("a thread never opened before, its root older than the chat's pages read, r
 
 test("a long thread opened beside the chat draws its root over its newest replies at once, the replies between a gap read only as the reader turns the wheel", async () => {
   const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
-  const root = said(50);
+
+  const root = {
+    ...said(50),
+    thread: { count: 40, lastAt: 9_900, repliers: [], asked: [] },
+  };
+
   const replies = [said(99), said(98)].map((reply) => ({ ...reply, threadRoot: root.id }));
 
   const {
@@ -989,35 +807,11 @@ test("a long thread opened beside the chat draws its root over its newest replie
 
   await wheelUp(thread);
 
-  assert.deepEqual(asked, [98], "the reader's wheel reads the replies under the newest page held");
-});
-
-test("two gaps of a live thread whose reads both failed each keep their own retry", async () => {
-  const root = said(50);
-  const replies = [said(99), said(80)].map((reply) => ({ ...reply, threadRoot: root.id }));
-
-  const { container, threadOlder: asked } = await openKept({ messages: [said(400)] }, [], {
-    root: root.id,
-    thread: { messages: replies, before: 80, gaps: [{ above: 99, below: 80 }], root },
-  });
-
-  const logs = [...container.querySelectorAll("[role='log']")];
-  const thread = logs.at(-1) ?? assert.fail("the thread's log stands");
-
-  await wheelUp(thread);
-  await wheelUp(thread);
-  await settleQueries();
-
   assert.deepEqual(
-    asked.toSorted((one, other) => one - other),
-    [80, 99],
+    asked,
+    [root.id],
+    "the reader's wheel reads the replies under the newest page held",
   );
-
-  const retries = [...thread.querySelectorAll("button")].filter((button) =>
-    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
-  );
-
-  assert.equal(retries.length, 2, thread.textContent ?? "");
 });
 
 test("a drawn row's thread summary holds as the reader's threads land a delivery later from what an earlier launch kept, saying fewer replies", async () => {
@@ -1051,33 +845,38 @@ test("a drawn row's thread summary holds as the reader's threads land a delivery
   );
 
   await lay(() => ({
-    [LIVE_READ.MANAGER_THREADS]: {
-      [READER.userId]: {
-        kept: true,
-        rows: {
-          threads: [
-            {
-              agentId: MANAGER.id,
-              rootId: root.id,
-              rootSeq: 58,
-              latestSeq: 95,
-              replyCount: 37,
-              managerTitle: MANAGER.title,
-              managerFace: null,
-              lastActivityAt: 59_800,
-              unread: false,
-              readThrough: null,
-              markedUnread: false,
-              remindAt: null,
-              remindThrough: null,
-              root: { ...root, agentId: MANAGER.id },
-              replies: [],
-              askedEarlier: [],
+    ...stagedChatReads(
+      {
+        readerThreads: {
+          [READER.userId]: {
+            kept: true,
+            rows: {
+              threads: [
+                {
+                  agentId: MANAGER.id,
+                  rootId: root.id,
+                  rootSeq: 58,
+                  latestSeq: 95,
+                  replyCount: 37,
+                  managerTitle: MANAGER.title,
+                  managerFace: null,
+                  lastActivityAt: 59_800,
+                  unread: false,
+                  readThrough: null,
+                  markedUnread: false,
+                  remindAt: null,
+                  remindThrough: null,
+                  root: { ...root, agentId: MANAGER.id },
+                  replies: [],
+                  askedEarlier: [],
+                },
+              ],
             },
-          ],
+          },
         },
       },
-    },
+      documentNow(),
+    ),
   }));
   await settleQueries();
 
@@ -1097,6 +896,7 @@ test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
       pinnedAt: 58_500,
       pinnedByName: READER.name,
       pinnedById: READER.userId,
+      thread: { count: 5, lastAt: 70_000, repliers: [], asked: [] },
     };
 
     const reply: ManagerChatLiveMessage = {
@@ -1126,17 +926,17 @@ test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
       askedEarlier: [],
     };
 
-    const { container } = await openKept({ messages: said_(60, 31), before: 31 }, [], undefined, {
-      view,
-      reads: {
-        [LIVE_READ.MANAGER_CHAT_PINS]: {
-          [MANAGER.id]: { rows: { threads: [thread] }, kept: true },
-        },
-        [LIVE_READ.MANAGER_THREADS]: {
-          [READER.userId]: { rows: { threads: [thread] }, kept: true },
-        },
+    const messages = said_(60, 31).map((message) => (message.seq === 58 ? root : message));
+
+    const { container } = await openKept(
+      { messages: [reply, ...messages], before: 31 },
+      [],
+      undefined,
+      {
+        view,
+        threads: { [READER.userId]: { rows: { threads: [thread] }, kept: true } },
       },
-    });
+    );
 
     const earlier = [...container.querySelectorAll("button")].find((button) =>
       /4 more replies/u.test(button.textContent ?? ""),

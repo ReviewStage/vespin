@@ -1,6 +1,7 @@
 import {
   AUTOMATION_NEXT,
   automationNext,
+  automationOwner,
   automationRanLine,
   automationRunLine,
   automationTriggerText,
@@ -147,6 +148,19 @@ export function automationOwnerFor(
   return mine ? "just for you" : "just for its creator";
 }
 
+export function automationOwnerLine(
+  automation: AutomationSummary,
+  workspaceName: string | undefined,
+): string {
+  const words = automationOwnerFor(
+    automationOwner(automation),
+    workspaceName,
+    automation.mine === true,
+  );
+
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
 function automationNarrowLine(automation: AutomationSummary, trigger: string, now: number): string {
   const next = automationNext(automation);
 
@@ -161,6 +175,8 @@ export const AUTOMATION_PHONE_WORDS = {
   TITLE: "Automations",
   FAILED: "Couldn't load the automations.",
   EMPTY: noneYetWords(TERM.AUTOMATION),
+  SEARCH: "Search automations",
+  NO_MATCH: "No automations match.",
   GONE: AUTOMATION_SAVE_REFUSAL_WORDS[AUTOMATION_CALL_FAILURE.NOT_FOUND],
   RUN_NOW: "Run now",
   TURN_ON: "Turn on",

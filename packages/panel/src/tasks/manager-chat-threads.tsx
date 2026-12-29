@@ -18,6 +18,7 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import { chatMessageOfRow } from "@repo/features/messages-live";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
+import { selectHeldChat, selectHeldChatThread } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type POOL_KIND, type PoolKindRows, type PoolRow, UNSEQUENCED } from "@repo/host/pool-rows";
 import { STATUS_TONE } from "@repo/ui";
@@ -25,18 +26,13 @@ import type { ConversationPlace } from "@repo/ui/conversation";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useThreadDrafted } from "../composer-drafts.js";
-import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { usePerson } from "../member-directory.js";
 import { SlackThreadMark } from "../slack-thread.js";
-import {
-  selectManagerChat,
-  selectManagerChatThread,
-  selectPoolThread,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { selectPoolThread, useAppStateSlice } from "../use-app-state.js";
 import { ThreadReplies, ThreadRule } from "./channel-message.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
+import { useReaderThreads } from "./reader-threads.js";
 import { useOpenLink } from "./use-open-link.js";
 
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -96,13 +92,10 @@ function useFresherSummary(
   root: string,
   summary: ManagerChatThreadSummary | undefined,
   live: boolean,
-  open: boolean,
   poolOpenSummary: ManagerChatThreadSummary | undefined,
 ): FresherSummary {
-  const select = useMemo(() => selectManagerChatThread(agentId, root), [agentId, root]);
-  const held = useAppStateSlice(select);
   const readerId = useChatAsks()?.readerId;
-  const threadsRead = useHeld(managerThreadsQuery(readerId));
+  const threadsRead = useReaderThreads(readerId);
 
   const thread = useMemo(
     () =>
@@ -114,14 +107,13 @@ function useFresherSummary(
 
   const fresh = useMemo(() => {
     if (summary === undefined) return summary;
-    const following = open && held?.kept !== true ? held?.rows : undefined;
 
     return fresherThreadSummary(summary, {
       live,
       thread,
-      open: following?.root?.thread ?? poolOpenSummary,
+      open: poolOpenSummary,
     });
-  }, [summary, live, held, thread, open, poolOpenSummary]);
+  }, [summary, live, thread, poolOpenSummary]);
 
   return { summary: fresh, unread: thread?.unread === true };
 }
@@ -219,7 +211,6 @@ export function ThreadSummary({
     root,
     summary,
     live,
-    open,
     poolOpenSummary,
   );
 
@@ -249,8 +240,8 @@ type SlackMarked = Pick<ManagerChatLiveMessage, "slackMirrored" | "slackThreadUr
 
 function useSlackRoot(agentId: string, root: string): SlackMarked | undefined {
   const select = useMemo(() => {
-    const chat = selectManagerChat(agentId);
-    const thread = selectManagerChatThread(agentId, root);
+    const chat = selectHeldChat(agentId);
+    const thread = selectHeldChatThread(agentId, root);
 
     return (state: AppStateSnapshot): SlackMarked | undefined => {
       const held = thread(state)?.rows?.root;

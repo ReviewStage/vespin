@@ -1,4 +1,5 @@
 import { Schema as EffectSchema } from "effect";
+import { closedToSome, MANAGER_ROLE } from "./agent-wire.js";
 import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { type ManagerMembersAnswer, managerServersSchema } from "./manager-members-wire.js";
@@ -57,7 +58,6 @@ export const MANAGER_MEMBERS_WORDS = {
   MEMBER: "Member",
   LEAVE: "Leave",
   LEAVING: "Leaving",
-  LAST_MEMBER: "You're the last member. It will be archived, and nobody can open it again.",
   READING: "Loading members",
   UNREAD: "Couldn't load members.",
 } as const;
@@ -72,10 +72,28 @@ export const MANAGER_SHARING_WORDS = {
   HANDING_OVER: "Handing over",
   READING: "Loading who has access",
   UNREAD: "Couldn't load who has access.",
+  ONLY_YOU: "Only you",
+  LIMITED: "Limited access",
 } as const;
 
+export function managerIsOnlyYours(agent: {
+  readonly managerRole?: string | null | undefined;
+}): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+export function managerLockWords(agent: Parameters<typeof closedToSome>[0]): string | undefined {
+  if (!closedToSome(agent)) return undefined;
+
+  return managerIsOnlyYours(agent) ? MANAGER_SHARING_WORDS.ONLY_YOU : MANAGER_SHARING_WORDS.LIMITED;
+}
+
+export function managerSharedWithCount(people: number): string {
+  return people === 1 ? MANAGER_SHARING_WORDS.ONLY_YOU : managerEveryoneCount(people);
+}
+
 export function managerEveryoneWords(workspace: string): string {
-  return `Everyone at ${workspace}`;
+  return `Everyone in ${workspace}`;
 }
 
 export function managerEveryoneCount(people: number): string {
@@ -110,17 +128,17 @@ export const MANAGER_VISIBILITY_WORDS = {
 } as const;
 
 export function managerPrivateToWords(others: readonly string[]): string {
-  return `Private to ${andList(["you", ...others])}`;
+  return andList([MANAGER_SHARING_WORDS.ONLY_YOU, ...others]);
 }
 
 export function managerNotMadePublicNote(failure: ManagerMemberFailure): string {
   switch (failure) {
     case MANAGER_MEMBER_FAILURE.NOT_PERMITTED:
-      return "You can't make this Manager public.";
+      return "You can't share this manager with everyone.";
     case MANAGER_MEMBER_FAILURE.NOT_FOUND:
       return "This Manager can't be found.";
     default:
-      return "Couldn't make it public.";
+      return "Couldn't share it with everyone.";
   }
 }
 
@@ -151,26 +169,6 @@ export function managerNotMadePrivateNote(failure: ManagerMemberFailure): string
     case MANAGER_MEMBER_FAILURE.NOT_FOUND:
       return "This Manager can't be found.";
     default:
-      return "Couldn't make it private.";
+      return "Couldn't remove everyone's access.";
   }
-}
-
-export function managerHeir(
-  members: readonly ManagerMemberWire[],
-  leaverId: string,
-): ManagerMemberWire | undefined {
-  const leaver = members.find((member) => member.userId === leaverId);
-
-  return leaver?.owner === true ? members.find((member) => member.userId !== leaverId) : undefined;
-}
-
-export function managerLeaveLine(
-  members: readonly ManagerMemberWire[],
-  heirName: string | undefined,
-): string | undefined {
-  if (members.length === 1) return MANAGER_MEMBERS_WORDS.LAST_MEMBER;
-
-  return heirName === undefined
-    ? undefined
-    : `${heirName} becomes the owner, and it runs on their subscriptions and API keys.`;
 }

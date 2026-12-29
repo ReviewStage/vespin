@@ -55,7 +55,10 @@ const ACCEPTED = { status: "accepted" } as const;
 const roots: Root[] = [];
 
 beforeAll(async () => {
-  await import("@repo/features/slack-emoji-names");
+  await Promise.all([
+    import("@repo/features/slack-emoji-names"),
+    import("@repo/features/emoji-data"),
+  ]);
 });
 
 beforeEach(() => {

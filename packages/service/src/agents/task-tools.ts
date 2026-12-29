@@ -214,15 +214,14 @@ export const CREATE_TASK_REFUSAL = {
     `${Object.values(TASK_STATUS).join(", ")}, such as ${TASK_STATUS.TODO} for work to start ` +
     `or ${TASK_STATUS.BACKLOG} for work filed for later.`,
   NOT_MEMBER:
-    "Not made: that assignee is no member of the workspace, or not of the private Manager the task is " +
+    "Not made: that assignee is no member of the workspace, or can't open the Manager the task is " +
     "under, or names no person; name a member by " +
     `the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or leave it out for no one.`,
   NOT_MANAGER:
     "Not made: that manager is no unarchived Manager of the workspace, or names no agent; name " +
     `one by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +
     `${AGENT_TOOL.LIST_TASKS} hands you, or null for none.`,
-  PRIVATE_MANAGER:
-    "Not made: a task you make stands under your own private Manager; leave manager out.",
+  PRIVATE_MANAGER: "Not made: a task you make stands under your own Manager; leave manager out.",
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
   NO_RELATED:
     "Not made: a task named in subTaskIds, blockedBy, or blocks is no task of your workspace, so " +

@@ -3,6 +3,7 @@ export {
   LATER_SUBJECT,
   type LaterChangeRequest,
   type LaterKnownSubject,
+  type LaterPutRequest,
   type LaterRow,
   type LaterSubject,
   type LaterSubjectKind,

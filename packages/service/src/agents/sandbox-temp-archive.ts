@@ -17,6 +17,7 @@ const NOT_THE_AGENTS: readonly string[] = [
   SERVICE_TEMP.COPIES,
   SERVICE_TEMP.COPIES_STAGED,
   `${SERVICE_TEMP.HOME_PREFIX}*`,
+  `${SERVICE_TEMP.READ_PREFIX}*`,
   SERVICE_TEMP.RUNNER_UPLOAD,
   SERVICE_TEMP.SETUP,
   SERVICE_TEMP.SKILLS_UPLOAD,
@@ -53,17 +54,54 @@ const ARCHIVE_WIPED = [
   "done",
 ].join("\n");
 
+const PACK_STEP = {
+  SUDO: 1,
+  FOLDER: 10,
+  WIPE: 11,
+  FREEZE: 12,
+  PACK: 13,
+  CHANGED: 14,
+  COMPARE: 15,
+  DIFFERS: 16,
+  LISTS: 17,
+  LISTS_WIPE: 18,
+  SYNC: 19,
+} as const;
+
+const PACK_STEP_NAMES: ReadonlyMap<number, string> = new Map([
+  [PACK_STEP.SUDO, "sudo refused to run it"],
+  [PACK_STEP.FOLDER, "making the archive's folder"],
+  [PACK_STEP.WIPE, "wiping an earlier archive"],
+  [PACK_STEP.FREEZE, "freezing the agent's processes"],
+  [PACK_STEP.PACK, "packing"],
+  [PACK_STEP.CHANGED, "a file changed while it was packed"],
+  [PACK_STEP.COMPARE, "reading the archive back"],
+  [PACK_STEP.DIFFERS, "a file no longer matched its packed copy"],
+  [PACK_STEP.LISTS, "comparing the lists of files"],
+  [PACK_STEP.LISTS_WIPE, "wiping the lists of files"],
+  [PACK_STEP.SYNC, "syncing the disk"],
+]);
+
 const PACK_SCRIPT = [
   "set -eu",
+  `step=${PACK_STEP.FOLDER}`,
+  `trap '[ "$?" -eq 0 ] || exit "$step"' EXIT`,
   "umask 077",
   'archive="$1"; temp="$2"; shift 2',
   'mkdir -p -- "$(dirname -- "$archive")"',
+  `step=${PACK_STEP.WIPE}`,
   ARCHIVE_WIPED,
+  `step=${PACK_STEP.FREEZE}`,
   `pkill -STOP -u ${AGENT_USER} || [ "$?" -eq 1 ]`,
-  `tar --create --verbose --index-file="$archive.packed" --format=posix --sparse ${TAR_KEEPS} --anchored "$@" --file "$archive" -C "$temp" .`,
-  `tar --compare --verbose --index-file="$archive.read" ${TAR_KEEPS} --file "$archive" -C "$temp"`,
+  `step=${PACK_STEP.PACK}`,
+  `tar --create --verbose --index-file="$archive.packed" --format=posix --sparse ${TAR_KEEPS} --anchored "$@" --file "$archive" -C "$temp" . || { [ "$?" -ne 1 ] || step=${PACK_STEP.CHANGED}; false; }`,
+  `step=${PACK_STEP.COMPARE}`,
+  `tar --compare --verbose --index-file="$archive.read" ${TAR_KEEPS} --file "$archive" -C "$temp" || { [ "$?" -ne 1 ] || step=${PACK_STEP.DIFFERS}; false; }`,
+  `step=${PACK_STEP.LISTS}`,
   'cmp -- "$archive.packed" "$archive.read"',
+  `step=${PACK_STEP.LISTS_WIPE}`,
   'shred -n 0 -z -u -- "$archive.packed" "$archive.read"',
+  `step=${PACK_STEP.SYNC}`,
   "sync",
 ].join("\n");
 
@@ -80,6 +118,12 @@ const DROP_SCRIPT = ["set -eu", 'archive="$1"', ARCHIVE_WIPED].join("\n");
 const THAW_SCRIPT = ["set -eu", `pkill -CONT -u ${AGENT_USER} || [ "$?" -eq 1 ]`, DROP_SCRIPT].join(
   "\n",
 );
+
+const exitNamed = (mark: (typeof TEMP_MARK)[keyof typeof TEMP_MARK], exitCode: number) => {
+  const step = mark === TEMP_MARK.PACK ? PACK_STEP_NAMES.get(exitCode) : undefined;
+
+  return step === undefined ? `exit ${exitCode}` : `exit ${exitCode}, ${step}`;
+};
 
 const ranAsRoot = (
   api: SandboxService,
@@ -100,7 +144,7 @@ const ranAsRoot = (
         ran.exitCode === 0
           ? Effect.void
           : Effect.andThen(
-              Effect.logError(`${FAILED[mark]}: exit ${ran.exitCode}`),
+              Effect.logError(`${FAILED[mark]}: ${exitNamed(mark, ran.exitCode)}`),
               Effect.fail(new SandboxUnavailable({ retryable: true, detail: FAILED[mark] })),
             ),
       ),

@@ -83,7 +83,7 @@ import {
   takeOverAutomationCommitted,
   updateAutomationCommitted,
 } from "../automation-store.js";
-import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
+import { chiefsOfStaffServing, ensureChiefOfStaff, readChiefOfStaff } from "../chief-of-staff.js";
 import {
   clearGitHubApprovalRequest,
   recordGitHubApprovalRequest,
@@ -1418,6 +1418,19 @@ it.layer(getTestDB())(
             ]),
           );
           assert.deepEqual(yield* chiefsOfStaffServing(bob), new Map([[shared, bobShared]]));
+
+          const stranger = yield* openAccount;
+
+          const readBy = (userId: string, workspaceId: string) =>
+            Effect.map(
+              readChiefOfStaff({ userId, workspaceId }),
+              Option.map((chief) => chief.id),
+            );
+
+          assert.deepEqual(yield* readBy(ada, shared), Option.some(adaShared));
+          assert.deepEqual(yield* readBy(bob, shared), Option.some(bobShared));
+          assert.deepEqual(yield* readBy(bob, own), Option.none());
+          assert.deepEqual(yield* readBy(stranger, shared), Option.none());
         }),
       );
 

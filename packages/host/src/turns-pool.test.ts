@@ -12,9 +12,10 @@ import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { OWN_TRANSCRIPT } from "./app-state.js";
+import { DEVICE_STORED } from "./device-stored.js";
+import { brokenBy, ROW_UNDECODED } from "./live-follow.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { poolOn } from "./testing/pool-on-disk.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TranscriptKey } from "./transcript-follow.js";
@@ -53,7 +54,7 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
     const { pool, scope, close } = yield* poolOn(file);
 
     const kept = yield* Scope.provide(scope)(
-      turnsPool({ pool, on: () => true, seal: read.seal, before: read.before }),
+      turnsPool({ pool, seal: read.seal, before: read.before }),
     );
 
     const held = Effect.gen(function* () {
@@ -269,7 +270,7 @@ it.effect("a page whose rows the service could not read changes nothing kept", (
     read.serve(AGENT, rowsOf(1, 200));
     yield* kept.drawnUntil(AGENT, reaches("agent-a-200"));
 
-    assert.equal(yield* kept.turns.older(OWN), OLDER_PAGE.FAILED);
+    assert.deepEqual(yield* kept.turns.older(OWN), { unread: brokenBy(ROW_UNDECODED) });
     assert.deepEqual(yield* kept.held, ids(AGENT, 1, 200));
     yield* kept.close;
   }),
@@ -589,7 +590,7 @@ it.effect(
       const seeded = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
+        kept: { name: "turns", kind: DEVICE_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -633,7 +634,7 @@ it.effect(
       const stray = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
+        kept: { name: "turns", kind: DEVICE_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 

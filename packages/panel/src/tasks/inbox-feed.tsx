@@ -119,7 +119,6 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -294,7 +293,7 @@ import {
 } from "./message-links.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
-import { PrivateLock } from "./private-name.js";
+import { lockOf } from "./private-name.js";
 import { usePlaceSkills } from "./repository-skills.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -1582,7 +1581,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
-      placeMark={"agent" in holder && holder.agent.isPrivate === true ? <PrivateLock /> : undefined}
+      placeMark={"agent" in holder ? lockOf(holder.agent) : undefined}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -1879,6 +1878,7 @@ export function FeedManagerThreadTab({
               control={managerAgents}
               shown={tasks.shown}
               root={tab.thread}
+              chatBeside={false}
               opened={opened}
             />
           </LazyBoundary>
@@ -1914,11 +1914,13 @@ function ManagerThreadCard({
   entry,
   doors,
   near,
+  alone = false,
   pinned,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
   near: boolean;
+  alone?: boolean | undefined;
   pinned?: CardPinned | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
@@ -1929,15 +1931,11 @@ function ManagerThreadCard({
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
 
-  const {
-    chat,
-    threadPage,
-    threadOnDevice,
-    pooledThread,
-    threadRead,
-    threadOlder,
-    threadOlderAsk,
-  } = useManagerChatReads(entry.thread.agentId, near, near ? entry.thread.rootId : undefined);
+  const { chat, threadPage, pooledThread, threadOlder, threadOlderAsk } = useManagerChatReads(
+    entry.thread.agentId,
+    near,
+    near ? entry.thread.rootId : undefined,
+  );
 
   const [earlierOpen, openEarlier] = useEarlierOpen(entry.key, false);
 
@@ -2076,9 +2074,7 @@ function ManagerThreadCard({
 
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
-  const earlierFailed = threadOnDevice
-    ? pooledThread.failed
-    : threadRead.standing === HELD_STANDING.NEVER_FAILED;
+  const earlierFailed = pooledThread.failed;
 
   const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
   const earlierOlderFailed = olderStanding(threadOlder, threadOlderAsk) === OLDER_READ.FAILED;
@@ -2236,6 +2232,7 @@ function ManagerThreadCard({
               replyScope={scope}
               landed={landed}
               runBefore={runEnd(cardRun)}
+              alone={alone}
             />
           </LazyBoundary>
         )}
@@ -2252,7 +2249,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
-      placeMark={manager?.isPrivate === true ? <PrivateLock /> : undefined}
+      placeMark={manager === undefined ? undefined : lockOf(manager)}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -2428,7 +2425,7 @@ function AgentFailedCard({
   return (
     <FeedCard
       place={task?.name ?? label}
-      placeMark={task === undefined && agent.isPrivate === true ? <PrivateLock /> : undefined}
+      placeMark={task === undefined ? lockOf(agent) : undefined}
       glyph={
         <PlaceMark
           entity={
@@ -2485,11 +2482,13 @@ function FeedEntryCard({
   whole,
   doors,
   near,
+  alone = false,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
   near: boolean;
+  alone?: boolean | undefined;
 }): React.JSX.Element {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
@@ -2497,7 +2496,7 @@ function FeedEntryCard({
         <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} near={near} />
       );
     case FEED_ENTRY.MANAGER_THREAD:
-      return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
+      return <ManagerThreadCard entry={entry} doors={doors} near={near} alone={alone} />;
     case FEED_ENTRY.AGENT_FAILED:
       return entry.limitReached === undefined ? (
         <AgentFailedCard entry={entry} doors={doors} />
@@ -2518,7 +2517,7 @@ export function InboxFocusCard({
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
 }): React.JSX.Element {
-  return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
+  return <FeedEntryCard entry={card} whole={whole} doors={doors} near alone />;
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
@@ -3421,7 +3420,6 @@ function OpenedFeed({
     pending: threadsPending,
     older: olderThreads,
     olderFailed,
-    fromDevice: threadsFromDevice,
     heldSome: threadsHeldSome,
     heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
@@ -3430,7 +3428,6 @@ function OpenedFeed({
     shown,
     subject: readerId ?? "",
     kind: SURFACE_KIND.THREADS,
-    switched: threadsFromDevice,
     heldSome: threadsHeldSome,
     heldNewest: threadsHeldNewest,
     rows: threads.length,

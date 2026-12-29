@@ -153,10 +153,9 @@ type SheetPlan = ReturnType<typeof useSheetPlan>;
 
 function startModelChoices(
   pick: ModelPick,
-  { plan, standingOf }: Omit<SheetPlan, "onDismissed">,
+  { standingOf }: Omit<SheetPlan, "onDismissed">,
 ): ModelChoices {
   return {
-    plan,
     standingOf,
     models: pick.models,
     model: pick.model,

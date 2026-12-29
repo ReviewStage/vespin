@@ -37,6 +37,8 @@ import {
   type AgentTurn,
   agentOwnerOf,
   CONTEXT_WINDOW,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
   type NativeAgentRuntime,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
@@ -115,6 +117,15 @@ export function statusOfStanding(
     blank: "blank" in agent ? agent.blank : startedBlank(agent),
     boot: standing.boot,
   });
+}
+
+export function listedStatusOf(
+  status: AgentStatus,
+  turn: AgentLatestTurn | undefined,
+): ListedAgentStatus {
+  const held = turn !== undefined && (turn.waitsOnDevice === true || turn.waitsUntil != null);
+
+  return status === AGENT_STATUS.RUNNING && held ? LISTED_AGENT_STATUS.PAUSED : status;
 }
 
 export function statusClockEdge(
@@ -220,6 +231,7 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [AGENT_FAILURE.NOT_REACHED_HERE, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.NOT_HERE]]],
   [AGENT_FAILURE.MODES_UNSUPPORTED, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.MODES_UNSUPPORTED]]],
   [AGENT_FAILURE.MODE_REFUSED, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.MODE_REFUSED]]],
+  [AGENT_FAILURE.HARNESS_MISSING, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.HARNESS_MISSING]]],
   [AGENT_FAILURE.OTHER, [LAUNCH_STOPPED_DETAIL]],
   [AGENT_FAILURE.CONNECTION_LOST, Object.values(CONNECTION_LOST_DETAIL)],
 ];

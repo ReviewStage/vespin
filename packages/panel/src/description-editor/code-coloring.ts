@@ -1,4 +1,4 @@
-import type { CodeLines, CodeToken } from "@repo/features/tasks-view";
+import type { CodeLines, CodeToken } from "@repo/features/code-lines";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";

@@ -55,6 +55,7 @@ import {
 } from "./live-activity-wire.js";
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
 import {
+  MANAGER_CHAT_AUTHOR,
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
@@ -831,9 +832,19 @@ export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.c
 export const chatSentParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
+  author: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR))),
 });
 
-export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+
+const chatCreatingCallAnswerViewSchema = answerView(messagesContract.chatCreatingCall);
+
+export const chatSentOrCalledAnswerViewSchema = EffectSchema.Union([
+  chatSentAnswerViewSchema,
+  chatCreatingCallAnswerViewSchema,
+]);
+
+export type ChatCreatingCallAnswerView = typeof chatCreatingCallAnswerViewSchema.Type;
 
 export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
 
@@ -980,21 +991,6 @@ export const agentTranscriptOlderAnswerSchema = EffectSchema.Union([
 
 export type AgentTranscriptOlderAnswer = typeof agentTranscriptOlderAnswerSchema.Type;
 
-export const managerChatOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
-  before: countedNumber,
-});
-
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,
@@ -1064,6 +1060,8 @@ export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   approvalId: EffectSchema.NonEmptyString,
   ...approvalAnswerRequestSchema.fields,
 });
+
+export type AgentApprovalAnswerParams = typeof agentApprovalAnswerParamsSchema.Type;
 
 export const agentArchiveParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -1135,11 +1133,6 @@ export type AgentUnsendParams = typeof agentUnsendParamsSchema.Type;
 
 export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-export const managerChatThreadParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
 });
 
 export const agentPageAnswerViewSchema = EffectSchema.toType(

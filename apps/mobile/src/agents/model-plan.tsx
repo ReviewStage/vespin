@@ -3,7 +3,11 @@ import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
-import { outOfRoomWords, providerOutOfRoomWords } from "@repo/features/provider-room-model";
+import {
+  outOfRoomWords,
+  providerOutOfRoomWords,
+  providerUsage,
+} from "@repo/features/provider-room-model";
 import {
   GLYPH,
   ListSection,
@@ -13,6 +17,7 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
+  STANDING_TONE,
   useMinute,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
@@ -22,23 +27,24 @@ import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import type { ModelPaying } from "./use-agent-usage.js";
 
+const CONNECT = "Connect";
+
 const FOOTER_JOINED = " · ";
 
 const MANAGE_USAGE_ROW_ID = "model-manage-usage";
 
 function connectWords(provider: ModelProvider): string {
-  return `Connect ${harnessNameOf(provider)}`;
+  return `${CONNECT} ${harnessNameOf(provider)}`;
 }
 
 function unconnected(models: readonly ModelOption[], provider: ModelProvider): boolean {
   return models.some((model) => model.provider === provider && model.disabled === true);
 }
 
-export function useConnectProvider(): (provider: ModelProvider) => void {
+export function useOpenPlansAndKeys(): () => void {
   const router = useRouter();
 
-  return (provider) =>
-    router.push({ pathname: SETTINGS_ROUTE.PROVIDER, params: { provider } }, { withAnchor: true });
+  return () => router.push(SETTINGS_ROUTE.PLANS_AND_KEYS, { withAnchor: true });
 }
 
 export function useFreshKeys(shown: boolean): void {
@@ -56,7 +62,7 @@ export function ModelPlanSection({
 }: {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
-  readonly onConnect: (provider: ModelProvider) => void;
+  readonly onConnect: () => void;
 }) {
   const now = useMinute();
   const manageUsage = useManageChatGptUsage();
@@ -65,11 +71,7 @@ export function ModelPlanSection({
   if (provider !== undefined && unconnected(models, provider)) {
     return (
       <ListSection>
-        <PushRow
-          label={connectWords(provider)}
-          goes={PUSH_ROW_GOES.PAGE}
-          onPress={() => onConnect(provider)}
-        />
+        <PushRow label={connectWords(provider)} goes={PUSH_ROW_GOES.PAGE} onPress={onConnect} />
       </ListSection>
     );
   }
@@ -102,7 +104,7 @@ export function ModelPlanSection({
   );
 }
 
-type SheetPlan = Pick<ModelChoices, "plan" | "standingOf"> & { readonly onDismissed: () => void };
+type SheetPlan = Pick<ModelChoices, "standingOf"> & { readonly onDismissed: () => void };
 
 export function useSheetPlan({
   paying,
@@ -117,35 +119,47 @@ export function useSheetPlan({
   readonly pops: boolean;
   readonly dismiss: () => void;
 }): SheetPlan {
-  const connect = useConnectProvider();
-  const connecting = useRef<ModelProvider | undefined>(undefined);
-  const { keys, provider: chosen } = paying;
+  const openKeys = useOpenPlansAndKeys();
+  const opening = useRef(false);
+  const { keys, payer, provider: chosen } = paying;
   const now = useMinute();
   useFreshKeys(shown && paying.own);
 
-  const onConnect = (provider: ModelProvider) => {
+  const onPress = () => {
     dismiss();
 
-    if (pops) connect(provider);
-    else connecting.current = provider;
+    if (pops) openKeys();
+    else opening.current = true;
   };
 
   return {
-    plan: <ModelPlanSection paying={paying} models={models} onConnect={onConnect} />,
     standingOf: (provider) => {
-      if (provider === chosen) return {};
-
       if (unconnected(models, provider)) {
-        return { connect: { label: connectWords(provider), onPress: () => onConnect(provider) } };
+        return { words: CONNECT, tone: STANDING_TONE.LINK, onPress };
       }
 
-      return { line: keys === undefined ? undefined : providerOutOfRoomWords(keys, provider, now) };
+      const usage = keys === undefined ? undefined : providerUsage(keys, provider, now);
+
+      if (usage !== undefined) {
+        const { words, usedPercent, attention } = usage;
+
+        return {
+          words,
+          usedPercent,
+          tone: attention ? STANDING_TONE.ATTENTION : STANDING_TONE.NOTE,
+          onPress,
+        };
+      }
+
+      return provider === chosen && payer !== undefined
+        ? { words: payer.whose, tone: STANDING_TONE.NOTE }
+        : undefined;
     },
     onDismissed: () => {
-      const provider = connecting.current;
-      connecting.current = undefined;
+      const opens = opening.current;
+      opening.current = false;
 
-      if (provider !== undefined) connect(provider);
+      if (opens) openKeys();
     },
   };
 }

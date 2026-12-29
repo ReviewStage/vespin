@@ -16,8 +16,10 @@ import {
   GAP,
   Inline,
   Progress,
+  SettingsActionRow,
   SettingsRow,
   SettingsSection,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
@@ -108,11 +110,21 @@ export function UpdatesSection({
     </ButtonLink>
   );
 
+  const phone = usePhoneSettingsRows();
+
   if (!offered) {
     return (
       <SettingsSection>
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.CHANGELOG)}>
-          <SettingsRow label="What's new">{() => changelog}</SettingsRow>
+          {phone ? (
+            <SettingsActionRow
+              label="What's new"
+              external
+              onPress={() => sendUpdateOpenChangelog()}
+            />
+          ) : (
+            <SettingsRow label="What's new">{() => changelog}</SettingsRow>
+          )}
         </div>
       </SettingsSection>
     );

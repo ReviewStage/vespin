@@ -9,7 +9,7 @@ import {
 } from "@repo/features/workspace-settings-words";
 import { ASSIGNABLE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
 import {
   AccountHead,
   ActionRow,
@@ -25,12 +25,12 @@ import {
   useAsyncAction,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useHeldMembers } from "../../../member-pictures.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
 import { ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
@@ -50,7 +50,7 @@ type Asking = (typeof ASKING)[keyof typeof ASKING];
 
 export default function MemberScreen() {
   const { userId = "" } = useLocalSearchParams<{ userId: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -67,7 +67,7 @@ function MemberPage({
 }) {
   const acts = useHostActs();
   const workspaceId = workspace.id;
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   const held = useHeldMembers(workspaceId);
   const members = held.members;

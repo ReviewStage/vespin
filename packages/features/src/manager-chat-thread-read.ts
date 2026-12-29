@@ -36,6 +36,7 @@ export function rootOfThreadRead(thread: ThreadRead | undefined): string | undef
   if (thread === undefined) return undefined;
 
   return (
+    thread.root?.threadRoot ??
     thread.root?.id ??
     thread.messages.find((message) => message.threadRoot !== null)?.threadRoot ??
     undefined

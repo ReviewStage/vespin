@@ -141,9 +141,7 @@ function awaitsTurnIn(standing: SQL | undefined) {
   );
 }
 
-function launchOnAgentMode(launch: number) {
-  const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
-
+function standingRecordOf(launch: number, standing: SQL) {
   return exists(
     queryBuilder
       .select({ id: agentRunnerRecord.agentId })
@@ -161,10 +159,23 @@ function launchOnAgentMode(launch: number) {
           eq(agentRunnerRecord.userId, runnerLine.userId),
           eq(agentRunnerRecord.agentId, runnerLine.agentId),
           eq(agentRunnerRecord.firstSequence, launch),
-          sql`coalesce(${agentRunnerRecord.permissionMode}, ${full}) = coalesce(${agentTable.permissionMode}, ${full})`,
+          standing,
         ),
       ),
   );
+}
+
+function launchOnAgentMode(launch: number) {
+  const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
+
+  return standingRecordOf(
+    launch,
+    sql`coalesce(${agentRunnerRecord.permissionMode}, ${full}) = coalesce(${agentTable.permissionMode}, ${full})`,
+  );
+}
+
+function runnerNotYetRunning(launch: number) {
+  return standingRecordOf(launch, isNull(agentRunnerRecord.sandboxSessionId));
 }
 
 function reachesInStandingMode(launch: number) {
@@ -202,6 +213,7 @@ const findLinesPast = SqlSchema.findAll({
             eq(runnerLine.userId, userId),
             eq(runnerLine.agentId, agentId),
             runnerTokenHash === undefined ? undefined : bearerStands(runnerTokenHash),
+            not(runnerNotYetRunning(launch)),
             gt(runnerLine.seq, after),
             or(isNull(runnerLine.lineId), isNull(runnerLine.acceptedAt)),
             or(isNull(runnerLine.lineId), reachesInStandingMode(launch)),

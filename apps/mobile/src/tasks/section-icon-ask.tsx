@@ -3,6 +3,7 @@ import type { TaskSectionIcon } from "@repo/features/task-section-wire";
 import { VIEW_CHOICE_KEY, VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import { SectionIconSheet } from "@repo/ui-native";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
+import { useToneMemory } from "../agents/emoji-tones.js";
 import { useRecentChoice } from "../recent-choice.js";
 
 const RECENT_REFUSED = "Couldn't keep the icon among Recent.";
@@ -38,6 +39,8 @@ export function SectionIconAsking({ children }: { readonly children: ReactNode }
     withRecentIcon,
   );
 
+  const toneMemory = useToneMemory();
+
   const ask = useCallback<SectionIconAsk>((icon, onPick) => setAsked({ icon, onPick }), []);
 
   return (
@@ -46,6 +49,7 @@ export function SectionIconAsking({ children }: { readonly children: ReactNode }
       <SectionIconSheet
         icon={asked?.icon}
         recent={recent}
+        toneMemory={toneMemory}
         presented={asked !== undefined}
         onDismiss={() => setAsked(undefined)}
         onPick={(picked) => {

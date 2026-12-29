@@ -138,6 +138,18 @@ function useKeptSignals(
   return fresh;
 }
 
+function PaneRoom({ shown, children }: { shown: boolean; children: ReactNode }): React.JSX.Element {
+  return (
+    <div
+      className={shown ? PANE : `${PANE} ${HIDDEN}`}
+      data-kept-hidden={shown ? undefined : ""}
+      aria-hidden={shown ? undefined : true}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function KeptPane({
   shown,
   answering = true,
@@ -158,13 +170,7 @@ export function KeptPane({
   return (
     <KeptOnScreenContext value={onScreen}>
       <KeptShownContext value={signal}>
-        <div
-          className={shown ? PANE : `${PANE} ${HIDDEN}`}
-          data-kept-hidden={shown ? undefined : ""}
-          aria-hidden={shown ? undefined : true}
-        >
-          {children}
-        </div>
+        <PaneRoom shown={shown}>{children}</PaneRoom>
       </KeptShownContext>
     </KeptOnScreenContext>
   );
@@ -203,5 +209,19 @@ export function KeptShownWithin({
     <KeptOnScreenContext value={onScreen}>
       <KeptShownContext value={signal}>{children}</KeptShownContext>
     </KeptOnScreenContext>
+  );
+}
+
+export function KeptPaneWithin({
+  shown,
+  children,
+}: {
+  shown: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <KeptShownWithin shown={shown}>
+      <PaneRoom shown={shown}>{children}</PaneRoom>
+    </KeptShownWithin>
   );
 }

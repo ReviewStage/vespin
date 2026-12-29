@@ -12,7 +12,6 @@ import {
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
@@ -131,11 +130,10 @@ function Comments({ onScreen, on }: { onScreen: boolean; on: CommentsOn }): Reac
   );
 }
 
-function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean, on: CommentsOn) {
+function mountComments(held: HeldComments, shownFirst: boolean, on: CommentsOn) {
   const document = stateWith(
-    { [SYNC_FAMILY.TASKS.switch]: true },
+    {},
     {
-      syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
       [LIVE_READ.DESCRIPTION_COMMENTS]: {
         [COMMENT_SUBJECT.DESCRIPTION]: heldAnswer(held),
         [COMMENT_SUBJECT.PAGE]: {},
@@ -176,7 +174,6 @@ function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean
 
 test.each([
   {
-    applied: true,
     held: HELD_COMMENTS.NONE,
     shownFirst: false,
     on: COMMENTS_ON.TASK,
@@ -184,7 +181,6 @@ test.each([
     recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
-    applied: true,
     held: HELD_COMMENTS.NONE,
     shownFirst: true,
     on: COMMENTS_ON.TASK,
@@ -192,7 +188,6 @@ test.each([
     recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
-    applied: true,
     held: HELD_COMMENTS.NONE,
     shownFirst: false,
     on: COMMENTS_ON.PAGE,
@@ -200,7 +195,6 @@ test.each([
     recorded: [],
   },
   {
-    applied: true,
     held: HELD_COMMENTS.NONE,
     shownFirst: false,
     on: COMMENTS_ON.MANAGER_PAGE,
@@ -208,15 +202,6 @@ test.each([
     recorded: [],
   },
   {
-    applied: false,
-    held: HELD_COMMENTS.NONE,
-    shownFirst: false,
-    on: COMMENTS_ON.TASK,
-    drawn: READING,
-    recorded: [],
-  },
-  {
-    applied: true,
     held: HELD_COMMENTS.KEPT,
     shownFirst: false,
     on: COMMENTS_ON.TASK,
@@ -224,7 +209,6 @@ test.each([
     recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
-    applied: true,
     held: HELD_COMMENTS.KEPT_ELSEWHERE,
     shownFirst: false,
     on: COMMENTS_ON.TASK,
@@ -232,7 +216,6 @@ test.each([
     recorded: [{ source: SURFACE_SOURCE.MIXED }],
   },
   {
-    applied: true,
     held: HELD_COMMENTS.ANSWERED,
     shownFirst: false,
     on: COMMENTS_ON.TASK,
@@ -240,7 +223,6 @@ test.each([
     recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
-    applied: true,
     held: HELD_COMMENTS.REFUSED,
     shownFirst: false,
     on: COMMENTS_ON.TASK,
@@ -248,8 +230,8 @@ test.each([
     recorded: [],
   },
 ])(
-  "a task's comments, a page's, and a Manager's page's, draw the threads the device keeps over a held read the device kept too where they hold its every thread, once the host applied sync-tasks, and the held read's live answer or refusal over them (applied: $applied, held: $held, shown first: $shownFirst, on: $on, drawn: $drawn)",
-  async ({ applied, held, shownFirst, on, drawn, recorded }) => {
+  "a task's comments, a page's, and a Manager's page's, draw the threads the device keeps over a held read the device kept too where they hold its every thread, and the held read's live answer or refusal over them (held: $held, shown first: $shownFirst, on: $on, drawn: $drawn)",
+  async ({ held, shownFirst, on, drawn, recorded }) => {
     const spans: PanelSpan[] = [];
     uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -257,7 +239,7 @@ test.each([
 
       return 0;
     });
-    const { shown, drawn: shownNow } = mountComments(applied, held, shownFirst, on);
+    const { shown, drawn: shownNow } = mountComments(held, shownFirst, on);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
     shownNow(true);

@@ -17,7 +17,6 @@ import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   Avatar,
@@ -48,7 +47,7 @@ import {
   WordsField,
   WorkspaceTile,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
@@ -57,8 +56,8 @@ import { useHandedAgent } from "../agents/handed-agent.js";
 import {
   ModelPlanSection,
   menuModelOptions,
-  useConnectProvider,
   useFreshKeys,
+  useOpenPlansAndKeys,
 } from "../agents/model-plan.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
@@ -74,7 +73,7 @@ import { type ModelPaying, useStartPaying } from "../agents/use-agent-usage.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { SheetBar } from "../sheet-bar.js";
@@ -274,7 +273,7 @@ export function NewManagerScreen() {
 function ProposedNewManager({ proposal }: { readonly proposal: string }) {
   const proposed = useProposedManager(proposal);
   const leave = useCloseSheet();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
 
   if (proposed === undefined || workspace === undefined) {
@@ -329,7 +328,7 @@ function NewManagerForm({
   const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
   const choice = model.shown;
-  const connect = useConnectProvider();
+  const connect = useOpenPlansAndKeys();
 
   const paying = useStartPaying(
     workspace?.id,
@@ -480,7 +479,7 @@ function ModelMenuRow({
   readonly onModel: (model: string) => void;
   readonly disabled?: boolean | undefined;
 }) {
-  const connect = useConnectProvider();
+  const connect = useOpenPlansAndKeys();
   const now = useMinute();
 
   return (
@@ -491,7 +490,7 @@ function ModelMenuRow({
       onPick={(id) => {
         const picked = models.find((option) => option.id === id);
 
-        if (picked?.disabled === true) connect(picked.provider);
+        if (picked?.disabled === true) connect();
         else onModel(id);
       }}
       disabled={disabled}
@@ -530,7 +529,7 @@ function UsageSection({
 }
 
 export function ManagerSettingsScreen() {
-  const connect = useConnectProvider();
+  const connect = useOpenPlansAndKeys();
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
   const read = useShownAgentRead(agentId);

@@ -20,6 +20,7 @@ import {
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
   experimentChoicesFrom,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   NO_EXPERIMENTS,
   onboardingSurveyFrom,
@@ -75,6 +76,7 @@ const PLAIN_PREFERENCE_FIELDS = [
   "newAgentServersOff",
   "workspaceOrder",
   "inbox",
+  "developerMode",
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
 
@@ -164,7 +166,7 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: row?.experiments ?? NO_EXPERIMENTS,
+    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }

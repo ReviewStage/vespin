@@ -60,6 +60,7 @@ import {
   STOPPED_TURN,
   STREAMED_TURN,
   type Step,
+  type StopReport,
 } from "./testing/recorded-stream.js";
 import { RUNNER_SPAN } from "./trace.js";
 
@@ -701,6 +702,51 @@ it.effect(
     }),
 );
 
+const SERVER_RUNNING: StopReport = {
+  background_tasks: [
+    { id: "b1", type: "shell", status: "running", description: "Dev server", command: "serve" },
+  ],
+  session_crons: [],
+};
+
+const PARKED_ANSWER = SHORT_TURN.map(
+  (step): Step => ("stopHook" in step ? { stopHook: SERVER_RUNNING } : step),
+);
+
+it.effect(
+  "ends a turn as done once the background work it waits on has been quiet for an hour, counted anew from each answer",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { cli, write, run } = yield* launch(
+        [...PARKED_ANSWER, { awaitPrompt: true }, ...PARKED_ANSWER],
+        service,
+      );
+
+      const waits = () =>
+        kinds(service.applied).filter((kind) => kind === RUNNER_EVENT.WAITING).length;
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(FIRST_MESSAGE);
+
+      while (waits() < 1) yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("40 minutes");
+      yield* write(FIRST_MESSAGE);
+
+      while (waits() < 2) yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(run.pollUnsafe(), undefined, "the turn still waits on its background work");
+
+      for (let second = 0; second < 90; second += 1) yield* TestClock.adjust("1 second");
+      const exit = run.pollUnsafe();
+      assert.ok(exit !== undefined && Exit.isSuccess(exit), "the quiet hour ends the turn");
+      assert.equal(exit.value, RUNNER_END.TURN_ENDED);
+      assert.equal(kinds(service.applied).at(-1), RUNNER_EVENT.END);
+      assert.equal(cli.closed, true);
+    }),
+);
+
 it.effect("ends the launch, closing the CLI, when Vespin refuses its bearer", () =>
   Effect.gen(function* () {
     const service = fakeService([ANSWER.REFUSE]);
@@ -739,6 +785,27 @@ it.effect("denies Claude Code's workflows to a Manager and keeps them for a code
     expect(manager?.disallowedTools).toContain("Workflow");
     expect(manager?.settings).toMatchObject(skillOff);
   }),
+);
+
+it.effect(
+  "hands Claude Code the compact window its launch names, and none where it names none",
+  () =>
+    Effect.gen(function* () {
+      const settingsOf = (config: RunnerConfig) =>
+        Effect.gen(function* () {
+          const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+          yield* write(config);
+          yield* write(FIRST_MESSAGE);
+          yield* Fiber.join(run);
+
+          return cli.options?.settings;
+        });
+
+      expect(yield* settingsOf(CONFIG)).not.toHaveProperty("autoCompactWindow");
+      expect(yield* settingsOf({ ...CONFIG, autoCompactWindow: 200_000 })).toMatchObject({
+        autoCompactWindow: 200_000,
+      });
+    }),
 );
 
 it.effect(

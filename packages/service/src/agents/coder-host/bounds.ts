@@ -34,7 +34,7 @@ export const CODER = {
     SEND_WAIT: Duration.seconds(20),
     POLL: Duration.millis(250),
   },
-  SEND_REACH: Duration.seconds(15),
+  WAKE_REACH: Duration.seconds(15),
   RUNNER_WARM: Duration.minutes(30),
   RUNNER_WARM_SLACK: Duration.minutes(2),
   MANAGER_WARM: Duration.minutes(5),
@@ -91,6 +91,7 @@ export const HANDOVER_REFUSAL = {
     [RUNTIME_REFUSAL.MODES_UNSUPPORTED]:
       "Not run: the agent's machine does not support permission modes.",
     [RUNTIME_REFUSAL.MODE_REFUSED]: "Not run: the agent's machine refused its permission mode.",
+    [RUNTIME_REFUSAL.HARNESS_MISSING]: "Not run: the machine can't run this model.",
   },
 } as const satisfies {
   readonly PLAN: Record<PlanRefusal, string>;

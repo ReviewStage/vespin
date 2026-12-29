@@ -1,4 +1,4 @@
-import { agentAtWork } from "@repo/features/agent-status";
+import { agentWorking } from "@repo/features/agent-status";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
 import type { InboxRow } from "@repo/features/inbox-digest";
@@ -18,6 +18,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
@@ -162,7 +163,7 @@ export function InboxItemCard({
   const { needsYou, starter } = useInboxStanding(listed, readerId);
   const listedAgent = useTaskAgent(item.agentId);
   const subject = itemSubject(listedAgent, models, readerId);
-  const working = listedAgent !== undefined && agentAtWork(listedAgent.status);
+  const working = listedAgent !== undefined && agentWorking(listedAgent);
 
   return (
     <HoverCard data-inbox-item-card="">
@@ -210,7 +211,7 @@ function AgentHolderDetail({ holder }: { holder: InboxAgentHolder }): React.JSX.
       look={HOVER_CARD_ROW_LOOK.DETAIL}
       label={
         <span className={cn(TASK_CARD_STANDING, "flex-nowrap")} data-holder-detail="">
-          <PrivateName isPrivate={agent.isPrivate}>
+          <PrivateName lock={managerLockWords(agent)}>
             <InlineRef
               look={INLINE_REF_LOOK.PILL}
               glyph={glyph}

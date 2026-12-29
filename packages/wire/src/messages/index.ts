@@ -10,6 +10,8 @@ export {
   WIRE_BOOT_PHASES,
 } from "./agent-boot.js";
 
+export type { CreatingCall } from "./creating-call-wire.js";
+
 export {
   type ManagerChatReadingAnswer,
   type ManagerChatReadingMessage,

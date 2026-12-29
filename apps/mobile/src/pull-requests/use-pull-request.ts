@@ -16,9 +16,10 @@ import type {
   RepositoryPullRequestParams,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type {
-  PullRequestAction,
-  PullRequestActionRequest,
+import {
+  isReactionRequest,
+  type PullRequestAction,
+  type PullRequestActionRequest,
 } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
@@ -28,11 +29,11 @@ import type {
 } from "@repo/host/app-state";
 import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useWrite } from "../use-write.js";
@@ -206,9 +207,14 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
 
   const change = useCallback(
     async (request: PullRequestActionRequest) => {
-      if (out.current) return false;
-      out.current = true;
-      setPending(request.action);
+      const waits = !isReactionRequest(request);
+
+      if (waits) {
+        if (out.current) return false;
+        out.current = true;
+        setPending(request.action);
+      }
+
       setNote(undefined);
 
       try {
@@ -236,8 +242,10 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
           },
         );
       } finally {
-        out.current = false;
-        setPending(undefined);
+        if (waits) {
+          out.current = false;
+          setPending(undefined);
+        }
       }
     },
     [acts, write, retry, workspaceId, repository, number],
@@ -287,10 +295,9 @@ export function usePullRequestsRead(
     }, [acts, follow, held]),
   );
 
-  const slice = useQuery({
-    ...appStateQuery,
-    select: useCallback((state: AppStateSnapshot) => state[LIVE_READ.REPOSITORY_PULL_REQUEST], []),
-  }).data;
+  const slice = useAppState(
+    useCallback((state: AppStateSnapshot) => state[LIVE_READ.REPOSITORY_PULL_REQUEST], []),
+  );
 
   return useCallback(
     (key: PullRequestKey) => {

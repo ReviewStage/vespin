@@ -15,6 +15,7 @@ import {
   type StatusStart,
   type StatusTurn,
   startingGraceEnd,
+  turnHeld,
   turnStoppable,
 } from "./agent-status.js";
 import { agentTurnView, archivedByView } from "./agent-turn-view.js";
@@ -398,7 +399,9 @@ export type TaskListLiveRows = typeof TASK_LIST_READ.rows.Type;
 
 type TaskLiveRow = typeof taskLiveRowSchema.Type;
 
-type AgentLiveRow = typeof agentLiveRowSchema.Type;
+export type AgentLiveRow = typeof agentLiveRowSchema.Type & {
+  readonly pending?: true;
+};
 
 export interface GracedAgent {
   readonly row: AgentLiveRow;
@@ -470,7 +473,7 @@ export function pullRequestLinesOf(rows: readonly AgentLiveRow[]): readonly Task
   );
 }
 
-type StandingAgent = Parameters<typeof standingFailures>[0][number];
+type StandingAgent = Parameters<typeof standingFailures>[0][number] & { readonly held: boolean };
 
 export interface AgentsTally {
   readonly standing: readonly StandingAgent[];
@@ -496,6 +499,7 @@ export function agentsTallyOf(
           {
             createdAt: row.createdAt,
             status: statusOf(row, pastGrace),
+            held: turnHeld(agentTurnOf(row)),
             at: turnOf(row) === undefined ? undefined : (row.settledAt ?? undefined),
             failure: row.turnFailure ?? undefined,
           },
@@ -539,7 +543,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => agentAtWork(status)).length,
+    working: standing.filter(({ status, held }) => agentAtWork(status) && !held).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,
@@ -765,6 +769,7 @@ function agentSummaryOf(
     ...(continuedBy === undefined ? undefined : { continuedBy }),
     ...(started === undefined ? undefined : { runStartedAt: started }),
     ...(stoppable ? undefined : { stoppable: false }),
+    ...(row.pending === undefined ? undefined : { pending: row.pending }),
     ...(row.sandboxOpen === undefined ? undefined : { sandboxOpen: row.sandboxOpen }),
     ...sandboxOf(row),
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS

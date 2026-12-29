@@ -23,51 +23,36 @@ tags: [agents, managers, account]
 - waitForAnimationToEnd
 - tapOn: "Opus 5\\.6.*"
 - assertVisible: "Effort"
-- assertVisible: "Your Claude plan 1"
+- assertVisible: "Claude, \\d+%"
+- assertNotVisible: "Your Claude plan 1"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-open
 - runFlow:
     when:
       visible: "Done"
     file: subflows/raise-sheet.yaml
 - assertVisible: "Effort"
-- assertVisible: "5-hour"
-- assertVisible: "Weekly"
-- assertVisible: "Updated \\d+m ago"
 - waitForAnimationToEnd
-- takeScreenshot: model-picker-claude
+- takeScreenshot: model-picker-full
 - repeat:
     times: 20
     while:
-      notVisible: "At its limit, back at .*"
+      notVisible: "Codex, At limit · \\d+[mhd]"
     commands:
       - swipe:
           start: "85%, 64%"
           end: "85%, 48%"
           duration: 1200
       - waitForAnimationToEnd
-- assertVisible: "At its limit, back at .*"
-- waitForAnimationToEnd
-- takeScreenshot: model-picker-codex-limit
-- repeat:
-    times: 20
-    while:
-      notVisible: "Connect Grok Build"
-    commands:
-      - swipe:
-          start: "85%, 64%"
-          end: "85%, 48%"
-          duration: 1200
-      - waitForAnimationToEnd
-- assertVisible: "Connect Grok Build"
-- waitForAnimationToEnd
-- takeScreenshot: model-picker-unconnected
+- assertVisible: "Codex, At limit · \\d+[mhd]"
 - repeat:
     times: 20
     while:
       notVisible: ".*GPT-6.1 Sol"
     commands:
       - swipe:
-          start: "85%, 48%"
-          end: "85%, 64%"
+          start: "85%, 64%"
+          end: "85%, 48%"
           duration: 1200
       - waitForAnimationToEnd
 - assertVisible: ".*GPT-6.1 Sol"
@@ -75,35 +60,32 @@ tags: [agents, managers, account]
 - repeat:
     times: 20
     while:
-      notVisible: "Effort"
+      notVisible: "Context"
     commands:
       - swipe:
           start: "85%, 48%"
           end: "85%, 64%"
           duration: 1200
       - waitForAnimationToEnd
-- assertVisible: "Effort"
 - assertVisible: "Context"
-- assertVisible: "Your Codex plan \\(ChatGPT Pro\\)"
-- assertVisible: "At its limit, back at .* · Updated 2h ago"
-- assertVisible:
-    id: "model-manage-usage"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
 - repeat:
     times: 20
     while:
-      notVisible: "Connect Grok Build"
+      notVisible: "Grok Build, Connect"
     commands:
       - swipe:
           start: "85%, 64%"
           end: "85%, 48%"
           duration: 1200
       - waitForAnimationToEnd
-- assertVisible: "Connect Grok Build"
-- tapOn: "Connect Grok Build"
+- assertVisible: "Grok Build, Connect"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-unconnected
+- tapOn: "Grok Build, Connect"
 - extendedWaitUntil:
-    visible: "Add API key"
+    visible: "Plans & API keys"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-connect
@@ -139,3 +121,5 @@ tags: [agents, managers, account]
 - tapOn: ".*Opus 5\\.6.*"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-manager-menu
+- assertVisible: ".*At its limit.*"
+- assertNotVisible: ".*back at.*"

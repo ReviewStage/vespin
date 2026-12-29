@@ -114,7 +114,8 @@ const answer = (
     const environment: HostedEnvironmentValues = {
       ...noHostedEnvironment,
       providerKeyEncryptionKeys: seams.ring === undefined ? undefined : Redacted.make(seams.ring),
-      voiceOpenAiApiKey: seams.vespinKey === undefined ? undefined : Redacted.make(seams.vespinKey),
+      dictationOpenAiApiKey:
+        seams.vespinKey === undefined ? undefined : Redacted.make(seams.vespinKey),
     };
 
     const recorder = Logger.make(({ message, cause }) => {

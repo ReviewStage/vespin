@@ -736,6 +736,17 @@ function threadStartedMoments(params: WireValue): readonly NativeMoment[] {
   });
 }
 
+const TURN_WORK = /^(?:turn|item)\//;
+
+export function codexIdleNotice(message: WireValue): string | undefined {
+  const envelope = readEnvelope(message);
+
+  if (Option.isNone(envelope)) return undefined;
+  const { method } = envelope.value;
+
+  return TURN_WORK.test(method) || method === NOTIFICATION.TOKEN_USAGE ? undefined : method;
+}
+
 export function codexMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 

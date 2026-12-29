@@ -7,7 +7,12 @@ import {
   type ProviderKeySummary,
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
-import { nextPayer, outOfRoomWords, providerOutOfRoomWords } from "./provider-room-model.js";
+import {
+  nextPayer,
+  outOfRoomWords,
+  providerOutOfRoomWords,
+  providerUsage,
+} from "./provider-room-model.js";
 import { dueText } from "./time-format.js";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
@@ -69,13 +74,10 @@ describe("providerOutOfRoomWords", () => {
     workspaceKeys: readonly ProviderKeySummary[] = [],
   ) => providerOutOfRoomWords({ keys, subscriptions, workspaceKeys }, ANTHROPIC, NOW);
 
-  it("names the soonest reset once every plan is out", () => {
-    const back = `back at ${dueText(SOON, NOW)}`;
-
-    expect(words([FULL_LATER, SIGNED_OUT])).toBe(`At its limit, back at ${dueText(LATER, NOW)}`);
-    expect(words([FULL_LATER, FULL_SOON])).toBe(`All at their limits, ${back}`);
-    expect(words([FULL_LATER, CAPPED])).toBe(`All at their limits or caps, ${back}`);
-    expect(words([CAPPED, { ...CAPPED, id: "other" }])).toBe(`All stopped at their caps, ${back}`);
+  it("says a limit before a cap, on one line", () => {
+    expect(words([FULL_LATER, SIGNED_OUT])).toBe("At its limit");
+    expect(words([FULL_LATER, CAPPED])).toBe("At its limit");
+    expect(words([CAPPED])).toBe("At its cap");
   });
 
   it("says nothing while a plan or a key has room, or where nothing is connected", () => {
@@ -121,5 +123,50 @@ describe("nextPayer", () => {
     );
     expect(nextPayer({ keys: [spent], subscriptions: [ROOMY] }, ANTHROPIC, NOW)?.plan).toBe(ROOMY);
     expect(providerOutOfRoomWords({ keys: [spent] }, ANTHROPIC, NOW)).toBe("At its limit");
+  });
+});
+
+describe("providerUsage", () => {
+  const usage = (
+    subscriptions: readonly SubscriptionKeySummary[],
+    keys: readonly ProviderKeySummary[] = [],
+  ) => providerUsage({ keys, subscriptions }, ANTHROPIC, NOW);
+
+  it("shows the fullest window of the plan that pays next", () => {
+    const usageWindows = [
+      { usedPercent: 38, windowMins: 300, resetsAt: SOON },
+      { usedPercent: 61, windowMins: 10_080, resetsAt: LATER },
+      { usedPercent: 99, windowMins: 10_080, resetsAt: LATER, model: "Opus" },
+    ];
+
+    expect(usage([FULL_SOON, plan("weekly", { usageWindows, position: 2 })])).toEqual({
+      words: "61%",
+      usedPercent: 61,
+      attention: false,
+    });
+  });
+
+  it("warns close to a cap or a limit", () => {
+    expect(usage([plan("near", used(90, SOON))])?.attention).toBe(true);
+    expect(usage([plan("under", used(89, SOON))])?.attention).toBe(false);
+    expect(usage([plan("cap", { ...used(70, SOON), stopAtPercent: 80 })])?.attention).toBe(true);
+  });
+
+  it("counts down to the soonest room once nothing has any", () => {
+    expect(usage([FULL_LATER, FULL_SOON])).toEqual({
+      words: "At limit · 1h",
+      usedPercent: 100,
+      attention: true,
+    });
+    expect(usage([CAPPED])).toEqual({ words: "At cap · 1h", usedPercent: 85, attention: true });
+  });
+
+  it("names a key without a percentage, and nothing where nothing pays", () => {
+    expect(usage([FULL_SOON], [key()])).toEqual({
+      words: "API key",
+      usedPercent: undefined,
+      attention: false,
+    });
+    expect(usage([SIGNED_OUT])).toBeUndefined();
   });
 });

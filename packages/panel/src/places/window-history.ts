@@ -22,7 +22,7 @@ import { useManagerStep } from "../desktop/manager-page-held.js";
 import { type InboxRoute, useInboxMailThread } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { useSteadyDoors } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { isChangesTab, pushedPullRequest } from "../tasks/pushed-pull-request.js";
 import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
@@ -676,11 +676,13 @@ export function useWindowHistory(input: {
   const besideFeed = tasks.sidePanel.besideFeed;
   const panelOpen = tasks.sidePanel.open;
   const panelTab = panelOpen ? tasks.sidePanel.tab : undefined;
-  const pushedView = narrow ? pushedPullRequest(tasks.sidePanel)?.view : undefined;
+  const pushed = narrow ? pushedPullRequest(tasks.sidePanel) : undefined;
+  const pushedView = pushed?.view;
+  const pushedFile = pushed?.file;
   const stripsKnown = boundFor !== undefined && tasks.hostTaskId === boundFor;
   const columnKnown = stripsKnown && tasks.mainTabs.openAgents !== undefined;
   const columnTab = columnKnown ? tasks.mainTabs.tab : undefined;
-  const columnAgent = narrow ? undefined : agentOfTab(columnTab);
+  const columnAgent = agentOfTab(columnTab);
 
   const threadsShown =
     columnAgent === undefined || boundFor === undefined
@@ -787,7 +789,9 @@ export function useWindowHistory(input: {
 
     return taskPlace(taskAddress, {
       taskId: boundFor,
-      panel: narrow ? { open: panelOpen, tab: panelTab, pushed: pushedView } : undefined,
+      panel: narrow
+        ? { open: panelOpen, tab: panelTab, pushed: pushedView, file: pushedFile }
+        : undefined,
       column: columnTab,
       threads:
         threadsOpen && columnAgent !== undefined
@@ -807,6 +811,7 @@ export function useWindowHistory(input: {
     panelOpen,
     panelTab,
     pushedView,
+    pushedFile,
     columnTab,
     columnAgent,
     threadsOpen,
@@ -923,7 +928,11 @@ export function useWindowHistory(input: {
     const { sidePanel } = tasks;
 
     if (panel.open && isChangesTab(panel.tab)) {
-      sidePanel.onPullRequestView(panel.tab, panel.pushed ?? PULL_REQUEST_VIEW.CONVERSATION);
+      sidePanel.onPullRequestView(
+        panel.tab,
+        panel.pushed ?? PULL_REQUEST_VIEW.CONVERSATION,
+        panel.file,
+      );
     }
 
     if (panel.open && panel.tab !== undefined) sidePanel.onShow(taskId, panel.tab);
@@ -995,19 +1004,25 @@ export function useWindowHistory(input: {
 
   const { versionHistory } = input;
 
+  const recentSteps = useSteadyDoor(() => {
+    const standingNow = standingPlace();
+
+    return recent().map((place) => ({
+      ...stepRoutingOf(router, access, place),
+      place,
+      standing: place === standingNow,
+      title: named(place),
+    }));
+  });
+
+  const behindTo = useSteadyDoor((to: BackStep) => backTo(placeOf(to)));
+  const behindUpTo = useSteadyDoor((to: BackStep, stand: () => void) => upTo(placeOf(to), stand));
+  const behindStep = useSteadyDoor(stepBack);
+
   return useSteadyDoors({
     ...history,
-    recent: () => {
-      const standingNow = standingPlace();
-
-      return recent().map((place) => ({
-        ...stepRoutingOf(router, access, place),
-        place,
-        standing: place === standingNow,
-        title: named(place),
-      }));
-    },
-    standingStep: standingPlace,
+    recent: recentSteps,
+    standingStep: useSteadyDoor(standingPlace),
     onVisitStep: visitStep,
     onLeaveVersionHistory: () => {
       const task =
@@ -1052,9 +1067,9 @@ export function useWindowHistory(input: {
       return visit(taskPlace(address, { taskId }), true);
     },
     behind: {
-      backTo: (to) => backTo(placeOf(to)),
-      upTo: (to, stand) => upTo(placeOf(to), stand),
-      stepBack,
+      backTo: behindTo,
+      upTo: behindUpTo,
+      stepBack: behindStep,
     },
     onLandIn: (workspaceId: string) => {
       const last = record.stood.find(

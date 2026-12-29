@@ -35,7 +35,7 @@ tags: [agents]
 - waitForAnimationToEnd
 - tapOn: "Opus 5\\.6.*"
 - assertVisible: "Effort"
-- assertVisible: "Your Claude plan \\(Team\\)"
+- assertVisible: "Claude, At cap.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
 - runFlow:

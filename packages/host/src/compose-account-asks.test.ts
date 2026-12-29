@@ -5,13 +5,16 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
+import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
-
+import { MESSAGE, pooled } from "./messages-pool.js";
 import {
   GITHUB_TOKEN,
   heldInMemory,
@@ -23,6 +26,7 @@ import {
   settled,
   subject,
 } from "./testing/agents-subject.js";
+import { messageRow } from "./testing/message-row.js";
 
 it.effect(
   "a provider key passes through to the service once and is answered back, and held for the windows, as its hint alone, each write's answer laid where the keys are held",
@@ -361,6 +365,35 @@ it.effect(
         "user-eve": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
       });
     }),
+);
+
+it.effect("a replaced key keeps its name while its save is out", () =>
+  Effect.gen(function* () {
+    const { acts, client, providerKeys } = yield* subject();
+    const named = { ...KEPT, id: "research", label: "Research key" };
+    vi.spyOn(client, "readProviderKeys").mockImplementation(() =>
+      Effect.succeed({ keys: [named] }),
+    );
+    vi.spyOn(client, "saveProviderKey").mockImplementation(() => Effect.never);
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* settled;
+    yield* Effect.forkChild(
+      acts.PROVIDER_KEYS_SAVE({
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        key: PROVIDER_KEY,
+        subscriptionId: named.id,
+        workspaceId: KEYS_WORKSPACE,
+      }),
+    );
+    yield* settled;
+
+    expect(providerKeys().at(-1)).toMatchObject({
+      "user-dana": {
+        [KEYS_WORKSPACE]: { rows: { keys: [{ label: "Research key", sending: true }] } },
+      },
+    });
+  }),
 );
 
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
@@ -847,5 +880,159 @@ it.effect("the model list is read in each workspace shown and held apart per wor
         "workspace-b": { rows: { models: [] } },
       },
     });
+  }),
+);
+
+it.effect(
+  "an answered ask is decided on the press, holds what the service took, and waits again where refused",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const { acts, client } = harness;
+
+      const ask = {
+        id: "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        deviceId: "6b1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        agentId: "agent-1",
+        subject: { command: "ls" },
+        askedAt: NOW,
+        expiresAt: NOW + 60_000,
+        lapsed: false,
+        decision: null,
+        note: null,
+      };
+
+      harness.live.machineAsks.set({ asks: [ask] });
+      yield* acts.MACHINE_ASKS_FOLLOW.hold(undefined);
+      yield* settled;
+      const waiting = () => !JSON.stringify(harness.machineAsks().at(-1)).includes('"answer"');
+      const before = waiting();
+      const answered = yield* Deferred.make<void>();
+
+      const send = vi
+        .spyOn(client, "answerMachineAsk")
+        .mockReturnValue(
+          Effect.as(Deferred.await(answered), { failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+        );
+
+      const press = acts.MACHINE_ASK_ANSWER({ id: ask.id, decision: MACHINE_ASK_DECISION.DENY });
+      const answering = yield* Effect.forkChild(press);
+      yield* settled;
+      const pressed = waiting();
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(answering);
+      yield* settled;
+      const refused = waiting();
+      send.mockReturnValue(Effect.succeed({ decision: MACHINE_ASK_DECISION.DENY }));
+      yield* press;
+      yield* settled;
+
+      assert.deepEqual(
+        { before, pressed, refused, taken: waiting() },
+        { before: true, pressed: false, refused: true, taken: false },
+      );
+    }),
+);
+
+it.effect(
+  "a message kept for Later stands on the press under the id it sends, and goes where refused or where one was kept already",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const { acts, client, live, later } = yield* subject({ pool });
+
+      const messages = yield* pool.stand(MESSAGE, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      const message = pooled(messageRow("message-1", 1, { text: "Ship it?" }), []);
+      yield* messages.answer([message]);
+      live.later.set({ items: [] });
+      yield* acts.LATER_FOLLOW.hold(undefined);
+      yield* settled;
+
+      const ids = () => {
+        const told = later().at(-1);
+        const held = isRecord(told) ? told["user-dana"] : undefined;
+        assert.ok(isRecord(held) && isWireArray(held.rows));
+
+        return held.rows.map((row) => (isRecord(row) ? row.id : row));
+      };
+
+      const put = acts.LATER_PUT({
+        subject: {
+          kind: LATER_SUBJECT.MESSAGE,
+          agentId: "manager-a",
+          chatId: message.chatId ?? "",
+        },
+        remindAt: null,
+      });
+
+      const refusing = yield* Deferred.make<void>();
+
+      const send = vi
+        .spyOn(client, "putLater")
+        .mockReturnValue(
+          Effect.as(Deferred.await(refusing), { failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+        );
+
+      const putting = yield* Effect.forkChild(put);
+      yield* settled;
+      const pressed = ids();
+      const sentId = send.mock.calls.at(-1)?.[0].id;
+      yield* Deferred.succeed(refusing, undefined);
+      yield* Fiber.join(putting);
+      yield* settled;
+      const refused = ids();
+
+      send.mockImplementation(({ id }) =>
+        Effect.succeed({ item: { ...LATER_ITEM, id: id ?? "" }, txid: "1" }),
+      );
+      yield* put;
+      yield* settled;
+      const taken = ids();
+      const takenId = send.mock.calls.at(-1)?.[0].id;
+      send.mockReturnValue(Effect.succeed({ item: LATER_ITEM, txid: "2" }));
+      live.later.set({ items: [] }, ["1"]);
+      yield* put;
+      yield* settled;
+
+      assert.ok(sentId !== undefined && takenId !== undefined);
+      assert.deepEqual(
+        { pressed, refused, taken, already: ids() },
+        { pressed: [sentId], refused: [], taken: [takenId], already: [LATER_ITEM.id] },
+      );
+    }),
+);
+
+it.effect("two first choices of one key and place are written to one row", () =>
+  Effect.gen(function* () {
+    const { acts, client } = yield* subject();
+    const answered = yield* Deferred.make<void>();
+
+    const sent = vi
+      .spyOn(client, "writeViewChoice")
+      .mockImplementation(() => Effect.as(Deferred.await(answered), {}));
+
+    const choice = { key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, workspaceId: null };
+
+    const choose = (id: string, value: readonly string[]) =>
+      Effect.tap(Effect.forkChild(acts.VIEW_CHOICE_WRITE({ id, ...choice, value })), () => settled);
+
+    const first = yield* choose("row-1", ["a"]);
+    const second = yield* choose("row-2", ["a", "b"]);
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+
+    assert.deepEqual(
+      sent.mock.calls.map(([write]) => write),
+      [
+        { id: "row-1", ...choice, value: ["a"] },
+        { id: "row-1", ...choice, value: ["a", "b"] },
+      ],
+    );
   }),
 );

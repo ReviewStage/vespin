@@ -41,6 +41,13 @@ function skillIn(workspaceId: string, id: string, name: string) {
 const IN_ACME = skillIn(ACME, "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6", "release-notes");
 const IN_OTHER = skillIn(OTHER, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release-notes");
 
+const MADE = {
+  ...skillIn(ACME, "7f3a4b5c-6d7e-4f80-8b92-a3c4d5e6f708", "changelog"),
+  description: "Writes the changelog.",
+};
+
+const MADE_TOO = skillIn(ACME, "8a4b5c6d-7e8f-4091-9ca3-b4d5e6f70819", "deploy");
+
 const RENAMED: SkillForm = {
   name: "changelog",
   description: "Writes the changelog.",
@@ -52,6 +59,7 @@ const subject = Effect.gen(function* () {
   const live = polledLive(["skills"]);
   const answered = yield* Deferred.make<void>();
   const asked: string[] = [];
+  let made = 0;
   const service = { refuses: false, asked };
 
   const unanswered = () =>
@@ -69,9 +77,25 @@ const subject = Effect.gen(function* () {
         : live.poll(poll.after)) as InstalledSkillsDependencies["client"]["liveRead"],
     read: unanswered,
     draft: unanswered,
-    create: unanswered,
+    create: () =>
+      Effect.andThen(
+        Deferred.await(answered),
+        Effect.sync(() =>
+          service.refuses
+            ? { failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN }
+            : { skill: MADE, txid: "42" },
+        ),
+      ),
     preview: unanswered,
-    install: unanswered,
+    install: () =>
+      Effect.andThen(
+        Deferred.await(answered),
+        Effect.sync(() =>
+          service.refuses
+            ? { failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN }
+            : { skills: [MADE, MADE_TOO], txid: "42" },
+        ),
+      ),
     remove: unanswered,
     update: (skillId, form) =>
       Effect.andThen(
@@ -95,6 +119,12 @@ const subject = Effect.gen(function* () {
   const skills = yield* composeInstalledSkills({
     kernel: {
       runMode: { sendsNetwork: true },
+      now: () => NOW,
+      createId: () => {
+        made += 1;
+
+        return `made-${made}`;
+      },
       emit: recordingEmit((kind, payload) => events.push({ kind, payload })),
     },
     account: { capabilitiesActive: () => true },
@@ -122,7 +152,18 @@ const subject = Effect.gen(function* () {
   yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: OTHER });
   yield* settled;
 
-  return { acts: skills.acts, live, answered, service, shown };
+  const pending = (workspaceId: string) => {
+    const told = tellingsOf(events, LIVE_READ.INSTALLED_SKILLS).at(-1);
+    assert.ok(isRecord(told));
+    const held = told[workspaceId];
+    assert.ok(isRecord(held) && isWireArray(held.rows));
+
+    return held.rows.flatMap((skill) =>
+      isRecord(skill) && skill.pending === true ? [skill.name] : [],
+    );
+  };
+
+  return { acts: skills.acts, live, answered, service, shown, pending };
 });
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
@@ -194,5 +235,61 @@ it.effect(
       assert.deepEqual(drawn, [[RENAMED.name, RENAMED.description]]);
       assert.deepEqual(askedBefore, [RENAMED.description], "held behind the save before it");
       assert.deepEqual(service.asked, [RENAMED.description, guarded]);
+    }),
+);
+
+const IN_LIST = [IN_ACME.name, IN_ACME.description];
+
+for (const refuses of [false, true]) {
+  it.effect(
+    `a skill created or installed stands pending in its workspace on the press, and ${refuses ? "goes where refused" : "gives way to the ones made"}`,
+    () =>
+      Effect.gen(function* () {
+        const { acts, answered, service, shown, pending } = yield* subject;
+        service.refuses = refuses;
+        const at = { workspaceId: ACME, scope: INSTALLED_SKILL_SCOPE.WORKSPACE };
+
+        const creating = yield* Effect.forkChild(
+          acts.INSTALLED_SKILLS_CREATE({ ...at, form: RENAMED }),
+        );
+
+        const installing = yield* Effect.forkChild(
+          acts.INSTALLED_SKILLS_INSTALL({ ...at, text: "acme/skills", skills: ["deploy", "lint"] }),
+        );
+
+        yield* settled;
+        const pressed = [pending(ACME), pending(OTHER)];
+        yield* Deferred.succeed(answered, undefined);
+        yield* Fiber.join(creating);
+        yield* Fiber.join(installing);
+        yield* settled;
+
+        assert.deepEqual(pressed, [["changelog", "deploy", "lint"], []]);
+        assert.deepEqual(pending(ACME), []);
+        assert.deepEqual(
+          shown(ACME),
+          refuses
+            ? [IN_LIST]
+            : [[MADE.name, MADE.description], [MADE_TOO.name, MADE_TOO.description], IN_LIST],
+        );
+      }),
+  );
+}
+
+it.effect(
+  "a created skill that looks like a credential is not drawn before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const { acts, pending } = yield* subject;
+
+      yield* Effect.forkChild(
+        acts.INSTALLED_SKILLS_CREATE({
+          workspaceId: ACME,
+          scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+          form: { ...RENAMED, description: "Signs in with password: hunter2hunter2" },
+        }),
+      );
+      yield* settled;
+      assert.deepEqual(pending(ACME), []);
     }),
 );

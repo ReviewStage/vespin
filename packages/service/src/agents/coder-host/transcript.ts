@@ -269,13 +269,18 @@ const windowListed = (offered: readonly OfferedModel[], modelId: string) => {
 };
 
 const contextOf = (
+  own: OwnAgent | undefined,
   held: Option.Option<HeldContext>,
   routing: Option.Option<AgentRouting>,
   offered: readonly OfferedModel[],
 ) =>
-  Option.isNone(held) || Option.isNone(routing) || !windowListed(offered, held.value.model)
+  own === undefined ||
+  Option.isNone(held) ||
+  Option.isNone(routing) ||
+  !windowListed(offered, held.value.model)
     ? undefined
     : agentContextOf(
+        own,
         held.value,
         contextWindowOf(offered, held.value.model, held.value.contextWindow),
         routing.value.runtime,
@@ -557,7 +562,7 @@ const withUsage = (
 
     const priced = usageOfTotals(totals, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, offered);
+    const context = contextOf(own, held, routing, offered);
 
     return {
       ...page,

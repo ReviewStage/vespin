@@ -13,16 +13,20 @@ export function LogGap({
   onRead,
   reading,
   failed,
+  failedWith,
+  agentId,
 }: {
   at: string;
   onRead: () => void;
   reading: boolean;
   failed: boolean;
+  failedWith: unknown;
+  agentId: string | undefined;
 }): ReactNode {
   return (
     <ConversationGap at={at} onReach={onRead}>
       {failed ? (
-        <GapReadFailed onRetry={onRead} />
+        <GapReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRead} />
       ) : reading ? (
         <Spinner label={GAP_WORDS.READING} />
       ) : (

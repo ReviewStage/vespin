@@ -3,7 +3,7 @@ import { AGENT_CHAT, type AgentChat } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { everyForeground } from "@repo/runtime/effect";
 import { randomUUID } from "expo-crypto";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { foregroundClock } from "../launch-state.js";

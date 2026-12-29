@@ -107,7 +107,10 @@ function placed<Row>(
     : rows.map((each) => (each === was ? drawn(was) : each));
 }
 
-function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<AppProviderKeyList> {
+export function savedOver(
+  save: ProviderKeySaveParams,
+  made: MadeNow,
+): FetchedChange<AppProviderKeyList> {
   const { provider, kind, subscriptionId, add, baseUrl } = save;
   const hint = pastedKeyHint(save.key);
   const at = made.now();
@@ -146,6 +149,7 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
               hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
               id: was?.id ?? id,
               position: was?.position ?? Math.max(-1, ...mine.map((row) => row.position ?? 0)) + 1,
+              ...(was?.label === undefined ? undefined : { label: was.label }),
               ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
             };
           },
@@ -166,6 +170,7 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
             hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
             id: was?.id ?? id,
             position: was?.position ?? lastPlace(rows, provider),
+            ...(was?.label === undefined ? undefined : { label: was.label }),
             ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
           };
         }),

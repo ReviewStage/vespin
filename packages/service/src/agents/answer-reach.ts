@@ -19,7 +19,7 @@ export type AgentViewer = typeof Viewer.cases.Agent.Type;
 type ManagerId = string | null;
 
 export const PUBLIC_READ_ONLY =
-  "Not done: you work for a private Manager, which reads public agents, tasks, and automations but changes, starts, and messages none.";
+  "Not done: you work for a Manager with limited access, which reads the agents, tasks, and automations everyone in the workspace can open but changes, starts, and messages none.";
 
 type Opened = Pick<Agent, "id" | "managerRole" | "privateManagerId">;
 

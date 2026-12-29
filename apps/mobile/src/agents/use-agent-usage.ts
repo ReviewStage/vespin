@@ -23,9 +23,8 @@ import type { ProviderKeysAnswer, SubscriptionKeySummary } from "@repo/features/
 import { type NextPayer, nextPayer } from "@repo/features/provider-room-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldTranscript } from "./use-agent.js";
 
 const WORKSPACE_KEY = "Workspace API key";
@@ -107,7 +106,7 @@ export function useStartPaying(
 export function useAgentPaying(agentId: string, agent: ListedAgent | undefined): AgentPaying {
   const now = useMinute();
   const word = useHeldTranscript(agentId)?.rows?.word;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const teammate = teammateStarter(agent?.startedBy, readerId);
   const own = readerId !== undefined && agent?.startedBy?.userId === readerId;
   const answer = useAgentKeys(own, agent?.workspaceId).answer;

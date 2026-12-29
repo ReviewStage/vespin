@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { AgentBoot } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentQueueAnswerView,
+  INBOX_SCOPE_KIND,
+  PULL_REQUEST_PART,
+} from "@repo/features/agent-view";
 import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   AGENT_BOUNDS,
@@ -18,7 +23,6 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
-import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
 import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import {
@@ -37,13 +41,13 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
+import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import type {
   RepositoryOverviewConversationAnswerView,
@@ -87,7 +91,6 @@ import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import {
   type AppAgentFollowers,
-  type AppManagerThreads,
   type AppTranscript,
   LIVE_SEAL_ERROR,
   OWN_TRANSCRIPT,
@@ -102,6 +105,7 @@ import type { KeptWords } from "./kept-words.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import { type DrawnManagerThread, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesPool } from "./messages-pool.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -126,6 +130,7 @@ import {
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
+import { messageRow } from "./testing/message-row.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TURN, turnsPool } from "./turns-pool.js";
@@ -407,6 +412,22 @@ it.effect(
 );
 
 it.effect(
+  "a chat message's raw read asks for an agent's tool call, and for what the model was sent where an older panel names no author",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const message = { agentId: AGENT_ID, messageId: "a3c9e1f4" };
+      yield* harness.acts.AGENTS_CHAT_SENT(message);
+      yield* harness.acts.AGENTS_CHAT_SENT({ ...message, author: MANAGER_CHAT_AUTHOR.AGENT });
+
+      assert.deepEqual(
+        harness.asked.filter((each) => each.startsWith("chat")),
+        [`chatSent:${AGENT_ID}:a3c9e1f4`, `chatCreatingCall:${AGENT_ID}:a3c9e1f4`],
+      );
+    }),
+);
+
+it.effect(
   "an Inbox search typed again after another replaced it answers its first ask as replaced, and searches again",
   () =>
     Effect.gen(function* () {
@@ -454,7 +475,7 @@ it.effect(
         replayRefused: Effect.void,
       });
 
-      const harness = yield* subject({ pool, messagesOn: () => true });
+      const harness = yield* subject({ pool });
       harness.sealItems(LIVE_ANSWERED);
       yield* harness.open;
       yield* settled;
@@ -930,6 +951,44 @@ it.effect(
 
       yield* Scope.close(secondScope, Exit.void);
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a queued message moved stands at its new place on the press, and goes back where the move is refused",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const { acts, client, held } = harness;
+
+      const queue = {
+        messages: ["tests", "docs", "push"].map((id) => ({ id, text: id, queuedBy: "user-dana" })),
+        revision: 1,
+      };
+
+      harness.sealTranscript(LIVE_ANSWERED);
+      harness.pageNewest({ ...newestPage("1:0", "Reading the invites."), queue });
+      harness.pageNow({ ...pageNow("1:0", { holds: false }), queue });
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const answer = yield* Deferred.make<AgentQueueAnswerView>();
+      vi.spyOn(client, "changeQueue").mockReturnValue(Deferred.await(answer));
+
+      const moving = yield* Effect.forkChild(
+        acts.AGENTS_QUEUE({
+          agentId: AGENT_ID,
+          change: { change: QUEUE_CHANGE.REORDER, order: ["docs", "push", "tests"] },
+        }),
+      );
+
+      yield* settled;
+      assert.deepEqual(queuedTexts(held), ["docs", "push", "tests"]);
+
+      yield* Deferred.succeed(answer, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      yield* Fiber.join(moving);
+      yield* settled;
+      assert.deepEqual(queuedTexts(held), ["tests", "docs", "push"]);
+    }),
 );
 
 it.effect(
@@ -1410,7 +1469,6 @@ interface KeptLaunchOptions {
   readonly signedIn?: () => string | undefined;
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
-  readonly messagesOn?: () => boolean;
   readonly tasksListed?: typeof LISTED.tasksListed;
   readonly words?: (kept: KeptWords) => KeptWords;
 }
@@ -1432,7 +1490,6 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       pool,
       inboxKeeping: options.keeping ?? (() => INBOX_KEEPING.LEAN),
       inboxKeepingKnown: options.known ?? Effect.void,
-      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       keptWords: options.words?.(local.words) ?? local.words,
       accountId: options.signedIn ?? (() => account),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
@@ -2074,7 +2131,7 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
     Effect.gen(function* () {
       const harness = yield* keptLaunch(
         yield* temporaryDirectoryScoped("compose-agents-start-held-"),
-        { keeping: () => keeping, messagesOn: () => true },
+        { keeping: () => keeping },
       );
 
       const { pool } = harness;
@@ -2089,7 +2146,7 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
       deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
       yield* toldTimes(harness.accountItems, 1);
 
-      const messages = yield* messagesPool({ pool, on: () => true, seal: () => Effect.never });
+      const messages = yield* messagesPool({ pool, seal: () => Effect.never });
       const outbox: (readonly string[])[] = [];
 
       const reads = yield* heldPoolRows({
@@ -2590,48 +2647,53 @@ it.effect(
     }),
 );
 
-it.effect("the read a viewed mark GitHub took asks keeps the marks drawn where it fails", () =>
-  Effect.gen(function* () {
-    let reads = 0;
+it.effect(
+  "the read a viewed mark GitHub took asks keeps the marks drawn, the taken one included, where it fails",
+  () =>
+    Effect.gen(function* () {
+      let reads = 0;
 
-    const marks = {
-      outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
-      files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
-    };
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
 
-    const harness = yield* subject({
-      pullRequests: {
-        viewed: () =>
-          Effect.sync(() => {
-            reads += 1;
+      const harness = yield* subject({
+        pullRequests: {
+          viewed: () =>
+            Effect.sync(() => {
+              reads += 1;
 
-            return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
-          }),
-        action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
-      },
-    });
+              return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+            }),
+          action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+        },
+      });
 
-    const drawn = yield* Effect.scoped(
-      Effect.gen(function* () {
-        yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
-          part: PULL_REQUEST_PART.VIEWED,
-          ...RELAY_PULL_REQUEST,
-        });
-        yield* settled;
-        yield* harness.acts.PULL_REQUESTS_ACTION({
-          ...RELAY_PULL_REQUEST,
-          request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
-        });
-        yield* settled;
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+            part: PULL_REQUEST_PART.VIEWED,
+            ...RELAY_PULL_REQUEST,
+          });
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_ACTION({
+            ...RELAY_PULL_REQUEST,
+            request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
+          });
+          yield* settled;
 
-        return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
-          WORKSPACE_ID
-        ]?.["acme/relay"]?.["42"]?.rows;
-      }),
-    );
+          return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+            WORKSPACE_ID
+          ]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
 
-    assert.deepEqual(drawn, marks);
-  }),
+      assert.deepEqual(drawn, {
+        ...marks,
+        files: [...marks.files, { path: "src/other.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      });
+    }),
 );
 
 it.effect(
@@ -3246,1109 +3308,122 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
     }).pipe(Effect.provide(keptPlatform)),
 );
 
-function threadRow(root: string, latestSeq: number) {
-  return {
-    agentId: AGENT_ID,
-    rootId: root,
-    rootSeq: latestSeq,
-    latestSeq,
-    replyCount: 0,
-    managerTitle: "Release manager",
-    managerFace: null,
-    lastActivityAt: NOW + latestSeq,
-    unread: true,
-    readThrough: null,
-    markedUnread: false,
-    remindAt: null,
-    remindThrough: null,
-  };
-}
-
-function rootRow(root: string, seq: number) {
-  return {
-    agentId: AGENT_ID,
-    id: root,
-    seq,
-    clientKey: `key-${root}`,
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: "Release manager",
-    text: "Cut the release?",
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    createdAt: NOW + seq,
-    editedAt: null,
-  };
-}
-
-function threadsRows(threads: readonly (readonly [root: number, latestSeq: number])[]) {
-  return {
-    threads: threads.map(([root, latestSeq]) => threadRow(`root-${root}`, latestSeq)),
-    messages: threads.map(([root]) => rootRow(`root-${root}`, root)),
-  };
-}
-
-function threadsDown(from: number, to: number): readonly (readonly [number, number])[] {
-  return Array.from({ length: from - to + 1 }, (_, at) => [from - at, from - at] as const);
-}
-
-const NEWEST_SEQ = 151;
-const NEWEST_BEFORE = NEWEST_SEQ - MANAGER_THREADS_PAGE + 1;
-const OLDER_BEFORE = NEWEST_SEQ - 2 * MANAGER_THREADS_PAGE + 1;
-const OLDER_ROOT = OLDER_BEFORE + 8;
-
-function newestThreads(top = NEWEST_SEQ) {
-  return threadsDown(top, top - MANAGER_THREADS_PAGE);
-}
-
-function olderThreads() {
-  return threadsDown(NEWEST_BEFORE - 1, OLDER_BEFORE - 1);
-}
-
-function toldThreads(harness: { readonly managerThreads: () => readonly AppManagerThreads[] }) {
-  const page = harness.managerThreads().at(-1)?.["user-dana"]?.rows;
-
-  return { roots: page?.threads.map((thread) => thread.rootId), before: page?.before };
-}
-
 it.effect(
-  "a newest page of Manager threads is joined onto the older page read on scroll, and only the thread the service moved moves",
+  "with messages kept on the device, a thread's mark and reminder are drawn on its device row at once, stay once taken, and are taken back where the service refuses",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject();
-      harness.live.managerThreads.set(threadsRows(newestThreads()));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
+      const pool = yield* entityPool();
+      const messages = yield* messagesPool({ pool, seal: () => Effect.never });
+      let answered = false;
 
-      harness.live.managerThreadsOlder.set(threadsRows(olderThreads()));
-      const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
-
-      harness.live.managerThreads.set(
-        threadsRows([[OLDER_ROOT, NEWEST_SEQ + 9], ...threadsDown(NEWEST_SEQ, NEWEST_BEFORE)]),
-      );
-      yield* nextPoll;
-
-      const stood = threadsDown(NEWEST_SEQ, OLDER_BEFORE)
-        .map(([root]) => `root-${root}`)
-        .filter((root) => root !== `root-${OLDER_ROOT}`);
-
-      assert.deepEqual(older, { landed: true });
-      assert.deepEqual(toldThreads(harness), {
-        roots: [`root-${OLDER_ROOT}`, ...stood],
-        before: OLDER_BEFORE,
+      const sealedRows = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+        capability: LIVE_POLL_URL,
+        queryFingerprint: LIVE_POLL_URL,
+        expiresAt: 0,
+        digest: "1",
+        rows,
+        sync: { next: "1" },
       });
-    }),
-);
 
-function threadsLaunch(stateRoot: string) {
-  return Effect.gen(function* () {
-    const store = yield* localStore(stateRoot);
-    const launch = yield* subject({ held: store.local.held });
-    yield* store.local.open("user-dana", launch.refused);
-    yield* launch.open;
+      const threads = yield* managerThreadsPool({
+        pool,
+        lay: messages.lay,
+        messagesStood: messages.stood,
+        seal: () => {
+          if (answered) return Effect.never;
+          answered = true;
 
-    return { ...launch, quit: store.quit };
-  });
-}
-
-function threadRoots(from: number, to: number): readonly string[] {
-  return threadsDown(from, to).map(([root]) => `root-${root}`);
-}
-
-const RELAUNCH_SEQ = 260;
-const RELAUNCH_BEFORE = RELAUNCH_SEQ - MANAGER_THREADS_PAGE + 1;
-const GAP_NEW_SEQ = RELAUNCH_SEQ - MANAGER_THREADS_PAGE - 10;
-const GAP_READ_ROOT = `root-${NEWEST_SEQ - 1}`;
-const GAP_REPLIED_ROOT = `root-${NEWEST_SEQ - 3}`;
-const GAP_DELETED_ROOT = `root-${NEWEST_SEQ - 5}`;
-
-function relaunchedPastKept() {
-  return Effect.gen(function* () {
-    const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
-    const before = yield* threadsLaunch(stateRoot);
-    before.live.managerThreads.set(threadsRows(newestThreads()));
-    before.live.managerThreadsOlder.set(threadsRows(olderThreads()));
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        yield* before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-        yield* settled;
-        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
-      }),
-    );
-
-    yield* before.quit;
-    const after = yield* threadsLaunch(stateRoot);
-    after.live.managerThreads.set(threadsRows(newestThreads(RELAUNCH_SEQ)));
-    yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-    yield* settled;
-    const kept = after.managerThreads().find((held) => held["user-dana"]?.kept === true);
-
-    return {
-      after,
-      keptRoots: kept?.["user-dana"]?.rows?.threads.map((thread) => thread.rootId),
-      joined: toldThreads(after),
-    };
-  });
-}
-
-function gapRows(
-  edit: (thread: ReturnType<typeof threadRow>) => ReturnType<typeof threadRow> | undefined,
-) {
-  const rows = threadsRows([
-    ...threadsDown(RELAUNCH_BEFORE - 1, GAP_NEW_SEQ),
-    ...threadsDown(NEWEST_SEQ, NEWEST_SEQ - MANAGER_THREADS_PAGE + 9),
-  ]);
-
-  const threads = rows.threads.flatMap((thread) => edit(thread) ?? []);
-  const roots = new Set(threads.map((thread) => thread.rootId));
-
-  return { threads, messages: rows.messages.filter((message) => roots.has(message.id)) };
-}
-
-function toldThread(
-  harness: { readonly managerThreads: () => readonly AppManagerThreads[] },
-  root: string,
-) {
-  return harness
-    .managerThreads()
-    .at(-1)
-    ?.["user-dana"]?.rows?.threads.find((thread) => thread.rootId === root);
-}
-
-it.effect(
-  "Manager threads read past the newest page before a relaunch draw at once, and a newest page that moved past them all keeps each one drawn, reading the threads between before those under them",
-  () =>
-    Effect.gen(function* () {
-      const { after, keptRoots, joined } = yield* relaunchedPastKept();
-
-      after.live.managerThreadsOlder.set(
-        gapRows((thread) => {
-          if (thread.rootId === GAP_DELETED_ROOT) return undefined;
-
-          return thread.rootId === GAP_READ_ROOT ? { ...thread, unread: false } : thread;
-        }),
-      );
-
-      const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
-      yield* nextPoll;
-
-      assert.deepEqual(
-        {
-          keptRoots,
-          joined,
-          gap,
-          read: toldThread(after, GAP_READ_ROOT)?.unread,
-          filled: toldThreads(after),
-        },
-        {
-          keptRoots: threadRoots(NEWEST_SEQ, OLDER_BEFORE),
-          joined: {
-            roots: [
-              ...threadRoots(RELAUNCH_SEQ, RELAUNCH_BEFORE),
-              ...threadRoots(NEWEST_SEQ, OLDER_BEFORE),
-            ],
-            before: RELAUNCH_BEFORE,
-          },
-          gap: { landed: true },
-          read: false,
-          filled: {
-            roots: [
-              ...threadRoots(RELAUNCH_SEQ, GAP_NEW_SEQ),
-              ...threadRoots(NEWEST_SEQ, OLDER_BEFORE).filter((root) => root !== GAP_DELETED_ROOT),
-            ],
-            before: OLDER_BEFORE,
-          },
-        },
-      );
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-it.effect(
-  "a kept thread the gap's page skips because it took a reply as the page was read stays drawn when more than a page of threads moved past it since",
-  () =>
-    Effect.gen(function* () {
-      const { after } = yield* relaunchedPastKept();
-      after.live.managerThreadsOlder.set(
-        gapRows((thread) => (thread.rootId === GAP_REPLIED_ROOT ? undefined : thread)),
-      );
-      const liveRead = after.client.liveRead;
-
-      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
-        params.before === undefined
-          ? liveRead(read, params, poll)
-          : Effect.tap(liveRead(read, params, poll), () =>
-              Effect.sync(() => after.live.managerThreads.set(threadsRows(newestThreads(400)))),
-            ),
-      );
-
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
-      yield* nextPoll;
-
-      assert.ok(toldThread(after, GAP_REPLIED_ROOT));
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-it.effect(
-  "a kept thread the gap's page skips as deleted goes once a later page closes the gap a newest page opened over it",
-  () =>
-    Effect.gen(function* () {
-      const { after } = yield* relaunchedPastKept();
-      after.live.managerThreadsOlder.set(
-        gapRows((thread) => (thread.rootId === GAP_DELETED_ROOT ? undefined : thread)),
-      );
-      const liveRead = after.client.liveRead;
-
-      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
-        params.before === undefined
-          ? liveRead(read, params, poll)
-          : Effect.tap(liveRead(read, params, poll), () =>
-              Effect.sync(() =>
-                after.live.managerThreads.set(
-                  threadsRows(newestThreads(RELAUNCH_SEQ + MANAGER_THREADS_PAGE + 1)),
-                ),
+          return Effect.succeed({
+            url: LIVE_POLL_URL,
+            queries: {
+              threads: sealedRows(
+                Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.threads.row))([
+                  {
+                    agentId: AGENT_ID,
+                    rootId: "chat-one",
+                    rootMessageId: "one",
+                    rootSeq: 1,
+                    latestSeq: 1,
+                    replyCount: 0,
+                    managerTitle: null,
+                    managerFace: null,
+                    lastActivityAt: 1,
+                    unread: true,
+                    mentionsUnread: true,
+                    readThrough: null,
+                    markedUnread: false,
+                    remindAt: null,
+                    remindThrough: null,
+                  },
+                ]),
               ),
+              messages: sealedRows(
+                Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.messages.row))([
+                  messageRow("one", 1, { agentId: AGENT_ID }),
+                ]),
+              ),
+              files: sealedRows([]),
+            },
+          });
+        },
+      });
+
+      let drawn: readonly DrawnManagerThread[] = [];
+      yield* Effect.forkScoped(
+        threads.drawn((rows) => {
+          drawn = rows;
+        }),
+      );
+
+      const harness = yield* subject({ pool, agentListed: () => AGENT });
+      yield* harness.open;
+
+      const landed: Effect.Effect<void> = Effect.suspend(() =>
+        drawn.length > 0
+          ? Effect.void
+          : Effect.andThen(
+              Effect.promise(() => new Promise((resolve) => setImmediate(resolve))),
+              Effect.andThen(TestClock.adjust(1), landed),
             ),
       );
 
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
-      yield* nextPoll;
-      const pending = toldThread(after, GAP_DELETED_ROOT) !== undefined;
-      vi.restoreAllMocks();
-      after.live.managerThreadsOlder.set(threadsRows(newestThreads(RELAUNCH_SEQ + 1)));
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_SEQ + 2 });
-      yield* nextPoll;
+      yield* landed;
 
-      assert.deepEqual(
-        { pending, gone: toldThread(after, GAP_DELETED_ROOT) === undefined },
-        { pending: true, gone: true },
-      );
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-it.effect(
-  "a kept thread the account marks read while the gap over it is read stays read once the gap's page lands",
-  () =>
-    Effect.gen(function* () {
-      const { after } = yield* relaunchedPastKept();
-      after.live.managerThreadsOlder.set(gapRows((thread) => thread));
-      const opened = yield* Deferred.make<void>();
-      const liveRead = after.client.liveRead;
-
-      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
-        params.before === undefined
-          ? liveRead(read, params, poll)
-          : Effect.andThen(Deferred.await(opened), liveRead(read, params, poll)),
-      );
-
-      const reading = yield* Effect.forkChild(
-        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE }),
-      );
-
-      yield* settled;
-
-      yield* after.acts.AGENTS_MARK_READ({
-        agentId: AGENT_ID,
-        readMark: READ_MARK.READ,
-        thread: GAP_READ_ROOT,
-      });
-
-      yield* Deferred.succeed(opened, undefined);
-      yield* Fiber.join(reading);
-      after.live.managerThreads.set(threadsRows(newestThreads(RELAUNCH_SEQ + 1)));
-      yield* nextPoll;
-
-      assert.equal(toldThread(after, GAP_READ_ROOT)?.unread, false);
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-const MENTIONING_REPLY = {
-  ...rootRow(`reply-${OLDER_ROOT}`, 1000),
-  threadRoot: `root-${OLDER_ROOT}`,
-  text: "Ready when [@Dana](https://vespin.dev/stage/person/user-dana) is.",
-  createdAt: NOW - 1000,
-};
-
-function threadReasonOf(
-  harness: { readonly managerThreads: () => readonly AppManagerThreads[] },
-  root: string,
-) {
-  const thread = toldThread(harness, root);
-  assert.ok(thread, `${root} is still held`);
-
-  return managerThreadReason(thread, [], "user-dana", NOW)?.words;
-}
-
-it.effect(
-  "a thread read past the newest page that mentioned the account says so only while the mention stands unread",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject();
-      harness.live.managerThreads.set(threadsRows(newestThreads()));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-
-      const older = threadsRows(olderThreads());
-
-      harness.live.managerThreadsOlder.set({
-        threads: older.threads.map((thread) =>
-          thread.rootId === MENTIONING_REPLY.threadRoot
-            ? { ...thread, replyCount: 1, mentionsUnread: true }
-            : thread,
-        ),
-        messages: [...older.messages, MENTIONING_REPLY],
-      });
-
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
-      const mentioned = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
-      const mark = { agentId: AGENT_ID, thread: MENTIONING_REPLY.threadRoot };
-
-      yield* harness.acts.AGENTS_MARK_READ({ ...mark, readMark: READ_MARK.READ });
-      yield* nextPoll;
-      const read = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
-
-      yield* harness.acts.AGENTS_MARK_READ({
-        ...mark,
-        readMark: READ_MARK.UNREAD,
-        unreadFrom: { messageId: MENTIONING_REPLY.id, sentAt: MENTIONING_REPLY.createdAt },
-      });
-
-      yield* nextPoll;
-      const unread = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
-      const mention = FEED_NEED_WORDS[FEED_NEED.MENTION];
-
-      assert.deepEqual(
-        { mentioned, read, unread },
-        { mentioned: mention, read: undefined, unread: mention },
-      );
-    }),
-);
-
-it.effect(
-  "a thread the newest page carried past its end for a mention stops saying so once a newer page leaves it out",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject();
-      const newest = threadsRows(newestThreads());
-      const claimed = `root-${OLDER_ROOT}`;
-
-      const claiming = threadsRows(threadsDown(OLDER_ROOT, OLDER_ROOT)).threads.map((thread) => ({
-        ...thread,
-        replyCount: 1,
-        mentionsUnread: true,
-      }));
-
-      harness.live.managerThreads.set({
-        threads: [...newest.threads, ...claiming],
-        messages: [...newest.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
-      });
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const mentioned = threadReasonOf(harness, claimed);
-      const older = threadsRows(olderThreads());
-
-      harness.live.managerThreadsOlder.set({
-        threads: older.threads.map((thread) =>
-          thread.rootId === claimed ? (claiming[0] ?? thread) : thread,
-        ),
-        messages: [...older.messages, MENTIONING_REPLY],
-      });
-
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
-      const moved = threadsRows(newestThreads(NEWEST_SEQ + 1));
-
-      harness.live.managerThreads.set({
-        threads: [...moved.threads, ...claiming],
-        messages: [...moved.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
-      });
-
-      yield* nextPoll;
-      const scrolled = toldThreads(harness).roots;
-
-      harness.live.managerThreads.set(newest);
-      yield* nextPoll;
-      const read = threadReasonOf(harness, claimed);
-
-      assert.deepEqual(
-        { mentioned, scrolled, read },
-        {
-          mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION],
-          scrolled: threadRoots(NEWEST_SEQ + 1, OLDER_BEFORE),
-          read: undefined,
-        },
-      );
-    }),
-);
-
-function chatRow(seq: number) {
-  const { agentId: _agentId, ...row } = rootRow(`message-${seq}`, seq);
-
-  return row;
-}
-
-function chatRows(from: number, to: number) {
-  return { messages: steps(to, from).toReversed().map(chatRow) };
-}
-
-function chatLaunch(stateRoot: string) {
-  return Effect.gen(function* () {
-    const store = yield* localStore(stateRoot);
-
-    const launch = yield* subject({
-      held: store.local.held,
-      agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
-    });
-
-    yield* store.local.open("user-dana", launch.refused);
-    yield* launch.open;
-
-    return { ...launch, quit: store.quit };
-  });
-}
-
-it.effect(
-  "the older page of a Manager's chat read before a relaunch draws at once under the newest",
-  () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-chat-");
-      const before = yield* chatLaunch(stateRoot);
-      before.live.managerChat.set(chatRows(151, 121));
-      before.live.managerChatOlder.set(chatRows(121, 92));
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-          yield* settled;
-          yield* before.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 122 });
-        }),
-      );
-
-      yield* before.quit;
-      const after = yield* chatLaunch(stateRoot);
-      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      const kept = after.managerChats().at(-1)?.[AGENT_ID];
-
-      assert.deepEqual(
-        { kept: kept?.kept, seqs: kept?.rows?.messages.map((message) => message.seq) },
-        { kept: true, seqs: steps(92, 151).toReversed() },
-      );
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-it.effect(
-  "a stored thread whose read is unanswered after a relaunch keeps its rows and says so, through a reaction too",
-  () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-thread-");
-      const named = { agentId: AGENT_ID, root: "message-1" };
-      const before = yield* chatLaunch(stateRoot);
-      before.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
-      yield* Effect.scoped(
-        Effect.andThen(before.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named), settled),
-      );
-      yield* before.quit;
-
-      const after = yield* chatLaunch(stateRoot);
-      after.live.managerChatThread.refuse(OFFLINE);
-      yield* after.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named);
-      yield* settled;
-      vi.spyOn(after.client, "chatReact").mockReturnValue(Effect.succeed({ changed: true }));
-      yield* after.acts.AGENTS_CHAT_REACT({
-        agentId: AGENT_ID,
-        messageId: "message-3",
-        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
-        reacted: true,
-      });
-      const thread = after.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"];
-
-      assert.deepEqual(
-        {
-          kept: thread?.kept,
-          failed: thread?.failed,
-          seqs: thread?.rows?.messages.map((message) => message.seq),
-          reacted: thread?.rows?.messages[0]?.reactions?.length,
-        },
-        { kept: true, failed: true, seqs: [3, 2], reacted: 1 },
-      );
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-function pinnedRows(...seqs: readonly number[]) {
-  return {
-    threads: seqs.map((seq) => ({ ...threadRow(`root-${seq}`, seq), pinnedAt: NOW })),
-    messages: seqs.map((seq) => ({ ...rootRow(`root-${seq}`, seq), pinnedAt: NOW })),
-  };
-}
-
-it.effect("a sign-in reopens the pins and the thread a Manager's chat already holds", () =>
-  Effect.gen(function* () {
-    let account: string | undefined;
-    const harness = yield* subject({ accountId: () => account, agentListed: () => AGENT });
-    harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
-    harness.live.managerChatPins.set(pinnedRows(1));
-    yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
-      agentId: AGENT_ID,
-      root: "message-1",
-    });
-    yield* harness.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
-    yield* settled;
-
-    account = "user-dana";
-    yield* harness.open;
-    yield* settled;
-    const thread = harness.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"]?.rows;
-    const pins = harness.managerChatPins().at(-1)?.[AGENT_ID]?.rows;
-
-    assert.deepEqual(
-      {
-        replies: thread?.messages.map((message) => message.seq),
-        pinned: pins?.threads.map((each) => each.rootId),
-      },
-      { replies: [3, 2], pinned: ["root-1"] },
-    );
-  }),
-);
-
-it.effect(
-  "a Manager's pins read before a relaunch draw at once without one unpinned since, and neither they nor a thread are kept of a deleted Manager",
-  () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-pins-");
-
-      const keptPins = (launch: Effect.Success<ReturnType<typeof chatLaunch>>) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* launch.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
-            const held = launch.managerChatPins().at(-1)?.[AGENT_ID];
-
-            return held?.kept === true ? held.rows?.threads.map((each) => each.rootId) : undefined;
-          }),
-        );
-
-      const keptThread = (launch: Effect.Success<ReturnType<typeof chatLaunch>>) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* launch.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
-              agentId: AGENT_ID,
-              root: "message-1",
-            });
-
-            return launch.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"]?.kept === true;
-          }),
-        );
-
-      const first = yield* chatLaunch(stateRoot);
-      first.live.managerChatPins.set(pinnedRows(2, 1));
-      first.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* first.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
-          yield* first.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
-            agentId: AGENT_ID,
-            root: "message-1",
-          });
-          yield* settled;
-          yield* first.acts.AGENTS_CHAT_PIN({
-            agentId: AGENT_ID,
-            messageId: "root-2",
-            pinned: false,
-          });
-        }),
-      );
-      yield* first.quit;
-
-      const unread = yield* chatLaunch(stateRoot);
-      const threadRelaunched = yield* keptThread(unread);
-      yield* unread.quit;
-
-      const second = yield* chatLaunch(stateRoot);
-      const relaunched = yield* keptPins(second);
-      yield* second.acts.AGENTS_DELETE({ agentId: AGENT_ID });
-      yield* second.quit;
-
-      const third = yield* chatLaunch(stateRoot);
-      const deleted = yield* keptPins(third);
-      const threadDeleted = yield* keptThread(third);
-      yield* third.quit;
-
-      expect({ relaunched, threadRelaunched, deleted, threadDeleted }).toEqual({
-        relaunched: ["root-1"],
-        threadRelaunched: true,
-        deleted: undefined,
-        threadDeleted: false,
-      });
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-it.effect("a deleted Manager leaves no chat, pins or thread held", () =>
-  Effect.gen(function* () {
-    const harness = yield* subject({ agentListed: () => AGENT });
-    harness.live.managerChat.set(chatRows(3, 1));
-    harness.live.managerChatPins.set(pinnedRows(1));
-    harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
-    yield* harness.open;
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-        yield* harness.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
-        yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
-          agentId: AGENT_ID,
-          root: "message-1",
-        });
-        yield* settled;
-      }),
-    );
-
-    const held = () => ({
-      chat: harness.managerChats().at(-1)?.[AGENT_ID] !== undefined,
-      pins: harness.managerChatPins().at(-1)?.[AGENT_ID] !== undefined,
-      thread: harness.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"] !== undefined,
-    });
-
-    const before = held();
-    yield* harness.acts.AGENTS_DELETE({ agentId: AGENT_ID });
-
-    expect({ before, after: held() }).toEqual({
-      before: { chat: true, pins: true, thread: true },
-      after: { chat: false, pins: false, thread: false },
-    });
-  }),
-);
-
-it.effect(
-  "a message on its way whose row lands in a gap of a Manager's chat is let go as the gap is read",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({
-        agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
-      });
-
-      harness.live.managerChat.set(chatRows(151, 121));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      yield* settled;
-      harness.answerChat({ agent: AGENT, messageId: "message-180" }, Effect.never);
-
-      yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_SEND({
-          agentId: AGENT_ID,
-          clientKey: "key-message-180",
-          text: "Cut the release?",
-        }),
-      );
-
-      harness.live.managerChat.set(chatRows(220, 190));
-      yield* nextPoll;
-      const sent = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending?.length;
-      harness.live.managerChatOlder.set(chatRows(190, 160));
-      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 191 });
-      const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
-
-      assert.deepEqual(
-        { sent, sending: chat?.sending, landed: chat?.messages.some((each) => each.seq === 180) },
-        { sent: 1, sending: undefined, landed: true },
-      );
-    }),
-);
-
-it.effect("a Manager's chat refused as not found, its agent deleted, says so", () =>
-  Effect.gen(function* () {
-    const harness = yield* subject({ agentListed: () => AGENT });
-    harness.live.managerChat.refuse({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
-
-    yield* harness.open;
-    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-    yield* settled;
-    const chat = harness.managerChats().at(-1)?.[AGENT_ID];
-
-    assert.deepEqual(
-      { failed: chat?.failed, cause: chat?.cause },
-      {
-        failed: true,
-        cause: { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: AGENT_CALL_FAILURE.NOT_FOUND },
-      },
-    );
-  }),
-);
-
-function chatRefusedAfter(read: "pending" | "failed") {
-  return Effect.gen(function* () {
-    const harness = yield* subject({ agentListed: () => AGENT });
-
-    if (read === "failed") harness.live.managerChat.refuse(OFFLINE);
-
-    yield* harness.open;
-    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-    yield* settled;
-    harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
-    yield* harness.acts.AGENTS_CHAT_SEND({
-      agentId: AGENT_ID,
-      clientKey: SENT_KEY,
-      text: "Plan my week",
-    });
-    yield* settled;
-
-    return harness.managerChats().at(-1)?.[AGENT_ID];
-  });
-}
-
-it.effect(
-  "a message refused before a Manager's chat answered a page is drawn with why, never lost",
-  () =>
-    Effect.gen(function* () {
-      const chat = yield* chatRefusedAfter("pending");
-
-      assert.deepEqual(
-        (chat?.rows?.sending ?? []).map(({ clientKey, refused }) => [
-          clientKey,
-          refused !== undefined && "failure" in refused ? refused.failure : undefined,
-        ]),
-        [[SENT_KEY, AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]],
-      );
-    }),
-);
-
-it.effect(
-  "a refused message whose row the service deletes is drawn in a Manager's chat with why once the row goes",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerChat.set(chatRows(3, 1));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      yield* settled;
-      const refusing = yield* Deferred.make<void>();
-      const refusal = { failure: AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED };
-      harness.answerChat(refusal, Deferred.await(refusing));
-
-      const sending = yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_SEND({
-          agentId: AGENT_ID,
-          clientKey: "key-message-4",
-          text: "Plan my week",
-        }),
-      );
-
-      const drawn = () => {
-        const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
-
-        return {
-          landed: chat?.messages.some((each) => each.clientKey === "key-message-4"),
-          sending: (chat?.sending ?? []).map(({ clientKey, refused }) => [clientKey, refused]),
-        };
-      };
-
-      harness.live.managerChat.set(chatRows(4, 1));
-      yield* nextPoll;
-      yield* Deferred.succeed(refusing, undefined);
-      yield* Fiber.join(sending);
-      yield* settled;
-      expect(drawn()).toEqual({ landed: true, sending: [] });
-
-      harness.live.managerChat.set(chatRows(3, 1));
-      yield* nextPoll;
-      expect(drawn()).toEqual({ landed: false, sending: [["key-message-4", refusal]] });
-    }),
-);
-
-it.effect(
-  "a refused reply whose row the service keeps is let go once the thread reads the row",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerChat.set(chatRows(1, 1));
-      harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
-        agentId: AGENT_ID,
-        root: "message-1",
-      });
-      yield* settled;
-      harness.answerChat({
-        failure: AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED,
-        messageKept: true,
-      });
-      yield* harness.acts.AGENTS_CHAT_SEND({
-        agentId: AGENT_ID,
-        clientKey: "key-message-4",
-        text: "Plan my week",
-        threadRoot: "message-1",
-      });
-
-      const sending = () =>
-        (harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending ?? []).map(
-          ({ clientKey }) => clientKey,
-        );
-
-      expect(sending()).toEqual(["key-message-4"]);
-      harness.live.managerChatThread.set({ ...chatRows(4, 2), root: [chatRow(1)] });
-      yield* nextPoll;
-      expect(sending()).toEqual([]);
-    }),
-);
-
-it.effect(
-  "a message refused after a Manager's chat read failed is drawn beside the read's failure",
-  () =>
-    Effect.gen(function* () {
-      const chat = yield* chatRefusedAfter("failed");
-
-      assert.deepEqual(
-        {
-          sent: chat?.rows?.sending?.map((message) => message.clientKey),
-          failed: chat?.rows?.failed,
-        },
-        { sent: [SENT_KEY], failed: { cause: OFFLINE.cause } },
-      );
-    }),
-);
-
-it.effect(
-  "a Manager's chat read before a sign-out says its first read failed after the next sign-in",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerChat.set(chatRows(3, 1));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      yield* settled;
-
-      yield* harness.reset;
-      harness.live.managerChat.refuse(OFFLINE);
-      yield* harness.open;
-      yield* settled;
-      harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
-      yield* harness.acts.AGENTS_CHAT_SEND({
-        agentId: AGENT_ID,
-        clientKey: SENT_KEY,
-        text: "Plan my week",
-      });
-      yield* settled;
-
-      expect(harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.failed).toEqual({
-        cause: OFFLINE.cause,
-      });
-    }),
-);
-
-it.effect(
-  "a pooled send is drawn going in the service's chat until message sync is applied, and never after",
-  () =>
-    Effect.gen(function* () {
-      let applied = false;
-
-      const harness = yield* subject({
-        agentListed: () => AGENT,
-        messagesOn: () => true,
-        messagesApplied: () => applied,
-      });
-
-      harness.live.managerChat.set(chatRows(3, 1));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-      yield* settled;
-      harness.answerChat({ agent: AGENT, messageId: SENT_KEY }, Effect.never);
-
-      const send = (clientKey: string) =>
-        Effect.forkChild(
-          harness.acts.AGENTS_CHAT_SEND({ agentId: AGENT_ID, clientKey, text: "Plan my week" }),
-        );
-
-      const going = () =>
-        harness
-          .managerChats()
-          .at(-1)
-          ?.[AGENT_ID]?.rows?.sending?.map(({ clientKey }) => clientKey);
-
-      yield* send(SENT_KEY);
-      yield* settled;
-      assert.deepEqual(going(), [SENT_KEY]);
-
-      applied = true;
-      yield* send(DELIVERED_KEY);
-      yield* settled;
-      assert.deepEqual(going(), [SENT_KEY]);
-    }),
-);
-
-it.effect(
-  "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
-      vi.spyOn(harness.client, "chatReact").mockReturnValue(Deferred.await(taking));
-
-      const reacting = yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_REACT({
-          agentId: AGENT_ID,
-          messageId: "root-101",
-          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
-          reacted: true,
-        }),
-      );
-
-      yield* settled;
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* nextPoll;
-      yield* Deferred.succeed(taking, { changed: true });
-      yield* Fiber.join(reacting);
-
-      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
-
-      assert.deepEqual(
-        root?.reactions?.map(({ kind, count, reacted }) => ({ kind, count, reacted })),
-        [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: true }],
-      );
-    }),
-);
-
-it.effect(
-  "a pin stands on its Inbox feed thread, named for its pinner, over a page the feed's read answered while the service took it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
-      vi.spyOn(harness.client, "chatPin").mockReturnValue(Deferred.await(taking));
-
-      const pinning = yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_PIN({
-          agentId: AGENT_ID,
-          messageId: "root-101",
-          pinned: true,
-          pinnedByName: "Dana",
-        }),
-      );
-
-      yield* settled;
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* nextPoll;
-      yield* Deferred.succeed(taking, { changed: true });
-      yield* Fiber.join(pinning);
-
-      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
-
-      assert.equal(root?.pinnedByName, "Dana");
-    }),
-);
-
-it.effect(
-  "an edit stands on its Inbox feed thread over a page the feed's read answered while the service took it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
-      vi.spyOn(harness.client, "chatEdit").mockReturnValue(Deferred.await(taking));
-
-      const editing = yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_EDIT({
-          agentId: AGENT_ID,
-          messageId: "root-101",
-          text: "Ship it tomorrow",
-          clientKey: "edit-1",
-        }),
-      );
-
-      yield* settled;
-
-      const rootText = () =>
-        harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root.text;
-
-      const pressed = rootText();
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* nextPoll;
-      yield* Deferred.succeed(taking, { changed: true });
-      yield* Fiber.join(editing);
-
-      assert.deepEqual([pressed, rootText()], ["Ship it tomorrow", "Ship it tomorrow"]);
-    }),
-);
-
-it.effect(
-  "a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
+      const stands = () => drawn.map(({ unread, mentionsUnread }) => ({ unread, mentionsUnread }));
+      const read = { agentId: AGENT_ID, readMark: READ_MARK.READ, thread: "chat-one" } as const;
       const refusal = yield* Deferred.make<{ readonly failure: "not-found" }>();
-      vi.spyOn(harness.client, "markRead").mockReturnValue(Deferred.await(refusal));
+      const taking = yield* Deferred.make<{ readonly agent: typeof AGENT }>();
+      const marked = vi.spyOn(harness.client, "markRead");
+      marked.mockReturnValueOnce(Deferred.await(refusal));
+      marked.mockReturnValueOnce(Deferred.await(taking));
 
-      const marking = yield* Effect.forkChild(
-        harness.acts.AGENTS_MARK_READ({
-          agentId: AGENT_ID,
-          readMark: READ_MARK.READ,
-          thread: "root-101",
-        }),
-      );
-
+      const before = stands();
+      const refused = yield* Effect.forkChild(harness.acts.AGENTS_MARK_READ(read));
       yield* settled;
-      const unread = () => harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.unread;
-
-      const drawn = unread();
-
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* nextPoll;
-
-      const polled = unread();
+      const pressed = stands();
       yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
-      const answered = yield* Fiber.join(marking);
-
-      assert.deepEqual(
-        { drawn, polled, refused: unread(), answered },
-        { drawn: false, polled: false, refused: true, answered: { failure: "not-found" } },
-      );
-    }),
-);
-
-it.effect(
-  "a mark the service took on a thread below the newest page stands once the read next answers without it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows(newestThreads()));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* Fiber.join(refused);
       yield* settled;
-      harness.live.managerThreadsOlder.set(threadsRows(olderThreads()));
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
+      const takenBack = stands();
 
-      yield* harness.acts.AGENTS_MARK_READ({
-        agentId: AGENT_ID,
-        readMark: READ_MARK.READ,
-        thread: `root-${OLDER_ROOT}`,
-      });
+      const taken = yield* Effect.forkChild(harness.acts.AGENTS_MARK_READ(read));
+      yield* settled;
+      yield* Deferred.succeed(taking, { agent: AGENT });
+      yield* Fiber.join(taken);
+      yield* settled;
 
-      harness.live.managerThreads.set(threadsRows(newestThreads(NEWEST_SEQ + 1)));
-      yield* nextPoll;
+      vi.spyOn(harness.client, "remindThread").mockReturnValue(Effect.never);
+      yield* Effect.forkScoped(
+        harness.acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: "chat-one", until: 500 }),
+      );
+      yield* settled;
 
-      const thread = harness
-        .managerThreads()
-        .at(-1)
-        ?.["user-dana"]?.rows?.threads.find((each) => each.rootId === `root-${OLDER_ROOT}`);
-
-      assert.equal(thread?.unread, false);
+      const unread = [{ unread: true, mentionsUnread: true }];
+      const marks = [{ unread: false, mentionsUnread: undefined }];
+      assert.deepEqual(
+        { before, pressed, takenBack, stays: stands(), remindAt: drawn[0]?.remindAt },
+        { before: unread, pressed: marks, takenBack: unread, stays: marks, remindAt: 500 },
+      );
     }),
 );
 
@@ -4653,7 +3728,6 @@ it.effect(
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -4689,7 +3763,6 @@ it.effect.each([
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -4726,7 +3799,6 @@ it.effect.each([
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -4774,7 +3846,6 @@ it.effect(
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -4801,11 +3872,9 @@ it.effect(
     Effect.gen(function* () {
       const pool = yield* entityPool();
       const read = transcriptRead();
-      let on = true;
 
       const turns = yield* turnsPool({
         pool,
-        on: () => on,
         seal: read.seal,
         before: read.before,
       });
@@ -4843,18 +3912,12 @@ it.effect(
 
       const lost = yield* subject({ pool, turns });
       yield* kept(AGENT_ID);
-      on = false;
-      lost.sealTranscript(LIVE_ANSWERED);
-      lost.pageNow(pageNow("1:0", { holds: true }));
+      assert.equal((yield* keptTurns).length, 1);
+      read.refuse(AGENT_ID);
       yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
-      lost.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
-      lost.live.transcript.move();
-      yield* nextPoll;
-      yield* nextPoll;
       assert.deepEqual(yield* keptTurns, []);
 
-      on = true;
       yield* kept("agent-deleted");
       yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
       yield* settled;
@@ -4891,193 +3954,191 @@ function deliverCatchUpItem(live: { readonly items: ItemsLive }) {
   });
 }
 
-for (const messagesOn of [true, false]) {
-  it.effect(
-    `an offline Catch up answer is queued (not marked failed), stays settled across a cold restart, and drains cleanly on reconnect (messagesOn=${String(messagesOn)})`,
-    () =>
-      Effect.gen(function* () {
-        let minted = 0;
+it.effect(
+  `an offline Catch up answer is queued (not marked failed), stays settled across a cold restart, and drains cleanly on reconnect`,
+  () =>
+    Effect.gen(function* () {
+      let minted = 0;
 
-        const before = yield* entityPool({
-          mintKey: () => {
-            minted += 1;
+      const before = yield* entityPool({
+        mintKey: () => {
+          minted += 1;
 
-            return `catch-up-write-${minted}`;
-          },
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-        });
+          return `catch-up-write-${minted}`;
+        },
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
 
-        const first = yield* subject({ pool: before, messagesOn: () => messagesOn });
-        yield* Effect.forkChild(Effect.scoped(Effect.andThen(first.lifetime, Effect.never)));
-        first.sealItems(LIVE_ANSWERED);
-        yield* first.open;
-        yield* settled;
-        deliverCatchUpItem(first.live);
-        yield* toldTimes(first.accountItems, 1);
+      const first = yield* subject({ pool: before });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(first.lifetime, Effect.never)));
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+      deliverCatchUpItem(first.live);
+      yield* toldTimes(first.accountItems, 1);
 
-        first.leaveWritesUnanswered(true);
+      first.leaveWritesUnanswered(true);
 
-        yield* Effect.forkChild(
-          first.acts.AGENTS_INBOX_MESSAGE({
-            itemId: CATCH_UP_ITEM.id,
-            text: "Ship it",
-            answers: CATCH_UP_ANSWERS,
-            revision: CATCH_UP_ITEM.revision,
-            clientKey: SENT_KEY,
-          }),
-        );
-
-        yield* settled;
-        expect(before.queued()).toHaveLength(1);
-        expect(heldItemTold(first.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
-
-        const beforeTold = first.messageSends().at(-1);
-
-        expect(beforeTold).toMatchObject({
-          queued: [
-            {
-              kind: "inbox-message",
-              key: SENT_KEY,
-              itemId: CATCH_UP_ITEM.id,
-              taskId: TASK_ID,
-              text: "Ship it",
-              answers: CATCH_UP_ANSWERS,
-            },
-          ],
-          refused: [],
-        });
-
-        const kept = before.queued();
-
-        const after = yield* entityPool({
-          mintKey: () => "catch-up-write-after",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-        });
-
-        const relaunched = yield* subject({ pool: after, messagesOn: () => messagesOn });
-        yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
-        relaunched.sealItems(LIVE_ANSWERED);
-        yield* relaunched.open;
-        yield* settled;
-        deliverCatchUpItem(relaunched.live);
-        yield* toldTimes(relaunched.accountItems, 1);
-
-        relaunched.leaveWritesUnanswered(true);
-        yield* after.requeue(kept, relaunched.queueable);
-        yield* settled;
-
-        expect(after.queued()).toHaveLength(1);
-        expect(heldItemTold(relaunched.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
-        expect(relaunched.messageSends().at(-1)).toMatchObject({
-          queued: [
-            {
-              kind: "inbox-message",
-              key: SENT_KEY,
-              itemId: CATCH_UP_ITEM.id,
-              text: "Ship it",
-              answers: CATCH_UP_ANSWERS,
-            },
-          ],
-          refused: [],
-        });
-
-        relaunched.leaveWritesUnanswered(false);
-        yield* after.resend;
-        yield* settled;
-
-        expect(after.queued()).toEqual([]);
-        expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
-        expect(
-          relaunched.asked.filter((each) => each.startsWith(`inbox-message:${CATCH_UP_ITEM.id}:`)),
-        ).toEqual([
-          `inbox-message:${CATCH_UP_ITEM.id}:Ship it::${SENT_KEY}:answers ${CATCH_UP_ASK_ID} chose Approve`,
-        ]);
-      }),
-  );
-
-  it.effect(
-    `a queued Catch up answer permanently refused on reconnect after a cold restart transitions to refused without losing answers or text, and unsend clears it (messagesOn=${String(messagesOn)})`,
-    () =>
-      Effect.gen(function* () {
-        const before = yield* entityPool({
-          mintKey: () => "refused-write-1",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-        });
-
-        const first = yield* subject({ pool: before, messagesOn: () => messagesOn });
-        first.sealItems(LIVE_ANSWERED);
-        yield* first.open;
-        yield* settled;
-        deliverCatchUpItem(first.live);
-        yield* toldTimes(first.accountItems, 1);
-
-        first.leaveWritesUnanswered(true);
-        yield* Effect.forkChild(
-          first.acts.AGENTS_INBOX_MESSAGE({
-            itemId: CATCH_UP_ITEM.id,
-            text: "Ship it",
-            answers: CATCH_UP_ANSWERS,
-            revision: CATCH_UP_ITEM.revision,
-            clientKey: SENT_KEY,
-          }),
-        );
-        yield* settled;
-
-        const kept = before.queued();
-
-        const after = yield* entityPool({
-          mintKey: () => "refused-write-after",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-        });
-
-        const relaunched = yield* subject({ pool: after, messagesOn: () => messagesOn });
-
-        vi.spyOn(relaunched.client, "messageInbox").mockReturnValue(
-          Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }),
-        );
-
-        yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
-        relaunched.sealItems(LIVE_ANSWERED);
-        yield* relaunched.open;
-        yield* settled;
-        deliverCatchUpItem(relaunched.live);
-        yield* toldTimes(relaunched.accountItems, 1);
-
-        yield* after.requeue(kept, relaunched.queueable);
-        yield* after.resend;
-        yield* settled;
-
-        expect(after.queued()).toEqual([]);
-        expect(heldItemTold(relaunched.accountItems)?.status).toBe(INBOX_STATUS.OPEN);
-        expect(relaunched.messageSends().at(-1)).toMatchObject({
-          queued: [],
-          refused: [
-            {
-              kind: "inbox-message",
-              key: SENT_KEY,
-              itemId: CATCH_UP_ITEM.id,
-              taskId: TASK_ID,
-              text: "Ship it",
-              answers: CATCH_UP_ANSWERS,
-              revision: CATCH_UP_ITEM.revision,
-              failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
-            },
-          ],
-        });
-
-        yield* relaunched.acts.AGENTS_INBOX_UNSEND({
+      yield* Effect.forkChild(
+        first.acts.AGENTS_INBOX_MESSAGE({
           itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          answers: CATCH_UP_ANSWERS,
+          revision: CATCH_UP_ITEM.revision,
           clientKey: SENT_KEY,
-        });
-        yield* settled;
-        expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
-      }),
-  );
-}
+        }),
+      );
+
+      yield* settled;
+      expect(before.queued()).toHaveLength(1);
+      expect(heldItemTold(first.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
+
+      const beforeTold = first.messageSends().at(-1);
+
+      expect(beforeTold).toMatchObject({
+        queued: [
+          {
+            kind: "inbox-message",
+            key: SENT_KEY,
+            itemId: CATCH_UP_ITEM.id,
+            taskId: TASK_ID,
+            text: "Ship it",
+            answers: CATCH_UP_ANSWERS,
+          },
+        ],
+        refused: [],
+      });
+
+      const kept = before.queued();
+
+      const after = yield* entityPool({
+        mintKey: () => "catch-up-write-after",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const relaunched = yield* subject({ pool: after });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      relaunched.sealItems(LIVE_ANSWERED);
+      yield* relaunched.open;
+      yield* settled;
+      deliverCatchUpItem(relaunched.live);
+      yield* toldTimes(relaunched.accountItems, 1);
+
+      relaunched.leaveWritesUnanswered(true);
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* settled;
+
+      expect(after.queued()).toHaveLength(1);
+      expect(heldItemTold(relaunched.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
+      expect(relaunched.messageSends().at(-1)).toMatchObject({
+        queued: [
+          {
+            kind: "inbox-message",
+            key: SENT_KEY,
+            itemId: CATCH_UP_ITEM.id,
+            text: "Ship it",
+            answers: CATCH_UP_ANSWERS,
+          },
+        ],
+        refused: [],
+      });
+
+      relaunched.leaveWritesUnanswered(false);
+      yield* after.resend;
+      yield* settled;
+
+      expect(after.queued()).toEqual([]);
+      expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+      expect(
+        relaunched.asked.filter((each) => each.startsWith(`inbox-message:${CATCH_UP_ITEM.id}:`)),
+      ).toEqual([
+        `inbox-message:${CATCH_UP_ITEM.id}:Ship it::${SENT_KEY}:answers ${CATCH_UP_ASK_ID} chose Approve`,
+      ]);
+    }),
+);
+
+it.effect(
+  `a queued Catch up answer permanently refused on reconnect after a cold restart transitions to refused without losing answers or text, and unsend clears it`,
+  () =>
+    Effect.gen(function* () {
+      const before = yield* entityPool({
+        mintKey: () => "refused-write-1",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const first = yield* subject({ pool: before });
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+      deliverCatchUpItem(first.live);
+      yield* toldTimes(first.accountItems, 1);
+
+      first.leaveWritesUnanswered(true);
+      yield* Effect.forkChild(
+        first.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          answers: CATCH_UP_ANSWERS,
+          revision: CATCH_UP_ITEM.revision,
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const kept = before.queued();
+
+      const after = yield* entityPool({
+        mintKey: () => "refused-write-after",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const relaunched = yield* subject({ pool: after });
+
+      vi.spyOn(relaunched.client, "messageInbox").mockReturnValue(
+        Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }),
+      );
+
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      relaunched.sealItems(LIVE_ANSWERED);
+      yield* relaunched.open;
+      yield* settled;
+      deliverCatchUpItem(relaunched.live);
+      yield* toldTimes(relaunched.accountItems, 1);
+
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* after.resend;
+      yield* settled;
+
+      expect(after.queued()).toEqual([]);
+      expect(heldItemTold(relaunched.accountItems)?.status).toBe(INBOX_STATUS.OPEN);
+      expect(relaunched.messageSends().at(-1)).toMatchObject({
+        queued: [],
+        refused: [
+          {
+            kind: "inbox-message",
+            key: SENT_KEY,
+            itemId: CATCH_UP_ITEM.id,
+            taskId: TASK_ID,
+            text: "Ship it",
+            answers: CATCH_UP_ANSWERS,
+            revision: CATCH_UP_ITEM.revision,
+            failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+          },
+        ],
+      });
+
+      yield* relaunched.acts.AGENTS_INBOX_UNSEND({
+        itemId: CATCH_UP_ITEM.id,
+        clientKey: SENT_KEY,
+      });
+      yield* settled;
+      expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+    }),
+);
 
 const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";
 
@@ -5091,7 +4152,7 @@ it.effect(
         replayRefused: Effect.void,
       });
 
-      const harness = yield* subject({ pool, messagesOn: () => true });
+      const harness = yield* subject({ pool });
       yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
       yield* settled;
 

@@ -27,7 +27,9 @@ import {
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
+  LISTED_AGENT_STATUS,
   type ListedAgent,
+  type ListedAgentStatus,
   MANAGER_ROLE,
 } from "@repo/wire/agents";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
@@ -287,6 +289,8 @@ export {
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
 };
 
 export type AgentPayer = (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER];

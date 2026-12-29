@@ -75,6 +75,14 @@ function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
   return plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
 }
 
+export function fullestPercent(plan: SubscriptionKeySummary): number | undefined {
+  const used = planWindows(plan).flatMap((window) =>
+    window.model === undefined ? [window.usedPercent] : [],
+  );
+
+  return used.length === 0 ? undefined : Math.max(...used);
+}
+
 export function fullestLimitWords(plan: SubscriptionKeySummary): string | undefined {
   const [fullest] = planWindows(plan).toSorted((a, b) => b.usedPercent - a.usedPercent);
 

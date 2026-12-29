@@ -5,6 +5,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   APP_SETTING_DEFAULTS,
@@ -25,10 +26,12 @@ import {
   selectItemMarks,
   selectMessageSlice,
   selectPullRequestsOnGitHub,
-  selectThreadOnDevice,
+  selectReaderThreads,
+  selectThreadRoot,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
+import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "./pool-rows.js";
 import { ITEM } from "./testing/agents-subject.js";
@@ -333,29 +336,19 @@ it("a chat's slice has older messages past one page, and an unread chat's is emp
 interface Pooled {
   readonly chat?: AppHostRead<readonly PooledMessage[]>;
   readonly threads?: Readonly<Record<string, AppHostRead<readonly PooledMessage[]>>>;
-  readonly applied?: boolean;
 }
 
-const SERVED_CHAT = { messages: [], before: 7 };
-
-const SERVED_THREAD = { messages: [], before: 8 };
-
-function pooledState({ chat, threads = {}, applied = true }: Pooled): AppStateSnapshot {
+function pooledState({ chat, threads = {} }: Pooled): AppStateSnapshot {
   return {
     window: { fullScreen: false },
     ...initialAppState(TEST_RUN, true, []),
     version: 1,
-    syncApplied: applied ? [SYNC_FAMILY.MESSAGES.switch] : [],
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MESSAGE]: {
         [POOL_INDEX.CHAT]: chat === undefined ? {} : { [MANAGER]: chat },
       },
     },
     [LIVE_READ.POOL_THREAD]: { [MANAGER]: threads },
-    [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: SERVED_CHAT } },
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      [MANAGER]: { "chat-root": { rows: SERVED_THREAD }, "chat-m-2": { rows: SERVED_THREAD } },
-    },
   };
 }
 
@@ -367,9 +360,8 @@ function unsent(clientKey: string, createdAt: number, threadRoot: string | null 
   return pooledRow(clientKey, UNSEQUENCED, { clientKey, createdAt, threadRoot, chatId: null });
 }
 
-it("a chat draws from the device once messages sync, and from the service's own read before", () => {
+it("a chat draws from the device's rows, and is still reading while it holds none", () => {
   const select = selectHeldChat(MANAGER);
-  assert.equal(select(pooledState({ applied: false }))?.rows, SERVED_CHAT);
   assert.equal(select(pooledState({})), undefined);
   assert.equal(select(pooledState({ chat: { rows: [], kept: true } })), undefined);
 
@@ -430,15 +422,61 @@ it("a thread draws its root and replies from the device, with older replies whil
   );
 });
 
-it("a message that is no thread's root reads its thread from the service once the device has answered", () => {
-  const rows = [pooledRow("m-2", 2, { threadRoot: "chat-root" })];
-  const onDevice = selectThreadOnDevice(MANAGER, "chat-m-2");
-  const select = selectHeldChatThread(MANAGER, "chat-m-2");
+it("a thread opened by one of its replies is read by its root from the device once the reply's row lands", () => {
+  const reply = pooledRow("m-2", 2, { threadRoot: "chat-root" });
+  const root = selectThreadRoot(MANAGER, "chat-m-2");
   const reading = pooledState({ threads: {} });
-  const answered = pooledState({ threads: { "chat-m-2": { rows } } });
 
-  assert.deepEqual([onDevice(reading), select(reading)], [true, undefined]);
-  assert.deepEqual([onDevice(answered), select(answered)?.rows], [false, SERVED_THREAD]);
+  const answered = pooledState({
+    threads: {
+      "chat-m-2": { rows: [reply] },
+      "chat-root": { rows: [reply, pooledRow("root", 1)] },
+    },
+  });
+
+  const read = selectHeldChatThread(MANAGER, root(answered))(answered)?.rows;
+
+  assert.deepEqual([root(reading), root(answered)], ["chat-m-2", "chat-root"]);
+  assert.deepEqual(
+    [read?.root?.id, read?.messages.map(({ id }) => id)],
+    ["chat-root", ["chat-m-2"]],
+  );
+});
+
+it("a reader's threads are still reading until the device's own rows land, and say where that read failed", () => {
+  const reading = (device: AppHostRead<readonly DrawnManagerThread[]> | undefined) =>
+    selectReaderThreads("user-dana")({
+      ...pooledState({}),
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MANAGER_THREAD]: {
+          [POOL_INDEX.WHOLE]: device === undefined ? {} : { "user-dana": device },
+        },
+      },
+    });
+
+  assert.deepEqual(
+    [reading(undefined), reading({ rows: [] }), reading({ failed: true })],
+    [undefined, { rows: { threads: [] } }, { failed: true }],
+  );
+});
+
+it("a message sought in a chat names its thread's root from the device's row alone, and a deleted one names none", () => {
+  const sought = selectHeldChatThread(MANAGER, "chat-m-2");
+
+  const answered = (rows: readonly PooledMessage[]) =>
+    sought(pooledState({ threads: { "chat-m-2": { rows } } }))?.rows;
+
+  const reply = answered([pooledRow("m-2", 2, { threadRoot: "chat-root" })]);
+  const top = answered([pooledRow("m-2", 2)]);
+  const deleted = answered([]);
+
+  assert.equal(sought(pooledState({ threads: {} })), undefined);
+  assert.deepEqual([reply, top, deleted].map(rootOfThreadRead), [
+    "chat-root",
+    "chat-m-2",
+    undefined,
+  ]);
+  assert.deepEqual(deleted?.messages, []);
 });
 
 it("pull requests open on GitHub only for a signed-in account that chose it", () => {

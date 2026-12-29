@@ -22,8 +22,9 @@ const USAGE_RANGE = {
 
 type UsageRange = (typeof USAGE_RANGE)[keyof typeof USAGE_RANGE];
 
+export const USAGE_RANGE_LABEL = "Dates";
+
 const WORDS = {
-  LABEL: "Dates",
   WEEK: "Last 7 days",
   MONTH_OF_DAYS: "Last 30 days",
   QUARTER_OF_DAYS: "Last 90 days",
@@ -76,7 +77,7 @@ export function UsageRangePicker({
 }): React.JSX.Element {
   return (
     <DateRangePicker
-      label={WORDS.LABEL}
+      label={USAGE_RANGE_LABEL}
       value={range}
       dates={formatDayRange(range.from, range.to)}
       earlier={steppedRange(range, -1)}

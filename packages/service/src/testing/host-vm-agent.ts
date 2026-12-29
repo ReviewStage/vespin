@@ -8,6 +8,11 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
+export const HOST_VM = {
+  machine: AGENT_MACHINE.DEVICE,
+  sandboxProvider: SANDBOX_PROVIDER.HOST,
+} as const;
+
 export const movedOntoHostVm = (userId: string, agentId: string, deviceName: string) =>
   Effect.gen(function* () {
     const deviceId = randomUUID();
@@ -15,6 +20,6 @@ export const movedOntoHostVm = (userId: string, agentId: string, deviceName: str
 
     yield* (yield* Database)
       .update(agentTable)
-      .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST, deviceId })
+      .set({ ...HOST_VM, deviceId })
       .where(eq(agentTable.id, agentId));
   });

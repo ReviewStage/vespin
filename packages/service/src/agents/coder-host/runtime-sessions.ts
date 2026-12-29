@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/recorded-session";
 import type { LineRefused } from "@repo/database/models/writer";
 import { type AgentMachineKind, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { TURN_FAILURE, type TurnFailure } from "@repo/features/turn-run";
 import { failureKind } from "@repo/runtime/effect";
@@ -440,6 +441,12 @@ export function failedCallRefusal(failed: {
       return localAgentRefused(LOCAL_AGENT_REFUSAL.PERMISSION_MODES);
     case RUNTIME_REFUSAL.MODE_REFUSED:
       return HOSTED_REFUSAL.PERMISSION_MODE_REFUSED;
+    case RUNTIME_REFUSAL.HARNESS_MISSING:
+      return localAgentRefused(
+        failed.provider === undefined
+          ? LOCAL_AGENT_REFUSAL.NO_HARNESS
+          : HARNESS_SPEC[harnessOfProvider(failed.provider)].missingOnMac,
+      );
     case undefined:
       return HOSTED_REFUSAL.UNAVAILABLE;
   }

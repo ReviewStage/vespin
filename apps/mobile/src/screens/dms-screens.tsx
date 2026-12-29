@@ -17,6 +17,7 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
@@ -45,7 +46,7 @@ import {
   TRY_AGAIN_WORDS,
   WORDS_KIND,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, usePathname, useRouter } from "expo-router";
 import {
   memo,
@@ -66,7 +67,7 @@ import {
 } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
 import { HomeTurnWatch } from "../home-turn.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeptWorkspaceName } from "../kept-workspace-name.js";
@@ -248,9 +249,8 @@ function foldAllActs(
 ): readonly RowAction[] {
   const { folds } = dms;
 
-  const { holding, everyOpen, noneOpen } = sidebarExpandState(
-    new Map([...list.byManager].filter(([managerId]) => managerId !== list.chief?.id)),
-    (managerId) => drawnOpen(managerId, list, dms, reveal),
+  const { holding, everyOpen, noneOpen } = sidebarExpandState(list.byManager, (managerId) =>
+    drawnOpen(managerId, list, dms, reveal),
   );
 
   return [
@@ -313,33 +313,6 @@ function topOf(
   };
 }
 
-function chiefTop(
-  chief: ListedAgent,
-  list: SidebarAgentList,
-  dms: DmsShown,
-  reveal: RevealHold,
-): AgentTreeTop<ListedAgent> {
-  const { folds } = dms;
-  const nested = [...list.managers, ...(list.byManager.get(chief.id) ?? NO_AGENTS)];
-
-  return {
-    agent: chief,
-    nested: nested.map((agent) => topOf(agent, list, dms, reveal)),
-    open: managerDrawnOpen({
-      managerId: chief.id,
-      stored: !folds.managers,
-      nested: nested.flatMap((agent) => [agent, ...(list.byManager.get(agent.id) ?? NO_AGENTS)]),
-      shown: dms.shown,
-      held: reveal.held,
-    }),
-    onOpenChange: (open) => {
-      folds.onManagers(!open);
-
-      if (!open) reveal.onHold([chief.id]);
-    },
-  };
-}
-
 function headActs({ newManager, newSection }: HeadActs): readonly RowAction[] {
   return [newManager, ...(newSection === undefined ? [] : [newSection])];
 }
@@ -381,8 +354,7 @@ function agentGroups(
             key: GROUP_KEY.CHIEF,
             folded: false,
             onFold: () => undefined,
-            tops: [chiefTop(list.chief, list, dms, reveal)],
-            act,
+            tops: tops([list.chief]),
           },
         ];
 
@@ -400,40 +372,35 @@ function agentGroups(
     }),
   );
 
-  const managers: readonly AgentTreeGroup<ListedAgent>[] =
-    list.chief !== undefined
-      ? []
-      : [
-          {
-            key: GROUP_KEY.MANAGERS,
-            title: SIDEBAR_AGENT_HEAD.MANAGERS,
-            glyph: GLYPH.MANAGER,
-            folded: folds.managers,
-            onFold: folds.onManagers,
-            options: managerViewOptions(dms, list, acts, reveal),
-            add: {
-              label: AGENTS_WORDS.ADD,
-              acts: headActs(acts).map(({ label, symbol, onPress }) => ({
-                label,
-                symbol: symbol ?? GLYPH.ADD,
-                onPress,
-              })),
-            },
-            menu: [
-              headActs(acts),
-              [
-                {
-                  label: AGENTS_WORDS.VIEW_OPTIONS,
-                  symbol: GLYPH.OPTIONS,
-                  choices: [],
-                  submenus: [acts.sortBy],
-                },
-              ],
-            ],
-            tops: tops(list.managers),
-            act,
-          },
-        ];
+  const managers: AgentTreeGroup<ListedAgent> = {
+    key: GROUP_KEY.MANAGERS,
+    title: SIDEBAR_AGENT_HEAD.MANAGERS,
+    glyph: GLYPH.MANAGER,
+    folded: folds.managers,
+    onFold: folds.onManagers,
+    options: managerViewOptions(dms, list, acts, reveal),
+    add: {
+      label: AGENTS_WORDS.ADD,
+      acts: headActs(acts).map(({ label, symbol, onPress }) => ({
+        label,
+        symbol: symbol ?? GLYPH.ADD,
+        onPress,
+      })),
+    },
+    menu: [
+      headActs(acts),
+      [
+        {
+          label: AGENTS_WORDS.VIEW_OPTIONS,
+          symbol: GLYPH.OPTIONS,
+          choices: [],
+          submenus: [acts.sortBy],
+        },
+      ],
+    ],
+    tops: tops(list.managers),
+    act,
+  };
 
   const other: readonly AgentTreeGroup<ListedAgent>[] =
     list.other.length === 0
@@ -449,7 +416,7 @@ function agentGroups(
           },
         ];
 
-  return [...pinned, ...chief, ...sections, ...managers, ...other];
+  return [...pinned, ...chief, managers, ...sections, ...other];
 }
 
 export const AgentListSections = memo(function AgentListSections() {
@@ -529,12 +496,11 @@ function agentsEmpty(
   );
 }
 
+const selectListKept = (state: AppStateSnapshot) =>
+  state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT;
+
 function AgentsListReady({ shows }: { readonly shows: ListShows }) {
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
-  });
+  const kept = useAppState(selectListKept) ?? false;
 
   return (
     <AppReadyCount

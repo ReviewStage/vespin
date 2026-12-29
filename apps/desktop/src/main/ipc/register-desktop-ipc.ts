@@ -5,17 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { ProductEventPropertiesFor } from "@repo/features/analytics";
-import {
-  BROWSER_LIVE_PORT_CHANNEL,
-  type BrowserLivePortOutbound,
-  type BrowserLivePortTicket,
+import type {
+  BrowserLivePortOutbound,
+  BrowserLivePortTicket,
 } from "@repo/features/browser-live-acts";
 import { deviceAgentCheckoutPaths } from "@repo/features/device-agent-wire";
 import {
+  BROWSER_LIVE_PORT_CHANNEL,
   TERMINAL_PORT_CHANNEL,
-  type TerminalPortOutbound,
-  type TerminalPortTicket,
-} from "@repo/features/terminal-acts";
+} from "@repo/features/live-port-channels";
+import type { TerminalPortOutbound, TerminalPortTicket } from "@repo/features/terminal-acts";
 import {
   browserLiveProcedures,
   createActPortHandler,

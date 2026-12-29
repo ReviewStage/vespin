@@ -26,14 +26,12 @@ const styles = StyleSheet.create({
   },
 });
 
-export function CopyPress({
-  what,
-  onCopy,
-}: {
-  readonly what: string;
-  readonly onCopy: (onCopied: () => void) => void;
-}) {
-  const colors = useColors();
+interface CopiedMark {
+  readonly copied: boolean;
+  readonly onCopied: () => void;
+}
+
+export function useCopiedMark(): CopiedMark {
   const [copies, setCopies] = useRecycledRowState(0);
   const copied = copies > 0;
 
@@ -46,11 +44,28 @@ export function CopyPress({
     return () => clearTimeout(rest);
   }, [copies, setCopies]);
 
+  return { copied, onCopied: () => setCopies((held) => held + 1) };
+}
+
+export function copyLabel(what: string, copied: boolean): string {
+  return copied ? COPIED : `Copy ${what}`;
+}
+
+export function CopyPress({
+  what,
+  onCopy,
+}: {
+  readonly what: string;
+  readonly onCopy: (onCopied: () => void) => void;
+}) {
+  const colors = useColors();
+  const { copied, onCopied } = useCopiedMark();
+
   return (
     <Press
-      onPress={() => onCopy(() => setCopies((held) => held + 1))}
+      onPress={() => onCopy(onCopied)}
       accessibilityRole="button"
-      accessibilityLabel={copied ? COPIED : `Copy ${what}`}
+      accessibilityLabel={copyLabel(what, copied)}
       style={styles.copy}
     >
       <SymbolView

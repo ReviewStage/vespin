@@ -43,7 +43,11 @@ import { computerUseHelperLayer } from "../native/computer-use";
 import { thisMacHostLayer } from "../native/this-mac-host";
 import type { DesktopConfig } from "./desktop-config";
 import { hostedConnection } from "./hosted-connection";
-import { keptCollectionsInUtilityProcess } from "./kept-collections";
+import {
+  accountDatabaseInUtilityProcess,
+  KeptStoreProcess,
+  keptCollectionsInUtilityProcess,
+} from "./kept-collections";
 import { launchDrawn, watchLaunchGate } from "./launch-trace";
 import { mainLoopStalls } from "./main-loop-stalls";
 import { matchMirrorsInUtilityProcess } from "./mirror-matching";
@@ -52,10 +56,11 @@ import { mainSentryTracer } from "./telemetry-service";
 interface HostSeamDependencies {
   config: DesktopConfig;
   cipher: SecretCipherSeam;
+  accountDatabase: boolean;
 }
 
 function hostSeamLayersFor(dependencies: HostSeamDependencies) {
-  const { config, cipher } = dependencies;
+  const { config, cipher, accountDatabase } = dependencies;
   const { runMode } = config;
 
   const consent = Layer.succeed(SignInConsent, {
@@ -82,10 +87,12 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       LocalDatabaseDriver,
       Effect.gen(function* () {
         const driver = yield* LocalDatabaseDriver;
+        const spawn = yield* KeptStoreProcess;
 
         return {
           ...driver,
-          collections: keptCollectionsInUtilityProcess(config.resourceDirectory),
+          collections: keptCollectionsInUtilityProcess(spawn),
+          account: accountDatabaseInUtilityProcess(spawn, () => Promise.resolve(accountDatabase)),
         };
       }),
     ).pipe(Layer.provide(nodeSqliteDriverLayer)),
@@ -118,7 +125,11 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
 
 export function hostAssemblyLayerFor(
   dependencies: HostSeamDependencies,
-): Layer.Layer<HostAssemblyTag | ServiceReach, DuplicateGatewayMethod | DuplicateHostAct> {
+): Layer.Layer<
+  HostAssemblyTag | ServiceReach,
+  DuplicateGatewayMethod | DuplicateHostAct,
+  KeptStoreProcess
+> {
   const seams = hostSeamLayersFor(dependencies);
 
   const spawning = Layer.provideMerge(

@@ -1,4 +1,4 @@
-import { agentAtWork } from "./agent-status.js";
+import { agentWorking } from "./agent-status.js";
 import { agentWorksForPerson, type ListedAgent } from "./agent-wire.js";
 import { automationOwner } from "./automation-list-model.js";
 import { AUTOMATION_SCOPE, type AutomationSummary } from "./automation-wire.js";
@@ -68,12 +68,12 @@ export function personPage(
   const assignedToThem = (task: TaskSummary) => task.assignee?.userId === userId;
 
   return {
-    working: theirs.filter(({ agent }) => agentAtWork(agent.status)).toSorted(newest),
+    working: theirs.filter(({ agent }) => agentWorking(agent)).toSorted(newest),
     assigned: tasks.filter(assignedToThem).toSorted(latest),
     created: createdByOnly(tasks, userId)
       .filter((task) => !assignedToThem(task))
       .toSorted(latest),
-    agents: theirs.filter(({ agent }) => !agentAtWork(agent.status)).toSorted(newest),
+    agents: theirs.filter(({ agent }) => !agentWorking(agent)).toSorted(newest),
     managers:
       workspace === undefined
         ? []
