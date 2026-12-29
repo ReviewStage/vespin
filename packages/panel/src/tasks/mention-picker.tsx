@@ -667,6 +667,7 @@ function comboboxGroups(
         id: rowKey(row),
         ...(isShowMore(row) ? showMoreWordsOf(row) : markedWords(row, query)),
         words: row.name,
+        replayMasked: named !== undefined,
         icon: isShowMore(row) ? null : (named?.look?.icon ?? rowGlyph(row)),
         before: named?.look?.before,
         hint:

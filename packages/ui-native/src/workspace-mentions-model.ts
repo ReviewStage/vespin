@@ -76,6 +76,7 @@ interface KeptTask {
 
 interface KeptAgent {
   readonly name: string;
+  readonly role: string | undefined;
   readonly detail: string | undefined;
   readonly row: SharedAgentMention;
 }
@@ -139,23 +140,20 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
   const keptAgents = reused?.agents ?? new WeakMap<ListedAgent, KeptAgent>();
 
   const agents = ownAgents.map((agent): SharedAgentMention => {
-    const name = agentNames.get(agent.id) ?? "";
+    const { name, role } = mentionedAgentNames(agent, reads.models);
     const detail = agent.taskId === null ? undefined : tasks.get(agent.taskId)?.name;
     const known = keptAgents.get(agent);
 
-    if (known !== undefined && known.name === name && known.detail === detail) return known.row;
+    if (known?.name === name && known.role === role && known.detail === detail) return known.row;
 
     const row: SharedAgentMention = {
-      ...agentCandidate(
-        { id: agent.id, ...mentionedAgentNames(agent, reads.models), detail },
-        step,
-      ),
+      ...agentCandidate({ id: agent.id, name, role, detail }, step),
       taskId: agent.taskId ?? undefined,
       archived: false,
       summary: agent,
     };
 
-    keptAgents.set(agent, { name, detail, row });
+    keptAgents.set(agent, { name, role, detail, row });
 
     return row;
   });

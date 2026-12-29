@@ -2,6 +2,7 @@ import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { describe, expect, it } from "vitest";
 import {
@@ -167,6 +168,32 @@ describe("the workspace's mentions, built again as its reads change", () => {
       [[["Performance", undefined]], "Performance"],
       [[["Alex", "Performance"]], "Alex"],
     ]);
+  });
+
+  it("match a fresh build after the model catalog names an untitled Manager's role anew", () => {
+    const manager: ListedAgent = {
+      ...AGENT,
+      taskId: null,
+      kind: AGENT_KIND.MANAGER,
+      title: null,
+      personalName: "Alex",
+    };
+
+    const build = workspaceMentionsBuilder();
+    build({ ...READS, agents: [manager] });
+
+    const change = {
+      ...READS,
+      agents: [manager],
+      models: [
+        { id: manager.model, name: "Opus", provider: MODEL_PROVIDER.ANTHROPIC, efforts: ["high"] },
+      ],
+    };
+
+    const after = build(change);
+
+    expect(after).toEqual(workspaceMentionsBuilder()(change));
+    expect(after.rows.agents.map((row) => [row.name, row.detail])).toEqual([["Alex", "Opus"]]);
   });
 
   it("match a fresh build after the workspace is renamed, keying its tasks anew", () => {

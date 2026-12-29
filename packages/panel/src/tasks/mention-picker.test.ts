@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -61,7 +62,7 @@ function OpenPicker({
 }: {
   source: MentionSource;
   onChoose: (mention: MentionNode) => void;
-}): null {
+}): React.ReactNode {
   const room = useRef<HTMLElement | null>(null);
 
   picker = useMentionPicker({
@@ -76,7 +77,7 @@ function OpenPicker({
 
   useEffect(() => onTrigger(AT_TYPED), [onTrigger]);
 
-  return null;
+  return picker.menu;
 }
 
 test.each([
@@ -99,7 +100,8 @@ test.each([
       readAgents: () => agentsRead.promise,
     };
 
-    root = createRoot(document.createElement("div"));
+    const host = document.createElement("div");
+    root = createRoot(host);
     await act(async () => {
       root?.render(
         withQueryClient(
@@ -115,6 +117,13 @@ test.each([
       ]),
     );
     await settleQueries();
+
+    const label = [...host.querySelectorAll(".ui-combobox-option-label")].find(
+      (each) => each.textContent === name,
+    );
+
+    expect(label).toBeDefined();
+    expect(label?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 
     act(() => {
       picker?.onKey(new KeyboardEvent("keydown", { key: "Enter" }));
