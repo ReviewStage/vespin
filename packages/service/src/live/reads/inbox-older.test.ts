@@ -428,6 +428,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           inboxItemsRead.statements({
             userId: yield* openAccount,
             since: "0",
+            threads: "",
             settledFrom: "0",
             settledSince: "0",
             threadsPaged: "",
