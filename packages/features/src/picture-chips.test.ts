@@ -42,6 +42,16 @@ describe("chipMoves", () => {
     expect(chipMoves(words, { attached: [], pending: [] }, readingFirst(words)).words).toBe(kept);
   });
 
+  it("takes out a chip that lands after its file was let go", () => {
+    const placed = readingFirst("");
+    const attached = [{ id: "clip", name: "clip.mp4" }];
+    const read = chipMoves("", { attached, pending: [] }, placed);
+    const landed = chipMoves("[Picture 1] [File: clip.mp4]", { attached }, read.seen);
+
+    expect(read.place).toEqual(["clip.mp4"]);
+    expect(landed.words).toBe("[File: clip.mp4]");
+  });
+
   it("places a new picture's chip once a refused one is taken out", () => {
     const next = [{ id: "next", name: "Picture 2" }];
     const refused = chipMoves(TYPED, { attached: [], pending: next }, readingFirst(TYPED));
@@ -56,6 +66,18 @@ describe("chipMoves", () => {
 
     expect(result.seen).toBe(NO_CHIPS_SEEN);
     expect(result).toMatchObject({ detach: [], place: [], words: undefined });
+  });
+});
+
+describe("reservedPictures", () => {
+  it("keeps a file's own name and numbers only the pictures around it", () => {
+    const reserved = reservedPictures(["Picture 1"], ["a", "b", "c"], undefined, [
+      undefined,
+      "clip.mp4",
+      undefined,
+    ]);
+
+    expect(reserved.map(({ name }) => name)).toEqual(["Picture 2", "clip.mp4", "Picture 3"]);
   });
 });
 

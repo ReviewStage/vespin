@@ -24,6 +24,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_MEMBER_FAILURE } from "@repo/features/manager-members-view";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import {
@@ -213,6 +214,54 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(instructionsField().textContent).toBe("Follow the release checklist.");
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
+});
+
+function renameField(): HTMLInputElement | null {
+  return document.querySelector('input[aria-label="Manager name"]');
+}
+
+async function typeName(next: string, key: string): Promise<void> {
+  await press("Release manager");
+  await type('input[aria-label="Manager name"]', next);
+  await act(async () => {
+    renameField()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+test("a Manager's name in General renames on Enter and is left alone on Escape", async () => {
+  const sent = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const rename = { ...AGENTS.rename, options: { ...AGENTS.rename.options, mutationFn: sent } };
+  drawBody({ agents: { ...AGENTS, rename } });
+
+  await typeName("Ship lead", "Escape");
+  expect(renameField()).toBeNull();
+  expect(sent).not.toHaveBeenCalled();
+
+  await typeName("Ship lead", "Enter");
+  expect(renameField()).toBeNull();
+  expect(sent).toHaveBeenCalledOnce();
+});
+
+test("a Manager's face in General opens the face picker, and a pick is saved and closes it", async () => {
+  const onFace = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE };
+  drawBody({ agent: { ...MANAGER, face }, agents: { ...AGENTS, onFace } });
+
+  const well = document.querySelector<HTMLElement>('button[aria-label^="Change face"]');
+  await act(async () => well?.click());
+  expect(well?.getAttribute("aria-expanded")).toBe("true");
+
+  const pressIn = async (selector: string) => {
+    const choice = document.querySelector<HTMLElement>(selector);
+    expect(choice).toBeTruthy();
+    await act(async () => choice?.click());
+  };
+
+  await pressIn('[role="dialog"] section button');
+  await pressIn('[role="toolbar"] button');
+
+  expect(onFace).toHaveBeenCalledOnce();
+  expect(well?.getAttribute("aria-expanded")).toBe("false");
 });
 
 test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {

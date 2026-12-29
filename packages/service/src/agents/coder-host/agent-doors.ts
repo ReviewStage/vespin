@@ -16,6 +16,7 @@ import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wi
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
 import { commentPlace, linkOf } from "@repo/features/link-grammar";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -291,6 +292,7 @@ const ACCEPTED_MEDIA_COMMENT_REPLY = Schema.Struct({
   status: Schema.Literal(ACTION_RESULT_STATUS.ACCEPTED),
   mediaId: Schema.NonEmptyString,
   thread: Schema.NonEmptyString,
+  on: Schema.String,
 });
 
 const COMMENT_REPLY_INPUT = Schema.Struct({
@@ -337,7 +339,7 @@ export function runAgentComment(
       const replyWords = replyInput?.words.trim() ?? "";
 
       if (mediaReply !== undefined && replyWords !== "") {
-        const { mediaId, thread: threadId } = mediaReply;
+        const { mediaId, thread: threadId, on: quote } = mediaReply;
 
         yield* Effect.gen(function* () {
           const holder = yield* readCommentThreadHolder(yield* memberDb(admitted.caller), threadId);
@@ -370,7 +372,7 @@ export function runAgentComment(
 
           yield* writeManagerSaid(manager, {
             clientKey: `comment-reply:${randomUUID()}`,
-            text: `[a picture](${href})\n\n${replyWords}`,
+            text: mediaCommentReplyText({ href, quote, words: replyWords }),
             attachments: [],
             inReplyTo,
           });

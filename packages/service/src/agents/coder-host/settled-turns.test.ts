@@ -27,7 +27,7 @@ import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
-import { TURN_FAILURE } from "../../core.js";
+import { RUN_EVENT, RUN_STATUS, sessionKey, TURN_FAILURE } from "../../core.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import {
@@ -280,9 +280,63 @@ it.layer(getTestDB())("a failed turn's counted end", (it) => {
             outcome: SERVER_TURN_OUTCOME.FAILED,
             failure: expected,
             duration: SERVER_TURN_DURATION.UNDER_1M,
+            duration_ms: 0,
             agent_kind: AGENT_KIND.CODER,
           },
         },
+      ]);
+    }),
+  );
+
+  it.effect.each([
+    [90_000.6, 90_001, SERVER_TURN_DURATION.UNDER_5M],
+    [-1_500, 0, SERVER_TURN_DURATION.UNDER_1M],
+  ] as const)("counts %d ms run as %d whole ms beside its bucket", ([ranMs, ms, bucket]) =>
+    Effect.gen(function* () {
+      const analytics = recordingProductAnalytics();
+      const turn = yield* failedTurnOfAwayMember;
+
+      yield* Effect.flatMap(SettledTurnListener, (listener) =>
+        listener.heard({ ...turn, ranMs }),
+      ).pipe(Effect.provide(analytics.layer));
+
+      expect(analytics.recorded.map(({ properties }) => properties)).toEqual([
+        expect.objectContaining({ duration: bucket, duration_ms: ms }),
+      ]);
+    }),
+  );
+
+  it.effect("counts no run time for a turn that ended in the queue", () =>
+    Effect.gen(function* () {
+      const analytics = recordingProductAnalytics();
+      const { userId, conversationId } = yield* failedTurnOfAwayMember;
+      const target = { userId, conversationId };
+      const turnId = randomUUID();
+
+      yield* Effect.gen(function* () {
+        const writer = yield* storeWriter({ tools: {} });
+        yield* writer.enqueueTurn(target, {
+          turnId,
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "t0",
+        });
+        const ended = DateTime.add(yield* DateTime.now, { minutes: 10 });
+        yield* writer.consume(target, {
+          kind: RUN_EVENT.TURN_ENDED,
+          conversationId: sessionKey(conversationId),
+          turnId,
+          sequence: 1,
+          status: RUN_STATUS.FAILED,
+          responseIds: [],
+          at: DateTime.toEpochMillis(ended),
+        });
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(analytics.layer, memorySandbox().layer, noNetwork)),
+      );
+
+      expect(analytics.recorded.map(({ properties }) => properties)).toEqual([
+        expect.objectContaining({ duration: SERVER_TURN_DURATION.UNDER_15M, duration_ms: 0 }),
       ]);
     }),
   );

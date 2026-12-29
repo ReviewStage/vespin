@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { ForwardIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayWords } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BackButton } from "../back-button/back-button.js";
 import { IconButton } from "../button/button.js";
 import { DIALOG_SIZE, Dialog, type DialogHandle } from "../dialog/dialog.js";
@@ -10,7 +10,7 @@ import { NAV_CURRENT, NavItem } from "../nav-item/nav-item.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
 import { ScrollArea } from "../scroll-area/scroll-area.js";
 import { SETTINGS_PAGE_LOOK, SettingsPageColumn } from "../settings-page/settings-page.js";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TOOLBAR_INSET, TOOLBAR_LOOK, Toolbar } from "../toolbar/toolbar.js";
 
 export interface SettingsDialogSection<Id extends string> {
@@ -22,7 +22,7 @@ export interface SettingsDialogSection<Id extends string> {
 export interface SettingsDialogProps<Id extends string> {
   open: boolean;
   title: string;
-  titleReplayMasked?: boolean | undefined;
+  subject?: string | undefined;
   sections: readonly SettingsDialogSection<Id>[];
   current: Id;
   onChoose: (id: Id) => void;
@@ -47,7 +47,7 @@ const LIST_ROOM = "-m-ring-reach flex min-h-0 flex-1 flex-col";
 const PAGE =
   "ui-settings-dialog-page flex min-h-0 min-w-0 flex-col room-narrow:group-data-[listed=true]/settings-dialog:hidden";
 
-const LABEL = "flex min-w-0 items-center px-row-inset room-narrow:hidden";
+const LABEL = "flex min-w-0 flex-col px-row-inset pb-ui-8 room-narrow:hidden";
 
 const LIST_BAR = "hidden room-narrow:group-data-[listed=true]/settings-dialog:block";
 
@@ -80,7 +80,7 @@ function useHandedFocus(
 export function SettingsDialog<Id extends string>({
   open,
   title,
-  titleReplayMasked = false,
+  subject,
   sections,
   current,
   onChoose,
@@ -96,6 +96,13 @@ export function SettingsDialog<Id extends string>({
   const roving = useRovingKeys<HTMLDivElement>();
   useHandedFocus(listed, list, bar);
   const shown = sections.find((section) => section.id === current);
+
+  const named =
+    subject === undefined ? undefined : (
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
+        <ReplayPrivate>{subject}</ReplayPrivate>
+      </Text>
+    );
 
   const close = (
     <IconButton icon={<GLYPH.CLOSE />} label={CLOSE} onClick={() => dialog.current?.dismiss()} />
@@ -116,7 +123,8 @@ export function SettingsDialog<Id extends string>({
             place={PLACE}
             start={TOOLBAR_INSET.COLUMN}
             end={TOOLBAR_INSET.COLUMN}
-            title={<ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>}
+            title={title}
+            tag={named}
             actions={close}
           />
         </div>
@@ -127,14 +135,12 @@ export function SettingsDialog<Id extends string>({
             start={TOOLBAR_INSET.COLUMN}
             end={TOOLBAR_INSET.COLUMN}
             lead={
-              <ReplayWords masked={titleReplayMasked}>
-                <BackButton
-                  label={title}
-                  place={title}
-                  keys={undefined}
-                  onBack={() => setListed(true)}
-                />
-              </ReplayWords>
+              <BackButton
+                label={title}
+                place={title}
+                keys={undefined}
+                onBack={() => setListed(true)}
+              />
             }
             title={shown?.title ?? ""}
             actions={close}
@@ -142,16 +148,11 @@ export function SettingsDialog<Id extends string>({
         </div>
         <div className={GRID}>
           <div ref={list} className={LIST}>
-            <div className={LABEL}>
-              <Text
-                variant={TEXT_VARIANT.GROUP}
-                as={TEXT_ELEMENT.H2}
-                id={titleId}
-                truncate
-                className="flex-1"
-              >
-                <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
+            <div id={titleId} className={LABEL}>
+              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.H2} truncate>
+                {title}
               </Text>
+              {named}
             </div>
             <div className={LIST_ROOM}>
               <ScrollArea>

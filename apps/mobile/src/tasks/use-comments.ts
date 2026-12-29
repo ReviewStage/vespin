@@ -35,6 +35,7 @@ import {
   alertFailure,
   BUZZ,
   buzz,
+  type ChatReact,
   type LongPressGroup,
   type MarkedWords,
   type PictureById,
@@ -46,6 +47,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeldFirst } from "../host/use-held.js";
@@ -59,6 +61,7 @@ import {
 } from "../use-attached-pictures.js";
 import { usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { commentMarks, commentReactParams } from "./comment-reactions.js";
 import {
   forgetStartDrafts,
   keepStartDraft,
@@ -273,23 +276,29 @@ export function threadMessages(
   pictureOf: PictureOf,
   media: CommentMedia,
   menuOf: (entry: DescriptionCommentEntry) => readonly LongPressGroup[],
+  offersOf: ReactionOffering["offersOf"],
 ): ThreadDrawn {
   const { opening, comments } = commentThreadLines(thread);
   const event = (entry: CommentEvent) => threadEvent(entry, agents, pictureOf);
 
   return {
     opening: opening.map(event),
-    messages: comments.map(({ comment: entry, after }) => ({
-      id: entry.id,
-      writer: commentWriter(entry, agents, pictureOf),
-      at: entry.at,
-      words: markersAsNames(entry.words ?? ""),
-      typed: entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER,
-      media: commentMedia(entry, media),
-      edited: entry.editedAt !== undefined,
-      after: after.map(event),
-      menu: menuOf(entry),
-    })),
+    messages: comments.map(({ comment: entry, after }) => {
+      const { reactions, groups } = offersOf(entry.id);
+
+      return {
+        id: entry.id,
+        writer: commentWriter(entry, agents, pictureOf),
+        at: entry.at,
+        words: markersAsNames(entry.words ?? ""),
+        typed: entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER,
+        media: commentMedia(entry, media),
+        edited: entry.editedAt !== undefined,
+        after: after.map(event),
+        reactions,
+        menu: [...groups, ...menuOf(entry)],
+      };
+    }),
   };
 }
 
@@ -488,6 +497,36 @@ export function useCommentSettle(taskId: string): (thread: DescriptionCommentThr
       },
     );
   };
+}
+
+export function useCommentReactions(
+  taskId: string,
+  threadId: string,
+  thread: DescriptionCommentThread | undefined,
+  readerId: string | undefined,
+): ReactionOffering {
+  const acts = useHostActs();
+  const write = useWrite();
+
+  const marksOf = useCallback(
+    (entryId: string) => commentMarks(thread, entryId, readerId),
+    [thread, readerId],
+  );
+
+  const react = useCallback<ChatReact>(
+    (press) =>
+      void write(
+        () => acts[ACT_KIND.TASKS_COMMENT_ACT](commentReactParams(taskId, threadId, press)),
+        {
+          refused: changeRefusal,
+          unanswered: COMMENT_NOTE.NOT_CHANGED,
+          went: BUZZ.SELECTION,
+        },
+      ),
+    [acts, write, taskId, threadId],
+  );
+
+  return useReactionOffers(marksOf, react);
 }
 
 interface CommentEditing {

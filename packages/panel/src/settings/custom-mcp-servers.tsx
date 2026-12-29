@@ -43,6 +43,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHIP_WIDTH,
@@ -57,6 +58,7 @@ import {
   DisclosureSummary,
   FormField,
   GAP,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
@@ -488,6 +490,7 @@ function useSignIn(server: CustomMcpServer, workspaceId: string | undefined): Si
     control: (
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
+        size={BUTTON_SIZE.COMPACT}
         busy={signing.isPending}
         busyLabel={CUSTOM_MCP_WORDS.SIGN_IN}
         onClick={signIn}
@@ -510,7 +513,7 @@ function rowControl(
     case CUSTOM_MCP_STATUS.DRAFT:
       return {
         control: (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onSetUp}>
+          <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} onClick={onSetUp}>
             {CUSTOM_MCP_WORDS.SET_UP}
           </Button>
         ),
@@ -594,6 +597,7 @@ function ServerRow({
             </>
           ),
           control: control.control,
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
           error: control.error,
         }}
       />

@@ -156,7 +156,11 @@ const LAUNCH_STOPPED_DETAIL = "the agent's host settled its launch unstarted at 
 
 const LAUNCH_UNSTARTED_DETAIL = ", because of ";
 
-const DISK_FULL_WORDS: readonly string[] = ["ENOSPC", "no space left on device"];
+const DISK_FULL_WORDS: readonly string[] = [
+  "ENOSPC",
+  "no space left on device",
+  "No space left on device",
+];
 
 const CURSOR_SIGNED_OUT_DETAIL_BEFORE_RENAME = CURSOR_SIGNED_OUT_DETAIL.replace(
   "Grok Build",
@@ -484,6 +488,9 @@ function summaryFields(
     ...(runtime === undefined ? undefined : { runtime }),
     title: agent.title,
     ...(agent.kind === AGENT_KIND.MANAGER ? { kind: AGENT_KIND.MANAGER } : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.personalName != null
+      ? { personalName: agent.personalName }
+      : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }

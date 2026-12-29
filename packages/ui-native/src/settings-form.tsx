@@ -983,6 +983,41 @@ type ActionRowProps = {
   readonly testId?: string | undefined;
 };
 
+function ActionFace({
+  label,
+  symbol,
+  detail,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph | undefined;
+  readonly detail?: string | undefined;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
+      {symbol === undefined ? null : (
+        <RowLead>
+          <GlyphImage glyph={symbol} />
+        </RowLead>
+      )}
+      <VStack alignment="leading" spacing={0}>
+        <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
+        {detail === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {detail}
+          </Text>
+        )}
+      </VStack>
+    </HStack>
+  );
+}
+
 export function ActionRow({
   label,
   symbol,
@@ -1022,26 +1057,7 @@ export function ActionRow({
 
   return (
     <SwiftUIButton role={role} onPress={onPress} modifiers={modifiers}>
-      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
-        {symbol === undefined ? null : (
-          <RowLead>
-            <GlyphImage glyph={symbol} />
-          </RowLead>
-        )}
-        <VStack alignment="leading" spacing={0}>
-          <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
-          {detail === undefined ? null : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(colors.TEXT_MUTED),
-              ]}
-            >
-              {detail}
-            </Text>
-          )}
-        </VStack>
-      </HStack>
+      <ActionFace label={label} symbol={symbol} detail={detail} />
     </SwiftUIButton>
   );
 }
@@ -1535,6 +1551,44 @@ export function MenuRow({
 
   return (
     <Menu label={face} modifiers={[listRowBackground(colors.RAISED), ...heard]}>
+      <RowActs acts={acts} />
+    </Menu>
+  );
+}
+
+export function ActionMenuRow({
+  label,
+  symbol,
+  acts,
+  ground = ROW_GROUND.RAISED,
+  testId,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph;
+  readonly acts: readonly MenuRowAct[];
+  readonly ground?: RowGround;
+  readonly testId: string;
+}) {
+  const colors = useColors();
+
+  return (
+    <Menu
+      label={
+        <HStack
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          <ActionFace label={label} symbol={symbol} />
+        </HStack>
+      }
+      modifiers={[
+        ...rowGround(ground, colors),
+        accessibilityLabel(label),
+        accessibilityIdentifier(testId),
+      ]}
+    >
       <RowActs acts={acts} />
     </Menu>
   );

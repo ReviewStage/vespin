@@ -736,6 +736,7 @@ it.effect(
       const whileOldArchived = yield* archivedAt;
       const oldUnarchive = yield* call(AGENT_TOOL.UNARCHIVE_AGENT, { agentId });
       const afterOldUnarchive = yield* archivedAt;
+      const nameless = yield* call(update, { title: "Seats" });
       const renamed = yield* call(update, { agentId, title: "Seats" });
       const { tools } = yield* Effect.promise(() => client.listTools());
 
@@ -753,6 +754,7 @@ it.effect(
       expect(unarchive.refused, unarchive.text).toBe(false);
       expect(unarchive.text).toContain('"archived":false');
       expect(afterUnarchive).toBeNull();
+      expect(nameless.refused, nameless.text).toBe(true);
       expect(renamed.refused, renamed.text).toBe(false);
       expect(renamed.text).toContain('"title":"Seats"');
 

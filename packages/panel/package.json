@@ -27,6 +27,7 @@
     "./call/call-share-of": "./src/call/call-share-of.js",
     "./settings/permission-coach-overlay": "./src/settings/permission-coach-overlay.js",
     "./settings/permission-guide-card": "./src/settings/permission-guide-card.js",
+    "./settings/workspace-integrations": "./src/settings/workspace-integrations.js",
     "./demo-invite": "./src/demo-invite.js",
     "./demo-run": "./src/demo-run.js",
     "./desktop/task-row": "./src/desktop/task-row.js",

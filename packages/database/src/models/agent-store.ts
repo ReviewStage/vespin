@@ -6,6 +6,7 @@ import {
 import {
   AGENT_ARCHIVER,
   AGENT_AUTHOR,
+  AGENT_BOUNDS,
   AGENT_BRIEF,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -272,6 +273,7 @@ export type NewAgent = AgentPlace & {
   readonly sandboxProvider?: SandboxProviderKey | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly kind?: AgentKind | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
   readonly managerRole?: ManagerRole | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
@@ -323,6 +325,7 @@ const AGENT_COLUMNS = {
   startBranch: PRIMARY_BASE_BRANCH,
   cwd: agentTable.cwd,
   title: agentTable.title,
+  personalName: agentTable.personalName,
   archivedAt: agentTable.archivedAt,
   archivedBy: agentTable.archivedBy,
   disabledServers: agentTable.disabledServers,
@@ -473,6 +476,7 @@ type AgentRow = SelectedRow<typeof AGENT_COLUMNS, typeof AGENT_ROW_DECODERS>;
 
 type AgentOptionalColumn =
   | "source"
+  | "personalName"
   | "face"
   | "managerRole"
   | "managerTemplate"
@@ -492,6 +496,16 @@ export interface ShownAgent extends Omit<Agent, "userId"> {
 
 export function isOwnedAgent(agent: ShownAgent): agent is Agent {
   return agent.userId !== null;
+}
+
+const ManagerPersonalNameColumnSchema = Schema.NullOr(
+  Schema.String.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
+);
+
+function storedPersonalName(personalName: string | null | undefined): string | null {
+  const trimmed = personalName?.trim() ?? "";
+
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 const AGENT_TEXT_COLUMNS = ["prompt", "descriptionSnapshot", "instructions"] as const;
@@ -655,6 +669,7 @@ const insertAgent = findRow({
     startedByAgentId: Schema.NullOr(Schema.String),
     fromMessage: FromMessageColumnSchema,
     title: Schema.NullOr(Schema.String),
+    personalName: ManagerPersonalNameColumnSchema,
     idempotencyKey: Schema.String,
     model: Schema.String,
     effort: Schema.String,
@@ -695,6 +710,7 @@ const insertAgent = findRow({
           startedByAgentId: write.startedByAgentId,
           fromMessage: write.fromMessage,
           title: write.title,
+          personalName: write.personalName,
           conversationId: write.conversationId,
           model: write.model,
           effort: write.effort,
@@ -832,6 +848,24 @@ const updateManagerFaceRow = findRowOption({
     db
       .updateAgents(
         { face: drawableManagerFace(face) },
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+});
+
+const ManagerPersonalNameSchema = Schema.Struct({
+  db: MemberDatabaseSchema,
+  agentId: Schema.String,
+  personalName: ManagerPersonalNameColumnSchema,
+});
+
+const updateManagerPersonalNameRow = findRowOption({
+  Request: ManagerPersonalNameSchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ db, agentId, personalName }) =>
+    db
+      .updateAgents(
+        { personalName },
         and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
       )
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
@@ -2718,6 +2752,8 @@ export function createAgent(
           startedByAgentId: yield* starterOf(userId, organizationId, started.startedByAgentId),
           fromMessage: started.fromMessage ?? null,
           title: started.title ?? null,
+          personalName:
+            started.kind === AGENT_KIND.MANAGER ? storedPersonalName(started.personalName) : null,
           idempotencyKey: started.idempotencyKey,
           model: started.model,
           effort: started.effort,
@@ -3367,6 +3403,18 @@ export function updateManagerFaceCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerFaceRow({ db, agentId, face }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+export function updateManagerPersonalNameCommitted(
+  write: typeof ManagerPersonalNameSchema.Type,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return Effect.map(
+    updateManagerPersonalNameRow({
+      ...write,
+      personalName: storedPersonalName(write.personalName),
+    }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }

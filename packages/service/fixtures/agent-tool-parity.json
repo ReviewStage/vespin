@@ -145,6 +145,7 @@
         "contextWindow",
         "pinned",
         "disabledServers",
+        "personalName",
         "face",
         "instructions"
       ],
@@ -163,6 +164,7 @@
         "body.face",
         "body.instructions",
         "body.credentialSource",
+        "body.personalName",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -515,7 +517,8 @@
       "handWrittenInputs": [],
       "generatedInputs": [],
       "changedInputs": [
-        "feedback"
+        "feedback",
+        "replyTo"
       ]
     },
     "chat_read_messages": {
@@ -576,6 +579,7 @@
       ],
       "changedInputs": [
         "name",
+        "personalName",
         "face",
         "instructions",
         "model",

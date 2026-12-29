@@ -103,13 +103,14 @@ export {
   chatMessageMenu,
 } from "./chat-message-menu-model.js";
 
+export { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+
 export {
   type ChatReact,
   type ChatReactionPicking,
-  ChatReactionPickSheet,
   chatReactionGroups,
   chatReactionPills,
-} from "./chat-reaction-offers.js";
+} from "./chat-reaction-offers-model.js";
 
 export {
   AppIconAskProvider,
@@ -446,6 +447,8 @@ export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-
 
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 
+export { MessageQuoteCard, MessageQuoteCardSkeleton } from "./message-quote-card.js";
+
 export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -665,6 +668,7 @@ export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 export {
   AccountHead,
   AccountRow,
+  ActionMenuRow,
   ActionRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,

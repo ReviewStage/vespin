@@ -13,7 +13,7 @@ import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wi
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { SettingsPageColumn } from "@repo/ui";
+import { SETTINGS_ROWS_LOOK, SettingsPageColumn, SettingsRowsLookProvider } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -503,6 +503,42 @@ test("the list offers no Connect, and an app's page connects it from the header"
 
   expect(connect).toHaveBeenCalledOnce();
   act(() => root.unmount());
+});
+
+test("on a phone, a waiting sign-in offers Cancel in the list and Reopen on the app's page", async () => {
+  const provider = INTEGRATION_PROVIDER.NOTION;
+  handState({});
+  holdIntegrations(() => ({
+    rows: { integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.PENDING } },
+  }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  onTestFinished(() => act(() => root.unmount()));
+
+  const show = (sub?: IntegrationProvider) =>
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(SettingsRowsLookProvider, {
+            value: SETTINGS_ROWS_LOOK.PHONE,
+            children: createElement(IntegrationsSection, { signedIn: true, sub }),
+          }),
+        ),
+      ),
+    );
+
+  show();
+  await vi.waitFor(() => expect(named(container, "Cancel")).toBeDefined());
+  expect(named(container, "Reopen")).toBeUndefined();
+
+  show(provider);
+  await vi.waitFor(() => expect(named(container, "Reopen")).toBeDefined());
+  expect(named(container, "Cancel")).toBeDefined();
 });
 
 test("a connected app's page adds an account from the header and disconnects from the row's menu", async () => {

@@ -20,6 +20,7 @@ import {
   agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -1054,6 +1055,7 @@ const managerNamed = { agentId: EffectSchema.NonEmptyString };
 export const managerChangeParamsSchema = EffectSchema.Union([
   EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentPersonalNameRequestSchema.fields }),
 ]);
 
 export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;

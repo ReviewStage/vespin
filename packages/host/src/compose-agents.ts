@@ -1216,8 +1216,8 @@ function fetchedReads(
     });
 
     const modelsAsked = (workspaceId: string) =>
-      Effect.map(asked(client.models(workspaceId)), (answer) =>
-        "failure" in answer ? Option.none() : Option.some(answer),
+      Effect.flatMap(asked(client.models(workspaceId)), (answer) =>
+        "failure" in answer ? unfetched(answer.cause) : Effect.succeed(Option.some(answer)),
       );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, AccountWorkspaceKey>({
@@ -1601,8 +1601,11 @@ function composed(
   );
 
   const managerChanged = agentWrite<ManagerChangeParams>(
-    (request) => () =>
-      "credentialSource" in request ? { credentialSource: request.credentialSource } : {},
+    (request) => () => {
+      if ("credentialSource" in request) return { credentialSource: request.credentialSource };
+
+      return "personalName" in request ? { personalName: request.personalName || null } : {};
+    },
     ({ agentId, ...request }) => asked(client.changeManager(agentId, request)),
   );
 

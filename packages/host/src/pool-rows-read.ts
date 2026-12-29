@@ -53,6 +53,7 @@ import {
   type KeptRead,
 } from "./live-collection.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
+import { followMessageQuotes, type MessageQuotesDependencies } from "./message-quotes-read.js";
 import { inputYielded, MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
 import type { OutboxLanded, OutboxShown } from "./outbox-landed.js";
 import { PAGE, type PooledPage } from "./pages-kept.js";
@@ -68,6 +69,7 @@ import {
   type PoolThreadKey,
   type PoolTurnsFollow,
   type PoolTurnsKey,
+  quotesHolderOf,
   UNSEQUENCED,
 } from "./pool-rows.js";
 import { rowsNow } from "./pooled-kept.js";
@@ -202,7 +204,10 @@ const POOL_KINDS = {
 } as const satisfies {
   readonly [Kind in Exclude<
     PoolKind,
-    typeof POOL_KIND.MESSAGE | typeof POOL_KIND.TURN | typeof POOL_KIND.MANAGER_THREAD
+    | typeof POOL_KIND.MESSAGE
+    | typeof POOL_KIND.TURN
+    | typeof POOL_KIND.MANAGER_THREAD
+    | typeof POOL_KIND.MESSAGE_QUOTES
   >]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
 };
 
@@ -529,6 +534,10 @@ function followed(
       return threads === undefined || key.value !== dependencies.accountId()
         ? Effect.sync(() => answers.answered([]))
         : followedOf((answered) => threads.drawn(answered, shows), answers);
+    case POOL_KIND.MESSAGE_QUOTES:
+      return dependencies.quotes === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : followMessageQuotes(dependencies.quotes, quotesHolderOf(key.value), answers);
   }
 }
 
@@ -547,6 +556,7 @@ export interface PoolRowsDependencies {
   readonly tasksHeld?: TasksHeld | undefined;
   readonly repliesHeld?: HeldPoolThreads["repliesHeld"] | undefined;
   readonly outbox?: OutboxLanded | undefined;
+  readonly quotes?: MessageQuotesDependencies | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;

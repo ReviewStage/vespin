@@ -1,6 +1,11 @@
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND, AGENT_MACHINE, managerInstructionsSchema } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  managerInstructionsSchema,
+  managerPersonalNameSchema,
+} from "@repo/features/agent-wire";
 import { managerFacePickSchema } from "@repo/features/manager-face";
 import { managerPrivateToWords } from "@repo/features/manager-members-view";
 import {
@@ -45,7 +50,7 @@ import { acceptedAgentChoice } from "./start.js";
 
 export const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
-    "Not made: pass a name or a template, and optionally a face, " +
+    "Not made: pass a name or a template, and optionally a personalName, a face, " +
     "instructions, a model with its effort, and sharedWith; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
@@ -67,6 +72,12 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
     describeWire(
       managerCreateRequestSchema.fields.name,
       "The new Manager's name, its title from the start; left out, the template's.",
+    ),
+  ),
+  personalName: Schema.optionalKey(
+    describeWire(
+      managerPersonalNameSchema,
+      "A personal name for it, such as Ada, beside its name, which says its role; left out, null, or empty, it has none.",
     ),
   ),
   template: Schema.optionalKey(
@@ -264,6 +275,7 @@ export function runCreateManager(
           idempotencyKey: call.clientKey,
           workspaceId: workspace.value,
           name: made.name,
+          ...(made.personalName === undefined ? undefined : { personalName: made.personalName }),
           runsOn: { machine: AGENT_MACHINE.VERCEL },
           model: choice.success.model,
           effort: choice.success.effort,
@@ -324,6 +336,7 @@ export function runCreateOrProposeManager(
 
       const request = {
         name: made.name,
+        ...(made.personalName === undefined ? undefined : { personalName: made.personalName }),
         runsOn: { machine: AGENT_MACHINE.VERCEL },
         model,
         effort,

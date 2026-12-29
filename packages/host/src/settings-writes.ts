@@ -198,7 +198,7 @@ export function savedOver(
   };
 }
 
-function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
+export function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
   return (rows) => {
     if (removal.scope === PROVIDER_KEY_SCOPE.WORKSPACE) {
       const workspaceKeys = rows.workspaceKeys ?? [];

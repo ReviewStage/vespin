@@ -542,6 +542,8 @@
   --spacing-progress-mark: var(--ui-space-8);
   --spacing-progress-mark-width: var(--ui-space-2);
   --container-progress: 160px;
+  --container-profile-name: 280px;
+  --spacing-portrait-mark: 28px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
   --spacing-toast-gap: var(--ui-space-8);
@@ -970,6 +972,7 @@
   --spacing-manager-face-row: var(--spacing-avatar-row);
   --spacing-manager-face-message: var(--spacing-avatar-card);
   --spacing-manager-face-header: calc(var(--ui-space-48) + var(--ui-space-8));
+  --spacing-manager-face-profile: calc(var(--ui-space-48) * 2);
   --color-manager-face-yellow: var(--ui-color-manager-face-yellow);
   --color-manager-face-green: var(--ui-color-manager-face-green);
   --color-manager-face-blue: var(--ui-color-manager-face-blue);
