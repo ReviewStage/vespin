@@ -115,7 +115,7 @@ it("names each Manager's row by its personal name alone, or its title where it h
 
   expect({
     chief: list.chief && managerDisplayName(list.chief),
-    managers: list.managers.map((manager) => managerDisplayName(manager)),
+    managers: list.managers.map((agent) => managerDisplayName(agent)),
   }).toEqual({ chief: "Grace", managers: ["Alex", "docs", "release"] });
 });
 

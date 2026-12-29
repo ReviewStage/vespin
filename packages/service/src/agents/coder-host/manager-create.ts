@@ -89,7 +89,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
   face: Schema.optionalKey(
     describeWire(
       managerFacePickSchema,
-      "The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked.",
+      "The face it wears: a color, and one Lucide icon, by its kebab-case name, or one emoji, drawn in place of its character; left out, the template's, or an icon is picked.",
     ),
   ),
   instructions: Schema.optionalKey(
