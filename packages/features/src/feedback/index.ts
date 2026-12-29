@@ -22,6 +22,7 @@ export {
 } from "./draft.js";
 
 export {
+  agentFeedbackName,
   FEEDBACK_IMAGE_TYPE,
   FEEDBACK_KIND,
   FEEDBACK_LIMITS,
@@ -31,5 +32,6 @@ export {
   type FeedbackSubmission,
   type FeedbackWorkspace,
   feedbackSubmission,
+  isAgentFeedback,
   isFeedbackImageType,
 } from "./submission.js";
