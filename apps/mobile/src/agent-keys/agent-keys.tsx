@@ -32,7 +32,10 @@ import {
   planStanding,
   plansOf,
   providerSections,
+  providersWithoutKey,
   usageNeverRead,
+  workspaceKeyName,
+  workspaceKeysCaption,
 } from "@repo/features/agent-credentials-model";
 import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import type { ProviderKeysAnswerView } from "@repo/features/agent-view";
@@ -44,6 +47,7 @@ import {
   apiKeyName,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_SCOPE,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
@@ -56,12 +60,15 @@ import {
 } from "@repo/features/provider-key-wire";
 import { resetCreditExpiryWords, resetCreditPressWords } from "@repo/features/usage-limit-words";
 import { loadingWords, MOVE_WORDS } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
 import {
+  ActionMenuRow,
   ActionRow,
   askForName,
+  CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
   EmptyState,
@@ -104,7 +111,6 @@ const WORDS = {
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
   READING: "Loading your keys",
-  NO_CAP: "None",
 } as const;
 
 const AGENT_KEY_ROUTE = {
@@ -138,6 +144,7 @@ export function agentKeyPasteRoute(
   provider: CredentialProvider,
   kind: PasteKind,
   replacing?: string | undefined,
+  scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE,
 ) {
   return {
     pathname: AGENT_KEY_ROUTE.PASTE,
@@ -145,6 +152,7 @@ export function agentKeyPasteRoute(
       provider,
       kind,
       ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+      ...(scope === undefined ? undefined : { scope }),
     },
   } as const;
 }
@@ -156,6 +164,7 @@ interface Removal {
     | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
     | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
   readonly subscriptionId?: string;
+  readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
   readonly title: string;
   readonly body: string;
   readonly verb: string;
@@ -393,12 +402,18 @@ function PlanSection({
       (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
     );
 
+  const openCap = () =>
+    router.push({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
+
   const menu: readonly MenuRowAct[] = [
     ...(readsPlanUsage(plan.kind) && !usage.busy
       ? [{ label: CREDENTIAL_WORDS.REFRESH_USAGE, symbol: GLYPH.USAGE, onPress: usage.refresh }]
       : []),
     ...(renamed
       ? [{ label: CREDENTIAL_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: () => onRename(name) }]
+      : []),
+    ...(stopsAtUsage(plan.kind)
+      ? [{ label: CREDENTIAL_WORDS.USAGE_CAP_TITLE, symbol: GLYPH.OPTIONS, onPress: openCap }]
       : []),
     ...(replace === undefined ? [] : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
     ...(chatGpt
@@ -446,20 +461,13 @@ function PlanSection({
       ) : usage.pending ? (
         <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
       ) : null}
-      {settled && stopsAtUsage(plan.kind) ? (
+      {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
         <PushRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
-          detail={
-            plan.stopAtPercent === undefined ? WORDS.NO_CAP : percentWords(plan.stopAtPercent)
-          }
+          detail={percentWords(plan.stopAtPercent)}
           goes={PUSH_ROW_GOES.PAGE}
-          onPress={() =>
-            router.push({
-              pathname: AGENT_KEY_ROUTE.USAGE_CAP,
-              params: { subscriptionId: plan.id },
-            })
-          }
+          onPress={openCap}
         />
       ) : null}
       {reset === undefined ? null : (
@@ -487,21 +495,27 @@ function usageRefusal(
 function KeyRow({
   provider,
   held,
+  name = apiKeyName(held),
+  scope,
+  manages = true,
   rename,
-  moves,
+  moves = [],
   onRemove,
 }: {
   readonly provider: CredentialProvider;
   readonly held: AppSending<ProviderKeySummary>;
-  readonly rename: MenuRowAct | undefined;
-  readonly moves: readonly MenuRowAct[];
+  readonly name?: string;
+  readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
+  readonly manages?: boolean;
+  readonly rename?: MenuRowAct | undefined;
+  readonly moves?: readonly MenuRowAct[];
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
   const now = useMinute();
   const stands = keyStanding(held.status);
-  const settled = held.sending !== true;
-  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id));
+  const changes = manages && held.sending !== true;
+  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
   return (
     <>
@@ -509,10 +523,10 @@ function KeyRow({
         ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
-        name={apiKeyName(held)}
+        name={name}
         lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
         menu={
-          settled
+          changes
             ? [
                 ...(rename === undefined ? [] : [rename]),
                 { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
@@ -525,6 +539,7 @@ function KeyRow({
                     onRemove({
                       provider,
                       ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
+                      ...(scope === undefined ? undefined : { scope }),
                       ...keyRemovalWords(provider),
                     }),
                 },
@@ -532,7 +547,7 @@ function KeyRow({
             : []
         }
       />
-      {stands || !settled ? null : (
+      {stands || !changes ? null : (
         <ActionRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.REPLACE_KEY}
@@ -690,7 +705,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
       onDismiss={() => setAsked(undefined)}
       onAct={() => {
         if (asked === undefined || workspaceId === undefined) return;
-        const { provider, kind, subscriptionId, failed } = asked;
+        const { provider, kind, subscriptionId, scope, failed } = asked;
         setAsked(undefined);
         void write(
           () =>
@@ -699,6 +714,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
               workspaceId,
               ...(kind === undefined ? undefined : { kind }),
               ...(subscriptionId === undefined ? undefined : { subscriptionId }),
+              ...(scope === undefined ? undefined : { scope }),
             }),
           {
             refused: (removed) => ("failure" in removed ? failed : undefined),
@@ -763,6 +779,75 @@ export function SetupProvidersSection() {
   );
 }
 
+function WorkspaceKeysSections({
+  answer,
+  onRemove,
+}: {
+  readonly answer: AppProviderKeyList;
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const workspace = useTasksWorkspace();
+  const keys = answer.workspaceKeys ?? [];
+
+  if (workspace === undefined) return null;
+  const manages = managesWorkspace(workspace);
+  const caption = workspaceKeysCaption(workspace);
+  const unkeyed = manages ? providersWithoutKey(keys) : [];
+
+  const drawn = HARNESSES_DRAWN.flatMap((provider) =>
+    keys.filter((key) => key.provider === provider).map((key) => ({ provider, key })),
+  );
+
+  return (
+    <>
+      {drawn.map(({ provider, key }, at) => (
+        <ListSection
+          key={key.id ?? provider}
+          footer={unkeyed.length === 0 && at === drawn.length - 1 ? caption : undefined}
+        >
+          <KeyRow
+            provider={provider}
+            held={key}
+            name={workspaceKeyName(provider, key)}
+            scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+            manages={manages}
+            onRemove={onRemove}
+          />
+        </ListSection>
+      ))}
+      {drawn.length === 0 && !manages ? (
+        <ListSection footer={caption}>
+          <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+        </ListSection>
+      ) : null}
+      {unkeyed.length > 0 ? (
+        <ListSection footer={caption}>
+          <ActionMenuRow
+            ground={ROW_GROUND.SYSTEM}
+            label={CREDENTIAL_WORDS.ADD_API_KEY}
+            symbol={GLYPH.ADD}
+            acts={unkeyed.map((provider) => ({
+              label: HARNESS_INFO[provider].name,
+              mark: { kind: CHOICE_MARK.HARNESS, provider },
+              onPress: () =>
+                router.push(
+                  agentKeyPasteRoute(
+                    provider,
+                    PASTE_KIND.KEY,
+                    undefined,
+                    PROVIDER_KEY_SCOPE.WORKSPACE,
+                  ),
+                ),
+            }))}
+            testId="add-workspace-api-key"
+          />
+        </ListSection>
+      ) : null}
+    </>
+  );
+}
+
 function CredentialsPage({
   providers,
   titled,
@@ -801,6 +886,23 @@ function CredentialsPage({
 
 export function PlansAndKeysScreen() {
   return <CredentialsPage providers={HARNESSES_DRAWN} titled />;
+}
+
+export function WorkspaceKeysScreen() {
+  const removal = useAgentKeyRemoval();
+
+  return (
+    <>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
+          <KeysRead>
+            {(answer) => <WorkspaceKeysSections answer={answer} onRemove={removal.remove} />}
+          </KeysRead>
+        </SettingsForm>
+      </Screen>
+      {removal.ask}
+    </>
+  );
 }
 
 export function SetupProviderScreen() {

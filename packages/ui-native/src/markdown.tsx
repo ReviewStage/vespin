@@ -57,7 +57,7 @@ import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
 import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import { PictureSetProvider, useCopyWords, usePicturesView, usePictureView } from "./held-menu.js";
-import { inlineChipDrop } from "./inline-chip-model.js";
+import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
 import {
   INLINE_CODE_PAD,
   INLINE_CODE_PAD_TRIM,
@@ -105,6 +105,7 @@ import {
 } from "./picture-source.js";
 import { OwnPresses, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { datePreview } from "./row-preview-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
@@ -223,6 +224,9 @@ const styles = StyleSheet.create({
   fade: { position: "absolute", top: 0, bottom: 0, width: EDGE_FADE, pointerEvents: "none" },
   row: { flexDirection: "row" },
   cell: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingVertical: SPACE_OFF_GRID.S1_5 },
+  chipName: {
+    flexShrink: 1,
+  },
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -464,7 +468,7 @@ function MentionChip({
           style={[
             styles.chip,
             {
-              maxWidth: drawing.lineWidth,
+              maxWidth: inlineChipMaxWidth(drawing.lineWidth),
               backgroundColor: colors.FILL_STRONG,
             },
           ]}
@@ -473,17 +477,19 @@ function MentionChip({
           {owner === undefined ? null : (
             <ChipMarkView mark={owner} size={markSize} colors={colors} />
           )}
-          <Text
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              fontSize: size,
-              color: closed ? colors.TEXT_MUTED : colors.TEXT,
-              fontWeight: "500",
-            }}
-          >
-            {name}
-          </Text>
+          <ReplayPrivate style={styles.chipName}>
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                fontSize: size,
+                color: closed ? colors.TEXT_MUTED : colors.TEXT,
+                fontWeight: "500",
+              }}
+            >
+              {name}
+            </Text>
+          </ReplayPrivate>
         </View>
       </ContextMenu>
     </View>
@@ -557,7 +563,7 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
           styles.chip,
           styles.pictureChip,
           {
-            maxWidth: drawing.lineWidth,
+            maxWidth: inlineChipMaxWidth(drawing.lineWidth),
             backgroundColor: colors.FILL_STRONG,
             borderColor: colors.CHIP_EDGE,
           },
@@ -605,7 +611,9 @@ function Runs({
   readonly runs: readonly MarkdownRun[];
   readonly drawing: Drawing;
 }) {
-  return runs.map((run, at) => <RunView key={at} run={run} drawing={drawing} />);
+  return runs.map((run, at) => (
+    <RunView key={at} run={run} before={runs[at - 1]} after={runs[at + 1]} drawing={drawing} />
+  ));
 }
 
 interface MarkedLook {
@@ -627,7 +635,17 @@ function markedLook(marked: string | undefined, drawing: Drawing, struck = false
   };
 }
 
-function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing: Drawing }) {
+function RunView({
+  run,
+  before,
+  after,
+  drawing,
+}: {
+  readonly run: MarkdownRun;
+  readonly before: MarkdownRun | undefined;
+  readonly after: MarkdownRun | undefined;
+  readonly drawing: Drawing;
+}) {
   const { colors } = drawing;
 
   switch (run.kind) {
@@ -636,7 +654,7 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
 
       return (
         <Text style={[wordStyle(run), look.style]} onPress={look.onPress}>
-          {run.text}
+          {wordsBesideChips(run.text, before, after)}
         </Text>
       );
     }

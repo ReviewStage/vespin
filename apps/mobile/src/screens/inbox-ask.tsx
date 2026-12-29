@@ -63,7 +63,6 @@ import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
-  type AnswerFieldKind,
   AnswerFields,
   ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
@@ -71,7 +70,6 @@ import {
   archivedChip,
   type BarAction,
   type BarMenu,
-  Card,
   CHOICE_LIST_LOOK,
   ChoiceList,
   type ChoiceListLook,
@@ -91,6 +89,8 @@ import {
   HeldAsk,
   HostedCard,
   type MessageParts,
+  NativeCard,
+  NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
   SettledAskCard,
@@ -98,10 +98,9 @@ import {
   SteppedBack,
   type ThreadAsking,
   type ThreadMessage,
-  UndeliveredReply as UndeliveredAnswer,
+  typedValue,
   type UndeliveredLine,
 } from "@repo/ui-native";
-import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -129,20 +128,6 @@ import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-function typedValue(
-  kind: AnswerFieldKind,
-  typed: string | boolean,
-): string | number | boolean | undefined {
-  if (Predicate.isBoolean(typed)) return typed;
-
-  if (typed.trim() === "") return undefined;
-
-  if (kind !== ANSWER_FIELD.NUMBER) return typed;
-  const number = Number(typed.trim().replace(",", "."));
-
-  return Number.isFinite(number) ? number : typed;
-}
 
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
@@ -272,7 +257,11 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
+    card: (
+      <HostedCard>
+        <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />
+      </HostedCard>
+    ),
   };
 }
 
@@ -290,9 +279,9 @@ export function ThreadAskInChat({
   if (!controlsStand(listed.item)) return null;
 
   return (
-    <Card>
+    <NativeCard>
       <ThreadAskCard item={listed.item} answer={answer} doors={doors} seen={undefined} />
-    </Card>
+    </NativeCard>
   );
 }
 
@@ -330,48 +319,44 @@ function AskControls({
     const picks = sends ? [] : draft.choices;
 
     return (
-      <HostedCard>
-        <ChoiceList
-          choices={ask.options.map((option) =>
-            "source" in doors
-              ? cardChoice(option, doors)
-              : { label: option.label, detail: option.detail },
-          )}
-          recommended={recommended}
-          picked={picks}
-          multiple={ask.multiple === true}
-          title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
-          look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
-          onChange={pick}
-          repository={doors.repository}
-          onOpenLink={doors.openLink}
-          none={
-            cards
-              ? {
-                  label: NONE_OF_THESE,
-                  picked: picksNone(draft),
-                  onPress: () => onDraft(withNoneOfThese(draft)),
-                }
-              : undefined
-          }
-        />
-      </HostedCard>
+      <ChoiceList
+        choices={ask.options.map((option) =>
+          "source" in doors
+            ? cardChoice(option, doors)
+            : { label: option.label, detail: option.detail },
+        )}
+        recommended={recommended}
+        picked={picks}
+        multiple={ask.multiple === true}
+        title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
+        look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
+        onChange={pick}
+        repository={doors.repository}
+        onOpenLink={doors.openLink}
+        none={
+          cards
+            ? {
+                label: NONE_OF_THESE,
+                picked: picksNone(draft),
+                onPress: () => onDraft(withNoneOfThese(draft)),
+              }
+            : undefined
+        }
+      />
     );
   }
 
   if (ask.type === INBOX_ASK.DO) {
     return (
-      <HostedCard>
-        <StepList
-          steps={doSteps(ask, title)}
-          ticked={shownTicks(ask, draft)}
-          all={allStepsTicked(ask, draft)}
-          onToggle={(at) => onDraft(withTick(ask, draft, at))}
-          onAll={() => onDraft(withAllSteps(ask, draft))}
-          repository={doors.repository}
-          onOpenLink={doors.openLink}
-        />
-      </HostedCard>
+      <StepList
+        steps={doSteps(ask, title)}
+        ticked={shownTicks(ask, draft)}
+        all={allStepsTicked(ask, draft)}
+        onToggle={(at) => onDraft(withTick(ask, draft, at))}
+        onAll={() => onDraft(withAllSteps(ask, draft))}
+        repository={doors.repository}
+        onOpenLink={doors.openLink}
+      />
     );
   }
 
@@ -415,7 +400,11 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
 }
 
 export function answerEditHead(answering: AnswerEditing | undefined): ReactNode | undefined {
-  return answering === undefined ? undefined : <AnswerEditControls answering={answering} />;
+  return answering === undefined ? undefined : (
+    <HostedCard>
+      <AnswerEditControls answering={answering} />
+    </HostedCard>
+  );
 }
 
 interface AnsweredParts {
@@ -638,7 +627,7 @@ export function InPlaceAsk({
         const { onEdit } = acts;
 
         return (
-          <UndeliveredAnswer
+          <NativeUndeliveredReply
             key={line.key}
             words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
             line={{
@@ -853,7 +842,9 @@ export function ThreadComposer({
   const head = composerHead({
     lead: replies,
     controls: asks ? (
-      <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      <HostedCard>
+        <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      </HostedCard>
     ) : undefined,
     note: said,
   });

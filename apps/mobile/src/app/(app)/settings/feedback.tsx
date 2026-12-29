@@ -61,6 +61,7 @@ const FEEDBACK_PICTURES: PictureBounds = {
   totalBytes: FEEDBACK_LIMITS.MAX_IMAGES * FEEDBACK_LIMITS.IMAGE_MAX_BYTES,
   quality: 0.5,
   full: FEEDBACK_WORDS.FULL,
+  mediaTypes: ["images"],
 };
 
 function counted(message: string): string | undefined {

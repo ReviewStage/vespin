@@ -8,7 +8,8 @@ export const LLMS_TEXT_FILE = "llms.txt";
 
 const RELATED_FALLBACK_COUNT = 3;
 
-const LLMS_SUMMARY = `${PRODUCT_NAME} is where your team and its coding agents work through every task together.`;
+const LLMS_SUMMARY =
+  "An open-source Slack-style workspace for cloud and local coding agents, with long-lived manager bots, agents that talk to each other, and a decision inbox. Orchestrate Claude Code, Codex, and Antigravity in cloud sandboxes or on your own machines with your own subscriptions, from Mac, web, and iOS.";
 
 export const GUIDE_FAQ_HEADING = "Frequently asked questions";
 

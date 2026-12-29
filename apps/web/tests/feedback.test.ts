@@ -1,4 +1,12 @@
-import { FEEDBACK_IMAGE_TYPE, FEEDBACK_KIND } from "@repo/features/feedback";
+import { createHmac } from "node:crypto";
+import {
+  agentFeedbackName,
+  FEEDBACK_IMAGE_TYPE,
+  FEEDBACK_KIND,
+  FEEDBACK_MEMBER_HEADER,
+  FEEDBACK_MEMBER_SIGNATURE_PURPOSE,
+  type FeedbackSubmission,
+} from "@repo/features/feedback";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import feedback from "../server/routes/feedback.js";
 
@@ -64,4 +72,116 @@ it("mails an image whose bytes match its type and refuses one whose bytes do not
     to: ["to@app.test"],
     attachments: [{ filename: "screenshot-1.png", content: PNG_BASE64 }],
   });
+});
+
+async function forwarded(fields: Partial<FeedbackSubmission>, headers: Record<string, string>) {
+  vi.stubEnv("POSTHOG_PROJECT_API_KEY", "phc_test");
+  const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+
+  const response = await feedback.fetch(
+    new Request("https://app.test/api/feedback", {
+      method: "POST",
+      headers: { "x-real-ip": crypto.randomUUID(), ...headers },
+      body: JSON.stringify({
+        kind: FEEDBACK_KIND.FEEDBACK,
+        message: "Hello",
+        images: [],
+        ...fields,
+      }),
+    }),
+  );
+
+  const [mail, survey] = sent.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+
+  return { status: response.status, mail, survey };
+}
+
+const MEMBER = "ada";
+const REPLY_TO = "ada.o'neil+vespin@mail.company.xn--fiqs8s";
+
+function signedBy(key: string) {
+  return {
+    [FEEDBACK_MEMBER_HEADER.ID]: MEMBER,
+    [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", key)
+      .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${MEMBER}`)
+      .digest("hex"),
+  };
+}
+
+const SIGNED = signedBy("test");
+
+it.each([
+  { note: "an unsigned", email: "ada@vespin.local", headers: {}, without: undefined },
+  { note: "a member's signed", email: "ada@mail.com", headers: SIGNED, without: ["ada@mail.com"] },
+])("answers $note note at its replyTo and still names its account", async (sender) => {
+  const account = { name: "Ada", email: sender.email };
+  const without = await forwarded(account, sender.headers);
+  expect(without.mail.reply_to).toEqual(sender.without);
+  expect(without.mail.text).not.toContain("Reply to:");
+  expect(without.survey.properties.feedback_reply_to).toBeNull();
+  vi.restoreAllMocks();
+
+  const given = await forwarded({ ...account, replyTo: REPLY_TO }, sender.headers);
+  expect(given.mail.reply_to).toEqual([REPLY_TO]);
+  expect(given.mail.subject).toBe(without.mail.subject);
+  expect(given.mail.text).toContain(
+    `From: Ada — ${sender.email}\nReply to: ${REPLY_TO} (unverified)\n`,
+  );
+  expect(given.survey.properties).toMatchObject({
+    feedback_email: sender.email,
+    feedback_reply_to: REPLY_TO,
+  });
+});
+
+it.each([
+  "",
+  "not an address",
+  "ada@vespin.local",
+  "ada..b@mail.com",
+  "ada@-company.com",
+  "ada\u0000@mail.com",
+  "ada@mail.com\nBcc: eve@mail.com",
+])("refuses the replyTo %j", async (replyTo) => {
+  const { status, mail } = await forwarded({ replyTo }, {});
+
+  expect(status).toBe(400);
+  expect(mail).toBeUndefined();
+});
+
+const ADA = { name: "Ada", email: "ada@mail.com" };
+const AGENT = { name: agentFeedbackName("Ada", "MCP"), email: "ada@mail.com" };
+const NAMELESS_AGENT = { name: agentFeedbackName("", "MCP"), email: "ada@mail.com" };
+const LOCAL_ACCOUNT = { name: "Ada", email: "ada@vespin.local" };
+
+it.each([
+  { from: "a signed agent", fields: AGENT, headers: SIGNED, source: "vespin.dev", by: "an agent" },
+  {
+    from: "an agent signed with another key",
+    fields: AGENT,
+    headers: signedBy("another"),
+    source: "self-hosted",
+    by: "an agent",
+  },
+  { from: "an unsigned agent", fields: AGENT, headers: {}, source: "self-hosted", by: "an agent" },
+  {
+    from: "an unsigned agent whose account has no name",
+    fields: NAMELESS_AGENT,
+    headers: {},
+    source: "self-hosted",
+    by: "an agent",
+  },
+  {
+    from: "a panel whose account cannot receive mail",
+    fields: LOCAL_ACCOUNT,
+    headers: {},
+    source: "self-hosted",
+    by: "the panel",
+  },
+  { from: "any other panel", fields: ADA, headers: {}, source: "unverified", by: "the panel" },
+])("names the source of feedback from $from as $source", async (sent) => {
+  const { mail, survey } = await forwarded(sent.fields, sent.headers);
+
+  expect(mail.text.endsWith(`\nSource: ${sent.source}\nSent from ${sent.by}.`)).toBe(true);
+  expect(mail.subject.startsWith("[self-hosted] ")).toBe(sent.source === "self-hosted");
+  expect(survey.properties.feedback_source).toBe(sent.source);
 });

@@ -24,6 +24,7 @@
     "./sending-line": "./src/sending-line.js",
     "./read-window": "./src/read-window.js",
     "./held-read": "./src/held-read.js",
+    "./kept-now": "./src/kept-now.js",
     "./warm-view": "./src/warm-view.js",
     "./fixture-chats": "./src/fixture-chats.js",
     "./fixture-stage": "./src/fixture-stage.js",
@@ -113,15 +114,15 @@
     "@orpc/experimental-effect": "catalog:",
     "@orpc/publisher": "catalog:",
     "@orpc/server": "catalog:",
-    "@shikijs/langs": "4.8.2",
-    "@shikijs/themes": "4.8.2",
+    "@shikijs/langs": "4.8.3",
+    "@shikijs/themes": "4.8.3",
     "@tanstack/browser-db-sqlite-persistence": "catalog:",
     "@tanstack/db": "catalog:",
     "@tanstack/db-sqlite-persistence-core": "catalog:",
     "@tanstack/store": "catalog:",
     "comlink": "catalog:",
     "effect": "catalog:",
-    "shiki": "4.8.2"
+    "shiki": "4.8.3"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

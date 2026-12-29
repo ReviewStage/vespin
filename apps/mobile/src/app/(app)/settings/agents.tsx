@@ -1,3 +1,4 @@
+import { workspaceKeysShown } from "@repo/features/agent-credentials-model";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import {
@@ -38,7 +39,8 @@ import {
   settingFromOption,
   settingRowsForPage,
 } from "@repo/settings";
-import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
+import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
+import { PLANS_AND_KEYS_TITLE, SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ActionRow,
   CHOICE_MARK,
@@ -53,6 +55,7 @@ import {
   rejectionWords,
   SCREEN_GROUND,
   Screen,
+  SECTION_LOOK,
   SettingsForm,
   SpeedRow,
   type SpeedRowChoice,
@@ -62,6 +65,7 @@ import { actionRefused } from "@repo/wire";
 
 import { useRouter } from "expo-router";
 import { Fragment, useMemo, useState } from "react";
+import { useAgentKeys } from "../../../agent-keys/agent-keys.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -80,7 +84,6 @@ const NO_MODELS: readonly CatalogModel[] = [];
 
 const DEFAULT_WORDS = {
   MANAGERS: "Managers",
-  PREFERENCES: "Preferences",
   VOICE: "Voice",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -150,7 +153,9 @@ export default function AgentsScreen() {
   const listed = useModelCatalog()?.models ?? NO_MODELS;
   const catalog = useMemo(() => withoutPersistent(listed), [listed]);
 
-  const preferencesWorkspace = useTasksWorkspace()?.id;
+  const workspace = useTasksWorkspace();
+  const preferencesWorkspace = workspace?.id;
+  const { answer: keys } = useAgentKeys();
 
   const current = useAppState(selectAgentDefault(preferencesWorkspace));
 
@@ -256,7 +261,8 @@ export default function AgentsScreen() {
       <SettingsForm>
         {current === undefined && preferenceRows.length === 0 ? null : (
           <ListSection
-            title={DEFAULT_WORDS.PREFERENCES}
+            title={SETTINGS_SCOPE_HEADING.YOU}
+            look={SECTION_LOOK.GROUP}
             footer={
               refusalOf(preferenceRows, write.said) ??
               (windows === undefined ? undefined : longWindowNote(windows))
@@ -376,6 +382,16 @@ export default function AgentsScreen() {
             {managerRows.map(pickRow)}
           </ListSection>
         )}
+        {workspace !== undefined && workspaceKeysShown(workspace, keys?.workspaceKeys ?? []) ? (
+          <ListSection title={SETTINGS_SCOPE_HEADING.WORKSPACE} look={SECTION_LOOK.GROUP}>
+            <PushRow
+              label={SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].head}
+              goes={PUSH_ROW_GOES.PAGE}
+              onPress={() => router.push(SETTINGS_ROUTE.WORKSPACE_API_KEYS)}
+              testId="settings-workspace-api-keys"
+            />
+          </ListSection>
+        ) : null}
       </SettingsForm>
     </Screen>
   );

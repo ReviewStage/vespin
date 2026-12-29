@@ -289,6 +289,7 @@
     "./link-preview-wire": "./src/link-preview-wire.js",
     "./link-preview-route": "./src/link-preview-route.js",
     "./message-preview-wire": "./src/message-preview-wire.js",
+    "./message-quotes-live": "./src/message-quotes-live.js",
     "./link-site": "./src/link-site.js",
     "./link-open": "./src/link-open.js",
     "./ios-testflight": "./src/ios-testflight.js",
@@ -559,6 +560,7 @@
     "./sealed-page": "./src/sealed-page.js",
     "./agent-servers-model": "./src/agent-servers-model.js",
     "./integration-search": "./src/integration-search.js",
+    "./kept-first": "./src/kept-first.js",
     "./read-failed": "./src/read-failed.js",
     "./skill-mention": "./src/skill-mention.js",
     "./owner-wire": "./src/owner-wire.js"

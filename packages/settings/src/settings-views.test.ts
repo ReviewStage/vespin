@@ -8,6 +8,7 @@ import {
   settingsPlaceNamed,
   settingsSubNamed,
   settingsViewNamed,
+  WORKSPACE_KEYS_ROW,
 } from "./settings-views.js";
 
 const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
@@ -16,6 +17,7 @@ const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.AGENTS,
   PLANS_AND_KEYS_ROW,
+  WORKSPACE_KEYS_ROW,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.ABOUT,
   FEEDBACK_ROW,
@@ -28,6 +30,7 @@ const WORDS: Partial<Record<DeviceSettingsRow, readonly string[]>> = {
   [SETTINGS_VIEW.ACCOUNT]: ["Account", "Share usage data"],
   [SETTINGS_VIEW.AGENTS]: ["Agents"],
   [PLANS_AND_KEYS_ROW]: ["Plans & API keys"],
+  [WORKSPACE_KEYS_ROW]: ["Workspace API keys"],
   [SETTINGS_VIEW.THIS_MAC]: ["Notifications"],
   [SETTINGS_VIEW.ABOUT]: ["About", "Version"],
   [FEEDBACK_ROW]: ["Send feedback"],
@@ -52,6 +55,7 @@ describe("foundDeviceSettingsGroups", () => {
           SETTINGS_VIEW.WORKSPACE,
           SETTINGS_VIEW.AGENTS,
           PLANS_AND_KEYS_ROW,
+          WORKSPACE_KEYS_ROW,
           SETTINGS_VIEW.MEMORY,
         ],
       },
@@ -63,7 +67,9 @@ describe("foundDeviceSettingsGroups", () => {
 
   it("keeps only the rows a search's words find, by their words or their group's heading", () => {
     expect(found(["feedback"])).toEqual([{ heading: "App", rows: [FEEDBACK_ROW] }]);
-    expect(found(["keys"])).toEqual([{ heading: "Relay", rows: [PLANS_AND_KEYS_ROW] }]);
+    expect(found(["keys"])).toEqual([
+      { heading: "Relay", rows: [PLANS_AND_KEYS_ROW, WORKSPACE_KEYS_ROW] },
+    ]);
     expect(found(["relay"])).toEqual([
       {
         heading: "Relay",
@@ -71,6 +77,7 @@ describe("foundDeviceSettingsGroups", () => {
           SETTINGS_VIEW.WORKSPACE,
           SETTINGS_VIEW.AGENTS,
           PLANS_AND_KEYS_ROW,
+          WORKSPACE_KEYS_ROW,
           SETTINGS_VIEW.MEMORY,
         ],
       },

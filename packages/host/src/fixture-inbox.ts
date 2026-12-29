@@ -268,6 +268,7 @@ import {
   type TaskListParts,
   type TasksView,
 } from "@repo/features/tasks-view";
+import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
@@ -444,7 +445,7 @@ export {
   fixtureUsageHeard,
 } from "./fixture-usage-limit-agent.js";
 
-export { renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
+export { removedOver, renamedOver, reorderedOver, savedOver } from "./settings-writes.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;
@@ -497,6 +498,7 @@ const ACCOUNT: AccountSnapshot = {
 const EXPIRED_THREAD = fixtureId(310);
 
 const DIALOG_THREAD = fixtureId(320);
+const DIALOG_PICTURE_NAME = "The invite dialog.png";
 
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
@@ -3567,7 +3569,7 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: DIALOG_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
-    quote: "The invite dialog.png",
+    quote: DIALOG_PICTURE_NAME,
     media: {
       id: FIXTURE_DIALOG_PICTURE_ID,
       region: { x: 0.18, y: 0.22, width: 0.42, height: 0.3 },
@@ -3956,15 +3958,19 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: `[a picture](${linkOf(
-        {
-          kind: LINK_DESTINATION.COMMENT,
-          agentId: AGENT.MANAGER,
-          mediaId: FIXTURE_DIALOG_PICTURE_ID,
-          threadId: DIALOG_THREAD,
-        },
-        FIXTURE_WORKSPACE_SLUG,
-      )})\n\nYes: the email field now says who already has an invite, and since when.`,
+      text: mediaCommentReplyText({
+        href: linkOf(
+          {
+            kind: LINK_DESTINATION.COMMENT,
+            agentId: AGENT.MANAGER,
+            mediaId: FIXTURE_DIALOG_PICTURE_ID,
+            threadId: DIALOG_THREAD,
+          },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+        quote: DIALOG_PICTURE_NAME,
+        words: "Yes: the email field now says who already has an invite, and since when.",
+      }),
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -6255,6 +6261,7 @@ export interface AgentChange {
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
   readonly credentialSource?: AgentCredentialSource;
+  readonly personalName?: string | null;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -6262,6 +6269,10 @@ export interface AgentChange {
   readonly archived?: boolean;
   readonly status?: AgentStatus;
   readonly isPrivate?: boolean;
+}
+
+function managerChangeOf(change: AgentChange): AgentChange {
+  return change.personalName === "" ? { personalName: null } : change;
 }
 
 export type AgentChoices = ReadonlyMap<string, AgentChange>;
@@ -6285,7 +6296,7 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "credentialSource" in change ? { agentId, change } : undefined;
+      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -6347,6 +6358,7 @@ const CHANGED_FIELDS = [
   "effort",
   "permissionMode",
   "credentialSource",
+  "personalName",
   "disabledServers",
   "title",
   "status",
@@ -6368,7 +6380,7 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
 
     return Arr.isArray(value) && Arr.isArray(held)
       ? value.length === held.length && value.every((each, at) => each === held[at])
-      : held === value;
+      : (held ?? null) === value;
   });
 }
 
@@ -7774,7 +7786,7 @@ const ANSWERS: StagedAnswers = {
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };

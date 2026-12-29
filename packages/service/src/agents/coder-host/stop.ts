@@ -14,6 +14,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { devicesNamed } from "@repo/database/models/device-store";
+import { settleAgentMachineCommands } from "@repo/database/models/machine-command-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { TaskStandingAgent } from "@repo/database/models/task-store";
 import { turnUnstarted } from "@repo/database/models/turn-standing";
@@ -143,6 +144,10 @@ function stoppable(turn: AgentLatestTurn | undefined): turn is AgentLatestTurn {
   );
 }
 
+const AGENT_STOPPED = {
+  refused: "The agent was stopped, and this call with it. It may have partly run.",
+};
+
 export interface TurnStop {
   readonly key?: string;
   readonly by?: string;
@@ -234,6 +239,7 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (Result.isFailure(stamped)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* hostedStoreOrUnavailable(settleAgentMachineCommands(agent, AGENT_STOPPED));
 
   return accepted;
 });

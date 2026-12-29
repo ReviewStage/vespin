@@ -463,6 +463,7 @@ export function composeMachineCommands(
     let cursorWatches: FiberMap.FiberMap<string> | undefined;
 
     const asks = new Map<string, HeldAsk>();
+    const commandPids = new Set<number>();
 
     const landedAsks = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
 
@@ -642,7 +643,7 @@ export function composeMachineCommands(
 
       return Option.match(shell, {
         onNone: () => Effect.succeed(NO_HOME),
-        onSome: (where) => runMachineCommand(command, where),
+        onSome: (where) => runMachineCommand(command, where, commandPids),
       }).pipe(Effect.provideContext(services));
     };
 
@@ -986,7 +987,7 @@ export function composeMachineCommands(
       );
 
     const claimed = (
-      running: FiberSet.FiberSet,
+      running: FiberMap.FiberMap<string>,
       userId: string,
       device: string | undefined,
       command: MachineCommandRead,
@@ -1013,7 +1014,7 @@ export function composeMachineCommands(
 
         if (granted === null) return yield* settled(command.id, CANNOT_RUN);
 
-        yield* FiberSet.run(running, decided(granted, userId));
+        yield* FiberMap.run(running, command.id, decided(granted, userId));
       }).pipe(Effect.uninterruptible);
 
     const seal = (
@@ -1300,7 +1301,7 @@ export function composeMachineCommands(
       });
 
     const followed = (
-      running: FiberSet.FiberSet,
+      running: FiberMap.FiberMap<string>,
       claims: FiberSet.FiberSet,
       standing: GateStanding,
       device: string | undefined,
@@ -1313,7 +1314,13 @@ export function composeMachineCommands(
         const claimNew = (commands: readonly MachineCommandRead[]) =>
           Effect.gen(function* () {
             const fresh = commands.filter((command) => !tried.has(command.id));
-            tried = new Set(commands.map((command) => command.id));
+            const listed = new Set(commands.map((command) => command.id));
+            const withdrawn = [...tried].filter((id) => !listed.has(id));
+            tried = listed;
+
+            for (const id of withdrawn) {
+              yield* FiberSet.run(claims, FiberMap.remove(running, id));
+            }
 
             for (const command of fresh) {
               yield* FiberSet.run(claims, claimed(running, userId, device, command));
@@ -1342,7 +1349,7 @@ export function composeMachineCommands(
 
     let clearedAt = 0;
 
-    const turn = (running: FiberSet.FiberSet, claims: FiberSet.FiberSet) =>
+    const turn = (running: FiberMap.FiberMap<string>, claims: FiberSet.FiberSet) =>
       Effect.gen(function* () {
         yield* withdrawOtherAccounts;
 
@@ -1354,7 +1361,7 @@ export function composeMachineCommands(
           if (cursorWatches !== undefined) yield* FiberMap.clear(cursorWatches);
           yield* Effect.forEach([...cursorHolders.values()], released, { discard: true });
 
-          yield* FiberSet.clear(running);
+          yield* FiberMap.clear(running);
 
           if (moves !== clearedAt) return;
         }
@@ -1376,7 +1383,7 @@ export function composeMachineCommands(
       });
 
     const lifetime = Effect.gen(function* () {
-      const running = yield* FiberSet.make();
+      const running = yield* FiberMap.make<string>();
       const claims = yield* FiberSet.make();
       errands = yield* FiberSet.make();
       cursorWatches = yield* FiberMap.make<string>();
@@ -1536,6 +1543,11 @@ export function composeMachineCommands(
         computer === undefined ? Effect.succeed({}) : appIcon(computer, app),
     };
 
-    return { methods, acts, lifetime } satisfies MachineCommandsComposer;
+    return {
+      methods,
+      acts,
+      lifetime,
+      commandPids: () => [...commandPids],
+    } satisfies MachineCommandsComposer;
   });
 }

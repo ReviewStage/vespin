@@ -226,6 +226,7 @@
     "./schemas/host-sandbox": "./src/schemas/host-sandbox.js",
     "./schemas/machine-command": "./src/schemas/machine-command.js",
     "./schemas/device": "./src/schemas/device.js",
+    "./schemas/message-quote": "./src/schemas/message-quote.js",
     "./schemas/memory": "./src/schemas/memory.js",
     "./schemas/message-part": "./src/schemas/message-part.js",
     "./schemas/personal-workspace": "./src/schemas/personal-workspace.js",

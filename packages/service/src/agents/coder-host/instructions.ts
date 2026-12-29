@@ -560,11 +560,18 @@ export function coderInstructions(input: CoderInstructionsInput): string {
 
 export interface ManagerPlace {
   readonly name: string | null;
+  readonly personalName?: string | null | undefined;
   readonly role?: ManagerRole | null | undefined;
   readonly instructions?: string | null | undefined;
   readonly inSandbox?: boolean | undefined;
   readonly privateSide?: boolean | undefined;
   readonly roster?: readonly RosterManager[] | undefined;
+}
+
+function managerIdentity({ name, personalName }: ManagerPlace): string {
+  if (!personalName) return "You are a Manager in this workspace.";
+
+  return `You are ${personalName}, ${name === null ? "a Manager" : `the ${name} Manager`} in this workspace.`;
 }
 
 function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
@@ -625,7 +632,7 @@ export function managerInstructions(
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
-    `You are a Manager in this workspace. Never do work yourself: hand all of it to ${place.privateSide === true ? "a coding agent" : "another Manager or a coding agent"}, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
+    `${managerIdentity(place)} Never do work yourself: hand all of it to ${place.privateSide === true ? "a coding agent" : "another Manager or a coding agent"}, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
     ...startWorkLines(place),
     ...managerModelLines(defaultModel),
     ...managerRepositoryLines(place),
@@ -789,6 +796,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
   return `${told}\n${managerInstructions(
     {
       name: agent.title,
+      personalName: agent.personalName,
       role: agent.managerRole,
       instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),

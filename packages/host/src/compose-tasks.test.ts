@@ -3235,7 +3235,7 @@ it.effect(
 
       yield* opened(GRACE_PAGE.personId);
       yield* Effect.forEach(
-        Array.from({ length: 8 }, (_, at) => `teammate-${at}`),
+        Array.from({ length: 32 }, (_, at) => `teammate-${at}`),
         opened,
         { discard: true },
       );

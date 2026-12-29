@@ -13,6 +13,8 @@ export {
 export {
   agentFeedbackRequestSchema,
   FEEDBACK_MESSAGE_MAX_CHARS,
+  feedbackReplyToSchema,
+  isReplyableEmail,
 } from "./feedback-wire.js";
 
 export {

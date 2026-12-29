@@ -235,10 +235,16 @@ export const PLANS_AND_KEYS_ROW = "plans-and-keys";
 
 export const PLANS_AND_KEYS_TITLE = "Plans & API keys";
 
-export type DeviceSettingsRow = SettingsView | typeof FEEDBACK_ROW | typeof PLANS_AND_KEYS_ROW;
+export const WORKSPACE_KEYS_ROW = "workspace-api-keys";
+
+export type DeviceSettingsRow =
+  | SettingsView
+  | typeof FEEDBACK_ROW
+  | typeof PLANS_AND_KEYS_ROW
+  | typeof WORKSPACE_KEYS_ROW;
 
 const DEVICE_ROWS_AFTER: Partial<Record<SettingsView, readonly DeviceSettingsRow[]>> = {
-  [SETTINGS_VIEW.AGENTS]: [PLANS_AND_KEYS_ROW],
+  [SETTINGS_VIEW.AGENTS]: [PLANS_AND_KEYS_ROW, WORKSPACE_KEYS_ROW],
   [SETTINGS_VIEW.ABOUT]: [FEEDBACK_ROW],
 };
 

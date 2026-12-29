@@ -67,7 +67,8 @@ import {
   chatRunOf,
 } from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
-import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
+import { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+import { chatReactionGroups } from "./chat-reaction-offers-model.js";
 import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import {
@@ -101,7 +102,6 @@ import {
   useCopyWords,
   useMessageGround,
 } from "./held-menu.js";
-import { HostedRoom } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
@@ -141,7 +141,6 @@ import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
-import { ListOpeningProvider, RowHost } from "./row-host.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
@@ -183,6 +182,7 @@ import {
   SHOWN_MEDIA,
   type ShownMedia,
   type SlackMark,
+  saidByManager,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptPlace,
@@ -785,11 +785,7 @@ function ChannelSaid({
               </MessageMenu>
             );
           })}
-      {chatAsk === undefined || chatAsk === null ? null : (
-        <OwnPresses>
-          <HostedRoom width={width}>{chatAsk}</HostedRoom>
-        </OwnPresses>
-      )}
+      {chatAsk === undefined || chatAsk === null ? null : <OwnPresses>{chatAsk}</OwnPresses>}
       <ChatReactionChips item={item} drawing={drawing} />
       {drawing.messageMade === undefined || drawing.workspaceStepOf === undefined ? null : (
         <OwnPresses>
@@ -1039,7 +1035,7 @@ function AskInCallPlace({
 
   return (
     <View ref={place} style={[styles.row, rowInset(item, drawing)]}>
-      <RowHost>{children}</RowHost>
+      {children}
     </View>
   );
 }
@@ -1811,6 +1807,7 @@ type TranscriptLook = (typeof TRANSCRIPT_LOOK)[keyof typeof TRANSCRIPT_LOOK];
 export interface TranscriptWriters {
   readonly faces: MessageFaces;
   readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
+  readonly managerName?: ((agentId: string) => string | undefined) | undefined;
 }
 
 interface RowDrawing {
@@ -2533,7 +2530,9 @@ function RowBody({
         );
       }
 
-      return <LineSaid item={item} drawing={drawing} />;
+      return (
+        <LineSaid item={saidByManager(item, drawing.writers?.managerName)} drawing={drawing} />
+      );
     }
 
     case TRANSCRIPT_ITEM.FOOT:
@@ -3560,54 +3559,53 @@ export function AgentTranscript({
         {measured ? (
           <GapReach value={gapReach}>
             <Landed value={landed}>
-              <ListOpeningProvider value={!placed}>
-                <RowLifts value={arrivals.lifts}>
-                  <KeyboardDockScroll
-                    follows={followsEnd}
-                    arrivals={arrivals.count}
-                    style={styles.list}
-                  >
-                    <FlashList
-                      key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                      ref={list}
-                      style={hasRows && !placed ? styles.unplaced : undefined}
-                      data={items}
-                      keyExtractor={itemKey}
-                      getItemType={transcriptItemType}
-                      renderItem={renderItem}
-                      ListHeaderComponent={listHead}
-                      ListEmptyComponent={
-                        empty === undefined || hasRows ? undefined : (
-                          <InlineHost style={styles.emptyHost}>
-                            <EmptyState {...empty} />
-                          </InlineHost>
-                        )
-                      }
-                      contentContainerStyle={content}
-                      contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                      initialScrollIndex={
-                        !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                      }
-                      initialScrollIndexParams={
-                        revealOpening >= 0
-                          ? { viewOffset: -revealTop }
-                          : { viewOffset: OPEN_PAST_NEWEST }
-                      }
-                      maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
-                      keyboardDismissMode="interactive"
-                      onScroll={onScroll}
-                      onScrollBeginDrag={onScrollBegin}
-                      onContentSizeChange={onContentSize}
-                      onLoad={onLoad}
-                      onScrollEndDrag={onDragEnd}
-                      onMomentumScrollEnd={onMomentumEnd}
-                      scrollEventThrottle={64}
-                      onViewableItemsChanged={onShown}
-                      accessibilityLabel="Transcript"
-                    />
-                  </KeyboardDockScroll>
-                </RowLifts>
-              </ListOpeningProvider>
+              <RowLifts value={arrivals.lifts}>
+                <KeyboardDockScroll
+                  follows={followsEnd}
+                  arrivals={arrivals.count}
+                  style={styles.list}
+                >
+                  <FlashList
+                    key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                    ref={list}
+                    style={hasRows && !placed ? styles.unplaced : undefined}
+                    data={items}
+                    keyExtractor={itemKey}
+                    getItemType={transcriptItemType}
+                    renderItem={renderItem}
+                    ListHeaderComponent={listHead}
+                    ListEmptyComponent={
+                      empty === undefined || hasRows ? undefined : (
+                        <InlineHost style={styles.emptyHost}>
+                          <EmptyState {...empty} />
+                        </InlineHost>
+                      )
+                    }
+                    contentContainerStyle={content}
+                    contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                    initialScrollIndex={
+                      !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                    }
+                    initialScrollIndexParams={
+                      revealOpening >= 0
+                        ? { viewOffset: -revealTop }
+                        : { viewOffset: OPEN_PAST_NEWEST }
+                    }
+                    maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
+                    keyboardDismissMode="interactive"
+                    keyboardShouldPersistTaps="handled"
+                    onScroll={onScroll}
+                    onScrollBeginDrag={onScrollBegin}
+                    onContentSizeChange={onContentSize}
+                    onLoad={onLoad}
+                    onScrollEndDrag={onDragEnd}
+                    onMomentumScrollEnd={onMomentumEnd}
+                    scrollEventThrottle={64}
+                    onViewableItemsChanged={onShown}
+                    accessibilityLabel="Transcript"
+                  />
+                </KeyboardDockScroll>
+              </RowLifts>
             </Landed>
           </GapReach>
         ) : null}

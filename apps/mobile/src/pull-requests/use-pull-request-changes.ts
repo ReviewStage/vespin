@@ -7,9 +7,9 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldAnswer, heldValue } from "@repo/host/held-read";
 import { useCallback, useMemo } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
-import { useHeld } from "../host/use-held.js";
+import { useHeld, useHeldFirst } from "../host/use-held.js";
 import { useStandingEffect } from "../standing-effect.js";
-import { type PullRequestKey, partIn } from "./use-pull-request.js";
+import { type PullRequestKey, partFollow, partIn } from "./use-pull-request.js";
 
 export interface PullRequestChanges {
   readonly files: readonly AgentChangedFile[] | undefined;
@@ -49,7 +49,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
     ),
   );
 
-  const held = useHeld(
+  const held = useHeldFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES], {
@@ -59,6 +59,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
         }),
       [workspaceId, repository, number],
     ),
+    partFollow(part, key),
   );
 
   return useMemo(() => {

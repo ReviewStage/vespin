@@ -12,8 +12,10 @@ import {
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -74,7 +76,6 @@ import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { Time } from "../time.js";
-import { agentName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
@@ -98,6 +99,8 @@ import {
   mailStep,
 } from "./inbox-mail-model.js";
 import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { MediaCommentChip } from "./line-cards.js";
+import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
@@ -156,14 +159,17 @@ function senderName(
   listed: ListedAgent | undefined,
   agents: readonly AgentSummary[] | undefined,
   models: AgentsControl["models"],
+  nameOf: ManagerNameOf,
 ): string {
+  if (listed !== undefined) return nameOf(listed, models);
+
   if (card.kind === FEED_ENTRY.MANAGER_THREAD) {
     return card.thread.managerTitle ?? card.thread.root.authorName;
   }
 
-  if (listed !== undefined) return agentName(listed, models);
+  const held = agents?.find((each) => each.id === card.item.agentId);
 
-  return agents?.find((each) => each.id === card.item.agentId)?.title ?? holderName(card.holder);
+  return held === undefined || held.title === null ? holderName(card.holder) : nameOf(held, models);
 }
 
 function SenderFace({
@@ -179,9 +185,10 @@ function SenderFace({
   models: AgentsControl["models"];
   readerId: string | undefined;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const known = listed?.face;
   const face = card.kind === FEED_ENTRY.MANAGER_THREAD ? (card.thread.managerFace ?? known) : known;
-  const subject = listed === undefined ? undefined : lineSubject(listed, models, readerId);
+  const subject = listed === undefined ? undefined : lineSubject(listed, models, readerId, nameOf);
 
   return <AgentFace face={face} subject={subject} name={name} />;
 }
@@ -257,17 +264,34 @@ function ThreadPreview({
   near: boolean;
 }): React.JSX.Element {
   const files = previewChips(chatFileChips(message), near);
+
+  const reply =
+    message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+      ? mediaCommentReplyOf(message.text)
+      : undefined;
+
   const writer = mailChatWriter(message, readerId);
 
   const said = filesMarked(
-    message.text.trim(),
+    (reply?.words ?? message.text).trim(),
     files.map((file) => file.name),
   );
 
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
-  return (
+  const drawn = (
     <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+  );
+
+  if (reply === undefined) return drawn;
+
+  return (
+    <span className="inline-flex items-baseline gap-tight-gap">
+      <span>
+        <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />
+      </span>
+      {drawn}
+    </span>
   );
 }
 
@@ -376,8 +400,9 @@ function ThreadRow({
   readImage: PictureReader;
   onPick: (key: string) => void;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const listed = useTaskListRow(useTaskListCollections().agents, cardAgentId(card));
-  const name = senderName(card, listed, agents, models);
+  const name = senderName(card, listed, agents, models, nameOf);
   const title = useFeedTitle(card);
 
   const drop = useDropTarget(

@@ -67,7 +67,6 @@ import {
   useShownBeside,
 } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
-import { HomeTurnWatch } from "../home-turn.js";
 import { useAppState } from "../host/use-app-state.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
@@ -593,7 +592,6 @@ function DmsStackScreen() {
       <Screen>
         <DmsRows />
       </Screen>
-      <HomeTurnWatch />
     </>
   );
 }

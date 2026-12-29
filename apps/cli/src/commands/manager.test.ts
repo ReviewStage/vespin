@@ -4,6 +4,7 @@ import { AGENT_KIND, AGENT_STATUS } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Fiber, Layer, Stdio, Stream } from "effect";
 import { CliConfig, Command } from "effect/cli";
@@ -48,6 +49,7 @@ const PAYROLL = {
   ...MANAGER,
   id: "6c8a2d3f-4b5e-4f70-8bac-1d2e3f4a5b6c",
   title: "Payroll",
+  personalName: "Grace",
   isPrivate: true,
 };
 
@@ -99,7 +101,7 @@ const PAYROLL_MEMBERS = {
   taskCount: 2,
 };
 
-function answerOf(path: string, workspaceId: string | null): Response {
+function answerOf(path: string, workspaceId: string | null, body: UnparsedWireValue): Response {
   switch (path) {
     case PAYROLL_PATH:
       return Response.json({
@@ -111,6 +113,10 @@ function answerOf(path: string, workspaceId: string | null): Response {
         },
       });
     case BILLING_PATH:
+      if (isRecord(body)) {
+        return Response.json({ agent: { ...MANAGER, personalName: body.personalName || null } });
+      }
+
       return Response.json({
         agent: {
           ...MANAGER,
@@ -189,16 +195,17 @@ const runVespin = (
     const service = fakeHttpClientLayer(async (url, init) => {
       const at = new URL(url);
       const text = init.body === undefined ? "" : await new Response(init.body).text();
+      const body = text === "" ? undefined : JSON.parse(text);
       sent.push({
         method: init.method ?? "GET",
         path: at.pathname,
         query: Object.fromEntries(at.searchParams),
-        body: text === "" ? undefined : JSON.parse(text),
+        body,
       });
 
       await untilAnswered(at.pathname);
 
-      return answerOf(at.pathname, at.searchParams.get("workspaceId"));
+      return answerOf(at.pathname, at.searchParams.get("workspaceId"), body);
     });
 
     const vespin = Command.make("vespin").pipe(
@@ -323,6 +330,46 @@ it.effect(
       });
       expect(JSON.parse(printed)).toEqual(MANAGER);
     }),
+);
+
+it.effect("manager create --personal-name sends the Manager's personal name", () =>
+  Effect.gen(function* () {
+    const { sent } = yield* runVespin(["manager", "create", "Billing", "--personal-name", "Ada"]);
+
+    expect(sent.at(-1)).toMatchObject({
+      path: "/api/managers",
+      body: { name: "Billing", personalName: "Ada" },
+    });
+  }),
+);
+
+it.effect.each([
+  { personalName: "Ada", said: `Manager ${MANAGER.id} has the personal name Ada.` },
+  { personalName: "", said: `Cleared the personal name of Manager ${MANAGER.id}.` },
+])(
+  "agent update --personal-name '$personalName' sets or clears a Manager's personal name",
+  ({ personalName, said }) =>
+    Effect.gen(function* () {
+      const { sent, printed } = yield* runVespin(
+        ["agent", "update", MANAGER.id, "--personal-name", personalName],
+        true,
+      );
+
+      expect(sent.at(-1)).toMatchObject({
+        method: "PATCH",
+        path: BILLING_PATH,
+        body: { personalName },
+      });
+      expect(printed).toContain(said);
+    }),
+);
+
+it.effect("agent view shows a Manager's personal name", () =>
+  Effect.gen(function* () {
+    const { printed } = yield* runVespin(["agent", "view", PAYROLL.id], true);
+
+    expect(printed).toMatch(/Personal name +Grace/u);
+  }),
 );
 
 it.effect("manager create refuses a model named without its effort", () =>

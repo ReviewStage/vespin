@@ -1,4 +1,5 @@
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import type { Task } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
@@ -7,6 +8,7 @@ import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { ThreadMessage } from "./inbox-messages.js";
 import type { DrawnManagerThread } from "./manager-threads-pool.js";
+import type { PooledMessageQuotes } from "./message-quotes-read.js";
 import type { PooledMessage } from "./messages-pool.js";
 import type { PooledPage } from "./pages-kept.js";
 import type { PooledRevisions } from "./revisions-kept.js";
@@ -24,6 +26,7 @@ export const POOL_KIND = {
   COMMENT_THREAD: "commentThread",
   PAGE: "page",
   REVISION: "revision",
+  MESSAGE_QUOTES: "messageQuotes",
 } as const;
 
 export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
@@ -39,6 +42,7 @@ export const POOL_INDEX = {
   WHOLE: "whole",
   PAGE: "page",
   OUTBOX: "outbox",
+  HOLDER: "holder",
 } as const;
 
 export interface PoolKindRows {
@@ -53,6 +57,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.COMMENT_THREAD]: CommentThreadRow;
   readonly [POOL_KIND.PAGE]: PooledPage;
   readonly [POOL_KIND.REVISION]: PooledRevisions;
+  readonly [POOL_KIND.MESSAGE_QUOTES]: PooledMessageQuotes;
 }
 
 export type PoolRow = PoolKindRows[PoolKind];
@@ -146,6 +151,28 @@ const revisionKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
+const messageQuotesKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.MESSAGE_QUOTES),
+  index: Schema.Literal(POOL_INDEX.HOLDER),
+  value: Schema.NonEmptyString,
+});
+
+const HOLDER_PARTED = "/";
+
+export function messageQuotesKeyOf({ agentId, messageId }: LinkedMessageKey) {
+  return {
+    kind: POOL_KIND.MESSAGE_QUOTES,
+    index: POOL_INDEX.HOLDER,
+    value: `${agentId}${HOLDER_PARTED}${messageId}`,
+  } satisfies typeof messageQuotesKey.Type;
+}
+
+export function quotesHolderOf(value: string): LinkedMessageKey {
+  const parted = value.indexOf(HOLDER_PARTED);
+
+  return { agentId: value.slice(0, parted), messageId: value.slice(parted + 1) };
+}
+
 const shownSchema = Schema.Int.check(
   Schema.isBetween({ minimum: POOL_ROWS_SHOWN.FEWEST, maximum: POOL_ROWS_SHOWN.MOST }),
 );
@@ -162,6 +189,7 @@ export const poolRowsFollowSchema = Schema.Union([
   commentThreadKey,
   pageKey,
   revisionKey,
+  messageQuotesKey,
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
