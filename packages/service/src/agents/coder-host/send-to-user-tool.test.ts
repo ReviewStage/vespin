@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { actingAgentOf, forkUnder } from "@repo/database/models/agent-forks";
 import { type Agent, createAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
@@ -111,7 +112,7 @@ import { FORWARD_REFUSAL } from "./forwarded-messages.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { spokenLineChat } from "./manager-chat-line.js";
 import { runEditChat } from "./manager-chat-tools.js";
-import { runSendToUser } from "./send-to-user-tool.js";
+import { runSendToUser, sentToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SCREENSHOT_PATH = "shots/form.png";
@@ -2025,12 +2026,20 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         });
 
         const secondAsk = yield* asked(manager, { text: "Which region?", ask: REGION_ASK });
+        const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+
+        const untold = { text: "The invitations are out.", intent: NEW_QUIET.intent };
+
+        const besides = yield* sentToUser(
+          callOf(Option.getOrThrow(yield* actingAgentOf(fork)), randomUUID()),
+          untold,
+          unparsedWire(untold),
+          sandboxWithScreenshot,
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
         const stranger = yield* openGithubUser();
 
-        const strangerReads = yield* readRunningTurnCallThread(
-          yield* memberDb(stranger),
-          manager.id,
-        );
+        const strangerReads = yield* readRunningTurnCallThread(yield* memberDb(stranger), manager);
 
         const typedTurn = yield* openRunningTurn(target, []);
         yield* Database.use((db) =>
@@ -2075,6 +2084,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
           request: request?.threadRoot,
           reply: reply.thread,
           asks: [firstAsk, secondAsk].map((each) => [each.status, each.thread]),
+          besides: besides.thread,
           strangerReads: Option.isNone(strangerReads),
           elsewhere: elsewhere.thread,
         }).toEqual({
@@ -2085,6 +2095,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
             [ACTION_RESULT_STATUS.ACCEPTED, root],
             [ACTION_RESULT_STATUS.ACCEPTED, null],
           ],
+          besides: null,
           strangerReads: true,
           elsewhere: null,
         });

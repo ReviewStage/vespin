@@ -307,7 +307,6 @@
     "readManagerChatReplies",
     "readManagerChatThread",
     "readPictureChatThread",
-    "readRunningTurnCallThread",
     "settleManagerChatLines"
   ],
   "packages/database/src/models/manager-chat-pins.ts": ["pinManagerChat", "pinMessage"],
