@@ -116,8 +116,16 @@ const tarRan = (args: readonly string[], failure: FetchFailure) =>
 export const unpackedArchive = (saved: string, into: string, members: readonly string[] = []) =>
   tarRan(["-xf", saved, "-C", into, ...members], FETCH_FAILURE.UNPACKED);
 
-export const packedArchive = (saved: string, from: string, members: readonly string[]) =>
-  tarRan(["-cf", saved, "-C", from, ...members], FETCH_FAILURE.UNPACKABLE);
+export interface PackedMembers {
+  readonly from: string;
+  readonly members: readonly string[];
+}
+
+export const packedArchive = (saved: string, packed: readonly PackedMembers[]) =>
+  tarRan(
+    ["-cf", saved, ...packed.flatMap(({ from, members }) => ["-C", from, ...members])],
+    FETCH_FAILURE.UNPACKABLE,
+  );
 
 export interface StagedPlace {
   readonly parent: string;
