@@ -55,11 +55,11 @@ Copilot is in GitHub Mobile. Assign it an issue and it pushes changes to the rep
 
 Grok Build lets you review and merge pull requests in its app. Cloud agents require the [Premium plan or higher](https://grok.com/pricing).
 
-Antigravity launched its iPhone app in December 2026. Cloud agents work on [every personal plan](https://antigravity.google/docs/mobile/overview/), including the free one. The app isn't available in the European Economic Area, the UK, or Switzerland.
+Antigravity has native iPhone and Android apps. Cloud agents work on [every personal plan](https://antigravity.google/docs/mobile/overview/), including the free one. The app isn't available in the European Economic Area, the UK, or Switzerland.
 
 ## Apps for several agents
 
-Conductor's iPhone app controls its cloud workspaces and local workspaces on a Mac paired by QR code (Conductor has to stay open on that Mac). No Android app. Its [FAQ](https://www.conductor.build/docs/cloud/faq) lists cloud workspaces and the mobile app under the Pro plan. If you already use Conductor on your Mac, use this.
+Conductor's iPhone app controls its cloud workspaces and local workspaces on a Mac paired by QR code. It's iOS only. Its [FAQ](https://www.conductor.build/docs/cloud/faq) lists cloud workspaces and the mobile app under the Pro plan. If you already use Conductor on your Mac, use this.
 
 Orca, Paseo, and T3 Code are open source with native iPhone and Android apps. They connect to agents on your own machines or an always-on server from any network. Pick one of these over Vespin if you want a native Android app or want to avoid a hosted service.
 
@@ -101,4 +101,4 @@ You can read the transcript, check CI, and merge the pull request from your phon
 
 One agent: its vendor's app. Multiple agents on your own machines: Orca, Paseo, or T3 Code. Already on Conductor with an iPhone: Conductor.
 
-Use Vespin if you want Claude Code, Codex, and Antigravity in the cloud or on your Mac, with one decision inbox your whole team can answer. Free, Apache-2.0, brings your own plans or API keys. Trade-offs: the iPhone app is still in TestFlight beta, and Android is browser only.
+Use Vespin if you want Claude Code, Codex, and Antigravity in the cloud or on your Mac, with one decision inbox your whole team can answer. Free and open source (Apache-2.0); runs on your own plans or API keys. Trade-offs: the iPhone app is still in TestFlight beta, and Android is browser only.
