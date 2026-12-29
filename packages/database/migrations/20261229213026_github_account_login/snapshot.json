@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "52c005f1-181f-4b25-b609-fbaace59f7e9",
-  "prevIds": ["bde2b3a1-cd70-4a88-a08e-17de473c8dd7", "d3613173-5e00-44a8-8181-e3deb106913f"],
+  "id": "4682f47b-9f7b-42bd-9ab2-1749d6599e81",
+  "prevIds": ["1d2fae4e-b471-4bdd-9df0-72dd11d61fdb"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -2294,6 +2294,19 @@
       "generated": null,
       "identity": null,
       "name": "title",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "personal_name",
       "entityType": "columns",
       "schema": "public",
       "table": "agent"
