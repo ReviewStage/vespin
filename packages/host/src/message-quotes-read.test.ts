@@ -153,3 +153,53 @@ it.effect("a holder the reader cannot open is refused, with no copies", () =>
     }),
   ),
 );
+
+it.effect("another account signed in to the same host draws none of the first's copies", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const askedAs: string[] = [];
+      let account = USER;
+      let told: AppPoolRows = {};
+
+      const quotes = yield* heldPoolRows({
+        pool,
+        quotes: {
+          seal: (_holder, poll, userId) => {
+            askedAs.push(userId);
+
+            if (userId !== USER) return Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+
+            return poll ? Effect.never : Effect.succeed(sealed([holding("First")], { next: "1" }));
+          },
+          accountId: () => account,
+          gate: () => true,
+        },
+        accountId: () => account,
+        gate: () => true,
+        tell: (held) => {
+          told = held;
+        },
+      });
+
+      const drawn = () => told[POOL_KIND.MESSAGE_QUOTES]?.[POOL_INDEX.HOLDER]?.[KEY.value];
+
+      yield* quotes.open;
+      yield* quotes.hold(KEY);
+      yield* TestClock.adjust("5 seconds");
+      expect(drawn()?.rows).toHaveLength(1);
+
+      yield* quotes.end;
+      expect(drawn()).toBeUndefined();
+
+      account = "user-eli";
+      askedAs.length = 0;
+      yield* quotes.open;
+      yield* TestClock.adjust("5 seconds");
+
+      expect(new Set(askedAs)).toEqual(new Set(["user-eli"]));
+      expect(drawn()?.failed).toBe(true);
+      expect(drawn()?.rows).toBeUndefined();
+    }),
+  ),
+);
