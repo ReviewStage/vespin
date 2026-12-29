@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { APPROVAL_DECISION, INPUT_LINE } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import {
   createAgent,
   readAgent,
@@ -13,6 +14,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
+import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -25,6 +27,7 @@ import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
 import {
@@ -512,6 +515,42 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           expect(yield* sentBy(teammate)).toEqual([]);
           expect(yield* sentBy(owner)).toEqual(["docs-search"]);
         }),
+    );
+
+    it.effect("a message a Manager's fork is sent stands in the Manager's chat, and names it", () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openTeam;
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+        const { claudeCode, native } = runtimes();
+        yield* claimRuntimeSession(
+          { userId: owner, conversationId: fork.conversationId },
+          `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+          new Date(0),
+        );
+        const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
+
+        const sent = yield* steerAgent(
+          sessions,
+          storeWriter({ tools: CODER_TOOL_SET }),
+          owner,
+          fork,
+          {
+            forkKey: FORK_KEY.OWN_THREAD,
+            text: "Who is invited?",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          },
+        );
+
+        expect(sent).toBe(STEER_OUTCOME.SENT);
+        const chat = yield* readManagerChatPage(yield* memberDb(owner), manager.id, { limit: 5 });
+        expect(chat.map(({ text }) => text)).toEqual(["Who is invited?"]);
+        expect(claudeCode.messages.map(({ conversationId }) => conversationId)).toEqual([
+          fork.conversationId,
+        ]);
+        expect(JSON.stringify(claudeCode.messages)).toContain(`message ${chat[0]?.id}:`);
+      }),
     );
 
     it.effect.each(TEAMMATE_REACHES)(

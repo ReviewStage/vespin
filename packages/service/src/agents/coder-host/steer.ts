@@ -5,6 +5,7 @@ import {
   settleEndedSessionTurn,
   settleRunnerLostTurns,
 } from "@repo/database/models/abandoned-turns";
+import { actingAgentOf, isFork, managerIdOf } from "@repo/database/models/agent-forks";
 import {
   QUEUE_OUTCOME,
   type QueueOutcome,
@@ -224,7 +225,7 @@ const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
     ? Effect.succeed(undefined)
     : Effect.map(
         Effect.flatMap(memberDb(reader), (db) =>
-          readManagerChatMessageOfLine(db, agent.id, line.id),
+          readManagerChatMessageOfLine(db, managerIdOf(agent), line.id),
         ),
         Option.match({
           onNone: () => undefined,
@@ -550,11 +551,17 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const newest = asked.adopts?.at(-1);
-  const minted = asked.chat ?? (yield* chatOfLine(userId, agent, asked));
+  const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+  const acting = isFork(agent)
+    ? yield* hostedStoreOrUnavailable(actingAgentOf(target))
+    : Option.some(agent);
+
+  if (Option.isNone(acting)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const minted = asked.chat ?? (yield* chatOfLine(userId, acting.value, asked));
   const steered = minted === undefined ? asked : { ...asked, chat: minted };
   const line = newest === undefined ? steered : { ...steered, clientKey: newest };
 
-  const target = { userId: agent.userId, conversationId: agent.conversationId };
   yield* reconciledBeforeWrite(agent);
 
   const read = yield* Effect.all(
@@ -646,7 +653,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           readMentioned(userId, pointed, {
             task,
             workspaceId: agent.organizationId,
-            viewer: { ...agentViewer(agent), userId },
+            viewer: { ...agentViewer(acting.value), userId },
             senderWords:
               line.sender.kind === MESSAGE_SENDER.SLACK ? "" : (line.serverWords ?? pointed),
           }),
@@ -675,7 +682,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
       : {
           id: line.chat.id,
           inReplyTo: line.chat.threadRoot,
-          agentId: agent.id,
+          agentId: acting.value.id,
           userId: author.userId ?? userId,
           authorUserId: author.userId,
           authorName: author.name,
