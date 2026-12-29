@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { agyPath } from "@repo/agent-runner/agy-install";
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
@@ -26,6 +30,7 @@ import {
   jsonResponse,
   type RecordedRequest,
   recordingHttpClient,
+  temporaryDirectory,
 } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import {
@@ -127,6 +132,21 @@ const loginCommand = (commands: readonly MemoryCommand[]) =>
 
 const loginAsk = (login: MemoryCommand | undefined) =>
   login === undefined ? undefined : pastCredentialFolder(login.ask);
+
+const agyHomeIn = (command: MemoryCommand, folder: string) => {
+  const agy = join(folder, "agy");
+  writeFileSync(agy, '#!/bin/sh\nprintf %s "$HOME"\n', { mode: 0o755 });
+
+  const script = (command.ask.args.at(-1) ?? "")
+    .replaceAll(agyPath(), agy)
+    .replace(`exec > '${AGY_PATH.OUTPUT}' 2>&1`, "")
+    .replace("cd '/home/agent'", `cd '${folder}'`);
+
+  return execFileSync("sh", ["-c", script], {
+    env: { PATH: process.env.PATH, HOME: "/home/agent" },
+    encoding: "utf8",
+  });
+};
 
 const agySandbox = (
   agy: {
@@ -910,6 +930,31 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       expect(sandbox.state.made).toHaveLength(2);
       expect(sandbox.state.sandboxes.size).toBe(0);
     }),
+  );
+
+  it.effect(
+    "agy signs in and reads usage with the in-memory credential folder as its home",
+    (context) =>
+      Effect.gen(function* () {
+        const folder = yield* Effect.promise(() => temporaryDirectory(context, "agy-home"));
+        const { owner, workspace, sandbox, ask } = yield* openAccounts();
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        const [row] = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        yield* TestClock.adjust("1 minute");
+        yield* ask(owner, PATH.USAGE, { subscriptionId: row?.id ?? assert.fail("no plan kept") });
+
+        const agyCommands = sandbox.state.commands.filter((command) =>
+          / (?:acp --login|usage --json)$/u.test(command.ask.args.at(-1) ?? ""),
+        );
+
+        expect(agyCommands).toHaveLength(3);
+
+        for (const command of agyCommands) {
+          expect(agyHomeIn(command, folder)).toBe("/run/vespin/credentials/agent");
+          expect(command.ask.env).not.toHaveProperty("HOME");
+        }
+      }),
   );
 
   it.effect("a first usage read that ends after its plan was replaced is dropped", () =>
