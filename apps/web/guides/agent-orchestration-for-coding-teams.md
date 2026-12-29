@@ -23,7 +23,7 @@ We build Vespin, one of the eight tools compared below. If you only want to run 
 
 ## Pick who coordinates
 
-There are four common setups. They differ in who decides what runs next.
+There are four ways teams coordinate agents, depending on who decides what runs next.
 
 | Coordinator | Good for | Trade-off |
 | --- | --- | --- |
@@ -32,19 +32,19 @@ There are four common setups. They differ in who decides what runs next.
 | A script | The same step across many files or repositories | Poor fit when the plan changes halfway |
 | A long-lived manager | An area with new work every week | It costs tokens to coordinate, and its memory can go stale |
 
-[Claude Code](https://code.claude.com/docs/en/sub-agents) and [Codex](https://learn.chatgpt.com/docs/agent-configuration/subagents) both have subagents, which do part of a job and report back to the session that started them. Try these first. They need no new tool.
+[Claude Code](https://code.claude.com/docs/en/sub-agents) and [Codex](https://learn.chatgpt.com/docs/agent-configuration/subagents) both have subagents, which take part of a job and report back to the session that started them. Start with subagents before adding another tool.
 
-Claude Code also has [agent teams](https://code.claude.com/docs/en/agent-teams), where a lead assigns work and the teammates message each other. They're experimental, off by default, and don't put teammates in separate worktrees. For the script version, Claude Code and [Devin](https://docs.devin.ai/work-with-devin/dynamic-workflows) both have dynamic workflows. [Claude Code's](https://code.claude.com/docs/en/workflows) are JavaScript and Devin's are Python. The agent writes the script in both.
+Claude Code also has [agent teams](https://code.claude.com/docs/en/agent-teams), where a lead assigns work and teammates message each other. They're experimental, off by default, and don't put teammates in separate worktrees. For scripted runs, both [Claude Code](https://code.claude.com/docs/en/workflows) (JavaScript) and [Devin](https://docs.devin.ai/work-with-devin/dynamic-workflows) (Python) have dynamic workflows where the agent writes the script.
 
-All of these use more tokens than one agent doing the same work.
+Every setup above burns more tokens than one agent doing the job alone.
 
 ## Route tasks that end in one pull request
 
-A good task fits in one pull request and says how to check it. "Improve billing" does neither. "Reject expired coupons at checkout, with a test" does both. Give it to one agent, and keep that agent on it until it merges.
+Scope each task to one pull request and include how to verify it. "Improve billing" is too vague; "Reject expired coupons at checkout, with a test" gives an agent a clear finish line. Assign it to one agent and keep that agent on it until it merges.
 
-Two agents should not edit the same files at the same time. If task B needs task A's schema change, run A first. Splitting them across two agents only moves the wait into a merge conflict.
+Don't put two agents on the same files at the same time. If task B depends on task A's schema change, run A first, or you'll just trade waiting for a merge conflict.
 
-Put the context in the task. A new agent hasn't read the Slack thread where you ruled out the obvious fix.
+Put the relevant context in the task itself. A fresh agent hasn't seen the Slack thread where you ruled out the obvious fix.
 
 ## Give an area to a long-lived manager
 
@@ -52,7 +52,7 @@ A manager is an agent that keeps its job after the task ends. It owns an area su
 
 Keep the manager out of the code. If it spends an hour debugging, nobody is answering the other agents. [Grok Build](https://docs.grok.com/build/agents-window/agent/projects) and [Replicas](https://docs.replicas.dev/features/workspaces/managers) both build theirs this way: the coordinator delegates and doesn't write code.
 
-Give each manager an area with a clear edge. Two managers that both own "the backend" will start the same fix twice. Read what a manager has saved now and then too, because it will keep following a decision you've since reversed.
+Give each manager a distinct area. Two managers that both own "the backend" will start the same fix twice. Check its saved memory occasionally, or it will keep following decisions your team has already reversed.
 
 ## Isolate every agent that writes code
 
@@ -61,17 +61,17 @@ Give each manager an area with a clear edge. Two managers that both own "the bac
 | Git worktree | Files and branch | Ports, databases, credentials, CPU, and the repository's `.git` directory |
 | Sandbox or VM | Files, branch, ports, local databases, and CPU | Any outside service its credentials reach |
 
-[Worktrees](https://git-scm.com/docs/git-worktree) are free and take one command. They stop agents from overwriting each other's files. They don't stop two agents from starting a server on port 3000 or migrating the same local database.
+[Worktrees](https://git-scm.com/docs/git-worktree) are free and take one command. They keep agents from overwriting each other's files, but they won't stop two agents from fighting over port 3000 or migrating the same local database.
 
-A sandbox per agent fixes that and keeps running when your laptop sleeps. You pay for it in setup, since each machine needs your dependencies, environment variables, and test services. A sandbox holding a production key can still change production, so give agents test credentials.
+A sandbox per agent fixes both and keeps running with your laptop closed. The trade-off is setup: each environment needs your dependencies, env vars, and test services. Sandboxes also don't protect external services if you hand them production keys, so give agents test credentials.
 
 ## Put approvals in one place
 
-An agent waiting on a yes or no is easy to miss among 20 chats. Send every question to one list, whatever tool you use. The agent should say what it needs decided, give the options, and name the one it would pick.
+An agent waiting on a yes or no is easy to miss among 20 chats. Route every question to one place, and have the agent state the decision, list the options, and recommend one.
 
 Decide in advance what needs a person. We'd start with schema migrations, new dependencies, anything touching auth or billing, visible UI changes, and releases. Let agents settle the rest and write down what they chose.
 
-Telling an agent to wait for approval is an instruction, and agents can miss instructions. Where a mistake is expensive, enforce the rule in GitHub or in the credentials you hand out.
+Prompting an agent to ask first is still just a prompt, and agents miss prompts. For anything expensive to undo, enforce the rule in GitHub branch protection or in the credentials you give the agent.
 
 ## Hand off through pull requests and CI
 
@@ -111,14 +111,14 @@ Replicas and Vespin are the closest to each other: named managers that can start
 
 ## How it works in Vespin
 
-[Vespin](https://vespin.dev) is a Slack-style workspace and decision inbox for coding agents. Everyone gets a Chief of Staff, a private manager that turns requests into tasks and hands them out. You can add shared managers for areas like infra or docs. Agents run on your own plans or API keys. It's Apache-2.0.
+[Vespin](https://vespin.dev) is a Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates work to a team of agents. You can also add shared managers for areas like infra or docs. Agents run Claude Code, Codex, Antigravity, or Grok Build on your own plans or API keys. It's Apache-2.0.
 
 A manager's agents report to it, and it asks you when it needs a decision. The question shows up in its chat and in [your Inbox](how-the-vespin-inbox-works.md), and you can answer in either. With our GitHub App installed, failed checks and review comments go back to the agent that opened the pull request.
 
-There are limits. We tell agents to use a branch and not to merge unless you ask, but [we don't enforce it](how-vespin-isolates-coding-agents.md#branches-and-pull-requests), so you need branch protection. Cloud sandboxes have no network firewall. A manager also spends tokens on your plan every time it wakes up. For one task at a time, skip the manager and run Claude Code or Codex directly.
+The trade-offs: we tell agents to work on a branch and not merge unless you ask, but [we don't enforce it](how-vespin-isolates-coding-agents.md#branches-and-pull-requests), so turn on branch protection. Cloud sandboxes don't have a network firewall yet, and a manager uses tokens on your plan every time it wakes up. If you only run one task at a time, skip the manager and run Claude Code or Codex directly.
 
 ## Start with one area
 
-Pick an area with good tests and a steady backlog. Protect the default branch, write down what needs a person, and run two agents for a week. Count how many pull requests merged without a rewrite and how long they waited for review.
+Pick one area with good tests and a steady backlog. Turn on branch protection, write down what needs human approval, and run two agents for a week. Track how many pull requests merge without a rewrite and how long they sit waiting for review.
 
-If they're waiting on you, a third agent will make it worse. Fix review first.
+If PRs are piling up waiting on you, adding a third agent will only make it worse. Fix review first.
