@@ -2,28 +2,32 @@ import { createHash } from "node:crypto";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   drawableManagerFace,
-  MANAGER_FACE_CHARACTER,
+  glyphManagerFace,
   MANAGER_FACE_COLOR,
   MANAGER_FACE_PICK_COLORS,
   type ManagerFace,
   type ManagerFaceColor,
   managerFaceSchema,
 } from "@repo/features/manager-face";
+import { TASK_SECTION_GLYPH } from "@repo/features/task-section-wire";
 import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 
-const CHARACTERS = Object.values(MANAGER_FACE_CHARACTER);
+const GLYPHS = Object.values(TASK_SECTION_GLYPH);
 
 const COLORS = MANAGER_FACE_PICK_COLORS;
 
 const FACES: readonly ManagerFace[] = COLORS.flatMap((_, diagonal) =>
-  CHARACTERS.map((character, step) => ({
-    character,
-    color: COLORS[(step + diagonal) % COLORS.length] ?? MANAGER_FACE_COLOR.YELLOW,
-  })),
+  GLYPHS.map((glyph, step) =>
+    glyphManagerFace(
+      undefined,
+      glyph,
+      COLORS[(step + diagonal) % COLORS.length] ?? MANAGER_FACE_COLOR.YELLOW,
+    ),
+  ),
 );
 
 const FACE_SEED_DIGITS = 8;
@@ -42,9 +46,7 @@ function faceFor(agentId: string, worn: readonly ManagerFace[]): ManagerFace {
   const seed = seedOf(agentId);
 
   const free = (face: ManagerFace) =>
-    !worn.some(
-      (other) => other.character === face.character && drawnColor(other.color) === face.color,
-    );
+    !worn.some((other) => other.glyph === face.glyph && drawnColor(other.color) === face.color);
 
   const walk = [...FACES.slice(seed), ...FACES.slice(0, seed)];
   const picked = walk.find(free) ?? walk[0];
