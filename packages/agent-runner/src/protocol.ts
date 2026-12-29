@@ -377,6 +377,7 @@ export const RUNNER_TRANSCRIPTS = {
   },
   CODEX_PROJECT: "codex",
   CURSOR_PROJECT: "cursor",
+  AGY_PROJECT: "agy",
 } as const;
 
 export function rolloutSubpathContained(subpath: string): boolean {
@@ -649,6 +650,9 @@ export const GeminiConfigSchema = Schema.Struct({
   agentId: Schema.optionalKey(Schema.String),
   session: Schema.optionalKey(Schema.String),
   appended: Schema.optionalKey(Schema.String),
+  transcriptsUrl: Schema.optionalKey(Schema.String),
+  restoreFrom: Schema.optionalKey(Schema.String),
+  saveAs: Schema.optionalKey(Schema.String),
   model: Schema.String,
   effort: GeminiEffortSchema,
   instructions: Schema.String,

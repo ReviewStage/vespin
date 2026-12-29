@@ -43,6 +43,12 @@ import {
   clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "../agy-mcp.js";
+import {
+  AgySessionUnkept,
+  readAgySession,
+  restoreAgySession,
+  saveAgySession,
+} from "../agy-session-store.js";
 import { readAgyUsage } from "../agy-usage.js";
 import type { CheckoutSnapshots } from "../checkout-snapshot.js";
 import {
@@ -75,6 +81,7 @@ import {
   type RunnerMessage,
 } from "../protocol.js";
 import { UNTRACED } from "../trace.js";
+import { transcriptStore } from "../transcripts.js";
 import { geminiCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
@@ -573,6 +580,10 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   } satisfies AcpHarness;
 });
 
+function agyHomeOf({ env, config }: SessionContext): string | undefined {
+  return runsOnHost(env) ? join(dirname(config.cwd), AGY_HOST_HOME) : env.HOME;
+}
+
 const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: SessionContext) {
   const { env, config } = context;
 
@@ -591,8 +602,7 @@ const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: Sessio
 
   if (machineHome === undefined || machineHome === "") return refused(NO_HOME);
 
-  const home =
-    login.kind === GEMINI_LOGIN.MACHINE ? join(dirname(config.cwd), AGY_HOST_HOME) : machineHome;
+  const home = agyHomeOf(context) ?? machineHome;
 
   const plan = agyToolPlanFor(mcpServersOf(config), config.toolLists);
 
@@ -606,6 +616,12 @@ const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: Sessio
     ? { ...outcome, ...refused(GEMINI_PLAN_SIGNED_OUT_DETAIL) }
     : outcome;
 });
+
+function transcriptsOf({ config, bearer, trace }: SessionContext) {
+  return config.transcriptsUrl === undefined
+    ? undefined
+    : transcriptStore(config.transcriptsUrl, bearer, trace.headers);
+}
 
 const withAppended = Effect.fn("agent-runner/gemini/withAppended")(function* (
   context: SessionContext,
@@ -637,12 +653,45 @@ const withAppended = Effect.fn("agent-runner/gemini/withAppended")(function* (
   return { outcome, session };
 }, Effect.scoped);
 
-const runWithAppended = Effect.fn("agent-runner/gemini/runWithAppended")(function* (
+const restored = Effect.fn("agent-runner/gemini/restored")(function* (
   context: SessionContext,
+  version: string,
 ) {
-  const { appended, ...config } = context.config;
+  const { config } = context;
+  const store = transcriptsOf(context);
+  const home = agyHomeOf(context);
 
-  if (appended === undefined) return yield* runGemini(context);
+  if (store === undefined || config.session === undefined || home === undefined) {
+    return yield* new AgySessionUnkept({ detail: "the launch names no saved conversation" });
+  }
+
+  yield* restoreAgySession(store, { session: config.session, version }, home);
+});
+
+const saved = Effect.fn("agent-runner/gemini/saved")(
+  function* (context: SessionContext, session: string, version: string) {
+    const store = transcriptsOf(context);
+    const home = agyHomeOf(context);
+
+    if (store === undefined || home === undefined) return;
+    const files = yield* readAgySession(home, session);
+    yield* saveAgySession(store, version, files);
+  },
+  Effect.catchTag("AgySessionUnkept", ({ detail }) =>
+    Effect.logWarning(`agent-runner: the conversation was not saved: ${detail}`),
+  ),
+);
+
+const runOpened = Effect.fn("agent-runner/gemini/runOpened")(function* (context: SessionContext) {
+  const { appended, restoreFrom, saveAs, ...config } = context.config;
+
+  if (restoreFrom !== undefined) {
+    const put = yield* restored(context, restoreFrom).pipe(Effect.result);
+
+    if (Result.isFailure(put)) return crashed(put.failure.detail);
+  }
+
+  if (appended === undefined) return yield* runGemini({ ...context, config });
 
   const added = yield* withAppended({ ...context, config }, appended).pipe(Effect.result);
 
@@ -651,10 +700,11 @@ const runWithAppended = Effect.fn("agent-runner/gemini/runWithAppended")(functio
 
   if (outcome.end === RUNNER_END.FAILED) return outcome;
 
-  return yield* runGemini({
-    ...context,
-    config: { ...config, ...(session === undefined ? undefined : { session }) },
-  });
+  if (session === undefined) return crashed(GEMINI_SESSION_LOST_DETAIL);
+
+  if (saveAs !== undefined) yield* saved(context, session, saveAs);
+
+  return yield* runGemini({ ...context, config: { ...config, session } });
 });
 
 interface Emitted {
@@ -689,7 +739,7 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
     cutOff: Deferred.await(stopped),
   };
 
-  const running = yield* runWithAppended(context).pipe(
+  const running = yield* runOpened(context).pipe(
     Effect.tap(() => Queue.end(events)),
     Effect.forkScoped,
   );
