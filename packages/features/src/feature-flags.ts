@@ -7,6 +7,7 @@ export const FEATURE_FLAG = {
   ACCOUNT_DATABASE: "account-database",
   WEB_WORKER_HOST: "web-worker-host",
   DISCORD_SERVER_TOOLS: "discord-server-tools",
+  PARALLEL_MANAGER_TURNS: "parallel-manager-turns",
 } as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAG)[keyof typeof FEATURE_FLAG];

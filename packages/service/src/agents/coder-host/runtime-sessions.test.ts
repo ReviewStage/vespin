@@ -21,7 +21,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
@@ -32,6 +32,7 @@ import {
 } from "@repo/database/testing";
 import {
   AGENT_CHAT,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentChatHold,
@@ -41,6 +42,7 @@ import {
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -66,6 +68,7 @@ import {
   openGithubUser,
 } from "../../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
+import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { warmedAgent } from "../agent-lifecycle.js";
 import {
@@ -93,7 +96,7 @@ import {
   turnHandedOver,
 } from "./runtime-sessions.js";
 import { startAgent } from "./start.js";
-import { STEER_OUTCOME, steerAgent } from "./steer.js";
+import { STEER_OUTCOME, steerAgent, steerMemberWords } from "./steer.js";
 import { stoppedTurn } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -289,6 +292,8 @@ const TEAMMATE_REACHES = [
       }),
   },
 ] as const;
+
+const turnForks = posthogServing(FEATURE_FLAG.PARALLEL_MANAGER_TURNS);
 
 const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
 
@@ -557,6 +562,76 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       }),
     );
 
+    it.effect(
+      "with the flag on, each thread of a Manager on a Gemini key goes to a fork of its own",
+      () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openTeam;
+          yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.GOOGLE);
+
+          const started = yield* createAgent(owner, {
+            taskId: null,
+            workspaceId,
+            idempotencyKey: randomUUID(),
+            model: "google/gemini-4-neon",
+            effort: "high",
+            repository: null,
+            descriptionSnapshot: null,
+            prompt: "Look after the invitations.",
+            runtime: CONVERSATION_RUNTIME.GEMINI,
+            payer: AGENT_PAYER.API_KEY,
+            kind: AGENT_KIND.MANAGER,
+          });
+
+          const manager = Option.getOrThrow(started).agent;
+          yield* TestClock.adjust("1 hour");
+          const { claudeCode, native } = runtimes();
+
+          const chatOn = (
+            id: string,
+            threadRoot: string | null,
+            clientKey: string = randomUUID(),
+          ) => {
+            const chat = { id, threadRoot };
+
+            return steerMemberWords(storeWriter({ tools: CODER_TOOL_SET }), owner, manager, {
+              text: "Who is invited?",
+              clientKey,
+              chat,
+              forkKey: FORK_KEY.thread(chat),
+            }).pipe(
+              Effect.provide(Layer.merge(native, posthogConfigured)),
+              Effect.map(({ outcome }) => outcome),
+            );
+          };
+
+          const heardIn = () => claudeCode.messages.map(({ conversationId }) => conversationId);
+
+          yield* chatOn("aaaa1111", null);
+          expect(heardIn()).toEqual([manager.conversationId]);
+
+          turnForks(owner, true);
+          const again = randomUUID();
+          yield* chatOn("bbbb1111", null, again);
+          yield* chatOn("cccc1111", null);
+          yield* chatOn("bbbb2222", "bbbb1111");
+          expect(yield* chatOn("dddd1111", null, again)).toBe(STEER_OUTCOME.REPEATED);
+
+          const [main, first, second, reply, ...more] = heardIn();
+          expect(more).toEqual([]);
+          expect(new Set([main, first, second]).size).toBe(3);
+          expect(reply).toBe(first);
+
+          const chat = yield* readManagerChatPage(yield* memberDb(owner), manager.id, { limit: 9 });
+          expect(chat.map(({ id }) => id).toSorted()).toEqual([
+            "aaaa1111",
+            "bbbb1111",
+            "bbbb2222",
+            "cccc1111",
+          ]);
+        }),
+    );
+
     it.effect.each(TEAMMATE_REACHES)(
       "a teammate's line to an agent $name is taken, acting for its starter",
       ({ place }) =>
@@ -739,7 +814,10 @@ const openStarter = (setupToken: boolean, chatGpt = false) =>
 const saveApiKey = (
   owner: string,
   workspaceId: string,
-  provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
+  provider:
+    | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
+    | typeof PROVIDER_KEY_PROVIDER.OPENAI
+    | typeof PROVIDER_KEY_PROVIDER.GOOGLE,
 ) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(RING));

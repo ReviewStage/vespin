@@ -69,6 +69,7 @@ export interface HarnessSpec {
     readonly onDisk: boolean;
     readonly inPlace: boolean;
     readonly cut: boolean;
+    readonly forked: boolean;
   };
   readonly shell: string;
   readonly instructionsGo: string;
@@ -114,7 +115,7 @@ export const HARNESS_SPEC = {
       connection: CONNECTION_LOST_PROVIDER.ANTHROPIC,
       limit: USAGE_LIMIT_AGENT.CLAUDE,
     },
-    sessions: { onDisk: true, inPlace: false, cut: true },
+    sessions: { onDisk: true, inPlace: false, cut: true, forked: false },
     shell: "Bash",
     instructionsGo: "Appended to Claude Code's own system prompt, which isn't shown.",
     upfrontTools: { ours: UPFRONT_TOOLS.LOADED_FIRST, gateway: true },
@@ -149,7 +150,7 @@ export const HARNESS_SPEC = {
       connection: CONNECTION_LOST_PROVIDER.OPENAI,
       limit: USAGE_LIMIT_AGENT.CODEX,
     },
-    sessions: { onDisk: true, inPlace: false, cut: true },
+    sessions: { onDisk: true, inPlace: false, cut: true, forked: false },
     shell: ANY_SHELL,
     instructionsGo: "Given to Codex as its developer instructions.",
     upfrontTools: { ours: UPFRONT_TOOLS.NONE, gateway: false },
@@ -178,7 +179,7 @@ export const HARNESS_SPEC = {
       connection: CONNECTION_LOST_PROVIDER.CURSOR,
       limit: USAGE_LIMIT_AGENT.CURSOR,
     },
-    sessions: { onDisk: false, inPlace: false, cut: true },
+    sessions: { onDisk: false, inPlace: false, cut: true, forked: false },
     shell: ANY_SHELL,
     instructionsGo: BEFORE_FIRST_MESSAGE,
     upfrontTools: { ours: UPFRONT_TOOLS.EVERY, gateway: true },
@@ -207,7 +208,7 @@ export const HARNESS_SPEC = {
       connection: CONNECTION_LOST_PROVIDER.GOOGLE,
       limit: USAGE_LIMIT_AGENT.GEMINI,
     },
-    sessions: { onDisk: true, inPlace: true, cut: false },
+    sessions: { onDisk: true, inPlace: true, cut: false, forked: true },
     shell: ANY_SHELL,
     instructionsGo: BEFORE_FIRST_MESSAGE,
     upfrontTools: { ours: UPFRONT_TOOLS.AGY_EAGER, gateway: false },
