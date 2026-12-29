@@ -21,12 +21,14 @@ function sweepRequest(
 interface Recorded {
   keptUp: number[];
   quietTasks: number[];
+  automationsFired: number;
 }
 
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
     keptUp: [],
     quietTasks: [],
+    automationsFired: 0,
   };
 
   const options: MaintenanceSweepOptions = {
@@ -45,6 +47,11 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
 
         return 0;
       }),
+    fireDueAutomations: Effect.sync(() => {
+      recorded.automationsFired += 1;
+
+      return 0;
+    }),
     ...overrides,
   };
 
@@ -69,6 +76,7 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.deepEqual(recorded, {
       keptUp: [],
       quietTasks: [],
+      automationsFired: 0,
     });
   }),
 );
@@ -86,10 +94,12 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.deepEqual(wrong.recorded, {
       keptUp: [],
       quietTasks: [],
+      automationsFired: 0,
     });
     assert.deepEqual(missing.recorded, {
       keptUp: [],
       quietTasks: [],
+      automationsFired: 0,
     });
   }),
 );

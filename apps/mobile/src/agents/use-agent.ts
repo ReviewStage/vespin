@@ -80,7 +80,6 @@ import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { sendAgentPin } from "./agent-pins-drawn.js";
 import { type OlderAsk, type PagedToStart, usePagedToStart } from "./paged-to-start.js";
 
 const AGENT_MEDIA_PREFIX = "agent";
@@ -313,7 +312,7 @@ export function useAgentRowActs(): {
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
-  readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
+  readonly pin: (agentId: string, pinned: boolean) => void;
 } {
   const acts = useHostActs();
   const write = useWrite();
@@ -365,9 +364,9 @@ export function useAgentRowActs(): {
           went: BUZZ.WARNING,
         });
       },
-      pin: (agentId, pinned, taskId) => {
+      pin: (agentId, pinned) => {
         const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => sendAgentPin(acts, agentId, taskId, pinned), {
+        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
           refused: (answer) => ("failure" in answer ? failed : undefined),
           unanswered: failed,
           subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },

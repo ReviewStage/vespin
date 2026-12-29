@@ -221,16 +221,28 @@ async function madeFresh(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<
   await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
 }
 
-async function prepared(
-  driver: SQLiteDriver,
-  generations: CacheGenerations,
-  sizes: KeptSqliteSizes,
-): Promise<number> {
+async function pragmasSet(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<void> {
   const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
 
   if (pages?.page_count === 0) await madeFresh(driver, sizes);
   await driver.exec("PRAGMA journal_mode = WAL");
   await driver.exec("PRAGMA synchronous = NORMAL");
+}
+
+export async function databaseMade(
+  primitives: SqlitePrimitives,
+  sizes: KeptSqliteSizes,
+): Promise<void> {
+  await pragmasSet(queuedSqliteDriver(primitives, new Set()), sizes);
+  await primitives.exec("PRAGMA temp_store = MEMORY");
+}
+
+async function prepared(
+  driver: SQLiteDriver,
+  generations: CacheGenerations,
+  sizes: KeptSqliteSizes,
+): Promise<number> {
+  await pragmasSet(driver, sizes);
   await driver.exec(OPENED_TABLE);
 
   return evictedOverBudget(driver, generations, sizes.budgetBytes);

@@ -123,11 +123,19 @@ class NodeFile {
   }
 }
 
-const device = Layer.mergeAll(
-  expoFileSystem({ File: NodeFile, Directory: NodeDirectory }),
-  NodePath.layer,
-  Layer.succeed(LocalDatabaseDriver, expoSqliteDriver(nodeOpenDatabase, nodeOpenDatabaseAsync)),
-);
+const deviceWith = (accountDatabase: boolean) =>
+  Layer.mergeAll(
+    expoFileSystem({ File: NodeFile, Directory: NodeDirectory }),
+    NodePath.layer,
+    Layer.succeed(
+      LocalDatabaseDriver,
+      expoSqliteDriver(nodeOpenDatabase, nodeOpenDatabaseAsync, undefined, () =>
+        Promise.resolve(accountDatabase),
+      ),
+    ),
+  );
+
+const device = deviceWith(false);
 
 it.effect("keeps a row written through the driver for the next open", () =>
   Effect.gen(function* () {
@@ -472,14 +480,80 @@ it.effect("a bigint past a double's range binds whole on both paths", () =>
   }),
 );
 
-replicaStorageContract(
-  "iOS's SQLite through the Expo driver",
+it.live("queues a write from the background, holding no file open once it is written", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+    let connections = 0;
+    let changed: (away: boolean) => Promise<void> = async () => undefined;
 
-    return {
-      storage: yield* sqliteBackend(root),
-      leftByPreviousBuild: (accountId: string) => previousStoreLaid(root, accountId),
+    const counted: typeof nodeOpenDatabaseAsync = async (...place) => {
+      const connection = await nodeOpenDatabaseAsync(...place);
+      connections += 1;
+
+      return {
+        ...connection,
+        closeAsync: async () => {
+          await connection.closeAsync();
+          connections -= 1;
+        },
+      };
     };
-  }).pipe(Effect.provide(device)),
+
+    const { collections, ...driver } = expoSqliteDriver(
+      nodeOpenDatabase,
+      counted,
+      (listener) => {
+        changed = listener;
+
+        return () => undefined;
+      },
+      () => Promise.resolve(true),
+    );
+
+    const backend = yield* sqliteBackend(root).pipe(
+      Effect.provide(
+        Layer.succeed(LocalDatabaseDriver, {
+          ...driver,
+          ...(collections === undefined
+            ? undefined
+            : { collections: { ...collections, kept: "every" } }),
+        }),
+      ),
+    );
+
+    const { queues, collections: opening } = yield* backend.open(ACCOUNT);
+
+    const kept = yield* opening;
+
+    if (queues === undefined || kept === undefined)
+      return yield* Effect.die("the phone keeps none");
+    yield* Effect.addFinalizer(() => kept.unparked ?? Effect.void);
+    yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
+    yield* Effect.promise(() => changed(true));
+    expect(connections).toBe(0);
+
+    const reply = { name: "messages.send", key: "k1", input: { text: "On my way" }, laidAt: 5 };
+    yield* queues.outbox.added(reply);
+    expect(connections).toBe(0);
+
+    yield* Effect.promise(() => changed(false));
+    expect(yield* queues.outbox.restored).toEqual([reply]);
+  }).pipe(Effect.scoped, Effect.provide(device)),
 );
+
+const phoneContract = (name: string, accountDatabase: boolean) =>
+  replicaStorageContract(
+    name,
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+
+      return {
+        storage: yield* sqliteBackend(root),
+        leftByPreviousBuild: (accountId: string) => previousStoreLaid(root, accountId),
+      };
+    }).pipe(Effect.provide(deviceWith(accountDatabase))),
+  );
+
+phoneContract("iOS's SQLite through the Expo driver", false);
+
+phoneContract("iOS's one account database through the Expo driver", true);

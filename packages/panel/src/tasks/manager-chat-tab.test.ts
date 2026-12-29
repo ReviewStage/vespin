@@ -210,7 +210,7 @@ test("a Manager on a host VM whose Mac went to sleep ends its chat on the Mac's 
 test("a Manager's chat whose device read failed says so with a retry rather than loading on", async () => {
   installScrollIntoView();
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -307,7 +307,7 @@ async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
   const gone = vi.fn();
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -364,7 +364,7 @@ test("a thread opened under sync-messages draws its root and replies from the de
   });
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -663,7 +663,7 @@ test("a reply still sending in an Inbox thread card joins the reader's own reply
   });
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -751,7 +751,7 @@ async function threadWithAsks(
   });
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -1348,7 +1348,7 @@ test("a thread whose device read failed says so with a retry that asks the devic
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -1615,7 +1615,7 @@ test("a thread's box carries the reader's open ask in place of its message's inl
   });
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -1790,7 +1790,7 @@ test("a thread's ask box and its reply box are one draft, so what was typed whil
   });
 
   handState(
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {},
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -2187,8 +2187,6 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
   roots.push(rendered);
 
   const renderWith = async (threadRows: readonly Message[]) => {
-    const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
-
     const patch = {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
@@ -2197,8 +2195,8 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
       [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: threadRows } } },
     };
 
-    handState(experiments, patch);
-    writeExperiments(experiments, patch);
+    handState({}, patch);
+    writeExperiments({}, patch);
     await act(async () =>
       rendered.render(
         withQueryClient(
@@ -2244,7 +2242,6 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
     installScrollIntoView();
     const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
     const control = agentsControl({ agents: [manager], me: "user-dana" });
-    const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
     const top = (seq: number) => kept(`m-${seq}`, `c-${seq}`, seq, { text: `Message ${seq}` });
     const sought = "c-10";
     const root = { ...LONG_THREAD_ROOT, seq: 90, topLevel: true };
@@ -2272,8 +2269,8 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
         },
       };
 
-      handState(experiments, patch);
-      writeExperiments(experiments, patch);
+      handState({}, patch);
+      writeExperiments({}, patch);
     };
 
     const pages = [{ rows: [top(50)], more: true }];
@@ -2358,7 +2355,6 @@ test("a thread opened while the device's list of threads is still partly read dr
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const control = agentsControl({ agents: [manager], me: "user-dana" });
-  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
   const reply = kept("reply-103", "r-103", 103, THREAD_REPLY);
   const root = { ...LONG_THREAD_ROOT, topLevel: true };
 
@@ -2384,8 +2380,8 @@ test("a thread opened while the device's list of threads is still partly read dr
       [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [reply, root] } } },
     };
 
-    handState(experiments, patch);
-    writeExperiments(experiments, patch);
+    handState({}, patch);
+    writeExperiments({}, patch);
   };
 
   write({ rows: [], kept: true });
@@ -2420,7 +2416,6 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const control = agentsControl({ agents: [manager], me: "user-dana" });
-  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
   const root = { ...LONG_THREAD_ROOT, topLevel: true };
   const sought = "r-gone";
   const doors = { open: root.id, onOpen: () => undefined };
@@ -2443,8 +2438,8 @@ test("a link to a Thread's reply that is deleted while the Thread is open says i
       },
     };
 
-    handState(experiments, patch);
-    writeExperiments(experiments, patch);
+    handState({}, patch);
+    writeExperiments({}, patch);
   };
 
   Object.assign(fakeActPortCalls(), {

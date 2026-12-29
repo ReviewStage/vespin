@@ -8,6 +8,7 @@ import {
 } from "@repo/host/app-state-reads";
 import { type AppStateSlices, appStateSlices } from "@repo/host/app-state-slices";
 import {
+  CODE_UNIT_INDEX,
   type TaskListAsks,
   type TaskListCollections,
   taskListFollowing,
@@ -19,7 +20,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
@@ -51,6 +52,7 @@ export {
   selectMirrors,
   selectNetwork,
   selectNotifications,
+  selectPendingTasks,
   selectPermissionCoach,
   selectPoolThread,
   selectPortForwarding,
@@ -61,11 +63,14 @@ export {
   selectSignedIn,
   selectSupportAccessInputs,
   selectSyncApplied,
-  selectTasks,
+  selectTasksStanding,
+  selectUnseenAgents,
+  selectUnseenAmong,
   selectVoiceCall,
   selectWorkspaceOrder,
   selectWorkspaces,
   supportAccessStanding,
+  type TasksStanding,
 } from "@repo/host/app-state-reads";
 
 class AppStateUnread extends Data.TaggedError("AppStateUnread")<{
@@ -113,65 +118,14 @@ function heard(): AppStateBridgeReads | undefined {
   }
 }
 
-type AppStatePatch = (state: AppStateSnapshot) => AppStateSnapshot;
-
-interface DrawnAhead {
-  handed: AppStateSnapshot | undefined;
-  patches: readonly AppStatePatch[];
-  written: AppStateSnapshot | undefined;
-}
-
-const drawnAhead = new WeakMap<QueryClient, DrawnAhead>();
-
-function aheadOf(client: QueryClient): DrawnAhead {
-  const held = drawnAhead.get(client);
-
-  if (held !== undefined) return held;
-  const made: DrawnAhead = { handed: undefined, patches: [], written: undefined };
-  drawnAhead.set(client, made);
-
-  return made;
-}
-
-function writeAppState(client: QueryClient, state: AppStateSnapshot): AppStateSnapshot | undefined {
+function writeAppState(client: QueryClient, state: AppStateSnapshot): void {
   const stamped = client.getQueryState(appStateQuery.queryKey)?.dataUpdatedAt;
 
-  return client.setQueryData(
+  client.setQueryData(
     appStateQuery.queryKey,
     state,
     stamped === undefined ? undefined : { updatedAt: stamped },
   );
-}
-
-function writeHanded(client: QueryClient, state: AppStateSnapshot): void {
-  const ahead = aheadOf(client);
-  ahead.handed = state;
-  ahead.written = writeAppState(
-    client,
-    ahead.patches.reduce((drawn, patch) => patch(drawn), state),
-  );
-}
-
-export function drawAhead(
-  client: QueryClient,
-  patch: AppStatePatch,
-  settled: Promise<unknown>,
-): void {
-  const ahead = aheadOf(client);
-  ahead.patches = [...ahead.patches, patch];
-  const now = appStateIn(client);
-
-  if (now !== undefined) ahead.written = writeAppState(client, patch(now));
-
-  const done = () => {
-    ahead.patches = ahead.patches.filter((each) => each !== patch);
-
-    if (ahead.handed !== undefined && appStateIn(client) === ahead.written) {
-      writeHanded(client, ahead.handed);
-    }
-  };
-
-  settled.then(done, done);
 }
 
 export interface AppStateFollowing {
@@ -205,6 +159,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
   let following = true;
   let staging: Promise<void> | undefined;
   const taskList = taskListFollowing(taskListAsks());
+  taskList.collections.agents.createIndex((agent) => agent.createdAt, CODE_UNIT_INDEX);
   let fixtureRun: boolean | undefined;
   let rowsHeard: TaskListDelivery[] = [];
 
@@ -222,7 +177,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
   };
 
   const shown = (state: AppStateSnapshot): void => {
-    writeHanded(client, state);
+    writeAppState(client, state);
     taskList.loaded(state.tasks.listStatus === TASKS_READ.READY);
 
     const staged = loadedTasksFixture()?.fixtureTasksView(state.run);
@@ -403,6 +358,26 @@ function slicesIn(client: QueryClient): AppStateSlices {
   slicesOf.set(client, made);
 
   return made;
+}
+
+export function useAppStateMoved<Slice>(
+  select: (state: AppStateSnapshot) => Slice,
+  moved: (now: Slice | undefined, was: Slice | undefined) => void,
+): void {
+  const slice = slicesIn(useQueryClient())(select);
+  const latest = useRef(moved);
+  useLayoutEffect(() => {
+    latest.current = moved;
+  });
+  useLayoutEffect(() => {
+    let was = slice.now();
+
+    return slice.subscribe(() => {
+      const before = was;
+      was = slice.now();
+      latest.current(was, before);
+    });
+  }, [slice]);
 }
 
 export function useAppStateSlice<Slice>(

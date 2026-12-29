@@ -3734,7 +3734,7 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
   ]);
 });
 
-test("read_page reads a page a teammate showed on another task of the caller's workspace, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {
+test("read_page reads a page a teammate showed on another task of the caller's workspace, which read_task lists on its pages, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -3773,6 +3773,16 @@ test("read_page reads a page a teammate showed on another task of the caller's w
   );
 
   const page = (answer: WireRecord) => (isRecord(answer.page) ? answer.page : {});
+
+  expect((await call(AGENT_TOOL.READ_TASK, { taskId: tasks.billing })).pages).toEqual([
+    {
+      id: shown.id,
+      title: "Seats by month",
+      newestVersion: 2,
+      shownBy: { agentId: agents.teammates.id, name: expect.any(String) },
+    },
+  ]);
+  expect((await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).pages).toEqual([]);
 
   const newest = await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: "newest" });
   assert.equal(newest.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(newest));
@@ -6001,7 +6011,7 @@ test("a Chief of Staff renames itself through update_agent and stays one, but ne
   ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT });
 });
 
-test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {
+test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, nor the agent on it that showed a page elsewhere, while an agent on it reads it and its repository's other tasks", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const alice = agents.caller.userId;
@@ -6043,16 +6053,31 @@ test("list_tasks, read_task, read_page, and update_task's blocks never name a ta
   assert.ok(isRecord(read.task), JSON.stringify(read));
   assert.deepEqual(listedIds(read.task, "blockedBy"), [tasks.billing]);
 
+  const abroad = Option.getOrThrow(
+    await database.run(
+      writePage(
+        alice,
+        taskPageOwner(tasks.invitations),
+        { title: "Invites", html: "<p>Invite</p>" },
+        { kind: PAGE_SHOWER.AGENT, agentId: hidden.agent.id },
+      ),
+    ),
+  );
+
+  const pagesRead = await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations });
+  expect(pagesRead.pages).toEqual([
+    { id: abroad.id, title: "Invites", newestVersion: 1, shownBy: null },
+  ]);
+
   const sibling = await openTokenTask(alice, workspaceId, "acme/private");
   const inside = await peerCaller(hostOf(), hidden.agent, agentSessions.services);
   const insideListed = listedIds(await inside(AGENT_TOOL.LIST_TASKS, {}), "tasks");
 
   assert.ok(insideListed.includes(hidden.taskId) && insideListed.includes(sibling.taskId));
   assert.ok(!insideListed.includes(elsewhere.taskId));
-  assert.equal(
-    (await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId })).status,
-    ACTION_RESULT_STATUS.ACCEPTED,
-  );
+  const insideRead = await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId });
+  assert.equal(insideRead.status, ACTION_RESULT_STATUS.ACCEPTED);
+  expect(insideRead.pages).toMatchObject([{ id: shown.id, shownBy: { agentId: hidden.agent.id } }]);
 });
 
 test("read_agent returns a Manager's resolved standing instructions only when includeInstructions is true, and omits them for coding agents", async () => {

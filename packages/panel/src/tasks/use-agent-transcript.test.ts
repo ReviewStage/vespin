@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { type AppHostRead, OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { POOL_ACT_KIND } from "@repo/host/contract";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
@@ -59,7 +58,6 @@ const KEPT_HEAD: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] = {
 const FOLLOWED_TITLE = "Followed title";
 
 function mountTranscript(
-  applied: boolean,
   keptTurns: KeptTurns | null = KEPT_ROWS,
   keptHead: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] | null = KEPT_HEAD,
   callId?: string,
@@ -68,9 +66,8 @@ function mountTranscript(
   const call = callId ?? OWN_TRANSCRIPT;
 
   const document = stateWith(
-    { [SYNC_FAMILY.TRANSCRIPTS.switch]: true },
+    {},
     {
-      syncApplied: applied ? [SYNC_FAMILY.TRANSCRIPTS.switch] : [],
       [LIVE_READ.TRANSCRIPT]: {
         [AGENT_ID]: {
           [call]: {
@@ -137,46 +134,38 @@ function textsIn(list: HTMLElement): readonly string[] {
 }
 
 test.each([
-  { applied: true, callId: undefined, drawn: KEPT },
-  { applied: false, callId: undefined, drawn: FOLLOWED },
-  { applied: true, callId: WORKER_CALL, drawn: KEPT },
-  { applied: false, callId: WORKER_CALL, drawn: FOLLOWED },
+  { callId: undefined, drawn: KEPT },
+  { callId: WORKER_CALL, drawn: KEPT },
 ])(
-  "a transcript, an agent's own or a worker's, draws its turns kept on the device only once the host applied sync-transcripts, whatever the preference (applied: $applied, call: $callId)",
-  async ({ applied, callId, drawn }) => {
-    const { list } = mountTranscript(applied, KEPT_ROWS, KEPT_HEAD, callId);
+  "a transcript, an agent's own or a worker's, draws its turns kept on the device over its followed read (call: $callId)",
+  async ({ callId, drawn }) => {
+    const { list } = mountTranscript(KEPT_ROWS, KEPT_HEAD, callId);
 
     await vi.waitFor(() => assert.deepEqual(textsIn(list), [drawn]));
   },
 );
 
-test.each([
-  { applied: false, path: TRANSCRIPT_PATH.HELD },
-  { applied: true, path: TRANSCRIPT_PATH.SYNC },
-])(
-  "a shown transcript says once how long it took to catch up, and which path drew it, whether its turns are kept on the device or read (path: $path)",
-  async ({ applied, path }) => {
-    const spans: PanelSpan[] = [];
-    const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+test("a shown transcript says once how long it took to catch up, and how many messages it drew", async () => {
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
 
-    try {
-      mountTranscript(applied);
-      await vi.waitFor(() =>
-        assert.ok(spans.some((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP)),
-      );
-    } finally {
-      uninstall();
-    }
+  try {
+    mountTranscript();
+    await vi.waitFor(() =>
+      assert.ok(spans.some((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP)),
+    );
+  } finally {
+    uninstall();
+  }
 
-    const caughtUp = spans.filter((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP);
-    assert.equal(caughtUp.length, 1);
-    assert.equal(caughtUp[0]?.attributes()[TRANSCRIPT_PATH_ATTRIBUTE], path);
-    assert.equal(caughtUp[0]?.attributes()[PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT], 1);
-  },
-);
+  const caughtUp = spans.filter((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP);
+  assert.equal(caughtUp.length, 1);
+  assert.equal(caughtUp[0]?.attributes()[TRANSCRIPT_PATH_ATTRIBUTE], TRANSCRIPT_PATH);
+  assert.equal(caughtUp[0]?.attributes()[PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT], 1);
+});
 
 test("a transcript drawn from kept turns counts no page read until its kept turns are", async () => {
-  const { control } = mountTranscript(true, null);
+  const { control } = mountTranscript(null);
 
   await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.COMPLETED));
   assert.equal(control()?.pages, 0);
@@ -184,7 +173,7 @@ test("a transcript drawn from kept turns counts no page read until its kept turn
 });
 
 test("a transcript drawn from kept turns draws its agent's facts from the head kept on the device", async () => {
-  const { control } = mountTranscript(true);
+  const { control } = mountTranscript();
 
   await vi.waitFor(() => assert.equal(control()?.pageTitle, KEPT_TITLE));
   assert.equal(control()?.pageStatus, AGENT_STATUS.COMPLETED);
@@ -192,14 +181,14 @@ test("a transcript drawn from kept turns draws its agent's facts from the head k
 });
 
 test("a transcript drawn from kept turns with no head kept yet draws the followed agent's facts", async () => {
-  const { control } = mountTranscript(true, null, null);
+  const { control } = mountTranscript(null, null);
 
   await vi.waitFor(() => assert.equal(control()?.pageTitle, FOLLOWED_TITLE));
   assert.equal(control()?.caughtUp, false);
 });
 
 test("Retry on a transcript whose kept turns failed to read reads them again", async () => {
-  const { control, retried } = mountTranscript(true, { failed: true });
+  const { control, retried } = mountTranscript({ failed: true });
 
   await vi.waitFor(() => assert.equal(control()?.failed, true));
   act(() => control()?.onRetry());
@@ -208,7 +197,7 @@ test("Retry on a transcript whose kept turns failed to read reads them again", a
 });
 
 test("a running agent whose transcript read answered with no messages yet never draws as starting, shown or not", async () => {
-  const { control, show } = mountTranscript(false, null, null, undefined, []);
+  const { control, show } = mountTranscript(null, null, undefined, []);
 
   await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.RUNNING));
   assert.equal(control()?.reading, true);

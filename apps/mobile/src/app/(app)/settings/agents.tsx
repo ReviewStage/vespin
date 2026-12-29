@@ -38,6 +38,7 @@ import {
   settingFromOption,
   settingRowsForPage,
 } from "@repo/settings";
+import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
 import {
   ActionRow,
   CHOICE_MARK,
@@ -61,7 +62,6 @@ import { actionRefused } from "@repo/wire";
 
 import { useRouter } from "expo-router";
 import { Fragment, useMemo, useState } from "react";
-import { ProvidersSection } from "../../../agent-keys/agent-keys.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -341,7 +341,14 @@ export default function AgentsScreen() {
             {pickRow(row)}
           </ListSection>
         ))}
-        <ProvidersSection route={SETTINGS_ROUTE.PROVIDER} />
+        <ListSection>
+          <PushRow
+            label={PLANS_AND_KEYS_TITLE}
+            goes={PUSH_ROW_GOES.PAGE}
+            onPress={() => router.push(SETTINGS_ROUTE.PLANS_AND_KEYS)}
+            testId="settings-plans-and-keys"
+          />
+        </ListSection>
         {voiceRows.map((row) => (
           <ListSection key={row.entry.id} title={DEFAULT_WORDS.VOICE}>
             <PushRow

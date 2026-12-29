@@ -54,6 +54,7 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
+import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchHit } from "@repo/features/message-search-live";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -242,6 +243,7 @@ function fakeService() {
     ]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
+    machineAsks: polledLive(["asks"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -457,6 +459,8 @@ function fakeService() {
             return answered(live.origin);
           case LATER_READ.name:
             return answered(live.later);
+          case MACHINE_ASKS_READ.name:
+            return answered(live.machineAsks);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -1521,6 +1525,7 @@ export function subject(
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
+      machineAsks: () => toldLive(LIVE_READ.MACHINE_ASKS),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       transcriptReads: () =>

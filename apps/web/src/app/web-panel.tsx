@@ -1,6 +1,6 @@
 import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { installActPort, installAppBridge } from "@repo/panel/app-bridge";
+import { actPort, installActPort, installAppBridge } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
@@ -94,8 +94,9 @@ export function startWebPanel(
   ];
 
   const followed = async (web: WebHost): Promise<TaskListCollections> => {
-    installed.push(installAppBridge(withLoadLink(web.bridge, history)));
     installed.push(installActPort(web.actPort, web.actPortClient));
+    const bridge = await web.bridge(actPort());
+    installed.push(installAppBridge(withLoadLink(bridge, history)));
     installed.push(installAppPlatform(web.platform));
     installed.push(installShownFailureReporter(sentry.reportShownFailure, queryClient));
     installed.push(installSendTracer(sentry.traceSend));

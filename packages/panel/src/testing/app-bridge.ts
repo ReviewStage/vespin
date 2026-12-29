@@ -27,12 +27,13 @@ import {
   type PortActResult,
   PULL_REQUEST_ACT_KIND,
   TASKS_ACT_KIND,
+  VIEW_ACT_KIND,
   WORKSPACE_ACT_KIND,
 } from "@repo/host/contract";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Record } from "effect";
 import { installActPortClient, installAppBridge } from "../app-bridge.js";
-import { drawAhead } from "../use-app-state.js";
+import { appStateQuery } from "../use-app-state.js";
 import { testQueryClientNow } from "./copy-feedback.js";
 
 let answering: Partial<AppBridge> = {};
@@ -171,8 +172,6 @@ export function heldUntilClosed<Kind extends HoldKind>(
   return Promise.resolve(stream as PortActResult<Kind>);
 }
 
-const NEVER_SETTLED = new Promise<never>(() => undefined);
-
 function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWrittenView> {
   const { id, key, workspaceId, value } = write;
 
@@ -190,7 +189,9 @@ function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWritte
     };
   };
 
-  drawAhead(testQueryClientNow(), drawn, NEVER_SETTLED);
+  testQueryClientNow().setQueryData(appStateQuery.queryKey, (state) =>
+    state === undefined ? state : drawn(state),
+  );
 
   return Promise.resolve({});
 }
@@ -201,6 +202,7 @@ export function fakeActPort(procedures: Partial<FakeActPort>): void {
     [INTEGRATION_ACT_KIND.INTEGRATIONS_RETRY]: () => Promise.resolve(),
     [AUTOMATION_ACT_KIND.AUTOMATIONS_RETRY]: () => Promise.resolve(),
     [TASKS_ACT_KIND.TASKS_REPOSITORIES_RETRY]: () => Promise.resolve(),
+    [VIEW_ACT_KIND.VIEW_WARM]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.MEMORIES_RETRY]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_RETRY]: () => Promise.resolve(),
     [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_RETRY]: () => Promise.resolve(),

@@ -15,7 +15,7 @@ import {
   foregroundAfter,
   foregroundPassed,
 } from "@repo/runtime/effect";
-import type { Confirmation } from "@repo/sync";
+import type { Answered, Confirmation } from "@repo/sync";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Array as Arr,
@@ -179,6 +179,20 @@ export function syncIdOf(standing: SyncStanding | undefined): bigint | undefined
   const at = standing?.at ?? standing?.next;
 
   return at !== undefined && /^\d+$/.test(at) ? BigInt(at) : undefined;
+}
+
+export function answeredAs(
+  standing: SyncStanding | undefined,
+  gone: readonly string[] | undefined,
+): Answered {
+  const at = syncIdOf(standing);
+
+  const sinceAt = {
+    ...(at === undefined ? undefined : { at }),
+    cursor: standing === undefined ? undefined : { at: standing.next },
+  };
+
+  return standing?.past === undefined ? sinceAt : { gone: gone ?? [], ...sinceAt };
 }
 
 export interface PagedRows<Rows> {
@@ -359,6 +373,7 @@ export interface LiveAnswer<Part extends string> {
   readonly rows: Readonly<Record<Part, readonly unknown[]>>;
   readonly past: boolean;
   readonly delta: boolean;
+  readonly gone: readonly string[];
 }
 
 interface HandedAnswer<Part extends string> {
@@ -463,8 +478,16 @@ export function liveAnswers<Part extends string>(
         Effect.gen(function* () {
           const rows = rowsOf(parts, read);
 
-          if (rows !== undefined)
-            emit({ rows, past: pastOf(read), delta: syncStandingOf(read)?.past !== undefined });
+          if (rows !== undefined) {
+            const stood = syncStandingOf(read);
+            emit({
+              rows,
+              past: pastOf(read),
+              delta: stood?.past !== undefined,
+              gone: stood?.gone ?? [],
+            });
+          }
+
           const snapshots = snapshotsOf(parts, read);
 
           if (snapshots !== undefined) confirmations.see(snapshots);

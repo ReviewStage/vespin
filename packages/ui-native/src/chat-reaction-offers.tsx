@@ -1,4 +1,4 @@
-import type { EmojiGroup } from "@repo/features/emoji-model";
+import type { EmojiToneOf } from "@repo/features/emoji-model";
 import {
   MANAGER_CHAT_REACTION,
   type ManagerChatReactionCount,
@@ -7,10 +7,10 @@ import {
 } from "@repo/features/manager-chat-live";
 import {
   CHAT_ADD_REACTION_WORDS,
-  CHAT_REACTION_PICKER_WORDS,
+  CHAT_QUICK_REACTIONS,
+  chatQuickReaction,
   chatReactionEmoji,
   chatReactionWords,
-  MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ReactionPill } from "./button.js";
 import { emojiIndex } from "./emoji-index.js";
@@ -24,16 +24,6 @@ const MORE_EMOJI = "More emoji…";
 const REMOVE_REACTION_WORDS = "Remove reaction";
 
 const OFFERED_REACTIONS = Object.values(MANAGER_CHAT_REACTION);
-
-const QUICK_REACTIONS: EmojiGroup = {
-  name: CHAT_REACTION_PICKER_WORDS.QUICK,
-  emojis: OFFERED_REACTIONS.map((kind) => ({
-    emoji: MANAGER_CHAT_REACTION_FACES[kind].emoji,
-    name: MANAGER_CHAT_REACTION_FACES[kind].name,
-    terms: [],
-    words: [],
-  })),
-};
 
 export type ChatReact = (press: ManagerChatReactionPress) => void;
 
@@ -49,6 +39,7 @@ function reactedWith(reactions: readonly ManagerChatReactionCount[], kind: strin
 export function chatReactionGroups(
   picking: ChatReactionPicking,
   react: ChatReact,
+  tones: EmojiToneOf,
   pick: (messageId: string) => void,
 ): readonly LongPressGroup[] {
   const { messageId, reactions } = picking;
@@ -59,15 +50,15 @@ export function chatReactionGroups(
         label: CHAT_ADD_REACTION_WORDS,
         symbol: GLYPH.REACT,
         look: SUBMENU_LOOK.QUICK_ROW,
-        choices: OFFERED_REACTIONS.map((kind) => {
+        choices: OFFERED_REACTIONS.map((offered) => {
+          const { kind, emoji, press } = chatQuickReaction(offered, tones);
           const reacted = reactedWith(reactions, kind);
-          const face = MANAGER_CHAT_REACTION_FACES[kind];
 
           return {
-            label: face.press,
-            mark: { kind: CHOICE_MARK.EMOJI, emoji: face.emoji },
+            label: press,
+            mark: { kind: CHOICE_MARK.EMOJI, emoji },
             on: reacted,
-            onPress: () => react({ messageId, kind, reacted: !reacted }),
+            onPress: () => react({ messageId, kind, reacted: !reacted, emoji }),
           };
         }),
         actions: [
@@ -127,7 +118,7 @@ export function ChatReactionPickSheet({
     <IconPickerEmojiSheet
       title={CHAT_ADD_REACTION_WORDS}
       presented={picking !== undefined}
-      lead={QUICK_REACTIONS}
+      lead={CHAT_QUICK_REACTIONS}
       chosen={
         new Set(reactions.filter((each) => each.reacted).map((each) => chatReactionEmoji(each)))
       }

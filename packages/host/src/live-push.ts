@@ -36,24 +36,28 @@ function unanswered<Answer extends object>(
 
 export function accountSeal<Answer extends object>(
   account: LiveAccount,
-  seal: (userId: string, poll: boolean, after?: string) => Effect.Effect<Answer>,
-): (poll: boolean, after?: string) => Effect.Effect<Answer | LiveFailure> {
+  seal: (userId: string, poll: boolean, after?: string, sync?: string) => Effect.Effect<Answer>,
+): (poll: boolean, after?: string, sync?: string) => Effect.Effect<Answer | LiveFailure> {
   const userId = account.accountId();
 
-  return (poll, after) =>
+  return (poll, after, sync) =>
     account.gate() && userId !== undefined && account.accountId() === userId
-      ? Effect.map(seal(userId, poll, after), (sealed) =>
+      ? Effect.map(seal(userId, poll, after, sync), (sealed) =>
           unanswered(sealed) ? pushedFailure(sealed) : sealed,
         )
       : signedOutGone();
 }
 
 export interface LivePushDependencies<Part extends string, Value> {
-  readonly seal: (poll: boolean, after?: string) => Effect.Effect<SealedRead<Part> | LiveFailure>;
+  readonly seal: (
+    poll: boolean,
+    after?: string,
+    sync?: string,
+  ) => Effect.Effect<SealedRead<Part> | LiveFailure>;
   readonly rows: Schema.Decoder<unknown>;
   readonly decode: (
     rows: Readonly<Record<Part, readonly unknown[]>>,
-    delta: boolean,
+    moved: { readonly gone: readonly string[] } | undefined,
   ) => Option.Option<Value>;
   readonly publish: (value: Value | undefined, cause?: FailureFacts) => Effect.Effect<void>;
 }
@@ -79,12 +83,15 @@ export function pushLive<Part extends string, Value>(
 
     let published = false;
 
-    const rows = liveAnswers({ poll: (after) => dependencies.seal(true, after) }, sealed);
+    const rows = liveAnswers(
+      { poll: (after, _cursor, sync) => dependencies.seal(true, after, sync) },
+      sealed,
+    );
 
     yield* Stream.runForEach(rows, (read) =>
       Effect.andThen(
         reportRows(read.rows),
-        Option.match(dependencies.decode(read.rows, read.delta), {
+        Option.match(dependencies.decode(read.rows, read.delta ? { gone: read.gone } : undefined), {
           onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
           onSome: (value) => {
             published = true;

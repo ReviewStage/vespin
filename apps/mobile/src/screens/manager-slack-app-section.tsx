@@ -135,7 +135,7 @@ export function ManagerSlackAppSection({
       linkOf(
         {
           kind: LINK_DESTINATION.SETTINGS,
-          page: SETTINGS_VIEW.WORKSPACE,
+          page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
           sub: INTEGRATION_PROVIDER.SLACK,
         },
         linkWorkspaceStep(workspaceId, workspaces),

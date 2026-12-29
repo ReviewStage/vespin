@@ -274,6 +274,7 @@ export interface BesideChange<Row extends object, Change, Input, Answer> {
   readonly keys: (input: Input) => readonly string[];
   readonly change: (input: Input) => Change;
   readonly confirmedBy: (answer: Answer) => string | undefined;
+  readonly settled?: true;
 }
 
 export type AnyBeside<Input, Answer> = <Result>(
@@ -1983,6 +1984,8 @@ function laidBeside<Row extends object, Change, Input, Answer>(
       }),
     confirmed: (answer) =>
       Effect.gen(function* () {
+        if (beside.settled === true) return;
+
         yield* Effect.forEach(
           holdersOf(rows.reads, keys),
           (holding) =>

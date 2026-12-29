@@ -37,10 +37,12 @@ catalog:
   "@tanstack/browser-db-sqlite-persistence": 1.0.0-rc.1.5
   "@tanstack/db": 1.0.0-rc.1.5
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
+  "@tanstack/pacer-lite": 0.3.0
   "@tanstack/react-db": 1.0.0-rc.1.5
   "@tanstack/react-query": 5.109.0
   "@tanstack/react-router": 1.172.1
   "@tanstack/react-store": 0.11.4
+  "@tanstack/store": 0.11.3
   "@types/hast": 3.0.5
   "@types/mdast": 4.0.4
   "@types/node": 26.6.12
@@ -58,6 +60,7 @@ catalog:
   ai: 7.1.7
   better-auth: 1.7.30
   bottleneck: 2.19.5
+  comlink: 4.4.2
   computesdk: 4.1.29
   diff: 9.0.0
   drizzle-kit: 1.0.0-rc.4

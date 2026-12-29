@@ -2,6 +2,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { type AccountRenewalWindow, renewalHeldBy } from "@repo/credentials";
 import { PRODUCT_LAUNCHED_IN } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { Duration, Effect } from "effect";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
@@ -14,7 +15,7 @@ import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
-import { captureAppEvent } from "../session-replay.js";
+import { captureAppEvent, flagEnabledAtLaunch } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
@@ -125,7 +126,9 @@ export function deviceSeams(): DeviceSeams {
     keepShareToken,
     setBadgeCount,
     localDatabaseDriver: keptFilesProtected(
-      expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
+      expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged, () =>
+        flagEnabledAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE),
+      ),
       protectUntilFirstUnlock,
       keptOpenBegun,
     ),

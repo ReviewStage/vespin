@@ -80,14 +80,7 @@ export {
   StatusChip,
 } from "./button.js";
 
-export {
-  CallAccessory,
-  CallCardRow,
-  type CallPresses,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "./call.js";
+export { CallDock, type DockedCall } from "./call.js";
 
 export { Card } from "./card.js";
 
@@ -207,6 +200,8 @@ export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
+export { DockGuestHost, DockGuestPage } from "./dock-guest.js";
+
 export {
   DockedPane,
   DockedTray,
@@ -242,6 +237,8 @@ export {
 } from "./drafts-sent-row.js";
 
 export { EditHistorySheet } from "./edit-history-sheet.js";
+
+export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 

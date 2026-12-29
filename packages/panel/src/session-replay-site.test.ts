@@ -9,7 +9,7 @@ import { sessionReplay } from "./session-replay.js";
 
 const PROJECT_KEY = "phc_test";
 
-const FLAG = FEATURE_FLAG.DESKTOP_RENDERER_CLIENT;
+const FLAG = FEATURE_FLAG.DESKTOP_HOST_PROCESS;
 
 const requests = vi.hoisted(() => {
   const made: string[] = [];
@@ -18,7 +18,7 @@ const requests = vi.hoisted(() => {
 
     return Response.json({
       flags: {
-        "desktop-renderer-client": { key: "desktop-renderer-client", enabled: true, reason: {} },
+        "desktop-host-process": { key: "desktop-host-process", enabled: true, reason: {} },
       },
     });
   };

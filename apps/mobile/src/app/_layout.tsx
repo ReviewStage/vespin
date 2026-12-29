@@ -4,6 +4,7 @@ import {
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
+  EmojiTonesProvider,
   KeepingProvider,
   KeyHeardContext,
   LinkStandingsProvider,
@@ -14,6 +15,7 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
+import { useToneMemory } from "../agents/emoji-tones.js";
 import { AppTheme } from "../app-theme.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
@@ -180,6 +182,10 @@ function ChipMarks({ children }: { readonly children: ReactNode }) {
   return <ChipMarkProvider markOf={useChipMarks()}>{children}</ChipMarkProvider>;
 }
 
+function EmojiTones({ children }: { readonly children: ReactNode }) {
+  return <EmojiTonesProvider memory={useToneMemory()}>{children}</EmojiTonesProvider>;
+}
+
 function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
   useEffect(timeFirstFrame, []);
@@ -191,13 +197,15 @@ function KeptScreens() {
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
               <KeyHeardContext value={noteKey}>
-                <MentionSourceProvider>
-                  <AgentListProvider>
-                    <InboxFeedProvider>
-                      <AppFrame />
-                    </InboxFeedProvider>
-                  </AgentListProvider>
-                </MentionSourceProvider>
+                <EmojiTones>
+                  <MentionSourceProvider>
+                    <AgentListProvider>
+                      <InboxFeedProvider>
+                        <AppFrame />
+                      </InboxFeedProvider>
+                    </AgentListProvider>
+                  </MentionSourceProvider>
+                </EmojiTones>
               </KeyHeardContext>
             </RowPickContext>
           </ChipNamesProvider>

@@ -17,8 +17,8 @@ it("fills a workspace's members where no other screen follows them", async () =>
   const client = new QueryClient();
 
   const lay = (workspaceMembers: AppStateSnapshot["workspaceMembers"]) =>
-    // SAFETY: the hook reads only the members' slice of the document.
-    appState.write({ workspaceMembers } as AppStateSnapshot);
+    // SAFETY: the store and the hook read only the run and the members' slice of the document.
+    appState.write({ run: { fixtureMode: false }, workspaceMembers } as AppStateSnapshot);
 
   lay({});
 

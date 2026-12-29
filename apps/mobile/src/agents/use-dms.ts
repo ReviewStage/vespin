@@ -30,13 +30,11 @@ import { useDeviceFold } from "../device-folds.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
-import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindowRead, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useListRead } from "../tasks/use-list-read.js";
-import { useDrawnAgentPins } from "./agent-pins-drawn.js";
+import { useAgentPins } from "./agent-pins.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
-import { useWithPendingManagers } from "./pending-managers.js";
 import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
 
 const NO_GROUPS: readonly (string | null)[] = [];
@@ -144,15 +142,13 @@ export const AgentListContext = createContext<HeldValue<DmsShown> | undefined>(u
 function useAgentListRead(shown: string | undefined): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
-  const managers = useWithPendingManagers(workspaceId, listed.managers);
+  const { managers } = listed;
   const chief = useChiefOfStaff(workspaceId);
   const readerId = useAppState(selectAccountId);
 
-  const readSections = useAppState(selectSections) ?? NO_TASK_SECTIONS;
+  const sections = useAppState(selectSections) ?? NO_TASK_SECTIONS;
 
   const listRead = useListRead();
-
-  const sections = useDrawnSections(readSections);
 
   const agentsRead = useAgentWindowRead(
     workspaceId === undefined
@@ -168,7 +164,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
   );
 
   const tasks = useTaskRowsOf(taskIds);
-  const pins = useDrawnAgentPins();
+  const pins = useAgentPins();
   const { byAgent } = useInboxWaiting(workspaceId);
   const sorting = useSteadySorting(workspaceId);
   const folds = useAgentListFolds();

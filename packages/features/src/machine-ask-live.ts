@@ -112,7 +112,7 @@ export function waitingMachineAsks(asks: readonly MachineAskLine[]): readonly Ma
 export function machineAsksByAgent(asks: readonly MachineAskLine[]): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
 
-  for (const ask of asks) {
+  for (const ask of waitingMachineAsks(asks)) {
     if (ask.lapsed || ask.agentId === undefined) continue;
     counts.set(ask.agentId, (counts.get(ask.agentId) ?? 0) + 1);
   }

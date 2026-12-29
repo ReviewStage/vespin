@@ -66,7 +66,6 @@ import {
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
-import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
@@ -250,7 +249,6 @@ import { pushLive } from "./live-push.js";
 import { pageVersionsKept } from "./page-versions-kept.js";
 import { pooledPages } from "./pages-kept.js";
 import { keptPersonPages, PersonPageKey, type PersonSet, personSet } from "./person-page-reads.js";
-import { switchedKept } from "./pooled-kept.js";
 import {
   type ListDrawing,
   type PullRequestListing,
@@ -505,7 +503,6 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   held?: HeldKeptStore | undefined;
   keptPageVersions?: HeldKeptStore | undefined;
-  syncs?: (family: SyncSwitch) => boolean;
   drafts?: DraftStore | undefined;
 }
 
@@ -1154,12 +1151,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
   }
 
-  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
-  const wholeSyncParams = () => (syncsTasks() ? pagedSyncParams("", undefined) : undefined);
-
-  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> = keptHistories(
-    dependencies.held,
-  );
+  const wholeSyncParams = () => pagedSyncParams("", undefined);
 
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
     empty: NO_KEYS_HELD,
@@ -1167,11 +1159,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
-    kept: switchedKept(
-      syncsTasks,
-      yield* pooledRevisions(dependencies.pool, legacyHistories),
-      legacyHistories,
-    ),
+    kept: yield* pooledRevisions(dependencies.pool, keptHistories(dependencies.held)),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1278,15 +1266,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
   }
 
-  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> = keptPages(dependencies.held);
-
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
     empty: NO_PAGES,
     path: (owner) => [owner.kind, owner.id],
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
-    kept: switchedKept(syncsTasks, yield* pooledPages(dependencies.pool, legacyPages), legacyPages),
+    kept: yield* pooledPages(dependencies.pool, keptPages(dependencies.held)),
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({
@@ -1339,7 +1325,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
     held: dependencies.held,
-    synced: { on: syncsTasks },
   });
 
   const commentWrites = descriptionCommentWrites({
@@ -1376,10 +1361,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
-    synced: {
-      pool: dependencies.pool,
-      on: syncsTasks,
-    },
+    pool: dependencies.pool,
     gone: (taskId) =>
       Effect.all(
         [
@@ -1605,7 +1587,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const decodeTaskRows = Schema.decodeUnknownOption(TASK_ROWS_READ.rows);
   const decodeTaskPage = Schema.decodeUnknownOption(TASK_PAGE_READ.rows);
-  const decodePersonPage = Schema.decodeUnknownOption(PERSON_PAGE_READ.rows);
 
   const settledPageRead = (
     collections: TaskListCollections,
@@ -1661,45 +1642,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const coldRead = new Set<string>();
   const coldPending = new Set<string>();
   const coldWaiting = new Set<string>();
-
-  const readPersonPage = (
-    workspaceId: string,
-    personId: string,
-  ): Effect.Effect<AppPersonPage | undefined> =>
-    Effect.gen(function* () {
-      const userId = dependencies.accountId();
-      const { collections } = taskList;
-
-      if (!gate() || userId === undefined || view.listStatus !== TASKS_READ.READY) return undefined;
-      const mark = collections.mark();
-
-      const sealed = yield* served(
-        client.liveRead(PERSON_PAGE_READ, { workspaceId, personId, userId }, {}),
-      );
-
-      if ("failure" in sealed) return undefined;
-      const { counts, tasks, agents } = sealed.queries;
-
-      const rows = decodePersonPage({
-        counts: counts.rows,
-        tasks: tasks.rows,
-        agents: agents.rows,
-      });
-
-      const counted = Option.isNone(rows) ? undefined : rows.value.counts[0];
-
-      if (Option.isNone(rows) || counted === undefined) return undefined;
-      const page = { tasks: rows.value.tasks, agents: rows.value.agents };
-
-      if (taskList.collections === collections) {
-        const key = new PersonPageKey({ workspaceId, personId });
-        yield* personHeld(taskList.holds, key, collections).answered(page, mark, true);
-      }
-
-      const { assigned, created, agents: started } = counted;
-
-      return { counts: { assigned, created, agents: started } };
-    });
 
   const readableOutside = (): boolean =>
     gate() && dependencies.accountId() !== undefined && view.listStatus === TASKS_READ.READY;
@@ -1984,12 +1926,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const userId = dependencies.accountId();
       const { collections } = taskList;
 
-      if (
-        !syncsTasks() ||
-        !followedTasks.has(taskId) ||
-        collections.listed(taskId) ||
-        userId === undefined
-      ) {
+      if (!followedTasks.has(taskId) || collections.listed(taskId) || userId === undefined) {
         return Effect.void;
       }
 
@@ -2010,8 +1947,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const followTask = (taskId: string): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
-
-      if (!syncsTasks()) return Effect.void;
 
       if (!readableOutside() || userId === undefined) {
         followsWaiting.add(taskId);
@@ -2142,40 +2077,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       });
     });
 
-  const personRead = (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>) =>
-    Effect.suspend(() => {
-      if (!readableOutside()) {
-        MutableHashSet.add(peopleWaiting, key);
-
-        return Effect.void;
-      }
-
-      return Effect.map(readPersonPage(key.workspaceId, key.personId), (read) =>
-        read === undefined ? answers.unanswered() : answers.answered(read),
-      );
-    });
-
-  const personFetched = (
-    key: PersonPageKey,
-    answers: HeldAnswers<AppPersonPage>,
-  ): Effect.Effect<void> =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const focused = yield* dependencies.focus.heard;
-
-        yield* Stream.make(undefined).pipe(
-          Stream.concat(focused),
-          Stream.runForEach(() => personRead(key, answers)),
-        );
-      }),
-    );
-
-  const personHeldBy = (
-    key: PersonPageKey,
-    answers: HeldAnswers<AppPersonPage>,
-  ): Effect.Effect<void> =>
-    syncsTasks() ? followedPerson(key, answers) : personFetched(key, answers);
-
   const personPages = yield* heldSlice<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
     kept: keptWhile(
       keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
@@ -2184,7 +2085,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     empty: NO_KEYS_HELD,
     path: ({ workspaceId, personId }) => [workspaceId, personId],
     gate,
-    follow: personHeldBy,
+    follow: followedPerson,
     pause: true,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PERSON_PAGE_FOLLOW),
   });
@@ -2361,18 +2262,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       });
     });
 
-  const settledHeld = (
-    workspaceId: string,
-    answers: HeldAnswers<AppSettledRun>,
-  ): Effect.Effect<void> =>
-    syncsTasks() ? followedSettled(workspaceId, answers) : Effect.sync(() => answers.answered({}));
-
   const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
     kept: NOT_STORED,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
-    follow: settledHeld,
+    follow: followedSettled,
     pause: true,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_SETTLED_FOLLOW),
   });
@@ -3968,7 +3863,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_HELD_FOLLOW: {
       hold: ({ taskId }) =>
         Effect.andThen(
-          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, !syncsTasks())),
+          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, false)),
           Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
         ),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),

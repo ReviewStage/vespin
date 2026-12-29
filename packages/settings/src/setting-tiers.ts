@@ -34,8 +34,7 @@ import {
   SETTINGS_SECTION,
   type SettingsLink,
   settingsPageInWorkspace,
-  settingsSubNamed,
-  settingsViewNamed,
+  settingsPlaceNamed,
 } from "./settings-views.js";
 import { SOUND_WHEN } from "./sound-when.js";
 
@@ -166,15 +165,9 @@ interface SetupAskPlace {
 }
 
 function destinationPlace(destination: SetupDestination): SetupPlace | undefined {
-  const page = settingsViewNamed(destination.page);
+  const link = settingsPlaceNamed(destination.page, destination.sub);
 
-  if (page === undefined) return undefined;
-  const sub = settingsSubNamed(page, destination.sub);
-
-  return {
-    link: { page, ...(sub === undefined ? undefined : { sub }) },
-    anchor: destination.anchor,
-  };
+  return link === undefined ? undefined : { link, anchor: destination.anchor };
 }
 
 export function setupPlaceOf({ key, destination }: SetupAskPlace): SetupPlace | undefined {
