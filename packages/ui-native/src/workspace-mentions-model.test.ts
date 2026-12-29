@@ -75,6 +75,7 @@ const READS: WorkspaceMentionReads = {
   automations: [],
   machines: [],
   models: undefined,
+  personalNames: true,
   now: 0,
 };
 
@@ -168,6 +169,27 @@ describe("the workspace's mentions, built again as its reads change", () => {
       [[["Performance", undefined]], "Performance"],
       [[["Alex", "Performance"]], "Alex"],
     ]);
+  });
+
+  it("match a fresh build after personal names are turned off, naming a Manager by its role alone", () => {
+    const manager: ListedAgent = {
+      ...AGENT,
+      taskId: null,
+      kind: AGENT_KIND.MANAGER,
+      title: "Performance",
+      personalName: "Alex",
+    };
+
+    const build = workspaceMentionsBuilder();
+    build({ ...READS, agents: [manager] });
+    const change = { ...READS, agents: [manager], personalNames: false };
+    const after = build(change);
+
+    expect(after).toEqual(workspaceMentionsBuilder()(change));
+    expect(after.rows.agents.map((row) => [row.name, row.detail, row.terms])).toEqual([
+      ["Performance", undefined, undefined],
+    ]);
+    expect(after.agentNames.get(manager.id)).toBe("Performance");
   });
 
   it("match a fresh build after the model catalog names an untitled Manager's role anew", () => {

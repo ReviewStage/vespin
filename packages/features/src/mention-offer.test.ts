@@ -254,29 +254,25 @@ describe("mentionOffer category order", () => {
     expect(ids.slice(0, 4)).toEqual([["manager"], ["person"], ["agent"], ["task"]]);
   });
 
-  it("finds a Manager by its personal name or its role, and names it by its personal name alone", () => {
+  it("finds a Manager by its personal name or its role, and by its role alone while personal names are off", () => {
     const alex = {
       title: "Performance",
       personalName: "Alex",
       model: "anthropic/claude-opus-5.5",
     };
 
-    const sources = {
-      ...allSources,
-      managers: [
-        agentCandidate({ id: "alex", ...mentionedAgentNames(alex) }, "ada"),
-        agentCandidate(
-          {
-            id: "release",
-            ...mentionedAgentNames({ ...alex, title: "Release", personalName: null }),
-          },
-          "ada",
-        ),
-      ],
-      tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Performance" }],
-    };
+    const first = (query: string, personalNames = true) => {
+      const release = { ...alex, title: "Release", personalName: null };
 
-    const first = (query: string) => {
+      const sources = {
+        ...allSources,
+        managers: [
+          agentCandidate({ id: "alex", ...mentionedAgentNames(alex, personalNames) }, "ada"),
+          agentCandidate({ id: "release", ...mentionedAgentNames(release, personalNames) }, "ada"),
+        ],
+        tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Performance" }],
+      };
+
       const found = mentionOffer(sources, query).groups[0]?.rows[0];
 
       return found !== undefined && "id" in found ? [found.name, found.detail] : undefined;
@@ -285,6 +281,8 @@ describe("mentionOffer category order", () => {
     expect(first("alex")).toEqual(["Alex", "Performance"]);
     expect(first("perf")).toEqual(["Alex", "Performance"]);
     expect(first("release")).toEqual(["Release", undefined]);
+    expect(first("alex", false)).toBeUndefined();
+    expect(first("perf", false)).toEqual(["Performance", undefined]);
   });
 
   it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {

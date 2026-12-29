@@ -19,7 +19,7 @@ import {
   taskCandidate,
   threadCandidate,
 } from "@repo/features/mention-offer";
-import { managerDisplayName, mentionedAgentNames } from "@repo/features/model-label";
+import { mentionedAgentNames } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
@@ -55,6 +55,7 @@ export interface WorkspaceMentionReads {
   readonly automations: readonly AutomationSummary[] | undefined;
   readonly machines: readonly WorkspaceMachine[] | undefined;
   readonly models: readonly CatalogModel[] | undefined;
+  readonly personalNames: boolean;
   readonly now: number;
 }
 
@@ -134,13 +135,16 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
   );
 
   const agentNames = new Map(
-    ownAgents.map((agent) => [agent.id, managerDisplayName(agent, reads.models)]),
+    ownAgents.map((agent) => [
+      agent.id,
+      mentionedAgentNames(agent, reads.personalNames, reads.models).name,
+    ]),
   );
 
   const keptAgents = reused?.agents ?? new WeakMap<ListedAgent, KeptAgent>();
 
   const agents = ownAgents.map((agent): SharedAgentMention => {
-    const { name, role } = mentionedAgentNames(agent, reads.models);
+    const { name, role } = mentionedAgentNames(agent, reads.personalNames, reads.models);
     const detail = agent.taskId === null ? undefined : tasks.get(agent.taskId)?.name;
     const known = keptAgents.get(agent);
 

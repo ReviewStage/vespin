@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
 import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, onTestFinished, test } from "vitest";
 import type { MentionNode } from "../description-editor/contract.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import {
@@ -81,11 +84,15 @@ function OpenPicker({
 }
 
 test.each([
-  ["its title", null, "Release manager"],
-  ["its personal name alone", "Alex", "Alex"],
+  ["its title", null, true, "Release manager"],
+  ["its personal name alone", "Alex", true, "Alex"],
+  ["its title while personal names are off", "Alex", false, "Release manager"],
 ])(
   "Enter on a bare @ picks the first Manager by %s once the workspace's agents arrive",
-  async (_, personalName, name) => {
+  async (_, personalName, on, name) => {
+    onTestFinished(
+      installFlagClient(fixtureFlagClient(on ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : [])),
+    );
     quiet = fakeAppPlatform(QUIET_PANEL);
     const agentsRead = Promise.withResolvers<readonly MentionableAgent[]>();
     const chosen: MentionNode[] = [];

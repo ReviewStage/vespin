@@ -16,6 +16,7 @@ import {
   entityOfMention,
   type KnownNames,
 } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -132,6 +133,7 @@ import { entityCard } from "../entities/entity-card.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
 import { pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
@@ -308,6 +310,7 @@ function agentRows(
   agents: readonly MentionableAgent[],
   place: AgentRowPlace,
   workspace: string,
+  personalNames: boolean,
 ): readonly PanelCandidate[] {
   return agents.map((agent) => {
     const row = agentMenuRow(agent, place);
@@ -316,7 +319,7 @@ function agentRows(
     const names =
       agent.summary === undefined
         ? { name: row.label }
-        : mentionedAgentNames(agent.summary, place.models);
+        : mentionedAgentNames(agent.summary, personalNames, place.models);
 
     return {
       ...agentCandidate({ id: agent.id, ...names, detail }, workspace),
@@ -1007,6 +1010,7 @@ export function useMentionPicker({
   const holder = source?.holder;
   const taskId = holder?.taskId;
   const agentPlace = useAgentRowPlace(taskId);
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
   const workspaceId = source?.workspaceId;
   const repository = source?.repository ?? null;
   const place: MentionPlace = { workspace: source?.workspace ?? "", repository };
@@ -1269,7 +1273,12 @@ export function useMentionPicker({
       : mentionGroups<PanelCandidate>(
           {
             suggested: [
-              ...agentRows(offeredAgents(own, NO_AGENTS, self, false), agentPlace, slug),
+              ...agentRows(
+                offeredAgents(own, NO_AGENTS, self, false),
+                agentPlace,
+                slug,
+                personalNames,
+              ),
               ...threadRowsOffered.filter(
                 (row) =>
                   row.thread !== undefined &&
@@ -1289,8 +1298,8 @@ export function useMentionPicker({
                 : NO_ROWS,
             tasks: taskRowsOffered,
             pages: pagesOffered,
-            managers: agentRows(agentsApart.managers, agentPlace, slug),
-            agents: agentRows(agentsApart.agents, agentPlace, slug),
+            managers: agentRows(agentsApart.managers, agentPlace, slug, personalNames),
+            agents: agentRows(agentsApart.agents, agentPlace, slug, personalNames),
             people: personRows(people, readerId, slug),
             files: pathsSearched,
             threads: threadRowsOffered,

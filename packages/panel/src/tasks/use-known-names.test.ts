@@ -3,17 +3,20 @@
 import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, onTestFinished, test } from "vitest";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { fakeAppBridge, fakeAppBridgeCalls } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
 import { settleQueries, withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { ChipOrLink } from "./mention-chip.js";
-import { useNamesOf } from "./use-known-names.js";
+import { useKnownNames, useNamesOf } from "./use-known-names.js";
 
 const PAGE_ID = "6e8a0c2d-4f6b-4c8d-9e0f-2a4c6e8a0b1d";
 
@@ -132,10 +135,20 @@ const MANAGER: ListedAgent = {
   kind: AGENT_KIND.MANAGER,
 };
 
+function ManagerName({ named }: { named: (name: string | undefined) => void }): null {
+  named(useKnownNames().agents.get(MANAGER.id));
+
+  return null;
+}
+
 test.each([
-  ["its personal name alone", "Alex", "agent Alex"],
-  ["its title while it has no personal name", null, "agent Performance"],
-])("a Manager's chip shows %s", async (_, personalName, shown) => {
+  ["its personal name alone", "Alex", true, "Alex"],
+  ["its title while it has no personal name", null, true, "Performance"],
+  ["its title while personal names are off", "Alex", false, "Performance"],
+])("a Manager's chip and known name show %s", async (_, personalName, on, shown) => {
+  const flags = fixtureFlagClient();
+  onTestFinished(installFlagClient(flags));
+  const known: (string | undefined)[] = [];
   const tasks = { ...IDLE_TASKS_VIEW, taskAgents: [{ ...MANAGER, personalName }] };
   handState({}, { tasks });
   fakeAppBridge({ ...fakeAppBridgeCalls(), wantTaskListRows: () => () => undefined });
@@ -144,21 +157,29 @@ test.each([
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(ChipOrLink, {
-          href: `https://vespin.dev/acme/agent/${MANAGER.id}`,
-          words: "Release",
-          doors: {
-            holder: undefined,
-            place: { workspace: "acme", repository: null },
-            anchors: new Set<string>(),
-            onOpenTask: () => undefined,
-            onOpenFile: undefined,
-          },
-        }),
+        createElement(
+          Fragment,
+          null,
+          createElement(ChipOrLink, {
+            href: `https://vespin.dev/acme/agent/${MANAGER.id}`,
+            words: "Release",
+            doors: {
+              holder: undefined,
+              place: { workspace: "acme", repository: null },
+              anchors: new Set<string>(),
+              onOpenTask: () => undefined,
+              onOpenFile: undefined,
+            },
+          }),
+          createElement(ManagerName, { named: (name) => known.push(name) }),
+        ),
       ),
     ),
   );
   await settleQueries();
+  act(() => flags.updateEarlyAccessFeatureEnrollment(FEATURE_FLAG.MANAGER_PERSONAL_NAME, on));
+  await settleQueries();
 
-  assert.equal(host.textContent, shown);
+  assert.equal(host.textContent, `agent ${shown}`);
+  assert.equal(known.at(-1), shown);
 });

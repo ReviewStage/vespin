@@ -76,12 +76,14 @@ export interface MentionedAgentNames {
 
 export function mentionedAgentNames(
   agent: MentionedAgent,
+  personalNames: boolean,
   models?: readonly CatalogModel[],
 ): MentionedAgentNames {
-  return {
-    name: managerDisplayName(agent, models),
-    role: agent.personalName?.trim() ? agentName(agent, models) : undefined,
-  };
+  const title = agentName(agent, models);
+
+  return personalNames && agent.personalName?.trim()
+    ? { name: managerDisplayName(agent, models), role: title }
+    : { name: title, role: undefined };
 }
 
 interface AutomationStarted extends Pick<NamedAgent, "automationName" | "automationOrigin"> {
