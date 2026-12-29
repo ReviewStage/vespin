@@ -1,5 +1,5 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
-import { sizeLabel, UPLOADING_WORDS } from "@repo/features/attachment-model";
+import type { FileChip } from "@repo/features/attachment-model";
 import {
   CONNECTION_REQUEST_WORDS,
   draftHasWords,
@@ -23,15 +23,6 @@ import { pasteCutWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
-  ALIGN,
-  ATTACHMENT_STATE,
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
   CHOICE_BAR_LOOK,
   Checkbox,
   ChoiceBar,
@@ -43,24 +34,15 @@ import {
   Dialog,
   DROP_LEAVE,
   DROP_PAYLOAD,
-  GAP,
-  Inline,
-  LAYOUT_ELEMENT,
   TEXT_AREA_LOOK,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextArea,
-  Tooltip,
-  UPLOAD_COVER_SIZE,
-  UPLOAD_COVER_STATE,
-  UploadCover,
   useDropTarget,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import { UNREPORTED } from "@repo/ui/reported-failure";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -71,6 +53,7 @@ import { encodeImage } from "./feedback-images.js";
 import type { FeedbackFeature } from "./open-feedback.js";
 import { imageFiles } from "./picture-files.js";
 import { AttachFilesButton } from "./tasks/attach-files-button.js";
+import { AttachedFileChips } from "./tasks/attached-file-chips.js";
 
 interface Rejection {
   readonly words: string;
@@ -101,77 +84,8 @@ function kindChosen(kind: FeedbackKind, about: FeedbackFeature | undefined): boo
   return about === undefined && kind !== FEEDBACK_KIND.CONNECTION;
 }
 
-function feedbackImageUrl(image: FeedbackImage): string {
-  return `data:${image.mediaType};base64,${image.base64}`;
-}
-
-function FeedbackImages({
-  images,
-  busy,
-  onRemove,
-}: {
-  images: readonly FeedbackImage[];
-  busy: boolean;
-  onRemove: (image: FeedbackImage) => void;
-}): React.JSX.Element | null {
-  const [ids] = useState(() => new WeakMap<FeedbackImage, string>());
-  const minted = useRef(0);
-
-  const idOf = (image: FeedbackImage): string => {
-    const known = ids.get(image);
-
-    if (known !== undefined) return known;
-    minted.current += 1;
-    const id = String(minted.current);
-    ids.set(image, id);
-
-    return id;
-  };
-
-  if (images.length === 0) return null;
-
-  return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.CONTROL}
-      align={ALIGN.STRETCH}
-      className="feedback-dialog-images"
-      aria-label="Screenshots"
-    >
-      {images.map((image) => (
-        <Tooltip key={idOf(image)} label={image.name}>
-          <Attachment
-            render={<li />}
-            state={busy ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.DONE}
-          >
-            <AttachmentMedia variant="image">
-              <img src={feedbackImageUrl(image)} alt="" />
-              {busy ? (
-                <UploadCover size={UPLOAD_COVER_SIZE.CHIP} state={UPLOAD_COVER_STATE.UPLOADING} />
-              ) : null}
-            </AttachmentMedia>
-            <AttachmentContent>
-              <AttachmentTitle>
-                <ReplayPrivate>{image.name}</ReplayPrivate>
-              </AttachmentTitle>
-              <AttachmentDescription>
-                {busy ? UPLOADING_WORDS : sizeLabel(image.base64)}
-              </AttachmentDescription>
-            </AttachmentContent>
-            <AttachmentActions>
-              <AttachmentAction
-                aria-label={`Remove ${image.name}`}
-                disabled={busy}
-                onClick={() => onRemove(image)}
-              >
-                <GLYPH.CLOSE />
-              </AttachmentAction>
-            </AttachmentActions>
-          </Attachment>
-        </Tooltip>
-      ))}
-    </Inline>
-  );
+function feedbackImageChip({ name, mediaType, base64 }: FeedbackImage): FileChip {
+  return { name, mediaType, url: `data:${mediaType};base64,${base64}` };
 }
 
 async function takenImages(
@@ -404,12 +318,12 @@ export function FeedbackDialog({
         >
           <ComposerBody
             files={
-              <FeedbackImages
-                images={shown.draft.images}
-                busy={busy}
-                onRemove={(image) =>
+              <AttachedFileChips
+                files={shown.draft.images.map(feedbackImageChip)}
+                uploading={busy}
+                onRemove={(index) =>
                   changeDraft({
-                    images: latestDrafts()[shown.kind].images.filter((held) => held !== image),
+                    images: latestDrafts()[shown.kind].images.filter((_, at) => at !== index),
                   })
                 }
               />

@@ -14,6 +14,8 @@ import {
   ALIGN,
   ATTACHMENT_STATE,
   Attachment,
+  AttachmentAction,
+  AttachmentActions,
   AttachmentContent,
   AttachmentDescription,
   AttachmentMedia,
@@ -35,6 +37,7 @@ import {
   UPLOAD_COVER_STATE,
   UploadCover,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { uploadPreviewUrl } from "../attachment-upload.js";
@@ -79,12 +82,14 @@ function FileChipOf({
   file,
   onOpen,
   onOpenComments,
+  onRemove,
   uploading = false,
   comments,
 }: {
   file: FileChip;
   onOpen: () => void;
   onOpenComments: () => void;
+  onRemove: (() => void) | undefined;
   uploading?: boolean;
   comments: MediaCommentCount | undefined;
 }): React.JSX.Element {
@@ -152,6 +157,17 @@ function FileChipOf({
             />
           </>
         ) : null}
+        {onRemove === undefined ? null : (
+          <AttachmentActions>
+            <AttachmentAction
+              aria-label={`Remove ${file.name}`}
+              disabled={uploading}
+              onClick={onRemove}
+            >
+              <GLYPH.CLOSE />
+            </AttachmentAction>
+          </AttachmentActions>
+        )}
       </Attachment>
     </Tooltip>
   );
@@ -165,10 +181,12 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   files,
   uploading = false,
   action,
+  onRemove,
 }: {
   files: readonly FileChip[];
   uploading?: boolean;
   action?: ViewerAction | undefined;
+  onRemove?: ((index: number) => void) | undefined;
 }): ReactNode {
   const [viewing, setViewing] = useState<number | undefined>(undefined);
   const [commentsAsked, setCommentsAsked] = useState(false);
@@ -215,6 +233,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
           file={file}
           onOpen={() => open(file, false)}
           onOpenComments={() => open(file, true)}
+          onRemove={onRemove === undefined ? undefined : () => onRemove(index)}
           uploading={uploading}
           comments={comments[index]}
         />
