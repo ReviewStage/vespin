@@ -26,6 +26,7 @@ import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
+import { READ_MARK } from "@repo/features/read-mark";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { transcriptLinePreview } from "@repo/features/transcript-line-preview";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
@@ -61,6 +62,7 @@ import {
   playedTasks,
   playedTranscripts,
   playInboxAnswer,
+  playOpened,
 } from "./lived-in-player.js";
 import {
   LIVED_IN_AGENTS,
@@ -484,6 +486,14 @@ export function livedInActAnswer(
     fixtureMoved();
 
     return { answer: true };
+  }
+
+  if (act.kind === ACT_KIND.AGENTS_MARK_READ) {
+    const { agentId, readMark, thread } = act.payload;
+
+    if (readMark === READ_MARK.READ && thread === undefined) playOpened(agentId);
+
+    return undefined;
   }
 
   if (act.kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };

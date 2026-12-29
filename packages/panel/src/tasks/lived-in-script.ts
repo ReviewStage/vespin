@@ -1,3 +1,4 @@
+import type { LivedInPersonKey } from "@repo/demo/people";
 import { LIVED_IN_PICTURE } from "@repo/demo/pictures";
 import {
   type InboxSpec,
@@ -21,6 +22,7 @@ import {
 export const BEAT_TRIGGER = {
   CHAT: "chat",
   INBOX_ANSWER: "inbox-answer",
+  OPENED: "opened",
 } as const;
 
 export const BEAT_STEP = {
@@ -51,6 +53,11 @@ interface InboxAnswerTrigger {
   readonly chose: string;
 }
 
+interface OpenedTrigger {
+  readonly kind: typeof BEAT_TRIGGER.OPENED;
+  readonly agent: string;
+}
+
 export interface ScriptedPicture {
   readonly id: string;
   readonly caption: string;
@@ -61,6 +68,8 @@ interface SayStep {
   readonly kind: typeof BEAT_STEP.SAY;
   readonly after: number;
   readonly text: string;
+  readonly from?: LivedInPersonKey;
+  readonly slack?: true;
   readonly pictures?: readonly ScriptedPicture[];
   readonly ask?: InboxSpec;
 }
@@ -94,7 +103,7 @@ type StoryClock = (typeof STORY_CLOCK)[keyof typeof STORY_CLOCK];
 
 export interface Beat {
   readonly name: string;
-  readonly when: ChatTrigger | InboxAnswerTrigger;
+  readonly when: ChatTrigger | InboxAnswerTrigger | OpenedTrigger;
   readonly plays: readonly BeatStep[];
 }
 
@@ -491,6 +500,29 @@ const STANDING_BEATS: readonly Beat[] = [
   },
 ];
 
+const SLACK_TAG_BEATS: readonly Beat[] = [
+  {
+    name: "Charles tags Infra & costs in Slack, and it answers there",
+    when: { kind: BEAT_TRIGGER.OPENED, agent: LIVED_IN_MANAGER_KEY.INFRA },
+    plays: [
+      {
+        kind: BEAT_STEP.SAY,
+        after: 1 * SECOND,
+        text: "@Infra & costs can you move Mac mini updates to Sundays?",
+        from: "CHARLES",
+        slack: true,
+      },
+      { kind: BEAT_STEP.WORK, after: 0.5 * SECOND },
+      {
+        kind: BEAT_STEP.SAY,
+        after: 1.8 * SECOND,
+        text: "Done. It updates Sundays at 2 AM now.",
+        slack: true,
+      },
+    ],
+  },
+];
+
 export interface LivedInScenario {
   readonly purpose: string;
   readonly variant: number;
@@ -508,10 +540,10 @@ export const LIVED_IN_SCENARIOS: Readonly<Record<LivedInScenarioName, LivedInSce
   },
   [LIVED_IN_SCENARIO.TIP_CLIPS]: {
     purpose:
-      "The sidebar tip clips: the standing Inbox approvals and Chief of Staff answers, on a clock that never jumps.",
+      "The sidebar tip clips: the standing Inbox approvals and Chief of Staff answers, and a Slack tag Infra & costs answers when its chat opens, on a clock that never jumps.",
     variant: 0,
     storyClock: STORY_CLOCK.REAL,
-    beats: STANDING_BEATS,
+    beats: [...SLACK_TAG_BEATS, ...STANDING_BEATS],
   },
 };
 

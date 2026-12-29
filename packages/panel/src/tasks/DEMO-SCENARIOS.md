@@ -50,7 +50,7 @@ a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
 | Name | What it plays |
 | --- | --- |
 | `launch-reorder` (default) | The launch video: the Chief of Staff hands workspace reordering to Product, whose two agents bring #15241 and #15242 back together for approval, plus the standing Inbox answers. |
-| `tip-clips` | The sidebar tip clips (`pnpm tips:clips` uses it): only the standing Inbox answers and Chief of Staff replies, on a clock that never jumps. |
+| `tip-clips` | The sidebar tip clips (`pnpm tips:clips` uses it): the standing Inbox answers and Chief of Staff replies, and a Slack tag Infra & costs answers when its chat opens, on a clock that never jumps. |
 
 ## Add a scenario
 
@@ -100,13 +100,14 @@ A beat is one trigger and the steps it plays, in order:
 - `INBOX_ANSWER`: answering the Inbox card titled `title` with the option
   `chose`. The card can come from the cast (`@repo/demo`'s `stories.ts`) or from an
   earlier `SAY`/`ASK` step in the same scenario.
+- `OPENED`: opening the chat of `agent`, once per page load.
 
 **Steps.** `after` is how many milliseconds to wait after the previous step.
 
 | Step | What it does |
 | --- | --- |
 | `WORK` | Shows the agent working. |
-| `SAY` | Posts `text` in the agent's chat. `inThread: true` replies in the thread the trigger started. `pictures` attaches fixture media, and `ask` also posts an Inbox card linked to this message. |
+| `SAY` | Posts `text` in the agent's chat. `inThread: true` replies in the thread the trigger started. `from` posts it as Dean or Charles, and `slack: true` marks it as sent from Slack. `pictures` attaches fixture media, and `ask` also posts an Inbox card linked to this message. |
 | `ASK` | Posts an Inbox card with `options` and an optional `recommended` option. |
 | `REPLY` | Replies on the Inbox card the beat answered. |
 | `START` | Starts an agent on a new task under `manager`, from a `StorySpec`. |

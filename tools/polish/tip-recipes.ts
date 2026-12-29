@@ -11,6 +11,7 @@ export interface TipRecipe {
   readonly profile: RunProfile;
   readonly setup?: readonly string[];
   readonly steps: readonly string[];
+  readonly keycaps?: readonly string[];
   readonly crop: string;
   readonly focus: TipFocus;
   readonly seconds: number;
@@ -42,6 +43,7 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
     profile: RUN_PROFILE.LIVED_IN,
     setup: ["click button:Inbox", "click radio:Focus"],
     steps: ["press j", "press j", "press k", "press e"],
+    keycaps: ["j", "k", "e"],
     crop: '[aria-label="Inbox cards"] .ui-card-stack-card',
     focus: { width: 560, left: -10, top: -24 },
     seconds: 7,
@@ -83,10 +85,16 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
     id: "slack-managers",
     profile: RUN_PROFILE.LIVED_IN,
     setup: ["click button:Chief of Staff"],
-    steps: ['click button:"Infra & costs"', "hover link:Slack"],
-    crop: '[data-row-key="lived-in-infra-1"], [data-row-key="lived-in-infra-2"]',
-    focus: { width: 520, left: -20, top: -40 },
-    seconds: 6,
+    steps: [
+      'click button:"Infra & costs"',
+      "hover tab:Messages",
+      "wait-for-text can you move Mac mini updates",
+      "wait-for-text Done. It updates Sundays",
+      "hover textbox:Message to the agent",
+    ],
+    crop: '[role="textbox"][aria-label="Message to the agent"]',
+    focus: { width: 520, left: -28, top: -318 },
+    seconds: 8,
   },
 ];
 

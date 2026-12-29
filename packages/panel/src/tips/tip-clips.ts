@@ -35,8 +35,8 @@ export const TIP_CLIP: Readonly<Partial<Record<Tip, ThemedTipClip>>> = {
     dark: cdnClip("chief-of-staff.dark.65c19ddfaad9.mp4", "chief-of-staff.dark.28a92e6db96c.webp"),
   },
   [TIP.INBOX_KEYS]: {
-    light: cdnClip("inbox-keys.light.ad7f8f5f32e5.mp4", "inbox-keys.light.8835a7a251f2.webp"),
-    dark: cdnClip("inbox-keys.dark.b31419b97487.mp4", "inbox-keys.dark.3fd422c82fb5.webp"),
+    light: cdnClip("inbox-keys.light.f3e38fcfb5d2.mp4", "inbox-keys.light.7918528959a1.webp"),
+    dark: cdnClip("inbox-keys.dark.ce73bae5373e.mp4", "inbox-keys.dark.f578d042ad24.webp"),
   },
   [TIP.MENTIONS]: {
     light: cdnClip("mentions.light.dcf0e5502648.mp4", "mentions.light.afca9029c512.webp"),
@@ -52,10 +52,10 @@ export const TIP_CLIP: Readonly<Partial<Record<Tip, ThemedTipClip>>> = {
   },
   [TIP.SLACK_MANAGERS]: {
     light: cdnClip(
-      "slack-managers.light.8e6021548f5f.mp4",
-      "slack-managers.light.fa745fd1a982.webp",
+      "slack-managers.light.b6d301422f42.mp4",
+      "slack-managers.light.86407110f80a.webp",
     ),
-    dark: cdnClip("slack-managers.dark.2185f141354c.mp4", "slack-managers.dark.45b51caad5cb.webp"),
+    dark: cdnClip("slack-managers.dark.aac99f7f9220.mp4", "slack-managers.dark.fbbef5997a1e.webp"),
   },
 };
 

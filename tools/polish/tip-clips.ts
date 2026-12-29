@@ -20,7 +20,7 @@ import {
   waitForAppReady,
 } from "./driver.ts";
 import { loadPlaywright } from "./playwright.ts";
-import { CLIENT } from "./scenes.ts";
+import { CLIENT, STEP, type Step } from "./scenes.ts";
 import { profileNamed, REPOSITORY_ROOT, WEB_ROOT, webFixtureUrl } from "./see-fixture.ts";
 import { parseStep } from "./see-steps.ts";
 import {
@@ -31,6 +31,7 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
+import { KEYCAP_LIT_MS, keycapScript, keycapsScript } from "./tip-keycaps.ts";
 import { recipesNamed, TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
 import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
@@ -144,6 +145,23 @@ async function launchBrowser(): Promise<PlaywrightBrowser> {
   }
 }
 
+async function runRecordedStep(
+  page: PlaywrightPage,
+  step: Step,
+  keycaps: readonly string[],
+): Promise<string | undefined> {
+  if (step.kind !== STEP.PRESS || !keycaps.includes(step.keys)) {
+    return runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
+  }
+
+  await page.evaluate(keycapScript(step.keys, true));
+  const problem = await runStep(page, CLIENT.WEB, step);
+  await page.waitForTimeout(KEYCAP_LIT_MS);
+  await page.evaluate(keycapScript(step.keys, false));
+
+  return problem;
+}
+
 async function record(
   browser: PlaywrightBrowser,
   base: string,
@@ -180,6 +198,14 @@ async function record(
 
     if (first !== undefined) boxes.push(first);
 
+    if (recipe.keycaps !== undefined) {
+      if (first === undefined) {
+        throw new Error(`${recipe.id} (${theme}): keycaps need "${recipe.crop}" from the start`);
+      }
+
+      await page.evaluate(keycapsScript(recipe.keycaps, cropFor(first, frame, recipe.focus)));
+    }
+
     const opened = performance.now();
     let startSeconds = 0;
     let posterSeconds = 0;
@@ -197,7 +223,7 @@ async function record(
           posterSeconds = since() - POSTER_HOLD_MS / 2000;
         }
 
-        const problem = await runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
+        const problem = await runRecordedStep(page, step, recipe.keycaps ?? []);
 
         if (problem !== undefined) throw new Error(`${recipe.id} (${theme}): ${problem}`);
         const box = await boxOf(page, recipe.crop);

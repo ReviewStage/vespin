@@ -381,7 +381,7 @@ describe.each(Object.values(LIVED_IN_SCENARIO))("the lived-in %s scenario", (nam
 
     for (const beat of beats) {
       if (
-        beat.when.kind === BEAT_TRIGGER.CHAT &&
+        beat.when.kind !== BEAT_TRIGGER.INBOX_ANSWER &&
         scenario.world.livedInChatAgentId(beat.when.agent) === undefined
       ) {
         missing.push(`${beat.name}: no Manager ${beat.when.agent}`);
@@ -520,6 +520,32 @@ describe.each(Object.values(LIVED_IN_SCENARIO))("the lived-in %s scenario", (nam
     expect(
       matchedIn(text, MENTION).filter((mention) => !mentionable.has(mention.toLowerCase())),
     ).toEqual([]);
+  });
+});
+
+describe("the lived-in tip clips' Slack tag", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("reaches Infra & costs from Slack when its chat first opens, and is answered in Slack", async () => {
+    const { world } = await loadScenario("?fixture=lived-in&scenario=tip-clips");
+    const player = await import("./lived-in-player.js");
+    const infra = world.livedInChatAgentId(LIVED_IN_MANAGER_KEY.INFRA) ?? "";
+    vi.useFakeTimers();
+
+    player.playOpened(infra);
+    player.playOpened(infra);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const lines = player.playedChatLines().get(infra) ?? [];
+
+    expect(lines.map(({ from, slack }) => ({ from, slack }))).toEqual([
+      { from: "CHARLES", slack: true },
+      { from: undefined, slack: true },
+    ]);
   });
 });
 
