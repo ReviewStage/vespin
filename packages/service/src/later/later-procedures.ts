@@ -15,7 +15,7 @@ export function laterProcedures(seams: LaterProcedureSeams) {
   return later.router({
     list: laterServed.first,
     put: handle(hostedOperations["later.put"], function* ({ input, db }) {
-      return yield* putLater(db, input.subject, input.remindAt);
+      return yield* putLater(db, input);
     }).use(writeReceiptMiddleware),
     change: handle(hostedOperations["later.change"], function* ({ input, db }) {
       const id = yield* pathUuid(input.params.id);

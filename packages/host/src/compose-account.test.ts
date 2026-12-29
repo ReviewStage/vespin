@@ -98,9 +98,9 @@ const desktopAccount = (input: {
         oauthAccountSourceLayer,
         Layer.merge(
           Layer.succeed(SecretCipher, {
-            isAvailable: () => true,
-            encrypt: (plainText) => new TextEncoder().encode(plainText),
-            decrypt: (cipherText) => new TextDecoder().decode(cipherText),
+            isAvailable: Effect.succeed(true),
+            encrypt: (plainText) => Effect.succeed(new TextEncoder().encode(plainText)),
+            decrypt: (cipherText) => Effect.succeed(new TextDecoder().decode(cipherText)),
           }),
           Layer.succeed(SignInConsent, { open: input.consent }),
         ),

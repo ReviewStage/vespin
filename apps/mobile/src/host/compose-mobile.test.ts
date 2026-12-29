@@ -26,6 +26,7 @@ import { STUB_ACCOUNT, stubAuthFetch, stubAuthSession } from "./stub-auth-server
 const testDevice: DeviceSeams = {
   fileSystem: NodeFileSystem.layer,
   createId: () => crypto.randomUUID(),
+  deviceZone: () => "UTC",
   openExternal: () => Promise.resolve(),
   openSheet: () => Promise.resolve(),
   openSocket: () => Effect.succeed({ unreachable: true }),

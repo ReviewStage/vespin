@@ -100,7 +100,7 @@ function ChatMessageBodyOf({
 
   const replyHead =
     commentReply === undefined ? null : (
-      <MediaCommentReplyHead line={commentReply.line} agentId={agentId} />
+      <MediaCommentReplyHead reply={commentReply} agentId={agentId} />
     );
 
   if (replyText === "" || shown.length === 0 || lonePageLink(replyText)) {

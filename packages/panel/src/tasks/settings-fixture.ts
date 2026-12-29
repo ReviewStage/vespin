@@ -1530,7 +1530,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
     variablesAnswer([
       ...acmeVariables.filter((variable) => variable.name !== name),

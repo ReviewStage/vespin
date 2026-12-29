@@ -44,6 +44,7 @@ import {
   managerThreadsRead,
 } from "./reads/manager-threads.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
+import { messageQuotesRead } from "./reads/message-quotes.js";
 import { messageSearchRead } from "./reads/message-search.js";
 import { messagesRead } from "./reads/messages.js";
 import { pageCommentsRead } from "./reads/page-comments.js";
@@ -117,6 +118,7 @@ export function liveProcedures(
     messages: signedIn.messages.effect(answerBoundRead(messagesRead)),
     managerThreadRows: signedIn.managerThreadRows.effect(answerBoundRead(managerThreadRowsRead)),
     managerChatPinRows: signedIn.managerChatPinRows.effect(answerBoundRead(managerChatPinRowsRead)),
+    messageQuotes: signedIn.messageQuotes.effect(answerBoundRead(messageQuotesRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
     agentBrowserTabs: signedIn.agentBrowserTabs.effect(answerBoundRead(agentBrowserTabsRead)),

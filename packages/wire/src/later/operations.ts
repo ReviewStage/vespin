@@ -53,7 +53,7 @@ export const laterOperations = [
     input: exactInput(laterPutRequestSchema),
     output: laterWrittenSchema,
     bodyCapBytes: BODY_BYTES,
-    refuses: WRITE_REFUSALS,
+    refuses: [...WRITE_REFUSALS, HOSTED_API_ERROR.ID_TAKEN],
     expose: {
       cli: {
         command: ["later", "save"],

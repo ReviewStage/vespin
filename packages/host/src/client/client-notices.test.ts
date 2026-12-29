@@ -220,3 +220,60 @@ it.effect(
       ]);
     }),
 );
+
+it.effect("coming back refreshes the workspaces only after more than a glance away", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      let refreshes = 0;
+      let focus: (focused: boolean) => void = () => undefined;
+
+      yield* linkClientNotices({
+        state: testAppState(),
+        host: {
+          on: () => () => undefined,
+          workspacesRefresh: () =>
+            Effect.sync(() => {
+              refreshes += 1;
+            }),
+        },
+        acts: NO_FOLLOWS,
+        accountInboxFollow: Effect.void,
+        taskList: Effect.succeed(Stream.never),
+        presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
+        onPanelFocusChanged: (listener) => {
+          const before = focus;
+
+          focus = (focused) => {
+            before(focused);
+            listener(focused);
+          };
+
+          return () => undefined;
+        },
+        report: () => undefined,
+        remindsLater: false,
+      }).pipe(
+        Effect.provideService(AgentNoticeDoors, {
+          post: () => undefined,
+          badge: () => undefined,
+          waitingCount: () => undefined,
+          chime: () => undefined,
+        }),
+      );
+
+      const refreshedAfter = (away: Duration.Input) =>
+        Effect.gen(function* () {
+          focus(false);
+          yield* TestClock.adjust(away);
+          focus(true);
+          yield* settle;
+
+          return refreshes;
+        });
+
+      focus(true);
+      expect(yield* refreshedAfter("2 seconds")).toBe(0);
+      expect(yield* refreshedAfter("4 seconds")).toBe(1);
+    }),
+  ),
+);

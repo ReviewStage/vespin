@@ -17,7 +17,6 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { TASK_PRIORITY, TASK_STATUS, type Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
@@ -603,7 +602,6 @@ function mountTab(
       signedIn: true,
       account: "dev@example.com",
       shown: true,
-      unseenAgents: [],
       onOpenIntegrations: () => undefined,
       onOpenApiKeys: () => undefined,
       onOpenSettings: () => undefined,
@@ -1139,10 +1137,9 @@ test("a page the device kept for the task can be chosen before the task's pages 
   const listed = { ...LISTED, listed: true, activeTaskId: "alerts" };
 
   handState(
-    { [SYNC_FAMILY.TASKS.switch]: true },
+    {},
     {
       tasks: listed,
-      syncApplied: [SYNC_FAMILY.TASKS.switch],
       [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: {}, [PAGE_OWNER.AGENT]: {} },
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.PAGE]: {

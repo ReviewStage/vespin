@@ -41,6 +41,15 @@ const decodeMade = Schema.decodeUnknownSync(
   Schema.Struct({ agent: Schema.Struct({ id: Schema.String }) }),
 );
 
+const decodeNamed = Schema.decodeUnknownSync(
+  Schema.Struct({
+    agent: Schema.Struct({
+      title: Schema.String,
+      personalName: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
 const MODEL = "anthropic/claude-opus-5.6";
 
 const standing = memberMcpStanding({
@@ -153,6 +162,49 @@ it.effect(
         const { id: agentId } = decodeMade(shared.read).agent;
         const hidden = yield* admin.call(MEMBER_MCP_TOOL.READ_AGENT, { agentId });
         expect(hidden.refused, input).toBe(true);
+      }
+    }),
+);
+
+it.effect(
+  "create_manager and update_agent set and clear a Manager's personal name, which read_agent answers, apart from its title",
+  () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, services } = yield* openTeam;
+      yield* connectAgentApiKeys(owner.userId).pipe(Effect.provide(services));
+
+      const made = (personalName: string | null) =>
+        Effect.map(
+          owner.call(MEMBER_MCP_TOOL.CREATE_MANAGER, {
+            workspace: `workspace-${workspaceId}`,
+            name: "Fundraise",
+            personalName,
+            model: MODEL,
+            effort: "medium",
+          }),
+          ({ read }) => decodeMade(read).agent.id,
+        );
+
+      const namesOf = (agentId: string) =>
+        Effect.map(owner.call(MEMBER_MCP_TOOL.READ_AGENT, { agentId }), ({ read }) => {
+          const { agent } = decodeNamed(read);
+
+          return [agent.title, agent.personalName];
+        });
+
+      const agentId = yield* made(" Ada ");
+      expect(yield* namesOf(agentId)).toEqual(["Fundraise", "Ada"]);
+      expect(yield* namesOf(yield* made(null))).toEqual(["Fundraise", undefined]);
+
+      for (const [personalName, kept] of [
+        ["Grace", "Grace"],
+        [null, undefined],
+        ["Ada", "Ada"],
+        ["", undefined],
+      ] as const) {
+        const changed = yield* owner.call(MEMBER_MCP_TOOL.UPDATE_AGENT, { agentId, personalName });
+        expect(changed.refused).toBe(false);
+        expect(yield* namesOf(agentId)).toEqual(["Fundraise", kept]);
       }
     }),
 );

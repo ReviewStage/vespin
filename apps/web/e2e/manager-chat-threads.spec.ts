@@ -68,7 +68,10 @@ test("a Manager's setup card starts its title where an automation's card does", 
   await expect(manager).toBeVisible();
   await expect(automation).toBeVisible();
 
-  const [managerBox, automationBox] = [await manager.boundingBox(), await automation.boundingBox()];
+  const [managerBox, automationBox] = [
+    await manager.locator("..").boundingBox(),
+    await automation.locator("..").boundingBox(),
+  ];
 
   if (managerBox === null || automationBox === null) throw new Error("a setup card did not draw");
   expect(managerBox.x).toBe(automationBox.x);

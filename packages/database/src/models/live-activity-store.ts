@@ -18,7 +18,7 @@ import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentRowWorksFor } from "./origins.js";
 import type { PushDeviceToken } from "./push-device-store.js";
-import { startedTurn } from "./turn-standing.js";
+import { hasStartedTurn, startedTurn } from "./turn-standing.js";
 import { agentReachableBy, agentVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -434,6 +434,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
             agentRowWorksFor(userId, userId),
             agentVisibleTo(userId),
             startedTurn(),
+            hasStartedTurn(agentTable.conversationId),
             isNull(agentTable.archivedAt),
           ),
         )

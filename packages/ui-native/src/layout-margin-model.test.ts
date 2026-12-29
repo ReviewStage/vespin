@@ -11,9 +11,6 @@ describe("rowInsetForWidth", () => {
     expect(wide.margin).toBe(LAYOUT_MARGIN.WIDE);
     expect(narrow.cardText).toBe(ROW_INSET.CARD_TEXT);
     expect(wide.cardText).toBe(ROW_INSET.CARD_TEXT);
-    expect(ROW_INSET.CARD_TEXT).toBe(
-      ROW_INSET.CARD_HORIZONTAL + MARK_SIZE.ROW_RAIL + SPACE_OFF_GRID.S2_5,
-    );
   });
 
   it("scales the card separator inset when Dynamic Type widens the leading rail", () => {

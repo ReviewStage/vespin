@@ -105,6 +105,7 @@ import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
+import { saysDiskFull } from "../coder-host/status.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   hostVmAnswer,
@@ -140,6 +141,7 @@ const SAID = {
   NOT_YET: "the machine cannot do this yet",
   IMAGE_DOWNLOADING: "the machine is still downloading the agent image",
   FAILED: "the machine could not do it",
+  DISK_FULL: "the machine's disk is full (no space left on device)",
   AMISS: "the machine answered amiss",
   STORE: "the host sandboxes could not be read",
   NO_RING: "the deployment has no key ring to seal a host request under",
@@ -217,6 +219,14 @@ const settlingRefusal = (
   now - row.startedAt.getTime() <= Duration.toMillis(RESUME_SETTLE.WINDOW) &&
   read.code === SANDBOX_FAILURE_CODE.SMOLVM_REFUSED &&
   read.reason.includes(RESUME_SETTLE.REASON);
+
+const failedDetail = (
+  read: Extract<SandboxOutcome, { readonly outcome: typeof SANDBOX_OUTCOME.FAILED }>,
+) => {
+  if (saysDiskFull(read.reason)) return SAID.DISK_FULL;
+
+  return read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`;
+};
 
 type HostOwner = Pick<HostSandboxRow, "userId" | "deviceId" | "organizationId" | "kind">;
 
@@ -606,12 +616,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
             }),
           );
 
-          return yield* Effect.fail(
-            unavailable(
-              call,
-              read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`,
-            ),
-          );
+          return yield* Effect.fail(unavailable(call, failedDetail(read)));
         }
 
         if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));

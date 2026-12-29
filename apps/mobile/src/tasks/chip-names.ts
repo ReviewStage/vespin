@@ -10,6 +10,7 @@ import {
   workspaceMember,
 } from "@repo/features/chip-reach";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   LINK_DESTINATION,
   linkOf,
@@ -24,7 +25,7 @@ import {
   machineWhose,
   openMachineOwnerWords,
 } from "@repo/features/machine-card-model";
-import { agentName } from "@repo/features/model-label";
+import { mentionedAgentNames } from "@repo/features/model-label";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
@@ -41,10 +42,10 @@ import {
   machineChipMark,
   machinePreview,
 } from "@repo/ui-native";
-
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
@@ -255,7 +256,11 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const person = ids.userId === undefined ? undefined : member(ids.userId)?.name;
   const page = usePageTitle(ids.pageId);
   const taskName = task?.name;
-  const agentNamed = agent === undefined ? undefined : agentName(agent);
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
+
+  const agentNamed =
+    agent === undefined ? undefined : mentionedAgentNames(agent, personalNames).name;
+
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
   const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
   const machine = useNamedMachine(namedMachineOf(entity));

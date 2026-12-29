@@ -53,7 +53,7 @@ export function useCustomMcpServers(): SectionRead<CustomMcpServersAnswer> {
     },
     enabled: inWorkspace !== undefined,
     retry: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
   });
 
   return {

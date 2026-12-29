@@ -34,6 +34,7 @@ import {
   ErrorLine,
   GAP,
   Inline,
+  SETTINGS_ROW_CONTROLS,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -53,7 +54,7 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
-import { NO_ACCOUNT } from "./integration-provider-page.js";
+import { NO_ACCOUNT, useConnectSize } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -128,6 +129,7 @@ function GitHubConnectMenu({
 }): React.JSX.Element {
   const { mutateAsync, ...moving } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
   const menu = useMenu(true);
+  const size = useConnectSize();
   const [asked, setAsked] = useState<GitHubHeldElsewhere>();
 
   const moveAct = useConfirmAct(moving, {
@@ -163,6 +165,7 @@ function GitHubConnectMenu({
     <>
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
+        size={size}
         busy={opening.running}
         busyLabel={CONNECTING}
         {...menu.trigger()}
@@ -198,6 +201,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
   const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const opening = useGitHubConnect(workspace.id);
+  const size = useConnectSize();
   const [addRefusal, setAddRefusal] = useState<string>();
   const [editing, setEditing] = useState(false);
   const connected = connections.length > 0;
@@ -215,6 +219,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
       {manages ? (
         <SettingsSection>
           <SettingsRow
+            controls={SETTINGS_ROW_CONTROLS.BESIDE}
             label={GITHUB_APP}
             description={githubApprovalLine(workspace)}
             error={replayMaskedError(
@@ -225,6 +230,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
               connected ? (
                 <Button
                   variant={BUTTON_VARIANT.OUTLINE}
+                  size={size}
                   icon={<ExternalLinkIcon />}
                   busy={opening.running}
                   busyLabel="Opening GitHub"
@@ -236,6 +242,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
                 <GitHubConnectMenu workspace={workspace} movable={movable} opening={opening} />
               ) : (
                 <ConnectButton
+                  size={size}
                   running={opening.running}
                   busyLabel={CONNECTING}
                   onConnect={opening.connect}
@@ -336,6 +343,7 @@ function ServiceConnectRow({
   service: ConnectedService;
 }): React.JSX.Element {
   const { install, installSurface, label } = SERVICE[service];
+  const size = useConnectSize();
   const { mutateAsync } = useMutation(actMutation(install));
 
   const installing = useConnect(() =>
@@ -344,11 +352,13 @@ function ServiceConnectRow({
 
   return (
     <SettingsRow
+      controls={SETTINGS_ROW_CONTROLS.BESIDE}
       label={label}
       error={replayMaskedError(refusedShown(installing.refusal, installSurface))}
     >
       {() => (
         <ConnectButton
+          size={size}
           running={installing.running}
           busyLabel={WORKSPACE_SERVICE_OPENING[service]}
           onConnect={installing.connect}

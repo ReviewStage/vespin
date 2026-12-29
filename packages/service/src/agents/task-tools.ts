@@ -1,6 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { readAgent } from "@repo/database/models/agent-store";
+import { listPublishedAgentsById, readAgent } from "@repo/database/models/agent-store";
 import {
   readTask,
   type TaskAssigneeNotMember,
@@ -30,6 +30,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from ".
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { startWork } from "../intake/start-work.js";
+import { taskPagesServed } from "../live/reads/pages.js";
 import type { TaskCreateAsked, TaskCreateRelationRefused } from "../tasks/task-create-relation.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import {
@@ -51,7 +52,14 @@ import {
   textChunkFrom,
   workViewerOf,
 } from "./agent-tools.js";
-import { answerableTaskIds, privateToAnother, taskWriteRefusal, viewerOf } from "./answer-reach.js";
+import {
+  type AgentViewer,
+  answerableAgents,
+  answerableTaskIds,
+  privateToAnother,
+  taskWriteRefusal,
+  viewerOf,
+} from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import {
   causeOfCall,
@@ -109,8 +117,10 @@ export const READ_TASK_TOOL = {
   name: AGENT_TOOL.READ_TASK,
   description:
     "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, " +
-    "Manager, repository, starter, brief, blocks, followers, and " +
-    `its description, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read. Read one before you start an agent on it, ` +
+    "Manager, repository, starter, brief, blocks, followers, " +
+    `its description, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read, and its pages (each with its id, title, ` +
+    "newestVersion, and shownBy, the agent that showed it, null for none you can read), which " +
+    `${AGENT_TOOL.READ_PAGE} reads. Read one before you start an agent on it, ` +
     `or to learn what another task is about; ${AGENT_TOOL.LOOK_AT_PICTURE} shows its pictures.`,
   inputSchema: READ_TASK_INPUT,
 } as const;
@@ -126,6 +136,32 @@ function readTaskMissRefusal(miss: TaskRefMiss): WireRecord {
     ),
   );
 }
+
+const taskPageReadings = (userId: string, taskId: string, viewer: AgentViewer | undefined) =>
+  Effect.gen(function* () {
+    const pages = yield* taskPagesServed.read({ userId, input: taskId });
+    const agentIds = [...new Set(pages.flatMap((page) => page.shownBy?.agentId ?? []))];
+
+    const answerable = yield* answerableAgents(
+      viewer,
+      agentIds.map((id) => ({ id })),
+    );
+
+    const shownByIds = answerable.map(({ id }) => id);
+    const agents = yield* listPublishedAgentsById(userId, shownByIds);
+    const names = new Map(agents.map(({ agent }) => [agent.id, agent.title ?? agent.model]));
+
+    const shownBy = new Map(
+      shownByIds.map((agentId) => [agentId, { agentId, name: names.get(agentId) ?? null }]),
+    );
+
+    return pages.map((page) => ({
+      id: page.id,
+      title: page.title,
+      newestVersion: page.version,
+      shownBy: page.shownBy === undefined ? null : (shownBy.get(page.shownBy.agentId) ?? null),
+    }));
+  });
 
 export function runReadTask(
   call: AgentReadCall,
@@ -177,6 +213,7 @@ export function runReadTask(
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
       const managers = yield* answerableManagersOf(call.caller, [task]);
+      const pages = yield* taskPageReadings(userId, task.id, viewer);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -193,6 +230,7 @@ export function runReadTask(
           followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
         },
         description: { ...description, saved },
+        pages,
       };
     }),
     READ_TASK_REFUSAL.STORE,

@@ -80,6 +80,9 @@ test("refreshes a custom MCP server from Sign in to connected when the window re
   );
 
   await vi.waitFor(() => expect(buttonNamed(container, "Sign in")).toBeDefined());
+  expect(
+    buttonNamed(container, "Sign in")?.closest<HTMLElement>(".ui-settings-row")?.dataset.controls,
+  ).toBe("beside");
 
   standing = serverAnswer(CUSTOM_MCP_STATUS.CONNECTED, 8);
 

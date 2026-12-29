@@ -14,6 +14,7 @@ type SweepRead<A> = Effect.Effect<A, SweepFailure, DatabaseServices | SandboxReg
 interface MaintenanceSweeps {
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
   nudgeQuietTasks: (now: number, late: LateCatches) => SweepRead<number>;
+  fireDueAutomations: SweepRead<number>;
 }
 
 interface SweepMonitor {
@@ -29,6 +30,7 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 interface MaintenanceSweepAnswer {
   keptUp: Swept<number>;
   quietTasks: Swept<number>;
+  automationsFired: Swept<number>;
 }
 
 const SWEEP_FAILED = { failed: true } as const;
@@ -77,6 +79,7 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   return {
     keptUp: yield* counted("keepSandboxesUp", (late) => sweeps.keepSandboxesUp(now, late)),
     quietTasks: yield* counted("nudgeQuietTasks", (late) => sweeps.nudgeQuietTasks(now, late)),
+    automationsFired: yield* counted("fireDueAutomations", () => sweeps.fireDueAutomations),
   };
 });
 

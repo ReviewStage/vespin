@@ -19,6 +19,7 @@ import {
   KEY_REJECTION_STAGE,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_SCOPE,
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
@@ -63,10 +64,12 @@ export function AgentKeyPaste({
   provider,
   kind,
   replacing,
+  shared,
 }: {
   readonly provider: CredentialProvider;
   readonly kind: PasteKind;
   readonly replacing: string | undefined;
+  readonly shared: boolean;
 }) {
   const colors = useColors();
   const acts = useHostActs();
@@ -82,12 +85,14 @@ export function AgentKeyPaste({
   const [keyWhenOpened] = useState(() =>
     token || replacing === undefined || held === undefined
       ? undefined
-      : keysOf(held, provider).find((key) => key.id === replacing),
+      : (shared ? (held.workspaceKeys ?? []) : keysOf(held, provider)).find(
+          (key) => key.id === replacing,
+        ),
   );
 
   const takesEndpoint = !token && takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY);
   const addsEndpoint = takesEndpoint && kind === PASTE_KIND.ENDPOINT;
-  const showsBaseUrl = addsEndpoint || (takesEndpoint && keyWhenOpened !== undefined);
+  const showsBaseUrl = addsEndpoint || (takesEndpoint && (shared || keyWhenOpened !== undefined));
   const [baseUrl, setBaseUrl] = useState(keyWhenOpened?.baseUrl ?? "");
   const baseUrlCheck = useAsyncAction<string>(() => CREDENTIAL_WORDS.BASE_URL_INVALID);
   const throughGateway = addsEndpoint || baseUrl.trim() !== "";
@@ -109,7 +114,11 @@ export function AgentKeyPaste({
     const trimmed = pasted.trim();
 
     if (trimmed === "" || workspaceId === undefined) return;
-    const written = gatewayBaseUrlWritten(baseUrl, showsBaseUrl);
+
+    const written = gatewayBaseUrlWritten(
+      baseUrl,
+      throughGateway || (showsBaseUrl && keyWhenOpened !== undefined),
+    );
 
     if (
       written.state === GATEWAY_BASE_URL_STATE.INVALID ||
@@ -152,6 +161,7 @@ export function AgentKeyPaste({
               key: checked.key,
               ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
               ...(endpoint === undefined ? undefined : { baseUrl: endpoint }),
+              ...(shared ? { scope: PROVIDER_KEY_SCOPE.WORKSPACE } : undefined),
               workspaceId,
             },
       );

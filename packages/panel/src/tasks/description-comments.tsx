@@ -6,6 +6,7 @@ import {
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
 import {
+  commentReactionCounts,
   threadComments,
   threadLookSends,
   threadUnread,
@@ -187,11 +188,14 @@ import { CommentCard } from "./comment-card.js";
 import { useCommentEditHistory } from "./comment-edit-history.js";
 import {
   COMMENT_CARD_LEAST,
+  COMMENT_MARK_CLASS,
   COMMENTS_FILTER,
   COMMENTS_TOGGLE_CLASS,
   type CommentsFilter,
   editorPending,
   holdsFiles,
+  KEEPS_THREAD_OPEN,
+  keepsPageCardOpen,
   PAGE_COMMENT_WORDS,
   type PageCommentOn,
   PendingSetter,
@@ -223,6 +227,13 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import { EditedMark } from "./edit-history.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
+import {
+  AddReactionAction,
+  type ChatReact,
+  ChatReactions,
+  type ReactedMessage,
+  usePickedReaction,
+} from "./manager-chat-reactions.js";
 import { useMediaReview } from "./media-review.js";
 import { listedSubject } from "./mentioned-agent-card.js";
 import { useMentionedPlace } from "./mentioned-place.js";
@@ -390,8 +401,6 @@ const MARGIN_ROOM = 48 + 288;
 const OUTLINE_ROOM = 32;
 
 const READING_WIDTH = 720;
-
-const COMMENT_MARK_CLASS = "description-comment-mark";
 
 const REVEAL_ROOM = 96;
 
@@ -688,6 +697,7 @@ function CommentEntry({
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
@@ -786,6 +796,20 @@ function CommentEntry({
     [mine, openDate, control, thread.id, entry.id],
   );
 
+  const reactedMessage: ReactedMessage = {
+    id: entry.id,
+    reactions: commentReactionCounts(entry.reactions ?? [], doors.me),
+  };
+
+  const react: ChatReact = ({ kind, reacted, emoji }) =>
+    void control.act(
+      thread.id,
+      { action: DESCRIPTION_COMMENT_ACTION.REACT, entry: entry.id, kind, reacted },
+      emoji,
+    );
+
+  const picked = usePickedReaction(reactedMessage, react);
+
   const write = (words: string) => {
     setEditing(words);
     edited.update((was) => ({
@@ -860,9 +884,10 @@ function CommentEntry({
           )
         }
         unread={unread}
-        trailingOpen={menuOpen}
+        trailingOpen={menuOpen || picking}
         trailing={
           <>
+            <AddReactionAction open={picking} onOpenChange={setPicking} onEmoji={picked} />
             <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
             <ConfirmDialog
               open
@@ -890,6 +915,9 @@ function CommentEntry({
             onCancel={() => setEditing(undefined)}
           />
         )}
+        <div className="mt-tight-gap empty:hidden">
+          <ChatReactions message={reactedMessage} react={react} />
+        </div>
       </WrittenComment>
     </div>
   );
@@ -1290,9 +1318,6 @@ function ReplyField({
         data-variant={variant}
         data-held={files.attachments.length > 0 || files.reading || box.dictating}
         data-words={words !== ""}
-        data-row={
-          other === undefined && !(files.attachments.length > 0 || files.reading || box.dictating)
-        }
         {...files.drop.target}
         head={
           unsent.length === 0 ? null : (
@@ -1445,22 +1470,21 @@ function SettleThread({
   control: DescriptionCommentsControl;
 }): React.JSX.Element {
   const settle = openThread(thread);
-  const label = settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN;
 
   return (
-    <Tooltip label={label} fixedCopy>
-      <IconButton
-        size={BUTTON_SIZE.COMPACT}
-        icon={settle ? <CheckIcon /> : <RotateCcwIcon />}
-        label={label}
-        busy={false}
-        onClick={() =>
-          void control.act(thread.id, {
-            action: settle ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN,
-          })
-        }
-      />
-    </Tooltip>
+    <Button
+      size={BUTTON_SIZE.COMPACT}
+      variant={BUTTON_VARIANT.OUTLINE}
+      icon={settle ? <CheckIcon aria-hidden="true" /> : <RotateCcwIcon aria-hidden="true" />}
+      busy={false}
+      onClick={() =>
+        void control.act(thread.id, {
+          action: settle ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN,
+        })
+      }
+    >
+      {settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN}
+    </Button>
   );
 }
 
@@ -1506,7 +1530,6 @@ function ThreadCard({
   doors,
   onOpen,
   onClose,
-  closeHeld,
   quote = false,
   mediaSrc,
   pointed = false,
@@ -1519,7 +1542,6 @@ function ThreadCard({
   doors: ThreadDoors;
   onOpen?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
-  closeHeld?: boolean | undefined;
   quote?: boolean;
   mediaSrc?: string | undefined;
   pointed?: boolean;
@@ -1655,8 +1677,6 @@ function ThreadCard({
       data-open="true"
       data-thread={thread.id}
       actions={<SettleThread thread={thread} control={doors.control} />}
-      onClose={onClose}
-      held={closeHeld}
       composer={
         thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
           <ReplyField
@@ -2004,17 +2024,6 @@ function drawLitThreads(threads: readonly string[]): void {
 }
 
 const THREAD_ITSELF = '.comment-card, [role="menu"], [role="dialog"], [role="alertdialog"]';
-
-const KEEPS_THREAD_OPEN = [
-  ".comment-card",
-  `.${COMMENT_MARK_CLASS}`,
-  ".comment-count",
-  ".comment-bubble",
-  ".comment-block-button",
-  '[role="menu"]',
-  '[role="dialog"]',
-  '[role="alertdialog"]',
-].join(", ");
 
 const NO_LAYER: RefObject<HTMLElement | null> = { current: null };
 
@@ -2646,6 +2655,12 @@ export function DescriptionCommentLayer({
     onActive(undefined);
     setPending(undefined);
   };
+
+  const cardStands =
+    listing === undefined &&
+    (active === PENDING_THREAD || open.some((thread) => thread.id === active));
+
+  useAppCommand(APP_COMMAND.CLOSE_COMMENT, descriptionShown && cardStands ? close : undefined);
 
   const startedFromPending = (threadId: string) => {
     setPending(undefined);
@@ -3295,12 +3310,6 @@ const NO_PAGE_COMMENTS = {
   [COMMENTS_FILTER.RESOLVED]: NO_COMMENTS[COMMENTS_FILTER.RESOLVED],
 } as const satisfies Record<CommentsFilter, { title: string; line: string | undefined }>;
 
-const KEEPS_PAGE_CARD_OPEN = `${KEEPS_THREAD_OPEN}, .page-comment-pin`;
-
-function keepsPageCardOpen(target: Node): boolean {
-  return target instanceof Element && target.closest(KEEPS_PAGE_CARD_OPEN) !== null;
-}
-
 export function PageComments({
   control,
   doors,
@@ -3924,6 +3933,21 @@ export function PageCommentLayer({
   const heldThere =
     heldOpen === undefined ? [] : (heldByElement(review?.held ?? []).get(heldOpen) ?? []);
 
+  const closes = review?.editing !== true;
+  const threadsStand = closes && floats && opened.length > 0 && (sheet || !pinsHidden);
+  const heldStand = closes && !pinsHidden && heldThere.length > 0;
+
+  useAppCommand(
+    APP_COMMAND.CLOSE_COMMENT,
+    pending !== undefined
+      ? onCancel
+      : threadsStand
+        ? closeOpened
+        : heldStand
+          ? closeHeld
+          : undefined,
+  );
+
   useEffect(() => {
     if (heldOpen !== undefined && heldThere.length === 0) setHeldOpen(undefined);
   }, [heldOpen, heldThere.length]);
@@ -4064,7 +4088,6 @@ export function PageCommentLayer({
                   place={THREAD_PLACE.FLOAT}
                   doors={full}
                   onClose={closeOpened}
-                  closeHeld={review?.editing}
                   quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
                 />
               ))}

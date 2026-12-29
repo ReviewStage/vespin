@@ -120,7 +120,6 @@ type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
 export const SERVER_TASK_SOURCE = {
   SIDEBAR: "sidebar",
   AGENT: "agent",
-  SLACK: "slack",
   GITHUB: "github",
 } as const;
 
@@ -373,6 +372,7 @@ export interface ServerEventProperties {
     outcome: Values<typeof SERVER_TURN_OUTCOME>;
     failure?: AgentFailure;
     duration: Values<typeof SERVER_TURN_DURATION>;
+    duration_ms: number;
     agent_kind: AgentKind;
   };
   [SERVER_EVENT.AGENT_STOP]: { agent_kind: AgentKind };
@@ -851,6 +851,7 @@ export function turnEndCounted(
             outcome,
             ...(failure === undefined ? undefined : { failure }),
             duration: turnDurationOf(turn.ranMs),
+            duration_ms: turn.neverStarted ? 0 : Math.max(0, Math.round(turn.ranMs)),
             agent_kind: agent.kind,
           },
         };

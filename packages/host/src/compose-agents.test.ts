@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { AgentBoot } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentQueueAnswerView,
+  INBOX_SCOPE_KIND,
+  PULL_REQUEST_PART,
+} from "@repo/features/agent-view";
 import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   AGENT_BOUNDS,
@@ -40,6 +45,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
+  MESSAGE_SEARCH_LIMITS,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
 import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
@@ -949,6 +955,44 @@ it.effect(
 );
 
 it.effect(
+  "a queued message moved stands at its new place on the press, and goes back where the move is refused",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const { acts, client, held } = harness;
+
+      const queue = {
+        messages: ["tests", "docs", "push"].map((id) => ({ id, text: id, queuedBy: "user-dana" })),
+        revision: 1,
+      };
+
+      harness.sealTranscript(LIVE_ANSWERED);
+      harness.pageNewest({ ...newestPage("1:0", "Reading the invites."), queue });
+      harness.pageNow({ ...pageNow("1:0", { holds: false }), queue });
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const answer = yield* Deferred.make<AgentQueueAnswerView>();
+      vi.spyOn(client, "changeQueue").mockReturnValue(Deferred.await(answer));
+
+      const moving = yield* Effect.forkChild(
+        acts.AGENTS_QUEUE({
+          agentId: AGENT_ID,
+          change: { change: QUEUE_CHANGE.REORDER, order: ["docs", "push", "tests"] },
+        }),
+      );
+
+      yield* settled;
+      assert.deepEqual(queuedTexts(held), ["docs", "push", "tests"]);
+
+      yield* Deferred.succeed(answer, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      yield* Fiber.join(moving);
+      yield* settled;
+      assert.deepEqual(queuedTexts(held), ["tests", "docs", "push"]);
+    }),
+);
+
+it.effect(
   "a message one account sent, on its way or refused, is never drawn for another account signed in to the same host",
   () =>
     Effect.gen(function* () {
@@ -1427,6 +1471,7 @@ interface KeptLaunchOptions {
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
   readonly tasksListed?: typeof LISTED.tasksListed;
+  readonly agentsListed?: NonNullable<NonNullable<Parameters<typeof subject>[0]>["agentsListed"]>;
   readonly words?: (kept: KeptWords) => KeptWords;
 }
 
@@ -1450,6 +1495,7 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       keptWords: options.words?.(local.words) ?? local.words,
       accountId: options.signedIn ?? (() => account),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
+      ...(options.agentsListed === undefined ? undefined : { agentsListed: options.agentsListed }),
     });
 
     yield* local.open(account, {
@@ -2604,48 +2650,53 @@ it.effect(
     }),
 );
 
-it.effect("the read a viewed mark GitHub took asks keeps the marks drawn where it fails", () =>
-  Effect.gen(function* () {
-    let reads = 0;
+it.effect(
+  "the read a viewed mark GitHub took asks keeps the marks drawn, the taken one included, where it fails",
+  () =>
+    Effect.gen(function* () {
+      let reads = 0;
 
-    const marks = {
-      outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
-      files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
-    };
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
 
-    const harness = yield* subject({
-      pullRequests: {
-        viewed: () =>
-          Effect.sync(() => {
-            reads += 1;
+      const harness = yield* subject({
+        pullRequests: {
+          viewed: () =>
+            Effect.sync(() => {
+              reads += 1;
 
-            return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
-          }),
-        action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
-      },
-    });
+              return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+            }),
+          action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+        },
+      });
 
-    const drawn = yield* Effect.scoped(
-      Effect.gen(function* () {
-        yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
-          part: PULL_REQUEST_PART.VIEWED,
-          ...RELAY_PULL_REQUEST,
-        });
-        yield* settled;
-        yield* harness.acts.PULL_REQUESTS_ACTION({
-          ...RELAY_PULL_REQUEST,
-          request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
-        });
-        yield* settled;
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+            part: PULL_REQUEST_PART.VIEWED,
+            ...RELAY_PULL_REQUEST,
+          });
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_ACTION({
+            ...RELAY_PULL_REQUEST,
+            request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
+          });
+          yield* settled;
 
-        return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
-          WORKSPACE_ID
-        ]?.["acme/relay"]?.["42"]?.rows;
-      }),
-    );
+          return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+            WORKSPACE_ID
+          ]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
 
-    assert.deepEqual(drawn, marks);
-  }),
+      assert.deepEqual(drawn, {
+        ...marks,
+        files: [...marks.files, { path: "src/other.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      });
+    }),
 );
 
 it.effect(
@@ -3563,6 +3614,88 @@ it.effect(
 );
 
 it.effect(
+  "a message search is answered from the device's chats and Inbox threads, newest first, and only for agents the reader lists in the workspace searched",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-message-search-");
+      const elsewhere = "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d";
+      const unlisted = "1b2c3d4e-5f6a-4b7c-9d8e-9f0a1b2c3d4e";
+
+      const launch = yield* keptLaunch(root, {
+        agentsListed: () => [
+          { ...AGENT, workspaceId: WORKSPACE_ID },
+          { ...AGENT, id: elsewhere, workspaceId: "workspace-b" },
+        ],
+      });
+
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+
+      launch.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [
+          {
+            ...messageRowOf(HELD_ITEM, "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f", 2),
+            text: "The Plorvex deploy is waiting",
+          },
+        ],
+        files: [],
+      });
+      yield* toldTimes(launch.accountItems, 1);
+      const messages = yield* messagesPool({ pool: launch.pool, seal: () => Effect.never });
+
+      const said = (id: string, seq: number, agentId: string, text: string) =>
+        messageRow(id, seq, { agentId, text });
+
+      yield* messages.lay({
+        messages: [
+          said("chat", 1, AGENT_ID, "Deploy plorvex tonight"),
+          { ...said("reply", 3, AGENT_ID, "plorvex deploy done"), threadRoot: "chat-chat" },
+          said("half", 4, AGENT_ID, "plorvex only"),
+          ...Array.from({ length: MESSAGE_SEARCH_LIMITS.SOURCE_HITS }, (_, at) =>
+            said(`elsewhere-${at}`, at + 7, elsewhere, "plorvex deploy"),
+          ),
+          said("unlisted", 6, unlisted, "plorvex deploy"),
+        ],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      const found = (query: string) =>
+        launch.acts.AGENTS_MESSAGE_SEARCH({ query, workspaceId: WORKSPACE_ID, kept: true });
+
+      expect(yield* found("plorvex deploy")).toMatchObject({
+        hits: [
+          {
+            kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+            id: "reply",
+            marks: [
+              [0, 7],
+              [8, 14],
+            ],
+          },
+          { kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT, id: "chat" },
+          { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f" },
+        ],
+      });
+      expect(yield* found('"plorvex deploy"')).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+
+      vi.spyOn(launch.pool, "collection").mockReturnValue(
+        Effect.die(new Error("the store closed")),
+      );
+      expect(yield* found("plorvex deploy")).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "a completed bulk Inbox snapshot yields during thread assembly but the first page does not",
   () =>
     Effect.gen(function* () {
@@ -3680,7 +3813,6 @@ it.effect(
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3716,7 +3848,6 @@ it.effect.each([
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3753,7 +3884,6 @@ it.effect.each([
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3801,7 +3931,6 @@ it.effect(
 
       const turns = yield* turnsPool({
         pool,
-        on: () => true,
         seal: read.seal,
         before: read.before,
       });
@@ -3828,11 +3957,9 @@ it.effect(
     Effect.gen(function* () {
       const pool = yield* entityPool();
       const read = transcriptRead();
-      let on = true;
 
       const turns = yield* turnsPool({
         pool,
-        on: () => on,
         seal: read.seal,
         before: read.before,
       });
@@ -3870,18 +3997,12 @@ it.effect(
 
       const lost = yield* subject({ pool, turns });
       yield* kept(AGENT_ID);
-      on = false;
-      lost.sealTranscript(LIVE_ANSWERED);
-      lost.pageNow(pageNow("1:0", { holds: true }));
+      assert.equal((yield* keptTurns).length, 1);
+      read.refuse(AGENT_ID);
       yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
-      lost.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
-      lost.live.transcript.move();
-      yield* nextPoll;
-      yield* nextPoll;
       assert.deepEqual(yield* keptTurns, []);
 
-      on = true;
       yield* kept("agent-deleted");
       yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
       yield* settled;

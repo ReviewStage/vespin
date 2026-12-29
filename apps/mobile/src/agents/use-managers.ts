@@ -9,7 +9,6 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
-import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   type NewLine,
@@ -51,7 +50,7 @@ import { runsOnOf } from "../tasks/use-start.js";
 import { appActive, hearAppState } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
-import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
+import { useManagerNames } from "./use-manager-names.js";
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
@@ -411,7 +410,6 @@ export function useCreateManager(
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
   const write = useWrite();
-  const accountId = useAppState(selectAccountId);
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {
@@ -445,28 +443,12 @@ export function useCreateManager(
 
     let made: string | undefined;
     void write(
-      () => {
-        managerAsked({
-          key,
-          accountId,
-          workspaceId,
-          name: ask.name,
-          face: ask.face,
-          model: ask.choice.model,
-          effort: ask.choice.effort,
-          at: Date.now(),
-        });
-
-        return create().then((answer) => {
-          if ("failure" in answer) managerLetGo(key);
-          else {
-            made = answer.agent.id;
-            managerMade(key, made);
-          }
+      () =>
+        create().then((answer) => {
+          if (!("failure" in answer)) made = answer.agent.id;
 
           return answer;
-        });
-      },
+        }),
       {
         refused: (answer) => ("failure" in answer ? createRefusalWords(answer) : undefined),
         unanswered: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -494,7 +476,8 @@ export function useChatFaces(
 ): ChatFaces | undefined {
   const memberOf = useMemberFaces(manager?.workspaceId);
   const face = useKept(manager?.face, shareAppState);
-  const managerName = manager === undefined ? undefined : agentName(manager);
+  const managerNames = useManagerNames();
+  const managerName = manager === undefined ? undefined : managerNames.nameOf(manager);
   const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
 
   return useMemo(

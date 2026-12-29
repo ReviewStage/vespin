@@ -68,6 +68,8 @@ export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
 
+export * from "./description-comment-reaction.js";
+
 export * from "./description-comment-version.js";
 
 export * from "./description-revision.js";

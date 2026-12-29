@@ -28,6 +28,7 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestAction,
   type PullRequestActionRequest,
+  type PullRequestReactionRequest,
   type PullRequestRefusal,
 } from "@repo/features/pull-request-write-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -245,21 +246,18 @@ const DEMO_REFUSED_NOTE: WriteNote = { kind: WRITE_NOTE.WORDS, words: DEMO_ACT_W
 const NO_SOURCE_WRITE = (): Promise<AgentPullRequestWriteAnswerView> =>
   Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED });
 
-export function usePullRequestWrites(onWritten: ReadAgain): PullRequestWrites {
+function useWriteMutation<Request extends PullRequestActionRequest>(
+  onWritten: ReadAgain,
+  run: { readonly mutationKey: readonly unknown[]; readonly scope?: { readonly id: string } },
+) {
   const source = usePullRequestSource();
 
   const send: (request: PullRequestActionRequest) => Promise<AgentPullRequestWriteAnswerView> =
     source?.write ?? NO_SOURCE_WRITE;
 
-  const queryClient = useQueryClient();
-  const scope = source === undefined ? undefined : writeScopeOf(source.pullRequest);
-
-  const mutationKey = useMemo(() => [ACT_KIND.PULL_REQUESTS_ACTION, scope] as const, [scope]);
-
-  const change = useMutation({
-    mutationKey,
-    ...(scope === undefined ? undefined : { scope: { id: scope } }),
-    mutationFn: async (request: PullRequestActionRequest) => {
+  return useMutation({
+    ...run,
+    mutationFn: async (request: Request) => {
       let refusedInDemo = false;
 
       const answer = await send(request).catch(
@@ -280,6 +278,33 @@ export function usePullRequestWrites(onWritten: ReadAgain): PullRequestWrites {
 
       return { answer, note: noteOf(answer) };
     },
+  });
+}
+
+export interface PullRequestReacting {
+  readonly note: WriteNote | undefined;
+  readonly dismiss: () => void;
+  readonly react: (request: PullRequestReactionRequest) => void;
+}
+
+const REACTING = { mutationKey: [ACT_KIND.PULL_REQUESTS_ACTION, "reaction"] } as const;
+
+export function usePullRequestReacting(onWritten: ReadAgain): PullRequestReacting {
+  const { data, mutate, reset } = useWriteMutation<PullRequestReactionRequest>(onWritten, REACTING);
+
+  return { note: data?.note, dismiss: reset, react: mutate };
+}
+
+export function usePullRequestWrites(onWritten: ReadAgain): PullRequestWrites {
+  const source = usePullRequestSource();
+  const queryClient = useQueryClient();
+  const scope = source === undefined ? undefined : writeScopeOf(source.pullRequest);
+
+  const mutationKey = useMemo(() => [ACT_KIND.PULL_REQUESTS_ACTION, scope] as const, [scope]);
+
+  const change = useWriteMutation<PullRequestActionRequest>(onWritten, {
+    mutationKey,
+    ...(scope === undefined ? undefined : { scope: { id: scope } }),
   });
 
   const { mutateAsync, reset } = change;

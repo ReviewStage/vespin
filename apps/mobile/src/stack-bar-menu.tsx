@@ -25,8 +25,9 @@ import {
   type NativeStackHeaderItemMenuSubmenu,
   Stack,
 } from "expo-router";
-import type { ComponentProps, ReactElement } from "react";
+import { type ComponentProps, type ReactElement, useMemo } from "react";
 import { type ImageSourcePropType, PixelRatio } from "react-native";
+import { useSteady } from "./steady.js";
 
 type NativeMenuItem = NativeStackHeaderItemMenuAction | NativeStackHeaderItemMenuSubmenu;
 
@@ -201,6 +202,13 @@ export function stackBarMenu(
       {item.menu.items.map(toolbarItem)}
     </Stack.Toolbar.Menu>
   );
+}
+
+export function StackMenuBar({ menu }: { readonly menu: BarMenu }) {
+  const steady = useSteady(menu);
+  const item = useMemo(() => stackBarMenu(steady), [steady]);
+
+  return <Stack.Toolbar placement="right">{item}</Stack.Toolbar>;
 }
 
 type Switcher = ComponentProps<typeof WorkspaceSwitcher>;

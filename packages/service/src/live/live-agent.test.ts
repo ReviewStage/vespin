@@ -15,6 +15,7 @@ import { postMachineAsk } from "@repo/database/models/machine-command-ask-store"
 import {
   claimMachineCommand,
   queueMachineCommand,
+  settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { storeWriter } from "@repo/database/models/writer";
@@ -748,7 +749,7 @@ const openDevice = (userId: string) =>
 
 it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
   it.effect(
-    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as gone, and nothing of another device's or another account's",
+    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as standing, an answered one as gone, and nothing of another device's or another account's",
     () =>
       Effect.gen(function* () {
         const [dana, eli] = [yield* openUser, yield* openUser];
@@ -780,13 +781,17 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* queueMachineCommand(eli, theirs, eliMac);
         yield* queueMachineCommand(dana, shell("ls"), danaPhone);
         const since = new Date(0);
-        yield* claimMachineCommand(
-          yield* memberDb(dana),
-          first.id,
-          since,
-          [MACHINE_COMMAND_KIND.SHELL],
-          danaMac,
-        );
+
+        for (const { id } of [first, second]) {
+          yield* claimMachineCommand(
+            yield* memberDb(dana),
+            id,
+            since,
+            [MACHINE_COMMAND_KIND.SHELL],
+            danaMac,
+          );
+        }
+
         yield* claimMachineCommand(
           yield* memberDb(eli),
           theirs.id,
@@ -807,6 +812,7 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
 
         yield* ask(dana, first.id, danaMac);
         yield* ask(eli, theirs.id, eliMac);
+        yield* settleMachineCommand(yield* memberDb(dana), first.id, { refused: "Not run." });
 
         const commandsMoved = yield* askParts(
           MACHINE_COMMANDS_READ,

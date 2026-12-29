@@ -351,6 +351,10 @@ export const agentOperations = [
           "Make a Vespin Manager in the workspace, owned by you, as the app's New Manager does; it introduces itself in its chat. Run `vespin manager list` first and reuse one that owns the area. Each call makes another",
         flagByInput: {
           name: { name: "name", description: "Its name, its title from the start" },
+          personalName: {
+            name: "personal-name",
+            description: "A personal name for it, such as Ada, beside its name",
+          },
           instructions: {
             name: "instructions",
             description:
@@ -470,17 +474,21 @@ export const agentOperations = [
       agentTool: {
         name: "update_agent",
         description:
-          "Change an agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step, the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's face or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
+          "Change yourself, with agentId left out, or another agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step (another provider's model from its next turn), the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's personal name, face, or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
       },
       cli: {
         command: ["agent", "update"],
         description:
-          "Change an agent, one change a call: rename it, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off",
+          "Change an agent, one change a call: rename it, set a Manager's personal name, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off",
         flagByInput: {
           "params.id": CLI_INPUT.AGENT,
           "body.title": {
             name: "title",
             description: "Rename it; empty clears the title, so the model's name shows",
+          },
+          "body.personalName": {
+            name: "personal-name",
+            description: "Set a Manager's personal name; empty clears it",
           },
           "body.model": {
             name: "model",
@@ -509,7 +517,7 @@ export const agentOperations = [
       memberTool: {
         name: "update_agent",
         description:
-          "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model chip, and composer would: rename it (empty clears the title), move it to another model and effort, and context window, from its next step, as list_models lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers switched off for it, or change a Manager's face or instructions (read its standing instructions first with read_agent and includeInstructions: true). Name at least one change, a model only with its effort and a contextWindow only with them, required where the model's list_models contextWindows are not empty; the changes land together or not at all. archived: true, with a reason and no other change, archives it as the member's Archive agent would: it is stopped first, as stop_agent would, its open asks are withdrawn, and it leaves every list but the archived ones and takes no message, its transcript, branch, and pull request kept; one on a member's device has its folder removed there, so what it never pushed is lost. One still starting is refused, and a Chief of Staff is never archived. archived: false, alone, brings it back: it starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until change_agent_queue resumes it.",
+          "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model chip, and composer would: rename it (empty clears the title), move it to another model and effort, and context window, from its next step, as list_models lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers switched off for it, or change a Manager's personal name, face, or instructions (read its standing instructions first with read_agent and includeInstructions: true). Name at least one change, a model only with its effort and a contextWindow only with them, required where the model's list_models contextWindows are not empty; the changes land together or not at all. archived: true, with a reason and no other change, archives it as the member's Archive agent would: it is stopped first, as stop_agent would, its open asks are withdrawn, and it leaves every list but the archived ones and takes no message, its transcript, branch, and pull request kept; one on a member's device has its folder removed there, so what it never pushed is lost. One still starting is refused, and a Chief of Staff is never archived. archived: false, alone, brings it back: it starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until change_agent_queue resumes it.",
       },
     },
   }),

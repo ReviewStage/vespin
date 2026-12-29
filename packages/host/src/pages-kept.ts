@@ -7,9 +7,9 @@ import {
 import { type EntityPool, type RowCollection, type RowKind, readByField } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Order, Schema, type Scope } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
 import { pooledSets, windowRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 
 interface PageOwnerOf {
   readonly kind: PageOwner["kind"];
@@ -36,7 +36,7 @@ function taskPagesWindow(collection: RowCollection<PooledPage, string>, taskId: 
 
 export const PAGE: RowKind<PooledPage, never> = {
   key: (page) => page.id,
-  stored: SWITCHED_STORED.PAGE,
+  stored: DEVICE_STORED.PAGE,
   byKeys: readByField<PooledPage>("id"),
   indexed: [{ field: (page) => page.taskId }, { field: (page) => page.agentId }],
   drawn: () => undefined,

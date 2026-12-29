@@ -16,10 +16,13 @@ import { loadingWords, readFailedWords } from "@repo/features/words";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   ANNOUNCE,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonSize,
   ErrorLine,
   GAP,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_SKELETON_CONTROL,
   SettingsPageAction,
   SettingsRow,
@@ -27,6 +30,7 @@ import {
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
   Stack,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
 import { refusedShown } from "../failure-report.js";
@@ -53,6 +57,10 @@ const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
 
 export function connectWords(provider: IntegrationProvider): string {
   return WORKSPACE_APPS.has(provider) ? "Connect account" : "Connect";
+}
+
+export function useConnectSize(): ButtonSize | undefined {
+  return usePhoneSettingsRows() ? BUTTON_SIZE.COMPACT : undefined;
 }
 
 const PROVIDER_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
@@ -93,6 +101,7 @@ export function IntegrationProviderPage({
   );
 
   const adding = useRowGrant(statuses, { provider, connection: provider, name });
+  const size = useConnectSize();
   const healthOf = (server: string) => connectionHealth(provider, reads[server]);
   const status = statuses.statusOf(provider);
 
@@ -149,10 +158,11 @@ export function IntegrationProviderPage({
     return (
       <div {...searchAnchorProps(provider)}>
         <SettingsSection>
-          <SettingsRow label={yourAccount} error={refusal}>
+          <SettingsRow controls={SETTINGS_ROW_CONTROLS.BESIDE} label={yourAccount} error={refusal}>
             {() => (
               <Button
                 variant={BUTTON_VARIANT.OUTLINE}
+                size={size}
                 label={`${INTEGRATION_ROW_WORDS.CONNECT} ${yourAccount}`}
                 busy={adding.busy}
                 busyLabel={ADD_ACCOUNT.RUNNING}

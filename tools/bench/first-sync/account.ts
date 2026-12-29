@@ -32,13 +32,8 @@ export function accountAt(scale: number): AccountSize {
   };
 }
 
-export const REPLICA = { MEMORY: "memory", KEPT: "kept" } as const;
-
-export type Replica = (typeof REPLICA)[keyof typeof REPLICA];
-
 export interface MainProcessAsk {
   readonly origin: string;
-  readonly replica: Replica;
   readonly size: AccountSize;
 }
 

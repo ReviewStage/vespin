@@ -124,6 +124,7 @@ import { accountProcedureSeams } from "../accounts/account-seams.js";
 import {
   AGENT_FEEDBACK,
   AGENT_FEEDBACK_DOOR,
+  FEEDBACK_UNREPLYABLE_NOTE,
   sendAgentFeedback,
 } from "../accounts/agent-feedback.js";
 import { createdWorkspace, WorkspacePlugin } from "../accounts/workspace-create.js";
@@ -3732,6 +3733,13 @@ const SendFeedbackInputSchema = Schema.Struct({
     `What to tell the people who make ${PRODUCT_NAME}, in plain words: what you were doing, ` +
       "which tool it was about, what got in the way, and what would have worked better.",
   ),
+  replyTo: Schema.optionalKey(
+    describeWire(
+      agentFeedbackRequestSchema.fields.replyTo.schema,
+      "An address the member gave for replies, when their account's email cannot receive " +
+        "them, such as a self-hosted `.local` one. Never guess it.",
+    ),
+  ),
 });
 
 const SEND_FEEDBACK_REFUSAL = {
@@ -3749,10 +3757,10 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
     "include a credential or anything private of the member's.",
   input: SendFeedbackInputSchema,
   annotations: ADDITIVE,
-  run: ({ feedback }) =>
+  run: (note) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
-      const answer = yield* sendAgentFeedback(member.userId, feedback, AGENT_FEEDBACK_DOOR.MCP);
+      const answer = yield* sendAgentFeedback(member.userId, note, AGENT_FEEDBACK_DOOR.MCP);
 
       switch (answer.kind) {
         case AGENT_FEEDBACK.NO_ACCOUNT:
@@ -3760,7 +3768,10 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
         case AGENT_FEEDBACK.UNDELIVERED:
           return agentToolRejected(SEND_FEEDBACK_REFUSAL.UNDELIVERED(answer.reason));
         case AGENT_FEEDBACK.SENT:
-          return { status: ACTION_RESULT_STATUS.ACCEPTED };
+          return {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            ...(answer.replyable ? undefined : { note: FEEDBACK_UNREPLYABLE_NOTE }),
+          };
       }
     }),
 });

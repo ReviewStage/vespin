@@ -1,6 +1,6 @@
 import type { CallAgentLine } from "@repo/features/call-agent-line";
 import type { VoiceCallState } from "@repo/features/voice-call-session";
-import { CALL_LIVE_WORD, callLineWords } from "@repo/features/voice-call-words";
+import { callLine } from "@repo/features/voice-call-words";
 import { useEffect, useRef } from "react";
 import { liveActivityModule } from "./live-activity-module.js";
 
@@ -28,7 +28,7 @@ function contentStateOf(call: ActivityCall): string {
     agentName: call.agentName,
     stage: call.stage,
     startedAt: call.startedAt ?? null,
-    line: callLineWords(call.stage, call.agent) ?? CALL_LIVE_WORD.LIVE,
+    line: callLine(call, call.agent).words,
     microphoneMuted: call.microphoneMuted,
     speakerMuted: call.speakerMuted,
   });

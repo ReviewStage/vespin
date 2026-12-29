@@ -138,7 +138,7 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
   return { askItems: items, askMessages: messages, askFiles: files };
 }
 
-export const CHAT_READS = [
+const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
   managerChatPinSync,

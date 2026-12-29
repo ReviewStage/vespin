@@ -1,4 +1,4 @@
-import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
+import { type EditHistoryRead, editHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { type EditedMessage, EditHistorySheet } from "@repo/ui-native";
@@ -35,13 +35,15 @@ export function useChatVersions(
     retry: false,
   });
 
-  return versions.isError ||
-    (versions.isPaused && versions.data === undefined) ||
-    (versions.data !== undefined && !("versions" in versions.data))
-    ? { state: EDIT_HISTORY_READ.FAILED }
-    : versions.data === undefined
-      ? { state: EDIT_HISTORY_READ.READING }
-      : { state: EDIT_HISTORY_READ.READ, versions: versions.data.versions };
+  const answered =
+    versions.data !== undefined && "versions" in versions.data ? versions.data.versions : undefined;
+
+  return editHistoryRead({
+    isFetching: versions.isFetching,
+    isError: versions.isError,
+    versions: answered,
+    refused: versions.data !== undefined && answered === undefined,
+  });
 }
 
 export function useChatEditHistory(agentId: string): ChatEditHistory {

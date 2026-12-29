@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE } from "../actor-ref.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { settingsPageOf, type shownSettingsPageGroups } from "../settings/pages.js";
+import type { PressIntent } from "../view-warming.js";
 import { ActionMenu } from "./action-menu.js";
 import { PhoneAccountRows } from "./phone-account.js";
 import { AccountAvatar } from "./sidebar-foot.js";
@@ -29,7 +30,7 @@ export const PAGE_ACTIONS = "Settings page actions";
 
 interface PageDoors {
   readonly onOpen: (view: SettingsView) => void;
-  readonly onPreloadUsage: (() => void) | undefined;
+  readonly intentOf: (view: SettingsView) => PressIntent | undefined;
 }
 
 type SignedInAccount = Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
@@ -71,7 +72,7 @@ function PageRow({
         press={{
           roving: true,
           onOpenInTab: openInTab,
-          onPointerEnter: view === SETTINGS_VIEW.USAGE ? doors.onPreloadUsage : undefined,
+          ...doors.intentOf(view),
           contextMenu: links.length === 0 ? undefined : menu.contextMenu(),
         }}
       />

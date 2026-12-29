@@ -5,7 +5,7 @@ export const OLDER_READ = {
 
 export type OlderReadStanding = (typeof OLDER_READ)[keyof typeof OLDER_READ];
 
-export function olderAskHeldOff(standing: OlderReadStanding | undefined, again: boolean): boolean {
+function olderAskHeldOff(standing: OlderReadStanding | undefined, again: boolean): boolean {
   return standing === OLDER_READ.READING || (standing === OLDER_READ.FAILED && !again);
 }
 

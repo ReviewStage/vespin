@@ -1,9 +1,10 @@
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { Image as Photo } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
-import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
+import { PixelRatio, Text, useColorScheme, View } from "react-native";
 import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
 import { firingLook } from "./firing-look.js";
@@ -136,6 +137,10 @@ function PictureOverLetters({
       {shown ? (
         <Photo
           source={{ uri: address }}
+          cachePolicy="memory-disk"
+          recyclingKey={address}
+          contentFit="cover"
+          accessible={false}
           onError={() => setFailed(address)}
           style={[box, { position: "absolute" }]}
         />
@@ -160,8 +165,11 @@ export function MarkImage({
   return (
     <Photo
       source={{ uri: asset }}
-      style={{ width: size, height: size, tintColor: template ? colors.TEXT_MUTED : undefined }}
-      resizeMode="contain"
+      recyclingKey={asset}
+      style={{ width: size, height: size }}
+      {...(template ? { tintColor: colors.TEXT_MUTED } : {})}
+      contentFit="contain"
+      accessible={false}
       accessibilityElementsHidden
     />
   );

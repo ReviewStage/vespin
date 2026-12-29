@@ -8,7 +8,6 @@ import {
   type ProductLaunchedIn,
   type RecordSurfaceEvent,
 } from "@repo/features/analytics";
-import { readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
@@ -74,6 +73,7 @@ import {
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
+  PlatformSuspends,
   PlatformTokenVault,
   RunMode,
   reporterLayer,
@@ -83,6 +83,7 @@ import {
   TerminalSocket,
 } from "@repo/host/effect";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
+import { type KeptNowRead, keptNowOf } from "@repo/host/kept-now";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
@@ -133,6 +134,7 @@ export interface MobileHost {
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
+  readonly keptNow: KeptNowRead;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -144,6 +146,7 @@ export interface DeviceSeams {
   readonly launchedIn?: ProductLaunchedIn;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
   readonly createId: () => string;
+  readonly deviceZone: () => string;
   readonly openExternal: (url: string, landing?: string) => Promise<void>;
   readonly openSheet: (url: string, landing: string) => Promise<void>;
   readonly openSocket: OpenTerminalSocket;
@@ -223,7 +226,7 @@ function seamLayers(options: MobileHostOptions) {
       appVersion,
       packaged: true,
       platform: PRODUCT_PLATFORM.IOS,
-      deviceZone: readerZone,
+      deviceZone: device.deviceZone,
       ...(device.launchedIn === undefined ? undefined : { launchedIn: device.launchedIn }),
     }),
     device.captureEvent === undefined
@@ -244,6 +247,10 @@ function seamLayers(options: MobileHostOptions) {
     device.onMemoryWarning === undefined
       ? Layer.empty
       : Layer.succeed(PlatformMemoryWarnings, heard(device.onMemoryWarning)),
+    Layer.succeed(
+      PlatformSuspends,
+      Stream.map(heard(device.onAppActiveChanged), (active) => !active),
+    ),
     Layer.succeed(PlatformScreensInProcess, true),
   );
 }
@@ -530,6 +537,7 @@ const composedMobile = (options: MobileHostOptions) =>
         operator,
         state,
         inboxRows: assembly.inboxRows,
+        keptNow: keptNowOf(assembly.acts, services),
       };
     }),
   );
@@ -575,6 +583,7 @@ export function composeMobile(
             begin: opening.begin,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
+            keptNow: mobile.keptNow,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts

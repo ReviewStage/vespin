@@ -19,6 +19,7 @@ import { attachment, descriptionComment, descriptionCommentThread } from "../sch
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
@@ -43,6 +44,7 @@ import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
+import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
@@ -205,7 +207,7 @@ export const agentSync = defineSyncTable(agentTable, {
       kind: TOPIC.WORKSPACE_MANAGER_CHATS,
       column: agentTable.organizationId,
       on: TOPIC_ON.DELETE,
-      changes: [agentTable.title, agentTable.face],
+      changes: [agentTable.title, agentTable.personalName, agentTable.face],
     },
     {
       kind: TOPIC.REACH,
@@ -349,6 +351,11 @@ export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
   ],
 });
 
+export const messageQuoteSync = defineSyncTable(messageQuote, {
+  topics: [{ kind: TOPIC.AGENT, column: messageQuote.holderAgentId }],
+  log: LOG.EVERY,
+});
+
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatReaction.agentId },
@@ -467,6 +474,7 @@ export const hostPairingSync = defineSyncTable(hostPairing, {
     hostPairing.polledAt,
   ],
   log: LOG.EVERY,
+  logKey: [hostPairing.id, hostPairing.deviceId],
 });
 
 export const invitationSync = defineSyncTable(invitation, {
@@ -713,6 +721,22 @@ export const descriptionCommentSync = defineSyncTable(descriptionComment, {
   log: LOG.EVERY,
 });
 
+export const descriptionCommentReactionSync = defineSyncTable(descriptionCommentReaction, {
+  topics: [
+    {
+      through: descriptionCommentThread,
+      key: descriptionCommentThread.id,
+      by: descriptionCommentReaction.threadId,
+      topics: [
+        { kind: TOPIC.TASK, column: descriptionCommentThread.taskId },
+        { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+        { kind: TOPIC.PAGE, column: descriptionCommentThread.pageId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const inboxItemSync = defineSyncTable(inboxItem, {
   topics: [
     { kind: TOPIC.TASK, column: inboxItem.taskId },
@@ -787,6 +811,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.suggestion,
     inboxMessage.slackUnsent,
   ],
+  logKey: [inboxMessage.id, inboxMessage.threadRoot, inboxMessage.chatId],
 });
 
 export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
@@ -1106,6 +1131,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
+  messageQuoteSync,
   managerMemberSync,
   managerEveryoneSync,
   deviceAgentLineSync,
@@ -1113,6 +1139,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   sandboxRequestSync,
   descriptionCommentThreadSync,
   descriptionCommentSync,
+  descriptionCommentReactionSync,
   inboxItemSync,
   inboxMessageSync,
   inboxItemReadSync,

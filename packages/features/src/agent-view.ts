@@ -20,6 +20,7 @@ import {
   agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -579,7 +580,10 @@ export const sentListAnswerViewSchema = answerView(sentContract.list);
 
 export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
 
-export const sentListParamsSchema = sentRequestSchema;
+export const sentListParamsSchema = EffectSchema.Struct({
+  ...sentRequestSchema.fields,
+  kept: EffectSchema.optionalKey(EffectSchema.Boolean),
+});
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 
@@ -1051,6 +1055,7 @@ const managerNamed = { agentId: EffectSchema.NonEmptyString };
 export const managerChangeParamsSchema = EffectSchema.Union([
   EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentPersonalNameRequestSchema.fields }),
 ]);
 
 export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;
@@ -1060,6 +1065,8 @@ export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   approvalId: EffectSchema.NonEmptyString,
   ...approvalAnswerRequestSchema.fields,
 });
+
+export type AgentApprovalAnswerParams = typeof agentApprovalAnswerParamsSchema.Type;
 
 export const agentArchiveParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

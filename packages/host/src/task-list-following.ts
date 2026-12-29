@@ -24,7 +24,7 @@ const COMMIT_ROWS = 100;
 
 const CODE_UNIT_COLLATION = { stringSort: "lexical" } as const;
 
-const CODE_UNIT_INDEX = {
+export const CODE_UNIT_INDEX = {
   indexType: BasicIndex,
   options: { compareOptions: { direction: "asc", nulls: "first", ...CODE_UNIT_COLLATION } },
 } as const;

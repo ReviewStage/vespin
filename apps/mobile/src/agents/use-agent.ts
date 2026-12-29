@@ -54,6 +54,7 @@ import {
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import type { KeptFollow } from "@repo/host/kept-now";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import {
   BUZZ,
@@ -69,18 +70,17 @@ import {
   transcriptItems,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { appState, useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
+import { useHeldFirst, useKeptFirst } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { sendAgentPin } from "./agent-pins-drawn.js";
 import { type OlderAsk, type PagedToStart, usePagedToStart } from "./paged-to-start.js";
 
 const AGENT_MEDIA_PREFIX = "agent";
@@ -120,32 +120,49 @@ export function useShownAgent(agentId: string): FollowedAgent | undefined {
 
 const notShown = (): undefined => undefined;
 
-export function useShownAgentRead(agentId: string): ShownAgentRead {
+function useAgentPageRead(agentId: string, asked: boolean) {
   const acts = useHostActs();
   const follow = useHostFollow();
-  const listed = useAgentRow(agentId);
-  const listStatus = useAppState(selectTasksListStatus);
-  const own = listed === undefined && agentId !== "";
 
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
-        own
+        asked
           ? follow(
               () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId }),
               () => undefined,
             )
           : undefined,
-      [acts, follow, agentId, own],
+      [acts, follow, agentId, asked],
     ),
   );
 
   const select = useMemo(
-    () => (own ? (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][agentId] : notShown),
-    [agentId, own],
+    () => (asked ? (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][agentId] : notShown),
+    [agentId, asked],
   );
 
-  const read = useHeld(select);
+  return useHeldFirst(
+    select,
+    asked ? { kind: ACT_KIND.AGENTS_SHOWN_FOLLOW, key: { agentId } } : undefined,
+  );
+}
+
+function useShownAgentRetry(agentId: string): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(logRefused("Reading the agent again"));
+  }, [acts, agentId]);
+}
+
+export function useShownAgentRead(agentId: string): ShownAgentRead {
+  const retry = useShownAgentRetry(agentId);
+  const listed = useAgentRow(agentId);
+  const listStatus = useAppState(selectTasksListStatus);
+  const own = listed === undefined && agentId !== "";
+
+  const read = useAgentPageRead(agentId, own);
   const page = heldValue(read);
   const named = useMemo(() => (page === undefined ? undefined : listedAgentOfPage(page)), [page]);
 
@@ -159,54 +176,31 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
     agent: named,
   });
 
-  const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(logRefused("Reading the agent again"));
-  }, [acts, agentId]);
-
   return { agent, standing, settled, failed: standing === SHOWN_AGENT.UNREAD, retry };
 }
 
-const AGENT_REPOSITORIES_QUERY = "agent-repositories";
-
-const REPOSITORIES_RETRIES = 3;
-
-class RepositoriesUnread extends Error {}
-
-async function readRepositories(
-  acts: ReturnType<typeof useHostActs>,
-  agentId: string,
-): Promise<readonly string[]> {
-  const answer = await acts[ACT_KIND.AGENTS_PAGE]({ agentId });
-
-  if ("failure" in answer) throw new RepositoriesUnread(answer.failure);
-  const { repositories, repository } = answer.agent;
-
-  return repositories ?? (repository === null ? [] : [repository]);
+export interface AgentRepositoriesRead {
+  readonly repositories: readonly string[];
+  readonly failed: boolean;
+  readonly retry: () => void;
 }
 
 export function useAgentRepositories(
   agentId: string,
   checkout: string | null | undefined,
-): readonly string[] {
-  const acts = useHostActs();
-  const accountId = useAppState(selectAccountId);
+): AgentRepositoriesRead {
+  const read = useAgentPageRead(agentId, agentId !== "");
+  const retry = useShownAgentRetry(agentId);
+  const page = heldValue(read);
 
-  const read = useQuery({
-    queryKey: [AGENT_REPOSITORIES_QUERY, accountId ?? "", agentId],
-    queryFn: () => readRepositories(acts, agentId),
-    enabled: agentId !== "" && accountId !== undefined,
-    retry: REPOSITORIES_RETRIES,
-  });
+  const repositories = useMemo(() => {
+    if (page?.repositories !== undefined) return page.repositories;
+    const repository = page === undefined ? checkout : page.repository;
 
-  const named = read.data;
-  const failures = read.failureCount;
-  const reason = read.failureReason;
+    return repository == null ? [] : [repository];
+  }, [page, checkout]);
 
-  useEffect(() => {
-    if (failures > 0) logRefused("An agent's repositories")(reason);
-  }, [failures, reason]);
-
-  return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
+  return { repositories, failed: read.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 export const AGENT_INSTRUCTIONS_QUERY = "agent-instructions";
@@ -313,7 +307,7 @@ export function useAgentRowActs(): {
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
-  readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
+  readonly pin: (agentId: string, pinned: boolean) => void;
 } {
   const acts = useHostActs();
   const write = useWrite();
@@ -365,9 +359,9 @@ export function useAgentRowActs(): {
           went: BUZZ.WARNING,
         });
       },
-      pin: (agentId, pinned, taskId) => {
+      pin: (agentId, pinned) => {
         const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => sendAgentPin(acts, agentId, taskId, pinned), {
+        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
           refused: (answer) => ("failure" in answer ? failed : undefined),
           unanswered: failed,
           subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },
@@ -392,7 +386,7 @@ export function useAgentTranscript(
 ): AppHostRead<AppTranscript> | undefined {
   const acts = useHostActs();
   const follow = useHostFollow();
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(
@@ -405,7 +399,10 @@ export function useAgentTranscript(
 
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, callId)), [agentId, callId]);
 
-  return useAppState(select);
+  return useKeptFirst(select, {
+    kind: ACT_KIND.AGENTS_TRANSCRIPT,
+    key: transcriptKey(agentId, callId),
+  });
 }
 
 export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> | undefined {
@@ -418,6 +415,14 @@ const notHeld = (): undefined => undefined;
 
 function chatRowsKey(agentId: string) {
   return { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: agentId } as const;
+}
+
+function chatRowsFollow(agentId: string): KeptFollow {
+  return { kind: ACT_KIND.POOL_ROWS_FOLLOW, key: chatRowsKey(agentId) };
+}
+
+function threadFollow(agentId: string, root: string): KeptFollow {
+  return { kind: ACT_KIND.POOL_THREAD_FOLLOW, key: { agentId, root } };
 }
 
 function useChatFollowed(): (agentId: string) => () => void {
@@ -436,13 +441,13 @@ function useChatFollowed(): (agentId: string) => () => void {
 
 export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppManagerChat> {
   const followed = useChatFollowed();
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => (manager ? followed(agentId) : undefined), [followed, agentId, manager]),
   );
 
   const select = useMemo(() => (manager ? selectHeldChat(agentId) : notHeld), [agentId, manager]);
 
-  return useHeld(select);
+  return useHeldFirst(select, manager ? chatRowsFollow(agentId) : undefined);
 }
 
 export function useOpenThreadSummary(
@@ -498,7 +503,7 @@ export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat>
 
   const select = useMemo(() => selectHeldChat(agentId), [agentId]);
 
-  return useAppState(select);
+  return useKeptFirst(select, chatRowsFollow(agentId));
 }
 
 export function useManagerChatRetry(agentId: string): () => void {
@@ -514,7 +519,7 @@ export function useManagerChatRetry(agentId: string): () => void {
 function useThreadFollow(agentId: string, root: string | undefined): void {
   const acts = useHostActs();
   const follow = useHostFollow();
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         root === undefined
@@ -533,7 +538,7 @@ export function useThreadRoot(agentId: string, message: string): string {
 
   const select = useMemo(() => selectThreadRoot(agentId, message), [agentId, message]);
 
-  return useAppState(select) ?? message;
+  return useKeptFirst(select, threadFollow(agentId, message)) ?? message;
 }
 
 export function useManagerChatThread(
@@ -547,7 +552,7 @@ export function useManagerChatThread(
     [agentId, message],
   );
 
-  return useHeld(select);
+  return useHeldFirst(select, message === undefined ? undefined : threadFollow(agentId, message));
 }
 
 export function useManagerChatThreadUnanswered(agentId: string, root: string): boolean {

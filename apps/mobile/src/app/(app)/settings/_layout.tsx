@@ -3,7 +3,12 @@ import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
 import { ADD_MACHINE_WORDS, MACHINE_SETTINGS_WORDS } from "@repo/features/machines-settings-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
 import { WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
-import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
+import {
+  PLANS_AND_KEYS_TITLE,
+  SETTINGS_PAGE_TITLE,
+  SETTINGS_VIEW,
+} from "@repo/settings/settings-views";
 import {
   SheetFitContext,
   type SheetFitGeometry,
@@ -153,7 +158,11 @@ export default function SettingsLayout() {
             name="agents"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
           />
-          <Stack.Screen name="provider" />
+          <Stack.Screen name="plans-and-keys" options={{ title: PLANS_AND_KEYS_TITLE }} />
+          <Stack.Screen
+            name="workspace-api-keys"
+            options={{ title: SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].label }}
+          />
           <Stack.Screen name="voice" />
           <Stack.Screen
             name="connected-accounts"

@@ -48,6 +48,8 @@ export { browserLiveProcedures } from "./browser-live-procedures.js";
 
 export { feedbackProcedures } from "./feedback-procedures.js";
 
+export { forwardedPlatformProcedures } from "./forwarded-procedures.js";
+
 export {
   ACT_PORT_CROSSING,
   type ActPortCrossing,

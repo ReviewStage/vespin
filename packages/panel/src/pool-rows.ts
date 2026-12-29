@@ -16,6 +16,8 @@ import {
   useHeld,
   useLiveRead,
 } from "./live-reads.js";
+import { windowAccountOf } from "./tasks/window-account.js";
+import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 function rowsOf<Row extends PoolRow>(
   held: HeldRead<readonly PoolRow[]>,
@@ -34,15 +36,18 @@ function useRowsWindow<Row extends PoolRow>(
 ): ReadWindow<Row> {
   const rows = rowsOf<Row>(held);
 
-  const [last, keep] = useState(rows);
+  const account = windowAccountOf(useAppStateSlice(selectAccount));
 
-  if (rows !== undefined && rows !== last) keep(rows);
+  const [last, keep] = useState({ account, rows });
+
+  if (rows !== undefined && rows !== last.rows) keep({ account, rows });
+  const standing = last.account === account ? last.rows : undefined;
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const ready = held.standing === HELD_STANDING.LIVE;
 
   return useMemo(
-    () => readWindow({ enabled, ready, failed, rows }, last),
-    [enabled, ready, rows, failed, last],
+    () => readWindow({ enabled, ready, failed, rows }, standing),
+    [enabled, ready, rows, failed, standing],
   );
 }
 

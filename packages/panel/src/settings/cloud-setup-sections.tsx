@@ -47,7 +47,6 @@ import {
   POPOVER_ALIGN,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
-  SETTINGS_ROW_CONTROLS,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsOrderedRows,
@@ -75,7 +74,7 @@ import { actFailureWords, sendAct } from "../act.js";
 import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
-import { useRowDrag } from "../desktop/use-row-drag.js";
+import { type RowMove, useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { sandboxSetupHeldQuery, useLiveRead } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
@@ -619,7 +618,7 @@ function drawnRunAction(
 
 type UseRunActionOrderResult = {
   ordered: readonly RunAction[];
-  move: (from: number, to: number) => void;
+  move: RowMove;
 };
 
 function useRunActionOrder(
@@ -644,9 +643,11 @@ function useRunActionOrder(
     const moved = [...ordered];
     const [one] = moved.splice(from, 1);
 
-    if (one === undefined || from === to) return;
+    if (one === undefined || from === to) return undefined;
     moved.splice(to, 0, one);
     saving.mutate({ repository, actions: standingRunActions(saving, repository, moved) });
+
+    return undefined;
   };
 
   return { ordered, move };
@@ -959,31 +960,34 @@ function RunActionRow({
                 <CodePreview code={savedCommand} lines={previewLines} />
               </ReplayPrivate>
             ),
-          controls: SETTINGS_ROW_CONTROLS.BESIDE,
-          control: editing ? (
-            <EditActions
-              leave={added === undefined ? "Discard" : "Cancel"}
-              saving={busy}
-              canSave={canSave}
-              onLeave={discard}
-              onSave={save}
-            />
-          ) : undefined,
           fold: {
             label: label === "" ? "Command" : `${label}'s command`,
             defaultOpen: added !== undefined,
             body: (
-              <ScriptEditor
-                label="Command"
-                value={command}
-                onChange={setEdited}
-                placeholder="pnpm dev"
-                editable={manages}
-                busy={busy}
-                changed={changed}
-                onSave={saveKey}
-                onLeave={editing && !busy ? discard : undefined}
-              />
+              <Stack gap={GAP.CONTROL}>
+                <ScriptEditor
+                  label="Command"
+                  value={command}
+                  onChange={setEdited}
+                  placeholder="pnpm dev"
+                  editable={manages}
+                  busy={busy}
+                  changed={changed}
+                  onSave={saveKey}
+                  onLeave={editing && !busy ? discard : undefined}
+                />
+                {editing ? (
+                  <Inline justify={JUSTIFY.END}>
+                    <EditActions
+                      leave={added === undefined ? "Discard" : "Cancel"}
+                      saving={busy}
+                      canSave={canSave}
+                      onLeave={discard}
+                      onSave={save}
+                    />
+                  </Inline>
+                ) : null}
+              </Stack>
             ),
           },
         }}

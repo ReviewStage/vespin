@@ -5,6 +5,7 @@ import { workspaceProcedures } from "@repo/host/act-port/testing";
 import {
   type ActPortCallContext,
   type ActPortClient,
+  actPortContract,
   INTEGRATION_ACT_KIND,
   WORKSPACE_ACT_KIND,
 } from "@repo/host/contract";
@@ -210,4 +211,10 @@ test("overlapping connects answered in reverse each open in their own tab, and a
 
   expect(tabs.map((tab) => tab.address)).toEqual([slackUrl, linearUrl]);
   expect(linked).toEqual([docsUrl]);
+});
+
+test("the tab's port answers every procedure the host serves, its pushes among them", () => {
+  const { client } = connectWorld();
+
+  expect(Object.keys(client).toSorted()).toEqual(Object.keys(actPortContract).toSorted());
 });
