@@ -207,7 +207,7 @@ export const agentSync = defineSyncTable(agentTable, {
       kind: TOPIC.WORKSPACE_MANAGER_CHATS,
       column: agentTable.organizationId,
       on: TOPIC_ON.DELETE,
-      changes: [agentTable.title, agentTable.face],
+      changes: [agentTable.title, agentTable.personalName, agentTable.face],
     },
     {
       kind: TOPIC.REACH,
