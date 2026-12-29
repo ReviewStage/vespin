@@ -956,6 +956,8 @@ private final class PictureTitlePill: UIVisualEffectView {
     topConstraint = top
     bottomConstraint = bottom
     minHeightConstraint = minHeight
+    let snug = heightAnchor.constraint(equalToConstant: 0)
+    snug.priority = .fittingSizeLevel
 
     NSLayoutConstraint.activate([
       top,
@@ -964,6 +966,7 @@ private final class PictureTitlePill: UIVisualEffectView {
       stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: titlePillHorizontalPadding),
       stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -titlePillHorizontalPadding),
       minHeight,
+      snug,
     ])
   }
 
