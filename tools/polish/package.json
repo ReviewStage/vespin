@@ -6,5 +6,9 @@
   "description": "The fixture captures: `pnpm see`, the demo check, and the tip clips, run by hand or by an agent",
   "scripts": {
     "test:vitest": "tu-select-js vitest"
+  },
+  "devDependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:"
   }
 }
