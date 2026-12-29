@@ -1,4 +1,4 @@
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
@@ -142,6 +142,31 @@ describe("the workspace's mentions, built again as its reads change", () => {
       ["Billing usage alerts", "AL-7"],
     ]);
     expect(built.rows.agents.map((row) => row.detail)).toEqual(["Invite teammates"]);
+  });
+
+  it("match a fresh build after a Manager takes a personal name, naming it by that with its role beside it", () => {
+    const manager: ListedAgent = {
+      ...AGENT,
+      taskId: null,
+      kind: AGENT_KIND.MANAGER,
+      title: "Performance",
+    };
+
+    const build = workspaceMentionsBuilder();
+    const before = build({ ...READS, agents: [manager] });
+    const change = { ...READS, agents: [{ ...manager, personalName: "Alex" }] };
+    const after = build(change);
+
+    expect(after).toEqual(workspaceMentionsBuilder()(change));
+    expect(
+      [before, after].map(({ rows, agentNames }) => [
+        rows.agents.map((row) => [row.name, row.detail]),
+        agentNames.get(manager.id),
+      ]),
+    ).toEqual([
+      [[["Performance", undefined]], "Performance"],
+      [[["Alex", "Performance"]], "Alex"],
+    ]);
   });
 
   it("match a fresh build after the workspace is renamed, keying its tasks anew", () => {

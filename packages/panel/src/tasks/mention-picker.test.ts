@@ -79,39 +79,47 @@ function OpenPicker({
   return null;
 }
 
-test("Enter on a bare @ picks the first Manager once the workspace's agents arrive", async () => {
-  quiet = fakeAppPlatform(QUIET_PANEL);
-  const agentsRead = Promise.withResolvers<readonly MentionableAgent[]>();
-  const chosen: MentionNode[] = [];
+test.each([
+  ["its title", null, "Release manager"],
+  ["its personal name alone", "Alex", "Alex"],
+])(
+  "Enter on a bare @ picks the first Manager by %s once the workspace's agents arrive",
+  async (_, personalName, name) => {
+    quiet = fakeAppPlatform(QUIET_PANEL);
+    const agentsRead = Promise.withResolvers<readonly MentionableAgent[]>();
+    const chosen: MentionNode[] = [];
 
-  const source: MentionSource = {
-    holder: { taskId: TASK_ID },
-    taskName: "Teammate invitations",
-    workspace: "stage",
-    repository: null,
-    text: () => "",
-    agents: [mentionableAgent(TASK_AGENT, new Map(), undefined)],
-    readAgents: () => agentsRead.promise,
-  };
+    const source: MentionSource = {
+      holder: { taskId: TASK_ID },
+      taskName: "Teammate invitations",
+      workspace: "stage",
+      repository: null,
+      text: () => "",
+      agents: [mentionableAgent(TASK_AGENT, new Map(), undefined)],
+      readAgents: () => agentsRead.promise,
+    };
 
-  root = createRoot(document.createElement("div"));
-  await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(OpenPicker, { source, onChoose: (mention) => chosen.push(mention) }),
-      ),
+    root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root?.render(
+        withQueryClient(
+          createElement(OpenPicker, { source, onChoose: (mention) => chosen.push(mention) }),
+        ),
+      );
+    });
+    await settleQueries();
+
+    await act(async () =>
+      agentsRead.resolve([
+        mentionableAgent({ ...RELEASE_MANAGER, personalName }, new Map(), undefined),
+      ]),
     );
-  });
-  await settleQueries();
+    await settleQueries();
 
-  await act(async () =>
-    agentsRead.resolve([mentionableAgent(RELEASE_MANAGER, new Map(), undefined)]),
-  );
-  await settleQueries();
+    act(() => {
+      picker?.onKey(new KeyboardEvent("keydown", { key: "Enter" }));
+    });
 
-  act(() => {
-    picker?.onKey(new KeyboardEvent("keydown", { key: "Enter" }));
-  });
-
-  expect(chosen.map((mention) => mention.name)).toEqual(["Release manager"]);
-});
+    expect(chosen.map((mention) => mention.name)).toEqual([name]);
+  },
+);

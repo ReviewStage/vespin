@@ -1,7 +1,7 @@
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxPreviewPlaces } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type ReadLink, taskNumberOf } from "@repo/features/link-grammar";
-import { agentName } from "@repo/features/model-label";
+import { mentionedAgentName } from "@repo/features/model-label";
 import { type PlainLinkNames, placesSpelledIn } from "@repo/features/place-chip-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
@@ -68,7 +68,7 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
     return {
       known: {
         tasks: taskNames,
-        agents: new Map(agentRows.map((agent) => [agent.id, agentName(agent)])),
+        agents: new Map(agentRows.map((agent) => [agent.id, mentionedAgentName(agent)])),
         agentModels: NONE,
         pages: NONE,
         inboxItems: NONE,

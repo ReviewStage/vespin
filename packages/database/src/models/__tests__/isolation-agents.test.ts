@@ -1061,6 +1061,34 @@ it.layer(getTestDB())(
         );
 
         it.effect(
+          "the words find a Manager by its personal name or its title, and never for an account outside its workspace",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(owner);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(owner, workspace);
+              const db = yield* memberDb(owner);
+              yield* renameAgentCommitted(db, manager.id, "Performance");
+              yield* updateManagerPersonalNameCommitted({
+                db,
+                agentId: manager.id,
+                personalName: "Alex",
+              });
+
+              const found = (userId: string, words: string) =>
+                Effect.map(listWorkspaceAgents(userId, workspace, { words, limit: 10 }), (agents) =>
+                  agents.map((agent) => agent.id),
+                );
+
+              assert.deepEqual(yield* found(owner, "alex"), [manager.id]);
+              assert.deepEqual(yield* found(owner, "perf"), [manager.id]);
+              assert.deepEqual(yield* found(outsider, "alex"), []);
+            }),
+        );
+
+        it.effect(
           "the words find a workspace's Managers before its coding agents, so newer coding agents never crowd a Manager past the limit",
           () =>
             Effect.gen(function* () {

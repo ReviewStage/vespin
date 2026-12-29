@@ -58,6 +58,33 @@ export function agentName(agent: NamedAgent, models?: readonly CatalogModel[]): 
   );
 }
 
+interface MentionedAgent extends NamedAgent {
+  readonly personalName?: string | null | undefined;
+}
+
+export interface MentionedAgentNames {
+  readonly name: string;
+  readonly role: string | undefined;
+}
+
+export function mentionedAgentNames(
+  agent: MentionedAgent,
+  models?: readonly CatalogModel[],
+): MentionedAgentNames {
+  const role = agentName(agent, models);
+
+  return agent.personalName == null
+    ? { name: role, role: undefined }
+    : { name: agent.personalName, role };
+}
+
+export function mentionedAgentName(
+  agent: MentionedAgent,
+  models?: readonly CatalogModel[],
+): string {
+  return mentionedAgentNames(agent, models).name;
+}
+
 interface AutomationStarted extends Pick<NamedAgent, "automationName" | "automationOrigin"> {
   readonly automationId?: string | null | undefined;
 }

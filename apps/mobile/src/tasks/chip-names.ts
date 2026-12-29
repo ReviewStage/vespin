@@ -24,7 +24,7 @@ import {
   machineWhose,
   openMachineOwnerWords,
 } from "@repo/features/machine-card-model";
-import { agentName } from "@repo/features/model-label";
+import { mentionedAgentName } from "@repo/features/model-label";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
@@ -255,7 +255,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const person = ids.userId === undefined ? undefined : member(ids.userId)?.name;
   const page = usePageTitle(ids.pageId);
   const taskName = task?.name;
-  const agentNamed = agent === undefined ? undefined : agentName(agent);
+  const agentNamed = agent === undefined ? undefined : mentionedAgentName(agent);
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
   const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
   const machine = useNamedMachine(namedMachineOf(entity));

@@ -36,7 +36,7 @@ import {
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { mentionedAgentNames, providerOf } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -238,7 +238,7 @@ function useFoundAgents(
               ...agentCandidate(
                 {
                   id: agent.id,
-                  name: agentName(agent, models),
+                  ...mentionedAgentNames(agent, models),
                   detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
                 },
                 step,

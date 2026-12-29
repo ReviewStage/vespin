@@ -3,6 +3,7 @@ import { atWordAround } from "./at-word.js";
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import { MENTION_FROM } from "./mention-kind.js";
 import {
+  agentCandidate,
   MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionSources,
@@ -12,6 +13,7 @@ import {
   placedPages,
   repositoriesPathCandidates,
 } from "./mention-offer.js";
+import { mentionedAgentNames } from "./model-label.js";
 
 const NONE: readonly MentionCandidate[] = [];
 
@@ -250,6 +252,39 @@ describe("mentionOffer category order", () => {
     );
 
     expect(ids.slice(0, 4)).toEqual([["manager"], ["person"], ["agent"], ["task"]]);
+  });
+
+  it("finds a Manager by its personal name or its role, and names it by its personal name alone", () => {
+    const alex = {
+      title: "Performance",
+      personalName: "Alex",
+      model: "anthropic/claude-opus-5.5",
+    };
+
+    const sources = {
+      ...allSources,
+      managers: [
+        agentCandidate({ id: "alex", ...mentionedAgentNames(alex) }, "ada"),
+        agentCandidate(
+          {
+            id: "release",
+            ...mentionedAgentNames({ ...alex, title: "Release", personalName: null }),
+          },
+          "ada",
+        ),
+      ],
+      tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Performance" }],
+    };
+
+    const first = (query: string) => {
+      const found = mentionOffer(sources, query).groups[0]?.rows[0];
+
+      return found !== undefined && "id" in found ? [found.name, found.detail] : undefined;
+    };
+
+    expect(first("alex")).toEqual(["Alex", "Performance"]);
+    expect(first("perf")).toEqual(["Alex", "Performance"]);
+    expect(first("release")).toEqual(["Release", undefined]);
   });
 
   it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {

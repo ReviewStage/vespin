@@ -64,6 +64,7 @@ import {
   taskCandidate,
   threadCandidate,
 } from "@repo/features/mention-offer";
+import { mentionedAgentNames } from "@repo/features/model-label";
 import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import { hitRangesIn, searchHit } from "@repo/features/search-score";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -312,9 +313,13 @@ function agentRows(
     const row = agentMenuRow(agent, place);
     const detail = Predicate.isString(row.detail) ? row.detail : undefined;
 
+    const names =
+      agent.summary === undefined
+        ? { name: row.label }
+        : mentionedAgentNames(agent.summary, place.models);
+
     return {
-      ...agentCandidate({ id: agent.id, name: row.label, detail }, workspace),
-      drawn: row.detail,
+      ...agentCandidate({ id: agent.id, ...names, detail }, workspace),
       look: { icon: row.icon, end: row.end, card: row.card },
     };
   });
