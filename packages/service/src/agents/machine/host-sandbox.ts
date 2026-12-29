@@ -140,6 +140,7 @@ const SAID = {
   NOT_YET: "the machine cannot do this yet",
   IMAGE_DOWNLOADING: "the machine is still downloading the agent image",
   FAILED: "the machine could not do it",
+  DISK_FULL: "the machine's disk is full (no space left on device)",
   AMISS: "the machine answered amiss",
   STORE: "the host sandboxes could not be read",
   NO_RING: "the deployment has no key ring to seal a host request under",
@@ -150,6 +151,8 @@ const SAID = {
   NO_VMS: "VMs unavailable on this Mac",
   REMOVED: "the machine was removed from its account",
 } as const;
+
+const DISK_FULL_REASON = "No space left on device";
 
 export const HOST_SANDBOX_IDLE = Duration.minutes(5);
 
@@ -217,6 +220,14 @@ const settlingRefusal = (
   now - row.startedAt.getTime() <= Duration.toMillis(RESUME_SETTLE.WINDOW) &&
   read.code === SANDBOX_FAILURE_CODE.SMOLVM_REFUSED &&
   read.reason.includes(RESUME_SETTLE.REASON);
+
+const failedDetail = (
+  read: Extract<SandboxOutcome, { readonly outcome: typeof SANDBOX_OUTCOME.FAILED }>,
+) => {
+  if (read.reason.includes(DISK_FULL_REASON)) return SAID.DISK_FULL;
+
+  return read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`;
+};
 
 type HostOwner = Pick<HostSandboxRow, "userId" | "deviceId" | "organizationId" | "kind">;
 
@@ -606,12 +617,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
             }),
           );
 
-          return yield* Effect.fail(
-            unavailable(
-              call,
-              read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`,
-            ),
-          );
+          return yield* Effect.fail(unavailable(call, failedDetail(read)));
         }
 
         if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));
