@@ -116,16 +116,23 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
         (yield* holdsSlackThreadIn({ ...place, threadTs }))
       : yield* holdsSlackThreadIn({ ...place, threadTs: null });
 
-  if (held) return Result.succeed({ id: named });
+  const mayJoin = use === SLACK_USE.POST && reach.ownApp;
+
+  if (held && !mayJoin) return Result.succeed({ id: named });
   const listed = yield* reachedChannels(reach.bot);
 
-  if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const channel = slackChannelNamed(listed.value, named);
+  const channel = slackChannelNamed(
+    Option.getOrElse(listed, () => []),
+    named,
+  );
 
-  const joins = use === SLACK_USE.POST && reach.ownApp && channel?.private === false;
+  if (held && channel === undefined) return Result.succeed({ id: named });
+
+  if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
 
   const inChannel =
-    channel !== undefined && (channel.member || (joins && (yield* reach.bot.join(channel.id))));
+    channel !== undefined &&
+    (channel.member || (mayJoin && !channel.private && (yield* reach.bot.join(channel.id))));
 
   if (!inChannel)
     return Result.fail(

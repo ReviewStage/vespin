@@ -1063,17 +1063,18 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           return Effect.succeed({ ok: true });
         };
 
-        const sent = (kind: AgentKind) =>
-          Effect.flatMap(openAgent(kind), (agent) =>
-            runSendSlackMessage(
-              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-              unparsedWire({ text: "0.24 is out.", channel: "feedback", thread: "new" }),
-              recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
-            ),
+        const sentBy = (agent: Agent, channel: string) =>
+          runSendSlackMessage(
+            { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+            unparsedWire({ text: "0.24 is out.", channel, thread: "new" }),
+            recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
           ).pipe(
             Effect.provideService(SlackBot, slackBotOver(slack)),
             Effect.provide(memoryBlobStore().layer),
           );
+
+        const sent = (kind: AgentKind) =>
+          Effect.flatMap(openAgent(kind), (agent) => sentBy(agent, "feedback"));
 
         expect(yield* sent(AGENT_KIND.CODER)).toMatchObject({
           status: ACTION_RESULT_STATUS.REJECTED,
@@ -1096,6 +1097,20 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           status: ACTION_RESULT_STATUS.ACCEPTED,
         });
         expect(joined).toEqual([UNJOINED_CHANNEL]);
+
+        yield* recordSlackAgentThread({
+          organizationId: manager.organizationId,
+          channelId: UNJOINED_CHANNEL,
+          threadTs: "1700000000.000003",
+          agentId: manager.id,
+          userId: manager.userId,
+          origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+        });
+        yield* sentBy(manager, UNJOINED_CHANNEL);
+        expect(joined, "it rejoins a channel it left, though it holds a thread there").toEqual([
+          UNJOINED_CHANNEL,
+          UNJOINED_CHANNEL,
+        ]);
       }),
   );
 
