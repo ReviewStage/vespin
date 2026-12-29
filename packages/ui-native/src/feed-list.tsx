@@ -477,8 +477,11 @@ export function FeedList<Entry>({
   useEffect(() => {
     if (drawnBefore.current === drawn) return;
     drawnBefore.current = drawn;
+    const fromTop = scrolledTo.current + top;
+
+    if (!reduceMotion && Math.abs(fromTop) >= 1) heard(SCROLLING.ANIMATING, fromTop);
     scrollTo(-top);
-  }, [drawn, scrollTo, top]);
+  }, [drawn, heard, reduceMotion, scrollTo, top]);
 
   const openSwipe = useRef<(() => void) | undefined>(undefined);
 

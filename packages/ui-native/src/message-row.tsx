@@ -122,14 +122,14 @@ export function NativeAvatar({
   }
 
   return (
-    <View style={[round, styles.centered, { backgroundColor: tileHue(id, dark) }]}>
+    <ReplayPrivate style={[round, styles.centered, { backgroundColor: tileHue(id, dark) }]}>
       <RawText
         allowFontScaling={false}
         style={{ fontSize: size * LETTER_SCALE, fontWeight: "600", color: ON_IDENTITY }}
       >
         {identityLetter(name)}
       </RawText>
-    </View>
+    </ReplayPrivate>
   );
 }
 

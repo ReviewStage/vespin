@@ -1954,7 +1954,7 @@ export function InboxFeedList({
   );
 
   const card = useCallback(
-    (entry: PhoneFeedEntry) => <FeedEntryCard entry={entry} doors={doors} />,
+    (entry: PhoneFeedEntry) => <FeedEntryCard key={entry.key} entry={entry} doors={doors} />,
     [doors],
   );
 

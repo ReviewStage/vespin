@@ -117,6 +117,7 @@ export const SCROLLING = {
   IDLE: "idle",
   INTERACTING: "interacting",
   DECELERATING: "decelerating",
+  ANIMATING: "animating",
 } as const satisfies Record<string, ScrollPhase>;
 
 export type ListNarrowing = readonly (string | boolean | undefined)[];
