@@ -1470,22 +1470,21 @@ function SettleThread({
   control: DescriptionCommentsControl;
 }): React.JSX.Element {
   const settle = openThread(thread);
-  const label = settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN;
 
   return (
-    <Tooltip label={label} fixedCopy>
-      <IconButton
-        size={BUTTON_SIZE.COMPACT}
-        icon={settle ? <CheckIcon /> : <RotateCcwIcon />}
-        label={label}
-        busy={false}
-        onClick={() =>
-          void control.act(thread.id, {
-            action: settle ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN,
-          })
-        }
-      />
-    </Tooltip>
+    <Button
+      size={BUTTON_SIZE.COMPACT}
+      variant={BUTTON_VARIANT.OUTLINE}
+      icon={settle ? <CheckIcon aria-hidden="true" /> : <RotateCcwIcon aria-hidden="true" />}
+      busy={false}
+      onClick={() =>
+        void control.act(thread.id, {
+          action: settle ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN,
+        })
+      }
+    >
+      {settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN}
+    </Button>
   );
 }
 
@@ -1531,7 +1530,6 @@ function ThreadCard({
   doors,
   onOpen,
   onClose,
-  closeHeld,
   quote = false,
   mediaSrc,
   pointed = false,
@@ -1544,7 +1542,6 @@ function ThreadCard({
   doors: ThreadDoors;
   onOpen?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
-  closeHeld?: boolean | undefined;
   quote?: boolean;
   mediaSrc?: string | undefined;
   pointed?: boolean;
@@ -1680,8 +1677,6 @@ function ThreadCard({
       data-open="true"
       data-thread={thread.id}
       actions={<SettleThread thread={thread} control={doors.control} />}
-      onClose={onClose}
-      held={closeHeld}
       composer={
         thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
           <ReplyField
@@ -2660,6 +2655,12 @@ export function DescriptionCommentLayer({
     onActive(undefined);
     setPending(undefined);
   };
+
+  const cardStands =
+    listing === undefined &&
+    (active === PENDING_THREAD || open.some((thread) => thread.id === active));
+
+  useAppCommand(APP_COMMAND.CLOSE_COMMENT, descriptionShown && cardStands ? close : undefined);
 
   const startedFromPending = (threadId: string) => {
     setPending(undefined);
@@ -3932,6 +3933,21 @@ export function PageCommentLayer({
   const heldThere =
     heldOpen === undefined ? [] : (heldByElement(review?.held ?? []).get(heldOpen) ?? []);
 
+  const closes = review?.editing !== true;
+  const threadsStand = closes && floats && opened.length > 0 && (sheet || !pinsHidden);
+  const heldStand = closes && !pinsHidden && heldThere.length > 0;
+
+  useAppCommand(
+    APP_COMMAND.CLOSE_COMMENT,
+    pending !== undefined
+      ? onCancel
+      : threadsStand
+        ? closeOpened
+        : heldStand
+          ? closeHeld
+          : undefined,
+  );
+
   useEffect(() => {
     if (heldOpen !== undefined && heldThere.length === 0) setHeldOpen(undefined);
   }, [heldOpen, heldThere.length]);
@@ -4072,7 +4088,6 @@ export function PageCommentLayer({
                   place={THREAD_PLACE.FLOAT}
                   doors={full}
                   onClose={closeOpened}
-                  closeHeld={review?.editing}
                   quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
                 />
               ))}
