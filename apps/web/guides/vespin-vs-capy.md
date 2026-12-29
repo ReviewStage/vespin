@@ -17,9 +17,9 @@ faq:
     a: Both are in beta on TestFlight. Here's [ours](https://testflight.apple.com/join/GFCeHZ9K), and here's [what Capy says about its own](https://docs.capy.ai/faq#is-there-a-mobile-app). Both also work in a phone's browser.
 ---
 
-Vespin is an open-source, Slack-style workspace that runs Claude Code, Codex, Antigravity, and Grok Build on your own plans or keys. Capy is a closed-source product that runs its own agent on many models, with paid plans that include cloud machines and code review.
+Vespin is an open-source, Slack-style workspace and decision inbox that runs Claude Code, Codex, Antigravity, and Grok Build on your own plans or keys. Capy is a closed-source workspace that runs its own agent across many models, with paid plans for cloud machines and code review.
 
-We build Vespin, so we're biased. We checked every Capy fact here against its site and docs on December 29, 2026.
+We build Vespin, so take our view with a grain of salt. Every Capy fact below was checked against its site and docs on December 29, 2026.
 
 | | Vespin | Capy |
 | --- | --- | --- |
@@ -54,19 +54,17 @@ Capy is free if agents run on your own computers. For cloud machines you need a 
 | Pro | $100 | 150,000 | 1,250 | $100 |
 | Max | $200 | 300,000 | 2,500 | $200 |
 
-Bigger machines use up minutes faster. The default machine has 4 CPUs and 16 GB of memory and uses 4 minutes per minute, so Lite gets you 125 hours. Those minutes count even when the model runs on your own subscription.
+Bigger machines burn through minutes faster. The default machine has 4 CPUs and 16 GB of memory and uses 4 machine minutes per real minute, so Lite gets you 125 hours. Those minutes count even when the model runs on your own subscription.
 
 Capy also has four free models. Three of them [show ads in the app and only work in the US, Canada, the UK, and Australia](https://capy.ai/llm-info).
 
 ## Cloud and local
 
-Both run agents in the cloud or on your own machine.
+In Vespin, agents default to cloud sandboxes, and you can [add a Mac or a Linux server](https://vespin.dev/docs/machines). Cloud agents can also run commands on your Mac when they need Xcode or something else that only lives locally. We ask before running them unless you turn that off.
 
-In Vespin, you can [add a Mac or a Linux server](https://vespin.dev/docs/machines). Cloud agents can also run a command on your Mac when they need Xcode or something else that's only there. We ask you first unless you turn that off.
+Capy can [move a thread between your computer and the cloud](https://docs.capy.ai/desktop) mid-task. Paid plans can also run cloud threads [on your own servers](https://docs.capy.ai/docks), though Capy still runs the agent. Pro and Max plans can rent [cloud iPhones and Android phones](https://docs.capy.ai/cloud-phones) for mobile testing. We don't offer cloud phones.
 
-Capy can [move a thread between your computer and the cloud](https://docs.capy.ai/desktop) while it's in progress. Paid plans can run cloud threads [on your own servers](https://docs.capy.ai/docks), though Capy still runs the agent. Pro and Max can rent [cloud iPhones and Android phones](https://docs.capy.ai/cloud-phones) for testing mobile apps. We don't have those phones.
-
-## Working with a lot of agents
+## Running many agents
 
 In Vespin, you message your Chief of Staff and it hands the work to other agents. You can also set up [managers](https://vespin.dev/docs/managers), long-lived agents that each own an area like infra or docs and remember what they learn. You talk to them in threads, like Slack.
 
@@ -76,18 +74,14 @@ The bigger difference is how you find out an agent needs you. Vespin puts every 
 
 ## When to pick Capy
 
-Pick Capy if you want a bot to review every pull request. It [reviews on open or on every push](https://docs.capy.ai/review) and comments on GitHub. In Vespin you'd have to set that up yourself with an automation.
-
-Pick it if your team is on Windows or Linux and wants a desktop app. Ours is only for Apple silicon Macs, so everyone else uses the web app.
-
-Pick it if your company requires [SOC 2](https://docs.capy.ai/admin/security) or [single sign-on](https://docs.capy.ai/admin/single-sign-on). We don't have either yet. On Capy, single sign-on costs $100 a month extra unless you're on Enterprise.
+- You want a built-in bot that [reviews pull requests on open or on every push](https://docs.capy.ai/review) and comments on GitHub. In Vespin you'd wire that up yourself with an automation.
+- Your team is on Windows or Linux and wants a desktop app. Ours is only for Apple silicon Macs; everyone else uses the web app.
+- Your company needs [SOC 2](https://docs.capy.ai/admin/security) or [single sign-on](https://docs.capy.ai/admin/single-sign-on) today. We don't have either yet. On Capy, single sign-on is a $100/mo add-on unless you're on Enterprise.
 
 ## When to pick Vespin
 
-Pick Vespin if you want the real Claude Code, Codex, or Antigravity in the cloud on a plan you already pay for.
+- You want the actual Claude Code, Codex, or Antigravity harnesses running in the cloud on a plan you already pay for.
+- You want the source code. Everything is [on GitHub](https://github.com/ReviewStage/vespin) under Apache-2.0, so you can fork or self-host it.
+- You run enough agents in parallel that you want a Chief of Staff, managers, and one decision inbox instead of babysitting separate chats.
 
-Pick it if you want the code. It's [on GitHub](https://github.com/ReviewStage/vespin), and you can fork it.
-
-Pick it if you run more agents than you can keep up with and want one place to answer them.
-
-You can try both for free. If neither fits, we also compared [the other tools for running coding agents in parallel](run-coding-agents-in-parallel.md).
+Both are free to try. If neither fits, see our breakdown of [other tools for running coding agents in parallel](run-coding-agents-in-parallel.md).
