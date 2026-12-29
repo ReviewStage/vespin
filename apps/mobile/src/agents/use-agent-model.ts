@@ -1,6 +1,11 @@
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
-import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
+import {
+  runtimeModelRule,
+  runtimeModels,
+  switchModels,
+  withRunnableWindows,
+} from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
@@ -111,7 +116,7 @@ export function useAgentModelPick(
         reach?.macProviders?.includes(provider) === true,
     );
 
-    return modelsRunOn(read?.models, { providers: paid }) ?? NO_MODELS;
+    return withRunnableWindows(modelsRunOn(read?.models, { providers: paid }) ?? NO_MODELS);
   }, [read?.models, reach, paidElsewhere]);
 
   const offered = useMemo(() => {
