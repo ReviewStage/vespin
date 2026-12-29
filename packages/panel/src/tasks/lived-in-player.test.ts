@@ -540,11 +540,13 @@ describe("the lived-in tip clips' Slack tag", () => {
     player.playOpened(infra);
     await vi.advanceTimersByTimeAsync(30_000);
 
-    const lines = player.playedChatLines().get(infra) ?? [];
+    const messages = world.livedInManagerChats(player.playedChatLines())[infra]?.messages ?? [];
 
-    expect(lines.map(({ from, slack }) => ({ from, slack }))).toEqual([
-      { from: "CHARLES", slack: true },
-      { from: undefined, slack: true },
+    expect(
+      messages.toReversed().map(({ authorName, slackMirrored }) => ({ authorName, slackMirrored })),
+    ).toEqual([
+      { authorName: "Charles Pan", slackMirrored: true },
+      { authorName: "Infra & costs", slackMirrored: true },
     ]);
   });
 });

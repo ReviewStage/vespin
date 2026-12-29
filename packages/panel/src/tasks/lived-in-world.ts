@@ -668,6 +668,10 @@ interface ChatSource {
   readonly lines: readonly LivedInChatLine[];
 }
 
+function openingLines(manager: ManagerSpec): readonly LivedInChatLine[] {
+  return LIVED_IN_PLAYING.emptyChats?.includes(manager.key) === true ? [] : manager.chat;
+}
+
 const CHAT_SOURCES: ReadonlyMap<string, ChatSource> = new Map<string, ChatSource>([
   [
     CHIEF_OF_STAFF_ID,
@@ -677,7 +681,7 @@ const CHAT_SOURCES: ReadonlyMap<string, ChatSource> = new Map<string, ChatSource
     (manager) =>
       [
         livedInManagerId(manager),
-        { rowKey: manager.key, n: manager.n, name: manager.title, lines: manager.chat },
+        { rowKey: manager.key, n: manager.n, name: manager.title, lines: openingLines(manager) },
       ] as const,
   ),
 ]);

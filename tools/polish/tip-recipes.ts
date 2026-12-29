@@ -12,6 +12,7 @@ export interface TipRecipe {
   readonly setup?: readonly string[];
   readonly steps: readonly string[];
   readonly keycaps?: readonly string[];
+  readonly slackChannel?: string;
   readonly crop: string;
   readonly focus: TipFocus;
   readonly seconds: number;
@@ -45,7 +46,7 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
     steps: ["press j", "press j", "press k", "press e"],
     keycaps: ["j", "k", "e"],
     crop: '[aria-label="Inbox cards"] .ui-card-stack-card',
-    focus: { width: 560, left: -10, top: -24 },
+    focus: { width: 560, left: -10, top: -14 },
     seconds: 7,
   },
   {
@@ -84,17 +85,16 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
   {
     id: "slack-managers",
     profile: RUN_PROFILE.LIVED_IN,
-    setup: ["click button:Chief of Staff"],
+    setup: ['click button:"Infra & costs"', "hover tab:Messages"],
     steps: [
-      'click button:"Infra & costs"',
-      "hover tab:Messages",
-      "wait-for-text can you move Mac mini updates",
-      "wait-for-text Done. It updates Sundays",
+      "wait-for-text why is CI slow today",
+      "wait-for-text CI is back to normal",
       "hover textbox:Message to the agent",
     ],
     crop: '[role="textbox"][aria-label="Message to the agent"]',
-    focus: { width: 520, left: -28, top: -318 },
-    seconds: 8,
+    slackChannel: "#eng",
+    focus: { width: 420, left: -8, top: -272 },
+    seconds: 7,
   },
 ];
 

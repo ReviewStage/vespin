@@ -507,8 +507,8 @@ const SLACK_TAG_BEATS: readonly Beat[] = [
     plays: [
       {
         kind: BEAT_STEP.SAY,
-        after: 1 * SECOND,
-        text: "@Infra & costs can you move Mac mini updates to Sundays?",
+        after: 2.6 * SECOND,
+        text: "@Infra & costs why is CI slow today?",
         from: "CHARLES",
         slack: true,
       },
@@ -516,7 +516,7 @@ const SLACK_TAG_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 1.8 * SECOND,
-        text: "Done. It updates Sundays at 2 AM now.",
+        text: "A Mac mini was updating. CI is back to normal.",
         slack: true,
       },
     ],
@@ -527,6 +527,7 @@ export interface LivedInScenario {
   readonly purpose: string;
   readonly variant: number;
   readonly storyClock: StoryClock;
+  readonly emptyChats?: readonly string[];
   readonly beats: readonly Beat[];
 }
 
@@ -543,6 +544,7 @@ export const LIVED_IN_SCENARIOS: Readonly<Record<LivedInScenarioName, LivedInSce
       "The sidebar tip clips: the standing Inbox approvals and Chief of Staff answers, and a Slack tag Infra & costs answers when its chat opens, on a clock that never jumps.",
     variant: 0,
     storyClock: STORY_CLOCK.REAL,
+    emptyChats: [LIVED_IN_MANAGER_KEY.INFRA],
     beats: [...SLACK_TAG_BEATS, ...STANDING_BEATS],
   },
 };

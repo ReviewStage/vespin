@@ -70,6 +70,7 @@ a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
      default cast, and `?variant=` or `pnpm see --variant` overrides it.
    - `storyClock`: `STEPPED` lets `LATER` steps move the app's clock forward,
      so "14 minutes later" reads true; `REAL` ignores them.
+   - `emptyChats` opens the named Managers' chats with no messages.
    - Spread `STANDING_BEATS` in to keep the Inbox approvals answering.
 3. Run `pnpm exec vitest run packages/panel/src/tasks/lived-in-player.test.ts`.
    It loads every scenario and fails on a broken reference or a leaked name

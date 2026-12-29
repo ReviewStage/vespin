@@ -31,7 +31,7 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
-import { KEYCAP_LIT_MS, keycapScript, keycapsScript } from "./tip-keycaps.ts";
+import { KEYCAP_LIT_MS, keycapScript, keycapsScript, slackChannelScript } from "./tip-overlays.ts";
 import { recipesNamed, TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
 import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
@@ -145,6 +145,15 @@ async function launchBrowser(): Promise<PlaywrightBrowser> {
   }
 }
 
+function overlaysOf({ keycaps, slackChannel }: TipRecipe): readonly ((frame: Box) => string)[] {
+  return [
+    ...(keycaps === undefined ? [] : [(frame: Box) => keycapsScript(keycaps, frame)]),
+    ...(slackChannel === undefined
+      ? []
+      : [(frame: Box) => slackChannelScript(slackChannel, frame)]),
+  ];
+}
+
 async function runRecordedStep(
   page: PlaywrightPage,
   step: Step,
@@ -198,12 +207,12 @@ async function record(
 
     if (first !== undefined) boxes.push(first);
 
-    if (recipe.keycaps !== undefined) {
+    for (const overlay of overlaysOf(recipe)) {
       if (first === undefined) {
-        throw new Error(`${recipe.id} (${theme}): keycaps need "${recipe.crop}" from the start`);
+        throw new Error(`${recipe.id} (${theme}): overlays need "${recipe.crop}" from the start`);
       }
 
-      await page.evaluate(keycapsScript(recipe.keycaps, cropFor(first, frame, recipe.focus)));
+      await page.evaluate(overlay(cropFor(first, frame, recipe.focus)));
     }
 
     const opened = performance.now();
