@@ -224,6 +224,10 @@ function openedIn(agent: Agent, clientKey: string) {
     : recordingPlaceOf(agent, undefined);
 }
 
+function repliedUnder(input: SendSlackMessageInput): string | undefined {
+  return input.thread === NEW_THREAD ? undefined : input.thread;
+}
+
 const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   reach: SlackReach,
   clientKey: string,
@@ -256,7 +260,12 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   };
 
   let posted: Option.Option<SlackMessage>;
-  const under = input.thread === NEW_THREAD ? undefined : input.thread;
+
+  const under =
+    agent.kind === AGENT_KIND.MANAGER && Option.isSome(reach.thread)
+      ? reach.thread.value.threadTs
+      : repliedUnder(input);
+
   let threadTs = under;
   let keptFor: string;
 
@@ -599,7 +608,10 @@ export function runSendSlackMessage(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent, SLACK_USE.POST);
+      const reached = yield* reachSlack(agent, SLACK_USE.POST, {
+        channel: read.success.channel,
+        ts: repliedUnder(read.success),
+      });
 
       if (Result.isFailure(reached)) {
         return reached.failure === SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED

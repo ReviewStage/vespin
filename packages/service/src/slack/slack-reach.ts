@@ -11,6 +11,7 @@ import { slackChannelNamed } from "@repo/features/slack-bot-wire";
 import { Effect, Option, Result } from "effect";
 import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import { reachedChannels } from "./slack-channels.js";
+import { type SlackPlace, slackThreadBot } from "./slack-thread-bot.js";
 
 export const SLACK_REACH_REFUSAL = {
   NOT_CONNECTED:
@@ -44,26 +45,46 @@ export const SLACK_USE = { POST: "post", REACT: "react", READ: "read" } as const
 
 type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
 
+const SLACK_CHANNEL_ID = /^[CDG][A-Z0-9]+$/u;
+
 export const slackReaderOf = Effect.fn("web/slackReaderOf")(function* (
   agent: Agent,
-): Effect.fn.Return<SlackWorkspaceBot, never, SlackBot | DatabaseServices> {
+  place: SlackPlace | undefined,
+): Effect.fn.Return<SlackWorkspaceBot, StoreFailure, SlackBot | DatabaseServices> {
   const slack = yield* SlackBot;
-  const own = yield* slack.forAgent(agent);
+  const { bot } = yield* slackThreadBot(slack, agent, place);
 
-  return own.connected ? own : yield* slack.forWorkspace(agent.organizationId);
+  return bot.connected ? bot : yield* slack.forWorkspace(agent.organizationId);
 });
 
 export const reachSlack = Effect.fn("web/reachSlack")(function* (
   agent: Agent,
   use: SlackUse,
+  named?: { readonly channel?: string | undefined; readonly ts: string | undefined },
 ): Effect.fn.Return<
   Result.Result<SlackReach, SlackReachRefusal>,
   StoreFailure,
   SlackBot | DatabaseServices
 > {
-  const own = yield* (yield* SlackBot).forAgent(agent);
+  const slack = yield* SlackBot;
+
+  const { bot: speaking, sharedThread } = yield* slackThreadBot(
+    slack,
+    agent,
+    named?.ts === undefined
+      ? undefined
+      : {
+          channelId: SLACK_CHANNEL_ID.test(named.channel ?? "") ? named.channel : undefined,
+          ts: named.ts,
+        },
+  );
+
   const manager = agent.kind === AGENT_KIND.MANAGER;
-  const bot = use === SLACK_USE.READ ? yield* slackReaderOf(agent) : own;
+
+  const bot =
+    use === SLACK_USE.READ && !speaking.connected
+      ? yield* slack.forWorkspace(agent.organizationId)
+      : speaking;
 
   if (!bot.connected) {
     return Result.fail(
@@ -84,11 +105,11 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
   );
 
   if (Option.isNone(team)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const thread = manager ? Option.none<SlackThread>() : yield* currentSlackThread(agent.id);
+  const thread = manager ? sharedThread : yield* currentSlackThread(agent.id);
 
   return Result.succeed({
     bot,
-    ownApp: manager && own.connected,
+    ownApp: manager && speaking.connected && Option.isNone(sharedThread),
     agent,
     botUserId: team.value.botUserId,
     thread,
@@ -106,8 +127,13 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   DatabaseServices
 > {
   const place = { agentId: reach.agent.id, channelId: named };
+  const manager = reach.agent.kind === AGENT_KIND.MANAGER;
 
-  const throughSharedBot = reach.agent.kind === AGENT_KIND.MANAGER && !reach.ownApp;
+  const sharedThread = manager ? Option.getOrUndefined(reach.thread) : undefined;
+
+  if (sharedThread?.channelId === named) return Result.succeed({ id: named });
+
+  const throughSharedBot = manager && !reach.ownApp;
 
   const held =
     use === SLACK_USE.READ
@@ -129,6 +155,12 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   if (held && channel === undefined) return Result.succeed({ id: named });
 
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
+
+  if (sharedThread !== undefined) {
+    return channel?.id === sharedThread.channelId
+      ? Result.succeed({ id: channel.id, name: channel.name })
+      : Result.fail(SLACK_REACH_REFUSAL.NOT_IN_CHANNEL);
+  }
 
   const inChannel =
     channel !== undefined &&

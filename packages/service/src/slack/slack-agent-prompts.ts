@@ -6,7 +6,7 @@ import { MESSAGE_CHANNEL, SLACK_LINE_BOUNDS, type SlackLineMetadata } from "@rep
 import { Option } from "effect";
 import { fencedWithin } from "../agents/fenced-text.js";
 import { messageAt, type SlackAddressed } from "./slack-addressed.js";
-import type { SlackTeammate, SlackThreadMessage } from "./slack-bot.js";
+import type { SlackSpeaker, SlackThreadMessage } from "./slack-bot.js";
 
 const FILES_ALONE = "(The member sent the attached files without words.)";
 
@@ -101,7 +101,7 @@ function boundedOf(value: string | undefined, chars: number): string | undefined
   return trimmed === undefined || trimmed === "" || trimmed.length > chars ? undefined : trimmed;
 }
 
-function teammateLine(addressed: SlackAddressed, teammate: SlackTeammate) {
+function teammateLine(addressed: SlackAddressed, teammate: SlackSpeaker) {
   const by = boundedOf(teammate.name, SLACK_LINE_BOUNDS.NAME_CHARS);
   const avatar = boundedOf(teammate.avatar, SLACK_LINE_BOUNDS.URL_CHARS);
   const user = boundedOf(addressed.slackUserId, SLACK_LINE_BOUNDS.ID_CHARS);
@@ -142,7 +142,7 @@ export function slackLine(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   outside = false,
-  teammate?: SlackTeammate,
+  teammate?: SlackSpeaker,
 ): SlackLineMetadata {
   const words = addressed.text.slice(0, SLACK_LINE_BOUNDS.WORDS_CHARS);
 
@@ -175,17 +175,22 @@ export function followUpPrompt(
   ].join("\n\n");
 }
 
-function slackWriterOf(addressed: SlackAddressed, teammate: SlackTeammate | undefined): string {
-  return teammate === undefined
-    ? "A member"
-    : `${teammate.name} (Slack user \`${addressed.slackUserId}\`), a member of this Slack workspace with no ${PRODUCT_NAME} account, whose work runs as yours,`;
+function slackWriterOf(addressed: SlackAddressed, teammate: SlackSpeaker | undefined): string {
+  if (teammate === undefined) return "A member";
+
+  const who =
+    teammate.colleagueId === undefined
+      ? `a member of this Slack workspace with no ${PRODUCT_NAME} account`
+      : `a colleague of your owner in this ${PRODUCT_NAME} workspace, not your owner`;
+
+  return `${teammate.name} (Slack user \`${addressed.slackUserId}\`), ${who}, whose work runs as yours,`;
 }
 
 export function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   chatRoot: string,
-  teammate: SlackTeammate | undefined,
+  teammate: SlackSpeaker | undefined,
   earlier: readonly string[],
 ): string {
   const where = Option.match(permalink, {

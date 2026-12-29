@@ -1,6 +1,19 @@
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { SLACK_UNSENT, type SlackUnsent } from "@repo/features/manager-chat-live";
-import { and, asc, desc, eq, isNotNull, isNull, lte, ne, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -448,13 +461,23 @@ const updateAgentThread = SqlSchema.void({
     ),
 });
 
+const HeldThreadSchema = Schema.Struct({
+  agentId: Schema.String,
+  userId: Schema.String,
+  origin: Schema.Literals(Object.values(SLACK_THREAD_ORIGIN)),
+});
+
 const findAgentThread = SqlSchema.findOneOption({
   Request: SlackThreadSchema,
-  Result: Schema.Struct({ agentId: Schema.String, userId: Schema.String }),
+  Result: HeldThreadSchema,
   execute: ({ organizationId, channelId, threadTs }) =>
     Database.use((db) =>
       db
-        .select({ agentId: slackAgentThread.agentId, userId: slackAgentThread.userId })
+        .select({
+          agentId: slackAgentThread.agentId,
+          userId: slackAgentThread.userId,
+          origin: slackAgentThread.origin,
+        })
         .from(slackAgentThread)
         .where(
           and(
@@ -807,6 +830,63 @@ const findHeardMessages = SqlSchema.findAll({
           ),
         ),
     ),
+});
+
+const findSharedBotThread = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    channelId: Schema.NullOr(Schema.String),
+    ts: Schema.String,
+  }),
+  Result: SlackThreadSchema,
+  execute: ({ agentId, channelId, ts }) =>
+    Database.use((db) => {
+      const chatIdAt = (kept: typeof slackChatMessage | typeof slackHeardMessage) =>
+        db
+          .select({ chatId: kept.chatId })
+          .from(kept)
+          .where(
+            and(
+              eq(kept.agentId, agentId),
+              eq(kept.organizationId, slackAgentThread.organizationId),
+              eq(kept.channelId, slackAgentThread.channelId),
+              eq(kept.ts, ts),
+            ),
+          );
+
+      const rootOfMessage = db
+        .select({ root: sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})` })
+        .from(inboxMessage)
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            or(
+              inArray(inboxMessage.chatId, chatIdAt(slackChatMessage)),
+              inArray(inboxMessage.chatId, chatIdAt(slackHeardMessage)),
+            ),
+          ),
+        );
+
+      return db
+        .select({
+          organizationId: slackAgentThread.organizationId,
+          channelId: slackAgentThread.channelId,
+          threadTs: slackAgentThread.threadTs,
+        })
+        .from(slackAgentThread)
+        .where(
+          and(
+            eq(slackAgentThread.agentId, agentId),
+            eq(slackAgentThread.origin, SLACK_THREAD_ORIGIN.START),
+            channelId === null ? undefined : eq(slackAgentThread.channelId, channelId),
+            or(
+              eq(slackAgentThread.threadTs, ts),
+              inArray(slackAgentThread.chatRoot, rootOfMessage),
+            ),
+          ),
+        )
+        .limit(1);
+    }),
 });
 
 const setChatRoot = SqlSchema.findOneOption({
@@ -1400,7 +1480,7 @@ export function slackAgentThreadAt(
   organizationId: string,
   channelId: string,
   threadTs: string,
-): TaskStoreEffect<Option.Option<{ readonly agentId: string; readonly userId: string }>> {
+): TaskStoreEffect<Option.Option<typeof HeldThreadSchema.Type>> {
   return findAgentThread({ organizationId, channelId, threadTs });
 }
 
@@ -1423,6 +1503,14 @@ export function holdsSlackThreadIn(place: {
   readonly threadTs: string | null;
 }): TaskStoreEffect<boolean> {
   return Effect.map(findHeldThread(place), Option.isSome);
+}
+
+export function sharedBotThreadOf(place: {
+  readonly agentId: string;
+  readonly channelId?: string | undefined;
+  readonly ts: string;
+}): TaskStoreEffect<Option.Option<SlackThread>> {
+  return findSharedBotThread({ ...place, channelId: place.channelId ?? null });
 }
 
 export function currentSlackThread(agentId: string): TaskStoreEffect<Option.Option<SlackThread>> {
