@@ -8,6 +8,7 @@ import {
   type BootFailure,
   type BootPhase,
   type BootStep,
+  UNSETTLED_BOOT_PHASES,
 } from "@repo/features/agent-boot";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -35,12 +36,6 @@ type AgentBootEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const PHASES: readonly BootPhase[] = Object.values(BOOT_PHASE);
 const FAILURES: readonly BootFailure[] = Object.values(BOOT_FAILURE);
-
-const UNSETTLED_PHASES: readonly BootPhase[] = [
-  ...BOOTING_PHASES,
-  BOOT_PHASE.BUILDING,
-  BOOT_PHASE.HANDING_OFF,
-];
 
 export interface AgentBootRow {
   readonly agentId: string;
@@ -222,7 +217,7 @@ const deleteReady = SqlSchema.void({
 
 function lapsedAt(now: Date) {
   return and(
-    inArray(agentBootTable.phase, UNSETTLED_PHASES),
+    inArray(agentBootTable.phase, UNSETTLED_BOOT_PHASES),
     lte(agentBootTable.deadlineAt, now),
     sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
   );
@@ -449,7 +444,7 @@ function failedInLock(
   return Effect.gen(function* () {
     const failed = yield* moved(agentId, {
       attempt,
-      from: UNSETTLED_PHASES,
+      from: UNSETTLED_BOOT_PHASES,
       to: BOOT_PHASE.FAILED,
       at,
       failure,
@@ -561,7 +556,7 @@ export function lapsedAgentBoot(
 }
 
 export function agentBootSettled(boot: Pick<AgentBootRow, "phase">): boolean {
-  return !UNSETTLED_PHASES.includes(boot.phase);
+  return !UNSETTLED_BOOT_PHASES.includes(boot.phase);
 }
 
 export function endAgentBoot(agentId: string): AgentBootEffect<void> {
