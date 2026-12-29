@@ -46,12 +46,14 @@ const KILL_GRACE = Duration.seconds(1);
 
 const INSTALL_WITHIN = Duration.minutes(10);
 
-const machine = Effect.sync(() => ({
-  name: DARWIN_HOST.deviceName(),
-  platform: DARWIN_HOST.platform,
-  arch: DEVICE_ARCH.ARM64,
-  ...DARWIN_HOST.machine(),
-}));
+const machine = Effect.gen(function* () {
+  return {
+    name: yield* DARWIN_HOST.deviceName,
+    platform: DARWIN_HOST.platform,
+    arch: DEVICE_ARCH.ARM64,
+    ...(yield* DARWIN_HOST.machine),
+  };
+});
 
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(

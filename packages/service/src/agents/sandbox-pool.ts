@@ -26,7 +26,11 @@ import { AgentImage } from "./coder-host/agent-image.js";
 import { homeOf } from "./sandbox-home.js";
 import { leftBehindRecorded } from "./sandbox-left-behind.js";
 
-const POOL_SIZE_CONFIG = "SANDBOX_POOL_SIZE";
+const POOL_SIZE_CONFIG = { BASE: "SANDBOX_POOL_SIZE", SEED: "SANDBOX_SEEDED_POOL_SIZE" } as const;
+
+export const POOL_OF = { BASE: "base", SEED: "seed" } as const;
+
+type PoolOf = (typeof POOL_OF)[keyof typeof POOL_OF];
 
 const PRODUCTION_POOL_SIZE = 5;
 
@@ -42,8 +46,8 @@ const IMAGE_UNREAD = "the agents' image could not be read";
 
 class PoolSlotLost extends Data.TaggedError("PoolSlotLost") {}
 
-const poolSize = Config.all({
-  asked: Config.option(Config.Int(POOL_SIZE_CONFIG)),
+const basePoolSize = Config.all({
+  asked: Config.option(Config.Int(POOL_SIZE_CONFIG.BASE)),
   deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
 }).pipe(
   Effect.map(({ asked, deployment }) =>
@@ -52,9 +56,21 @@ const poolSize = Config.all({
     ),
   ),
   Effect.catch((failure) =>
-    Effect.as(Effect.logError(`${POOL_SIZE_CONFIG} was not read: ${failure.message}`), 0),
+    Effect.as(Effect.logError(`${POOL_SIZE_CONFIG.BASE} was not read: ${failure.message}`), 0),
   ),
 );
+
+const seededPoolSize = Config.Int(POOL_SIZE_CONFIG.SEED).pipe(
+  Config.withDefault(0),
+  Effect.catch((failure) =>
+    Effect.as(Effect.logError(`${POOL_SIZE_CONFIG.SEED} was not read: ${failure.message}`), 0),
+  ),
+);
+
+const POOL_SIZE = {
+  [POOL_OF.BASE]: basePoolSize,
+  [POOL_OF.SEED]: seededPoolSize,
+} satisfies Record<PoolOf, Effect.Effect<number>>;
 
 const pooledDeleted = (api: SandboxService, name: string) =>
   api.delete(name).pipe(
@@ -165,8 +181,9 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   api: SandboxService,
   snapshotId: string,
   coldCreate: Effect.Effect<OpenedSandbox, E, R>,
+  of: PoolOf = POOL_OF.BASE,
 ): Effect.fn.Return<OpenedSandbox, E | SandboxUnavailable, R | DatabaseServices> {
-  const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* poolSize : 0;
+  const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* POOL_SIZE[of] : 0;
 
   if (size <= 0) return yield* coldCreate;
   const pool = { ...homeOf(api), snapshotId };
@@ -217,7 +234,7 @@ export const reconcileSandboxPool = Effect.fnUntraced(function* () {
     (name) => pooledDeleted(api, name),
     { discard: true },
   );
-  const size = yield* poolSize;
+  const size = yield* basePoolSize;
 
   if (size > 0 && baseSnapshotId !== undefined) {
     const pool = { ...homeOf(api), snapshotId: baseSnapshotId };

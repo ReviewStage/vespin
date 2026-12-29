@@ -7,6 +7,7 @@ import {
   runningAgentSandbox,
   SANDBOX_UNREACHABLE,
 } from "../agent-sandbox-running.js";
+import { bridgePeerSource } from "../bridge-peer.js";
 import {
   BROWSER_UNREACHABLE,
   BrowserUnreachable,
@@ -285,83 +286,22 @@ const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const [listen, session, mark, ...fixed] = process.argv.slice(2).map(String);
 const ACCEPT_KEY = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const MESSAGE_BYTES = ${DESKTOP_BRIDGE.MESSAGE_BYTES};
-const OP = { TEXT: 1, CLOSE: 8, PING: 9, PONG: 10 };
 const DISPLAY = /^:[0-9]+$/;
 const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\n${DESKTOP_BRIDGE.MARK_HEADER}: " + mark + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
-const frameOf = (opcode, payload) => {
-  const size = payload.length;
-  const head = Buffer.alloc(size < 126 ? 2 : size < 65536 ? 4 : 10);
-  head[0] = 0x80 | opcode;
-  if (size < 126) head[1] = size;
-  else if (size < 65536) { head[1] = 126; head.writeUInt16BE(size, 2); }
-  else { head[1] = 127; head.writeBigUInt64BE(BigInt(size), 2); }
-  return Buffer.concat([head, payload]);
-};
+${bridgePeerSource(DESKTOP_BRIDGE.MESSAGE_BYTES)}
 const bridged = (socket, display) => {
   const child = spawn(process.execPath, ["--no-warnings", session, display, ...fixed], { stdio: ["pipe", "pipe", "ignore"] });
-  let open = true;
-  let held = Buffer.alloc(0);
-  let parts = [];
-  let size = 0;
-  let lines = "";
-  const write = (opcode, payload) => {
-    if (open && socket.writable) socket.write(frameOf(opcode, payload));
-  };
-  const close = () => {
-    if (!open) return;
-    write(OP.CLOSE, Buffer.alloc(0));
-    open = false;
-    child.stdin.end();
-    socket.end();
-  };
-  const take = () => {
-    while (open && held.length >= 2) {
-      const fin = (held[0] & 0x80) !== 0;
-      const opcode = held[0] & 0x0f;
-      const masked = (held[1] & 0x80) !== 0;
-      let length = held[1] & 0x7f;
-      let at = 2;
-      if (length === 126) { if (held.length < 4) return; length = held.readUInt16BE(2); at = 4; }
-      else if (length === 127) { if (held.length < 10) return; length = Number(held.readBigUInt64BE(2)); at = 10; }
-      if (length > MESSAGE_BYTES) return close();
-      const mask = at;
-      if (masked) at += 4;
-      if (held.length < at + length) return;
-      const payload = Buffer.from(held.subarray(at, at + length));
-      if (masked) for (let i = 0; i < payload.length; i++) payload[i] ^= held[mask + (i % 4)];
-      held = held.subarray(at + length);
-      if (opcode === OP.CLOSE) return close();
-      if (opcode === OP.PING) { write(OP.PONG, payload); continue; }
-      if (opcode === OP.PONG) continue;
-      parts.push(payload);
-      size += length;
-      if (size > MESSAGE_BYTES) return close();
-      if (!fin) continue;
-      const message = Buffer.concat(parts).toString("utf8");
-      parts = [];
-      size = 0;
+  const peer = peerOf(
+    socket,
+    (message) => {
       if (child.stdin.writable) child.stdin.write(message + "\\n");
-    }
-  };
+    },
+    () => child.stdin.end(),
+  );
+  linesOf(child.stdout, peer.sayText);
   child.stdin.on("error", () => {});
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => {
-    lines += chunk;
-    for (let at = lines.indexOf("\\n"); at >= 0; at = lines.indexOf("\\n")) {
-      const line = lines.slice(0, at);
-      lines = lines.slice(at + 1);
-      if (line !== "") write(OP.TEXT, Buffer.from(line));
-    }
-  });
-  child.on("exit", close);
-  child.on("error", close);
-  socket.on("data", (chunk) => {
-    held = held.length === 0 ? chunk : Buffer.concat([held, chunk]);
-    take();
-  });
-  socket.on("close", close);
-  socket.on("error", () => socket.destroy());
+  child.on("exit", peer.close);
+  child.on("error", peer.close);
 };
 const server = http.createServer((_request, response) => {
   response.writeHead(404, { "${DESKTOP_BRIDGE.MARK_HEADER}": mark }).end();

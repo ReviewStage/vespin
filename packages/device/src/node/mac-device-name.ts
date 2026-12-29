@@ -1,27 +1,15 @@
-import childProcess from "node:child_process";
 import os from "node:os";
+import { Effect } from "effect";
+import type { ChildProcessSpawner } from "effect/process";
+import { printedInTime } from "./printed.js";
 
-const COMPUTER_NAME_TIMEOUT_MS = 2_000;
-
-function computerName(): string {
-  try {
-    return childProcess
-      .execFileSync("/usr/sbin/scutil", ["--get", "ComputerName"], {
-        encoding: "utf8",
-        timeout: COMPUTER_NAME_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "ignore"],
-      })
-      .trim();
-  } catch {
-    return "";
-  }
-}
-
-export function machineDeviceName(): string {
-  const chosen = computerName();
-
+export const machineDeviceName: Effect.Effect<
+  string,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner
+> = Effect.map(printedInTime("/usr/sbin/scutil", ["--get", "ComputerName"]), (chosen) => {
   if (chosen.length > 0) return chosen;
   const host = os.hostname().replace(/\.local$/u, "");
 
   return host.length > 0 ? host : "This Mac";
-}
+});
