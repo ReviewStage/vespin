@@ -210,10 +210,11 @@ export function SlackManagersSections({
   const missing = slackConfigTokenMissing(tokens.data);
   const unread = readFailed(tokens) && !saved && !missing;
 
-  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(
-    managers,
-    teamName !== undefined && missing,
-  );
+  const { inSlack, notInSlack, asksTokens } = slackManagerGroups(managers, {
+    botConnected: teamName !== undefined,
+    tokensMissing: missing,
+    tokensFailed: tokenFailure !== undefined,
+  });
 
   if (managers.length === 0 && !saved && !unread) return null;
 
@@ -242,7 +243,7 @@ export function SlackManagersSections({
           onRetry={() => void tokens.refetch()}
         />
       ) : null}
-      {teamName !== undefined && (awaitsTokens || tokenFailure !== undefined) ? (
+      {teamName !== undefined && asksTokens ? (
         <SlackTokenSteps
           workspaceId={workspaceId}
           teamName={teamName}

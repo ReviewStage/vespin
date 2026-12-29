@@ -1,6 +1,7 @@
 import { githubUserAvatarUrl } from "@repo/features/account-picture";
 import {
   activeGitHubAccounts,
+  GITHUB_HELD_WORDS,
   GITHUB_MOVE_HERE,
   type GitHubHeldElsewhere,
   githubApprovalLine,
@@ -15,7 +16,7 @@ import {
   tokenRepositoryOwners,
 } from "@repo/features/github-repository-choice";
 import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
-import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, andList, countWords, noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -30,13 +31,15 @@ import {
   MemberRow,
   PUSH_ROW_GOES,
   PushRow,
+  useAsyncAction,
 } from "@repo/ui-native";
 
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import { useWrite } from "../use-write.js";
+import { refusalOf, useWrite } from "../use-write.js";
 import { GITHUB_WORDS, useGitHubConnection } from "./github-connection.js";
 import {
   useGitHubListing,
@@ -46,14 +49,14 @@ import {
 
 export function GitHubWorkspaceSections({
   workspace,
-  onMove,
+  move,
 }: {
   readonly workspace: Workspace;
-  readonly onMove: (held: GitHubHeldElsewhere) => void;
+  readonly move: GitHubMove;
 }) {
   return (
     <>
-      <GitHubAppSection workspace={workspace} onMove={onMove} />
+      <GitHubAppSection workspace={workspace} move={move} />
       <GitHubRepositoriesSection workspace={workspace} />
     </>
   );
@@ -63,10 +66,10 @@ const TITLE = SETTINGS_SCOPE_HEADING.WORKSPACE;
 
 function GitHubAppSection({
   workspace,
-  onMove,
+  move,
 }: {
   readonly workspace: Workspace;
-  readonly onMove: (held: GitHubHeldElsewhere) => void;
+  readonly move: GitHubMove;
 }) {
   const { install, opening, refusal } = useGitHubConnection(workspace.id);
   const workspaces = useWorkspaces();
@@ -101,48 +104,85 @@ function GitHubAppSection({
           onPress: install,
         }}
       />
-      {elsewhere.map((held) => (
-        <ConnectionRow
-          key={held.workspaceId}
-          name={andList(held.logins)}
-          lines={[{ text: githubConnectedTo(held) }]}
-          act={held.canMove ? { label: GITHUB_MOVE_HERE, onPress: () => onMove(held) } : undefined}
-        />
-      ))}
+      {elsewhere.map((held) => {
+        const sent = move.sent === held.workspaceId;
+
+        return (
+          <ConnectionRow
+            key={held.workspaceId}
+            name={andList(held.logins)}
+            lines={[
+              { text: githubConnectedTo(held) },
+              ...(sent && move.refusal !== undefined
+                ? [{ text: move.refusal, problem: true }]
+                : []),
+            ]}
+            act={
+              held.canMove
+                ? {
+                    label: sent && move.running ? GITHUB_HELD_WORDS.MOVING : GITHUB_MOVE_HERE,
+                    disabled: move.running,
+                    onPress: () => move.ask(held),
+                  }
+                : undefined
+            }
+          />
+        );
+      })}
     </ListSection>
   );
 }
 
-export function GitHubMoveAsk({
-  workspace,
-  held,
-  onDismiss,
-}: {
-  readonly workspace: Workspace;
-  readonly held: GitHubHeldElsewhere | undefined;
-  readonly onDismiss: () => void;
-}) {
+export function useGitHubMove(workspaceId: string) {
   const acts = useHostActs();
   const write = useWrite();
-  const question = held === undefined ? undefined : githubMoveQuestion(held, workspace.name);
+  const moving = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const [asked, setAsked] = useState<GitHubHeldElsewhere | undefined>(undefined);
+  const [sent, setSent] = useState<string | undefined>(undefined);
+
+  return {
+    asked,
+    ask: setAsked,
+    dismiss: () => setAsked(undefined),
+    running: moving.running,
+    sent,
+    refusal: moving.refusal,
+    send: () => {
+      if (asked === undefined) return;
+      setAsked(undefined);
+      setSent(asked.workspaceId);
+      void moving.run(() =>
+        refusalOf(write, () =>
+          acts[ACT_KIND.WORKSPACE_GITHUB_MOVE]({
+            workspaceId,
+            sourceWorkspaceId: asked.workspaceId,
+          }),
+        ),
+      );
+    },
+  };
+}
+
+type GitHubMove = ReturnType<typeof useGitHubMove>;
+
+export function GitHubMoveAsk({
+  workspace,
+  move,
+}: {
+  readonly workspace: Workspace;
+  readonly move: GitHubMove;
+}) {
+  const question =
+    move.asked === undefined ? undefined : githubMoveQuestion(move.asked, workspace.name);
 
   return (
     <ConfirmAsk
       title={question?.title ?? ""}
       message={question?.body}
       act={question?.verb ?? ""}
-      presented={held !== undefined}
-      onDismiss={onDismiss}
-      onAct={() => {
-        if (held === undefined) return;
-        onDismiss();
-        void write(() =>
-          acts[ACT_KIND.WORKSPACE_GITHUB_MOVE]({
-            workspaceId: workspace.id,
-            sourceWorkspaceId: held.workspaceId,
-          }),
-        );
-      }}
+      presented={move.asked !== undefined}
+      onDismiss={move.dismiss}
+      onAct={move.send}
     />
   );
 }

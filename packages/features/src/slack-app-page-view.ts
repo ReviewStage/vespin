@@ -27,19 +27,28 @@ export const SLACK_TOKEN_STEP = {
 export interface SlackManagerGroups {
   readonly inSlack: readonly SlackManagerAppRow[];
   readonly notInSlack: readonly SlackManagerAppRow[];
-  readonly awaitsTokens: boolean;
+  readonly asksTokens: boolean;
 }
 
 export function slackManagerGroups(
   managers: readonly SlackManagerAppRow[],
-  tokensMissing: boolean,
+  {
+    botConnected,
+    tokensMissing,
+    tokensFailed = false,
+  }: {
+    readonly botConnected: boolean;
+    readonly tokensMissing: boolean;
+    readonly tokensFailed?: boolean;
+  },
 ): SlackManagerGroups {
+  const awaiting = botConnected && tokensMissing;
   const out = managers.filter(({ state }) => state !== SLACK_MANAGER_APP_ROW_STATE.INSTALLED);
   const made = out.filter(({ state }) => state !== SLACK_MANAGER_APP_ROW_STATE.NONE);
 
   return {
     inSlack: managers.filter(({ state }) => state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED),
-    notInSlack: tokensMissing ? made : out,
-    awaitsTokens: tokensMissing && made.length < out.length,
+    notInSlack: awaiting ? made : out,
+    asksTokens: botConnected && (tokensFailed || (tokensMissing && made.length < out.length)),
   };
 }

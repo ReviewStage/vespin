@@ -1,4 +1,3 @@
-import type { GitHubHeldElsewhere } from "@repo/features/github-held-elsewhere";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
@@ -21,6 +20,7 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import {
   GitHubMoveAsk,
   GitHubWorkspaceSections,
+  useGitHubMove,
 } from "../../../github/github-workspace-sections.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
 import { SlackManagersSections } from "../../../integrations/slack-managers.js";
@@ -109,7 +109,7 @@ function GitHubPage({
   readonly workspace: Workspace;
   readonly view: IntegrationsView;
 }) {
-  const [moving, setMoving] = useState<GitHubHeldElsewhere | undefined>(undefined);
+  const move = useGitHubMove(workspace.id);
   const provider = INTEGRATION_PROVIDER.GITHUB;
 
   return (
@@ -118,10 +118,10 @@ function GitHubPage({
         <SettingsForm privateContent>
           <AccountsHead provider={provider} view={view} underYou />
           <AccountsSection provider={provider} view={view} underYou />
-          <GitHubWorkspaceSections workspace={workspace} onMove={setMoving} />
+          <GitHubWorkspaceSections workspace={workspace} move={move} />
         </SettingsForm>
       </Screen>
-      <GitHubMoveAsk workspace={workspace} held={moving} onDismiss={() => setMoving(undefined)} />
+      <GitHubMoveAsk workspace={workspace} move={move} />
     </>
   );
 }

@@ -305,10 +305,10 @@ function ManagersGroup({
   const missing = slackConfigTokenMissing(tokens.data);
   const unread = readFailed(tokens) && !saved && !missing;
 
-  const { inSlack, notInSlack, awaitsTokens } = slackManagerGroups(
-    managers,
-    team !== undefined && missing,
-  );
+  const { inSlack, notInSlack, asksTokens } = slackManagerGroups(managers, {
+    botConnected: team !== undefined,
+    tokensMissing: missing,
+  });
 
   const rowsOf = (rows: readonly SlackManagerAppRow[]) =>
     rows.map((manager) => (
@@ -343,7 +343,7 @@ function ManagersGroup({
               />
             </SettingsSection>
           ) : null}
-          {awaitsTokens ? <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} /> : null}
+          {asksTokens ? <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} /> : null}
           {notInSlack.length === 0 && !saved ? null : (
             <SettingsSection
               {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
