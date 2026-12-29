@@ -184,10 +184,12 @@ export function useModelPick(
 
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
+
   const models = useMemo(
     () => modelOptions(connectedModels(catalog, model), model),
     [catalog, model],
   );
+
   const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
   const pickAt = (id: string) => {
