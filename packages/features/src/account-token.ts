@@ -4,7 +4,7 @@ export class AccountRefreshFailed extends Data.TaggedError("AccountRefreshFailed
   readonly message: string;
 }> {}
 
-export interface StandingToken {
+interface StandingToken {
   readonly accessToken: string;
   readonly expiresAt: number | undefined;
 }
