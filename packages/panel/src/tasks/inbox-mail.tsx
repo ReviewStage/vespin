@@ -275,20 +275,17 @@ function ThreadPreview({
 
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
+  const drawn = (
+    <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+  );
+
+  if (reply === undefined) return drawn;
+
   return (
-    <>
-      {reply === undefined ? null : (
-        <>
-          <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />{" "}
-        </>
-      )}
-      <SentMessageWords
-        agentId={message.agentId}
-        files={files}
-        words={words}
-        clip={PREVIEW_CHARS}
-      />
-    </>
+    <span className="inline-flex items-baseline gap-tight-gap">
+      <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />
+      {drawn}
+    </span>
   );
 }
 
