@@ -1742,13 +1742,13 @@ function serviceKeeping(kept: Map<string, unknown[]>) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (String(url) !== TRANSCRIPTS_URL) return service.respond(String(url), init ?? {});
     const { call, key, entries } = JSON.parse(String(init?.body));
-    const held = kept.get(key.subpath) ?? [];
+    const held = kept.get(key.sessionId) ?? [];
 
     if (call !== RUNNER_TRANSCRIPTS.CALL.APPEND) {
       return Response.json({ entries: held, next: null });
     }
 
-    kept.set(key.subpath, [...held, ...entries]);
+    kept.set(key.sessionId, [...held, ...entries]);
 
     return Response.json({});
   });

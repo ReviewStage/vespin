@@ -10,7 +10,7 @@ import type { transcriptStore } from "./transcripts.js";
 
 type TranscriptStore = Pick<ReturnType<typeof transcriptStore>, "append" | "load">;
 
-export interface AgyCheckpoint {
+interface AgyCheckpoint {
   readonly session: string;
   readonly version: string;
 }
@@ -40,10 +40,9 @@ export class AgySessionUnkept extends Data.TaggedError("AgySessionUnkept")<{
 
 const unkept = (cause: unknown) => new AgySessionUnkept({ detail: detailOf(cause) });
 
-const keyOf = ({ session, version }: AgyCheckpoint) => ({
+const keyOf = (version: string) => ({
   projectKey: RUNNER_TRANSCRIPTS.AGY_PROJECT,
-  sessionId: session,
-  subpath: version,
+  sessionId: version,
 });
 
 const sessionFolder = (home: string) => join(home, AGY_FOLDER.IN_HOME);
@@ -86,7 +85,7 @@ export const readAgySession = Effect.fn("agent-runner/gemini/readAgySession")(fu
 
 export const saveAgySession = Effect.fn("agent-runner/gemini/saveAgySession")(function* (
   store: TranscriptStore,
-  checkpoint: AgyCheckpoint,
+  version: string,
   files: Readonly<Record<string, string>>,
 ) {
   yield* Effect.tryPromise({
@@ -97,7 +96,7 @@ export const saveAgySession = Effect.fn("agent-runner/gemini/saveAgySession")(fu
       for (let part = 0; part < parts; part += 1) {
         const data = text.slice(part * PART_CHARS, (part + 1) * PART_CHARS);
         const entry: Part = { type: "base64", part, parts, data };
-        await store.append(keyOf(checkpoint), [entry]);
+        await store.append(keyOf(version), [entry]);
       }
     },
     catch: unkept,
@@ -111,7 +110,7 @@ export const restoreAgySession = Effect.fn("agent-runner/gemini/restoreAgySessio
 ) {
   yield* Effect.tryPromise({
     try: async () => {
-      const held = decodeParts((await store.load(keyOf(checkpoint))) ?? []);
+      const held = decodeParts((await store.load(keyOf(checkpoint.version))) ?? []);
 
       if (
         held.length === 0 ||
