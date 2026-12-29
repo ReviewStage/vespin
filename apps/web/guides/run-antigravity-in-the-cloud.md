@@ -27,13 +27,13 @@ We build Vespin. If Antigravity is the only agent you use, try Google's first.
 2. Create a project and attach your GitHub repositories. Private repositories in one project must all belong to the same owner.
 3. Run `/env-setup` in a chat to have the agent work out your install commands. It saves them to `.agents/environment.json` through a pull request, or to the project's setup script. Each new conversation starts in a fresh environment and runs them.
 4. Add keys the agent needs as network secrets where you can. Google adds those to outbound requests, so they're never exposed inside the environment. Environment variables are readable by any code that runs there.
-5. Describe the task. When it's done, review the diff, commit, and push from the Review pane. To let the agent open pull requests, add the GitHub plugin.
+5. Describe the task. When it's done, review the diff, commit, and push from the Review Changes pane. To let the agent open pull requests, add the GitHub plugin.
 
 From a terminal, `agy --remote-agent` starts a remote conversation. It doesn't see your local folder, so attach the repository to the project first.
 
-Remote Agents run every command without asking by default. To approve sensitive operations yourself, choose Request Review in Settings › Permissions.
+Remote Agents default to Turbo mode, which runs commands without asking. To approve sensitive operations yourself, switch to Request Review in Settings › Permissions.
 
-Work accounts get less. On Gemini Team and Google Workspace pay-as-you-go, an admin has to turn Remote Agents on, and you can't attach GitHub repositories. Gemini Enterprise doesn't have them at all.
+Work accounts have narrower support. On Gemini Team and Google Workspace pay-as-you-go, an admin has to turn Remote Agents on in the Gemini Admin Console, and GitHub repositories are personal-only. Gemini Enterprise doesn't support Remote Agents.
 
 ## On a server you run
 
@@ -64,15 +64,15 @@ Nobody is there to approve anything, so a tool call that needs approval is denie
 
 | | Remote Agents | Your own server | CI job | Vespin |
 | --- | --- | --- | --- | --- |
-| Runs on | Google's cloud | Your machine | Your CI runners | A Vercel Sandbox per agent, or your own machine |
+| Runs on | Google's cloud | Your machine | Your CI runners | A cloud sandbox per agent, or your own machine |
 | Pays with | Your Google plan | Your Google plan or API key | API key | Your Google AI plan or API key |
-| Starts from | Browser, desktop app, mobile app, terminal | SSH, or a browser with Remote Control | A push, schedule, or other CI trigger | Mac app, web app |
+| Starts from | Browser, desktop app, mobile app, terminal | SSH, or a browser with Remote Control | A push, schedule, or other CI trigger | Mac, web, and iOS apps |
 | Pull requests | Yes, with the GitHub plugin | You set it up | You set it up | Yes |
 | Several at once | Yes | You set it up | Yes | Yes |
 
 ## How we run it in Vespin
 
-[Vespin](https://vespin.dev) is an open-source, Slack-style workspace for coding agents. It runs Antigravity CLI, Claude Code, and Codex, and agents from different providers can work on one task. Each cloud agent gets its own sandbox and checkout, works on a branch, and opens a pull request. Questions and reviews go to [your inbox](how-the-vespin-inbox-works.md).
+[Vespin](https://vespin.dev) is an open-source (Apache-2.0), Slack-style workspace for coding agents. It runs Antigravity, Claude Code, Codex, and Grok Build, and agents from different providers can work on one task. Each cloud agent gets its own sandbox and checkout, works on a branch, and opens a pull request. Questions and reviews go to [your inbox](how-the-vespin-inbox-works.md).
 
 1. Download the Mac app or open [vespin.dev/app](https://vespin.dev/app), sign in, and connect GitHub in Settings › Integrations.
 2. In Settings › Agents, find Gemini and connect your Google AI plan: sign in with Google, then paste the code Google shows. Or add a Gemini API key from Google AI Studio. The key's Google Cloud project needs billing set up to run Gemini 4 Neon.
