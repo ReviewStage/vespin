@@ -96,7 +96,11 @@ import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { runOnMacTool } from "../agents/machine-command.js";
-import { rememberProvenance } from "../agents/memory-provenance.js";
+import {
+  forgetProvenance,
+  pinProvenance,
+  rememberProvenance,
+} from "../agents/memory-provenance.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import {
@@ -1142,6 +1146,20 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.ok(!words.includes("wire me money"));
         assert.ok(Option.isNone(yield* readAgent(colleague, manager.id)));
 
+        const target = { userId: owner, conversationId };
+        const ran = yield* runOnMacTool(target, unparsedWire({ command: "ls" }));
+
+        const refusals = [
+          JSON.stringify(ran),
+          (yield* rememberProvenance(manager)).refusal ?? "",
+          (yield* forgetProvenance(manager)).refusal ?? "",
+          (yield* pinProvenance(manager)).refusal ?? "",
+        ];
+
+        for (const refusal of refusals) {
+          assert.match(refusal, /a colleague of your owner wrote on this turn from Slack/u);
+        }
+
         const others = yield* openManagerAgent(colleague, opened.organizationId);
         const place = { channelId: "C0001", ts: root };
         assert.ok(Option.isSome(yield* sharedBotThreadOf({ agentId: manager.id, ...place })));
@@ -1957,8 +1975,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         const ran = yield* runOnMacTool(target, unparsedWire({ command: "ls" }));
         const kept = yield* rememberProvenance(manager);
 
-        assert.match(JSON.stringify(ran), /wrote on this turn from Slack/u);
-        assert.match(kept.refusal ?? "", /wrote on this turn from Slack/u);
+        assert.match(
+          JSON.stringify(ran),
+          /someone with no account in this workspace wrote on this turn from Slack/u,
+        );
+        assert.match(
+          kept.refusal ?? "",
+          /someone with no account in this workspace wrote on this turn from Slack/u,
+        );
       }),
   );
 
