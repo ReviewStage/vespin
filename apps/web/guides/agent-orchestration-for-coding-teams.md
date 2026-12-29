@@ -93,10 +93,10 @@ All eight let you give ongoing work to one coordinator, which starts other agent
 | Tool | Agents it starts | Where they run | Shared with teammates | Where it asks you |
 | --- | --- | --- | --- | --- |
 | [Claude Code Projects](https://code.claude.com/docs/en/claude-projects) | Claude Code | Anthropic's cloud, or your computer | No, one user per project | **Waiting on you** in the project's Overview |
-| [Devin Bots](https://docs.devin.ai/work-with-devin/bots) | Devin | A VM per session | Yes | **Needs you** in the Bot's chat |
+| [Devin Bots](https://docs.devin.ai/work-with-devin/bots) | Devin | Its own cloud machine per session | Yes | **Needs you** in the Bot's chat |
 | [Factory Workstreams](https://docs.factory.com/workstreams/overview) | Droid | Cloud computers, or your own | Yes, on Teams and Enterprise | **Waiting on you** in the Tasks tab |
 | [Grok Build Projects](https://docs.grok.com/build/agents-window/agent/projects) | Grok Build | Cloud, with local agents when needed | Yes, with a team account | The coordinator's chat |
-| [OpenHands Projects](https://docs.openhands.dev/openhands/usage/agent-canvas/projects) | OpenHands | Your machine, Docker, a VM, or its cloud | Not covered on its Projects page | **Needs you** on the project's board |
+| [OpenHands Projects](https://docs.openhands.dev/openhands/usage/agent-canvas/projects) | OpenHands | Local, Docker, or OpenHands Cloud | Not covered on its Projects page | **Needs you** on the project's board |
 | [Replicas managers](https://docs.replicas.dev/features/workspaces/managers) | Claude Code, Codex, Antigravity, Grok Build, more | A sandbox per agent | Yes | The agent's task, or the manager's chat |
 | [Vespin managers](/docs/managers) | Claude Code, Codex, Antigravity, Grok Build | A sandbox per agent, or your own machine | Yes | The manager's chat and your Inbox |
 | [Warp Factories](https://docs.warp.dev/factories/) | Warp Agent; Claude Code, Codex, and Pi [on Scale and up](https://www.warp.dev/pricing) | Warp's cloud, or your own on Enterprise | Yes | **Waiting on you** on the Home page |
@@ -107,7 +107,7 @@ If your team uses one vendor's agent, start with that vendor's coordinator. Clau
 
 Warp fits teams that want the process written down. A factory's stages and approval points live in definition files, and on Scale and Enterprise you can keep those in your own repository and review them like code. That's more to set up than a chat. OpenHands is open source and runs on your own hardware, if you can live with an experimental feature.
 
-Replicas and Vespin are the closest to each other: named managers that can start agents from several vendors. Replicas reports each pull request to the manager as ready or needing attention, and can merge it when you ask. Vespin is open source and can run agents on your own Mac or Linux machine.
+Replicas and Vespin are the closest to each other: named managers that can start agents from several vendors. Replicas reports each pull request to the manager as ready or needing attention. Vespin is open source and can run agents on your own Mac or Linux machine.
 
 ## How it works in Vespin
 
@@ -115,7 +115,7 @@ Replicas and Vespin are the closest to each other: named managers that can start
 
 A manager's agents report to it, and it asks you when it needs a decision. The question shows up in its chat and in [your Inbox](how-the-vespin-inbox-works.md), and you can answer in either. With our GitHub App installed, failed checks and review comments go back to the agent that opened the pull request.
 
-The trade-offs: we tell agents to work on a branch and not merge unless you ask, but [we don't enforce it](how-vespin-isolates-coding-agents.md#branches-and-pull-requests), so turn on branch protection. Cloud sandboxes don't have a network firewall yet, and a manager uses tokens on your plan every time it wakes up. If you only run one task at a time, skip the manager and run Claude Code or Codex directly.
+The trade-offs: we tell agents to work on a branch and not merge unless you ask, but [we don't enforce it](how-vespin-isolates-coding-agents.md#branches-and-pull-requests), so turn on branch protection. Cloud sandboxes have no network firewall, and a manager uses tokens on your plan every time it wakes up. If you only run one task at a time, skip the manager and run Claude Code or Codex directly.
 
 ## Start with one area
 
