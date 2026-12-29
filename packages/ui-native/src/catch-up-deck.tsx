@@ -7,6 +7,7 @@ import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { CardSurfaceProvider } from "./card.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
+import { DockRoom, useDockRoom } from "./glass-bar.js";
 import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
@@ -180,10 +181,12 @@ export function CatchUpDeck({
 
   const restingTop = (barRoom ?? insets.top) + SPACE.S1;
   const raisedTop = insets.top + SPACE.S2;
-  const bottomInset = Math.max(insets.bottom, SPACE.S3);
+  const guestRoom = useDockRoom();
+  const keyboardGap = Math.max(SPACE.S2, guestRoom);
+  const bottomInset = Math.max(insets.bottom, SPACE.S3) + guestRoom;
   const restingBottom = bottomInset + footHeight + SPACE.S3;
   const deckTop = restingTop + (raisedTop - restingTop) * progress;
-  const deckBottom = overlap > 0 ? Math.max(restingBottom, overlap + SPACE.S2) : restingBottom;
+  const deckBottom = overlap > 0 ? Math.max(restingBottom, overlap + keyboardGap) : restingBottom;
 
   const onFootLayout = (event: LayoutChangeEvent) => {
     const { height } = event.nativeEvent.layout;
@@ -202,7 +205,7 @@ export function CatchUpDeck({
         raisedTop={raisedTop}
         sideInset={side}
         deckGap={SPACE.S3}
-        keyboardGap={SPACE.S2}
+        keyboardGap={keyboardGap}
         style={[styles.page, { backgroundColor: colors.DECK_GROUND }]}
         onOverlap={({ nativeEvent }) => {
           setOverlap(nativeEvent.overlap);
@@ -222,8 +225,10 @@ export function CatchUpDeck({
           collapsable={false}
           testID={testID}
         >
-          {end}
-          {children}
+          <DockRoom value={0}>
+            {end}
+            {children}
+          </DockRoom>
         </View>
       </KeyboardDeckArea>
     </View>

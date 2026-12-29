@@ -32,8 +32,10 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { type LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScaledSize } from "./accessibility.js";
+import { useDockGuestFoot } from "./dock-guest-room.js";
 import { trayBodyContentWidth, trayBodyMaxHeight, trayColumnWidth } from "./docked-tray-model.js";
 import { font } from "./font.js";
+import { useClearOfDock, useDockRoom } from "./glass-bar.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { PictureSetProvider } from "./held-menu.js";
@@ -43,7 +45,14 @@ import { AgentTile } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  RADIUS,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const TOGGLE_TEST_ID = "page-ask-tray-toggle";
@@ -95,6 +104,10 @@ export function DockedPane({
 }) {
   const colors = useColors();
   const [metrics, setMetrics] = useState<DockedTrayMetrics>(DEFAULT_METRICS);
+  const [trayHeight, setTrayHeight] = useState(0);
+  const clear = useClearOfDock();
+  const room = useDockRoom();
+  useDockGuestFoot(trayHeight - (metrics.inset ?? 0) - SPACE_OFF_GRID.S2_5);
 
   return (
     <KeyboardDockArea
@@ -107,9 +120,14 @@ export function DockedPane({
         });
       }}
     >
-      <View style={styles.content}>{children}</View>
+      <View style={[styles.content, trayHeight > 0 ? { paddingBottom: room } : clear]}>
+        {children}
+      </View>
       {dock === undefined || dock === null ? null : (
-        <View collapsable={false}>
+        <View
+          collapsable={false}
+          onLayout={(event) => setTrayHeight(event.nativeEvent.layout.height)}
+        >
           <DockedTrayMetricsContext value={metrics}>{dock}</DockedTrayMetricsContext>
         </View>
       )}

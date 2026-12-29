@@ -8,5 +8,6 @@ export {
   type SentPlace,
   type SentRow,
   sentFileSchema,
+  sentListedSchema,
   sentRequestSchema,
 } from "./sent-wire.js";

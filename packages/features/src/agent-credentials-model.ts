@@ -37,6 +37,8 @@ import {
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
+import { managesWorkspace } from "./workspace-role.js";
+import type { Workspace } from "./workspace-wire.js";
 
 export type CredentialProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
@@ -209,6 +211,7 @@ export const CREDENTIAL_WORDS = {
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
+  NO_WORKSPACE_KEYS: "No keys yet",
   DELETE_KEY_FAILED: "Couldn't delete the key. Try again.",
   CLAUDE_DISCONNECT_FAILED: "Couldn't disconnect your Claude plan. Try again.",
   CHATGPT_DISCONNECT_FAILED: "Couldn't disconnect your Codex plan. Try again.",
@@ -602,6 +605,31 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return "This key can no longer be read.";
   }
+}
+
+export function workspaceKeysShown(
+  workspace: Workspace,
+  keys: readonly ProviderKeySummary[],
+): boolean {
+  return workspace.personal !== true || keys.length > 0;
+}
+
+export function workspaceKeysCaption(workspace: Workspace): string {
+  const shared = `Shared with everyone in ${workspace.name}`;
+
+  return managesWorkspace(workspace)
+    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
+    : `${shared}. Managed by workspace admins.`;
+}
+
+export function workspaceKeyName(provider: CredentialProvider, key: ProviderKeySummary): string {
+  return key.baseUrl === undefined ? HARNESS_INFO[provider].name : apiKeyName(key);
+}
+
+export function providersWithoutKey(
+  keys: readonly ProviderKeySummary[],
+): readonly CredentialProvider[] {
+  return HARNESSES_DRAWN.filter((provider) => !keys.some((key) => key.provider === provider));
 }
 
 export function keyRejectionWords(

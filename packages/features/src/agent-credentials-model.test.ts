@@ -17,6 +17,10 @@ import {
   PLAN_DISCONNECT_WORDS,
   planLineWords,
   providerSections,
+  providersWithoutKey,
+  workspaceKeyName,
+  workspaceKeysCaption,
+  workspaceKeysShown,
 } from "./agent-credentials-model.js";
 import {
   PLAN_NAME,
@@ -26,6 +30,7 @@ import {
   type ProviderKeyStatus,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
+import { WORKSPACE_ROLE } from "./workspace-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -240,6 +245,39 @@ describe("credentialsOf", () => {
     );
     expect(credentialRenamed(provider, credentials, "key", "Work").kind).toBe(
       PROVIDER_KEY_KIND.API_KEY,
+    );
+  });
+});
+
+describe("workspace API keys", () => {
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+  const workspace = { id: "acme", name: "Acme", role: WORKSPACE_ROLE.ADMIN, github: null };
+
+  const shared = {
+    provider,
+    id: "shared",
+    hint: "…5c1e",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  };
+
+  it("tells a member who manages them, and hides them from a personal workspace without any", () => {
+    expect(workspaceKeysCaption(workspace)).toContain("Fallback for coding agents");
+    expect(workspaceKeysCaption({ ...workspace, role: WORKSPACE_ROLE.MEMBER })).toBe(
+      "Shared with everyone in Acme. Managed by workspace admins.",
+    );
+    expect(workspaceKeysShown({ ...workspace, personal: true }, [])).toBe(false);
+    expect(workspaceKeysShown({ ...workspace, personal: true }, [shared])).toBe(true);
+  });
+
+  it("names a key by its provider or its gateway, and offers the providers without one", () => {
+    expect(workspaceKeyName(provider, shared)).toBe("Claude");
+    expect(
+      workspaceKeyName(provider, { ...shared, baseUrl: "https://gateway.example.com/v1" }),
+    ).toBe("gateway.example.com");
+    expect(providersWithoutKey([shared])).toEqual(
+      HARNESSES_DRAWN.filter((one) => one !== provider),
     );
   });
 });

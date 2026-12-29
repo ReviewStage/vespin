@@ -49,7 +49,7 @@ import {
   type RoutedMachine,
   routeOf,
 } from "./machine-routing.js";
-import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
+import { heardSlackTeammateOrUnread, SLACK_TEAMMATE } from "./slack-teammate-turn.js";
 
 const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
@@ -86,9 +86,6 @@ const MACHINE_COMMAND_REFUSAL = {
     MACHINE_REFUSAL_NEXT.ACTION_UNHEARD,
   COMPUTER_UNREADABLE:
     "Not run: the action does not read; name the app, and only the fields its action takes.",
-  SLACK_TEAMMATE:
-    "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
-    "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
 } as const;
 
 function commandTooLong(length: number): string {
@@ -98,7 +95,14 @@ function commandTooLong(length: number): string {
   );
 }
 
-export const SLACK_TEAMMATE_MACHINE_REFUSAL = MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE;
+export const SLACK_TEAMMATE_MACHINE_REFUSAL = {
+  [SLACK_TEAMMATE.NO_ACCOUNT]:
+    "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
+    "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
+  [SLACK_TEAMMATE.COLLEAGUE]:
+    "Not run: a colleague of your owner wrote on this turn from Slack, and " +
+    "their words never reach a member's Mac. Ask your owner to run it on a turn of their own.",
+} as const;
 
 type AgentCommandKind = MachineCommandAsk["kind"];
 
@@ -436,8 +440,10 @@ export function runOnMacTool(
       : { kind, command, timeoutSeconds: timeout_seconds };
 
   return Effect.gen(function* () {
-    if (yield* heardSlackTeammateOrUnread(target)) {
-      return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE);
+    const teammate = yield* heardSlackTeammateOrUnread(target);
+
+    if (teammate !== undefined) {
+      return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL[teammate]);
     }
 
     const route = yield* Effect.result(

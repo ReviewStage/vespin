@@ -684,6 +684,13 @@
           "handle": "hit"
         },
         {
+          "src": "/assets/host-worker-[A-Za-z0-9_-]{8}\\.js",
+          "headers": {
+            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://vercel.com/api/blob/; worker-src 'self' blob:"
+          },
+          "continue": true
+        },
+        {
           "src": "/assets/[^/]+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2?|png)",
           "headers": {
             "Cache-Control": "public, max-age=31536000, immutable"

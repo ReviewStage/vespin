@@ -24,7 +24,7 @@ export interface WebSentry {
   readonly recordSpan: PanelSpanRecorder;
 }
 
-export interface WebSentryReports extends Omit<WebSentry, "captureException" | "reportRefusal"> {
+export interface WebSentryReports extends Omit<WebSentry, "reportRefusal"> {
   readonly errorReporting: Layer.Layer<never>;
 }
 
@@ -159,6 +159,12 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
 
   const sayFailure: typeof say = (report) => !pageGone() && say(report);
 
+  const captureException: WebSentry["captureException"] = (error, hint) => {
+    sayFailure((sentry) => sentry.captureException(error, hint));
+
+    return "";
+  };
+
   return {
     reportBlankTab: (error) => sayFailure((sentry) => sentry.reportBlankTab(error)),
     traceSend: (name, send) =>
@@ -174,12 +180,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
 
       return sent;
     },
-    errorReporting: sentryReporterLayer({
-      captureException: (error, hint) => {
-        sayFailure((sentry) => sentry.captureException(error, hint));
-
-        return "";
-      },
-    }),
+    captureException,
+    errorReporting: sentryReporterLayer({ captureException }),
   };
 }

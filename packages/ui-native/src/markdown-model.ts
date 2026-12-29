@@ -7,7 +7,7 @@ import {
   fenceTitle,
   suggests,
 } from "@repo/features/code-fence";
-import { dateChipText } from "@repo/features/date-mention";
+import { dateChipText, readerZone } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
   ENTITY_KIND,
@@ -1337,6 +1337,83 @@ export function markdownShows(
   { githubWords }: Pick<MarkdownReading, "githubWords">,
 ): boolean {
   return markdownBlocks(words, { repository: null, now: 0, zone: "UTC", githubWords }).length > 0;
+}
+
+const KEPT_MOST = { READINGS: 200, CHARACTERS: 500_000 } as const;
+
+type KeptReading = {
+  readonly words: string;
+  readonly pictures: MarkdownReading["pictures"];
+  readonly marked: MarkdownReading["marked"];
+  readonly blocks: readonly MarkdownBlock[];
+};
+
+const KEPT = { readings: new Map<string, KeptReading>(), characters: 0 };
+
+function letGoReading(key: string): void {
+  const held = KEPT.readings.get(key);
+
+  if (held === undefined) return;
+  KEPT.readings.delete(key);
+  KEPT.characters -= held.words.length;
+}
+
+function keepReading(key: string, reading: KeptReading): void {
+  letGoReading(key);
+  KEPT.readings.set(key, reading);
+  KEPT.characters += reading.words.length;
+
+  for (const oldest of KEPT.readings.keys()) {
+    const fits =
+      KEPT.readings.size <= KEPT_MOST.READINGS && KEPT.characters <= KEPT_MOST.CHARACTERS;
+
+    if (fits || oldest === key) return;
+    letGoReading(oldest);
+  }
+}
+
+export function keptMarkdownBlocks(
+  words: string,
+  reading: Omit<MarkdownReading, "now" | "zone">,
+): readonly MarkdownBlock[] {
+  const day = new Date();
+  const { repository, typed, quoteLines, githubWords, diagrams, pictures, marked } = reading;
+
+  const key = JSON.stringify([
+    words,
+    repository,
+    typed === true,
+    quoteLines === true,
+    githubWords === true,
+    diagrams === true,
+    day.toDateString(),
+    day.getTimezoneOffset(),
+  ]);
+
+  const held = KEPT.readings.get(key);
+
+  const blocks =
+    held !== undefined && held.pictures === pictures && held.marked === marked
+      ? held.blocks
+      : markdownBlocks(words, {
+          ...reading,
+          now: day.getTime(),
+          get zone() {
+            return readerZone();
+          },
+        });
+
+  keepReading(key, { words, pictures, marked, blocks });
+
+  return blocks;
+}
+
+export function columnWidths(rows: readonly (readonly number[])[]): readonly number[] {
+  const columns = Math.max(0, ...rows.map((row) => row.length));
+
+  return Array.from({ length: columns }, (_, column) =>
+    Math.max(0, ...rows.map((row) => row[column] ?? 0)),
+  );
 }
 
 export function markdownPlain(words: string, repository: string | null): boolean {

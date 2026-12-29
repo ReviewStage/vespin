@@ -14,6 +14,7 @@ import type {
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type SentListParams } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
@@ -27,6 +28,7 @@ import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+import { sentListedSchema } from "@repo/features/sent-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import {
   declaredWrite,
@@ -273,6 +275,10 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
   };
 }
 
+const KEPT_SENT_WORKSPACES = 10;
+
+const SENT_UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
 function keptAccountRead<Rows>(
@@ -415,6 +421,40 @@ function fetchedPresence(
           : Option.some({ beats: held.beats, askedAt, stale: true as const });
       }),
     tell: liveTold(kernel.emit, AGENT_FOLLOWS.HOSTS_PRESENCE_FOLLOW),
+  });
+}
+
+function sentLists(dependencies: AccountAsksDependencies, asked: Asked) {
+  const { client, accountId } = dependencies;
+
+  const store = keptAsIs(dependencies.held, {
+    read: "sent",
+    version: 1,
+    entries: KEPT_SENT_WORKSPACES,
+    keyOf: ({ userId, workspaceId }: AccountWorkspaceKey) => `${userId}/${workspaceId}`,
+    schema: sentListedSchema.fields.messages,
+  });
+
+  const keeping = "ephemeral" in store ? undefined : store;
+
+  return Effect.fnUntraced(function* ({ workspaceId, kept }: SentListParams) {
+    const userId = accountId();
+    const key = userId === undefined ? undefined : new AccountWorkspaceKey({ userId, workspaceId });
+
+    if (kept === true) {
+      const messages =
+        key === undefined ? undefined : yield* keeping?.loaded(key) ?? Effect.undefined;
+
+      return messages === undefined || accountId() !== userId ? SENT_UNANSWERED : { messages };
+    }
+
+    const answer = yield* asked(client.listSent({ workspaceId }));
+
+    if (!("failure" in answer) && key !== undefined && accountId() === userId) {
+      yield* keeping?.keep(key, answer.messages) ?? Effect.void;
+    }
+
+    return answer;
   });
 }
 
@@ -762,7 +802,7 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
-    SENT_LIST: (read) => asked(client.listSent(read)),
+    SENT_LIST: sentLists(dependencies, asked),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),

@@ -228,8 +228,10 @@ import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
+  memo,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -241,6 +243,7 @@ import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useTasksOpened } from "../agents/use-tasks-opened.js";
@@ -268,6 +271,7 @@ import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -821,17 +825,19 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
   );
 }
 
-export function TaskListRow({
+export const TaskListRow = memo(function TaskListRow({
   task,
   listing,
   depth,
-  fold,
+  open,
+  onToggle,
   keyed,
 }: {
   readonly task: TaskSummary;
   readonly listing: TasksListing;
   readonly depth?: number | undefined;
-  readonly fold?: RowFold | undefined;
+  readonly open?: boolean | undefined;
+  readonly onToggle?: ((taskId: string) => void) | undefined;
   readonly keyed: boolean;
 }) {
   const look = listing.lookOf(task);
@@ -864,10 +870,14 @@ export function TaskListRow({
             )
       }
       depth={depth}
-      fold={fold}
+      fold={
+        open === undefined || onToggle === undefined
+          ? undefined
+          : { open, onToggle: () => onToggle(task.id) }
+      }
     />
   );
-}
+});
 
 export function TaskRows({
   tasks,
@@ -988,7 +998,8 @@ function FoldedRows({
           listing={listing}
           keyed={false}
           depth={depth}
-          fold={hasChildren ? { open, onToggle: () => toggle(task.id) } : undefined}
+          open={hasChildren ? open : undefined}
+          onToggle={toggle}
         />
       )}
     </RowForEach>
@@ -1778,14 +1789,17 @@ function useHistoryDoor(): (task: TaskSummary) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  return (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } });
+  return useCallback(
+    (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } }),
+    [router, onOwnTab],
+  );
 }
 
 export function useTaskRowDoors(): TaskRowDoors {
   const history = useHistoryDoor();
   const moveDoor = useMoveTaskDoor();
 
-  return { history, moveDoor };
+  return useMemo(() => ({ history, moveDoor }), [history, moveDoor]);
 }
 
 function heldWords(agent: Pick<ListedAgent, "turn">): string | undefined {
@@ -2587,7 +2601,8 @@ export function ManagerTaskRow({
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
 }) {
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const state = shownGlyphState(agent);
   const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
@@ -2647,7 +2662,8 @@ function PendingManagerRow({
   readonly agent: ListedAgent;
   readonly nest: AgentTreeNest;
 }) {
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
 
   return (
     <TaskRow
@@ -2704,7 +2720,8 @@ function AgentLineRow({
 }) {
   const { agent, needsYou, unread } = line;
   const openPullRequest = useOpenPullRequest();
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const harness = providerOf(agent.model);
   const state = shownGlyphState(agent);
   const step = useHeldAgentStep(agent.id, agent.status);
@@ -2777,7 +2794,7 @@ function AgentLineRow({
   );
 }
 
-export function TaskAgentRow({
+export const TaskAgentRow = memo(function TaskAgentRow({
   line,
   task,
   named = false,
@@ -2795,7 +2812,8 @@ export function TaskAgentRow({
   const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const harness = providerOf(agent.model);
   const runsOn = agentRunsOnWords(agent);
   const { acts } = useAgentRowParts(agent, name, asking);
@@ -2853,7 +2871,7 @@ export function TaskAgentRow({
       })}
     />
   );
-}
+});
 
 type AgentNest = {
   readonly depth: number;
@@ -3851,6 +3869,27 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
 
 const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
 
+function TaskBar(bar: { readonly menu: BarMenu; readonly onNewAgent: () => void }) {
+  const { menu, onNewAgent } = useSteady(bar);
+
+  const items = useMemo(
+    () => [
+      stackBarMenu(menu, "menu"),
+      <Stack.Toolbar.Button
+        key="new-agent"
+        icon={glyphSymbol(GLYPH.AGENT)}
+        accessibilityLabel={WORDS.NEW_AGENT}
+        onPress={onNewAgent}
+      >
+        {WORDS.NEW_AGENT}
+      </Stack.Toolbar.Button>,
+    ],
+    [menu, onNewAgent],
+  );
+
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+}
+
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -3917,34 +3956,30 @@ export function TaskScreen() {
     return () => cancelAnimationFrame(frame);
   }, [described, taskOpenDrawn]);
 
+  const title =
+    overview === undefined
+      ? ""
+      : headUnder
+        ? overview.task.name
+        : taskPath(overview.task, overview.workspace).join(PATH_PART);
+
+  const barOptions = useMemo(
+    () => ({
+      headerBackTitle: TASKS_TITLE,
+      title,
+      headerTitleStyle: headUnder
+        ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
+        : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
+    }),
+    [title, headUnder, colors],
+  );
+
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerBackTitle: TASKS_TITLE,
-          title:
-            overview === undefined
-              ? ""
-              : headUnder
-                ? overview.task.name
-                : taskPath(overview.task, overview.workspace).join(PATH_PART),
-          headerTitleStyle: headUnder
-            ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
-            : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
-        }}
-      />
+      <Stack.Screen options={barOptions} />
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
-          <Stack.Toolbar placement="right">
-            {stackBarMenu(menu)}
-            <Stack.Toolbar.Button
-              icon={glyphSymbol(GLYPH.AGENT)}
-              accessibilityLabel={WORDS.NEW_AGENT}
-              onPress={() => newAgent(overview.task)}
-            >
-              {WORDS.NEW_AGENT}
-            </Stack.Toolbar.Button>
-          </Stack.Toolbar>
+          <TaskBar menu={menu} onNewAgent={() => newAgent(overview.task)} />
         )}
       </InlineBar>
       <InlineDock chrome={chrome}>

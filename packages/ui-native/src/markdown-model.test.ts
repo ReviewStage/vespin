@@ -1,7 +1,9 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  columnWidths,
   heardLine,
+  keptMarkdownBlocks,
   lineLinkCard,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
@@ -115,5 +117,48 @@ describe("markdownBlocks", () => {
         : [];
 
     expect(chips).toEqual([[ENTITY_KIND.SLACK_USERGROUP, "design"]]);
+  });
+});
+
+describe("keptMarkdownBlocks", () => {
+  const reading = { repository: null };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("hands back the blocks already read for the same words read the same way", () => {
+    const first = keptMarkdownBlocks("Ship `it`", reading);
+
+    expect(keptMarkdownBlocks("Ship `it`", { ...reading })).toBe(first);
+    expect(keptMarkdownBlocks("Ship `it`", { ...reading, typed: true })).not.toBe(first);
+    expect(keptMarkdownBlocks("Ship `it`", { ...reading, pictures: new Set() })).not.toBe(first);
+  });
+
+  it("lets go of the reading used longest ago past 200", () => {
+    const oldest = keptMarkdownBlocks("oldest", reading);
+    const used = keptMarkdownBlocks("used", reading);
+
+    for (let index = 0; index < 199; index++) {
+      keptMarkdownBlocks(`words ${index}`, reading);
+      keptMarkdownBlocks("used", reading);
+    }
+
+    expect(keptMarkdownBlocks("used", reading)).toBe(used);
+    expect(keptMarkdownBlocks("oldest", reading)).not.toBe(oldest);
+  });
+
+  it("reads a day's words anew once the day turns", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 28, 12) });
+    const today = keptMarkdownBlocks("Due soon", reading);
+    vi.setSystemTime(new Date(2026, 11, 29, 12));
+
+    expect(keptMarkdownBlocks("Due soon", reading)).not.toBe(today);
+  });
+});
+
+describe("columnWidths", () => {
+  it("stands each column at its widest cell, where rows differ in length", () => {
+    expect(columnWidths([[40, 90], [60], [50, 70, 30]])).toEqual([60, 90, 30]);
   });
 });

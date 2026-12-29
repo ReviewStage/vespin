@@ -1255,6 +1255,8 @@ export const LINEAGE_SIZE = {
 
 export const PRESS_SIZE = 44;
 
+export const BAR_LINE_HEIGHT = PRESS_SIZE + SPACE_OFF_GRID.S0_5 * 2;
+
 export const ROW_MIN_HEIGHT = PRESS_SIZE;
 
 export const LAYOUT_MARGIN = {

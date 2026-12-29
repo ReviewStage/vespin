@@ -214,13 +214,24 @@ interface FoldedName {
   readonly restParts: readonly string[];
 }
 
-const foldedNames = new WeakMap<MentionCandidate, FoldedName>();
+const foldedNames = new WeakMap<MentionCandidate, readonly FoldedName[]>();
 
-function foldedNameOf(candidate: MentionCandidate): FoldedName {
+function foldedNamesOf(candidate: MentionCandidate): readonly FoldedName[] {
   const kept = foldedNames.get(candidate);
 
   if (kept !== undefined) return kept;
-  const foldedName = fold(candidate.name);
+
+  const folded = [candidate.name, ...(candidate.role === undefined ? [] : [candidate.role])].map(
+    foldedNameOf,
+  );
+
+  foldedNames.set(candidate, folded);
+
+  return folded;
+}
+
+function foldedNameOf(name: string): FoldedName {
+  const foldedName = fold(name);
   const [firstPart = "", ...rest] = foldedName.match(WORD_PART) ?? [];
 
   const restParts = rest.flatMap((part) => {
@@ -229,10 +240,7 @@ function foldedNameOf(candidate: MentionCandidate): FoldedName {
     return subs.length > 1 ? [part, ...subs] : [part];
   });
 
-  const folded = { foldedName, firstPart, firstSubs: subPartsOf(firstPart), restParts };
-  foldedNames.set(candidate, folded);
-
-  return folded;
+  return { foldedName, firstPart, firstSubs: subPartsOf(firstPart), restParts };
 }
 
 function scoreCandidate(
@@ -240,16 +248,22 @@ function scoreCandidate(
   foldedQuery: string,
   selfId: string | undefined,
 ): number {
-  const { foldedName, firstPart, firstSubs, restParts } = foldedNameOf(candidate);
-
-  if (firstPart === "") return 0;
-
   const tie =
     candidate.kind === MENTION_OFFER_KIND.PERSON
       ? candidate.id === selfId
         ? KIND_TIEBREAK.SELF
         : KIND_TIEBREAK.PERSON
       : KIND_TIEBREAK.MANAGER;
+
+  return Math.max(...foldedNamesOf(candidate).map((name) => scoreName(name, foldedQuery, tie)));
+}
+
+function scoreName(
+  { foldedName, firstPart, firstSubs, restParts }: FoldedName,
+  foldedQuery: string,
+  tie: number,
+): number {
+  if (firstPart === "") return 0;
 
   if (foldedName === foldedQuery) return MATCH_SCORE.EXACT_FULL + tie;
 

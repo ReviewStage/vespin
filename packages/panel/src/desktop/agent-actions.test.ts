@@ -72,7 +72,7 @@ test("a Chief of Staff is offered its settings, which rename it, but no rename, 
   const actions = drawnActions(CHIEF);
   const labels = labelsOf(agentMenuGroups(actions().doors));
 
-  assert.ok(labels.includes("Settings…"), labels.join(", "));
+  assert.ok(labels.includes("Manager settings…"), labels.join(", "));
 
   for (const refused of ["Rename", "Change face", "Archive", "Permanently delete"]) {
     assert.ok(!labels.includes(refused), `${refused} is offered: ${labels.join(", ")}`);

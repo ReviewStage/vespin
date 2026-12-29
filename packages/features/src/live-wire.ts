@@ -125,6 +125,7 @@ export const LIVE_READ = {
   AGENT_ORIGINS: "agentOrigins",
   AGENT_FOLLOWERS: "agentFollowers",
   AGENT_SUGGESTION: "agentSuggestion",
+  MESSAGE_QUOTES: "messageQuotes",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",

@@ -63,8 +63,9 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { HANDOVER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
@@ -87,7 +88,9 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
-import { openedOnBoot } from "../testing/native-harness-fake.js";
+import { openedOnBoot, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
+import { AutomationCadence } from "./automation-cadence.js";
+import { automationCadenceFromEnvironment } from "./automation-run-consumer.js";
 import { executeAutomationRun } from "./automation-runs.js";
 import { memberAskedRun } from "./automation-writes.js";
 import { reconsiderRunArchive } from "./run-archive.js";
@@ -116,6 +119,8 @@ const CATALOG: readonly OfferedModel[] = [
   },
   { id: SOL, name: "GPT-6.1 Sol", provider: MODEL_PROVIDER.OPENAI, efforts: ["low", "high"] },
 ];
+
+const SETTLES_WITHIN = { timeout: 10_000, interval: 20 };
 
 const PROMPT = "Find the flakiest test in CI this week and fix it.";
 
@@ -166,7 +171,12 @@ function fakeAgentSessions(
       reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
     });
 
-  return { opened, sent, sessionsFor: (account: string) => Effect.succeed(sessions(account)) };
+  return {
+    opened,
+    sent,
+    sessions,
+    sessionsFor: (account: string) => Effect.succeed(sessions(account)),
+  };
 }
 
 const ANALYTICS = recordingProductAnalytics();
@@ -355,6 +365,79 @@ const runRow = (runId: string) =>
     ),
     ([row]) => row,
   );
+
+const cadenceOn = (
+  deployment: string | undefined,
+  agentSessions: ReturnType<typeof fakeAgentSessions>,
+) =>
+  Effect.gen(function* () {
+    vi.stubEnv("VERCEL_ENV", deployment);
+
+    const web = yield* Layer.build(services);
+    const native = yield* Layer.build(scriptedHarnessLayer(agentSessions.sessions));
+    const route = Context.merge(web, native);
+
+    const built = yield* Layer.build(automationCadenceFromEnvironment).pipe(
+      Effect.provideContext(web),
+    );
+
+    const { publish, fireDue } = Context.get(built, AutomationCadence);
+
+    return {
+      publish: (...firing: Parameters<typeof publish>) =>
+        publish(...firing).pipe(Effect.provideContext(route)),
+      fireDue: fireDue.pipe(Effect.provideContext(route)),
+    };
+  });
+
+const standingOf = (automationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [standing] = yield* db
+      .select({ enabled: automationTable.enabled, nextRunAt: automationTable.nextRunAt })
+      .from(automationTable)
+      .where(eq(automationTable.id, automationId));
+
+    assert.ok(standing);
+
+    const runs = yield* db
+      .select({ firing: automationRun.firing, status: automationRun.status })
+      .from(automationRun)
+      .where(eq(automationRun.automationId, automationId));
+
+    return { ...standing, runs };
+  });
+
+const comesToStand = (
+  automationId: string,
+  expected: Effect.Success<ReturnType<typeof standingOf>>,
+) =>
+  Effect.flatMap(Effect.context<Database>(), (context) =>
+    Effect.promise(() =>
+      vi.waitFor(async () => {
+        const standing = await Effect.runPromiseWith(context)(standingOf(automationId));
+        expect(standing).toEqual(expected);
+      }, SETTLES_WITHIN),
+    ),
+  );
+
+const comesToOpen = (
+  agentSessions: ReturnType<typeof fakeAgentSessions>,
+  owners: readonly string[],
+) =>
+  Effect.promise(() =>
+    vi.waitFor(() => {
+      const accounts = agentSessions.opened.map(({ account }) => account);
+      expect(accounts.filter((account) => owners.includes(account)).toSorted()).toEqual(
+        owners.toSorted(),
+      );
+    }, SETTLES_WITHIN),
+  );
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 it.layer(SUITE)("an automation's runs", (it) => {
   it.effect(
@@ -935,6 +1018,107 @@ it.layer(SUITE)("an automation's runs", (it) => {
           yield* agentOfRun(agentSessions, steered);
           expect(yield* standingOf(automation, steered)).toEqual(unretried);
         }
+      }),
+  );
+
+  it.effect(
+    "off Vercel, a due schedule fires once and moves to its next time, a one-time schedule fires and pauses, and a schedule paused or not yet due stays put",
+    () =>
+      Effect.gen(function* () {
+        const dueAt = Date.parse("2026-12-14T09:00:00Z");
+        const later = new Date(dueAt + 60_000);
+        yield* TestClock.setTime(dueAt);
+        const agentSessions = fakeAgentSessions();
+        const cadence = yield* cadenceOn(undefined, agentSessions);
+
+        const booked = (changes: Partial<typeof automationTable.$inferInsert>) =>
+          Effect.gen(function* () {
+            const { owner, automation } = yield* openAutomation();
+            yield* Database.use((db) =>
+              db
+                .update(automationTable)
+                .set({ nextRunAt: new Date(dueAt), ...changes })
+                .where(eq(automationTable.id, automation.id)),
+            );
+
+            return { owner, id: automation.id };
+          });
+
+        const daily = yield* booked({});
+
+        const once = yield* booked({
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            at: "2026-12-14T09:00",
+            timezone: "UTC",
+          },
+        });
+
+        const paused = yield* booked({ enabled: false });
+        const early = yield* booked({ nextRunAt: later });
+
+        expect(yield* cadence.fireDue).toBeGreaterThanOrEqual(2);
+        expect(yield* cadence.fireDue).toBe(0);
+
+        const runs = [
+          {
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt },
+            status: AUTOMATION_RUN_STATUS.STARTED,
+          },
+        ];
+
+        yield* comesToStand(daily.id, {
+          enabled: true,
+          nextRunAt: new Date("2026-12-15T09:00:00Z"),
+          runs,
+        });
+        yield* comesToStand(once.id, { enabled: false, nextRunAt: null, runs });
+        yield* comesToOpen(agentSessions, [daily.owner, once.owner]);
+
+        expect(yield* standingOf(paused.id)).toEqual({
+          enabled: false,
+          nextRunAt: new Date(dueAt),
+          runs: [],
+        });
+        expect(yield* standingOf(early.id)).toEqual({ enabled: true, nextRunAt: later, runs: [] });
+      }),
+  );
+
+  it.effect(
+    "off Vercel, a published firing starts its agent once its delay has passed, and on a Preview it is recorded but never run",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const fired = yield* openAutomation();
+        const previewed = yield* openAutomation();
+        const firing = { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 2 } as const;
+
+        const webhookOf = ({ id }: Automation) => ({
+          automationId: id,
+          dedupeKey: randomUUID(),
+          firing,
+          firedAt: 0,
+          payload: "{}",
+        });
+
+        const preview = yield* cadenceOn("preview", agentSessions);
+        yield* preview.publish(webhookOf(previewed.automation));
+        expect(yield* preview.fireDue).toBe(0);
+
+        const cadence = yield* cadenceOn(undefined, agentSessions);
+        yield* cadence.publish(webhookOf(fired.automation), Duration.minutes(5));
+        yield* TestClock.adjust(Duration.minutes(4));
+        expect((yield* standingOf(fired.automation.id)).runs).toEqual([]);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* comesToOpen(agentSessions, [fired.owner]);
+
+        expect((yield* standingOf(fired.automation.id)).runs).toEqual([
+          { firing, status: AUTOMATION_RUN_STATUS.STARTED },
+        ]);
+        expect((yield* standingOf(previewed.automation.id)).runs).toEqual([
+          { firing, status: AUTOMATION_RUN_STATUS.QUEUED },
+        ]);
       }),
   );
 });

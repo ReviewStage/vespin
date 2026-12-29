@@ -6,10 +6,10 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { inlineBootScripts } from "./scripts/inline-boot-scripts";
-import { panelBuild } from "./scripts/panel-build";
+import { panelBuild, panelResolve } from "./scripts/panel-build";
 import { panelPreload } from "./scripts/panel-preload";
 import { siteMarkdown } from "./scripts/site-markdown";
-import { skewProtection } from "./scripts/skew-protection";
+import { skewProtection, workerSkewProtection } from "./scripts/skew-protection";
 import { vendorChunks } from "./scripts/vendor-chunks";
 
 const resolveEntry = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -56,6 +56,10 @@ export default defineConfig({
       commit: process.env.VERCEL_GIT_COMMIT_SHA,
     }),
   ],
+  worker: {
+    format: "es",
+    plugins: () => [panelResolve(), workerSkewProtection(SKEW_PROTECTED_DEPLOYMENT)],
+  },
   server: {
     proxy: {
       [`${POSTHOG_PROXY.PATH}/`]: {

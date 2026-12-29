@@ -1,8 +1,10 @@
+export const WINDOW_LINE = "app:window-line";
+
 export const BRIDGE_CHANNEL = {
-  requestAppState: { kind: "invoke", channel: "app:state-request" },
+  requestAppState: { kind: "invoke", channel: WINDOW_LINE },
   notifyReady: { kind: "send", channel: "app:renderer-ready" },
-  pageTaskList: { kind: "send", channel: "app:task-list-page" },
-  wantTaskListRows: { kind: "send", channel: "app:task-list-rows" },
+  pageTaskList: { kind: "send", channel: WINDOW_LINE },
+  wantTaskListRows: { kind: "send", channel: WINDOW_LINE },
   reportOnline: { kind: "send", channel: "app:network-online" },
   grantDroppedFiles: { kind: "send", channel: "app:dropped-files-grant" },
   readDroppedFile: { kind: "invoke", channel: "app:dropped-file-read" },
@@ -10,36 +12,33 @@ export const BRIDGE_CHANNEL = {
 
 export type BridgeMethod = keyof typeof BRIDGE_CHANNEL;
 
+export type WindowLineMethod = {
+  [Method in BridgeMethod]: (typeof BRIDGE_CHANNEL)[Method]["channel"] extends typeof WINDOW_LINE
+    ? Method
+    : never;
+}[BridgeMethod];
+
 export const PRELOAD_OWN_METHODS = [
   "reportOnline",
   "grantDroppedFiles",
   "readDroppedFile",
 ] as const satisfies readonly BridgeMethod[];
 
-export const ACT_PORT = {
-  REQUEST: "app:act-port",
-  CHANNEL: "app:act-port",
-} as const;
-
-export interface ActPortMessage<Port, Source> {
+export interface WindowPortsMessage<Port, Source> {
   readonly data: unknown;
   readonly source: Source | null;
   readonly ports: readonly Port[];
 }
 
-export function actPortForwarder<Port, Source>(
+export function windowPortsForwarder<Port, Source>(
   self: Source,
-  forward: (port: Port) => void,
-  request: string = ACT_PORT.REQUEST,
-): (message: ActPortMessage<Port, Source>) => void {
+  forward: (ports: readonly Port[]) => void,
+): (message: WindowPortsMessage<Port, Source>) => void {
   let forwarded = false;
 
-  return (message) => {
-    if (forwarded || message.source !== self || message.data !== request) return;
-    const [port] = message.ports;
-
-    if (port === undefined) return;
+  return ({ source, data, ports }) => {
+    if (forwarded || source !== self || data !== WINDOW_LINE || ports.length === 0) return;
     forwarded = true;
-    forward(port);
+    forward(ports);
   };
 }

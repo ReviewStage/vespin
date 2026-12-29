@@ -799,6 +799,20 @@ const writeNextRun = SqlSchema.void({
     Database.use((db) => db.update(automation).set({ nextRunAt }).where(eq(automation.id, id))),
 });
 
+const findDueAutomations = SqlSchema.findAll({
+  Request: Schema.Struct({ dueBy: Schema.Date, limit: Schema.Number }),
+  Result: Schema.Struct({ id: Schema.String, dueAt: Schema.Date }),
+  execute: ({ dueBy, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ id: automation.id, dueAt: automation.nextRunAt })
+        .from(automation)
+        .where(and(eq(automation.enabled, true), lte(automation.nextRunAt, dueBy)))
+        .orderBy(automation.nextRunAt)
+        .limit(limit),
+    ),
+});
+
 const writeSpent = SqlSchema.void({
   Request: Schema.Struct({ id: Schema.String, at: Schema.String }),
   execute: ({ id, at }) =>
@@ -1485,6 +1499,13 @@ export function advanceAutomationSchedule(
   nextRunAt: Date | null,
 ): TaskStoreEffect<void> {
   return writeNextRun({ id, nextRunAt });
+}
+
+export function automationsDueBy(
+  dueBy: Date,
+  limit: number,
+): TaskStoreEffect<readonly { readonly id: string; readonly dueAt: Date }[]> {
+  return findDueAutomations({ dueBy, limit });
 }
 
 export function pauseSpentAutomation(id: string, at: string): TaskStoreEffect<void> {

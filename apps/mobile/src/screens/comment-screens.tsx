@@ -65,6 +65,7 @@ import {
   threadOpen,
   useCommentActs,
   useCommentMedia,
+  useCommentReactions,
   useCommentReply,
   useCommentSettle,
   useCommentStart,
@@ -350,6 +351,7 @@ function CommentThread({
   const pictureOf = useMemberPictures();
   const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
+  const reacting = useCommentReactions(taskId, id, thread, readerId);
   const router = useRouter();
 
   const leave = useCallback(() => {
@@ -435,7 +437,7 @@ function CommentThread({
             symbol: GLYPH.EDIT,
             tone: ROW_ACTION_TONE.NEUTRAL,
             onPress: () => {
-              if (replyDictated.dictation.phase === DICTATION_PHASE.RECORDING) {
+              if (replyDictated.dictation?.phase === DICTATION_PHASE.RECORDING) {
                 replyDictated.dictation.onFinish();
               }
 
@@ -462,7 +464,9 @@ function CommentThread({
   };
 
   const drawn =
-    thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media, menuOf);
+    thread === undefined
+      ? undefined
+      : threadMessages(thread, agents, pictureOf, media, menuOf, reacting.offersOf);
 
   const question =
     commentActsOf.deleting === undefined
@@ -517,6 +521,7 @@ function CommentThread({
       ) : (
         <Screen>{page}</Screen>
       )}
+      {reacting.sheet}
       <ConfirmAsk
         title={question?.title}
         message={question?.message}

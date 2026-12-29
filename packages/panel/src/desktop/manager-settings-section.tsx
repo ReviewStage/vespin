@@ -63,4 +63,4 @@ export function managerSettingsSections(
   return isChiefOfStaff(agent) ? CHIEF_OF_STAFF_SETTINGS_SECTIONS : MANAGER_SETTINGS_SECTIONS;
 }
 
-export const MANAGER_SETTINGS_UNNAMED = "Manager settings";
+export const MANAGER_SETTINGS = "Manager settings";

@@ -132,6 +132,32 @@ export function closedPictureDestinations(text: string): readonly string[] {
   return [...destinations];
 }
 
+export function pictureCaptions(text: string): ReadonlyMap<string, string> {
+  const captions = new Map<string, string>();
+
+  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
+    const destination = inboxPictureDestination(match[2] ?? "");
+    const opened = match.index + match[0].length;
+    const closed = pictureClosedAt(text, opened);
+
+    if (closed === undefined || insideCode(text, match.index) || captions.has(destination)) {
+      continue;
+    }
+
+    const title = text
+      .slice(opened, closed - 1)
+      .trim()
+      .slice(1, -1);
+
+    captions.set(
+      destination,
+      (title.trim() === "" ? (match[1] ?? "") : title).replace(/\\(.)/gu, "$1").trim(),
+    );
+  }
+
+  return captions;
+}
+
 const MAX_UNCLOSED_SHOWN_CHARS = 200;
 
 export function unclosedPictureEmbeds(text: string, most: number): readonly string[] {

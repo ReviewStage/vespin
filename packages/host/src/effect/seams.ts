@@ -94,6 +94,10 @@ export class PlatformMemoryWarnings extends Context.Service<
   Stream.Stream<void>
 >()("@repo/host/PlatformMemoryWarnings") {}
 
+export class PlatformSuspends extends Context.Service<PlatformSuspends, Stream.Stream<boolean>>()(
+  "@repo/host/PlatformSuspends",
+) {}
+
 export interface IdSourceSeam {
   readonly create: () => string;
 }

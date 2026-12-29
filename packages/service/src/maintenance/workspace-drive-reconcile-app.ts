@@ -22,9 +22,13 @@ const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(fun
   const builds = yield* WorkspaceDriveBuilds;
   yield* Effect.forEach(
     workspaces,
-    (workspaceId) =>
+    (workspaceId, index) =>
       Effect.flatMap(workspaceSandboxProvider(workspaceId), (provider) =>
-        builds.started(workspaceId, provider),
+        builds.started(
+          workspaceId,
+          provider,
+          Duration.times(WORKSPACE_DRIVE_RECONCILE.BUILD_EVERY, index),
+        ),
       ).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(`a workspace's seed build was not asked for: ${failure.message}`),

@@ -116,7 +116,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
     ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
     ...(onSettings === undefined
       ? []
-      : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+      : [commandAction(PANEL_COMMAND.MANAGER_SETTINGS, onSettings, subject)]),
   ];
 
   const opened: MenuEntry[] = [
@@ -194,7 +194,7 @@ export function agentRowMenuGroups(
       ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
       ...(onSettings === undefined
         ? []
-        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+        : [commandAction(PANEL_COMMAND.MANAGER_SETTINGS, onSettings, subject)]),
     ],
     standing: archive === undefined ? [] : [archive],
     relations: [
@@ -240,7 +240,7 @@ export function managerTitleMenuGroups(
     [
       ...(onSettings === undefined
         ? []
-        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+        : [commandAction(PANEL_COMMAND.MANAGER_SETTINGS, onSettings, subject)]),
       ...pin,
     ],
     usage === undefined ? [] : [usage],

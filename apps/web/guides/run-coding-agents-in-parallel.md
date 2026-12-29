@@ -2,12 +2,12 @@
 title: The best tools to run multiple coding agents in parallel
 description: The apps and cloud services that run several Claude Code, Codex, or other coding agents at once, and what each costs.
 published: 2026-11-12
-updated: 2026-12-25
+updated: 2026-12-29
 faq:
   - q: Can I run Claude Code and Codex at the same time?
-    a: Yes. Most of the local apps on this page run both, each in its own worktree. In the cloud, Warp and Vespin run both, and GitHub Copilot can hand a task to either while that feature is in preview. Claude Code on the web and Codex cloud run only their own agent.
+    a: Yes. Most of the local apps on this page run both, each in its own worktree. In the cloud, Conductor Cloud, Warp, and Vespin run both, and GitHub Copilot can hand a task to either while that feature is in preview. Claude Code on the web and Codex cloud run only their own agent.
   - q: Do I need a Mac?
-    a: No. Every cloud tool here starts agents from a browser. Of the local apps, Conductor runs only on a Mac, Sculptor runs on Macs and Linux, and Emdash and Nimbalyst also run on Windows.
+    a: No. Most cloud tools here start agents from a browser. Of the local apps, Conductor runs only on a Mac, Sculptor runs on Macs and Linux, and Emdash and Nimbalyst also run on Windows.
   - q: What do 10 agents in parallel cost?
     a: Mostly the model. Ten agents use up a Claude or ChatGPT plan's limits ten times as fast as one, so you'll likely need a higher plan or an API key. Some cloud plans also cap how many sessions run at once, and [Devin](https://devin.ai/pricing) lists its cap for each plan.
   - q: Is there a free, open-source option?
@@ -31,7 +31,7 @@ That's enough for two agents. Past three or four, the hard part is no longer the
 
 ## Apps that run agents on your machine
 
-These apps make the worktrees for you and show every agent in one window. [Conductor](https://conductor.build) runs Claude Code, Codex, Grok Build, and OpenCode on a Mac, and it's [free for now](https://www.conductor.build/docs/faq). It's also [joining Meta](https://www.conductor.build/announcement). If you'd rather stay in the terminal, [Claude Squad](https://github.com/smtg-ai/claude-squad) runs each agent in its own tmux session. [Paradev](https://paradev.com/), which used to be called Superset, runs most CLI agents, and its [Team plan](https://paradev.com/pricing) adds cloud workspaces.
+These apps make the worktrees for you and show every agent in one window. [Conductor](https://www.conductor.build) runs Claude Code, Codex, Grok Build (listed there as Cursor), OpenCode, Muse Code, and Antigravity on a Mac, and the app is [free](https://www.conductor.build/docs/reference/harnesses). [Conductor Cloud](https://www.conductor.build/docs/cloud/faq) runs them in cloud sandboxes on its Pro, Team, and Enterprise plans, and an [iPhone app](https://apps.apple.com/us/app/conductor-build/id6791228564) controls them. Conductor is now [part of Meta](https://www.conductor.build/announcement), and it [dropped its plan to shut down the cloud service](https://www.conductor.build/changelog/0.94.2-conductor-is-back). If you'd rather stay in the terminal, [Claude Squad](https://github.com/smtg-ai/claude-squad) runs each agent in its own tmux session. [Paradev](https://paradev.com/), which used to be called Superset, runs most CLI agents, and its [Team plan](https://paradev.com/pricing) adds cloud workspaces.
 
 Two of them run on Windows as well as macOS and Linux: [Emdash](https://github.com/generalaction/emdash), which can also run agents on another machine over SSH, and [Nimbalyst](https://nimbalyst.com), which was called Crystal. [Sculptor](https://imbue.com/product/sculptor), from Imbue, is a research preview that runs Claude Code, the Pi harness, and other terminal agents. [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) puts your tasks on a kanban board, and its community maintains it as an open-source project.
 
@@ -45,13 +45,13 @@ Anthropic, OpenAI, GitHub, Grok Build, and Cognition each run their own agent in
 
 ## Clouds that run more than one vendor's agent
 
-[Warp](https://docs.warp.dev/agent-platform/cloud-agents/overview) runs its own agent, [Claude Code, and Codex](https://docs.warp.dev/agent-platform/cloud-agents/harnesses) in its cloud, and you can start them from Slack, Linear, GitHub, or Warp itself. [Its free plan](https://www.warp.dev/pricing) includes a limited number of cloud agents, so you can try it before you pay. Paradev's Team plan, from the section above, also runs agents in cloud workspaces. Vespin is in this group too, and we cover it at the end.
+[Warp](https://docs.warp.dev/agent-platform/cloud-agents/overview) runs its own agent, [Claude Code, and Codex](https://docs.warp.dev/agent-platform/cloud-agents/harnesses) in its cloud, and you can start them from Slack, Linear, GitHub, or Warp itself. [Its free plan](https://www.warp.dev/pricing) includes a limited number of cloud agents, so you can try it before you pay. Conductor Cloud and Paradev's Team plan, both from the section above, also run agents in cloud workspaces. Vespin is in this group too, and we cover it at the end.
 
 ## The tools side by side
 
 | Tool | Runs on | Agents | Teams | Price | License |
 | --- | --- | --- | --- | --- | --- |
-| Conductor | Your Mac | Claude Code, Codex, Grok Build, OpenCode | Team plan, invite-only | Free for now | None published |
+| Conductor | Your Mac; cloud on Pro and up | Claude Code, Codex, Grok Build, OpenCode, more | Team plan, invite-only | Free app; cloud needs Pro or higher | None published |
 | Claude Squad | Your terminal | Claude Code, Codex, Gemini, Aider | No | Free | AGPL-3.0 |
 | Paradev | Mac; cloud on Team plan | Claude Code, Codex, Gemini, more | Team plan | Free; Team $60/user/mo | MIT |
 | Emdash | Mac, Windows, Linux, SSH | Claude Code, Codex, Amp, more | Early access | No price listed | Apache-2.0 |
@@ -66,7 +66,7 @@ Anthropic, OpenAI, GitHub, Grok Build, and Cognition each run their own agent in
 | Warp | Warp's cloud | Warp's agent, Claude Code, Codex | Yes | Free tier; from $20/mo | Hosted service |
 | Vespin | Cloud, your Mac, or Linux | Claude Code, Codex, Gemini, Grok Build | Yes | Free | Apache-2.0 |
 
-We checked these prices on November 13, 2026. They're for the tool alone, and the model is billed on top unless the vendor's plan includes it.
+We checked these prices on November 13, 2026, and Conductor's on December 29, 2026. They're for the tool alone, and the model is billed on top unless the vendor's plan includes it.
 
 ## Picking a kind of tool
 

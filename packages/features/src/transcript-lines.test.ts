@@ -8,6 +8,7 @@ import {
   commentLineOf,
   linePicturesOf,
   mediaCommentReplyOf,
+  mediaCommentReplyText,
 } from "./transcript-lines.js";
 
 describe("mediaCommentReplyOf", () => {
@@ -27,6 +28,20 @@ describe("mediaCommentReplyOf", () => {
         media_id: mediaId,
         words: "Tightened the header spacing.",
       },
+      name: "a picture",
+      words: "Tightened the header spacing.",
+    });
+  });
+
+  it.each([
+    { on: "a captioned picture", quote: "Phone — after [dark].png", label: "Phone — after [dark]" },
+    { on: "an uncaptioned picture", quote: "", label: "a picture" },
+  ])("writes a reply on $on with its name as the link's label", ({ quote, label }) => {
+    const href = `${LINK_ORIGIN}/stage/agent/${agentId}/files/${mediaId}?comment=${threadId}`;
+    const text = mediaCommentReplyText({ href, quote, words: "Tightened the header spacing." });
+
+    expect(mediaCommentReplyOf(text)).toMatchObject({
+      name: label,
       words: "Tightened the header spacing.",
     });
   });

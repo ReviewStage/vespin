@@ -51,6 +51,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -420,6 +421,12 @@ test("the feed keeps its order while it stands open, and lays it anew by latest 
     BUTTON.title,
     SUBJECT.title,
   ]);
+
+  const pill = document.querySelector(".ui-new-items");
+  expect(pill?.textContent, "the pill names the card the reply landed on").toContain(
+    "Weekly digest",
+  );
+  expect(pill?.closest(`.${REPLAY_PRIVATE}`), "replay masks that name").not.toBeNull();
 
   await visit(`/${ACME.slug}/settings`);
   await visit(`/${ACME.slug}/inbox`);
@@ -853,6 +860,56 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   ]);
   expect(mail()?.textContent, "J opens the thread below it").toContain("2 of 2");
 });
+
+test.each([
+  { flag: "on", personalName: "Alex", shown: "Alex", hidden: "Release manager" },
+  { flag: "on", personalName: null, shown: "Release manager", hidden: "Alex" },
+  { flag: "off", personalName: "Alex", shown: "Release manager", hidden: "Alex" },
+])(
+  "with the personal name flag $flag, a Manager whose personal name is $personalName reads $shown in the sidebar, its chat, and the Inbox",
+  async ({ flag, personalName, shown, hidden }) => {
+    onTestFinished(
+      installFlagClient(
+        fixtureFlagClient(flag === "on" ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : []),
+      ),
+    );
+
+    const manager = {
+      ...MANAGER,
+      personalName,
+      taskId: null,
+      startedBy: { userId: READER, name: "Dana Reyes" },
+    };
+
+    const thread = managerThread(1, "Cut the release tonight?", APART);
+
+    handInbox([], [thread], true, { ...TASKS, listed: true, taskAgents: [AGENT, manager] }, [
+      thread.root,
+    ]);
+
+    await prefetchAgentPlaces();
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+    await settleWindow();
+
+    const sidebar = document.querySelector('nav[aria-label="Managers"]')?.textContent;
+    expect(sidebar).toContain(shown);
+    expect(sidebar).not.toContain(hidden);
+    expect(document.querySelector(".ui-toolbar h1")?.textContent).toBe(shown);
+
+    const message = document.querySelector(`[data-message-id="${thread.root.id}"]`)?.textContent;
+    expect(message).toContain(shown);
+    expect(message).not.toContain(hidden);
+
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled("Cut the release tonight?").textContent;
+    expect(card).toContain(shown);
+    expect(card).not.toContain(hidden);
+  },
+);
 
 test("a Manager's Inbox tab offers the Inbox views over its own items, and the view chosen there is the Inbox's", async () => {
   const manager = {

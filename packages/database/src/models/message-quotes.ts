@@ -3,16 +3,16 @@ import {
   type MessagePreview,
   messagePreviewSchema,
 } from "@repo/features/message-preview-wire";
-import { isUuid } from "@repo/wire";
+import { Viewer } from "@repo/wire";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, queryBuilder, type StoreFailure } from "../core/query.js";
+import { messageQuoteScope } from "../core/scope.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messageQuote } from "../schemas/message-quote.js";
-import { readLinkedAgentLine, readLinkedMessage } from "./message-previews.js";
 
 const QuoteKeySchema = Schema.Struct({
   holderAgentId: Schema.String,
@@ -39,23 +39,19 @@ const insertQuotes = SqlSchema.void({
 });
 
 const findQuote = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    ...QuoteKeySchema.fields,
-    holderChatId: Schema.NullOr(Schema.String),
-  }),
+  Request: Schema.Struct({ userId: Schema.String, ...QuoteKeySchema.fields }),
   Result: Schema.Struct({ preview: messagePreviewSchema }),
-  execute: ({ holderAgentId, holderMessageId, holderChatId, agentId, messageId }) =>
+  execute: ({ userId, holderAgentId, holderMessageId, agentId, messageId }) =>
     Database.use((db) =>
       db
         .select({ preview: messageQuote.preview })
         .from(messageQuote)
         .where(
           and(
-            eq(messageQuote.holderAgentId, holderAgentId),
-            inArray(messageQuote.holderMessageId, [
-              holderMessageId,
-              holderChatId ?? holderMessageId,
-            ]),
+            messageQuoteScope(Viewer.cases.Member.make({ userId }), {
+              agentId: holderAgentId,
+              messageId: holderMessageId,
+            }),
             eq(messageQuote.agentId, agentId),
             eq(messageQuote.messageId, messageId),
           ),
@@ -178,27 +174,16 @@ export function readMessageQuote(
 ): Effect.Effect<Option.Option<MessagePreview>, StoreFailure, Database> {
   const { holder, linked } = quote;
 
-  return Effect.gen(function* () {
-    const read = yield* readLinkedMessage(userId, {
-      agentId: holder.agentId,
-      messageId: holder.messageId,
-      rowId: isUuid(holder.messageId) ? holder.messageId : null,
-    });
-
-    if (Option.isNone(read) && Option.isNone(yield* readLinkedAgentLine(userId, holder))) {
-      return Option.none();
-    }
-
-    const found = yield* findQuote({
+  return Effect.map(
+    findQuote({
+      userId,
       holderAgentId: holder.agentId,
       holderMessageId: holder.messageId,
-      holderChatId: Option.isSome(read) ? read.value.chatId : null,
       agentId: linked.agentId,
       messageId: linked.messageId,
-    });
-
-    return Option.map(found, (row) => row.preview);
-  });
+    }),
+    Option.map((row) => row.preview),
+  );
 }
 
 export function deleteChatThreadsQuotes(

@@ -650,7 +650,15 @@ export function ManagerSettingsScreen() {
                 )}
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
-                <RepositoriesRow agentId={agentId} repositories={repositories} />
+                {repositories.failed ? (
+                  <FailedReadRow
+                    label={readFailedWords("the repositories")}
+                    act={TRY_AGAIN_WORDS}
+                    onPress={repositories.retry}
+                  />
+                ) : (
+                  <RepositoriesRow agentId={agentId} repositories={repositories.repositories} />
+                )}
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {agent.workspaceId === undefined ? null : (
@@ -733,7 +741,7 @@ export function ManagerFaceScreen() {
 export function ManagerRepositoriesScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const agent = useAgentRow(agentId);
-  const repositories = useAgentRepositories(agentId, agent?.repository);
+  const { repositories } = useAgentRepositories(agentId, agent?.repository);
 
   return (
     <>

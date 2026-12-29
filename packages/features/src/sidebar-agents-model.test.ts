@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
+import { managerDisplayName } from "./model-label.js";
 import {
   agentRowUnread,
   managerDrawnOpen,
-  sameSidebarAgents,
   shownUnderFold,
   sidebarAgentList,
+  sidebarAgentPlace,
   sidebarExpandState,
   withRevealsHeld,
 } from "./sidebar-agents-model.js";
@@ -97,6 +98,25 @@ it("stands each agent once: the Chief with only the agents it started, then Pinn
     underRelease: ["invites"],
     other: ["settled", "digest"],
   });
+});
+
+it("names each Manager's row by its personal name alone, or its title where it has none", () => {
+  const list = sidebarAgentList({
+    workspaceId: WORKSPACE_ID,
+    agents: [],
+    managers: [{ ...TRIAGE, personalName: "Alex" }, { ...DOCS, personalName: null }, RELEASE],
+    chief: { ...CHIEF, personalName: "Grace" },
+    pins: [],
+    sections: { sections: [], entries: [], agentEntries: [] },
+    sort: MANAGER_SORT.CREATED,
+    taskById: new Map(),
+    readerId: READER.userId,
+  });
+
+  expect({
+    chief: list.chief && managerDisplayName(list.chief),
+    managers: list.managers.map((agent) => managerDisplayName(agent)),
+  }).toEqual({ chief: "Grace", managers: ["Alex", "docs", "release"] });
 });
 
 const ON_TASK = listed("on-task", 9, { taskId: "task-1" });
@@ -224,24 +244,20 @@ it("keeps a Manager open to reveal the shown agent while another one is folded",
   expect(releaseOpen(withRevealsHeld(docsFolded, shown, ["release"]))).toBe(false);
 });
 
-it("keeps a sidebar list standing through a move its rows draw for themselves, and not through one that regroups or reorders it", () => {
+it("keeps an agent's sidebar place through a move its row draws for itself, and not through one that regroups or reorders it", () => {
   const settled = listed("settled", 7, { runStartedAt: 7, settledAt: 9 });
   const running = listed("running", 8, { status: AGENT_STATUS.RUNNING, runStartedAt: 8 });
-  const standing = [RELEASE, settled, running];
 
-  const swapped = (at: number, agent: ListedAgent) =>
-    standing.map((each, index) => (index === at ? agent : each));
+  expect(sidebarAgentPlace({ ...settled, runStartedAt: 8, title: "renamed" })).toEqual(
+    sidebarAgentPlace(settled),
+  );
 
-  expect(
-    sameSidebarAgents(standing, swapped(1, { ...settled, runStartedAt: 8, title: "renamed" })),
-  ).toBe(true);
-  expect(sameSidebarAgents(standing, swapped(2, { ...running, runStartedAt: 9 }))).toBe(false);
-  expect(
-    sameSidebarAgents(standing, swapped(1, { ...settled, status: AGENT_STATUS.RUNNING })),
-  ).toBe(false);
-  expect(
-    sameSidebarAgents(standing, swapped(1, { ...settled, startedByAgentId: RELEASE.id })),
-  ).toBe(false);
-  expect(sameSidebarAgents(standing, swapped(0, { ...RELEASE, title: "renamed" }))).toBe(false);
-  expect(sameSidebarAgents(standing, standing.slice(0, 2))).toBe(false);
+  for (const [was, now] of [
+    [running, { ...running, runStartedAt: 9 }],
+    [settled, { ...settled, status: AGENT_STATUS.RUNNING }],
+    [settled, { ...settled, startedByAgentId: RELEASE.id }],
+    [RELEASE, { ...RELEASE, title: "renamed" }],
+  ] as const) {
+    expect(sidebarAgentPlace(now)).not.toEqual(sidebarAgentPlace(was));
+  }
 });

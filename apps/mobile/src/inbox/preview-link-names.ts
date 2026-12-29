@@ -1,13 +1,14 @@
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxPreviewPlaces } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type ReadLink, taskNumberOf } from "@repo/features/link-grammar";
-import { agentName } from "@repo/features/model-label";
+import { mentionedAgentNames } from "@repo/features/model-label";
 import { type PlainLinkNames, placesSpelledIn } from "@repo/features/place-chip-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
-
 import { useMemo } from "react";
+import { useFeatureFlag } from "../early-access.js";
 import { useAppState } from "../host/use-app-state.js";
 
 import { useMemberFaces } from "../member-pictures.js";
@@ -48,6 +49,7 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
   const agentRows = useAgentRowsOf(ids.agents);
   const workspaces = useAppState(selectWorkspaces);
   const member = useMemberFaces();
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
 
   const byNumber = useTaskWindow(
     ids.numbers.length === 0 ? undefined : { kind: TASK_WINDOW.NUMBERS, numbers: ids.numbers },
@@ -68,7 +70,9 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
     return {
       known: {
         tasks: taskNames,
-        agents: new Map(agentRows.map((agent) => [agent.id, agentName(agent)])),
+        agents: new Map(
+          agentRows.map((agent) => [agent.id, mentionedAgentNames(agent, personalNames).name]),
+        ),
         agentModels: NONE,
         pages: NONE,
         inboxItems: NONE,
@@ -82,7 +86,7 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
           ?.id;
       },
     };
-  }, [places, byId, byNumber, agentRows, ids.people, member, workspaces]);
+  }, [places, byId, byNumber, agentRows, personalNames, ids.people, member, workspaces]);
 }
 
 export function useRowLinkNames(item: InboxRow): PlainLinkNames | undefined {

@@ -28,14 +28,15 @@ import type {
   AppStateSnapshot,
 } from "@repo/host/app-state";
 import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
+import type { KeptFollow } from "@repo/host/kept-now";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
 
-import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
+import { useHeldFirst } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
 
 const SHOWN_PARTS: readonly PullRequestPart[] = [
@@ -59,6 +60,15 @@ export function partIn<Part>(
   return slice[key.workspaceId]?.[key.repository]?.[String(key.number)];
 }
 
+export function partFollow(part: PullRequestPart, key: PullRequestKey): KeptFollow {
+  const { workspaceId, repository, number } = key;
+
+  return {
+    kind: ACT_KIND.PULL_REQUESTS_PART_FOLLOW,
+    key: { part, workspaceId, repository, number },
+  };
+}
+
 export function usePullRequestParts(
   key: PullRequestKey,
   shown: readonly PullRequestPart[] = SHOWN_PARTS,
@@ -66,7 +76,7 @@ export function usePullRequestParts(
   const acts = useHostActs();
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
       const stops = shown.map((part) =>
         follow(
@@ -81,15 +91,16 @@ export function usePullRequestParts(
     }, [acts, follow, workspaceId, repository, number, shown]),
   );
 
-  const pullRequest = useHeld(
+  const pullRequest = useHeldFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST], { workspaceId, repository, number }),
       [workspaceId, repository, number],
     ),
+    partFollow(PULL_REQUEST_PART.PULL_REQUEST, key),
   );
 
-  const checks = useHeld(
+  const checks = useHeldFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS], {
@@ -99,9 +110,10 @@ export function usePullRequestParts(
         }),
       [workspaceId, repository, number],
     ),
+    partFollow(PULL_REQUEST_PART.CHECKS, key),
   );
 
-  const conversation = useHeld(
+  const conversation = useHeldFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION], {
@@ -111,6 +123,7 @@ export function usePullRequestParts(
         }),
       [workspaceId, repository, number],
     ),
+    partFollow(PULL_REQUEST_PART.CONVERSATION, key),
   );
 
   return useMemo(
@@ -133,7 +146,7 @@ export function useReviewOptions(key: PullRequestKey): ReviewOptions {
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
   const part = PULL_REQUEST_PART.REVIEW_OPTIONS;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(
@@ -144,12 +157,13 @@ export function useReviewOptions(key: PullRequestKey): ReviewOptions {
     ),
   );
 
-  const held = useHeld(
+  const held = useHeldFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS], { workspaceId, repository, number }),
       [workspaceId, repository, number],
     ),
+    partFollow(PULL_REQUEST_PART.REVIEW_OPTIONS, key),
   );
 
   const read = useMemo(() => heldAnswer(held), [held]);
@@ -278,7 +292,7 @@ export function usePullRequestsRead(
   const acts = useHostActs();
   const follow = useHostFollow();
   const held = useSameKeys(keys);
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
       const part = PULL_REQUEST_PART.PULL_REQUEST;
 

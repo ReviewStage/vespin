@@ -438,3 +438,31 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
     }),
   );
 });
+
+it.layer(getTestDB())("a kept message copy's capture", (it) => {
+  it.effect("wakes the agent whose message holds the copy, not the agent it was copied from", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id: holderId } = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+
+      const key = {
+        holder_agent_id: holderId,
+        holder_message_id: "a1a1a1a1",
+        agent_id: randomUUID(),
+        message_id: "b2b2b2b2",
+      };
+
+      const kept = yield* expectTopicsFire(
+        sql`insert into message_quote ${sql.insert({ ...key, preview: "{}", created_at: new Date(0) })}`,
+        [[TOPIC.AGENT, holderId]],
+      );
+
+      assert.deepEqual(yield* loggedRows("message_quote", kept.txids), [{ key: [key] }]);
+
+      yield* expectTopicsFire(sql`delete from message_quote where holder_agent_id = ${holderId}`, [
+        [TOPIC.AGENT, holderId],
+      ]);
+    }),
+  );
+});

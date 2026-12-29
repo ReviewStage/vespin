@@ -2,6 +2,7 @@ import type { FlashListRef } from "@shopify/flash-list";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import {
+  dockPinsEnd,
   nextIntent,
   openedIntent,
   SCROLL_EVENT,
@@ -34,10 +35,17 @@ export function useTranscriptScroll<Item>({
     revealTopNow.current = revealTop;
   }, [revealTop]);
 
-  const intend = useCallback((event: ScrollEvent) => {
-    intent.current = nextIntent(intent.current, event);
-    setFollowsEnd(intent.current.kind === SCROLL_INTENT.FOLLOW_END);
-  }, []);
+  const intend = useCallback(
+    (event: ScrollEvent) => {
+      const followed = intent.current.kind === SCROLL_INTENT.FOLLOW_END;
+      intent.current = nextIntent(intent.current, event);
+      const follows = intent.current.kind === SCROLL_INTENT.FOLLOW_END;
+
+      if (followed && !follows) list.current?.prepareForLayoutAnimationRender();
+      setFollowsEnd(follows);
+    },
+    [list],
+  );
 
   useEffect(() => {
     keysNow.current = keys;
@@ -130,6 +138,22 @@ export function useTranscriptScroll<Item>({
     }
   }, [holdEnd, keepRowAt, keepRevealed]);
 
+  const contentHeight = useRef(0);
+
+  const keepPlaceAsContentMoves = useCallback(
+    (height: number, fromEnd: number) => {
+      const content = { was: contentHeight.current, now: height };
+      const window = list.current?.getWindowSize().height;
+      contentHeight.current = height;
+
+      const pinned = window !== undefined && dockPinsEnd(content, { height: window, fromEnd });
+
+      if (isFollowingEnd() && pinned) return;
+      keepPlace();
+    },
+    [list, isFollowingEnd, keepPlace],
+  );
+
   const settleReveal = useCallback(() => {
     const now = intent.current;
 
@@ -179,6 +203,7 @@ export function useTranscriptScroll<Item>({
     holdEnd,
     holdRow,
     keepPlace,
+    keepPlaceAsContentMoves,
     settleReveal,
     revealRow,
     rowTop,
